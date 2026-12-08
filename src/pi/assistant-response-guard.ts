@@ -7,6 +7,9 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
 const guardedRuntimes = new WeakSet<ModelRuntime>();
 
+export const EMPTY_ASSISTANT_RESPONSE_MESSAGE =
+  "Model response ended without visible text or tool calls.";
+
 export function guardModelRuntimeAssistantResponses(runtime: ModelRuntime): void {
   if (guardedRuntimes.has(runtime)) return;
   const streamSimple = runtime.streamSimple.bind(runtime);
@@ -82,7 +85,7 @@ function normalizeResponse(message: AssistantMessage, contextWindow: number): As
   return {
     ...message,
     stopReason: "error",
-    errorMessage: "Model response ended without visible text or tool calls.",
+    errorMessage: EMPTY_ASSISTANT_RESPONSE_MESSAGE,
     diagnostics: [
       ...(message.diagnostics ?? []),
       {

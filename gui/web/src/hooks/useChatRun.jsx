@@ -117,6 +117,7 @@ export function useChatRun({
   onEvent,
   onRunStart,
   onRunError,
+  onRunSettled,
 }) {
   const transport = useRuntimeTransport();
   const abortsRef = useRef(new Map());
@@ -249,9 +250,19 @@ export function useChatRun({
         }
       } finally {
         abortsRef.current.delete(key);
+        onRunSettled?.(targetSessionId);
       }
     },
-    [activeSessionId, setRunStateFor, setToast, onEvent, onRunStart, onRunError, transport],
+    [
+      activeSessionId,
+      setRunStateFor,
+      setToast,
+      onEvent,
+      onRunStart,
+      onRunError,
+      onRunSettled,
+      transport,
+    ],
   );
 
   const stopRun = useCallback(
