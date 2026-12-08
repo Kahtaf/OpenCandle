@@ -232,9 +232,9 @@ function fetchedAssetNames(evidence: EvidenceRecord[]): Map<string, string> {
     }
     const asset = isPlainRecord(value.asset) ? value.asset : {};
     if (typeof asset.id === "string" && typeof asset.symbol === "string") {
-      const holding = asset.id.toLowerCase();
+      const holding = holdingName(asset.id);
       names.set(holding, holding);
-      names.set(asset.symbol.toLowerCase(), holding);
+      names.set(holdingName(asset.symbol), holding);
     }
   }
   return names;
@@ -269,7 +269,7 @@ function calledAssetNames(args: unknown): string[] {
     const { id, symbol } = JSON.parse(String(args));
     return [id, symbol]
       .filter((name): name is string => typeof name === "string" && name.length > 0)
-      .map((name) => name.toLowerCase());
+      .map(holdingName);
   } catch {
     // Capture truncates long arguments, which then no longer parse.
     return [];
@@ -295,7 +295,7 @@ function extractAllocationRows(rawText: string, assetNames: Map<string, string>)
     const symbol = cleanSymbolCell(cells[0], assetNames);
     const percentMatch = cleanMarkdown(cells[1]).match(/^(\d{1,3}(?:\.\d+)?)\s*%$/);
     if (!symbol || !percentMatch) continue;
-    const holding = assetNames.get(symbol.toLowerCase()) ?? symbol.toLowerCase();
+    const holding = assetNames.get(holdingName(symbol)) ?? holdingName(symbol);
     rows.push({
       symbol,
       holding,
@@ -320,15 +320,28 @@ function tableCells(line: string): string[] {
     .map((cell) => cell.trim());
 }
 
-/** Whether a cell states a number outside its parenthesized notes. */
+/**
+ * Whether a cell states a number outside its parenthesized notes. A cell that
+ * opens by saying the value is unavailable states none, whatever reason follows.
+ */
 function showsNumber(cell: string): boolean {
-  return /\d/.test(cell.replace(/\([^)]*\)/g, ""));
+  const text = cleanMarkdown(cell);
+  if (/^(?:unavailable|not available|n\/a)\b/i.test(text)) return false;
+  return /\d/.test(text.replace(/\([^)]*\)/g, ""));
+}
+
+/**
+ * One spelling per asset name: lowercase, share classes dashed (`BRK.B` is
+ * `brk-b`), and a USD pair named by its base (`BTC-USD` is `btc`).
+ */
+function holdingName(name: string): string {
+  return name.toLowerCase().replace(/\./g, "-").replace(/-usd$/, "");
 }
 
 function cleanSymbolCell(value: string, assetNames: Map<string, string>): string | undefined {
   const cleaned = cleanMarkdown(value);
   if (/^(?:symbol|ticker|total)$/i.test(cleaned)) return undefined;
-  if (assetNames.has(cleaned.toLowerCase())) return cleaned;
+  if (assetNames.has(holdingName(cleaned))) return cleaned;
   if (!/^[A-Z][A-Z0-9.-]{0,9}(?:\s*\/\s*[A-Z][A-Z0-9.-]{0,9})?$/.test(cleaned)) {
     return undefined;
   }
