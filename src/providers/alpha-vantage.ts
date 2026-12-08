@@ -342,6 +342,7 @@ export async function getDailyHistory(
         close: parseFloat(bar["4. close"]) || 0,
         volume: parseInt(bar["5. volume"], 10) || 0,
       }))
+      .filter((bar) => Number.isFinite(bar.close) && bar.close > 0)
       .sort((a, b) => a.date.localeCompare(b.date));
 
     // Count-based slicing for ytd is only an estimate (ignores holidays and
