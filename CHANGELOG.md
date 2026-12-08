@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The sentiment summary's trend line and `get_sentiment_trend` group records by day again, so several fetches on the same day count as one point instead of one point per second.
+
 - A protective-put answer that labels "the 100-share multiplier" as a standard-contract assumption, or lists put contracts as "2 contracts", is no longer marked not validated.
 
 - A portfolio request that rules out an asset class, such as "crypto-only, no ETFs", now builds from the class you asked for instead of the one you excluded.
