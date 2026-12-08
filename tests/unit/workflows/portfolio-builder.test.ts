@@ -140,6 +140,15 @@ describe("buildPortfolioWorkflowDefinition", () => {
     expect(riskReview?.prompt).toContain("Do not send cryptocurrencies to stock-only");
   });
 
+  it("asks crypto history calls to name the ticker the table will show", () => {
+    const def = buildPortfolioWorkflowDefinition(
+      makeResolution({ assetScope: "stocks_and_crypto" }),
+    );
+    const riskReview = def.steps.find((step) => step.stepType === "risk_review");
+
+    expect(riskReview?.prompt).toMatch(/get_crypto_history[^.]*ticker you will show as symbol/);
+  });
+
   it("synthesis step does not emit disclaimer directive", () => {
     const def = buildPortfolioWorkflowDefinition(makeResolution());
     const synthesize = def.steps.find((s) => s.stepType === "synthesize");

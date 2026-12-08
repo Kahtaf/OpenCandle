@@ -20,7 +20,7 @@ export function buildPortfolioWorkflowDefinition(
     ? `Now review the risk and diversification of the selected candidates, then propose a risk-appropriate draft allocation:
 ${lookbackInstruction}
 1. For each selected stock candidate, use analyze_risk for volatility and max drawdown. Use analyze_correlation only across the stock positions.
-2. For each cryptocurrency candidate, use get_crypto_history with its canonical CoinGecko id to assess the available dated volatility and drawdown evidence. Do not send cryptocurrencies to stock-only risk or correlation tools.
+2. For each cryptocurrency candidate, use get_crypto_history with its canonical CoinGecko id, passing the ticker you will show as symbol, to assess the available dated volatility and drawdown evidence. Do not send cryptocurrencies to stock-only risk or correlation tools.
 3. Assess stock/crypto diversification from the available evidence and disclose that a cross-asset correlation matrix is unavailable instead of inventing one.
 4. If any candidate's risk evidence undermines its intended role, lower its allocation, replace it with an eligible role-equivalent candidate, or explicitly justify why it remains.
 5. Preserve the hard asset scope "${s.assetScope}" for every replacement.
