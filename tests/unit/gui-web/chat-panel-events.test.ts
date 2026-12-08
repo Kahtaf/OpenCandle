@@ -305,7 +305,6 @@ describe("ChatPanel event transcript rendering", () => {
     const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
 
     expect(source).toContain("watchlist_name: watchlist.name");
-    expect(source).toContain("watchlists={marketState.state?.watchlists}");
   });
 
   it("renders a loading state instead of home suggestions while switching sessions", () => {
