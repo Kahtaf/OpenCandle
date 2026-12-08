@@ -136,7 +136,7 @@ function number(cell: string | undefined): number {
   if (!cell) return NaN;
   const value = cell
     .replace(/^\$/, "")
-    .replace(/\s*(?:puts?|shares?|%)$/i, "")
+    .replace(/\s*(?:puts?|contracts?|shares?|%)$/i, "")
     .trim();
   return /^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?$/.test(value)
     ? Number(value.replace(/,/g, ""))
@@ -149,6 +149,13 @@ function signedNumber(cell: string | undefined): number {
   const sign = match[1] ?? match[3];
   const magnitude = number(match[4]);
   return sign && sign !== "+" ? -magnitude : magnitude;
+}
+/** A cell that is only a dollar amount: signed, unsigned or accounting "($X)"; never prose, shares or a percent. */
+function amount(cell: string | undefined): number {
+  const text = cell?.trim() ?? "";
+  if (/[a-z%]/i.test(text)) return NaN;
+  const accounting = text.match(/^\((.+)\)$/);
+  return accounting ? -number(accounting[1]) : signedNumber(text);
 }
 function same(actual: number, expected: number, tolerance = 0.000001): boolean {
   return Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance;
@@ -164,10 +171,10 @@ function scenarioRow(headers: string[], row: string[]): ProtectivePutScenarioRow
     mark: number(cell("stock mark")),
     price: number(cell("price at expiry")),
     shown: {
-      stockPnl: signedNumber(cell("stock p/l")),
-      putPayoff: signedNumber(cell("put payoff")),
-      premiumPaid: Math.abs(signedNumber(cell("premium paid"))),
-      net: signedNumber(cell("net p/l")),
+      stockPnl: amount(cell("stock p/l")),
+      putPayoff: amount(cell("put payoff")),
+      premiumPaid: Math.abs(amount(cell("premium paid"))),
+      net: amount(cell("net p/l")),
     },
   };
 }
@@ -208,12 +215,24 @@ function scenarioErrors(row: ProtectivePutScenarioRow, ownedShares: number): str
   return errors;
 }
 
+// Columns that hold profit or loss. "Net cost" and "Net debit" hold premium, so bare "net" does not count.
+const PNL_HEADER = /\bp\s?[/&]\s?l\b|\bpnl\b|\bprofit|\bloss|\bgain|\bpayoff\b/;
+
+/** A dollar amount alone in a P/L column; "at $270" wording in a payoff-profile column is not a claim. */
+function hasPnlAmount(table: MarkdownTable): boolean {
+  const columns = table.headers.flatMap((header, column) =>
+    PNL_HEADER.test(header) ? [column] : [],
+  );
+  return table.rows.some(({ cells: row }) =>
+    columns.some((column) => Number.isFinite(amount(row[column]))),
+  );
+}
+
 const MONEY = String.raw`\$\s?\d[\d,]*(?:\.\d+)?`;
-const DOLLAR_AMOUNT = new RegExp(MONEY);
 // A sign that starts a token, so "$270 -$3.67" arithmetic is not a signed amount.
 const SIGNED_MONEY = new RegExp(String.raw`(?<![\d$.,%)]\s*)[+\-−–]${MONEY}`);
 const PNL_TERM_MONEY = new RegExp(
-  String.raw`\b(?:net|p\s?[/&]\s?l|pnl|profit|loss|gain|payoff|payout|pays(?:\s+out)?|loses|lose|makes?|nets)\b(?:\s+(?:of|is|was|would|will|be|about|approximately|around|roughly|totals?|equals?)){0,3}\s*[:=]?\s*[~≈]?\s*${MONEY}`,
+  String.raw`\b(?:net|p\s?[/&]\s?l|pnl|profit|loss|gain|payoff|payout|pays(?:\s+out)?|loses|lose|nets)\b(?:\s+(?:of|is|was|would|will|be|about|approximately|around|roughly|totals?|equals?)){0,3}\s*[:=]?\s*[~≈]?\s*${MONEY}`,
   "i",
 );
 const MONEY_PNL_TERM = new RegExp(String.raw`${MONEY}\s+(?:net\s+)?(?:profit|loss|gain)\b`, "i");
@@ -242,6 +261,7 @@ export function validateProtectivePutOutput(text: string, ownedShares: number): 
     const sizing = hasHeaders(table, SIZING_HEADERS);
     const cost = hasHeaders(table, COST_HEADERS);
     const scenario = hasHeaders(table, SCENARIO_HEADERS);
+    if (!scenario && hasPnlAmount(table)) errors.push(PROSE_PNL_ERROR);
     if (!sizing && !cost && !scenario) {
       if (
         table.headers.some((header) => /premium.*(?:%|percent)|(?:%|percent).*premium/.test(header))
@@ -249,15 +269,6 @@ export function validateProtectivePutOutput(text: string, ownedShares: number): 
         errors.push(
           "Numerical premium percentages must use the complete premium calculation table",
         );
-      const pnlColumns = table.headers.flatMap((header, column) =>
-        /\bp\s?[/&]\s?l\b|\bpnl\b|\bpayoff\b|\bprofit\b/.test(header) ? [column] : [],
-      );
-      if (
-        table.rows.some(({ cells: row }) =>
-          pnlColumns.some((column) => DOLLAR_AMOUNT.test(row[column] ?? "")),
-        )
-      )
-        errors.push(PROSE_PNL_ERROR);
       continue;
     }
     if (sizing) sizingTables += 1;
