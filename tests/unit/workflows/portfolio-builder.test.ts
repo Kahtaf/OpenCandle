@@ -140,6 +140,18 @@ describe("buildPortfolioWorkflowDefinition", () => {
     expect(riskReview?.prompt).toContain("Do not send cryptocurrencies to stock-only");
   });
 
+  it("keeps a crypto-only portfolio on crypto tools through candidate and risk steps", () => {
+    const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope: "crypto_only" }));
+    const fetchCandidates = def.steps.find((step) => step.stepType === "fetch_candidates");
+    const riskReview = def.steps.find((step) => step.stepType === "risk_review");
+
+    expect(fetchCandidates?.prompt).not.toMatch(/get_stock_quote|get_company_overview/);
+    expect(riskReview?.prompt).toContain("get_crypto_history");
+    expect(riskReview?.prompt).toContain("canonical CoinGecko id");
+    expect(riskReview?.prompt).not.toMatch(/analyze_risk|analyze_correlation/);
+    expect(riskReview?.prompt).toMatch(/correlation matrix[^.]*unavailable/);
+  });
+
   it("synthesis step does not emit disclaimer directive", () => {
     const def = buildPortfolioWorkflowDefinition(makeResolution());
     const synthesize = def.steps.find((s) => s.stepType === "synthesize");

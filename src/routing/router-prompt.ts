@@ -1,6 +1,17 @@
 import { ROUTE_CAPABILITY_MANIFEST, WORKFLOW_CAPABILITY_MANIFEST } from "./route-manifest.js";
 import type { RouterInputContext } from "./router-types.js";
 
+/** Asset universes a portfolio request can be limited to. */
+export const ASSET_SCOPES = [
+  "stocks_only",
+  "stocks_and_etfs",
+  "stocks_and_crypto",
+  "crypto_only",
+  "etf_focused",
+  "fund_focused",
+  "index_focused",
+] as const;
+
 /**
  * Privacy note — priorTurns rendering:
  * Conversational text rendered into the router prompt via `priorTurns` is NOT
@@ -78,7 +89,7 @@ interface RouterOutput {
     budget?: number;                 // dollar amount if user stated one
     maxPremium?: number;
     timeHorizon?: string;            // e.g. "6mo", "1y_plus", "short", "long"
-    assetScope?: string;             // e.g. "stocks_only", "stocks_and_etfs", "etf_focused"
+    assetScope?: ${ASSET_SCOPES.map((scope) => `"${scope}"`).join(" | ")};  // set only when the user named the asset classes or the assets
     positionCount?: number;          // explicit requested number of portfolio positions
     maxSinglePositionPct?: number;   // explicit per-position allocation cap as a percentage
     riskProfile?: string;            // "conservative" | "balanced" | "aggressive"

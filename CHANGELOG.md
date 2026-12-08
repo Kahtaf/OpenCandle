@@ -4,6 +4,8 @@
 
 - The DCF valuation's current price, the daily watchlist report, watchlist checks and the sentiment summary's price context label a quote in the currency the provider reports, so a London listing such as VOD.L shows GBP instead of `$`.
 
+- The options screener's final answer now sees your own wording, so questions it does not capture as settings, such as your profit or loss if the stock falls by a given amount, get answered instead of dropped.
+
 - Protective-put answers that show dollar profit/loss at expiry prices now use a checked payoff scenarios table, and a wrong scenario figure or a dollar P/L claim in prose sends the answer back for one correction.
 
 - Price comparison and the GUI symbol chart no longer use Alpha Vantage's unadjusted closes when Yahoo Finance is down, so a stock split inside the range no longer shows as a false drop; they use London Strategic Edge's split-adjusted history or report the symbol unavailable.
@@ -41,6 +43,7 @@
 - Price sparklines are drawn in the colour of the change shown beside them, and a slightly stale chart now shows dimmed with an "out of date" note instead of "Unavailable".
 - GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
 
+- Portfolio requests for crypto, stocks and crypto, or stocks build within that asset scope instead of defaulting to an ETF portfolio, and crypto-only portfolios are priced and risk-checked with crypto market data.
 - Mixed stock and crypto portfolio builds complete when the allocation table names crypto positions by their provider ids, such as bitcoin, and count a coin listed under both its id and ticker as one duplicated holding.
 - Stock quotes show the market cap Yahoo Finance reports, and say the market cap is unavailable from the provider instead of showing N/A.
 
