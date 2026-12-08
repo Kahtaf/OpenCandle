@@ -1,12 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  isTickerLineSvg,
-  readTickerLineTextWithLimit,
-  TICKER_LINE_MAX_JSON_BYTES,
-  TICKER_LINE_MAX_SVG_BYTES,
+  readTickerLineSparkline,
+  sparklineView,
   tickerLineProviderSparklineUrl,
   tickerLineProxySparklineUrl,
-  tickerLineResponseFailure,
 } from "../../../shared/ticker-line.ts";
 import { useRuntimeTransport } from "../runtime/runtime-transport-context.js";
 import { Skeleton } from "./ui/skeleton.jsx";
@@ -20,12 +17,17 @@ const SPARKLINE_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
 const SPARKLINE_REFRESH_INTERVAL_MS = 5 * 60_000;
 const SPARKLINE_REQUEST_TIMEOUT_MS = 10_000;
 
-export function MarketSparkline({ symbol, assetType, className = "" }) {
+/**
+ * `change` and `dataAsOf` are the quote the row displays beside the
+ * chart: the line takes the sign of that change, and a stale chart is kept
+ * only while it covers that quote's session.
+ */
+export function MarketSparkline({ symbol, assetType, change, dataAsOf, className = "" }) {
   const transport = useRuntimeTransport();
-  const isHosted = transport.kind === "hosted";
-  const sparklineUrl = isHosted
-    ? tickerLineProviderSparklineUrl(symbol, assetType)
-    : tickerLineProxySparklineUrl(symbol, assetType);
+  const sparklineUrl =
+    transport.kind === "hosted"
+      ? tickerLineProviderSparklineUrl(symbol, assetType)
+      : tickerLineProxySparklineUrl(symbol, assetType);
 
   if (!sparklineUrl) {
     return <UnavailableSparkline className={className} kind="unsupported" />;
@@ -36,22 +38,16 @@ export function MarketSparkline({ symbol, assetType, className = "" }) {
       key={sparklineUrl}
       symbol={symbol}
       sparklineUrl={sparklineUrl}
-      metadataUrl={`${sparklineUrl}&${isHosted ? "format=json" : "metadata=1"}`}
-      renderSvgFromMetadata={isHosted}
+      change={change}
+      dataAsOf={dataAsOf}
       className={className}
     />
   );
 }
 
-function TickerLineSparkline({
-  symbol,
-  sparklineUrl,
-  metadataUrl,
-  renderSvgFromMetadata,
-  className,
-}) {
+function TickerLineSparkline({ symbol, sparklineUrl, change, dataAsOf, className }) {
   const [failureCount, setFailureCount] = useState(0);
-  const [metadata, setMetadata] = useState({ status: "loading" });
+  const [sparkline, setSparkline] = useState({ status: "loading" });
   const [isIntersecting, setIsIntersecting] = useState(false);
   const sparklineRef = useRef(null);
   const supportsVisibilityTracking = typeof IntersectionObserver !== "undefined";
@@ -71,66 +67,68 @@ function TickerLineSparkline({
     if (!isVisible) return undefined;
     const controller = new AbortController();
     let refreshTimer;
-    const refreshMetadata = async () => {
+    const refreshSparkline = async () => {
       try {
-        const result = await fetchSparklineMetadata(
-          metadataUrl,
-          controller.signal,
-          renderSvgFromMetadata,
-        );
+        const result = await fetchSparkline(sparklineUrl, controller.signal);
         if (!controller.signal.aborted) {
           setFailureCount(0);
-          setMetadata({ status: "ok", ...result });
+          setSparkline({ status: "ok", sparkline: result });
         }
       } catch (error) {
-        if (error?.name !== "AbortError") setMetadata({ status: "failed" });
+        if (error?.name !== "AbortError") setSparkline({ status: "failed" });
       } finally {
         if (!controller.signal.aborted) {
-          refreshTimer = window.setTimeout(refreshMetadata, SPARKLINE_REFRESH_INTERVAL_MS);
+          refreshTimer = window.setTimeout(refreshSparkline, SPARKLINE_REFRESH_INTERVAL_MS);
         }
       }
     };
-    void refreshMetadata();
+    void refreshSparkline();
     return () => {
       window.clearTimeout(refreshTimer);
       controller.abort();
     };
-  }, [isVisible, metadataUrl, renderSvgFromMetadata]);
+  }, [isVisible, sparklineUrl]);
+
+  const view = useMemo(
+    () =>
+      sparkline.status === "ok" ? sparklineView(sparkline.sparkline, { change, dataAsOf }) : null,
+    [sparkline, change, dataAsOf],
+  );
 
   let content;
-  if (metadata.status === "loading") {
+  if (sparkline.status === "loading") {
     content = <PendingSparkline contained />;
-  } else if (metadata.status === "failed" || failureCount > 1) {
+  } else if (view?.status !== "ready" || failureCount > 1) {
     content = <UnavailableSparkline contained kind="provider" />;
   } else {
-    const versionedImageUrl =
-      metadata.imageUrl ?? `${sparklineUrl}&asOf=${encodeURIComponent(metadata.dataAsOf)}`;
-    const imageUrl =
-      failureCount === 0
-        ? versionedImageUrl
-        : `${versionedImageUrl}${metadata.imageUrl ? "#" : "&"}retry=${failureCount}`;
-    const asOf = formatSparklineAsOf(metadata.dataAsOf);
+    const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(view.svg)}`;
+    const imageUrl = failureCount === 0 ? svgUrl : `${svgUrl}#retry=${failureCount}`;
+    const asOf = formatSparklineAsOf(view.dataAsOf);
+    const staleNote = view.stale ? " (may be out of date)" : "";
     content = (
       // The per-row caption is deliberately gone; freshness for a saved list is
       // stated once by its quote badge. The as-of stays reachable on the chart
       // itself, by hover as well as by assistive technology, so it is not
-      // available only to one of them.
+      // available only to one of them. A stale chart is dimmed and says so.
       <div
         data-slot="market-sparkline"
         data-state="ready"
+        data-freshness={view.stale ? "stale" : "current"}
         className="w-full"
-        title={`Price chart as of ${asOf}`}
+        title={`Price chart as of ${asOf}${staleNote}`}
       >
         <img
           src={imageUrl}
-          alt={`${symbol} 1-day price chart, data as of ${asOf}`}
+          alt={`${symbol} 1-day price chart, data as of ${asOf}${staleNote}`}
           width="120"
           height="30"
           crossOrigin="anonymous"
           loading="lazy"
           decoding="async"
           onError={() => setFailureCount((count) => count + 1)}
-          className="block h-[29px] w-24 max-w-full object-contain sm:h-9 sm:w-[120px]"
+          className={`block h-[29px] w-24 max-w-full object-contain sm:h-9 sm:w-[120px] ${
+            view.stale ? "opacity-50" : ""
+          }`.trim()}
         />
       </div>
     );
@@ -180,44 +178,22 @@ function UnavailableSparkline({ className = "", contained = false, kind }) {
   );
 }
 
-async function fetchSparklineMetadata(metadataUrl, signal, requireSvg) {
+async function fetchSparkline(sparklineUrl, signal) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const request = createBoundedRequestSignal(signal);
     try {
-      const response = await fetch(metadataUrl, {
+      const response = await fetch(sparklineUrl, {
         headers: { accept: "application/json" },
         signal: request.signal,
       });
-      if (!response.ok) throw new Error(`Ticker Line metadata returned HTTP ${response.status}`);
-      const responseFailure = tickerLineResponseFailure(response.headers);
-      if (responseFailure) throw new Error(responseFailure);
-      const body = await readTickerLineTextWithLimit(response, TICKER_LINE_MAX_JSON_BYTES);
-      if (body.status === "too_large") {
-        throw new Error("Ticker Line metadata exceeded the size limit");
-      }
-      const metadata = JSON.parse(body.text);
-      if (typeof metadata.dataAsOf !== "string" || !metadata.dataAsOf) {
-        throw new Error("Ticker Line metadata did not include an as-of timestamp");
-      }
-      if (!requireSvg) return { dataAsOf: metadata.dataAsOf };
-      if (
-        typeof metadata.svg !== "string" ||
-        new TextEncoder().encode(metadata.svg).byteLength > TICKER_LINE_MAX_SVG_BYTES ||
-        !isTickerLineSvg(metadata.svg)
-      ) {
-        throw new Error("Ticker Line metadata did not include a valid SVG");
-      }
-      return {
-        dataAsOf: metadata.dataAsOf,
-        imageUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(metadata.svg)}`,
-      };
+      return await readTickerLineSparkline(response);
     } catch (error) {
       if (signal.aborted || attempt === 1) throw error;
     } finally {
       request.dispose();
     }
   }
-  throw new Error("Ticker Line metadata request failed");
+  throw new Error("Ticker Line request failed");
 }
 
 function createBoundedRequestSignal(parentSignal) {
