@@ -1,5 +1,7 @@
 import { wrapProvider } from "../providers/wrap-provider.js";
 import { getQuote } from "../providers/yahoo-finance.js";
+import { formatMoney } from "../tools/formatting.js";
+import type { StockQuote } from "../types/market.js";
 import { isZeroFilledQuote } from "./resolve.js";
 import type { MarketStateService, ReportRunRecord, ReportTemplateRecord } from "./service.js";
 
@@ -104,7 +106,7 @@ export async function generateDailyWatchlistReport(
           .slice(0, 5)
           .map(
             ({ item, quote }) =>
-              `  ${item.symbol}: ${formatSigned(quote.changePercent)}% to $${quote.price.toFixed(2)}`,
+              `  ${item.symbol}: ${formatSigned(quote.changePercent)}% to ${formatMoney(quote.price, quote.currency)}`,
           );
   const dataGapLines = dataGaps.length === 0 ? [`  None.`] : dataGaps.map((gap) => `  ${gap}`);
 
@@ -175,11 +177,11 @@ export function targetsDefaultWatchlist(config: unknown): boolean {
 }
 
 function quoteFreshnessLines(
-  quotes: Array<{ item: { symbol: string }; quote: { timestamp: number; price: number } }>,
+  quotes: Array<{ item: { symbol: string }; quote: StockQuote }>,
 ): string[] {
   return quotes.map(
     ({ item, quote }) =>
-      `  ${item.symbol}: $${quote.price.toFixed(2)} as of ${new Date(quote.timestamp).toISOString()}`,
+      `  ${item.symbol}: ${formatMoney(quote.price, quote.currency)} as of ${new Date(quote.timestamp).toISOString()}`,
   );
 }
 

@@ -6,7 +6,7 @@ import { withFallback } from "../../providers/with-fallback.js";
 import { getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { StockQuote } from "../../types/market.js";
-import { formatLargeNumber } from "../formatting.js";
+import { currencyPrefix, formatLargeNumber, formatMoney } from "../formatting.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, MSFT, TSLA)" }),
@@ -50,8 +50,7 @@ export const stockQuoteTool: AgentTool<
     });
     const sign = quote.changePercent >= 0 ? "+" : "";
     const providerName = result.provider === "alphavantage" ? "Alpha Vantage" : "Yahoo Finance";
-    const unit = !quote.currency ? "" : quote.currency === "USD" ? "$" : `${quote.currency} `;
-    const money = (value: number) => `${unit}${value.toFixed(2)}`;
+    const money = (value: number) => formatMoney(value, quote.currency);
 
     const week52 =
       quote.week52High > 0 && quote.week52Low > 0
@@ -59,7 +58,7 @@ export const stockQuoteTool: AgentTool<
         : "N/A";
     const marketCapStr =
       quote.marketCap > 0
-        ? `${unit}${formatLargeNumber(quote.marketCap)}`
+        ? `${currencyPrefix(quote.currency)}${formatLargeNumber(quote.marketCap)}`
         : `unavailable from ${providerName}`;
 
     const text = [
