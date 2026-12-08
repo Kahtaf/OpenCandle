@@ -122,6 +122,53 @@ describe("useChatRun terminal state", () => {
     expect(latestRun?.runState).toBe("failed");
   });
 
+  it("does not start a second run for a chat whose reply is still streaming", async () => {
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const transport = {
+      startChatRun: vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                stream = controller;
+                controller.enqueue(new TextEncoder().encode('data: {"type":"run.started"}\n\n'));
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          ),
+      ),
+    };
+    await act(async () =>
+      root.render(
+        React.createElement(
+          RuntimeTransportContext.Provider,
+          { value: transport },
+          React.createElement(Probe, { onRunError: vi.fn() }),
+        ),
+      ),
+    );
+    let first: Promise<unknown> | undefined;
+    await act(async () => {
+      first = latestRun?.startChatRun("Research AAPL");
+    });
+    expect(latestRun?.runState).toBe("streaming");
+
+    let second: Promise<unknown> | undefined;
+    await act(async () => {
+      second = latestRun?.startChatRun("And MSFT?");
+    });
+
+    expect(transport.startChatRun).toHaveBeenCalledTimes(1);
+    await expect(second).resolves.toEqual({ started: false, sessionId: "session-1" });
+
+    await act(async () => {
+      stream.enqueue(new TextEncoder().encode('data: {"type":"run.completed"}\n\n'));
+      stream.close();
+      await first;
+    });
+    expect(latestRun?.runState).toBe("ready");
+  });
+
   it("keeps a new run active when the previous Stop acknowledgement arrives late", async () => {
     let confirmStop!: (result: { ok: boolean; cancelled: boolean }) => void;
     const stopped = new Promise<{ ok: boolean; cancelled: boolean }>((resolve) => {
