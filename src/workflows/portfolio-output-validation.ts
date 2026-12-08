@@ -1,4 +1,4 @@
-import { portfolioUniverse } from "../routing/portfolio-universe.js";
+import { type PortfolioUniverse, portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { EvidenceRecord, ToolEvidenceOutcome } from "../runtime/evidence.js";
 import type { PromptOutputValidation, PromptValidationContext } from "../runtime/prompt-step.js";
 
@@ -110,15 +110,56 @@ const PRICING_EVIDENCE_TOOLS = new Set([
   "get_price_comparison",
 ]);
 
-const STOCK_RISK_EVIDENCE_TOOLS = new Set(["analyze_risk", "analyze_correlation"]);
-const MIXED_RISK_EVIDENCE_TOOLS = new Set([
-  "analyze_risk",
-  "analyze_correlation",
-  "get_crypto_history",
-]);
-// analyze_risk annualizes with 252 trading days, which misstates 24/7 crypto
-// series, so a crypto-only review must rest on crypto history.
-const CRYPTO_RISK_EVIDENCE_TOOLS = new Set(["get_crypto_history"]);
+type RiskAssetClass = "stock" | "crypto";
+
+interface AssetClassRiskRule {
+  /** How errors and disclosures name this class's holdings. */
+  positions: string;
+  /** Tools whose call, in any step, shows the run holds this class. */
+  fetchTools: ReadonlySet<string>;
+  /** Tools whose successful risk_review result is this class's risk evidence. */
+  riskTools: ReadonlySet<string>;
+  /** What a provider outage leaves unchecked for these holdings. */
+  unchecked: string;
+}
+
+const ASSET_CLASS_RISK: Record<RiskAssetClass, AssetClassRiskRule> = {
+  stock: {
+    positions: "stock positions",
+    fetchTools: new Set([
+      "get_stock_quote",
+      "get_stock_history",
+      "get_company_overview",
+      "analyze_risk",
+      "analyze_correlation",
+    ]),
+    riskTools: new Set(["analyze_risk", "analyze_correlation"]),
+    unchecked: "volatility, drawdown, and correlation",
+  },
+  crypto: {
+    positions: "cryptocurrency positions",
+    fetchTools: new Set(["get_crypto_price", "get_crypto_history"]),
+    // analyze_risk annualizes with 252 trading days, which misstates 24/7
+    // crypto series, so coin risk must rest on crypto history.
+    riskTools: new Set(["get_crypto_history"]),
+    unchecked: "volatility and drawdown",
+  },
+};
+
+/** The asset classes whose holdings risk_review must back with risk evidence. */
+const RISK_EVIDENCE_CLASSES: Record<PortfolioUniverse, readonly RiskAssetClass[]> = {
+  stocks_only: ["stock"],
+  stocks_and_etfs: ["stock"],
+  fund_building_blocks: ["stock"],
+  open: ["stock"],
+  stocks_and_crypto: ["stock", "crypto"],
+  crypto_only: ["crypto"],
+};
+
+const PRICE_EVIDENCE_ERROR =
+  "fetch_candidates produced no usable market price evidence from completed tool calls";
+const RISK_EVIDENCE_ERROR =
+  "risk_review produced no usable risk or correlation evidence from completed tool calls";
 
 /**
  * Build an absent-evidence guard for one portfolio workflow step.
@@ -128,43 +169,44 @@ const CRYPTO_RISK_EVIDENCE_TOOLS = new Set(["get_crypto_history"]);
  * advance. A failed guard consumes the coordinator's single repair budget with
  * a corrective tool-fetch prompt; if the retry still carries no usable
  * evidence the step fails and the run fails closed. The one exception is a
- * risk-provider outage: when risk_review attempted risk tools and every result
- * was unavailable, the step completes with a disclosed evidence gap instead.
+ * risk-provider outage: when each asset class still lacking risk evidence had
+ * its risk tools return unavailable, the step completes with a disclosed
+ * evidence gap for those classes instead.
  */
 export function createPortfolioEvidenceValidation(
   options: PortfolioEvidenceValidationOptions,
 ): PromptOutputValidation {
-  const requiredTools =
-    options.step === "fetch_candidates"
-      ? PRICING_EVIDENCE_TOOLS
-      : riskEvidenceTools(options.assetScope);
+  const repairPrompt = (errors: string[]) => buildPortfolioEvidenceRepairPrompt(errors, options);
 
+  if (options.step === "fetch_candidates") {
+    // Without prices there is no draft to disclose a gap on.
+    return {
+      validate(_rawText: string, context?: PromptValidationContext): string[] {
+        // Pricing gathered in any completed step still prices the candidates.
+        const evidence = [...(context?.currentEvidence ?? []), ...(context?.priorEvidence ?? [])];
+        return toolOutcomes(evidence, PRICING_EVIDENCE_TOOLS).includes("ok")
+          ? []
+          : [PRICE_EVIDENCE_ERROR];
+      },
+      repairPrompt,
+    };
+  }
+
+  const classes = riskEvidenceClasses(options.assetScope);
   return {
     validate(_rawText: string, context?: PromptValidationContext): string[] {
-      // Pricing gathered in any completed step still prices the candidates,
-      // but risk_review must run its own risk tools: crypto history doubles as
-      // pricing and risk evidence, so a fetch_candidates history call must not
-      // let the risk step pass without any risk-review tool call.
-      const evidence =
-        options.step === "fetch_candidates"
-          ? [...(context?.currentEvidence ?? []), ...(context?.priorEvidence ?? [])]
-          : (context?.currentEvidence ?? []);
-      if (toolOutcomes(evidence, requiredTools).includes("ok")) return [];
-      return [
-        options.step === "fetch_candidates"
-          ? "fetch_candidates produced no usable market price evidence from completed tool calls"
-          : "risk_review produced no usable risk or correlation evidence from completed tool calls",
-      ];
+      return riskEvidenceReview(classes, context).shortfalls.map(({ assetClass }) =>
+        classes.length > 1
+          ? `${RISK_EVIDENCE_ERROR} for the ${ASSET_CLASS_RISK[assetClass].positions}`
+          : RISK_EVIDENCE_ERROR,
+      );
     },
-    repairPrompt(errors: string[]): string {
-      return buildPortfolioEvidenceRepairPrompt(errors, options);
-    },
+    repairPrompt,
     evidenceGap(context: PromptValidationContext): string | undefined {
-      // Without prices there is no draft to disclose a gap on.
-      if (options.step !== "risk_review") return undefined;
-      const outcomes = toolOutcomes(context.currentEvidence, requiredTools);
-      const providerOutage = outcomes.includes("unavailable") && !outcomes.includes("ok");
-      return providerOutage ? RISK_EVIDENCE_GAP_DISCLOSURE : undefined;
+      const { required, shortfalls } = riskEvidenceReview(classes, context);
+      if (shortfalls.length === 0 || shortfalls.some(({ outage }) => !outage)) return undefined;
+      if (shortfalls.length === required.length) return RISK_EVIDENCE_GAP_DISCLOSURE;
+      return shortfalls.map(({ assetClass }) => assetClassRiskGap(assetClass)).join(" ");
     },
   };
 }
@@ -172,22 +214,60 @@ export function createPortfolioEvidenceValidation(
 const RISK_EVIDENCE_GAP_DISCLOSURE =
   "Risk check incomplete: risk metrics were unavailable from the data provider, so volatility, drawdown, and correlation were not checked for this portfolio draft. Treat the allocation as unverified and review each position's risk before investing.";
 
-function riskEvidenceTools(assetScope: string): Set<string> {
-  switch (portfolioUniverse(assetScope)) {
-    case "crypto_only":
-      return CRYPTO_RISK_EVIDENCE_TOOLS;
-    case "stocks_and_crypto":
-      return MIXED_RISK_EVIDENCE_TOOLS;
-    default:
-      // An unrecognized scope that mentions crypto may still hold coins.
-      return assetScope.toLowerCase().includes("crypto")
-        ? MIXED_RISK_EVIDENCE_TOOLS
-        : STOCK_RISK_EVIDENCE_TOOLS;
+function assetClassRiskGap(assetClass: RiskAssetClass): string {
+  const { positions, unchecked } = ASSET_CLASS_RISK[assetClass];
+  return `Risk check incomplete for the ${positions}: their risk data was unavailable from the data provider, so their ${unchecked} were not checked for this portfolio draft. Treat those positions as unverified and review their risk before investing.`;
+}
+
+function riskEvidenceClasses(assetScope: string): readonly RiskAssetClass[] {
+  const universe = portfolioUniverse(assetScope);
+  // An unrecognized scope that mentions crypto may still hold coins.
+  if (universe !== "crypto_only" && assetScope.toLowerCase().includes("crypto")) {
+    return RISK_EVIDENCE_CLASSES.stocks_and_crypto;
   }
+  return RISK_EVIDENCE_CLASSES[universe];
+}
+
+interface RiskEvidenceReview {
+  /** The classes the run holds, or every class of the scope when it fetched none. */
+  required: readonly RiskAssetClass[];
+  /** Required classes with no successful risk result in this step. */
+  shortfalls: { assetClass: RiskAssetClass; outage: boolean }[];
+}
+
+/**
+ * Check risk evidence per asset class the run holds. risk_review must run its
+ * own risk tools: crypto history doubles as pricing and risk evidence, so a
+ * fetch_candidates history call must not count as the coins' risk review.
+ */
+function riskEvidenceReview(
+  classes: readonly RiskAssetClass[],
+  context?: PromptValidationContext,
+): RiskEvidenceReview {
+  const current = context?.currentEvidence ?? [];
+  const calledTools = new Set(
+    [...(context?.priorEvidence ?? []), ...current].map(({ value }) =>
+      isPlainRecord(value) ? value.tool : undefined,
+    ),
+  );
+  const held = classes.filter((assetClass) =>
+    [...ASSET_CLASS_RISK[assetClass].fetchTools].some((tool) => calledTools.has(tool)),
+  );
+  const required = held.length > 0 ? held : classes;
+  const shortfalls = required.flatMap((assetClass) => {
+    const outcomes = toolOutcomes(current, ASSET_CLASS_RISK[assetClass].riskTools);
+    return outcomes.includes("ok")
+      ? []
+      : [{ assetClass, outage: outcomes.includes("unavailable") }];
+  });
+  return { required, shortfalls };
 }
 
 /** Outcomes of the captured calls to `tools`, in capture order. */
-function toolOutcomes(evidence: EvidenceRecord[], tools: Set<string>): ToolEvidenceOutcome[] {
+function toolOutcomes(
+  evidence: EvidenceRecord[],
+  tools: ReadonlySet<string>,
+): ToolEvidenceOutcome[] {
   const outcomes: ToolEvidenceOutcome[] = [];
   for (const record of evidence) {
     const value = isPlainRecord(record.value) ? record.value : undefined;
@@ -232,8 +312,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const ASSET_FETCH_TOOLS = new Set([...PRICING_EVIDENCE_TOOLS, ...CRYPTO_RISK_EVIDENCE_TOOLS]);
-
 /**
  * Lowercase name → holding for each asset the run's market tools fetched:
  * the tickers and provider ids the tools were called with, plus each provider
@@ -242,7 +320,7 @@ const ASSET_FETCH_TOOLS = new Set([...PRICING_EVIDENCE_TOOLS, ...CRYPTO_RISK_EVI
 function fetchedAssetNames(evidence: EvidenceRecord[]): Map<string, string> {
   const names = new Map<string, string>();
   for (const { value } of evidence) {
-    if (!isPlainRecord(value) || !ASSET_FETCH_TOOLS.has(String(value.tool))) continue;
+    if (!isPlainRecord(value) || !PRICING_EVIDENCE_TOOLS.has(String(value.tool))) continue;
     for (const name of calledAssetNames(value.args)) {
       if (!names.has(name)) names.set(name, name);
     }

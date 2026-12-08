@@ -23,6 +23,9 @@ function toolEvidence(
   };
 }
 
+const WHOLE_PORTFOLIO_RISK_GAP =
+  "Risk check incomplete: risk metrics were unavailable from the data provider, so volatility, drawdown, and correlation were not checked for this portfolio draft. Treat the allocation as unverified and review each position's risk before investing.";
+
 function context(
   currentEvidence: EvidenceRecord[],
   priorEvidence: EvidenceRecord[] = [],
@@ -143,8 +146,10 @@ describe("createPortfolioEvidenceValidation", () => {
       context([toolEvidence("get_stock_quote", "ok")], [toolEvidence("get_crypto_history", "ok")]),
     );
 
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(/no usable risk or correlation evidence/i);
+    expect(errors).toEqual([
+      expect.stringMatching(/no usable risk or correlation evidence.*stock positions/i),
+      expect.stringMatching(/no usable risk or correlation evidence.*cryptocurrency positions/i),
+    ]);
   });
 
   it("does not let risk evidence from an earlier step satisfy risk_review for an equity scope", () => {
@@ -220,6 +225,94 @@ describe("createPortfolioEvidenceValidation", () => {
     );
 
     expect(errors).toHaveLength(1);
+  });
+
+  describe("risk evidence per asset class in a mixed stock and crypto portfolio", () => {
+    const mixedRisk = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "stocks_and_crypto",
+    });
+    const fetched = [
+      toolEvidence("get_stock_quote", "ok", { args: '{"symbol":"NVDA"}' }),
+      toolEvidence("get_stock_quote", "ok", { args: '{"symbol":"MSFT"}' }),
+      toolEvidence("get_crypto_price", "unavailable", { args: '{"id":"solana"}' }),
+    ];
+    const stockRisk = [
+      toolEvidence("analyze_risk", "ok", { args: '{"symbol":"NVDA"}' }),
+      toolEvidence("analyze_risk", "ok", { args: '{"symbol":"MSFT"}' }),
+    ];
+    const cryptoHistory = (outcome: ToolEvidenceOutcome) =>
+      toolEvidence("get_crypto_history", outcome, { args: '{"id":"solana","symbol":"SOL"}' });
+
+    it("does not pass on stock risk alone when every crypto history call was unavailable", () => {
+      const step = context([...stockRisk, cryptoHistory("unavailable")], fetched);
+
+      expect(mixedRisk.validate("Risk reviewed.", step)).toEqual([
+        expect.stringMatching(/no usable risk or correlation evidence.*cryptocurrency positions/i),
+      ]);
+      const gap = mixedRisk.evidenceGap?.(step);
+      expect(gap).toMatch(/^Risk check incomplete for the cryptocurrency positions/);
+      expect(gap).not.toMatch(/stock/i);
+    });
+
+    it("fails closed when the coins were never risk-checked at all", () => {
+      const step = context(stockRisk, fetched);
+
+      expect(mixedRisk.validate("Risk reviewed.", step)).toHaveLength(1);
+      expect(mixedRisk.evidenceGap?.(step)).toBeUndefined();
+    });
+
+    it("passes when both the stocks and the coins have risk evidence", () => {
+      expect(
+        mixedRisk.validate("Risk reviewed.", context([...stockRisk, cryptoHistory("ok")], fetched)),
+      ).toEqual([]);
+    });
+
+    it("discloses the whole-portfolio gap when every risk call was unavailable", () => {
+      const step = context(
+        [
+          toolEvidence("analyze_risk", "unavailable"),
+          toolEvidence("analyze_risk", "unavailable"),
+          cryptoHistory("unavailable"),
+        ],
+        fetched,
+      );
+
+      expect(mixedRisk.validate("Risk reviewed.", step)).toHaveLength(2);
+      expect(mixedRisk.evidenceGap?.(step)).toBe(WHOLE_PORTFOLIO_RISK_GAP);
+    });
+
+    it("requires only the asset classes the run fetched", () => {
+      const stocksOnlyRun = context(stockRisk, fetched.slice(0, 2));
+
+      expect(mixedRisk.validate("Risk reviewed.", stocksOnlyRun)).toEqual([]);
+    });
+  });
+
+  it("keeps the whole-portfolio gap disclosure for a crypto-only outage", () => {
+    const validation = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "crypto_only",
+    });
+    const step = context([toolEvidence("get_crypto_history", "unavailable")]);
+
+    expect(validation.validate("Risk reviewed.", step)).toEqual([
+      "risk_review produced no usable risk or correlation evidence from completed tool calls",
+    ]);
+    expect(validation.evidenceGap?.(step)).toBe(WHOLE_PORTFOLIO_RISK_GAP);
+  });
+
+  it("keeps the whole-portfolio gap disclosure for a stock-only outage", () => {
+    const validation = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "stocks_only",
+    });
+    const step = context([toolEvidence("analyze_risk", "unavailable")]);
+
+    expect(validation.validate("Risk reviewed.", step)).toEqual([
+      "risk_review produced no usable risk or correlation evidence from completed tool calls",
+    ]);
+    expect(validation.evidenceGap?.(step)).toBe(WHOLE_PORTFOLIO_RISK_GAP);
   });
 
   it("fails closed when the validation context is missing", () => {

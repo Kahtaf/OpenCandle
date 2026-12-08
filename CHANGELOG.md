@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A stock and crypto portfolio's risk review now needs risk evidence for both its stocks and its coins, and when crypto history is unavailable the answer says the coins' risk was not checked instead of passing on the stock checks alone.
+
 - A portfolio draft shows a holding's price and estimated shares only when a price tool returned that holding's price, so a coin whose price lookup failed is marked unavailable instead of priced from web search or a guess.
 
 - The options screener's final answer now sees your own wording, so questions it does not capture as settings, such as your profit or loss if the stock falls by a given amount, get answered instead of dropped.
