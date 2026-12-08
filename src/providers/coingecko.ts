@@ -4,9 +4,17 @@ import { rateLimiter } from "../infra/rate-limiter.js";
 import type { CryptoPrice, OHLCV } from "../types/market.js";
 
 const BASE_URL = "https://api.coingecko.com/api/v3";
-const COINGECKO_HEADERS = {
-  Accept: "application/json",
-  "User-Agent": "OpenCandle/1.0 (financial analysis agent)",
+// CoinGecko counts its limit per minute, 429s included. Wait up to 30s per
+// 429 (Retry-After when sent) so the second retry lands in the next minute:
+// at most 2 x 30s = 60s of throttle wait per call.
+const COINGECKO_HTTP_OPTIONS = {
+  headers: {
+    Accept: "application/json",
+    "User-Agent": "OpenCandle/1.0 (financial analysis agent)",
+  },
+  maxRetries: 2,
+  maxRetryAfterMs: 30_000,
+  rateLimitDelayMs: 30_000,
 };
 
 interface CoinGeckoDetailResponse {
@@ -38,7 +46,7 @@ export async function getCryptoPrice(id: string): Promise<CryptoPrice> {
     await rateLimiter.acquire("coingecko");
 
     const url = `${BASE_URL}/coins/${encodeURIComponent(id)}?localization=false&tickers=false&community_data=false&developer_data=false`;
-    const data = await httpGet<CoinGeckoDetailResponse>(url, { headers: COINGECKO_HEADERS });
+    const data = await httpGet<CoinGeckoDetailResponse>(url, COINGECKO_HTTP_OPTIONS);
 
     const md = data.market_data;
     const result: CryptoPrice = {
@@ -78,7 +86,7 @@ export async function getCryptoHistory(id: string, days: number = 180): Promise<
     await rateLimiter.acquire("coingecko");
 
     const url = `${BASE_URL}/coins/${encodeURIComponent(id)}/ohlc?vs_currency=usd&days=${days}`;
-    const data = await httpGet<number[][]>(url, { headers: COINGECKO_HEADERS });
+    const data = await httpGet<number[][]>(url, COINGECKO_HTTP_OPTIONS);
 
     if (!Array.isArray(data)) throw new Error("Invalid CoinGecko OHLC response");
     let previousTimestamp = 0;
