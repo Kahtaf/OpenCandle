@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A GUI page whose live connection is slow to start keeps it and switches to live updates once it connects, instead of staying on the slower fallback until a reload, and retries a dropped connection with growing delays.
+
 - A GUI message stays in the composer, with its attachments, when the server never accepts its run because the request failed, was rejected, or was sent while the chat's previous reply was still running.
 
 - Stock history and price comparison treat an Alpha Vantage key problem or rejected symbol as one unavailable source and keep trying the remaining sources, and a rejected symbol is no longer reported as a stale key.

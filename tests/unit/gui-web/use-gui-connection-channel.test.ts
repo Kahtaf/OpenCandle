@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useGuiConnection } from "../../../gui/web/src/hooks/useGuiConnection.jsx";
+import { RuntimeTransportContext } from "../../../gui/web/src/runtime/runtime-transport-context.js";
+
+type Connection = ReturnType<typeof useGuiConnection>;
+
+type FakeChannel = {
+  readyState: number;
+  sent: string[];
+  closed: boolean;
+  deliver: (message: Record<string, unknown>) => void;
+  drop: () => void;
+  send: (message: string) => void;
+  close: () => void;
+};
+
+function createFakeTransport(bootstrapData: Record<string, unknown>) {
+  const channels: FakeChannel[] = [];
+  let resolveBootstrap: ((data: Record<string, unknown>) => void) | undefined;
+  const transport = {
+    kind: "loopback",
+    bootstrap: vi.fn(
+      () =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          resolveBootstrap = resolve;
+        }),
+    ),
+    postCommand: vi.fn(async () => bootstrapData),
+    loadSession: vi.fn(async () => bootstrapData),
+    openEventChannel: vi.fn(
+      ({ onMessage, onClose }: { onMessage: (raw: string) => void; onClose: () => void }) => {
+        const channel: FakeChannel = {
+          readyState: 1,
+          sent: [],
+          closed: false,
+          deliver: (message) => onMessage(JSON.stringify(message)),
+          drop: () => {
+            channel.readyState = 3;
+            onClose();
+          },
+          send: (message) => channel.sent.push(message),
+          close: () => {
+            channel.closed = true;
+            channel.readyState = 3;
+            onClose();
+          },
+        };
+        channels.push(channel);
+        return channel;
+      },
+    ),
+  };
+  return {
+    transport,
+    channels,
+    resolveBootstrap: (data: Record<string, unknown> = bootstrapData) => resolveBootstrap?.(data),
+  };
+}
+
+const HTTP_BOOTSTRAP = {
+  role: "writer",
+  sessionId: "http-session",
+  supportsSessionActions: true,
+  coordination: { sessionId: "http-session", writable: true },
+  catalog: { tools: [], workflows: [], providers: [] },
+  modelSetup: { requirement: "ready", providers: [], availableModels: [] },
+  sessions: [],
+  snapshot: { sessionId: "http-session", entries: [{ id: "stale-http-entry" }], events: [] },
+};
+
+const BOOT = {
+  type: "boot",
+  role: "writer",
+  sessionId: "live-session",
+  supportsSessionActions: true,
+  coordination: { sessionId: "live-session", writable: true },
+  catalog: { tools: [], workflows: [], providers: [] },
+  modelSetup: { requirement: "ready", providers: [], availableModels: [] },
+  askUserPrompts: [],
+};
+
+const LIVE_SNAPSHOT = {
+  type: "state.snapshot",
+  sessionId: "live-session",
+  entries: [{ id: "live-entry" }],
+  events: [],
+};
+
+let latest: Connection | undefined;
+let root: Root | undefined;
+let container: HTMLDivElement | undefined;
+
+function Probe() {
+  latest = useGuiConnection();
+  return null;
+}
+
+async function render(transport: unknown) {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root?.render(
+      React.createElement(
+        RuntimeTransportContext.Provider,
+        { value: transport as never },
+        React.createElement(Probe),
+      ),
+    ),
+  );
+}
+
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  latest = undefined;
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("useGuiConnection event channel (issue #334)", () => {
+  it("ends on the live socket when its boot message arrives after the fallback started", async () => {
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+
+    // The boot message is late: the HTTP fallback serves the page meanwhile.
+    await advance(1_600);
+    expect(fake.transport.bootstrap).toHaveBeenCalledTimes(1);
+    await act(async () => fake.resolveBootstrap());
+    expect(latest?.currentSessionId).toBe("http-session");
+
+    // ~3 s in, the same socket finally boots and pushes the session.
+    await advance(1_400);
+    await act(async () => {
+      fake.channels[0].deliver(BOOT);
+      fake.channels[0].deliver(LIVE_SNAPSHOT);
+    });
+
+    expect(fake.channels).toHaveLength(1);
+    expect(fake.channels[0].closed).toBe(false);
+    expect(latest?.role).toBe("writer");
+    expect(latest?.currentSessionId).toBe("live-session");
+    expect(latest?.entries).toEqual([{ id: "live-entry" }]);
+
+    // Commands now travel over the live socket, not the HTTP fallback.
+    await act(async () => {
+      latest?.send("model.setup.refresh");
+    });
+    expect(fake.channels[0].sent).toHaveLength(1);
+    expect(fake.transport.postCommand).not.toHaveBeenCalled();
+  });
+
+  it("serves commands and the post-run read over HTTP while an open socket's boot is overdue", async () => {
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+
+    // The socket is open but has not booted: nothing will be pushed over it yet.
+    await advance(1_600);
+    await act(async () => fake.resolveBootstrap());
+    await act(async () => {
+      latest?.send("model.setup.refresh");
+      latest?.syncSessionAfterRun("http-session");
+    });
+    expect(fake.channels[0].sent).toHaveLength(0);
+    expect(fake.transport.postCommand).toHaveBeenCalledTimes(1);
+    expect(fake.transport.loadSession).toHaveBeenCalledWith("http-session");
+  });
+
+  it("drops an HTTP fallback bootstrap that resolves after the socket booted", async () => {
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+
+    await advance(1_600);
+    await act(async () => {
+      fake.channels[0].deliver(BOOT);
+      fake.channels[0].deliver(LIVE_SNAPSHOT);
+    });
+    // The fallback request was already in flight; its older answer lands late.
+    await act(async () => fake.resolveBootstrap());
+
+    expect(latest?.currentSessionId).toBe("live-session");
+    expect(latest?.entries).toEqual([{ id: "live-entry" }]);
+  });
+
+  it("retries a socket that closes on the fallback with bounded backoff, keeping the fallback state", async () => {
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+
+    await advance(1_600);
+    await act(async () => fake.resolveBootstrap());
+    expect(latest?.role).toBe("writer");
+
+    const delays: number[] = [];
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const opened = fake.channels.length;
+      await act(async () => fake.channels[opened - 1].drop());
+      // The fallback keeps serving: a dropped retry is not a disconnect.
+      expect(latest?.role).toBe("writer");
+      let waited = 0;
+      while (fake.channels.length === opened) {
+        await advance(250);
+        waited += 250;
+        expect(waited).toBeLessThanOrEqual(30_000);
+      }
+      delays.push(waited);
+    }
+    // Backoff grows, then stays at its ceiling.
+    expect(delays[1]).toBeGreaterThan(delays[0]);
+    expect(delays[5]).toBe(delays[4]);
+    // One HTTP fallback load, however many socket retries.
+    expect(fake.transport.bootstrap).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fake.channels.at(-1)?.deliver(BOOT);
+      fake.channels.at(-1)?.deliver(LIVE_SNAPSHOT);
+    });
+    expect(latest?.currentSessionId).toBe("live-session");
+  });
+});
