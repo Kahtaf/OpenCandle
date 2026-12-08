@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- A model or thinking-level change to a saved GUI chat made just as its reply starts, or while another OpenCandle process is writing to it, is now refused with the existing "wait" message instead of being silently lost, so the picker always matches the model the next reply uses.
+- A model or thinking-level change to a saved GUI chat made just as its reply starts, or while another OpenCandle process is writing to it, is now refused with a "wait for the reply" or "open in another OpenCandle window" message instead of being silently lost, so the picker always matches the model the next reply uses.
 
 - A protective-put answer that labels "the 100-share multiplier" as a standard-contract assumption, or lists put contracts as "2 contracts", is no longer marked not validated.
 
