@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The model chooser includes the models supported by Pi 1.8.0.
+
 - Release validation runs in one GitHub workflow with early credential checks, bounded link retries, and parallel live suites.
 
 ## [0.15.1] - 2026-11-18
