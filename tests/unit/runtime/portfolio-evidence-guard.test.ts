@@ -811,15 +811,33 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
   const STOCK_FUND = { stocks: 99.9, bonds: 0, other: 0.1 };
   const BOND_FUND = { stocks: 0, bonds: 98.6, other: 1.4 };
   const quotes: ToolScript[] = [
-    { tool: "get_stock_quote", args: { symbol: "SPY" }, details: { price: 1, assetMix: STOCK_FUND } },
-    { tool: "get_stock_quote", args: { symbol: "QQQ" }, details: { price: 1, assetMix: STOCK_FUND } },
-    { tool: "get_stock_quote", args: { symbol: "BND" }, details: { price: 1, assetMix: BOND_FUND } },
-    { tool: "get_stock_quote", args: { symbol: "AGG" }, details: { price: 1, assetMix: BOND_FUND } },
+    {
+      tool: "get_stock_quote",
+      args: { symbol: "SPY" },
+      details: { price: 1, assetMix: STOCK_FUND },
+    },
+    {
+      tool: "get_stock_quote",
+      args: { symbol: "QQQ" },
+      details: { price: 1, assetMix: STOCK_FUND },
+    },
+    {
+      tool: "get_stock_quote",
+      args: { symbol: "BND" },
+      details: { price: 1, assetMix: BOND_FUND },
+    },
+    {
+      tool: "get_stock_quote",
+      args: { symbol: "AGG" },
+      details: { price: 1, assetMix: BOND_FUND },
+    },
   ];
   const table = (rows: Array<[string, number]>) =>
-    ["| Symbol | Allocation % |", "|---|---|", ...rows.map(([s, pct]) => `| ${s} | ${pct}% |`)].join(
-      "\n",
-    );
+    [
+      "| Symbol | Allocation % |",
+      "|---|---|",
+      ...rows.map(([s, pct]) => `| ${s} | ${pct}% |`),
+    ].join("\n");
 
   function splitHarness(
     drafts: { first: string; repaired: string },

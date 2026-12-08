@@ -1,10 +1,25 @@
 import { type PortfolioUniverse, portfolioUniverse } from "../routing/portfolio-universe.js";
+import type { StockBondSplit } from "../routing/types.js";
 import type { EvidenceRecord, ToolEvidenceOutcome } from "../runtime/evidence.js";
 import type { PromptOutputValidation, PromptValidationContext } from "../runtime/prompt-step.js";
+import type { AssetMix } from "../types/market.js";
 
 export interface PortfolioOutputConstraints {
   positionCount: number;
   maxSinglePositionPct: number;
+  stockBondSplit?: StockBondSplit;
+}
+
+/** Points either side of a requested stock or bond share that a draft may land within. */
+const STOCK_BOND_SPLIT_TOLERANCE_PCT = 5;
+
+export function formatStockBondSplit(split: StockBondSplit): string {
+  return `${formatNumber(split.stocks)}% stocks / ${formatNumber(split.bonds)}% bonds`;
+}
+
+/** The split as the constraint the steps and the validator hold a draft to. */
+export function stockBondSplitConstraint(split: StockBondSplit): string {
+  return `a ${formatStockBondSplit(split)} split within ${STOCK_BOND_SPLIT_TOLERANCE_PCT} points`;
 }
 
 interface AllocationRow {
@@ -73,6 +88,15 @@ export function validatePortfolioOutput(
     errors.push(`allocation percentages sum to ${formatNumber(total)}%; expected 100%`);
   }
 
+  if (constraints.stockBondSplit) {
+    const splitError = stockBondSplitError(
+      rows,
+      assetMixes(evidence, assetNames),
+      constraints.stockBondSplit,
+    );
+    if (splitError) errors.push(splitError);
+  }
+
   const priced = pricedHoldings(evidence, assetNames);
   for (const row of rows) {
     if (priced.has(row.holding) || !row.priceCells.some(showsNumber)) continue;
@@ -84,15 +108,114 @@ export function validatePortfolioOutput(
   return errors;
 }
 
+/**
+ * The draft's stock and bond shares, measured from each holding's asset mix,
+ * against the requested split. A holding with no asset-mix evidence could be
+ * anything, so the draft fails only when no reading of those holdings fits.
+ */
+function stockBondSplitError(
+  rows: AllocationRow[],
+  mixes: Map<string | undefined, AssetMix>,
+  split: StockBondSplit,
+): string | undefined {
+  let stocks = 0;
+  let bonds = 0;
+  let unclassified = 0;
+  const unclassifiedSymbols: string[] = [];
+  for (const row of rows) {
+    const mix = mixes.get(row.holding);
+    if (!mix) {
+      unclassified += row.percent;
+      unclassifiedSymbols.push(row.symbol);
+      continue;
+    }
+    stocks += (row.percent * mix.stocks) / 100;
+    bonds += (row.percent * mix.bonds) / 100;
+  }
+  const canReach = (share: number, target: number) =>
+    share <= target + STOCK_BOND_SPLIT_TOLERANCE_PCT &&
+    share + unclassified >= target - STOCK_BOND_SPLIT_TOLERANCE_PCT;
+  if (canReach(stocks, split.stocks) && canReach(bonds, split.bonds)) return undefined;
+
+  const share = (low: number) =>
+    unclassified > 0
+      ? `${Math.round(low)}-${Math.round(low + unclassified)}%`
+      : `${Math.round(low)}%`;
+  const gap =
+    unclassified > 0 ? ` (no asset-class data for ${unclassifiedSymbols.join(", ")})` : "";
+  return `stock/bond split is ${share(stocks)} stocks / ${share(bonds)} bonds${gap}; requested ${formatStockBondSplit(split)} within ${STOCK_BOND_SPLIT_TOLERANCE_PCT} points`;
+}
+
+/** Each fetched holding's asset mix, as a successful tool result reported it. */
+function assetMixes(
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): Map<string | undefined, AssetMix> {
+  const mixes = new Map<string | undefined, AssetMix>();
+  for (const { value } of evidence) {
+    if (!isPlainRecord(value) || value.outcome !== "ok" || !value.assetMix) continue;
+    for (const name of calledAssetNames(value.args)) {
+      mixes.set(assetNames.get(name), value.assetMix as AssetMix);
+    }
+  }
+  return mixes;
+}
+
+/**
+ * Whether `positionCount` positions capped at `maxSinglePositionPct` can hold
+ * the split within tolerance when each position is all stocks or all bonds.
+ */
+function stockBondSplitFits({
+  positionCount,
+  maxSinglePositionPct: cap,
+  stockBondSplit: split,
+}: PortfolioOutputConstraints): boolean {
+  if (!split) return true;
+  for (let stockPositions = 0; stockPositions <= positionCount; stockPositions += 1) {
+    const bondPositions = positionCount - stockPositions;
+    const lowest = Math.max(
+      split.stocks - STOCK_BOND_SPLIT_TOLERANCE_PCT,
+      100 - bondPositions * cap,
+    );
+    const highest = Math.min(split.stocks + STOCK_BOND_SPLIT_TOLERANCE_PCT, stockPositions * cap);
+    if (lowest <= highest) return true;
+  }
+  return false;
+}
+
+/**
+ * The final-table check for the synthesize step. A split the positions and
+ * cap cannot hold is disclosed instead of failing the run, once the repaired
+ * table meets every other constraint.
+ */
+export function createPortfolioOutputValidation(
+  constraints: PortfolioOutputConstraints,
+  assetScope: string,
+): PromptOutputValidation {
+  const { stockBondSplit, ...withoutSplit } = constraints;
+  return {
+    validate: (rawText, context) => validatePortfolioOutput(rawText, constraints, context),
+    repairPrompt: (errors) => buildPortfolioRepairPrompt(errors, constraints, assetScope),
+    evidenceGap(context, rawText) {
+      if (!stockBondSplit || stockBondSplitFits(constraints)) return undefined;
+      if (validatePortfolioOutput(rawText, withoutSplit, context).length > 0) return undefined;
+      return `The requested ${formatStockBondSplit(stockBondSplit)} split was not met. ${constraints.positionCount} positions capped at ${formatNumber(constraints.maxSinglePositionPct)}% each cannot hold it when each position is all stocks or all bonds, so check the stock and bond shares in the table before investing.`;
+    },
+  };
+}
+
 export function buildPortfolioRepairPrompt(
   errors: string[],
   constraints: PortfolioOutputConstraints,
   assetScope: string,
 ): string {
+  const split = constraints.stockBondSplit
+    ? `, ${stockBondSplitConstraint(constraints.stockBondSplit)}`
+    : "";
   return `Your final portfolio table failed deterministic validation:
 ${errors.map((error) => `- ${error}`).join("\n")}
 
-Revise the final portfolio draft now. Return a complete replacement allocation table with exactly ${constraints.positionCount} positions from the hard asset scope "${assetScope}", no position above ${formatNumber(constraints.maxSinglePositionPct)}%, and percentages that arithmetically sum to 100%. Recalculate dollar amounts and estimated shares from the corrected percentages. Do not claim validation passed until the displayed table satisfies every check. Do not make new tool calls.`;
+Revise the final portfolio draft now. Return a complete replacement allocation table with exactly ${constraints.positionCount} positions from the hard asset scope "${assetScope}", no position above ${formatNumber(constraints.maxSinglePositionPct)}%${split}, and percentages that arithmetically sum to 100%. Recalculate dollar amounts and estimated shares from the corrected percentages. Do not claim validation passed until the displayed table satisfies every check. Do not make new tool calls.`;
 }
 
 export type PortfolioEvidenceStep = "fetch_candidates" | "risk_review";

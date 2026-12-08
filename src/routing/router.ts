@@ -290,6 +290,7 @@ export function postProcessRouterOutput(
       assetScope: output.entities.assetScope ?? extracted.assetScope,
       positionCount: output.entities.positionCount ?? extracted.positionCount,
       maxSinglePositionPct: output.entities.maxSinglePositionPct ?? extracted.maxSinglePositionPct,
+      stockBondSplit: extracted.stockBondSplit,
       compareMetrics: mergeStringArrays(output.entities.compareMetrics, extracted.compareMetrics),
       direction: output.entities.direction ?? extracted.direction,
       optionStrategy: output.entities.optionStrategy ?? extracted.optionStrategy,

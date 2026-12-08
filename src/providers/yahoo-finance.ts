@@ -8,7 +8,7 @@ import { rateLimiter } from "../infra/rate-limiter.js";
 import { normalizeCurrencyUnit } from "../portfolio/currency-unit.js";
 import { computeGreeks } from "../tools/options/greeks.js";
 import type { CompanyOverview, FinancialStatement } from "../types/fundamentals.js";
-import type { OHLCV, StockQuote } from "../types/market.js";
+import type { AssetMix, OHLCV, StockQuote } from "../types/market.js";
 import type {
   OptionContract,
   OptionsChain,
@@ -99,6 +99,8 @@ interface YahooQuoteSummaryResult {
     totalRevenue?: YahooNumber;
   };
   topHoldings?: {
+    stockPosition?: YahooNumber;
+    bondPosition?: YahooNumber;
     holdings?: Array<{
       symbol?: string;
       holdingName?: string;
@@ -240,6 +242,9 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
         typeof meta.currency === "string" && meta.currency.trim() !== ""
           ? meta.currency.trim().toUpperCase()
           : null,
+      ...(typeof meta.instrumentType === "string" && meta.instrumentType !== ""
+        ? { instrumentType: meta.instrumentType }
+        : {}),
     };
 
     if (isZeroResultQuote(quote)) {
@@ -646,6 +651,47 @@ export async function getFundHoldings(symbol: string): Promise<FundHoldings> {
     if (stale) return stale.value;
     throw error;
   }
+}
+
+/** A fund's stock, bond and other shares of its holdings, from Yahoo's fund composition. */
+export async function getFundAssetMix(symbol: string): Promise<AssetMix> {
+  const normalizedSymbol = symbol.toUpperCase();
+  const cacheKey = `yahoo:fund-asset-mix:${normalizedSymbol}`;
+  const cached = cache.get<AssetMix>(cacheKey);
+  if (cached) return cached;
+
+  await rateLimiter.acquire("yahoo");
+  const composition = await getFundCompositionSummary(normalizedSymbol);
+  const stocks = yahooNumber(composition?.stockPosition);
+  const bonds = yahooNumber(composition?.bondPosition);
+  if (stocks === undefined || bonds === undefined || stocks + bonds <= 0) {
+    throw new Error(`Yahoo Finance: no fund composition returned for ${normalizedSymbol}`);
+  }
+  const percent = (share: number) => Math.round(share * 10_000) / 100;
+  const mix: AssetMix = {
+    stocks: percent(stocks),
+    bonds: percent(bonds),
+    other: percent(Math.max(0, 1 - stocks - bonds)),
+  };
+  cache.set(cacheKey, mix, TTL.FUNDAMENTALS);
+  return mix;
+}
+
+async function getFundCompositionSummary(
+  symbol: string,
+): Promise<YahooQuoteSummaryResult["topHoldings"]> {
+  try {
+    const result = (await getYahooFinance2Client().quoteSummary(
+      symbol,
+      { modules: ["topHoldings"] },
+      { validateResult: false },
+    )) as YahooQuoteSummaryResult;
+    if (result.topHoldings) return result.topHoldings;
+  } catch {
+    // Fall through to the raw endpoint.
+  }
+  const data = await getYahooQuoteSummary(symbol, "topHoldings");
+  return data.quoteSummary.result?.[0]?.topHoldings;
 }
 
 async function getFundHoldingsSummary(symbol: string): Promise<YahooQuoteSummaryResponse> {

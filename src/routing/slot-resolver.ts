@@ -124,6 +124,10 @@ export function resolvePortfolioSlots(
   sources.maxSinglePositionPct = maxPct.source;
   if (maxPct.source === "default") defaultsUsed.push("maxSinglePositionPct");
 
+  // Only the request itself states a split; it has no default or preference.
+  const { stockBondSplit } = entities;
+  if (stockBondSplit) sources.stockBondSplit = "user";
+
   return {
     resolved: {
       budget,
@@ -132,6 +136,7 @@ export function resolvePortfolioSlots(
       assetScope: scope.value,
       positionCount: count.value,
       maxSinglePositionPct: maxPct.value,
+      ...(stockBondSplit ? { stockBondSplit } : {}),
     },
     sources,
     defaultsUsed,

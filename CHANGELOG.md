@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A portfolio request that states a stock/bond split, such as "60/40 stock and bond" or "70% stocks, 30% bonds", now gets an allocation checked against that split using each fund's reported stock and bond holdings, and when the position count and cap cannot hold the split the answer says so.
+
 - Crypto history calls now always name the ticker shown for the coin, so a portfolio coin priced only from its history keeps that price instead of being marked unavailable.
 
 - A stock and crypto portfolio's risk review now needs risk evidence for both its stocks and its coins, and when crypto history is unavailable the answer says the coins' risk was not checked instead of passing on the stock checks alone.

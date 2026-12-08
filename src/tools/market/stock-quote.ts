@@ -3,9 +3,10 @@ import { getConfig } from "../../config.js";
 import { buildFreshnessStamp, type FreshnessStamp, formatAsOfLine } from "../../infra/freshness.js";
 import { getGlobalQuote } from "../../providers/alpha-vantage.js";
 import { withFallback } from "../../providers/with-fallback.js";
-import { getQuote } from "../../providers/yahoo-finance.js";
+import { wrapProvider } from "../../providers/wrap-provider.js";
+import { getFundAssetMix, getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
-import type { StockQuote } from "../../types/market.js";
+import type { AssetMix, StockQuote } from "../../types/market.js";
 import { currencyPrefix, formatLargeNumber, formatMoney } from "../formatting.js";
 
 const params = Type.Object({
@@ -14,7 +15,7 @@ const params = Type.Object({
 
 export const stockQuoteTool: AgentTool<
   typeof params,
-  (StockQuote & { freshness: FreshnessStamp }) | null
+  (StockQuote & { assetMix?: AssetMix; freshness: FreshnessStamp }) | null
 > = {
   name: "get_stock_quote",
   label: "Stock Quote",
@@ -42,6 +43,7 @@ export const stockQuoteTool: AgentTool<
       };
     }
     const quote = result.data;
+    const assetMix = await quoteAssetMix(quote);
     const freshness = buildFreshnessStamp({
       asOf: quote.asOf,
       cached: result.cached,
@@ -67,9 +69,31 @@ export const stockQuoteTool: AgentTool<
       `Volume: ${quote.volume.toLocaleString()} | Market Cap: ${marketCapStr}`,
       `52W Range: ${week52}`,
       ...(quote.currency ? [] : [`Currency: not reported by ${providerName}`]),
+      ...(assetMix && quote.instrumentType !== "EQUITY"
+        ? [
+            `Asset mix: ${formatPercent(assetMix.stocks)} stocks, ${formatPercent(assetMix.bonds)} bonds, ${formatPercent(assetMix.other)} other`,
+          ]
+        : []),
       formatAsOfLine(freshness),
     ].join("\n");
 
-    return { content: [{ type: "text", text }], details: { ...quote, freshness } };
+    return {
+      content: [{ type: "text", text }],
+      details: { ...quote, ...(assetMix ? { assetMix } : {}), freshness },
+    };
   },
 };
+
+const FUND_INSTRUMENT_TYPES = new Set(["ETF", "MUTUALFUND"]);
+
+/** A company share is all stocks; a fund reports what its holdings are. */
+async function quoteAssetMix(quote: StockQuote): Promise<AssetMix | undefined> {
+  if (quote.instrumentType === "EQUITY") return { stocks: 100, bonds: 0, other: 0 };
+  if (!quote.instrumentType || !FUND_INSTRUMENT_TYPES.has(quote.instrumentType)) return undefined;
+  const result = await wrapProvider("yahoo", () => getFundAssetMix(quote.symbol));
+  return result.status === "ok" ? result.data : undefined;
+}
+
+function formatPercent(value: number): string {
+  return `${Number(value.toFixed(1))}%`;
+}

@@ -1,5 +1,5 @@
 import { FINANCE_ACRONYM_DICTIONARY } from "./symbol-disambiguator.js";
-import type { ExtractedEntities } from "./types.js";
+import type { ExtractedEntities, StockBondSplit } from "./types.js";
 
 const COMMON_WORDS = new Set([
   "I",
@@ -216,6 +216,7 @@ export function extractEntities(input: string): ExtractedEntities {
     assetScope: extractAssetScope(input),
     positionCount: extractPositionCount(input),
     maxSinglePositionPct: extractMaxSinglePositionPct(input),
+    stockBondSplit: extractStockBondSplit(input, symbols),
     compareMetrics: extractCompareMetrics(input),
   };
 }
@@ -604,6 +605,58 @@ function extractMaxSinglePositionPct(input: string): number | undefined {
   if (!match) return undefined;
   const percent = Number(match[1]);
   return percent > 0 && percent <= 100 ? percent : undefined;
+}
+
+const STOCK_WORD = "(?:stocks?|equit(?:y|ies))";
+const BOND_WORD = String.raw`(?:bonds?|fixed[\s-]income)`;
+const IS_STOCK_WORD = new RegExp(`^${STOCK_WORD}$`, "i");
+const PAIR_JOIN = String.raw`\s*(?:\/|-|&|and)\s*`;
+/** "stock and bond" or "bond/stock"; group 1 is set when stocks come first. */
+const CLASS_PAIR = `(?:(${STOCK_WORD})${PAIR_JOIN}${BOND_WORD}|${BOND_WORD}${PAIR_JOIN}${STOCK_WORD})`;
+/** The pair a ratio names: right after it, or just before it with a short lead-in. */
+const CLASS_PAIR_AFTER = new RegExp(String.raw`^\s*${CLASS_PAIR}`, "i");
+const CLASS_PAIR_BEFORE = new RegExp(String.raw`${CLASS_PAIR}[^\d.]{0,20}$`, "i");
+const SPLIT_RATIO = /\b(\d{1,3})\s*\/\s*(\d{1,3})\b/g;
+/** A percentage of one class, allowing up to two qualifiers ("50% US large-cap stocks"). */
+const CLASS_PERCENT = new RegExp(
+  String.raw`\b(\d{1,3}(?:\.\d+)?)\s*%\s*(?:(?:in|into|of)\s+)?(?:(?!and\b|or\b)[a-z-]+\s+){0,2}?(${STOCK_WORD}|${BOND_WORD})\b`,
+  "gi",
+);
+
+/**
+ * A stock/bond split the user states: a ratio naming both classes ("60/40
+ * stock and bond", "stocks and bonds 75/25"), a bare ratio portfolio ("an
+ * 80/20 portfolio") when no tickers are named, or one percentage per class
+ * that together make 100% ("70% stocks, 30% bonds").
+ */
+function extractStockBondSplit(input: string, symbols: string[]): StockBondSplit | undefined {
+  for (const match of input.matchAll(SPLIT_RATIO)) {
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    if (first + second !== 100) continue;
+    const start = match.index ?? 0;
+    const after = input.slice(start + match[0].length);
+    const pair = after.match(CLASS_PAIR_AFTER) ?? input.slice(0, start).match(CLASS_PAIR_BEFORE);
+    if (pair) {
+      return pair[1] ? { stocks: first, bonds: second } : { stocks: second, bonds: first };
+    }
+    // "a 60/40 portfolio" names a stock/bond split by convention, unless the
+    // ratio divides named tickers ("a 50/50 portfolio of AAPL and MSFT").
+    if (symbols.length === 0 && /^\s*(?:portfolio|allocation|mix)\b/i.test(after)) {
+      return { stocks: first, bonds: second };
+    }
+  }
+
+  let stocks = 0;
+  let bonds = 0;
+  for (const match of input.matchAll(CLASS_PERCENT)) {
+    const percent = Number(match[1]);
+    if (IS_STOCK_WORD.test(match[2])) stocks += percent;
+    else bonds += percent;
+  }
+  return stocks > 0 && bonds > 0 && Math.abs(stocks + bonds - 100) < 0.01
+    ? { stocks, bonds }
+    : undefined;
 }
 
 function extractCompareMetrics(input: string): string[] | undefined {
