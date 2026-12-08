@@ -5,9 +5,11 @@ import {
   computeMaxDrawdown,
   computeRiskMetrics,
   computeVaR,
+  periodsPerYear,
   riskAnalysisTool,
 } from "../../../src/tools/portfolio/risk-analysis.js";
 import aaplHistory5y from "../../fixtures/yahoo/AAPL-history-5y.json";
+import btcHistory1y from "../../fixtures/yahoo/BTC-USD-history-1y.json";
 
 describe("computeDailyReturns", () => {
   it("computes percentage returns", () => {
@@ -72,7 +74,7 @@ describe("computeRiskMetrics", () => {
       prices.push(prices[i - 1] * (1 + (Math.random() - 0.48) * 0.02));
     }
 
-    const metrics = computeRiskMetrics("TEST", prices);
+    const metrics = computeRiskMetrics("TEST", prices, 252);
     expect(metrics.symbol).toBe("TEST");
     expect(typeof metrics.annualizedReturn).toBe("number");
     expect(typeof metrics.annualizedVolatility).toBe("number");
@@ -85,19 +87,19 @@ describe("computeRiskMetrics", () => {
 
   it("ascending prices give positive annualized return", () => {
     const prices = Array.from({ length: 252 }, (_, i) => 100 + i * 0.5);
-    const metrics = computeRiskMetrics("UP", prices);
+    const metrics = computeRiskMetrics("UP", prices, 252);
     expect(metrics.annualizedReturn).toBeGreaterThan(0);
     expect(metrics.sharpeRatio).toBeGreaterThan(0);
   });
 
   it("descending prices give negative annualized return", () => {
     const prices = Array.from({ length: 252 }, (_, i) => 200 - i * 0.5);
-    const metrics = computeRiskMetrics("DOWN", prices);
+    const metrics = computeRiskMetrics("DOWN", prices, 252);
     expect(metrics.annualizedReturn).toBeLessThan(0);
   });
 
   it("throws when no usable returns remain after zero-close filtering", () => {
-    expect(() => computeRiskMetrics("ZERO", [0, 0, 0])).toThrow(
+    expect(() => computeRiskMetrics("ZERO", [0, 0, 0], 252)).toThrow(
       "insufficient usable price history",
     );
   });
@@ -138,5 +140,87 @@ describe("riskAnalysisTool lookback window", () => {
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("range=1y");
     expect(text.split("\n")[0]).toContain("(1y lookback:");
+  });
+});
+
+function isoDates(start: string, count: number, keep: (day: Date) => boolean): string[] {
+  const dates: string[] = [];
+  for (let day = new Date(`${start}T00:00:00Z`); dates.length < count; ) {
+    if (keep(day)) dates.push(day.toISOString().slice(0, 10));
+    day = new Date(day.getTime() + 86_400_000);
+  }
+  return dates;
+}
+
+const weekday = (day: Date) => day.getUTCDay() !== 0 && day.getUTCDay() !== 6;
+
+describe("periodsPerYear", () => {
+  it("uses 252 for a weekday-only series, holidays included", () => {
+    const holidays = new Set([
+      "2025-01-01",
+      "2025-01-20",
+      "2025-02-17",
+      "2025-04-18",
+      "2025-05-26",
+    ]);
+    const dates = isoDates(
+      "2025-01-01",
+      250,
+      (day) => weekday(day) && !holidays.has(day.toISOString().slice(0, 10)),
+    );
+    expect(periodsPerYear(dates)).toBe(252);
+  });
+
+  it("uses 252 for the shortest weekday window the tool accepts", () => {
+    expect(periodsPerYear(isoDates("2025-03-03", 30, weekday))).toBe(252);
+  });
+
+  it("uses 365 for a series with a bar every calendar day", () => {
+    expect(periodsPerYear(isoDates("2025-01-01", 365, () => true))).toBe(365);
+  });
+
+  it("still uses 365 when a 24/7 series is missing a few days", () => {
+    const dates = isoDates("2025-01-01", 365, () => true).filter((_, i) => i % 20 !== 7);
+    expect(periodsPerYear(dates)).toBe(365);
+  });
+});
+
+describe("riskAnalysisTool annualization", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    cache.clear();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("annualizes a 24/7 crypto series with 365 periods per year", async () => {
+    globalThis.fetch = vi.fn(async () => Response.json(btcHistory1y)) as unknown as typeof fetch;
+
+    const result = await riskAnalysisTool.execute("risk-btc", { symbol: "BTC-USD" });
+    const text = (result.content[0] as { text: string }).text;
+
+    // Hand-computed from the fixture closes: mean and population stddev of simple daily returns × 365.
+    expect(result.details?.annualizedVolatility).toBeCloseTo(0.478643, 5);
+    expect(result.details?.annualizedReturn).toBeCloseTo(-0.55367, 5);
+    expect(result.details?.sharpeRatio).toBeCloseTo(-1.26121, 5);
+    expect(result.details?.periodsPerYear).toBe(365);
+    expect(text).toContain("Annualized with 365 periods/year");
+  });
+
+  it("keeps the 252-day results for a stock series", async () => {
+    globalThis.fetch = vi.fn(async () => Response.json(aaplHistory5y)) as unknown as typeof fetch;
+
+    const result = await riskAnalysisTool.execute("risk-aapl", { symbol: "AAPL", period: "5y" });
+    const text = (result.content[0] as { text: string }).text;
+
+    expect(result.details?.annualizedVolatility).toBeCloseTo(0.11892443676532792, 12);
+    expect(result.details?.annualizedReturn).toBeCloseTo(0.15602947310296827, 12);
+    expect(result.details?.sharpeRatio).toBeCloseTo(0.8915701094485307, 12);
+    expect(result.details?.periodsPerYear).toBe(252);
+    expect(text).toContain("Annualized with 252 periods/year");
   });
 });

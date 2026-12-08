@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCurrencyUnit } from "../../../src/portfolio/currency-unit.js";
+import {
+  normalizeCurrencyUnit,
+  parseReportingCurrency,
+} from "../../../src/portfolio/currency-unit.js";
 
 describe("explicit currency units", () => {
   it.each([
@@ -17,4 +20,17 @@ describe("explicit currency units", () => {
       expect(normalizeCurrencyUnit(unit)).toBeNull();
     },
   );
+});
+
+describe("statement reporting currency", () => {
+  it.each([
+    ["EUR", "EUR"],
+    [" USD ", "USD"],
+    ["GBp", null],
+    ["", null],
+    [undefined, null],
+    [42, null],
+  ])("parses %j as %j", (raw, currency) => {
+    expect(parseReportingCurrency(raw)).toBe(currency);
+  });
 });

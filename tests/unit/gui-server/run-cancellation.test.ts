@@ -167,7 +167,7 @@ describe("GUI active run cancellation registry", () => {
     const registry = createGuiRunRegistry();
     const first = registry.start({ sessionId: "session-1", actionId: "chat-1" })!;
 
-    // This is the race window before activeRunSessionIds is set: the second
+    // The session is busy from admission: a second concurrent start
     // request must be rejected, not silently replace the first run's tracking.
     const second = registry.start({ sessionId: "session-1", actionId: "chat-2" });
     expect(second).toBeNull();

@@ -325,6 +325,7 @@ describe("LSE provider", () => {
       totalDebt: 112_377_000_000,
       cashAndEquivalents: 35_934_000_000,
       sharesOutstanding: 14_948_500_000,
+      currency: "USD",
     });
     expect(fetchMock).toHaveBeenCalledOnce();
   });

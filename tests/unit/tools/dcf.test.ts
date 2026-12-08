@@ -17,7 +17,10 @@ import lseBalance from "../../fixtures/lse/financial-reports-AAPL-balance.json";
 import lseCashflow from "../../fixtures/lse/financial-reports-AAPL-cashflow.json";
 import lseIncome from "../../fixtures/lse/financial-reports-AAPL-income.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import eurUsdFixture from "../../fixtures/yahoo/EURUSD-fx.json";
+import gbpUsdFixture from "../../fixtures/yahoo/GBPUSD-fx.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
+import vodV7QuoteFixture from "../../fixtures/yahoo/VOD.L-v7-quote.json";
 import yahooFundamentals from "../../fixtures/yahoo-finance2/fundamentals-timeseries-AAPL.json";
 import { lseCsvResponse, lseUsageFixture } from "../../support/lse.js";
 
@@ -220,16 +223,33 @@ const staleStatement: FinancialStatement = {
   totalDebt: 112_377_000_000,
   cashAndEquivalents: 35_934_000_000,
   sharesOutstanding: 14_948_500_000,
+  currency: "USD",
 };
 
 interface FetchState {
   lse: "fixtures" | "fail" | "incomplete";
   av: "fixtures" | "fail" | "overview-missing";
   yahooFinancials: "fixture" | "fail";
-  quote: "fixture" | "zero-price" | "zero-market-cap" | "london";
+  quote: "fixture" | "zero-price" | "zero-market-cap" | "london" | "no-currency";
   lseIncome: typeof lseIncome;
   balance: typeof balanceFixture;
+  /** Overrides `reportedCurrency` on every Alpha Vantage statement row; null removes it. */
+  avReportedCurrency?: string | null;
+  /** Yahoo FX chart responses keyed by symbol; a missing symbol answers 404. */
+  fx: Record<string, typeof eurUsdFixture>;
   calls: string[];
+}
+
+function withReportedCurrency<T extends { annualReports: Array<Record<string, unknown>> }>(
+  fixture: T,
+): T {
+  if (state.avReportedCurrency === undefined) return fixture;
+  const copy = structuredClone(fixture);
+  for (const report of copy.annualReports) {
+    if (state.avReportedCurrency === null) delete report.reportedCurrency;
+    else report.reportedCurrency = state.avReportedCurrency;
+  }
+  return copy;
 }
 
 let state: FetchState;
@@ -249,10 +269,21 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
     return Promise.resolve(jsonResponse(yahooFundamentals));
   }
 
+  const chartSymbol = /\/v8\/finance\/chart\/([^?]+)/.exec(url)?.[1];
+  if (chartSymbol && decodeURIComponent(chartSymbol).endsWith("=X")) {
+    const fixture = state.fx[decodeURIComponent(chartSymbol)];
+    if (!fixture) return Promise.resolve(jsonResponse({}, 404));
+    const fresh = structuredClone(fixture);
+    fresh.chart.result[0]!.meta.regularMarketTime = Math.floor(Date.now() / 1000);
+    return Promise.resolve(jsonResponse(fresh));
+  }
+
   if (url.includes("/v8/finance/chart/")) {
     if (state.quote === "london") return Promise.resolve(jsonResponse(vodChartFixture));
     const quote = structuredClone(quoteFixture);
     if (state.quote === "zero-price") quote.chart.result[0].meta.regularMarketPrice = 0;
+    if (state.quote === "no-currency")
+      delete (quote.chart.result[0].meta as { currency?: string }).currency;
     return Promise.resolve(jsonResponse(quote));
   }
 
@@ -266,9 +297,12 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
     }
     if (state.av === "fail") return Promise.resolve(jsonResponse({}, 400));
     if (fn === "EARNINGS") return Promise.resolve(jsonResponse(earningsFixture));
-    if (fn === "INCOME_STATEMENT") return Promise.resolve(jsonResponse(incomeFixture));
-    if (fn === "BALANCE_SHEET") return Promise.resolve(jsonResponse(state.balance));
-    if (fn === "CASH_FLOW") return Promise.resolve(jsonResponse(cashFlowFixture));
+    if (fn === "INCOME_STATEMENT")
+      return Promise.resolve(jsonResponse(withReportedCurrency(incomeFixture)));
+    if (fn === "BALANCE_SHEET")
+      return Promise.resolve(jsonResponse(withReportedCurrency(state.balance)));
+    if (fn === "CASH_FLOW")
+      return Promise.resolve(jsonResponse(withReportedCurrency(cashFlowFixture)));
   }
 
   if (url.includes("download.londonstrategicedge.com")) {
@@ -322,12 +356,15 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       quote: "fixture",
       lseIncome,
       balance: structuredClone(balanceFixture),
+      fx: {},
       calls: [],
     };
     vi.stubGlobal("fetch", vi.fn(handleFetch));
     yahooQuote.mockReset();
     yahooQuote.mockImplementation(async () =>
-      state.quote === "zero-market-cap" ? {} : { marketCap: 2_780_000_000_000 },
+      state.quote === "zero-market-cap"
+        ? { financialCurrency: "USD" }
+        : { marketCap: 2_780_000_000_000, financialCurrency: "USD" },
     );
   });
 
@@ -532,6 +569,140 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(textContent(result)).not.toContain("Current Price: $");
   });
 
+  describe("statement and quote currencies", () => {
+    const anyUpside = /Upside\/Downside: [+-]?\d/;
+
+    it("refuses the upside when EUR statements meet a GBP quote and no FX rate is available", async () => {
+      state.lse = "fail";
+      state.avReportedCurrency = "EUR";
+      state.quote = "london";
+
+      const result = await dcfTool.execute("t", { symbol: "VOD.L" });
+      const text = textContent(result);
+
+      expect(text).toContain("Current Price: GBP 1.08");
+      expect(text).toMatch(/Intrinsic Value: EUR \d/);
+      expect(text).toContain("Free Cash Flow: EUR ");
+      expect(text).not.toMatch(anyUpside);
+      expect(text).not.toMatch(/Margin of Safety: [+-]?\d/);
+      expect(text).toContain("statements report in EUR and the quote is in GBP");
+      expect(text).toContain("no current EUR→GBP exchange rate was available");
+      expect(text).toContain("Do not convert with an assumed exchange rate");
+      expect(text).not.toContain("$");
+      expect(toolDetails(result)).toMatchObject({
+        currency: "EUR",
+        priceCurrency: "GBP",
+        upside: null,
+        marginOfSafety: null,
+      });
+    });
+
+    it("converts EUR intrinsic value to GBP with Yahoo FX before comparing it with a GBP quote", async () => {
+      state.lse = "fail";
+      state.avReportedCurrency = "EUR";
+      state.quote = "london";
+      state.fx = { "EURUSD=X": eurUsdFixture, "GBPUSD=X": gbpUsdFixture };
+
+      const result = await dcfTool.execute("t", { symbol: "VOD.L" });
+      const text = textContent(result);
+      const details = toolDetails(result);
+      // EURUSD 1.25 and GBPUSD 2 make 1 EUR = 0.625 GBP.
+      const converted = details.intrinsicValue * 0.625;
+
+      expect(text).toContain(
+        `Intrinsic Value: EUR ${details.intrinsicValue.toFixed(2)} (GBP ${converted.toFixed(2)} at 1 EUR = 0.6250 GBP from Yahoo Finance EURUSD=X and GBPUSD=X`,
+      );
+      expect(text).toMatch(/Upside\/Downside: [+-]\d+\.\d%/);
+      expect(text).not.toContain("Currency mismatch");
+      expect(text).not.toContain("$");
+      expect(details.intrinsicValueInPriceCurrency).toBeCloseTo(converted, 10);
+      expect(details.upside).toBeCloseTo((converted - 1.08) / 1.08, 10);
+      expect(details.marginOfSafety).toBeCloseTo((converted - 1.08) / converted, 10);
+      expect(details.fx).toMatchObject({ source: "EUR", target: "GBP", rate: 0.625 });
+    });
+
+    it("refuses the upside when Yahoo statements report in EUR for a GBP quote", async () => {
+      state.lse = "fail";
+      state.av = "fail";
+      state.quote = "london";
+      yahooQuote.mockResolvedValue(vodV7QuoteFixture.quoteResponse.result[0]);
+
+      const result = await dcfTool.execute("t", { symbol: "VOD.L" });
+      const text = textContent(result);
+
+      expect(text).toContain("Financial statements source: Yahoo Finance");
+      expect(text).toMatch(/Intrinsic Value: EUR \d/);
+      expect(text).not.toMatch(anyUpside);
+      expect(text).toContain("statements report in EUR and the quote is in GBP");
+      expect(toolDetails(result)?.upside).toBeNull();
+    });
+
+    it("refuses the upside when the statements state no reporting currency", async () => {
+      state.lse = "fail";
+      state.avReportedCurrency = null;
+
+      const result = await dcfTool.execute("t", { symbol: "AAPL" });
+      const text = textContent(result);
+
+      expect(text).toContain("Current Price: $178.72");
+      expect(text).not.toMatch(anyUpside);
+      expect(text).toContain("statements do not state a reporting currency");
+      expect(toolDetails(result)).toMatchObject({ currency: null, upside: null });
+    });
+
+    it("refuses the upside when the quote states no currency", async () => {
+      state.quote = "no-currency";
+
+      const result = await dcfTool.execute("t", { symbol: "AAPL" });
+      const text = textContent(result);
+
+      expect(text).toMatch(/Intrinsic Value: \$\d/);
+      expect(text).not.toMatch(anyUpside);
+      expect(text).toContain("statements report in USD and the quote states no currency");
+      expect(toolDetails(result)).toMatchObject({ priceCurrency: null, upside: null });
+    });
+
+    it.each([
+      ["London Strategic Edge", "fixtures", "fixtures"],
+      ["Alpha Vantage", "fail", "fixtures"],
+      ["Yahoo Finance", "fail", "fail"],
+    ] as const)("keeps the USD upside for USD statements from %s", async (source, lse, av) => {
+      state.lse = lse;
+      state.av = av;
+
+      const result = await dcfTool.execute("t", { symbol: "AAPL" });
+      const text = textContent(result);
+      const details = toolDetails(result);
+
+      expect(text).toContain(`Financial statements source: ${source}`);
+      expect(text).toMatch(/Intrinsic Value: \$\d/);
+      expect(text).toMatch(/Upside\/Downside: [+-]\d+\.\d%/);
+      expect(text).toMatch(/Margin of Safety: -?\d+\.\d%/);
+      expect(text).toContain("Free Cash Flow: $");
+      expect(text).not.toContain("currency");
+      expect(details.currency).toBe("USD");
+      expect(details.upside).toBeCloseTo((details.intrinsicValue - 178.72) / 178.72, 10);
+    });
+
+    it("labels intrinsic value and FCF in GBP when statements and quote are both GBP", async () => {
+      state.lse = "fail";
+      state.avReportedCurrency = "GBP";
+      state.quote = "london";
+
+      const result = await dcfTool.execute("t", { symbol: "VOD.L" });
+      const text = textContent(result);
+      const details = toolDetails(result);
+
+      expect(text).toMatch(/Intrinsic Value: GBP \d/);
+      expect(text).toContain("Free Cash Flow: GBP ");
+      expect(text).toMatch(/Year 1: FCF GBP [\d.]+B → PV GBP /);
+      expect(text).toContain("Enterprise Value: GBP ");
+      expect(text).toMatch(/Upside\/Downside: [+-]\d+\.\d%/);
+      expect(text).not.toContain("$");
+      expect(details.upside).toBeCloseTo((details.intrinsicValue - 1.08) / 1.08, 10);
+    });
+  });
+
   it("applies signed net debt so net cash raises the intrinsic value", async () => {
     state.lse = "fail";
     state.balance = structuredClone(balanceFixture);
@@ -632,6 +803,7 @@ describe("computeNetDebt", () => {
     totalEquity: 57e9,
     operatingCashFlow: 120e9,
     freeCashFlow: 100e9,
+    currency: "USD",
   };
 
   it("uses totalDebt - cashAndEquivalents when both are available", () => {
