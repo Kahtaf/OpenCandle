@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A portfolio draft shows a holding's price and estimated shares only when a price tool returned that holding's price, so a coin whose price lookup failed is marked unavailable instead of priced from web search or a guess.
+
 - The options screener's final answer now sees your own wording, so questions it does not capture as settings, such as your profit or loss if the stock falls by a given amount, get answered instead of dropped.
 
 - Pressing Enter in the GUI while the chat's reply is still running keeps the message in the composer with a note that it was not sent, instead of giving no sign.
