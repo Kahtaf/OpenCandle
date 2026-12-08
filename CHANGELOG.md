@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A GUI message sent from home stays in the composer, with its attachments, when no run starts because a new session could not be created or another send was still being set up.
+
 - A new GUI chat whose first reply is still running stays reachable for Stop and reload even after many more new chats are opened.
 
 - Run notices such as the evidence gap and option quote notices appear in the GUI chat as soon as a run finishes, without a page reload.
