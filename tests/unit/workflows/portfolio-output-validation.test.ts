@@ -195,6 +195,225 @@ describe("validatePortfolioOutput", () => {
     ).toEqual(["duplicate allocation symbols: bitcoin and BTC"]);
   });
 
+  describe("price evidence per holding (#357)", () => {
+    /** Stock quotes succeed while CoinGecko is rate limited for every coin call. */
+    const coinGeckoDown = {
+      stepType: "synthesize",
+      currentEvidence: [],
+      priorEvidence: fetchedEvidence([
+        {
+          tool: "get_stock_quote",
+          args: { symbol: "NVDA" },
+          details: { symbol: "NVDA", price: 181.2 },
+        },
+        {
+          tool: "get_stock_quote",
+          args: { symbol: "MSFT" },
+          details: { symbol: "MSFT", price: 452.1 },
+        },
+        { tool: "get_crypto_price", args: { id: "solana" }, details: null },
+        { tool: "get_crypto_history", args: { id: "solana", days: 365 }, details: null },
+        { tool: "search_web", args: { query: "solana price" }, details: { results: [1] } },
+      ]),
+    };
+    const threePositions = { positionCount: 3, maxSinglePositionPct: 40 };
+
+    it("rejects a crypto price that no price tool returned", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares | Role |
+| --- | ---: | ---: | ---: | ---: | --- |
+| NVDA | 40% | $8,000 | $181.20 | 44 | Growth |
+| MSFT | 40% | $8,000 | $452.10 | 17 | Core |
+| SOL | 20% | $4,000 | $180.00 | 22.2 | Crypto |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([
+        "no tool returned a price for SOL; show its current price and estimated shares as unavailable instead of a number",
+      ]);
+    });
+
+    it("accepts a row that discloses its price as unavailable", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares | Role |
+| --- | ---: | ---: | ---: | ---: | --- |
+| NVDA | 40% | $8,000 | $181.20 | 44 | Growth |
+| MSFT | 40% | $8,000 | $452.10 | 17 | Core |
+| SOL | 20% | $4,000 | Unavailable (CoinGecko HTTP 429) | n/a | Crypto |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([]);
+    });
+
+    it("accepts a row that stops before the price columns", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares |
+| --- | ---: | ---: | ---: | ---: |
+| NVDA | 40% | $8,000 | $181.20 | 44 |
+| MSFT | 40% | $8,000 | $452.10 | 17 |
+| SOL | 20% | $4,000 |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([]);
+    });
+
+    it("rejects estimated units derived from a price no tool returned", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Price | Est. Units |
+| --- | ---: | ---: | ---: |
+| NVDA | 40% | $181.20 | 44 |
+| MSFT | 40% | $452.10 | 17 |
+| SOL | 20% | unavailable | ~22 |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([
+        "no tool returned a price for SOL; show its current price and estimated shares as unavailable instead of a number",
+      ]);
+    });
+
+    it("accepts prices from a quote or history under any name the run fetched", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Current Price | Estimated Shares |
+| --- | ---: | ---: | ---: |
+| AAPL | 30% | $200.00 | 15 |
+| MSFT | 30% | $450.00 | 6 |
+| BTC | 20% | $48,000 | 0.04 |
+| ethereum | 20% | $1,450 | 1.38 |`,
+          { positionCount: 4, maxSinglePositionPct: 30 },
+          mixedRun(),
+        ),
+      ).toEqual([]);
+    });
+
+    it("accepts a coin priced only by its history when the history names the coin's symbol", () => {
+      const priceDown = {
+        stepType: "synthesize",
+        currentEvidence: [],
+        priorEvidence: fetchedEvidence([
+          { tool: "get_stock_quote", args: { symbol: "AAPL" }, details: { symbol: "AAPL" } },
+          { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { symbol: "MSFT" } },
+          { tool: "get_crypto_price", args: { id: "bitcoin" }, details: null },
+          {
+            tool: "get_crypto_history",
+            args: { id: "bitcoin", symbol: "BTC", days: 365 },
+            details: {
+              id: "bitcoin",
+              symbol: "BTC",
+              bars: [{ date: "2026-12-05", close: 48_000 }],
+              volumeAvailable: false,
+            },
+          },
+        ]),
+      };
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation | Amount | Price | Est. shares |
+|---|---|---|---|---|
+| AAPL | 40% | $8,000 | $200 | 40 |
+| MSFT | 30% | $6,000 | $450 | 13 |
+| BTC | 30% | $6,000 | $48,000 | 0.125 |`,
+          constraints,
+          priceDown,
+        ),
+      ).toEqual([]);
+    });
+
+    it("matches a share class written with a dot to the quote fetched with a dash", () => {
+      const run = {
+        stepType: "synthesize",
+        currentEvidence: [],
+        priorEvidence: fetchedEvidence([
+          { tool: "get_stock_quote", args: { symbol: "AAPL" }, details: { symbol: "AAPL" } },
+          { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { symbol: "MSFT" } },
+          { tool: "get_stock_quote", args: { symbol: "BRK-B" }, details: { symbol: "BRK-B" } },
+        ]),
+      };
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation | Price | Est. shares |
+|---|---|---|---|
+| AAPL | 40% | $200 | 40 |
+| MSFT | 30% | $450 | 13 |
+| BRK.B | 30% | $480 | 12 |`,
+          constraints,
+          run,
+        ),
+      ).toEqual([]);
+    });
+
+    it("matches a coin written as its USD pair to the coin the run priced", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation | Price | Est. shares |
+|---|---|---|---|
+| AAPL | 40% | $200 | 40 |
+| MSFT | 30% | $450 | 13 |
+| BTC-USD | 30% | $48,000 | 0.125 |`,
+          constraints,
+          mixedRun(),
+        ),
+      ).toEqual([]);
+    });
+
+    it("accepts an unavailable price whose explanation carries a status code", () => {
+      for (const cell of [
+        "Unavailable — HTTP 429",
+        "N/A - rate limited 429",
+        "Not available: 429",
+      ]) {
+        expect(
+          validatePortfolioOutput(
+            `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares |
+| --- | ---: | ---: | ---: | ---: |
+| NVDA | 40% | $8,000 | $181.20 | 44 |
+| MSFT | 40% | $8,000 | $452.10 | 17 |
+| SOL | 20% | $4,000 | ${cell} | — |`,
+            threePositions,
+            coinGeckoDown,
+          ),
+        ).toEqual([]);
+      }
+    });
+
+    it("rejects an invented price that only mentions the quote was unavailable", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Current Price | Estimated Shares |
+| --- | ---: | ---: | ---: |
+| NVDA | 40% | $181.20 | 44 |
+| MSFT | 40% | $452.10 | 17 |
+| SOL | 20% | $180.00 — live quote unavailable | 22 |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([
+        "no tool returned a price for SOL; show its current price and estimated shares as unavailable instead of a number",
+      ]);
+    });
+
+    it("ignores a price target dash on a row disclosed as unavailable", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation | Price | Est. shares | Price target |
+|---|---|---|---|---|
+| NVDA | 40% | $181.20 | 44 | $250 |
+| MSFT | 40% | $452.10 | 17 | $500 |
+| SOL | 20% | N/A | N/A | — |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it("builds a bounded repair prompt from deterministic failures", () => {
     const prompt = buildPortfolioRepairPrompt(
       ["allocation percentages sum to 90%; expected 100%"],
