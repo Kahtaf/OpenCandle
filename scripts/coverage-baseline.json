@@ -200,7 +200,7 @@
         "src/tools/portfolio/daily-report.ts": [29, 30, 3, 3, 19, 22, 30, 31],
         "src/tools/portfolio/holdings-overlap.ts": [44, 48, 16, 17, 14, 20, 51, 57],
         "src/tools/portfolio/notifications.ts": [17, 18, 2, 2, 6, 8, 18, 20],
-        "src/tools/portfolio/portfolio-view.ts": [21, 21, 11, 11, 66, 69, 22, 22],
+        "src/tools/portfolio/portfolio-view.ts": [20, 20, 10, 10, 64, 67, 21, 21],
         "src/tools/portfolio/risk-analysis.ts": [60, 65, 15, 15, 33, 46, 73, 84],
         "src/tools/portfolio/stateful-tool-options.ts": [5, 6, 1, 1, 11, 13, 5, 6],
         "src/tools/portfolio/tracker.ts": [82, 90, 6, 6, 80, 91, 86, 95],
