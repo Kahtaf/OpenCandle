@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { captureToolEvidence } from "../../../src/runtime/prompt-step.js";
 import {
   buildPortfolioRepairPrompt,
+  createPortfolioOutputValidation,
   validatePortfolioOutput,
 } from "../../../src/workflows/portfolio-output-validation.js";
 
@@ -569,6 +570,30 @@ describe("validatePortfolioOutput", () => {
           issueRun,
         ),
       ).toEqual([]);
+    });
+
+    it("discloses a split the positions cannot hold only when every other check passes", () => {
+      const twoPositions = createPortfolioOutputValidation(
+        { positionCount: 2, maxSinglePositionPct: 50, stockBondSplit: { stocks: 60, bonds: 40 } },
+        "stocks_and_etfs",
+      );
+      const run = quotedRun({ SPY: STOCK_FUND, BND: BOND_FUND });
+      const fullTable = `| Symbol | Allocation % |
+|---|---|
+| SPY | 50% |
+| BND | 50% |`;
+
+      expect(twoPositions.evidenceGap?.(run, fullTable)).toMatch(
+        /^The requested 60% stocks \/ 40% bonds split was not met/,
+      );
+      expect(
+        twoPositions.evidenceGap?.(
+          run,
+          `| Symbol | Allocation % |
+|---|---|
+| SPY | 50% |`,
+        ),
+      ).toBeUndefined();
     });
 
     it("names the requested split in the repair prompt", () => {

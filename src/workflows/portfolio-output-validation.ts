@@ -162,15 +162,10 @@ function assetMixes(
 }
 
 /**
- * Whether `positionCount` positions capped at `maxSinglePositionPct` can hold
+ * Whether `positionCount` positions capped at `cap` percent can hold
  * the split within tolerance when each position is all stocks or all bonds.
  */
-function stockBondSplitFits({
-  positionCount,
-  maxSinglePositionPct: cap,
-  stockBondSplit: split,
-}: PortfolioOutputConstraints): boolean {
-  if (!split) return true;
+function stockBondSplitFits(split: StockBondSplit, positionCount: number, cap: number): boolean {
   for (let stockPositions = 0; stockPositions <= positionCount; stockPositions += 1) {
     const bondPositions = positionCount - stockPositions;
     const lowest = Math.max(
@@ -197,9 +192,15 @@ export function createPortfolioOutputValidation(
     validate: (rawText, context) => validatePortfolioOutput(rawText, constraints, context),
     repairPrompt: (errors) => buildPortfolioRepairPrompt(errors, constraints, assetScope),
     evidenceGap(context, rawText) {
-      if (!stockBondSplit || stockBondSplitFits(constraints)) return undefined;
+      const { positionCount, maxSinglePositionPct } = constraints;
+      if (
+        !stockBondSplit ||
+        stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)
+      ) {
+        return undefined;
+      }
       if (validatePortfolioOutput(rawText, withoutSplit, context).length > 0) return undefined;
-      return `The requested ${formatStockBondSplit(stockBondSplit)} split was not met. ${constraints.positionCount} positions capped at ${formatNumber(constraints.maxSinglePositionPct)}% each cannot hold it when each position is all stocks or all bonds, so check the stock and bond shares in the table before investing.`;
+      return `The requested ${formatStockBondSplit(stockBondSplit)} split was not met. ${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each cannot hold it when each position is all stocks or all bonds, so check the stock and bond shares in the table before investing.`;
     },
   };
 }
