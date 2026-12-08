@@ -5,16 +5,30 @@ import {
   type MarketSession,
 } from "./market-calendar.js";
 
-export interface FreshnessStamp {
+interface FreshnessFields {
   fetchedAt: string;
-  providerDataAt?: string;
-  providerDataDate?: string;
   cacheStatus: "live" | "cached" | "stale";
   cachedAt?: string;
   marketSession: MarketSession;
   dataDelayMs?: number;
   isStaleForSession: boolean;
 }
+
+/** The provider reported when its price was set. */
+interface KnownMarketTimeStamp extends FreshnessFields {
+  marketTime: "known";
+  providerDataAt: string;
+  providerDataDate?: string;
+}
+
+/** The provider reported no market time, so the price's age is unknown. */
+interface UnknownMarketTimeStamp extends FreshnessFields {
+  marketTime: "unknown";
+  providerDataAt?: never;
+  providerDataDate?: never;
+}
+
+export type FreshnessStamp = KnownMarketTimeStamp | UnknownMarketTimeStamp;
 
 export function buildFreshnessStamp(input: {
   asOf?: string | number | Date;
@@ -27,31 +41,30 @@ export function buildFreshnessStamp(input: {
 }): FreshnessStamp {
   const now = input.now ?? new Date();
   const parsedAsOf = normalizeAsOf(input.asOf);
-  const fetchedAt = now.toISOString();
   const cacheStatus = input.stale ? "stale" : input.cached ? "cached" : "live";
-  const marketSession = input.assetClass === "crypto" ? "unknown" : classifyMarketStatusAt(now);
   const cachedAt = input.cachedAt ? normalizeDate(input.cachedAt)?.toISOString() : undefined;
-  const providerDataAt = parsedAsOf?.date.toISOString();
-  const providerDataDate = parsedAsOf?.dateOnly;
-  const isStaleForSession =
-    input.assetClass === "crypto"
-      ? isCryptoStale(parsedAsOf?.date, cachedAt, now, cacheStatus)
-      : isEquityStale(parsedAsOf, cacheStatus, now);
-
-  return {
-    fetchedAt,
-    providerDataAt,
-    providerDataDate,
+  const fields: FreshnessFields = {
+    fetchedAt: now.toISOString(),
     cacheStatus,
     cachedAt,
-    marketSession,
+    marketSession: input.assetClass === "crypto" ? "unknown" : classifyMarketStatusAt(now),
     dataDelayMs: input.dataDelayMs,
-    isStaleForSession,
+    isStaleForSession:
+      input.assetClass === "crypto"
+        ? isCryptoStale(parsedAsOf?.date, cachedAt, now, cacheStatus)
+        : isEquityStale(parsedAsOf, cacheStatus, now),
+  };
+  if (!parsedAsOf) return { ...fields, marketTime: "unknown" };
+  return {
+    ...fields,
+    marketTime: "known",
+    providerDataAt: parsedAsOf.date.toISOString(),
+    providerDataDate: parsedAsOf.dateOnly,
   };
 }
 
 export function formatAsOfLine(stamp: FreshnessStamp): string {
-  if (stamp.isStaleForSession && stamp.providerDataAt) {
+  if (stamp.marketTime === "known" && stamp.isStaleForSession) {
     const date = stamp.providerDataDate ?? formatEtDate(new Date(stamp.providerDataAt));
     const parenthetical = staleSessionParenthetical(stamp.marketSession);
     const cached = stamp.cachedAt
@@ -65,15 +78,17 @@ export function formatAsOfLine(stamp: FreshnessStamp): string {
     return `Using cached data from ${formatEtDateTime(new Date(stamp.cachedAt))} ET (provider unavailable).${notLive}`;
   }
 
-  if (stamp.providerDataAt || stamp.dataDelayMs !== undefined) {
-    const reference = stamp.providerDataAt ?? stamp.cachedAt ?? stamp.fetchedAt;
-    const asOf = stamp.providerDataDate ?? formatEtDateTime(new Date(reference));
-    if (stamp.dataDelayMs !== undefined)
-      return `As of ${asOf} ET (~${Math.round(stamp.dataDelayMs / 60_000)}m delayed).`;
-    return `As of ${asOf} ET (${marketSessionLabel(stamp.marketSession)}).`;
+  const delay =
+    stamp.dataDelayMs === undefined
+      ? undefined
+      : `~${Math.round(stamp.dataDelayMs / 60_000)}m delayed`;
+  if (stamp.marketTime === "unknown") {
+    const typicalDelay = delay ? ` (typically ${delay})` : "";
+    return `Price time unknown: the provider reported no market time${typicalDelay}, so this may not be a live price.`;
   }
 
-  return `As of ${formatEtDateTime(new Date(stamp.fetchedAt))} ET (${marketSessionLabel(stamp.marketSession)}).`;
+  const asOf = stamp.providerDataDate ?? formatEtDateTime(new Date(stamp.providerDataAt));
+  return `As of ${asOf} ET (${delay ?? marketSessionLabel(stamp.marketSession)}).`;
 }
 
 function normalizeAsOf(

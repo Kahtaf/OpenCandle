@@ -146,7 +146,7 @@ describe("formatAsOfLine", () => {
     ).toMatchInlineSnapshot(`"As of 2026-07-02 15:45 ET (~15m delayed)."`);
   });
 
-  it("formats cached delayed data from the cache timestamp when provider time is absent", () => {
+  it("says the price time is unknown, not the cache time, for delayed data with no market time", () => {
     expect(
       formatAsOfLine(
         buildFreshnessStamp({
@@ -156,7 +156,30 @@ describe("formatAsOfLine", () => {
           now: new Date("2026-07-03T19:00:00.000Z"),
         }),
       ),
-    ).toMatchInlineSnapshot(`"As of 2026-07-03 14:10 ET (~15m delayed)."`);
+    ).toMatchInlineSnapshot(
+      `"Price time unknown: the provider reported no market time (typically ~15m delayed), so this may not be a live price."`,
+    );
+  });
+
+  it("says the price time is unknown, not the fetch time or market open, when no market time is reported", () => {
+    // Monday 11:00 ET: the market is open at fetch time.
+    const stamp = buildFreshnessStamp({ now: new Date("2026-07-06T15:00:00.000Z") });
+
+    expect(stamp.marketTime).toBe("unknown");
+    expect(stamp.providerDataAt).toBeUndefined();
+    expect(formatAsOfLine(stamp)).toMatchInlineSnapshot(
+      `"Price time unknown: the provider reported no market time, so this may not be a live price."`,
+    );
+  });
+
+  it("treats an unparseable market time as unknown", () => {
+    const stamp = buildFreshnessStamp({
+      asOf: "not a date",
+      now: new Date("2026-07-06T15:00:00.000Z"),
+    });
+
+    expect(stamp.marketTime).toBe("unknown");
+    expect(formatAsOfLine(stamp)).not.toContain("market open");
   });
 
   it("formats date-only provider as-of values as the market date", () => {
