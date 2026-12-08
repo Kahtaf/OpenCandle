@@ -1,5 +1,6 @@
 import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { EMPTY_ASSISTANT_RESPONSE_MESSAGE } from "../../src/pi/assistant-response-guard.js";
 import type { ChatEvent, MessageContent, ToolOutput } from "../shared/chat-events.js";
 import { normalizeToolOutput } from "../shared/tool-output.js";
 import { RUN_STOPPED_CUSTOM_TYPE, userStoppedAssistantEntries } from "./run-stop-marker.js";
@@ -402,14 +403,19 @@ function assistantFailure(message: Message): {
   provider?: string;
   model?: string;
 } | null {
-  if (message.role !== "assistant" || message.stopReason !== "error") return null;
+  if (message.role !== "assistant") return null;
+  // Sessions written before the empty-response guard persisted an empty
+  // answer as a plain stop; show it as the failure the guard now records.
+  const emptyAnswer = message.stopReason === "stop" && !assistantHasVisibleContent(message);
+  if (message.stopReason !== "error" && !emptyAnswer) return null;
   const failure = message as Message & {
     errorMessage?: unknown;
     provider?: unknown;
     model?: unknown;
   };
-  const errorMessage =
-    typeof failure.errorMessage === "string" && failure.errorMessage.trim()
+  const errorMessage = emptyAnswer
+    ? EMPTY_ASSISTANT_RESPONSE_MESSAGE
+    : typeof failure.errorMessage === "string" && failure.errorMessage.trim()
       ? failure.errorMessage.trim()
       : "The model run failed before it returned a response.";
   return {

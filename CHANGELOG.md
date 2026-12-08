@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A failed or empty model reply in the GUI shows its failure card with Retry as soon as the run ends, without a page reload, and older sessions with an empty reply show that card too.
+
 - The model chooser includes the models supported by Pi 1.8.0.
 
 - Workflows running at the same time in different GUI sessions keep separate provider fallback state, so one session's provider failures no longer make another session skip that provider.
