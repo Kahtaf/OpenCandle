@@ -106,6 +106,11 @@ function delay(ms, signal) {
   });
 }
 
+// startChatRun's result when the server never accepted the run, so the caller
+// still owns the prompt and can give it back to the user. Once the run has a
+// target, the result also names that session as `sessionId`.
+export const NOT_STARTED = Object.freeze({ started: false });
+
 export function isDuplicateChatRunAck(body) {
   return body?.ok === true && body?.duplicate === true;
 }
@@ -143,10 +148,13 @@ export function useChatRun({
       const targetSessionId = normalizeSessionId(options.sessionId || activeSessionId);
       const key = runStateKey(targetSessionId);
       const currentRunState = runStatesRef.current[key] || "ready";
-      if (!trimmed || currentRunState === "connecting" || currentRunState === "streaming") return;
+      const notStarted = { ...NOT_STARTED, sessionId: targetSessionId };
+      if (!trimmed || currentRunState === "connecting" || currentRunState === "streaming") {
+        return notStarted;
+      }
       if (!targetSessionId) {
         setToast("sessionId is required");
-        return;
+        return NOT_STARTED;
       }
       const actionId = options.actionId || createSessionActionId("chat");
       const runExtras = {
@@ -171,6 +179,7 @@ export function useChatRun({
       });
       const abort = new AbortController();
       abortsRef.current.set(key, abort);
+      let accepted = false;
 
       try {
         const stoppedRun = stoppedRunsRef.current.get(key);
@@ -201,7 +210,7 @@ export function useChatRun({
         if (!response.ok) {
           if (isSessionChangedChatRunError(response.status, error)) {
             setRunStateFor(key, "ready");
-            return { sessionChanged: true };
+            return { ...notStarted, sessionChanged: true };
           }
           throw new Error(error.error || response.statusText);
         }
@@ -212,6 +221,7 @@ export function useChatRun({
             return { duplicate: true };
           }
         }
+        accepted = true;
         setRunStateFor(key, "streaming");
         await drainSse(response, (event) => {
           onEvent?.(event, targetSessionId);
@@ -244,10 +254,11 @@ export function useChatRun({
         if (error?.name === "AbortError") {
           setToast("Stopped response.");
           setRunStateFor(key, "ready");
-        } else {
-          setToast(error?.message || String(error));
-          setRunStateFor(key, "failed");
+          return;
         }
+        setToast(error?.message || String(error));
+        setRunStateFor(key, "failed");
+        if (!accepted) return notStarted;
       } finally {
         abortsRef.current.delete(key);
         onRunSettled?.(targetSessionId);
