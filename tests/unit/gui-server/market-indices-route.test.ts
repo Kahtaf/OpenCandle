@@ -100,11 +100,10 @@ describe("market indices HTTP route", () => {
     expect(getIndicesSnapshot).not.toHaveBeenCalled();
   });
 
-  it("serves a trusted, same-origin Ticker Line SVG with restrictive headers", async () => {
+  it("serves a trusted sparkline in Ticker Line's own JSON shape", async () => {
     fetchTickerLineSparklineMock.mockResolvedValue({
       status: "ok",
-      svg: "<svg></svg>",
-      dataAsOf: "2026-08-01T00:00:00.000Z",
+      sparkline: { svg: "<svg></svg>", dataAsOf: "2026-08-01T00:00:00.000Z", stale: false },
     });
 
     const response = await fetch(
@@ -113,34 +112,28 @@ describe("market indices HTTP route", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("image/svg+xml");
-    expect(response.headers.get("cache-control")).toBe("private, max-age=300");
-    expect(response.headers.get("x-data-as-of")).toBe("2026-08-01T00:00:00.000Z");
-    expect(response.headers.get("content-security-policy")).toBe(
-      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-    );
-    await expect(response.text()).resolves.toBe("<svg></svg>");
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(response.headers.get("x-cache")).toBeNull();
+    await expect(response.json()).resolves.toEqual({
+      dataAsOf: "2026-08-01T00:00:00.000Z",
+      svg: "<svg></svg>",
+    });
     expect(fetchTickerLineSparklineMock).toHaveBeenCalledWith("AAPL", "equity");
   });
 
-  it("serves Ticker Line as-of metadata for the sparkline caption", async () => {
+  it("forwards Ticker Line's STALE marker so the browser reads it the hosted way", async () => {
     fetchTickerLineSparklineMock.mockResolvedValue({
       status: "ok",
-      svg: "<svg></svg>",
-      dataAsOf: "2026-08-01T00:00:00.000Z",
+      sparkline: { svg: "<svg></svg>", dataAsOf: "2026-08-01T00:00:00.000Z", stale: true },
     });
 
     const response = await fetch(
-      `${endpoint}/api/market-state/sparkline?symbol=AAPL&assetType=equity&metadata=1`,
+      `${endpoint}/api/market-state/sparkline?symbol=AAPL&assetType=equity`,
       { headers: { cookie: privateApiCookieHeader(privateApiSessionToken) } },
     );
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toContain("application/json");
-    await expect(response.json()).resolves.toEqual({
-      source: "Ticker Line",
-      dataAsOf: "2026-08-01T00:00:00.000Z",
-    });
+    expect(response.headers.get("x-cache")).toBe("STALE");
   });
 
   it("rejects untrusted sparkline requests before contacting Ticker Line", async () => {

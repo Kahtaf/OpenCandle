@@ -190,8 +190,7 @@ describe("GUI route authorization HTTP integration", () => {
     mocks.indicesGet.mockResolvedValue({ generatedAt: "2026-01-01T00:00:00.000Z", indices: [] });
     mocks.fetchTickerLineSparkline.mockResolvedValue({
       status: "ok",
-      svg: "<svg></svg>",
-      dataAsOf: "2026-01-01T00:00:00.000Z",
+      sparkline: { svg: "<svg></svg>", dataAsOf: "2026-01-01T00:00:00.000Z", stale: false },
     });
     mocks.getInstrumentHistorySnapshot.mockResolvedValue({ status: "ok", bars: [] });
     mocks.getInstrumentOverviewSnapshot.mockResolvedValue({ status: "ok", symbol: "AAPL" });
