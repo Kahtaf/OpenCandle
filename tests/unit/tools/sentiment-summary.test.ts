@@ -389,6 +389,7 @@ describe("get_sentiment_summary tool", () => {
       marketCap: 1_500_000_000_000,
       week52High: 700,
       week52Low: 450,
+      currency: "USD",
     } as any);
 
     const result = await sentimentSummaryTool.execute("call-price", { query: "XYZ" });
@@ -398,6 +399,51 @@ describe("get_sentiment_summary tool", () => {
     expect(text).toContain("Price context");
     expect(text).toContain("XYZ: $625.00 (-0.80%)");
     expect(text).toContain("positive sentiment signal diverges from price action");
+  });
+
+  it("labels price context in the quote's currency, not dollars", async () => {
+    mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
+    mockedSearchWeb.mockResolvedValue({
+      status: "ok",
+      data: {
+        query: "XYZ",
+        results: [
+          {
+            title: "XYZ bullish",
+            url: "https://example.com/xyz",
+            snippet: "XYZ stock bullish after strong demand.",
+            source: "example.com",
+            published: null,
+            category: "news",
+          },
+        ],
+        resultCount: 1,
+        fetchedAt: "2026-05-21T12:00:00Z",
+        provider: "exa",
+      },
+    } as any);
+    mockedGetQuote.mockResolvedValue({
+      symbol: "XYZ",
+      price: 1.08,
+      change: -0.0045,
+      changePercent: -0.41,
+      open: 1.08,
+      high: 1.09,
+      low: 1.07,
+      volume: 40_000_000,
+      previousClose: 1.0845,
+      marketCap: 25_024_329_728,
+      week52High: 1.32,
+      week52Low: 0.93,
+      currency: "GBP",
+    } as any);
+
+    const result = await sentimentSummaryTool.execute("call-price-gbp", { query: "XYZ" });
+    const text = result.content[0].text;
+
+    expect(mockedGetQuote).toHaveBeenCalledWith("XYZ");
+    expect(text).toContain("XYZ: GBP 1.08 (-0.41%)");
+    expect(text).not.toContain("$1.08");
   });
 
   it("marks stale weekend quote context as last trading-session data", async () => {

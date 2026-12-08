@@ -63,6 +63,24 @@ describe("dailyReportTool", () => {
     db.close();
   });
 
+  it("labels each quote in its own currency, not dollars", async () => {
+    vi.mocked(getQuote).mockImplementation(async (symbol: string) =>
+      symbol.toUpperCase() === "VOD.L"
+        ? quote("VOD.L", 1.08, { changePercent: -0.41, currency: "GBP" })
+        : quote(symbol.toUpperCase(), 180),
+    );
+    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
+    await watchlistTool.execute("test", { action: "add", symbol: "VOD.L" });
+
+    const result = await dailyReportTool.execute("test", { action: "run" });
+    const text = result.content[0].text;
+
+    expect(text).toContain("VOD.L: GBP 1.08 as of");
+    expect(text).toContain("VOD.L: -0.41% to GBP 1.08");
+    expect(text).toContain("AAPL: $180.00 as of");
+    expect(text).not.toContain("$1.08");
+  });
+
   it("generates and records a default watchlist report", async () => {
     await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
     await watchlistTool.execute("test", { action: "add", symbol: "MSFT" });
@@ -255,6 +273,7 @@ function quote(symbol: string, price: number, overrides: Partial<StockQuote> = {
     week52High: price + 10,
     week52Low: price - 10,
     timestamp: Date.now(),
+    currency: "USD",
     ...overrides,
   };
 }

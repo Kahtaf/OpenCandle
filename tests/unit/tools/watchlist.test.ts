@@ -117,6 +117,41 @@ describe("watchlistTool", () => {
     expect(result.content[0].text).toContain("180");
   });
 
+  it("labels a Yahoo-priced London listing in pounds, not dollars", async () => {
+    vi.mocked(getQuote).mockImplementation(async (symbol: string) =>
+      symbol === "VOD.L" ? quote("VOD.L", 1.08, { currency: "GBP" }) : quote(symbol, 180),
+    );
+    await watchlistTool.execute("test", { action: "add", symbol: "VOD.L" });
+
+    const result = await watchlistTool.execute("test", { action: "check" });
+
+    expect(result.content[0].text).toMatch(/VOD\.L \[item \d+\]: GBP 1\.08 \| Source: Yahoo/);
+    expect(result.content[0].text).not.toContain("$1.08");
+  });
+
+  it("keeps dollars for US listings priced by TradingView's America scanner", async () => {
+    vi.mocked(getQuotes).mockResolvedValue([
+      {
+        requestedSymbol: "AAPL",
+        tvSymbol: "NASDAQ:AAPL",
+        symbol: "AAPL",
+        price: 190.5,
+        change: 2.35,
+        changePercent: 1.25,
+        volume: 123_456_789,
+        exchange: "NASDAQ",
+        market: "america",
+        sourceProvider: "tradingview",
+        dataCaveat: "delayed",
+      },
+    ]);
+    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
+
+    const result = await watchlistTool.execute("test", { action: "check" });
+
+    expect(result.content[0].text).toMatch(/AAPL \[item \d+\]: \$190\.50 \| Source: TradingView/);
+  });
+
   it("creates and checks separate named watchlists", async () => {
     const created = await watchlistTool.execute("test", {
       action: "create",
