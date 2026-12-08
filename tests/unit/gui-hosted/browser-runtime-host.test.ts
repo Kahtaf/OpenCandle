@@ -1339,6 +1339,51 @@ describe("browser runtime host", () => {
     expect(host.webContainerApiConfigured).toBe(false);
   });
 
+  // Pin VITE_WEBCONTAINER_API_KEY both ways: a developer .env sets it and CI has
+  // none, so without these cases coverage of the fallback differs by machine.
+  it.each([
+    { buildKey: undefined, configured: [] },
+    { buildKey: "wc_fake_build_key", configured: [["wc_fake_build_key"]] },
+  ])(
+    "takes the hosted key from the build env when none is injected (build key $buildKey)",
+    async ({ buildKey, configured }) => {
+      vi.stubEnv("VITE_WEBCONTAINER_API_KEY", buildKey);
+      vi.stubGlobal("location", { origin: "https://web.opencandle.app" });
+      vi.stubGlobal("addEventListener", vi.fn());
+      vi.stubGlobal("removeEventListener", vi.fn());
+      vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
+      webContainerApiMock.boot.mockResolvedValue({ mount: vi.fn(async () => {}) });
+      const host = createBrowserRuntimeHost({
+        bridgeFrame: {},
+        storage: memoryStorage(),
+        sessionStorage: memoryStorage(),
+        dataStore: {
+          readRuntimeSnapshot: vi.fn(async () => ({
+            sessions: [],
+            stateBytes: null,
+            currentSessionId: "",
+          })),
+        },
+      });
+      host.fetchAssetText = vi.fn(async (path: string) =>
+        path.includes("runtime-files.json")
+          ? JSON.stringify({
+              version: 1,
+              entry: "runtime-bundle.mjs",
+              files: ["runtime-bundle.mjs"],
+            })
+          : "runtime",
+      );
+      host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
+      host.startProcess = vi.fn(async () => {});
+
+      await host.boot();
+
+      expect(webContainerApiMock.boot).toHaveBeenCalledOnce();
+      expect(webContainerApiMock.configureAPIKey.mock.calls).toEqual(configured);
+    },
+  );
+
   it("tears down a failed API-module boot and does not re-apply the key on retry", async () => {
     vi.stubGlobal("addEventListener", vi.fn());
     vi.stubGlobal("removeEventListener", vi.fn());
