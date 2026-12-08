@@ -16,7 +16,7 @@ import type {
   OptionsQuoteStatus,
 } from "../types/options.js";
 import type { FundHoldings } from "../types/portfolio.js";
-import { InvalidSymbolError } from "./errors.js";
+import { InvalidSymbolError, SymbolDataError } from "./errors.js";
 
 const BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart";
 const QUOTE_SUMMARY_URL = "https://query1.finance.yahoo.com/v10/finance/quoteSummary";
@@ -204,7 +204,9 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     const changePercent = prevClose !== 0 ? (change / prevClose) * 100 : 0;
 
     // Daily indicator fields share a candle; metadata extrema can be rounded differently.
-    const candle = [indicators?.open?.[0], indicators?.high?.[0], indicators?.low?.[0]];
+    const candle = [indicators?.open?.[0], indicators?.high?.[0], indicators?.low?.[0]].map(
+      decodeFloat32,
+    );
     const metadata = [meta.regularMarketOpen, meta.regularMarketDayHigh, meta.regularMarketDayLow];
     const ohlc = [candle, metadata].find(
       ([open, high, low]) =>
@@ -247,12 +249,14 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       throw new InvalidSymbolError(symbol.toUpperCase(), "yahoo");
     }
 
-    if (!ohlc) throw new Error(`Yahoo Finance: inconsistent session OHLC for ${symbol}`);
+    if (!ohlc) throw new SymbolDataError(symbol, "yahoo", "inconsistent session OHLC");
 
     const enrichedQuote = await enrichQuoteFromYahooQuote(symbol, quote);
     const rawCurrency = typeof meta.currency === "string" ? meta.currency.trim() : null;
     const unit = normalizeCurrencyUnit(rawCurrency);
-    if (rawCurrency && !unit) throw new Error(`Unsupported quote currency unit: ${rawCurrency}`);
+    if (rawCurrency && !unit) {
+      throw new SymbolDataError(symbol, "yahoo", `Unsupported quote currency unit: ${rawCurrency}`);
+    }
     enrichedQuote.rawCurrency = rawCurrency;
     enrichedQuote.currency = unit?.currency ?? null;
     if (unit && unit.scale !== 1) {
@@ -279,6 +283,17 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     if (stale) return stale.value;
     throw error;
   }
+}
+
+// Chart indicator arrays carry float32 values: 100.49 arrives as 100.48999786376953,
+// below a meta price of 100.49. Decode to the shortest decimal with the same float32.
+function decodeFloat32(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value) || Math.fround(value) !== value) return value;
+  for (let digits = 1; digits <= 9; digits++) {
+    const decoded = Number(value.toPrecision(digits));
+    if (Math.fround(decoded) === value) return decoded;
+  }
+  return value;
 }
 
 async function enrichQuoteFromYahooQuote(
@@ -584,7 +599,9 @@ export async function getHistory(
     const result = data.chart.result[0];
     const rawUnit = result.meta.currency?.trim();
     const unit = normalizeCurrencyUnit(rawUnit);
-    if (rawUnit && !unit) throw new Error(`Unsupported quote currency unit: ${rawUnit}`);
+    if (rawUnit && !unit) {
+      throw new SymbolDataError(symbol, "yahoo", `Unsupported quote currency unit: ${rawUnit}`);
+    }
     const scale = unit?.scale ?? 1;
     const timestamps = result.timestamp;
     const quotes = result.indicators.quote[0];

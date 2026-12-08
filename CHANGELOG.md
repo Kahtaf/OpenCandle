@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Quotes for T-bill ETFs such as SGOV and BIL that close at their daily high no longer fail as "inconsistent session OHLC", and a symbol whose Yahoo data is rejected is reported as data unavailable or inconsistent for that symbol only, instead of opening the Yahoo circuit and failing every later quote in the run.
+
 - The sentiment summary's trend line and `get_sentiment_trend` group records by day again, so several fetches on the same day count as one point instead of one point per second.
 
 - A reloaded GUI chat no longer shows a "Model response ended without visible text or tool calls" card above a reply that the same turn produced after an empty one, such as after Pi compacts an overflowing context; an empty reply with no answer after it still shows the card with Retry.

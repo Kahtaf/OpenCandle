@@ -5,9 +5,9 @@ import { InvalidSymbolError, SymbolDataError } from "../../../src/providers/erro
 import { getHistory, getQuote, getYahooFinancials } from "../../../src/providers/yahoo-finance.js";
 import type { StockQuote } from "../../../src/types/market.js";
 import historyFixture from "../../fixtures/yahoo/AAPL-history.json";
-import bilQuoteFixture from "../../fixtures/yahoo/BIL-quote.json";
 import postMarketQuoteFixture from "../../fixtures/yahoo/AAPL-post-market-quote.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import bilQuoteFixture from "../../fixtures/yahoo/BIL-quote.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import sgovQuoteFixture from "../../fixtures/yahoo/SGOV-quote.json";
@@ -87,6 +87,13 @@ describe("yahoo-finance provider", () => {
 
       expect(quote.price).toBe(130.87);
       expect(quote.marketCap).toBe(0);
+    });
+
+    it("rejects history in unsupported subunits as this symbol's data", async () => {
+      const fixture = structuredClone(historyFixture);
+      fixture.chart.result[0]!.meta.currency = "ZAc";
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      await expect(getHistory("ZA")).rejects.toBeInstanceOf(SymbolDataError);
     });
 
     it("keeps history in the same pound units as normalized quotes", async () => {
