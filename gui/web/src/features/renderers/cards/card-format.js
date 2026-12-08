@@ -38,6 +38,15 @@ export function formatDateShort(value) {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+export function formatDateTime(date) {
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function relativeTime(value) {
   if (!value) return "—";
   const d = new Date(value).getTime();

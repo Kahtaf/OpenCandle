@@ -1,7 +1,13 @@
 import { lazy, Suspense } from "react";
 import { enrichStockQuoteDetails } from "../../chat/session-market-facts.js";
 import { DeltaChip, MoneyTile, PlainOutput, RangeBar, ToolCard } from "./_shared.jsx";
-import { extractDetails, formatDateShort, formatLargeNumber, formatPrice } from "./card-format.js";
+import {
+  extractDetails,
+  formatDateShort,
+  formatDateTime,
+  formatLargeNumber,
+  formatPrice,
+} from "./card-format.js";
 
 const MarketChart = lazy(() =>
   import("../../../components/market-chart.jsx").then(({ MarketChart: Component }) => ({
@@ -11,6 +17,8 @@ const MarketChart = lazy(() =>
 
 export function StockQuoteCard({ message, header, sessionMarketFacts }) {
   const d = enrichStockQuoteDetails(extractDetails(message), sessionMarketFacts);
+  const observedAt = d?.freshness?.providerDataAt ?? d?.asOf;
+  const retrievedAt = d?.freshness?.fetchedAt ?? d?.timestamp;
   if (!d || !Number.isFinite(d.price)) {
     return (
       <ToolCard>
@@ -49,11 +57,13 @@ export function StockQuoteCard({ message, header, sessionMarketFacts }) {
           value={d.marketCap > 0 ? `$${formatLargeNumber(d.marketCap)}` : "—"}
         />
         <MoneyTile label="P/E" value={Number.isFinite(d.pe) && d.pe ? d.pe.toFixed(2) : "—"} />
-        <MoneyTile
-          label="As of"
-          value={d.timestamp ? new Date(d.timestamp).toLocaleTimeString() : "—"}
-        />
+        <MoneyTile label="As of" value={<DateTime value={observedAt} />} />
       </div>
+      {retrievedAt ? (
+        <div className="text-xs text-muted-foreground">
+          Retrieved <DateTime value={retrievedAt} />
+        </div>
+      ) : null}
     </ToolCard>
   );
 }
@@ -131,6 +141,8 @@ export function HistoryCard({ message, header }) {
   const changePct = first.close ? (change / first.close) * 100 : 0;
   const volumes = bars.map((b) => b.volume).filter(Number.isFinite);
   const avgVolume = volumes.length ? volumes.reduce((a, b) => a + b, 0) / volumes.length : 0;
+  const volumeAvailable = raw?.volumeAvailable !== false;
+  const caveats = Array.isArray(raw?.caveats) ? raw.caveats : [];
   const symbol = message?.details?.args?.symbol ?? raw?.symbol ?? "Price";
   const chartBars = bars.map((bar) => ({
     ...bar,
@@ -165,10 +177,26 @@ export function HistoryCard({ message, header }) {
         <MoneyTile label="Period high" value={formatPrice(high)} />
         <MoneyTile label="Period low" value={formatPrice(low)} />
         <MoneyTile label="First close" value={formatPrice(first.close)} />
-        <MoneyTile label="Avg volume" value={formatLargeNumber(avgVolume)} />
+        <MoneyTile
+          label="Avg volume"
+          value={volumeAvailable ? formatLargeNumber(avgVolume) : "Unavailable"}
+        />
       </div>
+      {caveats.length > 0 ? (
+        <ul className="grid gap-1 text-xs text-muted-foreground">
+          {caveats.map((caveat) => (
+            <li key={caveat}>{caveat}</li>
+          ))}
+        </ul>
+      ) : null}
     </ToolCard>
   );
+}
+
+function DateTime({ value }) {
+  const date = value == null ? null : new Date(value);
+  if (!date || Number.isNaN(date.getTime())) return "—";
+  return <time dateTime={date.toISOString()}>{formatDateTime(date)}</time>;
 }
 
 function utcMidnightEpochSeconds(date) {
