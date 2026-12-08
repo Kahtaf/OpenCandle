@@ -13,12 +13,15 @@ interface AllocationRow {
   /** Lowercase identity: every name the run fetched for one asset shares it. */
   holding: string;
   percent: number;
+  /** The row's cells under the table's price and share-count columns. */
+  priceCells: string[];
 }
 
 /**
  * A row naming an asset the run fetched (per the context's captured tool
  * evidence) counts under any name the tools used for it: ticker, provider id,
- * or provider symbol. Other rows count only when ticker-shaped.
+ * or provider symbol. Other rows count only when ticker-shaped. A row may show
+ * a price or share count only for a holding a price tool returned data for.
  */
 export function validatePortfolioOutput(
   rawText: string,
@@ -26,7 +29,8 @@ export function validatePortfolioOutput(
   context?: PromptValidationContext,
 ): string[] {
   const evidence = [...(context?.priorEvidence ?? []), ...(context?.currentEvidence ?? [])];
-  const rows = extractAllocationRows(rawText, fetchedAssetNames(evidence));
+  const assetNames = fetchedAssetNames(evidence);
+  const rows = extractAllocationRows(rawText, assetNames);
   const errors: string[] = [];
 
   if (rows.length !== constraints.positionCount) {
@@ -67,6 +71,14 @@ export function validatePortfolioOutput(
   const total = rows.reduce((sum, row) => sum + row.percent, 0);
   if (Math.abs(total - 100) > 0.05) {
     errors.push(`allocation percentages sum to ${formatNumber(total)}%; expected 100%`);
+  }
+
+  const priced = pricedHoldings(evidence, assetNames);
+  for (const row of rows) {
+    if (priced.has(row.holding) || !row.priceCells.some(showsNumber)) continue;
+    errors.push(
+      `no tool returned a price for ${row.symbol}; show its current price and estimated shares as unavailable instead of a number`,
+    );
   }
 
   return errors;
@@ -206,7 +218,7 @@ function buildPortfolioEvidenceRepairPrompt(
     );
   } else if (portfolioUniverse(options.assetScope) === "crypto_only") {
     lines.push(
-      `Call get_crypto_history with each cryptocurrency position's canonical CoinGecko id now, then return the complete revised risk review. Do not invent or fabricate volatility, drawdown, or correlation numbers, and keep the hard asset scope ${scope}.`,
+      `Call get_crypto_history with each cryptocurrency position's canonical CoinGecko id, passing the ticker you will show as symbol, now, then return the complete revised risk review. Do not invent or fabricate volatility, drawdown, or correlation numbers, and keep the hard asset scope ${scope}.`,
     );
   } else {
     lines.push(
@@ -236,12 +248,35 @@ function fetchedAssetNames(evidence: EvidenceRecord[]): Map<string, string> {
     }
     const asset = isPlainRecord(value.asset) ? value.asset : {};
     if (typeof asset.id === "string" && typeof asset.symbol === "string") {
-      const holding = asset.id.toLowerCase();
+      const holding = holdingName(asset.id);
       names.set(holding, holding);
-      names.set(asset.symbol.toLowerCase(), holding);
+      names.set(holdingName(asset.symbol), holding);
     }
   }
   return names;
+}
+
+/** Single-asset tools whose successful result carries that asset's price. */
+const PRICE_TOOLS = new Set([
+  "get_stock_quote",
+  "get_stock_history",
+  "get_crypto_price",
+  "get_crypto_history",
+]);
+
+/** Holdings that at least one price tool call returned usable data for. */
+function pricedHoldings(
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): Set<string | undefined> {
+  const holdings = new Set<string | undefined>();
+  for (const { value } of evidence) {
+    if (!isPlainRecord(value) || !PRICE_TOOLS.has(String(value.tool))) continue;
+    if (value.outcome !== "ok") continue;
+    // fetchedAssetNames already holds every name a price tool was called with.
+    for (const name of calledAssetNames(value.args)) holdings.add(assetNames.get(name));
+  }
+  return holdings;
 }
 
 /** The `id` and `symbol` a captured call's serialized arguments name. */
@@ -250,7 +285,7 @@ function calledAssetNames(args: unknown): string[] {
     const { id, symbol } = JSON.parse(String(args));
     return [id, symbol]
       .filter((name): name is string => typeof name === "string" && name.length > 0)
-      .map((name) => name.toLowerCase());
+      .map(holdingName);
   } catch {
     // Capture truncates long arguments, which then no longer parse.
     return [];
@@ -259,25 +294,70 @@ function calledAssetNames(args: unknown): string[] {
 
 function extractAllocationRows(rawText: string, assetNames: Map<string, string>): AllocationRow[] {
   const rows: AllocationRow[] = [];
+  let previousCells: string[] = [];
+  let priceColumns: number[] = [];
   for (const line of rawText.split("\n")) {
-    const cells = line
-      .split("|")
-      .map((cell) => cell.trim())
-      .filter(Boolean);
+    const cells = tableCells(line);
+    if (cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell))) {
+      // A markdown separator row: the line above it is this table's header.
+      priceColumns = previousCells.flatMap((name, index) =>
+        PRICE_COLUMN.test(name) ? [index] : [],
+      );
+    } else if (cells.length === 0) {
+      priceColumns = [];
+    }
+    previousCells = cells;
     if (cells.length < 2) continue;
     const symbol = cleanSymbolCell(cells[0], assetNames);
     const percentMatch = cleanMarkdown(cells[1]).match(/^(\d{1,3}(?:\.\d+)?)\s*%$/);
     if (!symbol || !percentMatch) continue;
-    const holding = assetNames.get(symbol.toLowerCase()) ?? symbol.toLowerCase();
-    rows.push({ symbol, holding, percent: Number(percentMatch[1]) });
+    const holding = assetNames.get(holdingName(symbol)) ?? holdingName(symbol);
+    rows.push({
+      symbol,
+      holding,
+      percent: Number(percentMatch[1]),
+      priceCells: priceColumns.map((index) => cells[index] ?? ""),
+    });
   }
   return rows;
+}
+
+/** Header names of the columns whose values come from an asset's price. */
+const PRICE_COLUMN = /price|shares|units|quantity|qty/i;
+
+/** A table line's cells, empty ones kept so each stays under its header. */
+function tableCells(line: string): string[] {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return [];
+  return trimmed
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((cell) => cell.trim());
+}
+
+/**
+ * Whether a cell states a number outside its parenthesized notes. A cell that
+ * opens by saying the value is unavailable states none, whatever reason follows.
+ */
+function showsNumber(cell: string): boolean {
+  const text = cleanMarkdown(cell);
+  if (/^(?:unavailable|not available|n\/a)\b/i.test(text)) return false;
+  return /\d/.test(text.replace(/\([^)]*\)/g, ""));
+}
+
+/**
+ * One spelling per asset name: lowercase, share classes dashed (`BRK.B` is
+ * `brk-b`), and a USD pair named by its base (`BTC-USD` is `btc`).
+ */
+function holdingName(name: string): string {
+  return name.toLowerCase().replace(/\./g, "-").replace(/-usd$/, "");
 }
 
 function cleanSymbolCell(value: string, assetNames: Map<string, string>): string | undefined {
   const cleaned = cleanMarkdown(value);
   if (/^(?:symbol|ticker|total)$/i.test(cleaned)) return undefined;
-  if (assetNames.has(cleaned.toLowerCase())) return cleaned;
+  if (assetNames.has(holdingName(cleaned))) return cleaned;
   if (!/^[A-Z][A-Z0-9.-]{0,9}(?:\s*\/\s*[A-Z][A-Z0-9.-]{0,9})?$/.test(cleaned)) {
     return undefined;
   }

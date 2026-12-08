@@ -35,6 +35,21 @@ describe("get_crypto_history tool", () => {
     expect(result.details.caveats.join(" ")).toMatch(/volume is unavailable/);
   });
 
+  it("labels its candles with the coin id and the symbol the caller shows", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(makeOhlcRows(3)),
+    });
+
+    const result = await cryptoHistoryTool.execute("call-1", {
+      id: "Bitcoin",
+      symbol: "BTC",
+      days: 7,
+    });
+
+    expect(result.details).toMatchObject({ id: "bitcoin", symbol: "BTC" });
+  });
+
   it("returns no structured evidence when the provider returns no candles", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
 
