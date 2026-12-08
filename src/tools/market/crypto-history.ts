@@ -15,7 +15,19 @@ const params = Type.Object({
   ),
 });
 
-export const cryptoHistoryTool: AgentTool<typeof params, OHLCV[]> = {
+const CAVEATS = [
+  "Candle spacing varies with the requested range; bars are not necessarily daily.",
+  "Trading volume is unavailable from this OHLC endpoint; zero volume fields are placeholders.",
+  "Stock-daily risk metrics are not calculated for these candles.",
+];
+
+export interface CryptoHistoryDetails {
+  bars: OHLCV[];
+  volumeAvailable: false;
+  caveats: string[];
+}
+
+export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | OHLCV[]> = {
   name: "get_crypto_history",
   label: "Crypto History",
   description: "Get historical OHLC data for a cryptocurrency",
@@ -47,12 +59,10 @@ export const cryptoHistoryTool: AgentTool<typeof params, OHLCV[]> = {
       )
       .join("\n");
 
-    const caveats = [
-      "Candle spacing varies with the requested range; bars are not necessarily daily.",
-      "Trading volume is unavailable from this OHLC endpoint; zero volume fields are placeholders.",
-      "Stock-daily risk metrics are not calculated for these candles.",
-    ];
-    const text = [...summary, ...caveats, "", "Recent bars:", table].join("\n");
-    return { content: [{ type: "text", text }], details: bars };
+    const text = [...summary, ...CAVEATS, "", "Recent bars:", table].join("\n");
+    return {
+      content: [{ type: "text", text }],
+      details: bars.length > 0 ? { bars, volumeAvailable: false, caveats: CAVEATS } : [],
+    };
   },
 };

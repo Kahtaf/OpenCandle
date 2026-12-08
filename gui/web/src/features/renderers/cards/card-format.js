@@ -38,6 +38,31 @@ export function formatDateShort(value) {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isDateOnly(value) {
+  return typeof value === "string" && DATE_ONLY_PATTERN.test(value);
+}
+
+export function formatCalendarDate(dateOnly) {
+  const [year, month, day] = dateOnly.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function formatDateTime(date) {
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function relativeTime(value) {
   if (!value) return "—";
   const d = new Date(value).getTime();

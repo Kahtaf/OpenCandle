@@ -11,6 +11,7 @@
 - Portfolio builds still produce a draft allocation when the risk data provider is down, with a prominent notice that volatility, drawdown, and correlation were not checked.
 
 - Price sparklines are drawn in the colour of the change shown beside them, and a slightly stale chart now shows dimmed with an "out of date" note instead of "Unavailable".
+- GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
 
 ## [0.15.1] - 2026-11-18
 
