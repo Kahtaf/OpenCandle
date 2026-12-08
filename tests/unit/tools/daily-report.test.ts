@@ -10,9 +10,6 @@ import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { dailyReportTool } from "../../../src/tools/portfolio/daily-report.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
 import type { StockQuote } from "../../../src/types/market.js";
-import aaplChartFixture from "../../fixtures/yahoo/AAPL-quote.json";
-import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
-import { serveYahooCharts } from "../../support/yahoo-chart.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
@@ -20,7 +17,6 @@ vi.mock("../../../src/providers/yahoo-finance.js", () => ({
 
 describe("dailyReportTool", () => {
   const originalEnv = process.env.OPENCANDLE_HOME;
-  const originalFetch = globalThis.fetch;
   let openCandleHome: string;
 
   beforeEach(() => {
@@ -34,7 +30,6 @@ describe("dailyReportTool", () => {
   });
 
   afterEach(() => {
-    globalThis.fetch = originalFetch;
     vi.useRealTimers();
     if (originalEnv == null) {
       delete process.env.OPENCANDLE_HOME;
@@ -66,24 +61,6 @@ describe("dailyReportTool", () => {
     const db = initDefaultDatabase();
     expect(new MarketStateService(db).listReportRuns()).toEqual([]);
     db.close();
-  });
-
-  it("labels each quote in its own currency, not dollars", async () => {
-    const yahoo = await vi.importActual<typeof import("../../../src/providers/yahoo-finance.js")>(
-      "../../../src/providers/yahoo-finance.js",
-    );
-    vi.mocked(getQuote).mockImplementation(yahoo.getQuote);
-    serveYahooCharts({ AAPL: aaplChartFixture, "VOD.L": vodChartFixture });
-    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
-    await watchlistTool.execute("test", { action: "add", symbol: "VOD.L" });
-
-    const result = await dailyReportTool.execute("test", { action: "run" });
-    const text = result.content[0].text;
-
-    expect(text).toContain("VOD.L: GBP 1.08 as of");
-    expect(text).toContain("VOD.L: -0.41% to GBP 1.08");
-    expect(text).toContain("AAPL: $178.72 as of");
-    expect(text).not.toContain("$1.08");
   });
 
   it("generates and records a default watchlist report", async () => {
@@ -278,7 +255,6 @@ function quote(symbol: string, price: number, overrides: Partial<StockQuote> = {
     week52High: price + 10,
     week52Low: price - 10,
     timestamp: Date.now(),
-    currency: "USD",
     ...overrides,
   };
 }

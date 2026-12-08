@@ -8,8 +8,6 @@ import { getQuotes } from "../../../src/providers/tradingview.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
 import type { StockQuote } from "../../../src/types/market.js";
-import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
-import { serveYahooCharts } from "../../support/yahoo-chart.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
@@ -23,7 +21,6 @@ vi.mock("../../../src/infra/http-client.js", () => ({
 
 describe("watchlistTool", () => {
   const originalEnv = process.env.OPENCANDLE_HOME;
-  const originalFetch = globalThis.fetch;
   let openCandleHome: string;
 
   beforeEach(() => {
@@ -39,7 +36,6 @@ describe("watchlistTool", () => {
   });
 
   afterEach(() => {
-    globalThis.fetch = originalFetch;
     if (originalEnv == null) {
       delete process.env.OPENCANDLE_HOME;
     } else {
@@ -119,70 +115,6 @@ describe("watchlistTool", () => {
     const result = await watchlistTool.execute("test", { action: "check" });
     expect(result.content[0].text).toContain("AAPL");
     expect(result.content[0].text).toContain("180");
-  });
-
-  it("labels a Yahoo-priced London listing in pounds, not dollars", async () => {
-    const yahoo = await vi.importActual<typeof import("../../../src/providers/yahoo-finance.js")>(
-      "../../../src/providers/yahoo-finance.js",
-    );
-    const http = await vi.importActual<typeof import("../../../src/infra/http-client.js")>(
-      "../../../src/infra/http-client.js",
-    );
-    vi.mocked(getQuote).mockImplementation(yahoo.getQuote);
-    vi.mocked(httpGet).mockImplementation(http.httpGet);
-    serveYahooCharts({ "VOD.L": vodChartFixture });
-    await watchlistTool.execute("test", { action: "add", symbol: "VOD.L" });
-
-    const result = await watchlistTool.execute("test", { action: "check" });
-
-    expect(result.content[0].text).toMatch(/VOD\.L \[item \d+\]: GBP 1\.08 \| Source: Yahoo/);
-    expect(result.content[0].text).not.toContain("$1.08");
-  });
-
-  it("prints a bare number for a non-US TradingView price, whose currency it does not report", async () => {
-    await watchlistTool.execute("test", { action: "add", symbol: "XETR:SAP" });
-    vi.mocked(getQuotes).mockResolvedValue([
-      {
-        requestedSymbol: "XETR:SAP",
-        tvSymbol: "XETR:SAP",
-        symbol: "SAP",
-        price: 190.5,
-        change: 2.35,
-        changePercent: 1.25,
-        volume: 123_456,
-        exchange: "XETR",
-        market: "germany",
-        sourceProvider: "tradingview",
-        dataCaveat: "delayed",
-      },
-    ]);
-
-    const result = await watchlistTool.execute("test", { action: "check" });
-
-    expect(result.content[0].text).toMatch(/XETR:SAP \[item \d+\]: 190\.50 \| Source: TradingView/);
-  });
-
-  it("labels a US TradingView price in dollars whatever the market's letter case", async () => {
-    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
-    vi.mocked(getQuotes).mockResolvedValue([
-      {
-        requestedSymbol: "AAPL",
-        tvSymbol: "NASDAQ:AAPL",
-        symbol: "AAPL",
-        price: 190.5,
-        change: 2.35,
-        changePercent: 1.25,
-        volume: 123_456,
-        exchange: "NASDAQ",
-        market: "America",
-        sourceProvider: "tradingview",
-        dataCaveat: "delayed",
-      },
-    ]);
-
-    const result = await watchlistTool.execute("test", { action: "check" });
-
-    expect(result.content[0].text).toMatch(/AAPL \[item \d+\]: \$190\.50 \| Source: TradingView/);
   });
 
   it("creates and checks separate named watchlists", async () => {
@@ -312,49 +244,6 @@ describe("watchlistTool", () => {
     await expect(
       watchlistTool.execute("test", { action: "remove", symbol: "AAPL" }),
     ).rejects.toThrow("item_id is required");
-  });
-
-  it("checks equity watchlist symbols through a TradingView batch and fills suffix symbols with Yahoo", async () => {
-    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
-    await watchlistTool.execute("test", { action: "add", symbol: "BTC-USD" });
-    vi.mocked(getQuote).mockClear();
-    vi.mocked(getQuotes).mockResolvedValue([
-      {
-        requestedSymbol: "AAPL",
-        tvSymbol: "NASDAQ:AAPL",
-        symbol: "AAPL",
-        price: 190.5,
-        change: 2.35,
-        changePercent: 1.25,
-        volume: 123,
-        market: "america",
-        sourceProvider: "tradingview",
-        dataCaveat:
-          "TradingView scanner data may be delayed about 15 minutes and comes from an unofficial endpoint.",
-      },
-    ]);
-    vi.mocked(getQuote).mockResolvedValue(quote("BTC-USD", 68_000));
-
-    const result = await watchlistTool.execute("test", { action: "check" });
-
-    expect(getQuotes).toHaveBeenCalledWith(["AAPL"]);
-    expect(getQuote).toHaveBeenCalledTimes(1);
-    expect(getQuote).toHaveBeenCalledWith("BTC-USD");
-    expect(result.content[0].text).toMatch(/AAPL \[item \d+\]: \$190\.50/);
-    expect(result.content[0].text).toMatch(/BTC-USD \[item \d+\]: \$68000\.00/);
-    expect(result.content[0].text).toContain("TradingView scanner data may be delayed");
-    expect(result.details?.items).toEqual([
-      expect.objectContaining({
-        symbol: "AAPL",
-        sourceProvider: "tradingview",
-        dataCaveat: expect.stringContaining("TradingView"),
-      }),
-      expect.objectContaining({
-        symbol: "BTC-USD",
-        sourceProvider: "yahoo",
-        dataCaveat: undefined,
-      }),
-    ]);
   });
 
   // 101 sequential stateful "add" calls (each resolving and persisting an

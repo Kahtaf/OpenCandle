@@ -12,8 +12,9 @@ import type { ProviderResult } from "../../../src/runtime/evidence.js";
 import type { AskUserHandler } from "../../../src/types/index.js";
 import type { WebSearchEnvelope } from "../../../src/types/sentiment.js";
 import listingFixture from "../../fixtures/reddit/listing-with-ids.json";
+import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
-import { serveYahooCharts } from "../../support/yahoo-chart.js";
+import { serveMarketFixtures } from "../../support/market-fetch.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -91,6 +92,15 @@ const mockedSearchWeb = vi.mocked(searchWeb);
 const mockedGetQuote = vi.mocked(getQuote);
 const mockedGetCompanyNews = vi.mocked(getCompanyNews);
 const mockedGetConfig = vi.mocked(getConfig);
+
+/** Routes getQuote to the real Yahoo provider, decoding the given chart fixtures over fetch. */
+async function quoteFromYahooCharts(yahooCharts: Record<string, unknown>): Promise<void> {
+  const yahoo = await vi.importActual<typeof import("../../../src/providers/yahoo-finance.js")>(
+    "../../../src/providers/yahoo-finance.js",
+  );
+  mockedGetQuote.mockImplementation(yahoo.getQuote);
+  serveMarketFixtures({ yahooCharts });
+}
 
 beforeEach(() => {
   cache.clear();
@@ -378,28 +388,15 @@ describe("get_sentiment_summary tool", () => {
         provider: "exa",
       },
     } as any);
-    mockedGetQuote.mockResolvedValue({
-      symbol: "XYZ",
-      price: 625,
-      change: -5,
-      changePercent: -0.8,
-      open: 630,
-      high: 632,
-      low: 620,
-      volume: 12_000_000,
-      previousClose: 630,
-      marketCap: 1_500_000_000_000,
-      week52High: 700,
-      week52Low: 450,
-      currency: "USD",
-    } as any);
+    // The ticker extractor takes XYZ from the query; it serves a US chart that closed lower.
+    await quoteFromYahooCharts({ XYZ: nvdaChartFixture });
 
     const result = await sentimentSummaryTool.execute("call-price", { query: "XYZ" });
     const text = result.content[0].text;
 
     expect(mockedGetQuote).toHaveBeenCalledWith("XYZ");
     expect(text).toContain("Price context");
-    expect(text).toContain("XYZ: $625.00 (-0.80%)");
+    expect(text).toContain("NVDA: $130.87 (-5.72%)");
     expect(text).toContain("positive sentiment signal diverges from price action");
   });
 
@@ -424,12 +421,8 @@ describe("get_sentiment_summary tool", () => {
         provider: "exa",
       },
     } as any);
-    const yahoo = await vi.importActual<typeof import("../../../src/providers/yahoo-finance.js")>(
-      "../../../src/providers/yahoo-finance.js",
-    );
-    mockedGetQuote.mockImplementation(yahoo.getQuote);
     // The ticker extractor does not take suffixed symbols, so XYZ serves the London chart.
-    serveYahooCharts({ XYZ: vodChartFixture });
+    await quoteFromYahooCharts({ XYZ: vodChartFixture });
 
     const result = await sentimentSummaryTool.execute("call-price-gbp", { query: "XYZ" });
     const text = result.content[0].text;
