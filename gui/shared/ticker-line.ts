@@ -1,6 +1,10 @@
 const TICKER_LINE_SPARKLINE_ENDPOINT = "https://ticker-line.com/v1/sparkline";
-export const TICKER_LINE_MAX_SVG_BYTES = 512 * 1024;
-export const TICKER_LINE_MAX_JSON_BYTES = TICKER_LINE_MAX_SVG_BYTES + 16_384;
+const TICKER_LINE_MAX_SVG_BYTES = 512 * 1024;
+const TICKER_LINE_MAX_JSON_BYTES = TICKER_LINE_MAX_SVG_BYTES + 16_384;
+// Every chart is requested over this window, which also bounds how far behind
+// the quote beside it a stale chart may end.
+const SPARKLINE_TIMEFRAME = "1d";
+const SPARKLINE_WINDOW_MS = 24 * 60 * 60_000;
 
 const INDEX_TICKERS = new Map([
   ["^GSPC", "SPX500/USD"],
@@ -83,9 +87,10 @@ export function tickerLineProviderSparklineUrl(symbol: unknown, assetType: unkno
   const params = new URLSearchParams({
     ticker: instrument.ticker,
     market: instrument.market,
-    timeframe: "1d",
+    timeframe: SPARKLINE_TIMEFRAME,
     theme: "light",
     fill: "true",
+    format: "json",
   });
   return `${TICKER_LINE_SPARKLINE_ENDPOINT}?${params.toString()}`;
 }
@@ -99,25 +104,108 @@ export function tickerLineProxySparklineUrl(symbol: unknown, assetType: unknown)
   return `/api/market-state/sparkline?${params.toString()}`;
 }
 
-export function tickerLineResponseFailure(headers: Headers): string | null {
+/**
+ * One chart as Ticker Line served it. `stale` means Ticker Line answered from
+ * its stale cache (`x-cache: STALE`) while it refreshes in the background.
+ * The local proxy forwards the same JSON body and header, so the browser reads
+ * both runtimes with {@link readTickerLineSparkline}.
+ */
+export interface TickerLineSparkline {
+  svg: string;
+  dataAsOf: string;
+  stale: boolean;
+}
+
+export async function readTickerLineSparkline(response: Response): Promise<TickerLineSparkline> {
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Ticker Line returned HTTP ${response.status}`);
+  }
+  const failure = tickerLineResponseFailure(response.headers);
+  if (failure) {
+    await response.body?.cancel();
+    throw new Error(failure);
+  }
+  const body = await readTickerLineTextWithLimit(response, TICKER_LINE_MAX_JSON_BYTES);
+  if (body.status === "too_large") throw new Error("Ticker Line response exceeded the size limit");
+  const { dataAsOf, svg } = (JSON.parse(body.text) ?? {}) as { dataAsOf?: unknown; svg?: unknown };
+  if (typeof dataAsOf !== "string" || !dataAsOf) {
+    throw new Error("Ticker Line did not return an as-of timestamp");
+  }
+  if (
+    typeof svg !== "string" ||
+    new TextEncoder().encode(svg).byteLength > TICKER_LINE_MAX_SVG_BYTES ||
+    !isTickerLineSvg(svg)
+  ) {
+    throw new Error("Ticker Line did not return a valid SVG");
+  }
+  return { svg, dataAsOf, stale: response.headers.get("x-cache")?.toUpperCase() === "STALE" };
+}
+
+/** What one tile draws: its chart in the colour of its change, or nothing usable. */
+export type SparklineView =
+  | { status: "ready"; svg: string; dataAsOf: string; stale: boolean }
+  | { status: "unavailable" };
+
+/**
+ * The tile's own quote decides how its chart is drawn. The line takes the sign
+ * of the change the tile displays, because Ticker Line colours each run against
+ * its own reference price. A stale chart is shown while it ends within one
+ * chart window of the quote's data time, so it covers the same session as the
+ * change beside it. Otherwise, or when the quote has no data time to check
+ * against, the tile has no usable chart.
+ */
+export function sparklineView(
+  sparkline: TickerLineSparkline,
+  quote: { change?: unknown; dataAsOf?: unknown },
+): SparklineView {
+  if (sparkline.stale) {
+    const quoteMs = Date.parse(String(quote.dataAsOf ?? ""));
+    const chartMs = Date.parse(sparkline.dataAsOf);
+    if (!Number.isFinite(quoteMs) || !Number.isFinite(chartMs)) return { status: "unavailable" };
+    if (quoteMs - chartMs > SPARKLINE_WINDOW_MS) return { status: "unavailable" };
+  }
+  return {
+    status: "ready",
+    svg: tintSparklineSvg(sparkline.svg, sparklineColour(quote.change)),
+    dataAsOf: sparkline.dataAsOf,
+    stale: sparkline.stale,
+  };
+}
+
+// Hex forms of the UI tokens the tile's change uses (--tw-success,
+// --tw-destructive, --tw-muted-foreground). An <img> SVG cannot read CSS.
+function sparklineColour(change: unknown): string {
+  if (typeof change !== "number" || !Number.isFinite(change)) return "#71717a";
+  if (change > 0) return "#1a9948";
+  if (change < 0) return "#ef4343";
+  return "#71717a";
+}
+
+// Every drawn run takes the colour; the dashed reference baseline stays neutral.
+function tintSparklineSvg(svg: string, colour: string): string {
+  return svg.replace(/<path\b[^>]*>/g, (tag) =>
+    tag.includes("stroke-dasharray")
+      ? tag
+      : tag.replace(/\b(fill|stroke)="(?!none")[^"]*"/g, `$1="${colour}"`),
+  );
+}
+
+function tickerLineResponseFailure(headers: Headers): string | null {
   const code = headers.get("x-error-code");
   const status = headers.get("x-error-status");
   const message = headers.get("x-error-message") ?? headers.get("x-ticker-line-error");
   if (code || status || message) {
     return `Ticker Line unavailable: ${message ?? code ?? status}`;
   }
-  if (headers.get("x-cache")?.toUpperCase() === "STALE") {
-    const dataAsOf = headers.get("x-data-as-of");
-    return `Ticker Line returned stale market data${dataAsOf ? ` as of ${dataAsOf}` : ""}`;
-  }
   return null;
 }
 
-export function isTickerLineSvg(value: string): boolean {
+function isTickerLineSvg(value: string): boolean {
   return /^(?:<\?xml[^>]*>\s*)?<svg[\s>]/i.test(value.trimStart());
 }
 
-export async function readTickerLineTextWithLimit(
+async function readTickerLineTextWithLimit(
   response: Response,
   maxBytes: number,
 ): Promise<{ status: "ok"; text: string } | { status: "too_large" }> {

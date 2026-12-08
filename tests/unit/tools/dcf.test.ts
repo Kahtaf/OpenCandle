@@ -20,6 +20,21 @@ import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import yahooFundamentals from "../../fixtures/yahoo-finance2/fundamentals-timeseries-AAPL.json";
 import { lseCsvResponse, lseUsageFixture } from "../../support/lse.js";
 
+const yahooQuote = vi.hoisted(() => vi.fn());
+
+vi.mock("yahoo-finance2", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("yahoo-finance2")>();
+  return {
+    ...actual,
+    default: class extends actual.default {
+      constructor(...args: ConstructorParameters<typeof actual.default>) {
+        super(...args);
+        Object.assign(this, { quote: yahooQuote });
+      }
+    },
+  };
+});
+
 describe("computeDCF", () => {
   const baseParams = {
     freeCashFlow: 1_000_000_000, // $1B FCF
@@ -236,14 +251,7 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
   if (url.includes("/v8/finance/chart/")) {
     const quote = structuredClone(quoteFixture);
     if (state.quote === "zero-price") quote.chart.result[0].meta.regularMarketPrice = 0;
-    if (state.quote === "zero-market-cap") quote.chart.result[0].meta.marketCap = 0;
     return Promise.resolve(jsonResponse(quote));
-  }
-
-  // yahoo-finance2 extended-hours quote; a failure here is swallowed by the
-  // provider's enrichment step, leaving the chart quote intact.
-  if (url.includes("finance/quote")) {
-    return Promise.resolve(jsonResponse({ quoteResponse: { result: [], error: null } }));
   }
 
   if (url.includes("www.alphavantage.co")) {
@@ -315,6 +323,10 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       calls: [],
     };
     vi.stubGlobal("fetch", vi.fn(handleFetch));
+    yahooQuote.mockReset();
+    yahooQuote.mockImplementation(async () =>
+      state.quote === "zero-market-cap" ? {} : { marketCap: 2_780_000_000_000 },
+    );
   });
 
   afterEach(() => {

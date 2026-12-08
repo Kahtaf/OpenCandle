@@ -1,17 +1,15 @@
 import { cache } from "../../src/infra/cache.js";
 import { rateLimiter } from "../../src/infra/rate-limiter.js";
 import {
-  isTickerLineSvg,
-  readTickerLineTextWithLimit,
-  TICKER_LINE_MAX_SVG_BYTES,
+  readTickerLineSparkline,
+  type TickerLineSparkline,
   tickerLineProviderSparklineUrl,
-  tickerLineResponseFailure,
 } from "../shared/ticker-line.js";
 
 const CACHE_TTL_MS = 5 * 60_000;
 
 export type TickerLineSparklineResult =
-  | { status: "ok"; svg: string; dataAsOf?: string }
+  | { status: "ok"; sparkline: TickerLineSparkline }
   | { status: "invalid_request"; reason: string }
   | { status: "unavailable"; reason: string };
 
@@ -27,8 +25,8 @@ export async function fetchTickerLineSparkline(
   }
 
   const cacheKey = `ticker-line:sparkline:${providerUrl}`;
-  const cached = cache.get<{ svg: string; dataAsOf?: string }>(cacheKey);
-  if (cached) return { status: "ok", ...cached };
+  const cached = cache.get<TickerLineSparkline>(cacheKey);
+  if (cached) return { status: "ok", sparkline: cached };
 
   const existing = inFlightSparklines.get(cacheKey);
   if (existing) return existing;
@@ -49,25 +47,14 @@ async function fetchAndCacheTickerLineSparkline(
   try {
     await rateLimiter.acquire("ticker_line");
     const response = await fetch(providerUrl, {
-      headers: { accept: "image/svg+xml" },
+      headers: { accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) {
-      return { status: "unavailable", reason: `Ticker Line returned HTTP ${response.status}` };
-    }
-    const responseFailure = tickerLineResponseFailure(response.headers);
-    if (responseFailure) return { status: "unavailable", reason: responseFailure };
-    const body = await readTickerLineTextWithLimit(response, TICKER_LINE_MAX_SVG_BYTES);
-    if (body.status === "too_large") {
-      return { status: "unavailable", reason: "Ticker Line SVG exceeded the size limit" };
-    }
-    const svg = body.text;
-    if (!isTickerLineSvg(svg)) {
-      return { status: "unavailable", reason: "Ticker Line returned an invalid SVG" };
-    }
-    const dataAsOf = response.headers.get("x-data-as-of") ?? undefined;
-    cache.set(cacheKey, { svg, dataAsOf }, CACHE_TTL_MS);
-    return { status: "ok", svg, dataAsOf };
+    const sparkline = await readTickerLineSparkline(response);
+    // Ticker Line refreshes a stale chart in the background, so only a current
+    // one is worth holding for the full cache window.
+    if (!sparkline.stale) cache.set(cacheKey, sparkline, CACHE_TTL_MS);
+    return { status: "ok", sparkline };
   } catch (error) {
     return {
       status: "unavailable",

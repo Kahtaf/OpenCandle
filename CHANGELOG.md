@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Run notices such as the evidence gap and option quote notices appear in the GUI chat as soon as a run finishes, without a page reload.
+
 - The model chooser includes the models supported by Pi 1.8.0.
 
 - Workflows running at the same time in different GUI sessions keep separate provider fallback state, so one session's provider failures no longer make another session skip that provider.
@@ -10,9 +12,11 @@
 
 - Portfolio builds still produce a draft allocation when the risk data provider is down, with a prominent notice that volatility, drawdown, and correlation were not checked.
 
+- Price sparklines are drawn in the colour of the change shown beside them, and a slightly stale chart now shows dimmed with an "out of date" note instead of "Unavailable".
 - GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
 
 - Portfolio requests for crypto, stocks and crypto, or stocks build within that asset scope instead of defaulting to an ETF portfolio.
+- Stock quotes show the market cap Yahoo Finance reports, and say the market cap is unavailable from the provider instead of showing N/A.
 
 ## [0.15.1] - 2026-11-18
 

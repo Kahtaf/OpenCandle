@@ -119,7 +119,7 @@ Useful local GUI endpoints:
 - `GET /api/instruments/overview` returns cached company profile and key stats for one symbol (backs the symbol pages).
 - `GET /api/instruments/history` returns validated range/interval history bars with request coalescing (backs the interactive charts).
 - `GET /api/market-state/indices` returns the cached dashboard indices snapshot, including each instrument's `assetType`; chart data is fetched separately.
-- `GET /api/market-state/sparkline?symbol=<symbol>&assetType=<type>` returns a size-bounded, validated Ticker Line SVG for a trusted GUI browser session. Add `metadata=1` to receive its source and exact data-as-of timestamp as JSON.
+- `GET /api/market-state/sparkline?symbol=<symbol>&assetType=<type>` returns a size-bounded, validated Ticker Line chart for a trusted GUI browser session in Ticker Line's own JSON shape (`{ dataAsOf, svg }`), with `x-cache: STALE` forwarded when Ticker Line served it from its stale cache. The browser reads it with the same parser as the hosted direct fetch.
 - `GET /ws` provides live updates for setup, catalog, session, and ask-user events.
 
 ## Local State
