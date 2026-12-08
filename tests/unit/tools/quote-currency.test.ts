@@ -127,9 +127,9 @@ describe("quote prices print in the quote's own currency", () => {
     const result = await dailyReportTool.execute("test", { action: "run" });
     const text = result.content[0].text;
 
-    expect(text).toContain("VOD.L: GBP 1.08 as of");
+    expect(text).toContain("VOD.L: GBP 1.08. ");
     expect(text).toContain("VOD.L: -0.41% to GBP 1.08");
-    expect(text).toContain("AAPL: $178.72 as of");
+    expect(text).toContain("AAPL: $178.72. ");
     expect(text).not.toContain("$1.08");
   });
 });
