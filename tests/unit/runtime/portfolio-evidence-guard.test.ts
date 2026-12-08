@@ -892,12 +892,41 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
     expect(harness.pi.sendMessage).not.toHaveBeenCalled();
   });
 
-  it("fails the run when a split the positions can hold is still missed after repair", async () => {
+  it("states that a split the repair still missed was not met instead of failing the run", async () => {
     const draft = table([
       ["SPY", 40],
       ["QQQ", 40],
       ["BND", 10],
       ["AGG", 10],
+    ]);
+    const harness = splitHarness(
+      { first: draft, repaired: draft },
+      { positionCount: 4, maxSinglePositionPct: 40 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    expect(harness.pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customType: EVIDENCE_GAP_NOTICE_TYPE,
+        content: [
+          {
+            type: "text",
+            text: expect.stringMatching(/^The requested 60% stocks \/ 40% bonds split was not met/),
+          },
+        ],
+      }),
+      { triggerTurn: false },
+    );
+  });
+
+  it("fails the run when the repaired table misses the split and another check", async () => {
+    const draft = table([
+      ["SPY", 40],
+      ["QQQ", 40],
+      ["BND", 10],
     ]);
     const harness = splitHarness(
       { first: draft, repaired: draft },

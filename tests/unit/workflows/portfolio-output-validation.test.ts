@@ -627,6 +627,25 @@ describe("validatePortfolioOutput", () => {
       ).toBeUndefined();
     });
 
+    it("discloses a split the positions could hold but the repaired table still misses (#374)", () => {
+      const sixPositions = createPortfolioOutputValidation(sixty40, "stocks_and_etfs");
+      const allEquity = `| Symbol | Allocation % |
+|---|---|
+| SPY | 20% |
+| SCHD | 20% |
+| QQQ | 20% |
+| XLV | 20% |
+| AAPL | 10% |
+| BND | 10% |`;
+
+      expect(sixPositions.evidenceGap?.(issueRun, allEquity)).toBe(
+        "The requested 60% stocks / 40% bonds split was not met, so check the stock and bond shares in the table before investing.",
+      );
+      expect(
+        sixPositions.evidenceGap?.(issueRun, allEquity.replace("| BND | 10% |", "")),
+      ).toBeUndefined();
+    });
+
     it("names the requested split in the repair prompt", () => {
       expect(buildPortfolioRepairPrompt(["split missed"], sixty40, "stocks_and_etfs")).toContain(
         "60% stocks / 40% bonds",

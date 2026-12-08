@@ -186,9 +186,11 @@ function stockBondSplitFits(split: StockBondSplit, positionCount: number, cap: n
 }
 
 /**
- * The final-table check for the synthesize step. A split the positions and
- * cap cannot hold is disclosed instead of failing the run, once the repaired
- * table meets every other constraint.
+ * The final-table check for the synthesize step. A split the repaired table
+ * still misses is disclosed instead of failing the run, once that table meets
+ * every other constraint: the request may contradict itself or the positions
+ * and cap may not hold the split, and a table with a plain notice serves the
+ * user better than no answer.
  */
 export function createPortfolioOutputValidation(
   constraints: PortfolioOutputConstraints,
@@ -199,15 +201,14 @@ export function createPortfolioOutputValidation(
     validate: (rawText, context) => validatePortfolioOutput(rawText, constraints, context),
     repairPrompt: (errors) => buildPortfolioRepairPrompt(errors, constraints, assetScope),
     evidenceGap(context, rawText) {
-      const { positionCount, maxSinglePositionPct } = constraints;
-      if (
-        !stockBondSplit ||
-        stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)
-      ) {
-        return undefined;
-      }
+      if (!stockBondSplit) return undefined;
       if (validatePortfolioOutput(rawText, withoutSplit, context).length > 0) return undefined;
-      return `The requested ${formatStockBondSplit(stockBondSplit)} split was not met. ${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each cannot hold it when each position is all stocks or all bonds, so check the stock and bond shares in the table before investing.`;
+      const { positionCount, maxSinglePositionPct } = constraints;
+      const unmet = `The requested ${formatStockBondSplit(stockBondSplit)} split was not met`;
+      if (stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)) {
+        return `${unmet}, so check the stock and bond shares in the table before investing.`;
+      }
+      return `${unmet}. ${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each cannot hold it when each position is all stocks or all bonds, so check the stock and bond shares in the table before investing.`;
     },
   };
 }
