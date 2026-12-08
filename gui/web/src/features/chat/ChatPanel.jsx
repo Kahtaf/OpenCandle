@@ -246,6 +246,11 @@ export function ChatPanel({
   const composerDisabled = inputDisabled;
   const chatDisabled = composerDisabled || needsSetup;
   const canStopRun = runState === "connecting" || runState === "streaming";
+  // The session whose send was refused because its reply was still running.
+  // Sends never queue behind a running reply, so the composer keeps the draft
+  // and says so until that reply ends.
+  const [refusedSendSessionId, setRefusedSendSessionId] = useState(null);
+  if (refusedSendSessionId !== null && !canStopRun) setRefusedSendSessionId(null);
   const attachmentsEnabled = modelSetup?.supportsAttachments !== false;
   const pendingAttachments =
     attachmentsEnabled && pendingAttachmentState.sessionId === sessionId
@@ -260,6 +265,10 @@ export function ChatPanel({
       return;
     }
     if (chatDisabled) return;
+    if (canStopRun) {
+      setRefusedSendSessionId(sessionId);
+      return;
+    }
     setAllowToolAutoOpen(true);
     setDraft("");
     const attachments = includePendingAttachments ? pendingAttachments : [];
@@ -361,6 +370,11 @@ export function ChatPanel({
       placeholder={placeholder}
       canSend={Boolean(draft.trim()) && !chatDisabled}
       canStop={canStopRun}
+      notice={
+        refusedSendSessionId === sessionId
+          ? "Not sent. Wait for the reply to finish, or stop it, then send."
+          : ""
+      }
       onSubmit={() => submit()}
       onStop={stop}
       onOpenCatalog={() => onOpenCommandPalette?.("catalog")}
