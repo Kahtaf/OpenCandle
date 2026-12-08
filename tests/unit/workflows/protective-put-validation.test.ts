@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { OptionsScreenerSlots, SlotResolution } from "../../../src/routing/types.js";
 import { buildOptionsScreenerWorkflowDefinition } from "../../../src/workflows/options-screener.js";
-import { protectivePutCoverage } from "../../../src/workflows/protective-put-output-validation.js";
+import {
+  protectivePutCoverage,
+  protectivePutScenarioPnl,
+} from "../../../src/workflows/protective-put-output-validation.js";
 import { evaluateFinalAnswerAssertion } from "../../evals/prompt-policy-assertions.js";
 import type { EvalTrace } from "../../evals/types.js";
 
@@ -135,5 +138,139 @@ ${unavailable}`;
       expect(step.prompt).toContain("25 shares");
     }
     expect(workflow(375, "covered_call").steps[1].outputValidation).toBeUndefined();
+  });
+});
+
+const coverage450 = `Standard-contract illustration: assuming 100 shares per put contract.
+Owned position: 450 shares.
+| Put contracts | Covered shares | Uncovered shares | Excess shares |
+| --- | --- | --- | --- |
+| 4 puts | 400 shares | 50 shares | 0 shares |
+| 5 puts | 500 shares | 0 shares | 50 shares |`;
+const costs450 = `| Option | Put contracts | Premium per share | Total premium | Stock mark | Premium % of owned position |
+| --- | --- | --- | --- | --- | --- |
+| Put A | 4 puts | $3.67 | $1,468.00 | $302.00 | 1.08% |`;
+const scenarioHeader = `| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |`;
+const flatRow =
+  "| Put A | $270.00 | 4 puts | $3.67 | $302.00 | $300.00 | -$900.00 | $0.00 | $1,468.00 | -$2,368.00 |";
+const crashRow =
+  "| Put A | $270.00 | 4 puts | $3.67 | $302.00 | $240.00 | -$27,900.00 | $12,000.00 | $1,468.00 | -$17,368.00 |";
+const fullCoverRow =
+  "| Put A | $270.00 | 5 puts | $3.67 | $302.00 | $240.00 | -$27,900.00 | $15,000.00 | $1,835.00 | -$14,735.00 |";
+const scenarios = [scenarioHeader, flatRow, crashRow, fullCoverRow].join("\n");
+const answer450 = (extra: string) => `${coverage450}\n\n${costs450}\n\n${extra}`;
+
+describe("protective-put payoff scenarios", () => {
+  it("computes stock P/L, put payoff, premium paid and net P/L at an expiry price", () => {
+    const base = { ownedShares: 450, contracts: 4, strike: 270, premium: 3.67, mark: 302 };
+    const aboveStrike = protectivePutScenarioPnl({ ...base, price: 300 });
+    expect(aboveStrike.stockPnl).toBeCloseTo(-900, 6);
+    expect(aboveStrike.putPayoff).toBe(0);
+    expect(aboveStrike.premiumPaid).toBeCloseTo(1468, 6);
+    expect(aboveStrike.net).toBeCloseTo(-2368, 6);
+
+    const belowStrike = protectivePutScenarioPnl({ ...base, price: 240 });
+    expect(belowStrike.putPayoff).toBeCloseTo(12000, 6);
+    expect(belowStrike.net).toBeCloseTo(-17368, 6);
+
+    const rally = protectivePutScenarioPnl({ ...base, price: 320 });
+    expect(rally.stockPnl).toBeCloseTo(8100, 6);
+    expect(rally.net).toBeCloseTo(6632, 6);
+
+    const fullCover = protectivePutScenarioPnl({ ...base, contracts: 5, price: 240 });
+    expect(fullCover.putPayoff).toBeCloseTo(15000, 6);
+    expect(fullCover.premiumPaid).toBeCloseTo(1835, 6);
+    expect(fullCover.net).toBeCloseTo(-14735, 6);
+  });
+
+  it("keeps the payoff scenarios table optional", () => {
+    expect(validate(answer450(""), 450)).toEqual([]);
+  });
+
+  it("accepts a reconciled payoff scenarios table for each contract choice", () => {
+    expect(validate(answer450(scenarios), 450)).toEqual([]);
+  });
+
+  it("rejects the recorded +$9,632 net P/L where the hedge actually loses about $2,368", () => {
+    const wrong =
+      "| Put A | $270.00 | 4 puts | $3.67 | $302.00 | $300.00 | -$900.00 | $12,000.00 | $1,468.00 | +$9,632.00 |";
+    const errors = validate(answer450(`${scenarioHeader}\n${wrong}`), 450);
+    expect(errors).toContain(
+      "Put payoff must be put contracts × 100 × max(strike − price at expiry, 0)",
+    );
+    expect(errors).toContain(
+      "Net P/L must be stock P/L + put payoff − premium paid, recomputed from the row inputs",
+    );
+  });
+
+  it("rejects a flipped sign, a wrong stock P/L and contract counts outside the coverage choices", () => {
+    for (const invalid of [
+      flatRow.replace("-$2,368.00", "$2,368.00"),
+      flatRow.replace("-$900.00", "-$800.00"),
+      crashRow.replace("4 puts", "6 puts"),
+      flatRow.replace("$270.00", "n/a"),
+      flatRow.replace("-$900.00", "-$-900.00"),
+      "| Put A | $270.00 | 4 puts |",
+    ]) {
+      expect(validate(answer450(`${scenarioHeader}\n${invalid}`), 450).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("rejects a premium paid that does not match contracts × 100 × premium, and an empty table", () => {
+    expect(
+      validate(
+        answer450(`${scenarioHeader}\n${flatRow.replace("$1,468.00 |", "$1,367.00 |")}`),
+        450,
+      ),
+    ).toContain("Premium paid must be put contracts × 100 × premium per share");
+    expect(validate(answer450(scenarioHeader), 450)).toContain(
+      "A financial calculation table cannot be empty",
+    );
+    expect(validate(`${coverage450}\n\n${costs450.replace("| Put A |", "|  |")}`, 450)).toContain(
+      "Identify the option for each premium calculation row",
+    );
+  });
+
+  it("rejects dollar P/L scenario claims in prose or in unvalidated tables", () => {
+    for (const claim of [
+      "At $300 at expiry, the hedged position is +$9,632.",
+      "Net P/L is -$2,368 if the stock falls to $300.",
+      "You would net $9,632 if the stock drops to $300.",
+      "The position shows a $2,368 loss at $300.",
+      "| Price | Net P/L |\n| --- | --- |\n| $300 | -$2,368 |",
+    ]) {
+      expect(validate(answer450(`${scenarios}\n\n${claim}`), 450), claim).toContain(
+        "Keep dollar profit/loss scenarios in the validated payoff scenarios table",
+      );
+    }
+  });
+
+  it("does not mistake floor mechanics or premium cost for a P/L scenario claim", () => {
+    expect(
+      validate(
+        answer450(
+          [
+            "Effective floor is $266.33 per covered share (strike minus premium), with protection below $270.",
+            "The 4 puts cost $1,468.00 in total and lose value if the stock stays above $270.",
+            "Below $270, losses on the 50 uncovered shares continue; the floor is $270 -$3.67 premium.",
+          ].join("\n"),
+        ),
+        450,
+      ),
+    ).toEqual([]);
+  });
+
+  it("documents the optional scenario table and formulas in the sizing contract and repair prompt", () => {
+    const definition = workflow(450);
+    const header =
+      "| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |";
+    expect(definition.steps[1].prompt).toContain(header);
+    expect(definition.steps[1].prompt).toContain(
+      "450 owned shares × (price at expiry − stock mark)",
+    );
+    const repair = definition.steps[1].outputValidation?.repairPrompt(["example error"]) ?? "";
+    expect(repair).toContain("example error");
+    expect(repair).toContain(header);
   });
 });

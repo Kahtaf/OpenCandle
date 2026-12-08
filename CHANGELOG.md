@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Protective-put answers that show dollar profit/loss at expiry prices now use a checked payoff scenarios table, and a wrong scenario figure or a dollar P/L claim in prose sends the answer back for one correction.
+
 - When only a provider without an OpenCandle default model has a key, a stored GUI chat whose model is gone shows and runs on the same fallback model, and a model change refused because another window holds the chat no longer says to wait for a reply.
 
 - A GUI message sent from home stays in the composer, with its attachments, when no run starts because a new session could not be created or another send was still being set up.
