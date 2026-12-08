@@ -9,9 +9,10 @@ import {
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import type { StockQuote } from "../../../src/types/market.js";
 
-vi.mock("../../../src/infra/http-client.js", () => ({
-  httpGet: vi.fn(),
-}));
+vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/infra/http-client.js")>();
+  return { ...actual, httpGet: vi.fn() };
+});
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
 }));
