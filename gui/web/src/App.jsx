@@ -18,7 +18,7 @@ import {
 import { SessionDrawer, SessionSidebar } from "./features/sessions/SessionHistory.jsx";
 import { SettingsPage } from "./features/settings/SettingsPage.jsx";
 import SymbolPage from "./features/symbol/SymbolPage.jsx";
-import { useChatRun } from "./hooks/useChatRun.jsx";
+import { NOT_STARTED, useChatRun } from "./hooks/useChatRun.jsx";
 import { useGuiConnection } from "./hooks/useGuiConnection.jsx";
 import {
   addressModelCommand,
@@ -36,9 +36,6 @@ const CatalogOverlay = lazy(() =>
 // The catalog is a run surface: workflows and tools. `providers` stays an
 // accepted drawer value so old links resolve, but it now redirects to Settings.
 const CATALOG_DRAWERS = new Set(["catalog", "tools", "workflows"]);
-// startRoutedChatRun's result when it returns without starting a run, so the
-// composer can give the prompt back instead of losing it.
-const NOT_STARTED = Object.freeze({ started: false });
 
 export function AppShell() {
   const navigate = useNavigate();
@@ -431,9 +428,8 @@ export function AppShell() {
           gui.setToast("The active session changed before your message was sent. Please resend.", {
             destructive: true,
           });
-          return NOT_STARTED;
         }
-        return;
+        return result;
       }
       // A freshly opened follower can render the home dashboard before it has
       // received a current session projection. Give its first submission a
@@ -442,8 +438,7 @@ export function AppShell() {
       const needsInitialHomeSession = target.mode === "current" && !activeSessionId;
       if (target.mode === "current" && !needsInitialHomeSession) {
         if (pathname === "/") setHomeRunSessionId(activeSessionId);
-        void chatRun.startChatRun(prompt, options);
-        return;
+        return chatRun.startChatRun(prompt, options);
       }
       if (freshRunPendingRef.current) return NOT_STARTED;
       freshRunPendingRef.current = true;
@@ -466,7 +461,7 @@ export function AppShell() {
             sessionId: freshSessionId,
             baseEventCount: 0,
           });
-          if (!result?.sessionChanged) return;
+          if (!result?.sessionChanged) return result;
         }
         clearLiveEventsForSession(homeResetSessionRef.current || activeSessionId);
         gui.setToast("The active session changed before your message was sent. Please resend.", {
