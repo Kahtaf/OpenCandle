@@ -522,7 +522,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     expect(promptsMatching(harness.sentPrompts, "usable market price evidence")).toHaveLength(1);
   });
 
-  it("completes a crypto-scope risk review backed only by crypto history", async () => {
+  it("completes a mixed-scope risk review that checks the coins with crypto history", async () => {
     const harness = startHarness(
       (prompt) => {
         switch (stageOf(prompt)) {
@@ -536,8 +536,11 @@ describe("portfolio workflow absent-evidence guard", () => {
             };
           case "risk":
             return {
-              tools: [{ tool: "get_crypto_history", details: { id: "bitcoin", prices: [1, 2] } }],
-              text: "Crypto volatility reviewed from dated history.",
+              tools: [
+                { tool: "analyze_risk", details: { volatility: 0.2 } },
+                { tool: "get_crypto_history", details: { id: "bitcoin", prices: [1, 2] } },
+              ],
+              text: "Stock risk and crypto volatility reviewed from dated history.",
             };
           default:
             return { text: VALID_TABLE };
@@ -662,6 +665,62 @@ describe("portfolio workflow absent-evidence guard", () => {
       );
       expect(repairPrompt).toContain("no tool returned a price for SOL");
       expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    });
+
+    it("discloses a crypto risk gap instead of passing risk_review on stock risk alone (#362)", async () => {
+      const harness = startHarness(
+        (prompt) => {
+          switch (stageOf(prompt)) {
+            case "fetch":
+              return {
+                tools: [
+                  { tool: "get_stock_quote", args: { symbol: "NVDA" }, details: { price: 181.2 } },
+                  { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { price: 452.1 } },
+                  { tool: "get_crypto_price", args: { id: "solana" } },
+                ],
+                text: "NVDA and MSFT quoted; the SOL price was unavailable.",
+              };
+            case "risk":
+            case "risk_repair":
+              return {
+                tools: [
+                  { tool: "analyze_risk", args: { symbol: "NVDA" }, details: { volatility: 0.4 } },
+                  { tool: "analyze_risk", args: { symbol: "MSFT" }, details: { volatility: 0.3 } },
+                  { tool: "get_crypto_history", args: { id: "solana", symbol: "SOL" } },
+                ],
+                text: "Risk reviewed.",
+              };
+            default:
+              return { text: tableWithSolPrice("unavailable", "n/a") };
+          }
+        },
+        { assetScope: "stocks_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
+      );
+
+      await harness.advance();
+      await harness.coord.waitForActiveWorkflow();
+
+      expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+      expect(harness.pi.appendEntry).toHaveBeenCalledWith("opencandle-workflow-event", {
+        eventType: "evidence_gap_disclosed",
+        stepType: "risk_review",
+        errors: [expect.stringMatching(/cryptocurrency positions/)],
+        disclosure: expect.stringMatching(
+          /^Risk check incomplete for the cryptocurrency positions/,
+        ),
+      });
+      expect(harness.pi.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customType: EVIDENCE_GAP_NOTICE_TYPE,
+          content: [
+            {
+              type: "text",
+              text: expect.stringMatching(/Risk check incomplete for the cryptocurrency positions/),
+            },
+          ],
+        }),
+        { triggerTurn: false },
+      );
     });
 
     it("fails the run when the repair still shows the unsourced price", async () => {

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Crypto history calls now always name the ticker shown for the coin, so a portfolio coin priced only from its history keeps that price instead of being marked unavailable.
+
+- A stock and crypto portfolio's risk review now needs risk evidence for both its stocks and its coins, and when crypto history is unavailable the answer says the coins' risk was not checked instead of passing on the stock checks alone.
+
 - A model or thinking-level change to a saved GUI chat made just as its reply starts, or while another OpenCandle process is writing to it, is now refused with a "wait for the reply" or "open in another OpenCandle window" message instead of being silently lost, so the picker always matches the model the next reply uses.
 
 - Risk analysis of a coin that trades every day, such as BTC-USD, annualizes return, volatility and Sharpe ratio over 365 days instead of 252 trading days, so its volatility no longer reads about 17% low.
