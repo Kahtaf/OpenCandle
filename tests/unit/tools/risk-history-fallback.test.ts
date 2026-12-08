@@ -154,4 +154,24 @@ describe("risk tools use the stock history fallback chain", () => {
     expect(result.details?.maxDrawdown).toBeLessThan(0.5);
     expect(Number.isFinite(result.details?.annualizedVolatility)).toBe(true);
   });
+
+  it("analyze_correlation drops a symbol whose Alpha Vantage history has no usable closes", async () => {
+    const series = Object.fromEntries(
+      Object.entries(avDailyCompact["Time Series (Daily)"]).map(([date, bar]) => [
+        date,
+        { ...bar, "4. close": "" },
+      ]),
+    );
+    stubProviders(new Set(["MSFT"]), { ...avDailyCompact, "Time Series (Daily)": series });
+
+    const result = await correlationTool.execute("corr-av-empty", {
+      symbols: ["AAPL", "MSFT", "QQQ"],
+      period: "1y",
+    });
+
+    expect(result.details?.matrix).not.toHaveProperty("MSFT");
+    expect(result.details?.dropped).toEqual([
+      { symbol: "MSFT", reason: expect.stringContaining("alphavantage:") },
+    ]);
+  });
 });
