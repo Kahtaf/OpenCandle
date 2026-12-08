@@ -17,7 +17,6 @@ import {
   validateModelKey,
 } from "../../src/onboarding/validate-model-key.js";
 import { validateCredential } from "../../src/onboarding/validation.js";
-import { resolveSessionModelSelection } from "../../src/pi/default-model.js";
 import { previouslyValidatedModelKeyInteraction } from "../../src/pi/model-key-login-guard.js";
 import {
   findPreferredModel as findPreferredModelFromCatalog,
@@ -25,6 +24,7 @@ import {
   modelSetupProviders,
   sortModels,
 } from "../../src/pi/model-provider-catalog.js";
+import { previewSessionModel } from "../../src/pi/session-core.js";
 
 export type ModelSetupRequirement = "ready" | "select_model" | "connect_auth";
 
@@ -87,8 +87,9 @@ export interface ModelSetupTarget {
 
 export interface ModelSetupController {
   buildCurrentModelSetupState(): ModelSetupState;
-  buildModelSetupStateForSession?(sessionManager: SessionManager): ModelSetupState;
-  buildSessionModelState?(sessionManager: SessionManager): SessionModelState;
+  buildModelSetupStateForSession?(sessionManager: SessionManager): Promise<ModelSetupState>;
+  buildCurrentSessionModelState?(): SessionModelState;
+  buildSessionModelState?(sessionManager: SessionManager): Promise<SessionModelState>;
   /** Saves a key (global) and selects its preferred model in the addressed session. */
   handleSaveModelApiKey(
     providerId: string,
@@ -111,18 +112,13 @@ export interface ModelSetupController {
   ): Promise<ModelSetupTarget | undefined | void>;
 }
 
-type SessionModelSettings = Pick<
-  SettingsManager,
-  "getDefaultProvider" | "getDefaultModel" | "getDefaultThinkingLevel" | "getModelThinkingLevel"
->;
-
 export interface ModelSetupControllerOptions {
   role: string;
   getSession: () => ModelSetupSession;
   getSessionManager: () => ModelSetupSessionManager;
   broadcastState: () => void;
   /** Settings used to resolve a stored session's model; required for session-addressed changes. */
-  settingsManager?: SessionModelSettings;
+  settingsManager?: SettingsManager;
   /** Opens a stored session by id; required for session-addressed changes. */
   resolveSessionManager?: (sessionId: string) => Promise<SessionManager | null>;
   /**
@@ -223,32 +219,37 @@ export function createModelSetupController({
     return getSessionManager().getSessionId?.() === sessionId;
   }
 
+  /** What Pi will run a stored session on when its next reply starts. */
   function storedSessionSelection(sessionManager: SessionManager) {
     if (!settingsManager) throw new Error("Session-addressed model changes are unavailable.");
-    return resolveSessionModelSelection({
+    return previewSessionModel({
       modelRuntime: getSession().modelRuntime,
       settingsManager,
       sessionManager,
     });
   }
 
-  function buildSessionModelState(sessionManager: SessionManager): SessionModelState {
-    if (isCurrentSessionId(sessionManager.getSessionId())) {
-      const session = getSession();
-      const model = session.model;
-      return {
-        currentModel:
-          model && session.modelRuntime.hasConfiguredAuth(model.provider)
-            ? `${model.provider}/${model.id}`
-            : undefined,
-        currentThinkingLevel: session.thinkingLevel,
-        availableThinkingLevels: session.getAvailableThinkingLevels?.(),
-      };
-    }
+  function buildCurrentSessionModelState(): SessionModelState {
+    const session = getSession();
+    const model = session.model;
+    return {
+      currentModel:
+        model && session.modelRuntime.hasConfiguredAuth(model.provider)
+          ? `${model.provider}/${model.id}`
+          : undefined,
+      currentThinkingLevel: session.thinkingLevel,
+      availableThinkingLevels: session.getAvailableThinkingLevels?.(),
+    };
+  }
+
+  async function buildSessionModelState(
+    sessionManager: SessionManager,
+  ): Promise<SessionModelState> {
+    if (isCurrentSessionId(sessionManager.getSessionId())) return buildCurrentSessionModelState();
     // Without settings a stored session's model cannot be resolved; report
     // nothing rather than another session's model.
     if (!settingsManager) return {};
-    const selection = storedSessionSelection(sessionManager);
+    const selection = await storedSessionSelection(sessionManager);
     return {
       currentModel: selection.model
         ? `${selection.model.provider}/${selection.model.id}`
@@ -258,11 +259,13 @@ export function createModelSetupController({
     };
   }
 
-  function buildModelSetupStateForSession(sessionManager: SessionManager): ModelSetupState {
+  async function buildModelSetupStateForSession(
+    sessionManager: SessionManager,
+  ): Promise<ModelSetupState> {
     if (!settingsManager || isCurrentSessionId(sessionManager.getSessionId())) {
       return buildCurrentModelSetupState();
     }
-    const selection = storedSessionSelection(sessionManager);
+    const selection = await storedSessionSelection(sessionManager);
     return buildModelSetupState(
       new ModelRegistry(getSession().modelRuntime),
       selection.model,
@@ -463,9 +466,9 @@ export function createModelSetupController({
     }
     const storedSessionId = String(sessionId);
     const target = await resolveStoredTarget(storedSessionId);
+    const before = await storedSessionSelection(target);
     // No await from here to the write (see assertStoredTargetIdle).
     assertStoredTargetIdle(storedSessionId, target);
-    const before = storedSessionSelection(target);
     target.appendModelChange(model.provider, model.id);
     // Mirror Pi's setModel: the new model's per-model level, then the saved
     // default, then the session's level, clamped to what the model supports.
@@ -499,9 +502,9 @@ export function createModelSetupController({
 
     const storedSessionId = String(sessionId);
     const target = await resolveStoredTarget(storedSessionId);
+    const selection = await storedSessionSelection(target);
     // No await from here to the write (see assertStoredTargetIdle).
     assertStoredTargetIdle(storedSessionId, target);
-    const selection = storedSessionSelection(target);
     if (!selection.model || !selection.availableThinkingLevels.includes(level as ThinkingLevel)) {
       throw new Error(`Unsupported thinking level: ${level}`);
     }
@@ -514,6 +517,7 @@ export function createModelSetupController({
   return {
     buildCurrentModelSetupState,
     buildModelSetupStateForSession,
+    buildCurrentSessionModelState,
     buildSessionModelState,
     handleSaveModelApiKey,
     handleSaveProviderApiKey,
