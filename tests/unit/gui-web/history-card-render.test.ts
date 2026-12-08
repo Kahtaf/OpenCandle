@@ -59,6 +59,26 @@ describe("HistoryCard", () => {
     expect(html).toContain("$197.00");
   });
 
+  it("shows unavailable volume and source caveats instead of placeholder zeros", async () => {
+    const caveats = [
+      "Candle spacing varies with the requested range; bars are not necessarily daily.",
+      "Trading volume is unavailable from this OHLC endpoint; zero volume fields are placeholders.",
+    ];
+    const html = await renderHistory({
+      toolName: "get_crypto_history",
+      details: {
+        bars: bars.map((bar) => ({ ...bar, volume: 0 })),
+        volumeAvailable: false,
+        caveats,
+      },
+    });
+
+    expect(html).toMatch(/Avg volume<\/div><div[^>]*>Unavailable<\/div>/);
+    for (const caveat of caveats) {
+      expect(html).toContain(caveat);
+    }
+  });
+
   it("bounds and contains the chart without rendering range controls", async () => {
     const html = await renderHistory();
 
