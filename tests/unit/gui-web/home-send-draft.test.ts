@@ -308,6 +308,34 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
     expect(document.body.textContent).toContain("chart.png");
   });
 
+  it("does not move a failed send's image into a session the user opened meanwhile", async () => {
+    createSessionSucceeds();
+    let failRun: (error: Error) => void = () => {};
+    serveRuns(
+      () =>
+        new Promise<Response>((_resolve, reject) => {
+          failRun = reject;
+        }),
+    );
+    renderApp();
+
+    type("what does this chart show?");
+    await pasteImage("chart.png");
+    await send();
+    await vi.waitFor(() => expect(runRequests).toHaveLength(1));
+
+    // While the run request is pending, the user opens another chat.
+    guiMocks.currentSessionId = "other-session";
+    routerMocks.location = { pathname: "/sessions/other-session", search: {} };
+    renderApp();
+    await act(async () => {
+      failRun(new TypeError("Failed to fetch"));
+    });
+
+    await vi.waitFor(() => expect(composer().value).toBe("what does this chart show?"));
+    expect(document.body.textContent).not.toContain("chart.png");
+  });
+
   it("restores the draft when a send in the open session on a session page fails", async () => {
     guiMocks.currentSessionId = "open-session";
     routerMocks.location = { pathname: "/sessions/open-session", search: {} };
