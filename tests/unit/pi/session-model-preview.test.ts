@@ -1,10 +1,10 @@
 import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveSessionModelSelection } from "../../../src/pi/default-model.js";
 import { createOpenCandleSession } from "../../../src/pi/session.js";
+import { previewSessionModel } from "../../../src/pi/session-core.js";
 import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
 
-describe("resolveSessionModelSelection", () => {
+describe("previewSessionModel", () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
@@ -33,7 +33,7 @@ describe("resolveSessionModelSelection", () => {
     sessionManager.appendModelChange("openai", "gpt-5.5");
     sessionManager.appendThinkingLevelChange("high");
 
-    const selection = resolveSessionModelSelection({
+    const selection = await previewSessionModel({
       modelRuntime,
       settingsManager: SettingsManager.inMemory({
         defaultProvider: "google",
@@ -55,7 +55,7 @@ describe("resolveSessionModelSelection", () => {
     const sessionManager = SessionManager.inMemory();
     sessionManager.appendModelChange("openai", "gpt-5.5");
 
-    const selection = resolveSessionModelSelection({
+    const selection = await previewSessionModel({
       modelRuntime,
       settingsManager: SettingsManager.inMemory({
         defaultProvider: "google",
@@ -71,7 +71,7 @@ describe("resolveSessionModelSelection", () => {
   it("reports no model when no provider has a key", async () => {
     const { modelRuntime } = await createTestModelRuntime();
 
-    const selection = resolveSessionModelSelection({
+    const selection = await previewSessionModel({
       modelRuntime,
       settingsManager: SettingsManager.inMemory(),
       sessionManager: SessionManager.inMemory(),
@@ -89,7 +89,7 @@ describe("resolveSessionModelSelection", () => {
     sessionManager.appendMessage({ role: "user", content: "old prompt", timestamp: Date.now() });
     const settingsManager = SettingsManager.inMemory();
 
-    const selection = resolveSessionModelSelection({
+    const selection = await previewSessionModel({
       modelRuntime,
       settingsManager,
       sessionManager,
@@ -110,40 +110,53 @@ describe("resolveSessionModelSelection", () => {
   });
 
   it.each(["deepseek", "mistral", "xai", "github-copilot"])(
-    "falls back to the model Pi itself would pick when only %s has a key",
+    "shows the model the next reply runs on when only %s has a key",
     async (provider) => {
       const { modelRuntime } = await createTestModelRuntime({
         [provider]: { type: "api_key", key: "test-key" },
       });
       const sessionManager = SessionManager.inMemory();
       sessionManager.appendModelChange("openai", "gpt-5.5");
-      // Pi does not export findInitialModel; the test reads it the same way
-      // production reads Pi's default table, so a Pi upgrade that changes the
-      // rule fails here.
-      const { findInitialModel } = (await import(
-        new URL("./core/model-resolver.js", import.meta.resolve("@earendil-works/pi-coding-agent"))
-          .href
-      )) as {
-        findInitialModel: (options: {
-          scopedModels: [];
-          isContinuing: boolean;
-          modelRuntime: typeof modelRuntime;
-        }) => Promise<{ model?: { provider: string; id: string } }>;
-      };
-      const pi = await findInitialModel({ scopedModels: [], isContinuing: true, modelRuntime });
+      const settingsManager = SettingsManager.inMemory();
 
-      const selection = resolveSessionModelSelection({
+      const selection = await previewSessionModel({
         modelRuntime,
-        settingsManager: SettingsManager.inMemory(),
+        settingsManager,
         sessionManager,
       });
+      const { session } = await createOpenCandleSession({
+        modelRuntime,
+        settingsManager,
+        sessionManager,
+        useInlineExtension: false,
+      });
 
-      expect(pi.model?.provider).toBe(provider);
+      expect(session.model?.provider).toBe(provider);
       expect(selection.model && `${selection.model.provider}/${selection.model.id}`).toBe(
-        `${pi.model?.provider}/${pi.model?.id}`,
+        `${session.model?.provider}/${session.model?.id}`,
       );
+      expect(selection.thinkingLevel).toBe(session.thinkingLevel);
+      session.dispose();
     },
   );
+
+  it("leaves the stored session's transcript unchanged", async () => {
+    const { modelRuntime } = await createTestModelRuntime({
+      xai: { type: "api_key", key: "test-key" },
+    });
+    const sessionManager = SessionManager.inMemory();
+    sessionManager.appendModelChange("openai", "gpt-5.5");
+    sessionManager.appendMessage({ role: "user", content: "old prompt", timestamp: Date.now() });
+    const entries = sessionManager.getEntries().length;
+
+    await previewSessionModel({
+      modelRuntime,
+      settingsManager: SettingsManager.inMemory(),
+      sessionManager,
+    });
+
+    expect(sessionManager.getEntries()).toHaveLength(entries);
+  });
 
   it("matches Pi's thinking restore for a legacy session with messages but no thinking entry", async () => {
     const { modelRuntime } = await createTestModelRuntime({
@@ -155,7 +168,7 @@ describe("resolveSessionModelSelection", () => {
     const settingsManager = SettingsManager.inMemory({ defaultThinkingLevel: "high" });
     settingsManager.setModelThinkingLevel("openai", "gpt-5.5", "low");
 
-    const selection = resolveSessionModelSelection({
+    const selection = await previewSessionModel({
       modelRuntime,
       settingsManager,
       sessionManager,

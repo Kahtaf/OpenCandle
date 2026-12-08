@@ -7,7 +7,7 @@ import {
   DefaultResourceLoader,
   getAgentDir,
   ModelRuntime,
-  type SessionManager,
+  SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { loadEnv } from "../config.js";
@@ -121,30 +121,27 @@ export async function createOpenCandleSessionCore(
       modelsPath: join(agentDir, "models.json"),
     }));
   guardModelRuntimeAssistantResponses(modelRuntime);
-  const initialModel = options.model
-    ? undefined
-    : chooseOpenCandleInitialModel({
-        modelRuntime,
-        settingsManager,
-        sessionManager: options.sessionManager,
-      });
+  const { fallbackMessage, ...modelOptions } = chooseSessionModelOptions({
+    modelRuntime,
+    settingsManager,
+    sessionManager: options.sessionManager,
+    model: options.model,
+    thinkingLevel: options.thinkingLevel,
+  });
 
   const result = await createAgentSession({
     cwd,
     agentDir,
     modelRuntime,
-    model: options.model ?? initialModel?.model,
-    // Pi restores a session's thinking level only once it has messages; a
-    // level picked before the first message is the session's too.
-    thinkingLevel: options.thinkingLevel ?? recordedSessionThinkingLevel(options.sessionManager),
+    ...modelOptions,
     sessionManager: options.sessionManager,
     settingsManager,
     resourceLoader,
     noTools: "builtin",
   });
   guardModelRuntimeApiKeyLogins(result.session.modelRuntime);
-  if (initialModel?.fallbackMessage && !result.modelFallbackMessage) {
-    result.modelFallbackMessage = initialModel.fallbackMessage;
+  if (fallbackMessage && !result.modelFallbackMessage) {
+    result.modelFallbackMessage = fallbackMessage;
   }
 
   attachSessionCancellationState(result.session, cancellation);
@@ -162,4 +159,85 @@ export async function createOpenCandleSessionCore(
       await result.session.waitForIdle();
     },
   };
+}
+
+interface SessionModelInputs {
+  modelRuntime: ModelRuntime;
+  settingsManager: SettingsManager;
+  sessionManager?: SessionManager;
+  model?: Model<Api>;
+  thinkingLevel?: ThinkingLevel;
+}
+
+/**
+ * The model and thinking level OpenCandle passes to Pi's createAgentSession.
+ * Pi chooses whatever is left undefined.
+ */
+function chooseSessionModelOptions(options: SessionModelInputs) {
+  const initialModel = options.model ? undefined : chooseOpenCandleInitialModel(options);
+  return {
+    model: options.model ?? initialModel?.model,
+    // Pi restores a session's thinking level only once it has messages; a
+    // level picked before the first message is the session's too.
+    thinkingLevel: options.thinkingLevel ?? recordedSessionThinkingLevel(options.sessionManager),
+    fallbackMessage: initialModel?.fallbackMessage,
+  };
+}
+
+export interface SessionModelSelection {
+  model?: Model<Api>;
+  thinkingLevel: ThinkingLevel;
+  availableThinkingLevels: ThinkingLevel[];
+}
+
+/**
+ * The model and thinking level a stored session runs on when it is next
+ * opened. Pi's createAgentSession decides, from the options
+ * createOpenCandleSessionCore passes it, on an in-memory copy of the session
+ * so the stored transcript is not written. The resource loader is never
+ * reloaded, so no extension, skill or context file is read.
+ */
+export async function previewSessionModel(options: {
+  modelRuntime: ModelRuntime;
+  settingsManager: SettingsManager;
+  sessionManager: SessionManager;
+}): Promise<SessionModelSelection> {
+  const cwd = options.sessionManager.getCwd();
+  const sessionManager = SessionManager.inMemory(
+    cwd,
+    undefined,
+    options.sessionManager.getEntries(),
+  );
+  const { model, thinkingLevel } = chooseSessionModelOptions({ ...options, sessionManager });
+  const { session } = await createAgentSession({
+    modelRuntime: options.modelRuntime,
+    settingsManager: options.settingsManager,
+    sessionManager,
+    model,
+    thinkingLevel,
+    resourceLoader: new DefaultResourceLoader({
+      cwd,
+      agentDir: getAgentDir(),
+      settingsManager: options.settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
+    }),
+    noTools: "all",
+  });
+  try {
+    // With no usable model, Pi still sets an unauthenticated placeholder.
+    if (!session.model || !options.modelRuntime.hasConfiguredAuth(session.model.provider)) {
+      return { thinkingLevel: "off", availableThinkingLevels: [] };
+    }
+    return {
+      model: session.model,
+      thinkingLevel: session.thinkingLevel,
+      availableThinkingLevels: session.getAvailableThinkingLevels(),
+    };
+  } finally {
+    session.dispose();
+  }
 }
