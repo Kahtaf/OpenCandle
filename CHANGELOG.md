@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The sentiment summary's price context dates a quote by its market time, as the stock quote tool does, so a Friday close seen on a weekend or after a later session reads as the last available price instead of a fresh quote stamped with the fetch time.
+
 - The DCF valuation labels intrinsic value and cash flows in the financial statements' reporting currency. When the quote uses another currency, as with Vodafone's EUR statements and GBP price, it converts at Yahoo Finance's current USD, EUR or GBP exchange rate and names that rate. When no such rate is available or a currency is unknown, it says so and gives no margin of safety or upside.
 
 - Crypto history calls now always name the ticker shown for the coin, so a portfolio coin priced only from its history keeps that price instead of being marked unavailable.
