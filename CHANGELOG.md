@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Workflows running at the same time in different GUI sessions keep separate provider fallback state, so one session's provider failures no longer make another session skip that provider.
+
 - Release validation runs in one GitHub workflow with early credential checks, bounded link retries, and parallel live suites.
 
 ## [0.15.1] - 2026-11-18
