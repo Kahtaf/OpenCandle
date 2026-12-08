@@ -12,6 +12,8 @@
 
 - GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
 
+- Portfolio requests for crypto, stocks and crypto, or stocks build within that asset scope instead of defaulting to an ETF portfolio.
+
 ## [0.15.1] - 2026-11-18
 
 - Sentiment release checks recognize explicit shortages of usable sentiment evidence.
