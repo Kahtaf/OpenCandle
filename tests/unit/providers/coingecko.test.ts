@@ -4,14 +4,21 @@ import { getCryptoHistory, getCryptoPrice } from "../../../src/providers/coingec
 import priceFixture from "../../fixtures/coingecko/bitcoin.json";
 import ohlcFixture from "../../fixtures/coingecko/bitcoin-ohlc.json";
 
+// The shared CoinGecko token bucket allows 5 calls at once. Each test starts
+// an hour after the last one so the bucket is full again.
+let clock = Date.now();
+
 describe("coingecko provider", () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
+    clock += 3_600_000;
+    vi.useFakeTimers({ now: clock });
     cache.clear();
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
