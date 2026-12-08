@@ -79,6 +79,19 @@ export function promptStep(
 }
 
 /**
+ * The user's own words for a workflow's answer step. A workflow replaces the
+ * user's turn with its step prompts, so without this the answer step sees only
+ * the resolved slots and drops any question they do not capture.
+ */
+export function userRequestSection(userRequest: string): string {
+  return `The user's request, verbatim:
+"""
+${userRequest.trim()}
+"""
+Answer every question in that request from the data already gathered, alongside the required output above. Put each figure in the table or format this prompt specifies for that kind of figure. If the request and the stated assumptions differ, keep the assumptions and point out the difference. If the gathered data cannot answer a question, say what is missing instead of estimating.`;
+}
+
+/**
  * Create a StepOutput for a prompt-based step (no structured evidence yet).
  * Evidence will be captured separately via tool call hooks.
  */

@@ -4253,3 +4253,72 @@ describe("ResolvedTurnContext", () => {
     expect(context.planning.taskFamily).toBe("single_asset_decision");
   });
 });
+
+describe("portfolio asset scope from the router classification", () => {
+  function portfolioRoute(text: string, entities: Record<string, unknown>) {
+    return route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "portfolio_builder",
+          entities,
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "portfolio request",
+        }),
+      ),
+    );
+  }
+
+  it("scopes a crypto-only portfolio request to crypto", async () => {
+    const result = await portfolioRoute("Put $8k into a portfolio of SOL, ADA and DOT", {
+      symbols: ["SOL", "ADA", "DOT"],
+      budget: 8000,
+      assetScope: "crypto_only",
+    });
+
+    expect(result.entities.assetScope).toBe("crypto_only");
+  });
+
+  it("scopes a mixed stock and crypto portfolio request to stocks and crypto", async () => {
+    const result = await portfolioRoute("Build a $20k portfolio from NVDA, COST and SOL", {
+      symbols: ["NVDA", "COST", "SOL"],
+      budget: 20000,
+      assetScope: "stocks_and_crypto",
+    });
+
+    expect(result.entities.assetScope).toBe("stocks_and_crypto");
+  });
+
+  it("scopes a stock-only portfolio request to stocks", async () => {
+    const result = await portfolioRoute("Build a $15k portfolio of MSFT, JNJ and KO", {
+      symbols: ["MSFT", "JNJ", "KO"],
+      budget: 15000,
+      assetScope: "stocks_only",
+    });
+
+    expect(result.entities.assetScope).toBe("stocks_only");
+  });
+
+  it("drops a scope outside the known vocabulary so the default applies", async () => {
+    const result = await portfolioRoute("Build me a $10k portfolio", {
+      symbols: [],
+      budget: 10000,
+      assetScope: "diversified_mix",
+    });
+
+    expect(result.entities.assetScope).toBeUndefined();
+  });
+
+  it("keeps an asset scope the user spelled out over the router classification", async () => {
+    const result = await portfolioRoute("Build a $10k portfolio of stocks + ETFs", {
+      symbols: [],
+      budget: 10000,
+      assetScope: "etf_focused",
+    });
+
+    expect(result.entities.assetScope).toBe("stocks_and_etfs");
+  });
+});
