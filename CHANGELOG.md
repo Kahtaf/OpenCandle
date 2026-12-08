@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A new GUI chat whose first reply is still running stays reachable for Stop and reload even after many more new chats are opened.
+
 - Run notices such as the evidence gap and option quote notices appear in the GUI chat as soon as a run finishes, without a page reload.
 
 - The model chooser includes the models supported by Pi 1.8.0.
