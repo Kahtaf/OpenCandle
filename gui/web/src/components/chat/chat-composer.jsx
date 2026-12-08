@@ -34,8 +34,7 @@ export function ChatComposer({
   setToast,
   pendingAttachments = EMPTY_ATTACHMENTS,
   attachmentsEnabled = true,
-  portfolios,
-  watchlists,
+  marketState,
   onAddAttachment,
   onRemoveAttachment,
   onManageModelKeys,
@@ -145,8 +144,7 @@ export function ChatComposer({
               <AttachMenu
                 disabled={disabled}
                 pendingAttachments={pendingAttachments}
-                portfolios={portfolios}
-                watchlists={watchlists}
+                marketState={marketState}
                 onAddAttachment={onAddAttachment}
                 onRemoveAttachment={onRemoveAttachment}
                 setToast={setToast}
