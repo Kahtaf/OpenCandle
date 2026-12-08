@@ -319,11 +319,8 @@ async function buildPriceContext(
   }
 }
 
-function formatQuoteFreshnessNote(timestamp: number | undefined): string {
-  if (!timestamp) return "";
+function formatQuoteFreshnessNote(timestamp: number): string {
   const quoteDate = new Date(timestamp);
-  if (Number.isNaN(quoteDate.getTime())) return "";
-
   const now = new Date();
   const quoteDay = quoteDate.toLocaleDateString("en-US", { timeZone: "America/New_York" });
   const currentDay = now.toLocaleDateString("en-US", { timeZone: "America/New_York" });
