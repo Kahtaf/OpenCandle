@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +11,11 @@ import {
   type ModelSetupRegistry,
   modelSetupProviders,
 } from "../../../gui/server/model-setup.js";
+import {
+  acquireWriterLock,
+  readWriterLock,
+  releaseWriterLock,
+} from "../../../gui/server/writer-lock.js";
 import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
 
 function model(provider: string, id: string): Model<Api> {
@@ -333,7 +341,7 @@ describe("GUI model setup", () => {
         settingsManager,
         resolveSessionManager: async (sessionId) =>
           sessionId === other.getSessionId() ? other : null,
-        sessionBusyReason: () => (options.busy ? "reply-running" : undefined),
+        hasActiveRun: () => options.busy === true,
       });
       return { controller, globalSession, currentManager, other, settingsManager };
     }
@@ -432,7 +440,7 @@ describe("GUI model setup", () => {
         broadcastState: vi.fn(),
         settingsManager,
         resolveSessionManager: async () => other,
-        sessionBusyReason: () => (state.busy ? "reply-running" : undefined),
+        hasActiveRun: () => state.busy,
       });
 
       await expect(
@@ -462,30 +470,6 @@ describe("GUI model setup", () => {
       expect(await controller.buildSessionModelState?.(other)).toMatchObject({
         currentThinkingLevel: "high",
       });
-    });
-
-    it("does not tell the user to wait for a reply when another process holds the chat", async () => {
-      const { modelRuntime } = await createTestModelRuntime({
-        google: { type: "api_key", key: "test-key" },
-        openai: { type: "api_key", key: "test-key" },
-      });
-      const settingsManager = SettingsManager.inMemory();
-      const other = SessionManager.inMemory();
-      other.appendModelChange("google", "gemini-2.5-flash");
-      const controller = createModelSetupController({
-        role: "writer",
-        getSession: () => ({ modelRuntime, setModel: vi.fn(), settingsManager }) as never,
-        getSessionManager: () => SessionManager.inMemory(),
-        broadcastState: vi.fn(),
-        settingsManager,
-        resolveSessionManager: async () => other,
-        sessionBusyReason: () => "transcript-held",
-      });
-
-      const change = controller.handleSelectModel("openai", "gpt-5.5", other.getSessionId());
-      await expect(change).rejects.toThrow("open in another OpenCandle window");
-      await expect(change).rejects.not.toThrow("reply");
-      expect(other.buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
     });
 
     it("refuses to change the current session's model while its reply is running", async () => {
@@ -569,7 +553,7 @@ describe("GUI model setup", () => {
         broadcastState,
         settingsManager: SettingsManager.inMemory(),
         resolveSessionManager: async () => other,
-        sessionBusyReason: () => "reply-running",
+        hasActiveRun: () => true,
       });
 
       const target = await controller.handleSaveModelApiKey(
@@ -590,6 +574,173 @@ describe("GUI model setup", () => {
       await expect(
         controller.handleSelectModel("anthropic", "claude-haiku-4-5", other.getSessionId()),
       ).rejects.toThrow("No API key");
+    });
+  });
+
+  // A stored chat's transcript is a file other writers share: this server's
+  // runs and tool invokes, other GUI servers, and the TUI. A model or
+  // thinking change must write it as the only writer, or one of the writes
+  // ends up on an abandoned branch (#343).
+  describe("stored chat transcript ownership (#343)", () => {
+    const dirs: string[] = [];
+    const otherPid = process.ppid;
+
+    afterEach(() => {
+      for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    });
+
+    async function storedChatSetup(options: { hasActiveRun?: (id: string) => boolean } = {}) {
+      const root = mkdtempSync(join(tmpdir(), "opencandle-stored-model-change-"));
+      dirs.push(root);
+      const cwd = join(root, "cwd");
+      const sessionDir = join(root, "sessions");
+      const stored = SessionManager.create(cwd, sessionDir);
+      stored.appendModelChange("google", "gemini-2.5-flash");
+      stored.appendMessage({ role: "user", content: "Earlier question", timestamp: Date.now() });
+      stored.appendMessage({
+        role: "assistant",
+        content: [{ type: "text", text: "Earlier answer" }],
+        api: "openai-completions",
+        provider: "google",
+        model: "gemini-2.5-flash",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: Date.now(),
+      });
+      const file = String(stored.getSessionFile());
+      const sessionId = stored.getSessionId();
+      const { modelRuntime } = await createTestModelRuntime({
+        google: { type: "api_key", key: "test-key" },
+        openai: { type: "api_key", key: "test-key" },
+      });
+      const settingsManager = SettingsManager.inMemory();
+      const hooks: { onResolve?: (opened: SessionManager) => void } = {};
+      const controller = createModelSetupController({
+        role: "writer",
+        getSession: () => ({ modelRuntime, setModel: vi.fn(), settingsManager }) as never,
+        getSessionManager: () => SessionManager.inMemory(),
+        broadcastState: vi.fn(),
+        settingsManager,
+        // Like the server: each request opens the chat from disk.
+        resolveSessionManager: async (id) => {
+          if (id !== sessionId) return null;
+          const opened = SessionManager.open(file, sessionDir, cwd);
+          hooks.onResolve?.(opened);
+          return opened;
+        },
+        hasActiveRun: options.hasActiveRun,
+      });
+      const reopen = () => SessionManager.open(file, sessionDir, cwd);
+      return { controller, file, sessionId, reopen, hooks };
+    }
+
+    it("changes an idle stored chat's model and thinking level on disk and frees its lock", async () => {
+      const { controller, file, sessionId, reopen } = await storedChatSetup();
+
+      await controller.handleSelectModel("openai", "gpt-5.5", sessionId);
+      await controller.handleSetThinkingLevel?.("high", sessionId);
+
+      const onDisk = reopen().buildSessionContext();
+      expect(onDisk.model).toEqual({ provider: "openai", modelId: "gpt-5.5" });
+      expect(onDisk.thinkingLevel).toBe("high");
+      expect(readWriterLock(file)).toBeNull();
+    });
+
+    it("holds the chat's writer lock while it writes the change", async () => {
+      const { controller, file, sessionId, hooks } = await storedChatSetup();
+      const lockOwnersDuringWrite: Array<number | undefined> = [];
+      hooks.onResolve = (opened) => {
+        const append = opened.appendModelChange.bind(opened);
+        opened.appendModelChange = (provider, modelId) => {
+          lockOwnersDuringWrite.push(readWriterLock(file)?.pid);
+          return append(provider, modelId);
+        };
+      };
+
+      await controller.handleSelectModel("openai", "gpt-5.5", sessionId);
+
+      expect(lockOwnersDuringWrite).toEqual([process.pid]);
+      expect(readWriterLock(file)).toBeNull();
+    });
+
+    it("refuses while another process holds the chat, and leaves that process's lock alone", async () => {
+      const { controller, file, sessionId, reopen } = await storedChatSetup();
+      await acquireWriterLock(file, "tui", { pid: otherPid, ownerId: `${otherPid}:other` });
+
+      const change = controller.handleSelectModel("openai", "gpt-5.5", sessionId);
+      await expect(change).rejects.toThrow("open in another OpenCandle window");
+      await expect(change).rejects.not.toThrow("reply");
+      await expect(controller.handleSetThinkingLevel?.("high", sessionId)).rejects.toThrow(
+        "open in another OpenCandle window",
+      );
+
+      expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
+      expect(readWriterLock(file)?.pid).toBe(otherPid);
+    });
+
+    it("refuses while a tool invoke in this process holds the chat", async () => {
+      const { controller, file, sessionId, reopen } = await storedChatSetup();
+      await acquireWriterLock(file, "gui");
+
+      await expect(controller.handleSelectModel("openai", "gpt-5.5", sessionId)).rejects.toThrow(
+        "open in another OpenCandle window",
+      );
+
+      expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
+      expect(readWriterLock(file)?.pid).toBe(process.pid);
+      releaseWriterLock(file);
+    });
+
+    it("refuses while a run is admitted in this process, and frees the lock", async () => {
+      const { controller, file, sessionId, reopen } = await storedChatSetup({
+        hasActiveRun: (id) => id === sessionId,
+      });
+
+      await expect(controller.handleSelectModel("openai", "gpt-5.5", sessionId)).rejects.toThrow(
+        "Wait for this chat's reply to finish",
+      );
+
+      expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
+      expect(readWriterLock(file)).toBeNull();
+    });
+
+    it("refuses when another writer appended after the change read the chat", async () => {
+      const { controller, file, sessionId, reopen, hooks } = await storedChatSetup();
+      hooks.onResolve = () => {
+        // Another writer appends between this change's read and its write.
+        SessionManager.open(file).appendCustomEntry("other-writer", { note: "appended" });
+      };
+
+      await expect(controller.handleSelectModel("openai", "gpt-5.5", sessionId)).rejects.toThrow(
+        "Wait for this chat's reply to finish",
+      );
+
+      const onDisk = reopen();
+      expect(onDisk.buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
+      expect(onDisk.getBranch()).toHaveLength(onDisk.getEntries().length);
+      expect(readWriterLock(file)).toBeNull();
+    });
+
+    it("frees the chat's lock when the write throws", async () => {
+      const { controller, file, sessionId, hooks } = await storedChatSetup();
+      hooks.onResolve = (opened) => {
+        opened.appendModelChange = () => {
+          throw new Error("disk full");
+        };
+      };
+
+      await expect(controller.handleSelectModel("openai", "gpt-5.5", sessionId)).rejects.toThrow(
+        "disk full",
+      );
+
+      expect(readWriterLock(file)).toBeNull();
     });
   });
 });

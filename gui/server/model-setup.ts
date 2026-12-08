@@ -1,9 +1,10 @@
+import { existsSync } from "node:fs";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { type Api, clampThinkingLevel, type Model } from "@earendil-works/pi-ai";
 import {
   ModelRegistry,
   type ModelRuntime,
-  type SessionManager,
+  SessionManager,
   type SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { persistProviderCredential } from "../../src/onboarding/connect.js";
@@ -25,6 +26,7 @@ import {
   sortModels,
 } from "../../src/pi/model-provider-catalog.js";
 import { previewSessionModel } from "../../src/pi/session-core.js";
+import { acquireWriterLock, releaseWriterLock, writerLockScopeForSession } from "./writer-lock.js";
 
 export type ModelSetupRequirement = "ready" | "select_model" | "connect_auth";
 
@@ -122,14 +124,11 @@ export interface ModelSetupControllerOptions {
   /** Opens a stored session by id; required for session-addressed changes. */
   resolveSessionManager?: (sessionId: string) => Promise<SessionManager | null>;
   /**
-   * Why the session cannot take a model change now, or undefined when it can.
-   * `sessionManager` is given for a stored session, whose transcript may be
-   * held by a tool invoke or another process.
+   * True from the moment this process admits a chat run for the session
+   * until the run releases it, including the setup before the run holds the
+   * session's writer lock.
    */
-  sessionBusyReason?: (
-    sessionId: string,
-    sessionManager?: SessionManager,
-  ) => SessionBusyReason | undefined;
+  hasActiveRun?: (sessionId: string) => boolean;
 }
 
 /**
@@ -137,7 +136,7 @@ export interface ModelSetupControllerOptions {
  * `transcript-held`: a tool invoke or another live process (such as a TUI)
  * holds the session's transcript, possibly while idle.
  */
-export type SessionBusyReason = "reply-running" | "transcript-held";
+type SessionBusyReason = "reply-running" | "transcript-held";
 
 export function buildModelSetupState(
   registry: ModelSetupRegistry,
@@ -191,6 +190,16 @@ const SESSION_BUSY_MESSAGES: Record<SessionBusyReason, string> = {
     "This chat is open in another OpenCandle window or a running tool. Close it there, then change its model.",
 };
 
+/** True when another writer appended to the chat's file after `target` read it. */
+function transcriptMovedSince(target: SessionManager): boolean {
+  const file = target.getSessionFile();
+  // Pi writes a new chat's file with its first reply; until then the chat
+  // exists only in this process's SessionManager.
+  if (!file || !existsSync(file)) return false;
+  const onDisk = SessionManager.open(file, target.getSessionDir(), target.getCwd());
+  return onDisk.getLeafId() !== target.getLeafId();
+}
+
 class SessionBusyForModelChange extends Error {
   /** The stored session that was busy; absent for the current session. */
   readonly sessionManager?: SessionManager;
@@ -208,7 +217,7 @@ export function createModelSetupController({
   broadcastState,
   settingsManager,
   resolveSessionManager,
-  sessionBusyReason,
+  hasActiveRun = () => false,
 }: ModelSetupControllerOptions): ModelSetupController {
   function ensureWriter(): void {
     if (role !== "writer") throw new Error("Read-only follower mode");
@@ -286,20 +295,45 @@ export function createModelSetupController({
   }
 
   /**
-   * Refuses while a chat run owns the session. Callers run this with no await
-   * between it and the transcript write, so a run admitted in this process
-   * cannot slip in between the check and the write.
+   * Writes a stored chat's transcript as its only writer, so the write
+   * continues from the leaf the chat's next run reads. Refuses while this
+   * process has a run admitted for the chat, while any live writer holds the
+   * chat's writer lock, or when another writer appended after `target` was
+   * read. The checks and `write` run under the lock with no await between.
    */
-  function assertStoredTargetIdle(sessionId: string, target: SessionManager): void {
-    const reason = sessionBusyReason?.(sessionId, target);
-    if (reason) throw new SessionBusyForModelChange(reason, target);
+  async function writeStoredTranscript(
+    sessionId: string,
+    target: SessionManager,
+    write: () => void,
+  ): Promise<void> {
+    // A chat kept only in memory has no file, lock, or other writer.
+    if (!target.isPersisted()) {
+      if (hasActiveRun(sessionId)) throw new SessionBusyForModelChange("reply-running", target);
+      write();
+      return;
+    }
+    const scope = writerLockScopeForSession(target);
+    const lock = await acquireWriterLock(scope, "gui");
+    if (lock.role !== "writer") {
+      const reason = hasActiveRun(sessionId) ? "reply-running" : "transcript-held";
+      throw new SessionBusyForModelChange(reason, target);
+    }
+    try {
+      if (hasActiveRun(sessionId) || transcriptMovedSince(target)) {
+        throw new SessionBusyForModelChange("reply-running", target);
+      }
+      write();
+    } finally {
+      releaseWriterLock(scope);
+    }
   }
 
   /** A model switch mid-reply would split one answer across two models. */
   function assertCurrentSessionIdle(): void {
     const currentId = getSessionManager().getSessionId?.();
-    const reason = currentId ? sessionBusyReason?.(currentId) : undefined;
-    if (reason) throw new SessionBusyForModelChange(reason);
+    if (currentId && hasActiveRun(currentId)) {
+      throw new SessionBusyForModelChange("reply-running");
+    }
   }
 
   function buildCurrentModelSetupState(): ModelSetupState {
@@ -363,7 +397,14 @@ export function createModelSetupController({
     // screen. A session busy with a reply keeps its model; the key is saved.
     let target: ModelSetupTarget;
     try {
-      target = await applyModelToSession(model, sessionId);
+      target = await applyModelToSession(model, sessionId, (sessionManager) =>
+        sessionManager.appendCustomMessageEntry(
+          "opencandle-model-setup",
+          `Connected ${provider.label} and selected ${model.provider}/${model.id}.`,
+          true,
+          { source: "gui", provider: provider.id, model: `${model.provider}/${model.id}` },
+        ),
+      );
     } catch (error) {
       if (error instanceof SessionBusyForModelChange) {
         // Still name the addressed chat so responses bootstrap it, not the
@@ -375,12 +416,6 @@ export function createModelSetupController({
       throw error;
     }
     await session.settingsManager.flush();
-    (target.sessionManager ?? getSessionManager()).appendCustomMessageEntry(
-      "opencandle-model-setup",
-      `Connected ${provider.label} and selected ${model.provider}/${model.id}.`,
-      true,
-      { source: "gui", provider: provider.id, model: `${model.provider}/${model.id}` },
-    );
     // A stored session reaches browsers as its own snapshot (see the hub);
     // rebroadcasting the current session here would move a browser's
     // Settings context onto it.
@@ -448,16 +483,21 @@ export function createModelSetupController({
     return target;
   }
 
-  /** Puts one session on `model`; never changes the saved default. */
+  /**
+   * Puts one session on `model`; never changes the saved default.
+   * `appendNote` writes to the same transcript in the same turn as the change.
+   */
   async function applyModelToSession(
     model: Model<Api>,
     sessionId: string | undefined,
+    appendNote?: (sessionManager: ModelSetupSessionManager) => void,
   ): Promise<ModelSetupTarget> {
     const session = getSession();
     if (isCurrentSessionId(sessionId)) {
       assertCurrentSessionIdle();
       // No `persist`: the pick belongs to this session, not the saved default.
       await session.setModel(model);
+      appendNote?.(getSessionManager());
       return { current: true };
     }
 
@@ -467,9 +507,6 @@ export function createModelSetupController({
     const storedSessionId = String(sessionId);
     const target = await resolveStoredTarget(storedSessionId);
     const before = await storedSessionSelection(target);
-    // No await from here to the write (see assertStoredTargetIdle).
-    assertStoredTargetIdle(storedSessionId, target);
-    target.appendModelChange(model.provider, model.id);
     // Mirror Pi's setModel: the new model's per-model level, then the saved
     // default, then the session's level, clamped to what the model supports.
     const nextLevel = clampThinkingLevel(
@@ -478,7 +515,11 @@ export function createModelSetupController({
         settingsManager?.getDefaultThinkingLevel() ??
         before.thinkingLevel,
     );
-    if (nextLevel !== before.thinkingLevel) target.appendThinkingLevelChange(nextLevel);
+    await writeStoredTranscript(storedSessionId, target, () => {
+      target.appendModelChange(model.provider, model.id);
+      if (nextLevel !== before.thinkingLevel) target.appendThinkingLevelChange(nextLevel);
+      appendNote?.(target);
+    });
     return { current: false, sessionManager: target };
   }
 
@@ -503,13 +544,13 @@ export function createModelSetupController({
     const storedSessionId = String(sessionId);
     const target = await resolveStoredTarget(storedSessionId);
     const selection = await storedSessionSelection(target);
-    // No await from here to the write (see assertStoredTargetIdle).
-    assertStoredTargetIdle(storedSessionId, target);
     if (!selection.model || !selection.availableThinkingLevels.includes(level as ThinkingLevel)) {
       throw new Error(`Unsupported thinking level: ${level}`);
     }
     if (level !== selection.thinkingLevel) {
-      target.appendThinkingLevelChange(level as ThinkingLevel);
+      await writeStoredTranscript(storedSessionId, target, () =>
+        target.appendThinkingLevelChange(level as ThinkingLevel),
+      );
     }
     return { current: false, sessionManager: target };
   }

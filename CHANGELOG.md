@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A model or thinking-level change to a saved GUI chat made just as its reply starts, or while another OpenCandle process is writing to it, is now refused with the existing "wait" message instead of being silently lost, so the picker always matches the model the next reply uses.
+
 - The DCF valuation's current price, the daily watchlist report, watchlist checks and the sentiment summary's price context label a quote in the currency the provider reports, so a London listing such as VOD.L shows GBP instead of `$`.
 
 - When CoinGecko rate-limits a crypto request, OpenCandle paces its calls to the keyless limit and waits up to 30 seconds per retry instead of giving up on CoinGecko for the rest of the workflow, so larger crypto portfolios keep their prices and risk check.

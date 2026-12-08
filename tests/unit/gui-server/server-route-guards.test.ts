@@ -320,14 +320,14 @@ describe("GUI server route guards", () => {
       source.indexOf("serveStaticAsset(url.pathname, res, options)"),
     );
     expect(runsRoute).toMatch(
-      /handleSseChatRun\(\s*req,\s*res,\s*options,\s*activeRunSessionIds,\s*activeGuiRuns,\s*sessionManager,\s*body,\s*true\s*,?\s*\)/,
+      /handleSseChatRun\(\s*req,\s*res,\s*options,\s*activeGuiRuns,\s*sessionManager,\s*body,\s*true\s*,?\s*\)/,
     );
     const coordinatorRoute = source.slice(
       source.indexOf('url.pathname === "/api/local-coordinator/chat-run"'),
       source.indexOf('url.pathname === "/api/local-coordinator/tool-invoke"'),
     );
     expect(coordinatorRoute).toMatch(
-      /handleSseChatRun\(\s*req,\s*res,\s*options,\s*activeRunSessionIds,\s*activeGuiRuns,\s*sessionManager,\s*body,\s*false\s*,?\s*\)/,
+      /handleSseChatRun\(\s*req,\s*res,\s*options,\s*activeGuiRuns,\s*sessionManager,\s*body,\s*false\s*,?\s*\)/,
     );
   });
 
@@ -438,7 +438,7 @@ describe("GUI server route guards", () => {
       "void disposeAfterSettled(createdSession).finally(releaseRunOwnership);",
     );
     expect(finallyBlock).toContain("res.end();");
-    expect(finallyBlock).not.toContain("activeRunSessionIds.delete(sessionId)");
+    expect(finallyBlock).not.toContain("activeGuiRuns.finish(runHandle)");
     expect(finallyBlock).not.toContain("clearInterval(lockHeartbeat)");
     expect(finallyBlock).not.toContain("releaseWriterLock(acquiredLockScope)");
     expect(handlerSource).toContain("const releaseRunOwnership = () => {");

@@ -134,14 +134,11 @@ interface GuiHttpRouteOptions {
   cancelAskUserPromptsForSession?: (sessionId: string) => void;
   /** Injectable active-run registry (tests); defaults to a fresh registry. */
   runRegistry?: GuiRunRegistry;
-  /** Session ids a chat run owns; shared with session-addressed model changes. */
-  activeRunSessionIds?: Set<string>;
   /** Fresh sessions started while the current session was running. */
   detachedSessions?: Pick<DetachedSessionRegistry, "get">;
 }
 
 export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
-  const activeRunSessionIds = options.activeRunSessionIds ?? new Set<string>();
   options.runRegistry ??= createGuiRunRegistry();
   const activeGuiRuns = options.runRegistry;
 
@@ -176,8 +173,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
         const currentSessionId = options.getSessionManager().getSessionId();
         created = await options.sessionActionsController.handleNewSession({
           allowDetached: true,
-          currentRunAdmitted:
-            activeGuiRuns.has(currentSessionId) || activeRunSessionIds.has(currentSessionId),
+          currentRunAdmitted: activeGuiRuns.has(currentSessionId),
         });
       } catch (error) {
         if (error instanceof SessionBusyError) {
@@ -452,16 +448,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
         return;
       }
       // allowProxy: false — this endpoint is the proxy target; re-proxying loops.
-      await handleSseChatRun(
-        req,
-        res,
-        options,
-        activeRunSessionIds,
-        activeGuiRuns,
-        sessionManager,
-        body,
-        false,
-      );
+      await handleSseChatRun(req, res, options, activeGuiRuns, sessionManager, body, false);
       return;
     }
 
@@ -590,16 +577,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       }
       // allowProxy: true — forward to a live coordinator owned by another
       // process (0.11.0 authenticated local forwarding).
-      await handleSseChatRun(
-        req,
-        res,
-        options,
-        activeRunSessionIds,
-        activeGuiRuns,
-        sessionManager,
-        body,
-        true,
-      );
+      await handleSseChatRun(req, res, options, activeGuiRuns, sessionManager, body, true);
       return;
     }
 
@@ -626,7 +604,6 @@ async function handleSseChatRun(
   req: IncomingMessage,
   res: ServerResponse,
   options: GuiHttpRouteOptions,
-  activeRunSessionIds: Set<string>,
   activeGuiRuns: GuiRunRegistry,
   targetSessionManager: SessionManager | undefined,
   bodyOverride: Record<string, unknown> | undefined,
@@ -704,7 +681,6 @@ async function handleSseChatRun(
         const admitted = await streamAcceptedSseChatRun({
           res,
           options,
-          activeRunSessionIds,
           activeGuiRuns,
           targetSessionManager,
           currentSessionManager,
@@ -741,7 +717,6 @@ async function handleSseChatRun(
   await streamAcceptedSseChatRun({
     res,
     options,
-    activeRunSessionIds,
     activeGuiRuns,
     targetSessionManager,
     currentSessionManager,
@@ -918,7 +893,6 @@ function hasLiveCoordinatorLock(
 async function streamAcceptedSseChatRun({
   res,
   options,
-  activeRunSessionIds,
   activeGuiRuns,
   targetSessionManager,
   currentSessionManager,
@@ -929,7 +903,6 @@ async function streamAcceptedSseChatRun({
 }: {
   res: ServerResponse;
   options: GuiHttpRouteOptions;
-  activeRunSessionIds: Set<string>;
   activeGuiRuns: GuiRunRegistry;
   targetSessionManager?: SessionManager;
   currentSessionManager: SessionManager;
@@ -953,15 +926,12 @@ async function streamAcceptedSseChatRun({
       409,
     );
   };
-  if (activeRunSessionIds.has(sessionId)) {
-    writeSessionBusy();
-    return false;
-  }
-  // Register ownership before any await or session creation so a Stop that
-  // lands while the run is still being set up is remembered and applied.
+  // Admission is the session's busy state in this process: register it
+  // before any await or session creation so a Stop that lands while the run
+  // is still being set up is remembered and applied, and a stored chat's
+  // model change sees the run before the run holds the writer lock.
   const runHandle = activeGuiRuns.start({ sessionId, actionId });
   if (!runHandle) {
-    // A concurrent start won admission before activeRunSessionIds was set.
     writeSessionBusy();
     return false;
   }
@@ -984,7 +954,6 @@ async function streamAcceptedSseChatRun({
   const releaseRunOwnership = () => {
     if (runOwnershipReleased) return;
     runOwnershipReleased = true;
-    activeRunSessionIds.delete(sessionId);
     activeGuiRuns.finish(runHandle);
     if (runCancellationState && runToken) finishSessionRun(runCancellationState, runToken);
     if (lockHeartbeat) clearInterval(lockHeartbeat);
@@ -1040,7 +1009,6 @@ async function streamAcceptedSseChatRun({
       lockHeartbeat = setInterval(() => refreshWriterLock(lockScope), 5000);
     }
 
-    activeRunSessionIds.add(sessionId);
     createdSession = useCurrentSession
       ? null
       : await options.createSessionForManager(runSessionManager);
