@@ -3,10 +3,12 @@ import { enrichStockQuoteDetails } from "../../chat/session-market-facts.js";
 import { DeltaChip, MoneyTile, PlainOutput, RangeBar, ToolCard } from "./_shared.jsx";
 import {
   extractDetails,
+  formatCalendarDate,
   formatDateShort,
   formatDateTime,
   formatLargeNumber,
   formatPrice,
+  isDateOnly,
 } from "./card-format.js";
 
 const MarketChart = lazy(() =>
@@ -17,7 +19,7 @@ const MarketChart = lazy(() =>
 
 export function StockQuoteCard({ message, header, sessionMarketFacts }) {
   const d = enrichStockQuoteDetails(extractDetails(message), sessionMarketFacts);
-  const observedAt = d?.freshness?.providerDataAt ?? d?.asOf;
+  const observedAt = d?.freshness?.providerDataDate ?? d?.freshness?.providerDataAt ?? d?.asOf;
   const retrievedAt = d?.freshness?.fetchedAt ?? d?.timestamp;
   if (!d || !Number.isFinite(d.price)) {
     return (
@@ -194,6 +196,7 @@ export function HistoryCard({ message, header }) {
 }
 
 function DateTime({ value }) {
+  if (isDateOnly(value)) return <time dateTime={value}>{formatCalendarDate(value)}</time>;
   const date = value == null ? null : new Date(value);
   if (!date || Number.isNaN(date.getTime())) return "—";
   return <time dateTime={date.toISOString()}>{formatDateTime(date)}</time>;
