@@ -17,7 +17,8 @@
  * this helper never fabricates an assistant message and never overwrites an
  * existing file.
  */
-import { closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 
 export function persistUnflushedSession(manager: SessionManager): boolean {
@@ -29,6 +30,8 @@ export function persistUnflushedSession(manager: SessionManager): boolean {
     throw new Error("Cannot persist a session without a header");
   }
   const lines = [header, ...manager.getEntries()].map((entry) => JSON.stringify(entry));
+  // Pi creates the session directory lazily on its first write, as this does.
+  mkdirSync(dirname(sessionFile), { recursive: true });
   const fd = openSync(sessionFile, "wx", 0o600);
   try {
     for (const line of lines) writeFileSync(fd, `${line}\n`);

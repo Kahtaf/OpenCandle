@@ -256,39 +256,28 @@ try {
     await waitForText(page, "Market research, on your machine", 30_000);
   }
 
-  // Return visit: leave the app and load it again in the same tab. The
-  // departed page must not leave a writer hint behind, or the new page starts
-  // as a follower of a tab that can no longer answer and its first reads
-  // (including the Markets strip) fail.
+  // Return visit: leave the app and load it again in the same tab. The new
+  // page must not stay a follower of the departed tab, which can no longer
+  // answer: once the departed page is gone it takes the writer role itself.
+  // Whether the departed page's pagehide cleanup of its writer hint lands
+  // before the new document reads it is up to the browser. When the departing
+  // renderer is busy, Chromium can tear it down without that write landing
+  // (#209), so the hint is not asserted absent at document start.
   stage = "return visit";
-  await page.addInitScript(() => {
-    const observation = {
-      href: location.href,
-      timeOrigin: performance.timeOrigin,
-      readSucceeded: false,
-      hint: null,
-      error: null,
-    };
-    globalThis.__opencandleInitialWriterHint = observation;
-    try {
-      observation.hint = localStorage.getItem(
-        "opencandle.hosted.runtime-writer.v1",
-      );
-      observation.readSucceeded = true;
-    } catch (error) {
-      observation.error = error instanceof Error ? error.name : String(error);
-    }
-  });
+  const departedWriter = await readWriterHint(page);
   await page.goto("about:blank");
   await page.goto(origin, { waitUntil: "domcontentloaded" });
-  const returnVisit = await page.evaluate(() => ({
-    initial: globalThis.__opencandleInitialWriterHint ?? null,
-    href: location.href,
-    timeOrigin: performance.timeOrigin,
-  }));
-  assert(
-    returnVisit.initial?.readSucceeded === true && returnVisit.initial.hint === null,
-    `a return visit starts without the departed page's writer hint: ${JSON.stringify(returnVisit)}`,
+  await waitFor(
+    async () => {
+      const writer = await readWriterHint(page);
+      return Boolean(
+        writer &&
+          writer.writerId !== departedWriter?.writerId &&
+          writer.epoch > (departedWriter?.epoch ?? 0),
+      );
+    },
+    60_000,
+    `the return visit to take over from the departed writer ${JSON.stringify(departedWriter)}`,
   );
   await waitForRuntimeReady(page, 120_000);
   await waitForText(page, "What are we watching?", 60_000);
@@ -1091,6 +1080,14 @@ async function assertRuntimeStatusIsSilentWhenReady(page, label) {
 async function assertNoHorizontalOverflow(page, label) {
   const sizes = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
   assert(sizes.scrollWidth <= sizes.width + 1, `${label} horizontal overflow`);
+}
+
+// The hosted coordinator advertises the current writer tab in localStorage.
+async function readWriterHint(page) {
+  return page.evaluate(() => {
+    const serialized = localStorage.getItem("opencandle.hosted.runtime-writer.v1");
+    return serialized ? JSON.parse(serialized) : null;
+  });
 }
 
 // A ready hosted runtime says nothing, so readiness is proved by the app's own

@@ -14,11 +14,6 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "google",
-    id: "gemini-2.5-computer-use-preview-10-2025",
-    label: "google/gemini-2.5-computer-use-preview-10-2025",
-  },
-  {
-    provider: "google",
     id: "gemini-2.5-flash",
     label: "google/gemini-2.5-flash",
   },
@@ -41,11 +36,6 @@ export const firstClassModelCatalog = [
     provider: "google",
     id: "gemini-3.1-flash-lite",
     label: "google/gemini-3.1-flash-lite",
-  },
-  {
-    provider: "google",
-    id: "gemini-3.1-flash-lite-preview",
-    label: "google/gemini-3.1-flash-lite-preview",
   },
   {
     provider: "google",
@@ -89,6 +79,21 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "google",
+    id: "gemini-4-carbon",
+    label: "google/gemini-4-carbon",
+  },
+  {
+    provider: "google",
+    id: "gemini-4-hydrogen",
+    label: "google/gemini-4-hydrogen",
+  },
+  {
+    provider: "google",
+    id: "gemini-4-neon",
+    label: "google/gemini-4-neon",
+  },
+  {
+    provider: "google",
     id: "gemini-flash-latest",
     label: "google/gemini-flash-latest",
   },
@@ -124,16 +129,6 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "openai",
-    id: "gpt-4",
-    label: "openai/gpt-4",
-  },
-  {
-    provider: "openai",
-    id: "gpt-4-turbo",
-    label: "openai/gpt-4-turbo",
-  },
-  {
-    provider: "openai",
     id: "gpt-4.1",
     label: "openai/gpt-4.1",
   },
@@ -144,18 +139,8 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "openai",
-    id: "gpt-4.1-nano",
-    label: "openai/gpt-4.1-nano",
-  },
-  {
-    provider: "openai",
     id: "gpt-4o",
     label: "openai/gpt-4o",
-  },
-  {
-    provider: "openai",
-    id: "gpt-4o-2024-05-13",
-    label: "openai/gpt-4o-2024-05-13",
   },
   {
     provider: "openai",
@@ -176,11 +161,6 @@ export const firstClassModelCatalog = [
     provider: "openai",
     id: "gpt-5",
     label: "openai/gpt-5",
-  },
-  {
-    provider: "openai",
-    id: "gpt-5-chat-latest",
-    label: "openai/gpt-5-chat-latest",
   },
   {
     provider: "openai",
@@ -216,11 +196,6 @@ export const firstClassModelCatalog = [
     provider: "openai",
     id: "gpt-5.3-codex",
     label: "openai/gpt-5.3-codex",
-  },
-  {
-    provider: "openai",
-    id: "gpt-5.3-codex-spark",
-    label: "openai/gpt-5.3-codex-spark",
   },
   {
     provider: "openai",
@@ -279,6 +254,16 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "openai",
+    id: "gpt-6-astra-healthcare",
+    label: "openai/gpt-6-astra-healthcare",
+  },
+  {
+    provider: "openai",
+    id: "gpt-6-cyber",
+    label: "openai/gpt-6-cyber",
+  },
+  {
+    provider: "openai",
     id: "gpt-6-luna",
     label: "openai/gpt-6-luna",
   },
@@ -294,8 +279,33 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "openai",
+    id: "gpt-6.1-sol-healthcare",
+    label: "openai/gpt-6.1-sol-healthcare",
+  },
+  {
+    provider: "openai",
     id: "gpt-6.1-terra",
     label: "openai/gpt-6.1-terra",
+  },
+  {
+    provider: "openai",
+    id: "gpt-6.2-astra",
+    label: "openai/gpt-6.2-astra",
+  },
+  {
+    provider: "openai",
+    id: "gpt-6.2-astra-healthcare",
+    label: "openai/gpt-6.2-astra-healthcare",
+  },
+  {
+    provider: "openai",
+    id: "gpt-6.2-sol",
+    label: "openai/gpt-6.2-sol",
+  },
+  {
+    provider: "openai",
+    id: "gpt-6.2-sol-healthcare",
+    label: "openai/gpt-6.2-sol-healthcare",
   },
   {
     provider: "openai",
@@ -309,33 +319,13 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "openai",
-    id: "o1",
-    label: "openai/o1",
-  },
-  {
-    provider: "openai",
-    id: "o1-pro",
-    label: "openai/o1-pro",
-  },
-  {
-    provider: "openai",
     id: "o3",
     label: "openai/o3",
   },
   {
     provider: "openai",
-    id: "o3-mini",
-    label: "openai/o3-mini",
-  },
-  {
-    provider: "openai",
     id: "o3-pro",
     label: "openai/o3-pro",
-  },
-  {
-    provider: "openai",
-    id: "o4-mini",
-    label: "openai/o4-mini",
   },
   {
     provider: "anthropic",
@@ -401,16 +391,6 @@ export const firstClassModelCatalog = [
     provider: "anthropic",
     id: "claude-opus-5-5",
     label: "anthropic/claude-opus-5-5",
-  },
-  {
-    provider: "anthropic",
-    id: "claude-sonnet-4-5",
-    label: "anthropic/claude-sonnet-4-5",
-  },
-  {
-    provider: "anthropic",
-    id: "claude-sonnet-4-5-20250929",
-    label: "anthropic/claude-sonnet-4-5-20250929",
   },
   {
     provider: "anthropic",
