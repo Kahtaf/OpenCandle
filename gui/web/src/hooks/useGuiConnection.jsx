@@ -669,7 +669,7 @@ export function useGuiConnection() {
       // A slow boot is not a dead socket: serve the page over HTTP meanwhile and
       // keep the socket, which takes over when its boot arrives.
       bootTimeout = window.setTimeout(() => {
-        if (disposed) return;
+        if (disposed || wsRef.current !== ws) return;
         const from = channelRef.current.phase;
         if (transition("boot-timeout").phase !== from) void connectHttpFallback();
       }, resolveEventChannelBootTimeout(transport.kind));

@@ -199,6 +199,32 @@ describe("useGuiConnection event channel (issue #334)", () => {
     expect(latest?.entries).toEqual([{ id: "live-entry" }]);
   });
 
+  it("ignores a replaced socket's boot timer after an online reconnect", async () => {
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+
+    // A real socket reports its close asynchronously, so the old boot timer is still armed.
+    const replaced = fake.channels[0];
+    replaced.close = () => {
+      replaced.closed = true;
+    };
+    await advance(1_000);
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(fake.channels).toHaveLength(2);
+
+    // Past the old socket's deadline but inside the new one's: no HTTP fallback yet.
+    await advance(600);
+    expect(fake.transport.bootstrap).not.toHaveBeenCalled();
+    await act(async () => {
+      fake.channels[1].deliver(BOOT);
+      latest?.send("model.setup.refresh");
+    });
+    expect(fake.channels[1].sent).toHaveLength(1);
+    expect(fake.transport.postCommand).not.toHaveBeenCalled();
+  });
+
   it("retries a socket that closes on the fallback with bounded backoff, keeping the fallback state", async () => {
     const fake = createFakeTransport(HTTP_BOOTSTRAP);
     await render(fake.transport);
