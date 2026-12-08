@@ -231,6 +231,7 @@ describe("home send keeps the typed prompt when no run starts", () => {
 });
 
 describe("send keeps the typed prompt when the server never accepts the run", () => {
+  const NOT_SENT_NOTE = "Not sent. Wait for the reply to finish, or stop it, then send.";
   const runRequests: string[] = [];
 
   // Every request answers {} except the run request, which `answerRun` decides.
@@ -349,18 +350,21 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
     await vi.waitFor(() => expect(composer().value).toBe("quote NVDA"));
   });
 
-  it("keeps a follow-up typed while the session's reply is still streaming", async () => {
+  it("keeps a follow-up sent while the reply is still streaming and says it was not sent", async () => {
     guiMocks.currentSessionId = "open-session";
     routerMocks.location = { pathname: "/sessions/open-session", search: {} };
-    // The first run is accepted and its stream stays open.
+    // The first run is accepted and its stream stays open until the test ends it.
+    let finishRun = () => {};
     serveRuns(async () => {
+      const encode = (event: object) =>
+        new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
       const stream = new ReadableStream({
         start(controller) {
-          controller.enqueue(
-            new TextEncoder().encode(
-              `data: ${JSON.stringify({ type: "run.started", sessionId: "open-session" })}\n\n`,
-            ),
-          );
+          controller.enqueue(encode({ type: "run.started", sessionId: "open-session" }));
+          finishRun = () => {
+            controller.enqueue(encode({ type: "run.completed", sessionId: "open-session" }));
+            controller.close();
+          };
         },
       });
       return new Response(stream, { headers: { "content-type": "text/event-stream" } });
@@ -370,6 +374,7 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
     type("quote NVDA");
     await send();
     await vi.waitFor(() => expect(runRequests).toHaveLength(1));
+    expect(document.body.textContent).not.toContain(NOT_SENT_NOTE);
 
     type("and AMD");
     await act(async () => {
@@ -377,7 +382,17 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
     });
 
     expect(runRequests).toHaveLength(1);
-    await vi.waitFor(() => expect(composer().value).toBe("and AMD"));
+    expect(composer().value).toBe("and AMD");
+    const statuses = [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent);
+    expect(statuses).toContain(NOT_SENT_NOTE);
+
+    // Once the reply finishes, the note goes away and the follow-up sends.
+    await act(async () => {
+      finishRun();
+    });
+    await vi.waitFor(() => expect(document.body.textContent).not.toContain(NOT_SENT_NOTE));
+    await send();
+    expect(runRequests).toHaveLength(2);
   });
 
   it("restores the draft when a home send in the empty current session fails", async () => {
