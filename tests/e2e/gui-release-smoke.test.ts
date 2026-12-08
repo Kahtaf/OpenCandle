@@ -1,14 +1,12 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
-import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ModelSetupRequirement } from "../../gui/server/model-setup.js";
 import { FIRST_RUN_ONBOARDING_SEEN_KEY } from "../../gui/web/src/features/onboarding/setup-dismissal.js";
-import { releaseSmokeServerEnv } from "../support/gui/server.js";
+import { type IsolatedGuiServer, startIsolatedGuiServer } from "../support/gui/server.js";
 
 const runGuiReleaseSmoke = process.env.OPENCANDLE_GUI_RELEASE_SMOKE === "1";
 
@@ -21,31 +19,22 @@ const releaseStatusValues = new Set<ModelSetupRequirement>([
 describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
   let browser: Browser;
   let page: Page;
-  let serverProcess: ChildProcessWithoutNullStreams;
+  let server: IsolatedGuiServer | undefined;
   let baseUrl: string;
   let probeBaseUrl: string;
   let probeServer: HttpServer;
   let smokeHome: string;
-  let serverLog = "";
 
   beforeAll(async () => {
     smokeHome = mkdtempSync(join(tmpdir(), "opencandle-gui-release-smoke-"));
-    const port = await allocatePort();
-    baseUrl = `http://127.0.0.1:${port}`;
     ({ server: probeServer, baseUrl: probeBaseUrl } = await startModelKeyProbeStub());
-    serverProcess = spawn("npm", ["run", "gui"], {
+    server = await startIsolatedGuiServer({
       cwd: process.cwd(),
-      env: releaseSmokeServerEnv({ smokeHome, port, probeBaseUrl }),
-      stdio: ["ignore", "pipe", "pipe"],
+      homeDir: smokeHome,
+      viaNpmScript: true,
+      env: { OPENCANDLE_MODEL_KEY_PROBE_BASE_URL: probeBaseUrl },
     });
-    serverProcess.stdout.on("data", (chunk) => {
-      serverLog += chunk.toString();
-    });
-    serverProcess.stderr.on("data", (chunk) => {
-      serverLog += chunk.toString();
-    });
-
-    await waitForHealth(`${baseUrl}/health`, () => serverLog);
+    baseUrl = server.baseUrl;
 
     browser = await chromium.launch({
       executablePath: resolveChromiumExecutable(),
@@ -70,12 +59,9 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
   });
 
   afterAll(async () => {
-    writeEvidence("gui-server.log", serverLog);
+    writeEvidence("gui-server.log", server?.log() ?? "");
     await browser?.close();
-    if (serverProcess && !serverProcess.killed) {
-      serverProcess.kill("SIGTERM");
-      await waitForExit(serverProcess);
-    }
+    await server?.stop();
     await closeServer(probeServer);
     if (smokeHome) rmSync(smokeHome, { recursive: true, force: true });
     // The gate must not leave a server behind: once torn down, nothing answers.
@@ -256,20 +242,6 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
   });
 });
 
-async function allocatePort(): Promise<number> {
-  const server = createNetServer();
-  return await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => {
-        if (address && typeof address === "object") resolve(address.port);
-        else reject(new Error("Failed to allocate a local port"));
-      });
-    });
-  });
-}
-
 async function startModelKeyProbeStub(): Promise<{ server: HttpServer; baseUrl: string }> {
   const server = createHttpServer((request, response) => {
     if (request.url === "/v1beta/models") {
@@ -295,33 +267,6 @@ async function closeServer(server: HttpServer | undefined): Promise<void> {
   if (!server?.listening) return;
   await new Promise<void>((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
-  });
-}
-
-async function waitForHealth(url: string, log: () => string): Promise<void> {
-  const deadline = Date.now() + 45_000;
-  let lastError = "";
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(url);
-      if (response.ok) return;
-      lastError = `${response.status} ${response.statusText}`;
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`GUI server did not become healthy: ${lastError}\n${log()}`);
-}
-
-async function waitForExit(process: ChildProcessWithoutNullStreams): Promise<void> {
-  if (process.exitCode !== null || process.signalCode !== null) return;
-  await new Promise<void>((resolve) => {
-    const timeout = setTimeout(resolve, 5_000);
-    process.once("exit", () => {
-      clearTimeout(timeout);
-      resolve();
-    });
   });
 }
 
