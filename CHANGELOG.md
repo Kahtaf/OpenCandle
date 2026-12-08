@@ -6,6 +6,8 @@
 
 - A stock and crypto portfolio's risk review now needs risk evidence for both its stocks and its coins, and when crypto history is unavailable the answer says the coins' risk was not checked instead of passing on the stock checks alone.
 
+- A portfolio request that rules out an asset class, such as "crypto-only, no ETFs", now builds from the class you asked for instead of the one you excluded.
+
 - The DCF valuation's current price, the daily watchlist report, watchlist checks and the sentiment summary's price context label a quote in the currency the provider reports, so a London listing such as VOD.L shows GBP instead of `$`.
 
 - When CoinGecko rate-limits a crypto request, OpenCandle paces its calls to the keyless limit and waits up to 30 seconds per retry instead of giving up on CoinGecko for the rest of the workflow, so larger crypto portfolios keep their prices and risk check.
