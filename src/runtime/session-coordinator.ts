@@ -46,7 +46,6 @@ import {
 import { ProviderTracker } from "./provider-tracker.js";
 import { buildNonLiveQuoteNotice, extractQuoteStatusSummary } from "./quote-freshness.js";
 import { OPTION_QUOTE_NOTICE_TYPE } from "./quote-notice.js";
-import { clearRunContext, type RunContextToken, setRunContext } from "./run-context.js";
 import type { StateDatabase } from "./state-database.js";
 import { serializeToolValue, truncateToolValue } from "./tool-evidence-utils.js";
 import { checkNumberMatch } from "./validation.js";
@@ -59,7 +58,8 @@ const IMMEDIATE_IDLE_GRACE_MS = 100;
 
 interface ActiveWorkflowRunRef {
   active: boolean;
-  contextToken: RunContextToken;
+  /** The tracker tools of this run record provider failures in, until it is stopped. */
+  providerTracker?: ProviderTracker;
   /**
    * Set when a run is terminated by something other than its own steps —
    * today, the session it is bound to being replaced or disposed. A run that
@@ -591,6 +591,11 @@ export class SessionCoordinator {
     return this.activeWorkflowRunRef?.active ? this.activeWorkflowType : undefined;
   }
 
+  /** ProviderTracker for tool calls made while this session's workflow runs. */
+  getActiveProviderTracker(): ProviderTracker | undefined {
+    return this.activeWorkflowRunRef?.providerTracker;
+  }
+
   /** Wait until the current workflow, including every queued Pi prompt, is terminal. */
   async waitForActiveWorkflow(): Promise<void> {
     while (this.activeWorkflowPromise) {
@@ -641,9 +646,7 @@ export class SessionCoordinator {
       }
     }
 
-    // Make the run's ProviderTracker accessible to tools during execution
-    const contextToken = setRunContext({ providerTracker: this.providerTracker });
-    const runRef: ActiveWorkflowRunRef = { active: true, contextToken };
+    const runRef: ActiveWorkflowRunRef = { active: true, providerTracker: this.providerTracker };
     this.activeWorkflowRunRef = runRef;
 
     // Start the runner in the background for state tracking
@@ -842,9 +845,6 @@ export class SessionCoordinator {
       .finally(() => {
         if (this.activeWorkflowRunRef === runRef) {
           this.activeStepCapture = null;
-        }
-        clearRunContext(runRef.contextToken);
-        if (this.activeWorkflowRunRef === runRef) {
           this.activeWorkflowRunRef = null;
         }
         if (this.activeWorkflowPromise === workflowPromise) {
@@ -977,7 +977,7 @@ export class SessionCoordinator {
       // `workflow_interrupted` closure and appends the failed terminal marker
       // instead of leaving a silent stop with no transcript trace.
       this.markWorkflowInterrupted(activeRef, "stopped");
-      clearRunContext(activeRef.contextToken);
+      activeRef.providerTracker = undefined;
     } else {
       this.runner?.cancel();
     }
