@@ -107,7 +107,8 @@ function delay(ms, signal) {
 }
 
 // startChatRun's result when the server never accepted the run, so the caller
-// still owns the prompt and can give it back to the user.
+// still owns the prompt and can give it back to the user. Once the run has a
+// target, the result also names that session as `sessionId`.
 export const NOT_STARTED = Object.freeze({ started: false });
 
 export function isDuplicateChatRunAck(body) {
@@ -147,8 +148,9 @@ export function useChatRun({
       const targetSessionId = normalizeSessionId(options.sessionId || activeSessionId);
       const key = runStateKey(targetSessionId);
       const currentRunState = runStatesRef.current[key] || "ready";
+      const notStarted = { ...NOT_STARTED, sessionId: targetSessionId };
       if (!trimmed || currentRunState === "connecting" || currentRunState === "streaming") {
-        return NOT_STARTED;
+        return notStarted;
       }
       if (!targetSessionId) {
         setToast("sessionId is required");
@@ -208,7 +210,7 @@ export function useChatRun({
         if (!response.ok) {
           if (isSessionChangedChatRunError(response.status, error)) {
             setRunStateFor(key, "ready");
-            return { ...NOT_STARTED, sessionChanged: true };
+            return { ...notStarted, sessionChanged: true };
           }
           throw new Error(error.error || response.statusText);
         }
@@ -256,7 +258,7 @@ export function useChatRun({
         }
         setToast(error?.message || String(error));
         setRunStateFor(key, "failed");
-        if (!accepted) return NOT_STARTED;
+        if (!accepted) return notStarted;
       } finally {
         abortsRef.current.delete(key);
         onRunSettled?.(targetSessionId);

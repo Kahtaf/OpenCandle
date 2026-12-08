@@ -270,14 +270,16 @@ export function ChatPanel({
     });
     // The composer clears on send. When no run started (for example a fresh
     // home session could not be created), put the prompt and its attachments
-    // back unless the user has already typed or attached something new. They
-    // go to the session the composer shows now: a home send that created its
-    // session before the run request failed has already moved the composer.
+    // back unless the user has already typed or attached something new. The
+    // attachments come back only while the composer shows this send's session:
+    // the one it was typed in, or the one a home send created before its run
+    // request failed.
     void Promise.resolve(run).then((result) => {
       if (result?.started !== false) return;
       setDraft((current) => current || prompt);
       if (!includePendingAttachments) return;
       const composerSessionId = composerSessionRef.current;
+      if (composerSessionId !== sessionId && composerSessionId !== result.sessionId) return;
       setPendingAttachmentState((current) =>
         current.sessionId === composerSessionId && current.attachments.length > 0
           ? current
