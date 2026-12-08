@@ -209,6 +209,7 @@ function scenarioErrors(row: ProtectivePutScenarioRow, ownedShares: number): str
 }
 
 const MONEY = String.raw`\$\s?\d[\d,]*(?:\.\d+)?`;
+const DOLLAR_AMOUNT = new RegExp(MONEY);
 // A sign that starts a token, so "$270 -$3.67" arithmetic is not a signed amount.
 const SIGNED_MONEY = new RegExp(String.raw`(?<![\d$.,%)]\s*)[+\-−–]${MONEY}`);
 const PNL_TERM_MONEY = new RegExp(
@@ -248,9 +249,12 @@ export function validateProtectivePutOutput(text: string, ownedShares: number): 
         errors.push(
           "Numerical premium percentages must use the complete premium calculation table",
         );
+      const pnlColumns = table.headers.flatMap((header, column) =>
+        /\bp\s?[/&]\s?l\b|\bpnl\b|\bpayoff\b|\bprofit\b/.test(header) ? [column] : [],
+      );
       if (
-        table.headers.some((header) =>
-          /\bp\s?[/&]\s?l\b|\bpnl\b|\bpayoff\b|\bprofit\b/.test(header),
+        table.rows.some(({ cells: row }) =>
+          pnlColumns.some((column) => DOLLAR_AMOUNT.test(row[column] ?? "")),
         )
       )
         errors.push(PROSE_PNL_ERROR);
