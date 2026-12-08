@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
-import { getLseCandles, type LseCandle } from "../../../src/providers/lse.js";
 import { stockHistoryTool } from "../../../src/tools/market/stock-history.js";
 import { correlationTool } from "../../../src/tools/portfolio/correlation.js";
 import { riskAnalysisTool } from "../../../src/tools/portfolio/risk-analysis.js";
 import avDailyCompact from "../../fixtures/alphavantage/AAPL-time-series-daily-compact.json";
 import yahooHistory5y from "../../fixtures/yahoo/AAPL-history-5y.json";
+import { lseCsvResponse, lseUsageFixture } from "../../support/lse.js";
 
 const configMock = vi.hoisted(() => ({
   alphaVantageApiKey: "av-test-key",
@@ -15,16 +15,6 @@ const configMock = vi.hoisted(() => ({
 
 vi.mock("../../../src/config.js", () => ({ getConfig: () => configMock }));
 
-vi.mock("../../../src/infra/lse-byte-budget.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/infra/lse-byte-budget.js")>();
-  return { ...actual, isOverSoftThreshold: () => false };
-});
-
-vi.mock("../../../src/providers/lse.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/providers/lse.js")>();
-  return { ...actual, getLseCandles: vi.fn() };
-});
-
 const AV_INVALID_CALL = {
   "Error Message":
     "Invalid API call. Please retry or visit the documentation (https://www.alphavantage.co/documentation/) for TIME_SERIES_DAILY.",
@@ -32,7 +22,7 @@ const AV_INVALID_CALL = {
 
 // A stock rising 0.1% every trading day with a 4:1 split 65 bars before the end.
 // Alpha Vantage TIME_SERIES_DAILY reports as-traded closes, so its series drops
-// to a quarter at the split; LSE (adjusted=1) reports the continuous series.
+// to a quarter at the split; LSE reports the continuous series for adjusted=1.
 const BAR_COUNT = 300;
 const SPLIT_INDEX = BAR_COUNT - 65;
 const tradingDates = yahooHistory5y.chart.result[0].timestamp
@@ -60,25 +50,26 @@ const avSplitSeries = {
   ),
 };
 
-function lseAdjustedCandles(symbol: string): LseCandle[] {
-  return tradingDates.map((date, i) => {
-    const close = adjustedClose(i);
-    return {
-      ts: `${date}T14:30:00Z`,
-      symbol,
-      open: close,
-      high: close,
-      low: close,
-      close,
-      volume: 1,
-    };
+// Mirrors the LSE v3 export: an adjusted=1 request gets the split-adjusted
+// series and the x-lse3-adjusted confirmation; any other request gets
+// as-traded closes. `confirmAdjusted: false` models a server that drops the
+// confirmation header.
+function lseResponse(url: URL, confirmAdjusted: boolean): Response {
+  if (url.pathname === "/v3/usage") return Response.json(lseUsageFixture);
+  if (url.pathname !== "/v3/export") throw new Error(`Unexpected LSE path: ${url.pathname}`);
+  const adjusted = url.searchParams.get("adjusted") === "1";
+  const rows = tradingDates.map((date, i) => {
+    const close = (adjusted ? adjustedClose(i) : asTradedClose(i)).toFixed(4);
+    return { time: `${date} 14:30:00`, open: close, high: close, low: close, close, volume: 1 };
   });
+  return lseCsvResponse(rows, adjusted && confirmAdjusted ? { "x-lse3-adjusted": "1" } : {});
 }
 
 function stubProviders(
   yahooDown: ReadonlySet<string>,
   avBody: unknown = avSplitSeries,
   yahooDownStatus = 404,
+  { confirmAdjusted = true } = {},
 ) {
   const fetchMock = vi.fn(async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -88,6 +79,8 @@ function stubProviders(
       return Response.json(yahooHistory5y);
     }
     if (url.hostname === "www.alphavantage.co") return Response.json(avBody);
+    if (url.hostname === "download.londonstrategicedge.com")
+      return lseResponse(url, confirmAdjusted);
     throw new Error(`Unexpected provider host: ${url.hostname}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -96,6 +89,13 @@ function stubProviders(
 
 function alphaVantageCalls(fetchMock: ReturnType<typeof stubProviders>): number {
   return fetchMock.mock.calls.filter(([url]) => String(url).includes("alphavantage.co")).length;
+}
+
+function lseExportRequests(fetchMock: ReturnType<typeof stubProviders>): URL[] {
+  return fetchMock.mock.calls
+    .map(([url]) => new URL(String(url)))
+    .filter((url) => url.hostname === "download.londonstrategicedge.com")
+    .filter((url) => url.pathname === "/v3/export");
 }
 
 function textOf(result: { content: { type: string; text?: string }[] }): string {
@@ -110,12 +110,11 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
     configMock.lseApiKey = "lse-test-key";
     rateLimiter.configure("yahoo", 100, 100);
     rateLimiter.configure("alphavantage", 100, 100);
-    vi.mocked(getLseCandles).mockImplementation(async (symbol) => lseAdjustedCandles(symbol));
+    rateLimiter.configure("lse", 100, 100);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.mocked(getLseCandles).mockReset();
     cache.clear();
   });
 
@@ -126,11 +125,30 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
     const text = textOf(result);
 
     expect(alphaVantageCalls(fetchMock)).toBe(0);
+    expect(lseExportRequests(fetchMock).map((url) => url.searchParams.get("adjusted"))).toEqual([
+      "1",
+    ]);
     expect(text).toContain("Source: London Strategic Edge");
     expect(result.details).toMatchObject({ symbol: "AAPL", provider: "lse", caveats: [] });
     expect(result.details?.annualizedReturn).toBeGreaterThan(0);
     expect(result.details?.maxDrawdown).toBeLessThan(0.01);
     expect(text).not.toMatch(/split-adjusted/i);
+  });
+
+  it("analyze_risk reports unavailable when LSE does not confirm the export is split-adjusted", async () => {
+    const fetchMock = stubProviders(new Set(["AAPL"]), avSplitSeries, 503, {
+      confirmAdjusted: false,
+    });
+
+    const result = await riskAnalysisTool.execute("risk-unconfirmed", {
+      symbol: "AAPL",
+      period: "6mo",
+    });
+
+    expect(lseExportRequests(fetchMock)).toHaveLength(1);
+    expect(alphaVantageCalls(fetchMock)).toBe(0);
+    expect(result.details).toBeNull();
+    expect(textOf(result)).toContain("Risk analysis unavailable for AAPL");
   });
 
   it("analyze_risk reports unavailable instead of using Alpha Vantage when no split-adjusted source answers", async () => {
