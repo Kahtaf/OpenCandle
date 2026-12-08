@@ -209,7 +209,7 @@
         "src/tools/sentiment/insight-format.ts": [22, 22, 4, 4, 10, 12, 23, 23],
         "src/tools/sentiment/query-match.ts": [49, 52, 8, 8, 45, 53, 56, 61],
         "src/tools/sentiment/reddit-sentiment.ts": [115, 124, 22, 22, 107, 140, 123, 132],
-        "src/tools/sentiment/sentiment-summary.ts": [137, 146, 18, 18, 91, 128, 145, 158],
+        "src/tools/sentiment/sentiment-summary.ts": [128, 134, 17, 17, 91, 120, 137, 146],
         "src/tools/sentiment/sentiment-trend.ts": [13, 13, 3, 3, 7, 10, 13, 13],
         "src/tools/sentiment/twitter-sentiment.ts": [74, 78, 10, 10, 63, 74, 77, 81],
         "src/tools/sentiment/untrusted-text.ts": [16, 17, 8, 8, 18, 19, 17, 18],

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import {
   getDefaultOnboardingState,
   markProviderNeverAsk,
@@ -14,6 +15,7 @@ import type { WebSearchEnvelope } from "../../../src/types/sentiment.js";
 import listingFixture from "../../fixtures/reddit/listing-with-ids.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
+import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import { serveMarketFixtures } from "../../support/market-fetch.js";
 
 const originalFetch = globalThis.fetch;
@@ -100,6 +102,9 @@ async function quoteFromYahooCharts(yahooCharts: Record<string, unknown>): Promi
   );
   mockedGetQuote.mockImplementation(yahoo.getQuote);
   serveMarketFixtures({ yahooCharts });
+  // Anchor the shared Yahoo bucket to the current (possibly frozen) clock; a
+  // clock set before the bucket's last refill would otherwise drain it.
+  rateLimiter.configure("yahoo", 5, 5);
 }
 
 function webEnvelope(
@@ -459,98 +464,35 @@ describe("get_sentiment_summary tool", () => {
     expect(text).not.toContain("$1.08");
   });
 
-  it("marks stale weekend quote context as last trading-session data", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-05-23T15:00:00Z"));
+  it("dates a weekend quote by its Friday market time, not the Saturday fetch time", async () => {
+    // Saturday 11:00 ET; the fixture's regularMarketTime is Friday 2024-03-22 16:00 ET.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2024-03-23T15:00:00Z"));
     mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: {
-        query: "GME",
-        results: [
-          {
-            title: "GME update",
-            url: "https://example.com/gme",
-            snippet: "GME shares were quiet after recent news.",
-            source: "example.com",
-            published: null,
-            category: "news",
-          },
-        ],
-        resultCount: 1,
-        fetchedAt: "2026-05-23T12:00:00Z",
-        provider: "exa",
-      },
-    } as any);
-    mockedGetQuote.mockResolvedValue({
-      symbol: "GME",
-      price: 21.96,
-      change: -0.53,
-      changePercent: -2.36,
-      open: 22.3,
-      high: 22.4,
-      low: 21.8,
-      volume: 4_000_000,
-      previousClose: 22.49,
-      marketCap: 10_000_000_000,
-      week52High: 35,
-      week52Low: 18,
-      timestamp: Date.parse("2026-05-22T20:00:00Z"),
-    } as any);
+    mockedSearchWeb.mockResolvedValue(webEnvelope("GME", "2024-03-23T14:00:00Z"));
+    await quoteFromYahooCharts({ GME: weekendStaleQuoteFixture });
 
     const result = await sentimentSummaryTool.execute("call-weekend", { query: "GME" });
     const text = result.content[0].text;
 
-    expect(text).toContain("Last available quote timestamp");
-    expect(text).toContain("U.S. markets are closed today");
-    expect(text).toContain("last trading-session price action");
+    expect(text).toContain("As of 2024-03-22 16:00 ET (market closed — weekend).");
+    expect(text).not.toContain("Mar 23");
+    expect(text).not.toContain("11:00");
   });
 
-  it("marks same-day weekend quote context as market-closed data", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-05-23T15:00:00Z"));
+  it("flags an earlier session's quote as not live after the next session closes", async () => {
+    // Tuesday 18:00 ET; the fixture's regularMarketTime is still Friday 2024-03-22 16:00 ET.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2024-03-26T22:00:00Z"));
     mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: {
-        query: "GME",
-        results: [
-          {
-            title: "GME update",
-            url: "https://example.com/gme",
-            snippet: "GME shares were quiet after recent news.",
-            source: "example.com",
-            published: null,
-            category: "news",
-          },
-        ],
-        resultCount: 1,
-        fetchedAt: "2026-05-23T12:00:00Z",
-        provider: "exa",
-      },
-    } as any);
-    mockedGetQuote.mockResolvedValue({
-      symbol: "GME",
-      price: 21.96,
-      change: -0.53,
-      changePercent: -2.36,
-      open: 22.3,
-      high: 22.4,
-      low: 21.8,
-      volume: 4_000_000,
-      previousClose: 22.49,
-      marketCap: 10_000_000_000,
-      week52High: 35,
-      week52Low: 18,
-      timestamp: Date.parse("2026-05-23T15:05:00Z"),
-    } as any);
+    mockedSearchWeb.mockResolvedValue(webEnvelope("GME", "2024-03-26T21:00:00Z"));
+    await quoteFromYahooCharts({ GME: weekendStaleQuoteFixture });
 
-    const result = await sentimentSummaryTool.execute("call-weekend-same-day", { query: "GME" });
+    const result = await sentimentSummaryTool.execute("call-stale", { query: "GME" });
     const text = result.content[0].text;
 
-    expect(text).toContain("Quote timestamp");
-    expect(text).toContain("U.S. markets are closed today");
-    expect(text).toContain("not active intraday trading");
+    expect(text).toContain("Last available price as of 2024-03-22. This is not a live quote.");
+    expect(text).not.toContain("Mar 26");
   });
 
   it("shows the stored sentiment trend once a query has history on earlier days", async () => {

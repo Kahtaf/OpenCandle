@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The sentiment summary's price context dates a quote by its market time, as the stock quote tool does, so a Friday close seen on a weekend or after a later session reads as the last available price instead of a fresh quote stamped with the fetch time.
+
 - The DCF valuation's current price, the daily watchlist report, watchlist checks and the sentiment summary's price context label a quote in the currency the provider reports, so a London listing such as VOD.L shows GBP instead of `$`.
 
 - When CoinGecko rate-limits a crypto request, OpenCandle paces its calls to the keyless limit and waits up to 30 seconds per retry instead of giving up on CoinGecko for the rest of the workflow, so larger crypto portfolios keep their prices and risk check.

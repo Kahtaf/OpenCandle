@@ -1,6 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
+import { buildFreshnessStamp, formatAsOfLine } from "../../infra/freshness.js";
 import { hasCredential } from "../../onboarding/providers.js";
 import { buildSoftDegradedTag } from "../../onboarding/tool-tags.js";
 import { finnhubDateRange, getCompanyNews } from "../../providers/finnhub.js";
@@ -312,42 +313,11 @@ async function buildPriceContext(
       sentimentDirection === "neutral" || direction === "flat" || sentimentDirection === direction
         ? "roughly aligns with price action"
         : "diverges from price action";
-    const freshnessNote = formatQuoteFreshnessNote(quote.timestamp);
-    return `Price context: ${quote.symbol}: ${formatMoney(quote.price, quote.currency)} (${sign}${quote.changePercent.toFixed(2)}%).${freshnessNote} The ${sentimentDirection} sentiment signal ${relationship}.`;
+    const asOfLine = formatAsOfLine(buildFreshnessStamp({ asOf: quote.asOf }));
+    return `Price context: ${quote.symbol}: ${formatMoney(quote.price, quote.currency)} (${sign}${quote.changePercent.toFixed(2)}%). ${asOfLine} The ${sentimentDirection} sentiment signal ${relationship}.`;
   } catch {
     return null;
   }
-}
-
-function formatQuoteFreshnessNote(timestamp: number): string {
-  const quoteDate = new Date(timestamp);
-  const now = new Date();
-  const quoteDay = quoteDate.toLocaleDateString("en-US", { timeZone: "America/New_York" });
-  const currentDay = now.toLocaleDateString("en-US", { timeZone: "America/New_York" });
-  const quoteStamp = quoteDate.toLocaleString("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "America/New_York",
-  });
-
-  const weekday = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    timeZone: "America/New_York",
-  }).format(now);
-  const isWeekend = weekday === "Saturday" || weekday === "Sunday";
-
-  if (quoteDay === currentDay) {
-    const marketClosedNote = isWeekend
-      ? " U.S. markets are closed today, so treat this as delayed or last available price context, not active intraday trading."
-      : "";
-    return ` Quote timestamp: ${quoteStamp} ET.${marketClosedNote}`;
-  }
-
-  const marketClosedNote = isWeekend
-    ? " U.S. markets are closed today, so treat this as last trading-session price action."
-    : "";
-
-  return ` Last available quote timestamp: ${quoteStamp} ET.${marketClosedNote}`;
 }
 
 function sentimentLabel(score: number): string {
