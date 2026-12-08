@@ -161,6 +161,44 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
     expect(text).toContain("Sources: AAPL Yahoo Finance, MSFT London Strategic Edge");
   });
 
+  it("analyze_correlation drops a symbol no split-adjusted source can serve and keeps the rest", async () => {
+    configMock.lseApiKey = undefined;
+    const fetchMock = stubProviders(new Set(["MSFT"]));
+
+    const result = await correlationTool.execute("corr-no-lse", {
+      symbols: ["AAPL", "MSFT", "QQQ"],
+      period: "1y",
+    });
+    const text = textOf(result);
+
+    expect(alphaVantageCalls(fetchMock)).toBe(0);
+    expect(result.details?.matrix).toHaveProperty("QQQ");
+    expect(result.details?.matrix).not.toHaveProperty("MSFT");
+    expect(result.details?.dropped).toEqual([
+      { symbol: "MSFT", reason: expect.stringContaining("HTTP 404") },
+    ]);
+    expect(text).toMatch(/Symbols dropped:\n {2}- MSFT: /);
+  });
+
+  it("analyze_correlation discloses which symbol came from a stale cached history", async () => {
+    const staleBars = tradingDates.slice(-60).map((date, i) => {
+      const close = 100 + i + (i % 3);
+      return { date, open: close, high: close, low: close, close, volume: 1 };
+    });
+    cache.set("yahoo:history:MSFT:1y:1d", staleBars, -1);
+    configMock.lseApiKey = undefined;
+    stubProviders(new Set(["MSFT"]));
+
+    const result = await correlationTool.execute("corr-stale", {
+      symbols: ["AAPL", "MSFT"],
+      period: "1y",
+    });
+
+    expect(result.details?.matrix).toHaveProperty("MSFT");
+    expect(result.details?.caveats).toEqual([expect.stringMatching(/^MSFT: Stale cache/)]);
+    expect(textOf(result)).toMatch(/Caveats:\n {2}- MSFT: Stale cache/);
+  });
+
   it("analyze_risk attributes Yahoo with no caveats when Yahoo serves the history", async () => {
     stubProviders(new Set());
 
