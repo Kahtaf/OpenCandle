@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@opencandle/gui-web": "*",
-    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-router": "^1.171.0",
     "@webcontainer/api": "1.6.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
