@@ -37,20 +37,41 @@ function fetchedEvidence(calls: Array<{ tool: string; args: unknown; details: un
   return captureToolEvidence(entries as unknown as SessionEntry[]);
 }
 
-const mixedRunEvidence = fetchedEvidence([
-  { tool: "get_stock_quote", args: { symbol: "AAPL" }, details: { symbol: "AAPL", price: 200 } },
-  { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { symbol: "MSFT", price: 450 } },
-  {
-    tool: "get_crypto_price",
-    args: { id: "bitcoin" },
-    details: { id: "bitcoin", symbol: "btc", name: "Bitcoin", price: 48_000 },
-  },
-  {
-    tool: "get_crypto_history",
-    args: { id: "ethereum", days: 365 },
-    details: { bars: [{ date: "2026-12-05", close: 1450 }], volumeAvailable: false },
-  },
-]);
+/** Synthesize-step validation context after a mixed stocks and crypto run. */
+function mixedRun(extraCalls: Array<{ tool: string; args: unknown; details: unknown }> = []) {
+  return {
+    stepType: "synthesize",
+    currentEvidence: [],
+    priorEvidence: fetchedEvidence([
+      {
+        tool: "get_stock_quote",
+        args: { symbol: "AAPL" },
+        details: { symbol: "AAPL", price: 200 },
+      },
+      {
+        tool: "get_stock_quote",
+        args: { symbol: "MSFT" },
+        details: { symbol: "MSFT", price: 450 },
+      },
+      {
+        tool: "get_crypto_price",
+        args: { id: "bitcoin" },
+        details: { id: "bitcoin", symbol: "btc", name: "Bitcoin", price: 48_000 },
+      },
+      {
+        tool: "get_crypto_history",
+        args: { id: "bitcoin", days: 365 },
+        details: { bars: [{ date: "2026-12-05", close: 48_000 }], volumeAvailable: false },
+      },
+      {
+        tool: "get_crypto_history",
+        args: { id: "ethereum", days: 365 },
+        details: { bars: [{ date: "2026-12-05", close: 1450 }], volumeAvailable: false },
+      },
+      ...extraCalls,
+    ]),
+  };
+}
 
 describe("validatePortfolioOutput", () => {
   it("accepts an exact allocation table", () => {
@@ -108,7 +129,7 @@ describe("validatePortfolioOutput", () => {
 | bitcoin | 20% |
 | ethereum | 20% |`,
         { positionCount: 4, maxSinglePositionPct: 30 },
-        mixedRunEvidence,
+        mixedRun(),
       ),
     ).toEqual([]);
   });
@@ -123,12 +144,40 @@ describe("validatePortfolioOutput", () => {
 | bitcoin | 20% |
 | moonshot | 20% |`,
         { positionCount: 4, maxSinglePositionPct: 30 },
-        mixedRunEvidence,
+        mixedRun([
+          {
+            tool: "manage_watchlist",
+            args: { action: "add", symbol: "moonshot" },
+            details: { added: "moonshot" },
+          },
+        ]),
       ),
     ).toEqual([
       "allocation table has 3 positions; expected exactly 4",
       "allocation percentages sum to 80%; expected 100%",
     ]);
+  });
+
+  it("still validates when the capture truncated a long tool call's arguments", () => {
+    const tickers = Array.from({ length: 120 }, (_, index) => `T${index}`);
+    expect(
+      validatePortfolioOutput(
+        `| Symbol | Allocation % |
+| --- | ---: |
+| AAPL | 30% |
+| MSFT | 30% |
+| bitcoin | 20% |
+| ethereum | 20% |`,
+        { positionCount: 4, maxSinglePositionPct: 30 },
+        mixedRun([
+          {
+            tool: "get_price_comparison",
+            args: { symbols: tickers, range: "1y" },
+            details: { series: [{ symbol: "T0", bars: [] }] },
+          },
+        ]),
+      ),
+    ).toEqual([]);
   });
 
   it("treats a crypto ticker and its fetched provider id as the same holding", () => {
@@ -141,7 +190,7 @@ describe("validatePortfolioOutput", () => {
 | bitcoin | 20% |
 | BTC | 20% |`,
         { positionCount: 4, maxSinglePositionPct: 30 },
-        mixedRunEvidence,
+        mixedRun(),
       ),
     ).toEqual(["duplicate allocation symbols: bitcoin and BTC"]);
   });

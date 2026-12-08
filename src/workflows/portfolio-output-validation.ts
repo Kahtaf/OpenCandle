@@ -15,15 +15,16 @@ interface AllocationRow {
 }
 
 /**
- * `evidence` is the run's captured tool evidence. A row naming an asset the
- * run fetched counts under any name the tools used for it (ticker, provider
- * id, or provider symbol); other rows count only when ticker-shaped.
+ * A row naming an asset the run fetched (per the context's captured tool
+ * evidence) counts under any name the tools used for it: ticker, provider id,
+ * or provider symbol. Other rows count only when ticker-shaped.
  */
 export function validatePortfolioOutput(
   rawText: string,
   constraints: PortfolioOutputConstraints,
-  evidence: EvidenceRecord[] = [],
+  context?: PromptValidationContext,
 ): string[] {
+  const evidence = [...(context?.priorEvidence ?? []), ...(context?.currentEvidence ?? [])];
   const rows = extractAllocationRows(rawText, fetchedAssetNames(evidence));
   const errors: string[] = [];
 
@@ -212,14 +213,13 @@ const ASSET_FETCH_TOOLS = new Set([...PRICING_EVIDENCE_TOOLS, ...CRYPTO_RISK_EVI
  */
 function fetchedAssetNames(evidence: EvidenceRecord[]): Map<string, string> {
   const names = new Map<string, string>();
-  for (const record of evidence) {
-    const value = isPlainRecord(record.value) ? record.value : undefined;
-    if (typeof value?.tool !== "string" || !ASSET_FETCH_TOOLS.has(value.tool)) continue;
+  for (const { value } of evidence) {
+    if (!isPlainRecord(value) || !ASSET_FETCH_TOOLS.has(String(value.tool))) continue;
     for (const name of calledAssetNames(value.args)) {
       if (!names.has(name)) names.set(name, name);
     }
-    const asset = isPlainRecord(value.asset) ? value.asset : undefined;
-    if (typeof asset?.id === "string" && typeof asset.symbol === "string") {
+    const asset = isPlainRecord(value.asset) ? value.asset : {};
+    if (typeof asset.id === "string" && typeof asset.symbol === "string") {
       const holding = asset.id.toLowerCase();
       names.set(holding, holding);
       names.set(asset.symbol.toLowerCase(), holding);
@@ -228,19 +228,17 @@ function fetchedAssetNames(evidence: EvidenceRecord[]): Map<string, string> {
   return names;
 }
 
-/** Asset names in a captured call's serialized arguments (`id`, `symbol`, `symbols`). */
+/** The `id` and `symbol` a captured call's serialized arguments name. */
 function calledAssetNames(args: unknown): string[] {
-  let parsed: unknown;
   try {
-    parsed = typeof args === "string" ? JSON.parse(args) : args;
+    const { id, symbol } = JSON.parse(String(args));
+    return [id, symbol]
+      .filter((name): name is string => typeof name === "string" && name.length > 0)
+      .map((name) => name.toLowerCase());
   } catch {
+    // Capture truncates long arguments, which then no longer parse.
     return [];
   }
-  if (!isPlainRecord(parsed)) return [];
-  const symbols = Array.isArray(parsed.symbols) ? parsed.symbols : [];
-  return [parsed.id, parsed.symbol, ...symbols]
-    .filter((name): name is string => typeof name === "string" && name.length > 0)
-    .map((name) => name.toLowerCase());
 }
 
 function extractAllocationRows(rawText: string, assetNames: Map<string, string>): AllocationRow[] {

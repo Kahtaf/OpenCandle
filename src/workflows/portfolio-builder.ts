@@ -97,7 +97,7 @@ Length constraints:
                         positionCount: s.positionCount,
                         maxSinglePositionPct: s.maxSinglePositionPct,
                       },
-                      [...(context?.priorEvidence ?? []), ...(context?.currentEvidence ?? [])],
+                      context,
                     ),
                   repairPrompt: (errors: string[]) =>
                     buildPortfolioRepairPrompt(
