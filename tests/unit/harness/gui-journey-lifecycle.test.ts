@@ -16,7 +16,12 @@ vi.mock("../../support/gui-journey/browser.js", async (importOriginal) => {
   };
 });
 
-import { allocatePort, startGuiServer } from "../../support/gui-journey/gui-process.js";
+import {
+  allocatePort,
+  GUI_HEALTH_TIMEOUT_MS,
+  PROCESS_STOP_GRACE_MS,
+  startGuiServer,
+} from "../../support/gui-journey/gui-process.js";
 import { startGuiJourneyHarness } from "../../support/gui-journey/journey-harness.js";
 
 /**
@@ -47,6 +52,8 @@ function captureListeningServers(): {
   };
 }
 
+const GUI_STARTUP_FAILURE_TIMEOUT_MS = GUI_HEALTH_TIMEOUT_MS + 2 * PROCESS_STOP_GRACE_MS;
+
 describe("GUI journey lifecycle", () => {
   const cleanupDirs: string[] = [];
 
@@ -54,7 +61,9 @@ describe("GUI journey lifecycle", () => {
     for (const dir of cleanupDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  it("rejects promptly when the GUI child exits non-zero during health startup", async () => {
+  it("rejects promptly when the GUI child exits non-zero during health startup", {
+    timeout: GUI_STARTUP_FAILURE_TIMEOUT_MS,
+  }, async () => {
     const dir = mkdtempSync(join(tmpdir(), "oc-gui-fail-"));
     cleanupDirs.push(dir);
     const bootstrapPath = join(dir, "exit-nonzero.mjs");
@@ -65,10 +74,12 @@ describe("GUI journey lifecycle", () => {
     await expect(
       startGuiServer({ cwd: process.cwd(), bootstrapPath, port, env: { ...process.env } }),
     ).rejects.toThrow(/exit code 3/i);
-    expect(Date.now() - startedAt).toBeLessThan(5_000);
-  }, 8_000);
+    expect(Date.now() - startedAt).toBeLessThan(GUI_HEALTH_TIMEOUT_MS / 2);
+  });
 
-  it("closes fixture servers and removes the temp dir when browser startup fails", async () => {
+  it("closes fixture servers and removes the temp dir when browser startup fails", {
+    timeout: GUI_STARTUP_FAILURE_TIMEOUT_MS,
+  }, async () => {
     // Other worktrees may run journeys concurrently; inspect only this test's
     // temporary directory while still exercising real harness cleanup.
     const fixtureTemp = mkdtempSync(join(tmpdir(), "oc-gui-lifecycle-"));
@@ -89,5 +100,5 @@ describe("GUI journey lifecycle", () => {
     const after = readdirSync(tmpdir()).filter((name) => name.startsWith("oc-gui-journey-"));
     expect(after).toEqual(before);
     expect([...capture.servers].filter((server) => server.listening)).toHaveLength(0);
-  }, 30_000);
+  });
 });
