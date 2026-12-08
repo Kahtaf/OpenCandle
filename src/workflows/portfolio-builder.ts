@@ -1,7 +1,7 @@
 import { buildPortfolioPrompt } from "../prompts/workflow-prompts.js";
 import { riskLookbackInstruction } from "../routing/horizon.js";
 import type { PortfolioSlots, SlotResolution } from "../routing/types.js";
-import type { WorkflowDefinition } from "../runtime/prompt-step.js";
+import type { PromptValidationContext, WorkflowDefinition } from "../runtime/prompt-step.js";
 import { promptStep } from "../runtime/prompt-step.js";
 import {
   buildPortfolioRepairPrompt,
@@ -90,11 +90,15 @@ Length constraints:
           ...(allocationConstraintsAreCompatible
             ? {
                 outputValidation: {
-                  validate: (rawText: string) =>
-                    validatePortfolioOutput(rawText, {
-                      positionCount: s.positionCount,
-                      maxSinglePositionPct: s.maxSinglePositionPct,
-                    }),
+                  validate: (rawText: string, context?: PromptValidationContext) =>
+                    validatePortfolioOutput(
+                      rawText,
+                      {
+                        positionCount: s.positionCount,
+                        maxSinglePositionPct: s.maxSinglePositionPct,
+                      },
+                      [...(context?.priorEvidence ?? []), ...(context?.currentEvidence ?? [])],
+                    ),
                   repairPrompt: (errors: string[]) =>
                     buildPortfolioRepairPrompt(
                       errors,

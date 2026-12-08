@@ -48,7 +48,11 @@ import { ProviderTracker } from "./provider-tracker.js";
 import { buildNonLiveQuoteNotice, extractQuoteStatusSummary } from "./quote-freshness.js";
 import { OPTION_QUOTE_NOTICE_TYPE } from "./quote-notice.js";
 import type { StateDatabase } from "./state-database.js";
-import { serializeToolValue, truncateToolValue } from "./tool-evidence-utils.js";
+import {
+  extractAssetIdentity,
+  serializeToolValue,
+  truncateToolValue,
+} from "./tool-evidence-utils.js";
 import { checkNumberMatch } from "./validation.js";
 import { WorkflowEventLogger } from "./workflow-events.js";
 import { WorkflowRunner } from "./workflow-runner.js";
@@ -1232,6 +1236,7 @@ function toolEvidenceRecord(input: {
   const serializedResult = serializeToolValue(input.result);
   const freshness = extractFreshness(input.result);
   const quoteStatus = extractQuoteStatusSummary(input.result);
+  const asset = extractAssetIdentity(input.result);
   return {
     label: `tool:${input.tool}`,
     value: {
@@ -1240,6 +1245,7 @@ function toolEvidenceRecord(input: {
       outcome: classifyToolOutcome(input.result, input.isError, input.tool),
       ...(freshness ? { freshness } : {}),
       ...(quoteStatus ? { quoteStatus } : {}),
+      ...(asset ? { asset } : {}),
       resultDigest: {
         preview: truncateToolValue(serializedResult, 500),
         totalLength: serializedResult.length,

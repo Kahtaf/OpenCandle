@@ -12,6 +12,8 @@
 
 - GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
 
+- Mixed stock and crypto portfolio builds complete when the allocation table names crypto positions by their provider ids, such as bitcoin, and count a coin listed under both its id and ticker as one duplicated holding.
+
 ## [0.15.1] - 2026-11-18
 
 - Sentiment release checks recognize explicit shortages of usable sentiment evidence.
