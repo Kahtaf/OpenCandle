@@ -9,8 +9,7 @@ import {
 } from "../../components/ui/popover.jsx";
 import { attachmentLabel, attachmentsFromImageFiles, validateImageFiles } from "./attachments.js";
 import {
-  normalizePortfolioOptions,
-  normalizeWatchlistOptions,
+  attachMenuOptions,
   portfolioAttachmentForOption,
   watchlistAttachmentForOption,
 } from "./watchlist-options.js";
@@ -18,8 +17,7 @@ import {
 export function AttachMenu({
   disabled,
   pendingAttachments,
-  portfolios,
-  watchlists,
+  marketState,
   onAddAttachment,
   setToast,
 }) {
@@ -27,8 +25,11 @@ export function AttachMenu({
   const inputRef = useRef(null);
 
   const imageCount = pendingAttachments.filter((attachment) => attachment.kind === "image").length;
-  const portfolioOptions = normalizePortfolioOptions(portfolios);
-  const watchlistOptions = normalizeWatchlistOptions(watchlists);
+  const {
+    portfolios: portfolioOptions,
+    watchlists: watchlistOptions,
+    latestReportUnavailableReason,
+  } = attachMenuOptions(marketState);
 
   async function onFilesSelected(event) {
     const files = Array.from(event.target.files ?? []);
@@ -82,6 +83,7 @@ export function AttachMenu({
               key={portfolio.id}
               icon={<WalletCards />}
               label={portfolio.name}
+              unavailableReason={portfolio.unavailableReason}
               onClick={() => {
                 onAddAttachment?.(portfolioAttachmentForOption(portfolio));
                 setOpen(false);
@@ -96,6 +98,7 @@ export function AttachMenu({
               key={watchlist.id}
               icon={<PieChart />}
               label={watchlist.name}
+              unavailableReason={watchlist.unavailableReason}
               onClick={() => {
                 onAddAttachment?.(watchlistAttachmentForOption(watchlist));
                 setOpen(false);
@@ -105,6 +108,7 @@ export function AttachMenu({
           <AttachMenuItem
             icon={<Newspaper />}
             label="Latest report"
+            unavailableReason={latestReportUnavailableReason}
             onClick={() => {
               onAddAttachment?.({ kind: "report", id: "latest", label: "Latest report" });
               setOpen(false);
@@ -160,16 +164,20 @@ function attachmentKey(attachment) {
     .join(":");
 }
 
-function AttachMenuItem({ icon, label, onClick }) {
+function AttachMenuItem({ icon, label, unavailableReason = null, onClick }) {
   return (
     <button
       type="button"
       role="menuitem"
-      className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-[background-color,transform,scale] duration-150 ease-out hover:bg-secondary active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      disabled={Boolean(unavailableReason)}
+      className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-[background-color,transform,scale] duration-150 ease-out hover:bg-secondary active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent disabled:active:scale-100"
       onClick={onClick}
     >
       {icon ? <span className="[&>svg]:h-4 [&>svg]:w-4">{icon}</span> : null}
-      <span>{label}</span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{label}</span>
+        {unavailableReason ? <span className="text-xs">{unavailableReason}</span> : null}
+      </span>
     </button>
   );
 }
