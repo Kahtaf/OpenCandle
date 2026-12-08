@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Protective-put answers that show dollar profit/loss at expiry prices now use a checked payoff scenarios table, and a wrong scenario figure or a dollar P/L claim in prose sends the answer back for one correction.
+
 - Price comparison and the GUI symbol chart no longer use Alpha Vantage's unadjusted closes when Yahoo Finance is down, so a stock split inside the range no longer shows as a false drop; they use London Strategic Edge's split-adjusted history or report the symbol unavailable.
 
 - A long provider error in the GUI's "Model connection failed" card wraps inside the card on phone-width screens instead of running past its edge.
