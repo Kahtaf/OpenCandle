@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { enrichStockQuoteDetails } from "../../chat/session-market-facts.js";
 import { DeltaChip, MoneyTile, PlainOutput, RangeBar, ToolCard } from "./_shared.jsx";
 import {
+  currencyPrefix,
   extractDetails,
   formatCalendarDate,
   formatDateShort,
@@ -21,6 +22,7 @@ export function StockQuoteCard({ message, header, sessionMarketFacts }) {
   const d = enrichStockQuoteDetails(extractDetails(message), sessionMarketFacts);
   const observedAt = d?.freshness?.providerDataDate ?? d?.freshness?.providerDataAt ?? d?.asOf;
   const retrievedAt = d?.freshness?.fetchedAt ?? d?.timestamp;
+  const unit = currencyPrefix(d?.currency);
   if (!d || !Number.isFinite(d.price)) {
     return (
       <ToolCard>
@@ -38,25 +40,32 @@ export function StockQuoteCard({ message, header, sessionMarketFacts }) {
             {d.symbol}
           </span>
           <span className="text-[2rem] font-semibold leading-none tabular-nums tracking-tight text-foreground">
-            {formatPrice(d.price)}
+            {formatPrice(d.price, undefined, unit)}
           </span>
-          <DeltaChip value={d.change} percent={d.changePercent} size="lg" />
+          <DeltaChip value={d.change} percent={d.changePercent} prefix={unit} size="lg" />
         </div>
         <div className="mt-1.5 text-xs text-muted-foreground">
-          Prev close <span className="tabular-nums">{formatPrice(d.previousClose)}</span>
+          Prev close{" "}
+          <span className="tabular-nums">{formatPrice(d.previousClose, undefined, unit)}</span>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Open" value={formatPrice(d.open)} />
-        <MoneyTile label="High" value={formatPrice(d.high)} />
-        <MoneyTile label="Low" value={formatPrice(d.low)} />
+        <MoneyTile label="Open" value={formatPrice(d.open, undefined, unit)} />
+        <MoneyTile label="High" value={formatPrice(d.high, undefined, unit)} />
+        <MoneyTile label="Low" value={formatPrice(d.low, undefined, unit)} />
         <MoneyTile label="Volume" value={formatLargeNumber(d.volume)} />
       </div>
-      <RangeBar low={d.week52Low} high={d.week52High} current={d.price} label="52-week range" />
+      <RangeBar
+        low={d.week52Low}
+        high={d.week52High}
+        current={d.price}
+        label="52-week range"
+        prefix={unit}
+      />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <MoneyTile
           label="Market cap"
-          value={d.marketCap > 0 ? `$${formatLargeNumber(d.marketCap)}` : "—"}
+          value={d.marketCap > 0 ? `${unit}${formatLargeNumber(d.marketCap)}` : "—"}
         />
         <MoneyTile label="P/E" value={Number.isFinite(d.pe) && d.pe ? d.pe.toFixed(2) : "—"} />
         <MoneyTile label="As of" value={<DateTime value={observedAt} />} />

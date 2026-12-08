@@ -49,22 +49,25 @@ export const stockQuoteTool: AgentTool<
       cachedAt: result.cached || result.stale ? result.timestamp : undefined,
     });
     const sign = quote.changePercent >= 0 ? "+" : "";
+    const providerName = result.provider === "alphavantage" ? "Alpha Vantage" : "Yahoo Finance";
+    const unit = !quote.currency ? "" : quote.currency === "USD" ? "$" : `${quote.currency} `;
+    const money = (value: number) => `${unit}${value.toFixed(2)}`;
 
     const week52 =
       quote.week52High > 0 && quote.week52Low > 0
-        ? `$${quote.week52Low.toFixed(2)} - $${quote.week52High.toFixed(2)}`
+        ? `${money(quote.week52Low)} - ${money(quote.week52High)}`
         : "N/A";
-    const providerName = result.provider === "alphavantage" ? "Alpha Vantage" : "Yahoo Finance";
     const marketCapStr =
       quote.marketCap > 0
-        ? `$${formatLargeNumber(quote.marketCap)}`
+        ? `${unit}${formatLargeNumber(quote.marketCap)}`
         : `unavailable from ${providerName}`;
 
     const text = [
-      `${quote.symbol}: $${quote.price.toFixed(2)} (${sign}${quote.changePercent.toFixed(2)}%)`,
-      `Open: $${quote.open.toFixed(2)} | High: $${quote.high.toFixed(2)} | Low: $${quote.low.toFixed(2)}`,
+      `${quote.symbol}: ${money(quote.price)} (${sign}${quote.changePercent.toFixed(2)}%)`,
+      `Open: ${money(quote.open)} | High: ${money(quote.high)} | Low: ${money(quote.low)}`,
       `Volume: ${quote.volume.toLocaleString()} | Market Cap: ${marketCapStr}`,
       `52W Range: ${week52}`,
+      ...(quote.currency ? [] : [`Currency: not reported by ${providerName}`]),
       formatAsOfLine(freshness),
     ].join("\n");
 
