@@ -182,6 +182,21 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("Use analyze_correlation only across the stock candidates");
   });
 
+  it("prices a crypto-only portfolio with crypto tools and no stock or company tools", () => {
+    const prompt = buildPortfolioPrompt(
+      makePortfolioResolution(
+        { assetScope: "crypto_only", positionCount: 4 },
+        { assetScope: "user" },
+      ),
+    );
+
+    expect(prompt).toContain("Identify exactly 4 cryptocurrency candidates");
+    expect(prompt).toContain("get_crypto_price");
+    expect(prompt).toContain("canonical CoinGecko id");
+    expect(prompt).not.toContain("get_stock_quote");
+    expect(prompt).not.toContain("get_company_overview");
+  });
+
   it("does not include get_company_overview for diversified fund building-block scope", () => {
     const prompt = buildPortfolioPrompt(makePortfolioResolution());
     expect(prompt).not.toContain("get_company_overview");
