@@ -86,12 +86,18 @@ export const stockQuoteTool: AgentTool<
 
 const FUND_INSTRUMENT_TYPES = new Set(["ETF", "MUTUALFUND"]);
 
+/**
+ * The fund composition lookup's own circuit. It is optional, so its failures
+ * must never open the `yahoo` circuit that quotes and history depend on.
+ */
+const FUND_COMPOSITION_PROVIDER = "yahoo-fund-composition";
+
 /** A company share is all stocks; a fund reports what its holdings are. */
 async function quoteAssetMix(quote: StockQuote): Promise<AssetMix | undefined> {
   if (quote.instrumentType === "EQUITY") return { stocks: 100, bonds: 0, other: 0 };
   if (!quote.instrumentType || !FUND_INSTRUMENT_TYPES.has(quote.instrumentType)) return undefined;
-  const result = await wrapProvider("yahoo", () => getFundAssetMix(quote.symbol));
-  return result.status === "ok" ? result.data : undefined;
+  const result = await wrapProvider(FUND_COMPOSITION_PROVIDER, () => getFundAssetMix(quote.symbol));
+  return result.status === "ok" ? (result.data ?? undefined) : undefined;
 }
 
 function formatPercent(value: number): string {

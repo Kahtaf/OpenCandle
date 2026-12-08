@@ -101,6 +101,10 @@ interface YahooQuoteSummaryResult {
   topHoldings?: {
     stockPosition?: YahooNumber;
     bondPosition?: YahooNumber;
+    cashPosition?: YahooNumber;
+    otherPosition?: YahooNumber;
+    preferredPosition?: YahooNumber;
+    convertiblePosition?: YahooNumber;
     holdings?: Array<{
       symbol?: string;
       holdingName?: string;
@@ -675,28 +679,45 @@ export async function getFundHoldings(symbol: string): Promise<FundHoldings> {
   }
 }
 
-/** A fund's stock, bond and other shares of its holdings, from Yahoo's fund composition. */
-export async function getFundAssetMix(symbol: string): Promise<AssetMix> {
+/**
+ * A fund's stock, bond and other shares of its holdings, from Yahoo's fund
+ * composition, or null when Yahoo reports no composition for the fund.
+ */
+export async function getFundAssetMix(symbol: string): Promise<AssetMix | null> {
   const normalizedSymbol = symbol.toUpperCase();
   const cacheKey = `yahoo:fund-asset-mix:${normalizedSymbol}`;
-  const cached = cache.get<AssetMix>(cacheKey);
-  if (cached) return cached;
+  const cached = cache.get<AssetMix | null>(cacheKey);
+  if (cached !== undefined) return cached;
 
   await rateLimiter.acquire("yahoo");
-  const composition = await getFundCompositionSummary(normalizedSymbol);
-  const stocks = yahooNumber(composition?.stockPosition);
-  const bonds = yahooNumber(composition?.bondPosition);
-  if (stocks === undefined || bonds === undefined || stocks + bonds <= 0) {
-    throw new Error(`Yahoo Finance: no fund composition returned for ${normalizedSymbol}`);
-  }
+  const mix = fundAssetMix(await getFundCompositionSummary(normalizedSymbol));
+  cache.set(cacheKey, mix, TTL.FUNDAMENTALS);
+  return mix;
+}
+
+/**
+ * Yahoo reports each position as a fraction of the fund. A fund holding no
+ * stocks or bonds, such as a gold trust, still reports its other position, so
+ * only a composition with no positions at all leaves the mix unknown.
+ */
+function fundAssetMix(composition: YahooQuoteSummaryResult["topHoldings"]): AssetMix | null {
+  const reported = [
+    composition?.stockPosition,
+    composition?.bondPosition,
+    composition?.cashPosition,
+    composition?.otherPosition,
+    composition?.preferredPosition,
+    composition?.convertiblePosition,
+  ].reduce((sum: number, position) => sum + Math.max(0, yahooNumber(position) ?? 0), 0);
+  if (reported <= 0) return null;
+  const stocks = Math.max(0, yahooNumber(composition?.stockPosition) ?? 0);
+  const bonds = Math.max(0, yahooNumber(composition?.bondPosition) ?? 0);
   const percent = (share: number) => Math.round(share * 10_000) / 100;
-  const mix: AssetMix = {
+  return {
     stocks: percent(stocks),
     bonds: percent(bonds),
     other: percent(Math.max(0, 1 - stocks - bonds)),
   };
-  cache.set(cacheKey, mix, TTL.FUNDAMENTALS);
-  return mix;
 }
 
 async function getFundCompositionSummary(

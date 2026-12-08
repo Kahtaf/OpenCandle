@@ -2,12 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetConfigCache } from "../../../src/config.js";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
+import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
 import { stockQuoteTool } from "../../../src/tools/market/stock-quote.js";
 import type { StockQuote } from "../../../src/types/market.js";
 import globalQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import bndChartFixture from "../../fixtures/yahoo/BND-quote.json";
 import bndTopHoldingsFixture from "../../fixtures/yahoo/BND-top-holdings.json";
+import gldChartFixture from "../../fixtures/yahoo/GLD-quote.json";
+import gldTopHoldingsFixture from "../../fixtures/yahoo/GLD-top-holdings.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
@@ -135,6 +139,59 @@ describe("get_stock_quote tool", () => {
       type: "text",
       text: expect.not.stringContaining("Asset mix"),
     });
+  });
+
+  it("counts a fund whose composition holds no stocks or bonds as all other (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(gldChartFixture)));
+    yahooFinanceMock.quoteSummary.mockResolvedValue(gldTopHoldingsFixture);
+
+    const result = await stockQuoteTool.execute("call-gld", { symbol: "GLD" });
+
+    expect(result.details?.assetMix).toEqual({ stocks: 0, bonds: 0, other: 100 });
+  });
+
+  it("asks once for a fund that reports no holdings composition (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) =>
+      String(url).includes("/v8/finance/chart/")
+        ? new Response(JSON.stringify(gldChartFixture))
+        : new Response(JSON.stringify({ quoteSummary: { result: [{}], error: null } })),
+    ) as typeof fetch;
+    yahooFinanceMock.quoteSummary.mockResolvedValue({});
+
+    const first = await stockQuoteTool.execute("call-gld-1", { symbol: "GLD" });
+    const second = await stockQuoteTool.execute("call-gld-2", { symbol: "GLD" });
+
+    expect(first.details?.price).toBe(344.61);
+    expect(first.details).not.toHaveProperty("assetMix");
+    expect(second.details).not.toHaveProperty("assetMix");
+    expect(yahooFinanceMock.quoteSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("still quotes stocks after funds' holdings compositions fail (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes("/v8/finance/chart/GLD")) {
+        return new Response(JSON.stringify(gldChartFixture));
+      }
+      if (href.includes("/v8/finance/chart/BND")) {
+        return new Response(JSON.stringify(bndChartFixture));
+      }
+      if (href.includes("/v8/finance/chart/AAPL"))
+        return new Response(JSON.stringify(quoteFixture));
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    yahooFinanceMock.quoteSummary.mockRejectedValue(new Error("quoteSummary down"));
+
+    const aapl = await runWithProviderTracker(new ProviderTracker(), async () => {
+      await stockQuoteTool.execute("call-gld", { symbol: "GLD" });
+      await stockQuoteTool.execute("call-bnd", { symbol: "BND" });
+      return stockQuoteTool.execute("call-aapl", { symbol: "AAPL" });
+    });
+
+    expect(aapl.details?.price).toBe(178.72);
   });
 
   it("labels a London quote in pounds, not dollars, with Yahoo's GBP market cap", async () => {
