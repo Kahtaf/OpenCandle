@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Risk analysis of a coin that trades every day, such as BTC-USD, annualizes return, volatility and Sharpe ratio over 365 days instead of 252 trading days, so its volatility no longer reads about 17% low.
+
 - Protective-put answers that show dollar profit/loss at expiry prices now use a checked payoff scenarios table, and a wrong scenario figure or a dollar P/L claim in prose sends the answer back for one correction.
 
 - Price comparison and the GUI symbol chart no longer use Alpha Vantage's unadjusted closes when Yahoo Finance is down, so a stock split inside the range no longer shows as a false drop; they use London Strategic Edge's split-adjusted history or report the symbol unavailable.

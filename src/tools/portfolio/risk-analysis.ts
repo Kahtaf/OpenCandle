@@ -17,6 +17,7 @@ const params = Type.Object({
 });
 
 export interface RiskAnalysisDetails extends RiskMetrics {
+  periodsPerYear: PeriodsPerYear;
   provider: string;
   caveats: string[];
 }
@@ -55,9 +56,10 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
       };
     }
 
+    const annualization = periodsPerYear(bars.map((b) => b.date));
     let metrics: RiskMetrics;
     try {
-      metrics = computeRiskMetrics(symbol, closes);
+      metrics = computeRiskMetrics(symbol, closes, annualization);
     } catch (error) {
       if (error instanceof Error && error.message === "insufficient usable price history") {
         return {
@@ -77,6 +79,7 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
       `**${symbol} Risk Analysis** (${period} lookback: ${bars[0].date} to ${bars[bars.length - 1].date}, ${closes.length} days)`,
       `Source: ${source.label}`,
       ...source.caveats.map((caveat) => `Caveat: ${caveat}`),
+      `Annualized with ${annualization} periods/year (${annualization === 365 ? "bars on every calendar day" : "trading-day calendar"})`,
       ``,
       `Annualized Return: ${(metrics.annualizedReturn * 100).toFixed(2)}%`,
       `Annualized Volatility: ${(metrics.annualizedVolatility * 100).toFixed(2)}%`,
@@ -89,12 +92,38 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
 
     return {
       content: [{ type: "text", text }],
-      details: { ...metrics, provider: source.provider, caveats: source.caveats },
+      details: {
+        ...metrics,
+        periodsPerYear: annualization,
+        provider: source.provider,
+        caveats: source.caveats,
+      },
     };
   },
 };
 
-export function computeRiskMetrics(symbol: string, closes: number[]): RiskMetrics {
+/** Daily bars per year: exchange-traded series have ~252 sessions, 24/7 markets such as crypto have 365. */
+export type PeriodsPerYear = 252 | 365;
+
+// Midway between a trading-day calendar (~0.69 bars per calendar day) and a 24/7 one (1.0), so
+// holidays or a few missing bars cannot flip the basis.
+const EVERY_DAY_MIN_BARS_PER_DAY = 0.85;
+const MS_PER_DAY = 86_400_000;
+
+export function periodsPerYear(dates: string[]): PeriodsPerYear {
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  if (first === undefined || last === undefined) return 252;
+  const spanDays = (Date.parse(last) - Date.parse(first)) / MS_PER_DAY;
+  if (!(spanDays > 0)) return 252;
+  return (dates.length - 1) / spanDays >= EVERY_DAY_MIN_BARS_PER_DAY ? 365 : 252;
+}
+
+export function computeRiskMetrics(
+  symbol: string,
+  closes: number[],
+  periodsPerYear: PeriodsPerYear,
+): RiskMetrics {
   const dailyReturns = computeDailyReturns(closes);
   if (dailyReturns.length === 0) {
     throw new Error("insufficient usable price history");
@@ -102,13 +131,13 @@ export function computeRiskMetrics(symbol: string, closes: number[]): RiskMetric
   const avgDailyReturn = mean(dailyReturns);
   const dailyVol = stddev(dailyReturns);
 
-  const annualizedReturn = avgDailyReturn * 252;
-  const annualizedVolatility = dailyVol * Math.sqrt(252);
+  const annualizedReturn = avgDailyReturn * periodsPerYear;
+  const annualizedVolatility = dailyVol * Math.sqrt(periodsPerYear);
 
   // Sharpe ratio (assuming 5% risk-free rate)
-  const riskFreeDaily = 0.05 / 252;
+  const riskFreeDaily = 0.05 / periodsPerYear;
   const sharpeRatio =
-    dailyVol === 0 ? 0 : ((avgDailyReturn - riskFreeDaily) / dailyVol) * Math.sqrt(252);
+    dailyVol === 0 ? 0 : ((avgDailyReturn - riskFreeDaily) / dailyVol) * Math.sqrt(periodsPerYear);
 
   const maxDrawdown = computeMaxDrawdown(closes);
   const var95 = computeVaR(dailyReturns, 0.05);
