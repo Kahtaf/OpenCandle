@@ -1,10 +1,5 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import {
-  type Api,
-  clampThinkingLevel,
-  getSupportedThinkingLevels,
-  type Model,
-} from "@earendil-works/pi-ai";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type {
   ModelRuntime,
   SessionManager,
@@ -48,11 +43,6 @@ export interface InitialModelChoice {
   fallbackMessage?: string;
 }
 
-type InitialModelRuntime = Pick<
-  ModelRuntime,
-  "getModel" | "hasConfiguredAuth" | "getAvailableSnapshot"
->;
-type SessionModelSource = Pick<SessionManager, "buildSessionContext" | "getBranch">;
 type DefaultModelSettings = Pick<SettingsManager, "getDefaultProvider" | "getDefaultModel">;
 
 /**
@@ -65,14 +55,13 @@ type DefaultModelSettings = Pick<SettingsManager, "getDefaultProvider" | "getDef
  *    before the session's first message, which Pi alone would not restore
  * 3. the saved settings default, when it resolves with auth (Pi applies it)
  * 4. OpenCandle's provider default (see findOpenCandleDefaultModel)
- * 5. Pi's last resort (see findPiFallbackModel), chosen here rather than
- *    left to Pi so a stored chat's picker shows the model its next run uses
+ * 5. Pi's own fallback (returned as undefined here)
  *
  * The saved default is written only by an explicit default choice, such as
  * Pi's `/model` in the terminal. A GUI pick changes only its own session.
  */
 export function chooseOpenCandleInitialModel(options: {
-  modelRuntime: InitialModelRuntime;
+  modelRuntime: Pick<ModelRuntime, "getModel" | "hasConfiguredAuth">;
   settingsManager: DefaultModelSettings;
   sessionManager?: Pick<SessionManager, "buildSessionContext">;
 }): InitialModelChoice | undefined {
@@ -91,9 +80,7 @@ export function chooseOpenCandleInitialModel(options: {
 
   if (savedDefaultModel(lookup, options.settingsManager)) return undefined;
 
-  const model =
-    findOpenCandleDefaultModel(lookup) ??
-    findPiFallbackModel(options.modelRuntime.getAvailableSnapshot());
+  const model = findOpenCandleDefaultModel(lookup);
   if (!model) return undefined;
   return {
     model,
@@ -101,44 +88,6 @@ export function chooseOpenCandleInitialModel(options: {
       ? `${fallbackMessage}. Using ${model.provider}/${model.id}`
       : undefined,
   };
-}
-
-/**
- * Pi's per-provider default model ids. Pi's model resolver module exports
- * them, but the package index does not, so they are read from the module
- * itself. The hosted runtime bundles Pi without that module and gets none,
- * so it falls back to the first available model. default-model.test.ts
- * compares findPiFallbackModel with Pi's own findInitialModel to catch drift.
- */
-const piDefaultModelPerProvider = await loadPiDefaultModelPerProvider();
-
-async function loadPiDefaultModelPerProvider(): Promise<Readonly<Record<string, string>>> {
-  try {
-    const resolver = new URL(
-      "./core/model-resolver.js",
-      import.meta.resolve("@earendil-works/pi-coding-agent"),
-    );
-    const module = (await import(resolver.href)) as {
-      defaultModelPerProvider?: Record<string, string>;
-    };
-    return module.defaultModelPerProvider ?? {};
-  } catch {
-    return {};
-  }
-}
-
-/**
- * The last step of Pi's `findInitialModel` (pi-coding-agent
- * dist/core/model-resolver.js, "Try first available model with valid API
- * key"): the first of Pi's provider defaults that is available, else the
- * first available model with configured auth, such as a custom model.
- */
-function findPiFallbackModel(available: readonly Model<Api>[]): Model<Api> | undefined {
-  for (const [provider, modelId] of Object.entries(piDefaultModelPerProvider)) {
-    const match = available.find((model) => model.provider === provider && model.id === modelId);
-    if (match) return match;
-  }
-  return available[0];
 }
 
 function savedDefaultModel(
@@ -152,7 +101,7 @@ function savedDefaultModel(
 
 /** The thinking level a session recorded itself, if it has one. */
 export function recordedSessionThinkingLevel(
-  sessionManager: SessionModelSource | undefined,
+  sessionManager: Pick<SessionManager, "buildSessionContext" | "getBranch"> | undefined,
 ): ThinkingLevel | undefined {
   if (!sessionManager) return undefined;
   const hasEntry = sessionManager
@@ -162,46 +111,3 @@ export function recordedSessionThinkingLevel(
     ? (sessionManager.buildSessionContext().thinkingLevel as ThinkingLevel)
     : undefined;
 }
-
-export interface SessionModelSelection {
-  model?: Model<Api>;
-  thinkingLevel: ThinkingLevel;
-  availableThinkingLevels: ThinkingLevel[];
-}
-
-/**
- * The model and thinking level a stored session will run on when it is next
- * opened, without creating an AgentSession. Mirrors the precedence above and
- * Pi's thinking-level restore (recorded level; then, for a session without
- * messages, the per-model setting; then the saved default), clamped to what
- * the model supports.
- */
-export function resolveSessionModelSelection(options: {
-  modelRuntime: InitialModelRuntime;
-  settingsManager: DefaultModelSettings &
-    Pick<SettingsManager, "getDefaultThinkingLevel" | "getModelThinkingLevel">;
-  sessionManager: SessionModelSource;
-}): SessionModelSelection {
-  const lookup = authenticatedRuntimeLookup(options.modelRuntime);
-  const model =
-    chooseOpenCandleInitialModel(options)?.model ??
-    savedDefaultModel(lookup, options.settingsManager);
-  if (!model) return { thinkingLevel: "off", availableThinkingLevels: [] };
-  const settings = options.settingsManager;
-  const hasMessages = options.sessionManager.buildSessionContext().messages.length > 0;
-  // Same order as Pi's createAgentSession: a session with messages but no
-  // recorded level restores the saved default, not the per-model setting.
-  const requested =
-    recordedSessionThinkingLevel(options.sessionManager) ??
-    (hasMessages ? undefined : settings.getModelThinkingLevel(model.provider, model.id)) ??
-    settings.getDefaultThinkingLevel() ??
-    DEFAULT_THINKING_LEVEL;
-  return {
-    model,
-    thinkingLevel: clampThinkingLevel(model, requested),
-    availableThinkingLevels: getSupportedThinkingLevels(model),
-  };
-}
-
-/** Pi's built-in thinking default when neither the session nor settings set one. */
-const DEFAULT_THINKING_LEVEL: ThinkingLevel = "medium";

@@ -1465,7 +1465,7 @@ export async function buildSessionBootstrapPayload(
     // The model and thinking level this session runs on, not the server's
     // current session's (issue #217).
     modelSetup:
-      options.modelSetupController.buildModelSetupStateForSession?.(sessionManager) ??
+      (await options.modelSetupController.buildModelSetupStateForSession?.(sessionManager)) ??
       options.modelSetupController.buildCurrentModelSetupState(),
     askUserPrompts: Array.isArray(bootstrap.askUserPrompts) ? bootstrap.askUserPrompts : [],
     sessions: await listDisplaySessions(options.cwd, options.sessionDir),
@@ -1475,7 +1475,7 @@ export async function buildSessionBootstrapPayload(
         ? { actionId: options.runRegistry.activeActionId(sessionId) }
         : null,
       state: projectDashboard(entries, sessionId, getSavedMarketStateSymbols()),
-      sessionModel: options.modelSetupController.buildSessionModelState?.(sessionManager),
+      sessionModel: await options.modelSetupController.buildSessionModelState?.(sessionManager),
       entries,
       events: sessionEntriesToChatEvents(entries, {
         sessionId,
