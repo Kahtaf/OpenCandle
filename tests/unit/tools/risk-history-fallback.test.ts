@@ -12,7 +12,12 @@ vi.mock("../../../src/config.js", () => ({
 
 const SPLIT_CAVEAT = "Alpha Vantage daily closes are not split-adjusted";
 
-function stubProviders(yahooDown: ReadonlySet<string>) {
+const AV_INVALID_CALL = {
+  "Error Message":
+    "Invalid API call. Please retry or visit the documentation (https://www.alphavantage.co/documentation/) for TIME_SERIES_DAILY.",
+};
+
+function stubProviders(yahooDown: ReadonlySet<string>, avBody: unknown = avDailyCompact) {
   const fetchMock = vi.fn(async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.hostname.includes("yahoo")) {
@@ -20,7 +25,7 @@ function stubProviders(yahooDown: ReadonlySet<string>) {
       if (yahooDown.has(symbol)) return new Response("not found", { status: 404 });
       return Response.json(yahooHistory5y);
     }
-    if (url.hostname === "www.alphavantage.co") return Response.json(avDailyCompact);
+    if (url.hostname === "www.alphavantage.co") return Response.json(avBody);
     throw new Error(`Unexpected provider host: ${url.hostname}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -106,5 +111,29 @@ describe("risk tools use the stock history fallback chain", () => {
     expect(result.details?.caveats).toEqual([expect.stringContaining(`MSFT: ${SPLIT_CAVEAT}`)]);
     expect(text).toContain("Sources: AAPL Yahoo Finance, MSFT Alpha Vantage");
     expect(text).toContain(`MSFT: ${SPLIT_CAVEAT}`);
+  });
+
+  it("analyze_correlation drops a symbol that Alpha Vantage rejects instead of failing the matrix", async () => {
+    stubProviders(new Set(["NOPE"]), AV_INVALID_CALL);
+
+    const result = await correlationTool.execute("corr-av-invalid", {
+      symbols: ["AAPL", "MSFT", "NOPE"],
+      period: "1y",
+    });
+
+    expect(result.details?.matrix).toHaveProperty("AAPL");
+    expect(result.details?.matrix).not.toHaveProperty("NOPE");
+    expect(result.details?.dropped).toEqual([
+      { symbol: "NOPE", reason: expect.stringContaining("alphavantage:") },
+    ]);
+  });
+
+  it("analyze_risk reports unavailable when Yahoo fails and Alpha Vantage rejects the call", async () => {
+    stubProviders(new Set(["NOPE"]), AV_INVALID_CALL);
+
+    const result = await riskAnalysisTool.execute("risk-av-invalid", { symbol: "NOPE" });
+
+    expect(result.details).toBeNull();
+    expect(textOf(result)).toContain("Risk analysis unavailable for NOPE");
   });
 });
