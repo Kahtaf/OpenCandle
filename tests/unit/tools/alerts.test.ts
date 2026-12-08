@@ -23,9 +23,10 @@ vi.mock("../../../src/providers/tradingview.js", async (importOriginal) => {
     getQuotes: vi.fn(),
   };
 });
-vi.mock("../../../src/infra/http-client.js", () => ({
-  httpGet: vi.fn(),
-}));
+vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/infra/http-client.js")>();
+  return { ...actual, httpGet: vi.fn() };
+});
 
 describe("alertsTool", () => {
   const originalEnv = process.env.OPENCANDLE_HOME;

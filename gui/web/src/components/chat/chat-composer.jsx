@@ -25,6 +25,7 @@ export function ChatComposer({
   placeholder,
   canSend,
   canStop = false,
+  notice = "",
   onSubmit,
   onStop,
   onOpenCatalog,
@@ -92,6 +93,9 @@ export function ChatComposer({
             onRemoveAttachment={onRemoveAttachment}
           />
         ) : null}
+        <div role="status">
+          {notice ? <p className="px-4 pb-1 pt-3 text-xs text-muted-foreground">{notice}</p> : null}
+        </div>
         <Textarea
           ref={textareaRef}
           id="chat-composer"
