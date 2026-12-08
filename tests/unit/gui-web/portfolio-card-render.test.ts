@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   CorrelationCard,
   PortfolioCard,
+  RiskCard,
 } from "../../../gui/web/src/features/renderers/cards/portfolio.jsx";
 
 it.each(["EUR", "GBP", "USD"])("labels aggregate P&L in %s", (baseCurrency) => {
@@ -93,4 +94,50 @@ it("renders converted portfolio values separately from unavailable P&L", async (
   expect(html).toContain("EUR 25");
   expect(html).toContain("P&amp;L unavailable");
   expect(html).not.toContain("$25");
+});
+
+describe("risk history caveats", () => {
+  const caveat = "Stale cache from 2026-12-01T00:00:00.000Z; live yahoo history was unavailable.";
+
+  it("shows a stale history caveat on the risk card", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(RiskCard, {
+        header: null,
+        text: "",
+        message: {
+          details: {
+            symbol: "AAPL",
+            annualizedReturn: 0.1,
+            annualizedVolatility: 0.2,
+            sharpeRatio: 0.3,
+            maxDrawdown: 0.1,
+            var95: 0.02,
+            provider: "yahoo",
+            caveats: [caveat],
+          },
+        },
+      }),
+    );
+    expect(html).toContain("Stale cache from 2026-12-01");
+  });
+
+  it("shows a stale history caveat on the correlation card", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(CorrelationCard, {
+        header: null,
+        text: "",
+        message: {
+          details: {
+            matrix: {
+              AAPL: { AAPL: 1, MSFT: 0.5 },
+              MSFT: { AAPL: 0.5, MSFT: 1 },
+            },
+            warnings: [],
+            caveats: [`MSFT: ${caveat}`],
+          },
+        },
+      }),
+    );
+    expect(html).toContain("MSFT: Stale cache from 2026-12-01");
+  });
 });

@@ -8,7 +8,7 @@ import { ProviderCredentialError } from "../../providers/provider-credential-err
 import { withFallback } from "../../providers/with-fallback.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getHistory } from "../../providers/yahoo-finance.js";
-import type { ProviderResult } from "../../runtime/evidence.js";
+import type { ProviderResult, ProviderResultOk } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
 
@@ -38,28 +38,54 @@ export function hasIntradayHistoryFallback(interval: (typeof HISTORY_INTERVALS)[
   return !DAILY_INTERVALS.has(interval) && lseFallbackEligible(interval);
 }
 
+async function credentialAsFailure<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof ProviderCredentialError) {
+      throw new Error(`${label} credential ${error.reason}`);
+    }
+    throw error;
+  }
+}
+
+interface HistorySourceInfo {
+  label: string;
+  splitAdjusted: boolean;
+}
+
+const HISTORY_SOURCES = {
+  // Yahoo chart `close` is split-adjusted.
+  yahoo: { label: "Yahoo Finance", splitAdjusted: true },
+  // TIME_SERIES_DAILY returns as-traded closes; a split shows up as a price jump.
+  alphavantage: { label: "Alpha Vantage", splitAdjusted: false },
+  // getLseCandles requests adjusted=1.
+  lse: { label: "London Strategic Edge", splitAdjusted: true },
+} as const satisfies Record<string, HistorySourceInfo>;
+
+type HistoryProvider = keyof typeof HISTORY_SOURCES;
+
+export interface HistoryFetchOptions {
+  /** Use only sources whose closes are split-adjusted, as return math needs. */
+  splitAdjusted?: boolean;
+}
+
 export async function fetchHistoryWithFallback(
   symbol: string,
   range: (typeof HISTORY_RANGES)[number],
   interval: (typeof HISTORY_INTERVALS)[number],
+  options: HistoryFetchOptions = {},
 ): Promise<ProviderResult<OHLCV[]>> {
   const apiKey = getConfig().alphaVantageApiKey;
   const lseTimeframe = toLseTimeframe(interval);
-  const lseEligible = lseTimeframe !== undefined && lseFallbackEligible(interval);
   const getLseHistory = async (timeframe: LseTimeframe): Promise<OHLCV[]> => {
-    let rows: Awaited<ReturnType<typeof getLseCandles>>;
-    try {
-      const start = historyRangeToStart(range);
-      rows = await getLseCandles(symbol, timeframe, {
+    const start = historyRangeToStart(range);
+    const rows = await credentialAsFailure("LSE", () =>
+      getLseCandles(symbol, timeframe, {
         ...(start === undefined ? {} : { start }),
         order: "asc",
-      });
-    } catch (error) {
-      if (error instanceof ProviderCredentialError && error.provider === "lse") {
-        throw new Error(`LSE credential ${error.reason}`);
-      }
-      throw error;
-    }
+      }),
+    );
     return rows.map((row) => {
       // Verified UTC from a live 2026-07-14 1h capture: naive 08:00–23:00 bars
       // match the 04:00–19:00 ET extended session. Treat naive values as UTC.
@@ -77,34 +103,41 @@ export async function fetchHistoryWithFallback(
     });
   };
 
-  if (DAILY_INTERVALS.has(interval)) {
-    const yahooEntry = {
-      provider: "yahoo",
-      fn: () => getHistory(symbol, range, interval),
-    };
-    const entries = [yahooEntry];
-    if (apiKey) {
-      entries.push({
-        provider: "alphavantage",
-        fn: () => getDailyHistory(symbol, apiKey, range),
-      });
-    }
-    if (lseEligible && lseTimeframe !== undefined) {
-      entries.push({ provider: "lse", fn: () => getLseHistory(lseTimeframe) });
-    }
-    return entries.length === 1
-      ? wrapProvider(yahooEntry.provider, yahooEntry.fn)
-      : withFallback(entries);
+  const entries: { provider: HistoryProvider; fn: () => Promise<OHLCV[]> }[] = [
+    { provider: "yahoo", fn: () => getHistory(symbol, range, interval) },
+  ];
+  if (DAILY_INTERVALS.has(interval) && apiKey) {
+    entries.push({
+      provider: "alphavantage",
+      fn: () => credentialAsFailure("Alpha Vantage", () => getDailyHistory(symbol, apiKey, range)),
+    });
   }
-
-  if (lseEligible && lseTimeframe !== undefined) {
-    return withFallback([
-      { provider: "yahoo", fn: () => getHistory(symbol, range, interval) },
-      { provider: "lse", fn: () => getLseHistory(lseTimeframe) },
-    ]);
+  if (lseTimeframe !== undefined && lseFallbackEligible(interval)) {
+    entries.push({ provider: "lse", fn: () => getLseHistory(lseTimeframe) });
   }
+  const usable = options.splitAdjusted
+    ? entries.filter((entry) => HISTORY_SOURCES[entry.provider].splitAdjusted)
+    : entries;
+  return usable.length === 1
+    ? wrapProvider(usable[0].provider, usable[0].fn)
+    : withFallback(usable);
+}
 
-  return wrapProvider("yahoo", () => getHistory(symbol, range, interval));
+export interface HistorySource {
+  provider: string;
+  label: string;
+  caveats: string[];
+}
+
+export function describeHistorySource(result: ProviderResultOk<OHLCV[]>): HistorySource {
+  const provider = result.provider ?? "unknown";
+  const source: HistorySourceInfo | undefined = Object.hasOwn(HISTORY_SOURCES, provider)
+    ? HISTORY_SOURCES[provider as HistoryProvider]
+    : undefined;
+  const caveats = result.stale
+    ? [`Stale cache from ${result.timestamp}; live ${provider} history was unavailable.`]
+    : [];
+  return { provider, label: source?.label ?? provider, caveats };
 }
 
 type HistoryRange = (typeof HISTORY_RANGES)[number];
