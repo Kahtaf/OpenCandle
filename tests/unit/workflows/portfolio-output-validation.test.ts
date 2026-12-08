@@ -248,6 +248,20 @@ describe("validatePortfolioOutput", () => {
       ).toEqual([]);
     });
 
+    it("accepts a row that stops before the price columns", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares |
+| --- | ---: | ---: | ---: | ---: |
+| NVDA | 40% | $8,000 | $181.20 | 44 |
+| MSFT | 40% | $8,000 | $452.10 | 17 |
+| SOL | 20% | $4,000 |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([]);
+    });
+
     it("rejects estimated units derived from a price no tool returned", () => {
       expect(
         validatePortfolioOutput(

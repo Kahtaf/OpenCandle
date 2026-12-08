@@ -249,12 +249,16 @@ const PRICE_TOOLS = new Set([
 ]);
 
 /** Holdings that at least one price tool call returned usable data for. */
-function pricedHoldings(evidence: EvidenceRecord[], assetNames: Map<string, string>): Set<string> {
-  const holdings = new Set<string>();
+function pricedHoldings(
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): Set<string | undefined> {
+  const holdings = new Set<string | undefined>();
   for (const { value } of evidence) {
     if (!isPlainRecord(value) || !PRICE_TOOLS.has(String(value.tool))) continue;
     if (value.outcome !== "ok") continue;
-    for (const name of calledAssetNames(value.args)) holdings.add(assetNames.get(name) ?? name);
+    // fetchedAssetNames already holds every name a price tool was called with.
+    for (const name of calledAssetNames(value.args)) holdings.add(assetNames.get(name));
   }
   return holdings;
 }
