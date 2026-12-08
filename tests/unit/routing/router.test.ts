@@ -4321,4 +4321,27 @@ describe("portfolio asset scope from the router classification", () => {
 
     expect(result.entities.assetScope).toBe("stocks_and_etfs");
   });
+
+  it.each([
+    ["Build me a $10k crypto-only portfolio, no ETFs", "crypto_only"],
+    ["Build a $10k portfolio of stocks only, no crypto", "stocks_only"],
+    ["Build a $10k portfolio of ETFs but no crypto", "etf_focused"],
+    ["Build a $10k portfolio, no individual stocks, just ETFs", "etf_focused"],
+  ])(
+    "keeps the router scope when the user excludes another asset class: %s",
+    async (text, scope) => {
+      const result = await portfolioRoute(text, { symbols: [], budget: 10000, assetScope: scope });
+
+      expect(result.entities.assetScope).toBe(scope);
+    },
+  );
+
+  it("never turns an excluded asset class into the scope when the router names none", async () => {
+    const result = await portfolioRoute("Build me a $10k portfolio, no ETFs", {
+      symbols: [],
+      budget: 10000,
+    });
+
+    expect(result.entities.assetScope).toBeUndefined();
+  });
 });

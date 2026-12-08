@@ -446,6 +446,33 @@ describe("extractEntities", () => {
       );
       expect(result.assetScope).toBe("stocks_only");
     });
+
+    it.each([
+      ["Build a crypto-only portfolio, no ETFs"],
+      ["Build me a $10k portfolio, no ETFs"],
+      ["Build a $20k ETF-free portfolio of individual names, no index funds"],
+    ])("does not read an excluded asset class as the scope: %s", (text) => {
+      expect(extractEntities(text).assetScope).toBeUndefined();
+    });
+
+    it("reads the requested class when another class is excluded", () => {
+      expect(
+        extractEntities("Build a $10k portfolio, no individual stocks, just ETFs").assetScope,
+      ).toBe("etf_focused");
+      expect(extractEntities("Build a $10k portfolio of stocks only, no crypto").assetScope).toBe(
+        "stocks_only",
+      );
+    });
+
+    it.each([
+      ["Build a $10k portfolio of stocks + ETFs", "stocks_and_etfs"],
+      ["Build a $10k portfolio of stocks and crypto", "stocks_and_crypto"],
+      ["I only want ETFs in my portfolio, budget is $20k", "etf_focused"],
+      ["Build an ETF-focused portfolio with $30k", "etf_focused"],
+      ["Put $15k into index funds only", "fund_focused"],
+    ])("keeps an affirmative asset class phrase: %s", (text, scope) => {
+      expect(extractEntities(text).assetScope).toBe(scope);
+    });
   });
 
   it("preserves an explicit maximum options horizon", () => {
