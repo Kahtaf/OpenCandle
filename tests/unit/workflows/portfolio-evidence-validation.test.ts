@@ -194,6 +194,20 @@ describe("createPortfolioEvidenceValidation", () => {
     expect(errors[0]).toMatch(/no usable risk or correlation evidence/i);
   });
 
+  it("accepts crypto history as risk evidence for an unrecognized scope that mentions crypto", () => {
+    const validation = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "crypto_heavy_growth",
+    });
+
+    const errors = validation.validate(
+      "Risk reviewed.",
+      context([toolEvidence("get_crypto_history", "ok")]),
+    );
+
+    expect(errors).toEqual([]);
+  });
+
   it("does not count crypto history as risk evidence for a stock-only scope", () => {
     const validation = createPortfolioEvidenceValidation({
       step: "risk_review",

@@ -182,6 +182,27 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("Use analyze_correlation only across the stock candidates");
   });
 
+  it("limits a stocks-only portfolio to individual stocks with fundamentals", () => {
+    const prompt = buildPortfolioPrompt(
+      makePortfolioResolution({ assetScope: "stocks_only" }, { assetScope: "user" }),
+    );
+
+    expect(prompt).toContain("individual listed common-stock candidates");
+    expect(prompt).toContain("Use get_company_overview for fundamentals on each candidate");
+    expect(prompt).not.toContain("get_crypto_price");
+  });
+
+  it("asks a stocks-and-ETFs portfolio for fundamentals only on its stock candidates", () => {
+    const prompt = buildPortfolioPrompt(
+      makePortfolioResolution({ assetScope: "stocks_and_etfs" }, { assetScope: "user" }),
+    );
+
+    expect(prompt).toContain("individual listed stocks and exchange-traded funds");
+    expect(prompt).toContain("get_stock_quote");
+    expect(prompt).toContain("do not require company fundamentals for ETF candidates");
+    expect(prompt).not.toContain("get_crypto_price");
+  });
+
   it("prices a crypto-only portfolio with crypto tools and no stock or company tools", () => {
     const prompt = buildPortfolioPrompt(
       makePortfolioResolution(
