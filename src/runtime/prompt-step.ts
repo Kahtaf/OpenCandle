@@ -31,6 +31,14 @@ export interface PromptValidationContext {
 export interface PromptOutputValidation {
   validate(rawText: string, context?: PromptValidationContext): string[];
   repairPrompt(errors: string[], context?: PromptValidationContext): string;
+  /**
+   * Consulted only when the step still fails validation after its single
+   * repair. Returns a user-facing disclosure when the captured evidence shows
+   * the missing evidence is a known provider gap the run may complete with;
+   * the step then completes and the run discloses the gap. Returns undefined
+   * to fail the step.
+   */
+  evidenceGap?(context: PromptValidationContext): string | undefined;
 }
 
 /**
