@@ -4331,6 +4331,16 @@ describe("portfolio asset scope from the router classification", () => {
     expect(result.entities.assetScope).toBe(scope);
   });
 
+  it("carries the stock/bond split the user stated into the portfolio entities", async () => {
+    const result = await portfolioRoute("Build me a $50k 60/40 stock and bond portfolio", {
+      symbols: [],
+      budget: 50000,
+      assetScope: "stocks_and_etfs",
+    });
+
+    expect(result.entities.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+  });
+
   it.each([
     ["Build a $10k portfolio of stocks + ETFs", "stocks_and_etfs"],
     ["Build me a $10k portfolio of ETFs for retirement", "etf_focused"],

@@ -20,6 +20,19 @@ describe("resolvePortfolioSlots", () => {
     expect(result.sources.positionCount).toBe("user");
     expect(result.sources.maxSinglePositionPct).toBe("user");
   });
+  it("keeps a user-stated stock/bond split as a user-specified slot", () => {
+    const result = resolvePortfolioSlots({
+      symbols: [],
+      budget: 50_000,
+      stockBondSplit: { stocks: 60, bonds: 40 },
+    });
+
+    expect(result.resolved.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+    expect(result.sources.stockBondSplit).toBe("user");
+    expect(resolvePortfolioSlots({ symbols: [], budget: 50_000 }).resolved).not.toHaveProperty(
+      "stockBondSplit",
+    );
+  });
   it("uses budget from entities and defaults for the rest", () => {
     const entities: ExtractedEntities = {
       symbols: [],
