@@ -2,6 +2,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PortfolioSlots, SlotResolution } from "../../../src/routing/types.js";
 import type { EvidenceRecord } from "../../../src/runtime/evidence.js";
+import { EVIDENCE_GAP_NOTICE_TYPE } from "../../../src/runtime/evidence-gap-notice.js";
 import type {
   PromptOutputValidation,
   PromptValidationContext,
@@ -373,7 +374,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     });
   });
 
-  it("fails closed after exactly one repair when every risk call is unavailable", async () => {
+  it("completes with a disclosed risk gap when every risk call is unavailable after one repair", async () => {
     const harness = startHarness((prompt) => {
       switch (stageOf(prompt)) {
         case "fetch":
@@ -397,20 +398,97 @@ describe("portfolio workflow absent-evidence guard", () => {
     await harness.coord.waitForActiveWorkflow();
 
     const run = harness.coord.getRunner().getActiveRun();
+    expect(run?.status).toBe("completed");
+    expect(run?.steps.map((step) => step.status)).toEqual(["completed", "completed", "completed"]);
+    // The outage still gets exactly one repair attempt before degrading.
+    expect(
+      promptsMatching(harness.sentPrompts, "usable risk or correlation evidence"),
+    ).toHaveLength(1);
+    expect(harness.pi.appendEntry).toHaveBeenCalledWith("opencandle-workflow-event", {
+      eventType: "evidence_gap_disclosed",
+      stepType: "risk_review",
+      errors: [expect.stringMatching(/no usable risk or correlation evidence/i)],
+      disclosure: expect.stringMatching(/risk metrics were unavailable/i),
+    });
+    // Synthesis is told about the gap from captured evidence, not model prose.
+    const [synthesisPrompt] = promptsMatching(
+      harness.sentPrompts,
+      "Present the final portfolio draft",
+    );
+    expect(synthesisPrompt).toMatch(/evidence gap/i);
+    expect(synthesisPrompt).toMatch(/risk metrics were unavailable/i);
+    expect(harness.pi.appendEntry).toHaveBeenCalledWith("opencandle-workflow-complete", {
+      workflow: "portfolio_builder",
+      status: "completed",
+    });
+    // A deterministic, visible notice flags the unchecked risk.
+    expect(harness.pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customType: EVIDENCE_GAP_NOTICE_TYPE,
+        display: true,
+        content: [
+          {
+            type: "text",
+            text: expect.stringMatching(
+              /risk metrics were unavailable.*volatility, drawdown, and correlation were not checked/i,
+            ),
+          },
+        ],
+      }),
+      { triggerTurn: false },
+    );
+  });
+
+  it("fails closed when every risk call errors instead of reporting an outage", async () => {
+    const harness = startHarness((prompt) => {
+      switch (stageOf(prompt)) {
+        case "fetch":
+          return {
+            tools: [{ tool: "get_stock_quote", details: { symbol: "VOO", price: 474.96 } }],
+            text: "Quoted candidates with real prices.",
+          };
+        case "risk":
+        case "risk_repair":
+          return {
+            tools: [{ tool: "analyze_risk", isError: true }],
+            text: "Volatility is moderate.",
+          };
+        default:
+          return { text: VALID_TABLE };
+      }
+    });
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("failed");
     expect(run?.steps.find((step) => step.stepType === "risk_review")?.status).toBe("failed");
     expect(
       promptsMatching(harness.sentPrompts, "usable risk or correlation evidence"),
     ).toHaveLength(1);
-    expect(harness.pi.appendEntry).toHaveBeenCalledWith("opencandle-workflow-event", {
-      eventType: "output_validation_failed",
-      stepType: "risk_review",
-      errors: [expect.stringMatching(/no usable risk or correlation evidence/i)],
-      repairAttempted: true,
-    });
     expect(promptsMatching(harness.sentPrompts, "Present the final portfolio draft")).toHaveLength(
       0,
     );
+    expect(harness.pi.sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
+      expect.anything(),
+    );
+  });
+
+  it("does not degrade candidate selection when every price call is unavailable", async () => {
+    const harness = startHarness(() => ({
+      tools: [{ tool: "get_stock_quote" }],
+      text: "| VOO | 18% | $474.96 |",
+    }));
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    const run = harness.coord.getRunner().getActiveRun();
+    expect(run?.status).toBe("failed");
+    expect(run?.steps.find((step) => step.stepType === "fetch_candidates")?.status).toBe("failed");
+    expect(promptsMatching(harness.sentPrompts, "usable market price evidence")).toHaveLength(1);
   });
 
   it("completes a crypto-scope risk review backed only by crypto history", async () => {
