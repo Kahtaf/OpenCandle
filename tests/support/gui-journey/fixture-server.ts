@@ -164,12 +164,10 @@ function handle(
     return;
   }
   if (url.pathname.startsWith("/fixture/ticker-line/sparkline")) {
-    write(
-      res,
-      200,
-      "image/svg+xml",
-      '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="20"><path d="M0 10 L64 10" stroke="#888"/></svg>',
-    );
+    writeJson(res, 200, {
+      dataAsOf: new Date().toISOString(),
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="20"><path d="M0 10 L64 10" stroke="#888"/></svg>',
+    });
     return;
   }
   if (url.pathname.startsWith("/fixture/yahoo/v8/finance/chart/")) {

@@ -6,8 +6,18 @@ import { stockQuoteTool } from "../../../src/tools/market/stock-quote.js";
 import type { StockQuote } from "../../../src/types/market.js";
 import globalQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
+import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
+
+const yahooFinanceMock = vi.hoisted(() => ({ quote: vi.fn() }));
+
+vi.mock("yahoo-finance2", () => ({
+  default: vi.fn(function YahooFinance() {
+    return { quote: yahooFinanceMock.quote };
+  }),
+}));
 
 describe("get_stock_quote tool", () => {
   const originalFetch = globalThis.fetch;
@@ -15,6 +25,7 @@ describe("get_stock_quote tool", () => {
 
   beforeEach(() => {
     cache.clear();
+    yahooFinanceMock.quote.mockReset();
     // Pin the Alpha Vantage key so the fallback branch is covered identically
     // with or without a developer .env / shell key. An empty string is
     // deliberately not `undefined`, which stops `loadEnv()` from refilling it.
@@ -61,6 +72,33 @@ describe("get_stock_quote tool", () => {
     expect(text.text).toContain("178.72");
     expect(text.text).toContain("52W Range");
     expect(text.text.split("\n").at(-1)).toMatch(/^As of 2026-07-02 16:00 ET \(.+\)\.$/);
+  });
+
+  it("reports the market cap Yahoo returns for a large cap", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(nvdaChartFixture)));
+    yahooFinanceMock.quote.mockResolvedValue(nvdaV7QuoteFixture.quoteResponse.result[0]);
+
+    const result = await stockQuoteTool.execute("call-nvda", { symbol: "NVDA" });
+
+    expect(result.details?.marketCap).toBe(3160117608448);
+    expect(result.content[0]).toEqual({
+      type: "text",
+      text: expect.stringContaining("Market Cap: $3.16T"),
+    });
+  });
+
+  it("says the market cap is unavailable from Yahoo Finance when Yahoo omits it", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(nvdaChartFixture)));
+    yahooFinanceMock.quote.mockRejectedValue(new Error("crumb rejected"));
+
+    const result = await stockQuoteTool.execute("call-nvda-no-cap", { symbol: "NVDA" });
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(text.text).toContain("Market Cap: unavailable from Yahoo Finance");
+    expect(text.text).not.toContain("N/A");
   });
 
   it("discloses weekend-stale provider dates without the old cached prefix", async () => {
@@ -146,6 +184,10 @@ describe("get_stock_quote tool", () => {
     // quote proves Yahoo was skipped in favour of the configured fallback.
     expect(result.details?.symbol).toBe("AAPL");
     expect(result.details?.price).toBe(186.35);
+    expect(result.content[0]).toEqual({
+      type: "text",
+      text: expect.stringContaining("Market Cap: unavailable from Alpha Vantage"),
+    });
     const urls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
     expect(urls.some((u: string) => u.includes("query1.finance.yahoo.com"))).toBe(true);
     expect(urls.some((u: string) => u.includes("alphavantage.co"))).toBe(true);
