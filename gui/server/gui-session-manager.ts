@@ -14,7 +14,9 @@ export function createInitialGuiSessionManager(cwd: string, sessionDir?: string)
  * it stays in memory here (Pi writes the file only once the first reply lands)
  * and its runs go through the same dedicated-session path as any reopened,
  * non-current session. Once the session is on disk the saved-session list owns
- * resolution again.
+ * resolution again. A session whose run is still in flight is never evicted:
+ * until its first reply lands, this registry is the only way its bootstrap and
+ * Stop routes can find it.
  */
 export interface DetachedSessionRegistry {
   create(cwd: string, sessionDir: string): SessionManager;
@@ -24,18 +26,21 @@ export interface DetachedSessionRegistry {
 const DEFAULT_DETACHED_SESSION_LIMIT = 32;
 
 export function createDetachedSessionRegistry(
-  options: { limit?: number } = {},
+  options: { limit?: number; hasActiveRun?: (sessionId: string) => boolean } = {},
 ): DetachedSessionRegistry {
   const limit = Math.max(1, options.limit ?? DEFAULT_DETACHED_SESSION_LIMIT);
+  const hasActiveRun = options.hasActiveRun ?? (() => false);
   const sessions = new Map<string, SessionManager>();
 
   return {
     create(cwd, sessionDir) {
       const manager = SessionManager.create(cwd, sessionDir);
-      sessions.set(manager.getSessionId(), manager);
+      const sessionId = manager.getSessionId();
+      sessions.set(sessionId, manager);
+      // Past the limit only while every older session has a run in flight.
       for (const oldest of sessions.keys()) {
-        if (sessions.size <= limit) break;
-        sessions.delete(oldest);
+        if (sessions.size <= limit || oldest === sessionId) break;
+        if (!hasActiveRun(oldest)) sessions.delete(oldest);
       }
       return manager;
     },

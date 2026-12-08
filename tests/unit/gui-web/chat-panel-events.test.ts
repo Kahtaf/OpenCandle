@@ -394,9 +394,7 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).not.toContain('data-slot="carousel"');
     expect(source).toContain('variant="first-run"');
     expect(source).toContain("Connect or select an AI model before sending this message.");
-    expect(source.indexOf("if (needsSetup)")).toBeLessThan(
-      source.indexOf("void startChatRun(prompt"),
-    );
+    expect(source.indexOf("if (needsSetup)")).toBeLessThan(source.indexOf("= startChatRun(prompt"));
   });
 
   it("renders the same read-only home widgets for follower windows", () => {
