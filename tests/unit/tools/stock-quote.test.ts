@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetConfigCache } from "../../../src/config.js";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
+import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
 import { stockQuoteTool } from "../../../src/tools/market/stock-quote.js";
 import type { StockQuote } from "../../../src/types/market.js";
 import globalQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.json";
@@ -298,5 +300,58 @@ describe("get_stock_quote tool", () => {
     const text = result.content[0];
     if (text.type !== "text") throw new Error("expected text content");
     expect(text.text).toContain("Stock quote unavailable for AAPL");
+  });
+
+  describe("in one run with the default two-failure Yahoo circuit", () => {
+    const inconsistentFixture = structuredClone(quoteFixture);
+    inconsistentFixture.chart.result[0]!.meta.regularMarketDayHigh = 170;
+    inconsistentFixture.chart.result[0]!.indicators.quote[0]!.high = [170];
+
+    function routeChart(responses: Record<string, () => Response>) {
+      globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+        const symbol = decodeURIComponent(String(url).split("/chart/")[1]!.split("?")[0]!);
+        return responses[symbol]!();
+      }) as typeof fetch;
+    }
+
+    async function quoteText(symbol: string): Promise<string> {
+      const result = await stockQuoteTool.execute(`call-${symbol}`, { symbol });
+      const text = result.content[0];
+      if (text.type !== "text") throw new Error("expected text content");
+      return text.text;
+    }
+
+    beforeEach(() => {
+      rateLimiter.configure("yahoo", 1000, 1000);
+      yahooFinanceMock.quote.mockResolvedValue(null);
+    });
+
+    it("keeps quoting after two symbols fail data validation", async () => {
+      routeChart({
+        BADA: () => new Response(JSON.stringify(inconsistentFixture)),
+        BADB: () => new Response(JSON.stringify(inconsistentFixture)),
+        AAPL: () => new Response(JSON.stringify(quoteFixture)),
+      });
+
+      await runWithProviderTracker(new ProviderTracker(), async () => {
+        const rejected = [await quoteText("BADA"), await quoteText("BADB")];
+        expect(await quoteText("AAPL")).toContain("AAPL: $178.72");
+        for (const text of rejected) expect(text).toContain("data unavailable or inconsistent");
+      });
+    });
+
+    it("still opens the circuit after two HTTP failures", async () => {
+      routeChart({
+        DOWNA: () => new Response("forbidden", { status: 403 }),
+        DOWNB: () => new Response("forbidden", { status: 403 }),
+        AAPL: () => new Response(JSON.stringify(quoteFixture)),
+      });
+
+      await runWithProviderTracker(new ProviderTracker(), async () => {
+        await quoteText("DOWNA");
+        await quoteText("DOWNB");
+        expect(await quoteText("AAPL")).toContain("circuit-open");
+      });
+    });
   });
 });

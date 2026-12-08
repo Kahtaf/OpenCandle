@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
-import { InvalidSymbolError } from "../../../src/providers/errors.js";
+import { InvalidSymbolError, SymbolDataError } from "../../../src/providers/errors.js";
 import {
   ExternalToolError,
   ExternalToolNotInstalled,
@@ -81,6 +81,22 @@ describe("wrapProvider", () => {
       expect(result).toMatchObject({
         status: "unavailable",
         provider: "yahoo",
+      });
+      expect(tracker.isCircuitOpen("yahoo")).toBe(false);
+    });
+  });
+
+  it("reports rejected symbol data for that symbol without recording a provider failure", async () => {
+    const tracker = new ProviderTracker(1);
+    await runWithProviderTracker(tracker, async () => {
+      const result = await wrapProvider("yahoo", async () => {
+        throw new SymbolDataError("SGOV", "yahoo", "inconsistent session OHLC");
+      });
+
+      expect(result).toMatchObject({
+        status: "unavailable",
+        provider: "yahoo",
+        reason: expect.stringContaining("SGOV"),
       });
       expect(tracker.isCircuitOpen("yahoo")).toBe(false);
     });
