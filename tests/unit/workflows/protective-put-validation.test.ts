@@ -272,6 +272,16 @@ describe("protective-put payoff scenarios", () => {
     }
   });
 
+  it("accepts percent loss columns, which hold no dollar claims", () => {
+    for (const table of [
+      "| Price at expiry | Hedged loss % | Unhedged loss % |\n| --- | --- | --- |\n| $240 | 12.8 | 20.5 |",
+      "| Option | Max loss (%) |\n| --- | --- |\n| Put A | 11.68 |",
+      "| Option | Max loss (percent) |\n| --- | --- |\n| Put A | 11.68 |",
+    ]) {
+      expect(validate(`${coverage450}\n${unavailable}\n\n${table}`, 450), table).toEqual([]);
+    }
+  });
+
   it("accepts contract counts written as contracts and accounting-style losses in the scenario table", () => {
     const row =
       "| Put A | $270.00 | 4 contracts | $3.67 | $302.00 | $240.00 | ($27,900.00) | $12,000.00 | $1,468.00 | ($17,368.00) |";

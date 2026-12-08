@@ -215,13 +215,15 @@ function scenarioErrors(row: ProtectivePutScenarioRow, ownedShares: number): str
   return errors;
 }
 
-// Columns that hold profit or loss. "Net cost" and "Net debit" hold premium, so bare "net" does not count.
+// Columns that hold dollar profit or loss. "Net cost" and "Net debit" hold premium, so bare "net"
+// does not count; a "%" or "percent" header holds a rate, not dollars.
 const PNL_HEADER = /\bp\s?[/&]\s?l\b|\bpnl\b|\bprofit|\bloss|\bgain|\bpayoff\b/;
+const PERCENT_HEADER = /%|\bpercent/;
 
 /** A dollar amount alone in a P/L column; "at $270" wording in a payoff-profile column is not a claim. */
 function hasPnlAmount(table: MarkdownTable): boolean {
   const columns = table.headers.flatMap((header, column) =>
-    PNL_HEADER.test(header) ? [column] : [],
+    PNL_HEADER.test(header) && !PERCENT_HEADER.test(header) ? [column] : [],
   );
   return table.rows.some(({ cells: row }) =>
     columns.some((column) => Number.isFinite(amount(row[column]))),
