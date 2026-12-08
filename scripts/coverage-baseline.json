@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-08T10:26:45.682Z",
+  "generatedAt": "2026-12-08T12:18:00.882Z",
   "command": "npm run test:coverage",
   "metricOrder": ["lines", "functions", "branches", "statements"],
   "surfaces": {
@@ -9,10 +9,10 @@
       "expectedFileCount": 217,
       "missingFiles": [],
       "totals": {
-        "lines": [10046, 11061],
-        "functions": [2134, 2258],
-        "branches": [8578, 10721],
-        "statements": [11018, 12437]
+        "lines": [10060, 11074],
+        "functions": [2138, 2261],
+        "branches": [8603, 10733],
+        "statements": [11036, 12452]
       },
       "files": {
         "src/analysts/contracts.ts": [65, 65, 13, 13, 49, 51, 71, 71],
@@ -69,7 +69,7 @@
         "src/onboarding/validate-model-key.ts": [32, 32, 6, 7, 21, 25, 34, 35],
         "src/onboarding/validation.ts": [44, 44, 3, 3, 40, 41, 46, 46],
         "src/pi/assistant-response-guard.ts": [29, 29, 5, 5, 26, 29, 32, 32],
-        "src/pi/default-model.ts": [34, 34, 8, 8, 35, 36, 39, 40],
+        "src/pi/default-model.ts": [43, 44, 11, 11, 42, 44, 50, 52],
         "src/pi/hosted-tool-adapter.ts": [34, 34, 11, 11, 37, 37, 41, 41],
         "src/pi/model-catalog-lookup.ts": [3, 3, 2, 2, 5, 6, 3, 4],
         "src/pi/model-key-login-guard.ts": [26, 26, 8, 8, 11, 11, 27, 27],
@@ -122,7 +122,7 @@
         "src/providers/web-search.ts": [104, 108, 21, 22, 75, 84, 116, 121],
         "src/providers/with-fallback.ts": [11, 11, 2, 2, 7, 8, 13, 13],
         "src/providers/wrap-provider.ts": [22, 22, 2, 2, 38, 38, 25, 25],
-        "src/providers/yahoo-finance.ts": [323, 373, 61, 66, 346, 484, 356, 421],
+        "src/providers/yahoo-finance.ts": [327, 375, 62, 66, 362, 486, 362, 423],
         "src/providers/yahoo-fx.ts": [48, 48, 14, 14, 26, 32, 56, 57],
         "src/routing/defaults.ts": [10, 10, 1, 1, 4, 4, 10, 10],
         "src/routing/entity-extractor.ts": [178, 180, 25, 25, 198, 215, 206, 212],
@@ -192,7 +192,7 @@
         "src/tools/market/screen-stocks.ts": [63, 74, 17, 17, 84, 109, 73, 93],
         "src/tools/market/search-ticker.ts": [61, 69, 15, 18, 42, 77, 64, 77],
         "src/tools/market/stock-history.ts": [66, 76, 16, 16, 55, 62, 69, 79],
-        "src/tools/market/stock-quote.ts": [17, 17, 3, 3, 16, 16, 17, 17],
+        "src/tools/market/stock-quote.ts": [18, 18, 3, 3, 18, 18, 18, 18],
         "src/tools/options/greeks.ts": [28, 28, 3, 3, 11, 12, 28, 28],
         "src/tools/options/option-chain.ts": [49, 52, 10, 10, 43, 48, 51, 54],
         "src/tools/portfolio/alerts.ts": [134, 159, 19, 20, 124, 171, 141, 170],
@@ -239,10 +239,10 @@
       "expectedFileCount": 33,
       "missingFiles": [],
       "totals": {
-        "lines": [1876, 2451],
+        "lines": [1879, 2457],
         "functions": [376, 484],
-        "branches": [1493, 2138],
-        "statements": [2062, 2759]
+        "branches": [1493, 2140],
+        "statements": [2065, 2766]
       },
       "files": {
         "gui/server/ask-user-bridge.ts": [0, 0, 0, 0, 0, 0, 0, 0],
@@ -258,7 +258,7 @@
         "gui/server/market-indices-api.ts": [1, 1, 1, 1, 0, 0, 1, 1],
         "gui/server/market-indices-snapshot-store.ts": [30, 30, 11, 11, 18, 20, 36, 36],
         "gui/server/market-state-api.ts": [133, 136, 34, 35, 86, 103, 147, 158],
-        "gui/server/model-setup.ts": [105, 127, 22, 24, 74, 111, 114, 145],
+        "gui/server/model-setup.ts": [108, 130, 22, 24, 74, 111, 117, 148],
         "gui/server/preferences-api.ts": [21, 21, 8, 8, 9, 10, 23, 23],
         "gui/server/private-api-access.ts": [23, 25, 5, 5, 30, 34, 29, 31],
         "gui/server/projector.ts": [143, 154, 22, 27, 124, 151, 152, 171],
@@ -266,7 +266,7 @@
         "gui/server/quote-snapshot-store.ts": [26, 26, 7, 7, 12, 12, 28, 28],
         "gui/server/run-cancellation.ts": [49, 49, 13, 14, 25, 25, 54, 54],
         "gui/server/run-stop-marker.ts": [23, 23, 5, 5, 26, 30, 29, 29],
-        "gui/server/server.ts": [0, 129, 0, 48, 0, 36, 0, 138],
+        "gui/server/server.ts": [0, 132, 0, 48, 0, 38, 0, 142],
         "gui/server/session-actions.ts": [98, 115, 32, 36, 75, 102, 118, 150],
         "gui/server/session-entry-wait.ts": [104, 109, 20, 21, 105, 120, 122, 132],
         "gui/server/session-list.ts": [4, 4, 2, 2, 3, 3, 4, 4],
