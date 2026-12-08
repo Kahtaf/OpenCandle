@@ -1,5 +1,6 @@
 import { currentAbortSignal } from "../infra/abort-context.js";
 import { runWithStaleMetadata } from "../infra/cache.js";
+import { HttpError } from "../infra/http-client.js";
 import type { ProviderResult } from "../runtime/evidence.js";
 import { getProviderTracker } from "../runtime/run-context.js";
 import { InvalidSymbolError } from "./errors.js";
@@ -71,6 +72,16 @@ export async function wrapProvider<T>(
       return {
         status: "unavailable",
         reason: error.message,
+        provider: providerId,
+      };
+    }
+    // A 429 that outlasted the HTTP client's retries means the provider is
+    // throttling us, not down. Report it, but keep the circuit closed so the
+    // run's later calls still reach the provider.
+    if (error instanceof HttpError && error.status === 429) {
+      return {
+        status: "unavailable",
+        reason: `rate limited: ${error.message}`,
         provider: providerId,
       };
     }
