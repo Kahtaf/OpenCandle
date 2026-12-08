@@ -287,7 +287,7 @@ export function postProcessRouterOutput(
       maxPremium: output.entities.maxPremium ?? extracted.maxPremium,
       timeHorizon: authoritativeTimeHorizon ?? output.entities.timeHorizon,
       riskProfile: resolvedRiskProfile,
-      assetScope: extracted.assetScope ?? output.entities.assetScope,
+      assetScope: output.entities.assetScope ?? extracted.assetScope,
       positionCount: output.entities.positionCount ?? extracted.positionCount,
       maxSinglePositionPct: output.entities.maxSinglePositionPct ?? extracted.maxSinglePositionPct,
       compareMetrics: mergeStringArrays(output.entities.compareMetrics, extracted.compareMetrics),
