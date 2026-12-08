@@ -326,6 +326,17 @@ describe("createPortfolioEvidenceValidation", () => {
     ]);
   });
 
+  it("fails closed when the risk_review validation context is missing", () => {
+    const validation = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "stocks_only",
+    });
+
+    expect(validation.validate("")).toEqual([
+      "risk_review produced no usable risk or correlation evidence from completed tool calls",
+    ]);
+  });
+
   it("does not let malformed evidence or an unrelated tool authorize advancement", () => {
     const validation = createPortfolioEvidenceValidation({
       step: "fetch_candidates",
