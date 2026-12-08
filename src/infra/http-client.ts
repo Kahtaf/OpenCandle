@@ -5,10 +5,12 @@ export interface HttpClientOptions {
   maxRetries?: number;
   retryDelayMs?: number;
   maxRetryAfterMs?: number;
+  /** Wait before retrying a 429 that has no Retry-After. Defaults to the linear `retryDelayMs` backoff. */
+  rateLimitDelayMs?: number;
   headers?: Record<string, string>;
 }
 
-const DEFAULT_OPTIONS: Required<HttpClientOptions> = {
+const DEFAULT_OPTIONS: Required<Omit<HttpClientOptions, "rateLimitDelayMs">> = {
   timeoutMs: 10_000,
   maxRetries: 2,
   retryDelayMs: 1_000,
@@ -92,10 +94,13 @@ async function httpRequest<T>(url: string, options: HttpRequestOptions): Promise
         throw error; // Don't retry client errors
       }
       if (attempt < opts.maxRetries) {
+        const throttled = error instanceof HttpError && error.status === 429;
         retryDelayMs =
-          error instanceof HttpError && error.status === 429 && error.retryAfterMs !== undefined
+          throttled && error.retryAfterMs !== undefined
             ? capRetryAfterMs(error.retryAfterMs, opts.maxRetryAfterMs)
-            : opts.retryDelayMs * (attempt + 1);
+            : throttled && opts.rateLimitDelayMs !== undefined
+              ? opts.rateLimitDelayMs
+              : opts.retryDelayMs * (attempt + 1);
       }
     } finally {
       clearTimeout(timeout);
