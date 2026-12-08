@@ -77,6 +77,10 @@ export function ChatPanel({
     sessionId,
     attachments: [],
   });
+  const composerSessionRef = useRef(sessionId);
+  useLayoutEffect(() => {
+    composerSessionRef.current = sessionId;
+  }, [sessionId]);
   const [allowToolAutoOpen, setAllowToolAutoOpen] = useState(false);
   // "idle" until the one automatic opening, "open" while the dialog is up,
   // "done" forever after it closes for any reason. Storage seeds the machine
@@ -266,15 +270,18 @@ export function ChatPanel({
     });
     // The composer clears on send. When no run started (for example a fresh
     // home session could not be created), put the prompt and its attachments
-    // back unless the user has already typed or attached something new.
+    // back unless the user has already typed or attached something new. They
+    // go to the session the composer shows now: a home send that created its
+    // session before the run request failed has already moved the composer.
     void Promise.resolve(run).then((result) => {
       if (result?.started !== false) return;
       setDraft((current) => current || prompt);
       if (!includePendingAttachments) return;
+      const composerSessionId = composerSessionRef.current;
       setPendingAttachmentState((current) =>
-        current.sessionId === sessionId && current.attachments.length === 0
-          ? { sessionId, attachments }
-          : current,
+        current.sessionId === composerSessionId && current.attachments.length > 0
+          ? current
+          : { sessionId: composerSessionId, attachments },
       );
     });
   };

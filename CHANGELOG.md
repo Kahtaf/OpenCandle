@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A GUI message stays in the composer, with its attachments, when the server never accepts its run because the request failed, was rejected, or was sent while the chat's previous reply was still running.
+
 - When only a provider without an OpenCandle default model has a key, a stored GUI chat whose model is gone shows and runs on the same fallback model, and a model change refused because another window holds the chat no longer says to wait for a reply.
 
 - A GUI message sent from home stays in the composer, with its attachments, when no run starts because a new session could not be created or another send was still being set up.
