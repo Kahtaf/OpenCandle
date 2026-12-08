@@ -12,6 +12,8 @@
 
 - The options screener's final answer now sees your own wording, so questions it does not capture as settings, such as your profit or loss if the stock falls by a given amount, get answered instead of dropped.
 
+- Pressing Enter in the GUI while the chat's reply is still running keeps the message in the composer with a note that it was not sent, instead of giving no sign.
+
 - Protective-put answers that show dollar profit/loss at expiry prices now use a checked payoff scenarios table, and a wrong scenario figure or a dollar P/L claim in prose sends the answer back for one correction.
 
 - Price comparison and the GUI symbol chart no longer use Alpha Vantage's unadjusted closes when Yahoo Finance is down, so a stock split inside the range no longer shows as a false drop; they use London Strategic Edge's split-adjusted history or report the symbol unavailable.
