@@ -7,6 +7,8 @@ import type { StockQuote } from "../../../src/types/market.js";
 import historyFixture from "../../fixtures/yahoo/AAPL-history.json";
 import postMarketQuoteFixture from "../../fixtures/yahoo/AAPL-post-market-quote.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
+import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
 import intradayHistoryFixture from "../../fixtures/yahoo-finance/chart-1d-5m.json";
@@ -48,6 +50,7 @@ describe("yahoo-finance provider", () => {
         const fixture = structuredClone(quoteFixture);
         fixture.chart.result[0]!.meta.currency = currency;
         globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+        yahooFinanceMock.quote.mockResolvedValue({ marketCap: 2780000000000 });
         const result = await getQuote("UK.L");
         const scale = currency === "GBP" ? 1 : 0.01;
         expect(result).toMatchObject({ currency: "GBP", rawCurrency: currency });
@@ -62,6 +65,27 @@ describe("yahoo-finance provider", () => {
         expect(result.marketCap).toBe(2780000000000);
       },
     );
+
+    it("takes market cap from the Yahoo quote because the chart response omits it", async () => {
+      expect(nvdaChartFixture.chart.result[0]!.meta).not.toHaveProperty("marketCap");
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(nvdaChartFixture)));
+      yahooFinanceMock.quote.mockResolvedValue(nvdaV7QuoteFixture.quoteResponse.result[0]);
+
+      const quote = await getQuote("NVDA");
+
+      expect(quote.price).toBe(130.87);
+      expect(quote.marketCap).toBe(3160117608448);
+    });
+
+    it("leaves market cap unavailable when the Yahoo quote lookup fails", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(nvdaChartFixture)));
+      yahooFinanceMock.quote.mockRejectedValue(new Error("crumb rejected"));
+
+      const quote = await getQuote("NVDA");
+
+      expect(quote.price).toBe(130.87);
+      expect(quote.marketCap).toBe(0);
+    });
 
     it("keeps history in the same pound units as normalized quotes", async () => {
       const fixture = structuredClone(historyFixture);
@@ -94,7 +118,6 @@ describe("yahoo-finance provider", () => {
       expect(quote.high).toBe(179.5);
       expect(quote.low).toBe(175.82);
       expect(quote.volume).toBe(55123456);
-      expect(quote.marketCap).toBe(2780000000000);
       expect(quote.week52High).toBe(199.62);
       expect(quote.week52Low).toBe(143.9);
     });
@@ -212,7 +235,6 @@ describe("yahoo-finance provider", () => {
                     regularMarketDayHigh: 0.05,
                     regularMarketDayLow: 0.03,
                     regularMarketVolume: 12000,
-                    marketCap: 50000,
                     fiftyTwoWeekHigh: 0.2,
                     fiftyTwoWeekLow: 0.01,
                   },
@@ -229,7 +251,6 @@ describe("yahoo-finance provider", () => {
 
       expect(quote.price).toBe(0.04);
       expect(quote.volume).toBe(12000);
-      expect(quote.marketCap).toBe(50000);
     });
 
     it("returns stale cached quote promptly when Yahoo 429 sends a long Retry-After", async () => {
