@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getHostedInstrumentHistorySnapshot } from "../../../gui/hosted/runtime/hosted-market-data-api.js";
 import {
   getInstrumentHistorySnapshot,
   resetInstrumentHistoryMemoForTests,
@@ -48,27 +49,48 @@ describe("instrument history provider parity", () => {
     });
   });
 
-  it("uses Alpha Vantage when Yahoo history is unavailable", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: string | URL | Request) => {
-        const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
-        if (host.includes("yahoo")) {
+  // The symbol page derives horizon returns and indexed comparisons from these
+  // bars, so a split inside Alpha Vantage's as-traded closes would read as a crash.
+  it.each([
+    ["GUI server", (symbol: string) => getInstrumentHistorySnapshot(symbol, "6M")],
+    ["hosted GUI", (symbol: string) => getHostedInstrumentHistorySnapshot(symbol, "6M")],
+  ])(
+    "%s skips Alpha Vantage's unadjusted closes for split-adjusted LSE history when Yahoo is down",
+    async (_surface, snapshot) => {
+      const fetchMock = vi.fn((input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.hostname.includes("yahoo")) {
           return Promise.resolve(new Response("{}", { status: 404 }));
         }
-        if (host === "www.alphavantage.co") {
+        if (url.hostname === "www.alphavantage.co") {
           return Promise.resolve(Response.json(alphaVantageHistory));
         }
-        throw new Error(`Unexpected provider host: ${host}`);
-      }),
-    );
+        if (url.hostname === "download.londonstrategicedge.com") {
+          if (url.pathname === "/v3/usage") return Promise.resolve(Response.json(lseUsageFixture));
+          return Promise.resolve(
+            lseCsvResponse(
+              [
+                { time: "2026-07-15", open: 210, high: 212, low: 209, close: 211, volume: 100 },
+                { time: "2026-07-16", open: 211, high: 214, low: 210, close: 213, volume: 100 },
+              ],
+              { "x-lse3-adjusted": "1" },
+            ),
+          );
+        }
+        throw new Error(`Unexpected provider host: ${url.hostname}`);
+      });
+      vi.stubGlobal("fetch", fetchMock);
 
-    await expect(getInstrumentHistorySnapshot("AAPL", "6M")).resolves.toMatchObject({
-      status: "ok",
-      source: "Alpha Vantage",
-      interval: "1d",
-    });
-  });
+      await expect(snapshot("AAPL")).resolves.toMatchObject({
+        status: "ok",
+        source: "London Strategic Edge",
+        interval: "1d",
+      });
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes("alphavantage.co"))).toBe(
+        false,
+      );
+    },
+  );
 
   it("preserves finite epoch-second timestamps through the LSE intraday fallback", async () => {
     vi.stubGlobal(

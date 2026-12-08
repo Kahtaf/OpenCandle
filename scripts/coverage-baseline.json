@@ -531,16 +531,16 @@
       "expectedFileCount": 26,
       "missingFiles": [],
       "totals": {
-        "lines": [2137, 2943],
+        "lines": [2138, 2942],
         "functions": [425, 563],
-        "branches": [1558, 2517],
-        "statements": [2274, 3254]
+        "branches": [1560, 2515],
+        "statements": [2276, 3252]
       },
       "files": {
         "gui/hosted/runtime/browser-hosted-gui-runtime.ts": [450, 503, 98, 111, 202, 287, 472, 549],
         "gui/hosted/runtime/browser-model-runtime.ts": [6, 6, 2, 2, 2, 2, 8, 8],
         "gui/hosted/runtime/browser-pi-session.ts": [89, 108, 19, 24, 69, 101, 96, 121],
-        "gui/hosted/runtime/hosted-market-data-api.ts": [33, 52, 10, 14, 41, 62, 37, 62],
+        "gui/hosted/runtime/hosted-market-data-api.ts": [34, 51, 10, 14, 43, 60, 39, 60],
         "gui/hosted/runtime/hosted-tool-composition.ts": [4, 4, 2, 2, 0, 0, 4, 4],
         "gui/hosted/runtime/node-child-process-browser.ts": [0, 7, 0, 1, 0, 0, 0, 7],
         "gui/hosted/runtime/open-url-browser.ts": [0, 1, 0, 1, 0, 0, 0, 1],

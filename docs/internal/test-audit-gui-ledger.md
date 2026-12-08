@@ -437,7 +437,7 @@ Every in-scope file below was read line-by-line in this run. Counts are runtime-
 | `event-reducer` | out-of-order, duplicate seq, session scoping, tool lifecycle, failures, gaps, thinking, details (10) | pure shared reducer | Detectable: duplicated tool cards, lost deltas, cross-session id collisions. | K |
 | `gui-session-manager` | fresh chat not recent session (1) | real SessionManager | Detectable: GUI resuming an unintended session. | K |
 | `history-snapshot-store` | fresh reuse, 5-way coalesce, expiry, rejected-build retry (4) | cache | Detectable: stampede, never-retried rejected build. | K |
-| `instrument-history-provider-parity` | Yahoo, Alpha Vantage fallback, LSE epoch seconds (3) | real fetch fixtures | Detectable: provider attribution, non-finite intraday times. | K |
+| `instrument-history-provider-parity` | Yahoo, skips Alpha Vantage for split-adjusted LSE, LSE epoch seconds (3) | real fetch fixtures | Detectable: provider attribution, non-finite intraday times. | K |
 | `instrument-history-route` | auth, snapshot, reserved compare, 400 invalid, default 1D (5) | **real HTTP** | Detectable: untrusted snapshot build, compare reaching provider. | K |
 | `instrument-history-snapshot` | range map `it.each` (8+2), bars, missing timestamps, daily prevClose (17) | pure + provider | Detectable: wrong range/depth cap, zero-floor times, bad prevClose. | K |
 | `instrument-overview-route` | auth, missing symbol, memoized snapshot (3) | real HTTP | Detectable: unauthenticated overview, session access from overview. | K |

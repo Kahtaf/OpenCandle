@@ -12,10 +12,16 @@ export function formatLargeNumber(n) {
   return n.toLocaleString();
 }
 
-export function formatPrice(n, decimals) {
+export function formatPrice(n, decimals, prefix = "$") {
   if (!Number.isFinite(n)) return "—";
   const places = typeof decimals === "number" ? decimals : n < 1 ? 4 : 2;
-  return `$${n.toFixed(places)}`;
+  return `${prefix}${n.toFixed(places)}`;
+}
+
+/** "$" for USD, "GBP " for other ISO codes, nothing when the provider reported none. */
+export function currencyPrefix(currency) {
+  if (!currency) return "";
+  return currency === "USD" ? "$" : `${currency} `;
 }
 
 export function formatPercent(n, decimals = 2) {
