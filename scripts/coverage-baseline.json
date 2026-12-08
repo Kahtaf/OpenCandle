@@ -379,7 +379,7 @@
         "gui/web/src/features/catalog/tool-form-overrides.js": [2, 2, 0, 0, 0, 0, 2, 2],
         "gui/web/src/features/catalog/workflow-schemas.js": [1, 27, 0, 9, 0, 63, 1, 37],
         "gui/web/src/features/chat/ChatPanel.jsx": [236, 346, 53, 85, 235, 384, 260, 395],
-        "gui/web/src/features/chat/attach-menu.jsx": [13, 30, 8, 14, 8, 14, 15, 32],
+        "gui/web/src/features/chat/attach-menu.jsx": [12, 29, 8, 14, 11, 17, 14, 31],
         "gui/web/src/features/chat/attachments.js": [45, 53, 12, 18, 41, 69, 51, 65],
         "gui/web/src/features/chat/cashtag-autocomplete-helpers.js": [13, 13, 2, 2, 7, 10, 14, 14],
         "gui/web/src/features/chat/cashtag-autocomplete.jsx": [9, 36, 3, 8, 9, 30, 10, 39],
