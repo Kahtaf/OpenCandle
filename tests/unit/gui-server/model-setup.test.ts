@@ -354,10 +354,10 @@ describe("GUI model setup", () => {
       const { controller, other } = await setup();
       other.appendModelChange("openai", "gpt-5.5");
 
-      expect(controller.buildSessionModelState?.(other)).toMatchObject({
+      expect(await controller.buildSessionModelState?.(other)).toMatchObject({
         currentModel: "openai/gpt-5.5",
       });
-      expect(controller.buildModelSetupStateForSession?.(other)).toMatchObject({
+      expect(await controller.buildModelSetupStateForSession?.(other)).toMatchObject({
         requirement: "ready",
         currentModel: "openai/gpt-5.5",
       });
@@ -371,9 +371,21 @@ describe("GUI model setup", () => {
 
       expect(other.buildSessionContext().thinkingLevel).toBe("high");
       expect(globalSession.setThinkingLevel).not.toHaveBeenCalled();
-      expect(controller.buildSessionModelState?.(other)).toMatchObject({
+      expect(await controller.buildSessionModelState?.(other)).toMatchObject({
         currentThinkingLevel: "high",
       });
+    });
+
+    it("reports the current session's model from the live Pi session", async () => {
+      const { controller, currentManager } = await setup();
+      const live = {
+        currentModel: "google/gemini-2.5-flash",
+        currentThinkingLevel: "off",
+        availableThinkingLevels: ["off"],
+      };
+
+      expect(controller.buildCurrentSessionModelState?.()).toEqual(live);
+      expect(await controller.buildSessionModelState?.(currentManager)).toEqual(live);
     });
 
     it("routes a change addressed to the current session through the live Pi session", async () => {
@@ -445,9 +457,9 @@ describe("GUI model setup", () => {
         resolveSessionManager: async () => other,
       });
 
-      expect(controller.buildSessionModelState?.(other)?.currentModel).toMatch(/^xai\//);
+      expect((await controller.buildSessionModelState?.(other))?.currentModel).toMatch(/^xai\//);
       await controller.handleSetThinkingLevel?.("high", other.getSessionId());
-      expect(controller.buildSessionModelState?.(other)).toMatchObject({
+      expect(await controller.buildSessionModelState?.(other)).toMatchObject({
         currentThinkingLevel: "high",
       });
     });

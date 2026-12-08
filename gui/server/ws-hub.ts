@@ -342,11 +342,17 @@ export function createWsHub({
     });
   }
 
+  // Building a session snapshot waits for the session's model; chaining keeps
+  // snapshots reaching browsers in the order they were requested.
+  let sessionSnapshots = Promise.resolve();
   function broadcastSessionSnapshot(sessionManager: SessionManager): void {
-    broadcast({
-      type: "session.snapshot",
-      ...buildSnapshotForSession(sessionManager),
-    });
+    sessionSnapshots = sessionSnapshots
+      .then(async () => {
+        broadcast({ type: "session.snapshot", ...(await buildSnapshotForSession(sessionManager)) });
+      })
+      .catch((error: unknown) => {
+        console.warn(`Could not send a session snapshot: ${String(error)}`);
+      });
   }
 
   function buildStateSnapshot() {
@@ -362,7 +368,7 @@ export function createWsHub({
         sessionId,
         getSavedMarketStateSymbols(),
       ),
-      sessionModel: modelSetupController.buildSessionModelState?.(sessionManager),
+      sessionModel: modelSetupController.buildCurrentSessionModelState?.(),
       entries,
       events: currentChatEvents(entries),
       // Ownership can change mid-run (e.g. a TUI takes over the session), so
@@ -371,7 +377,10 @@ export function createWsHub({
     };
   }
 
-  function buildSnapshotForSession(sessionManager: SessionManager) {
+  async function buildSnapshotForSession(sessionManager: SessionManager) {
+    // The model this session runs on, so the picker follows the visible
+    // session rather than the server's current one (issue #217).
+    const sessionModel = await modelSetupController.buildSessionModelState?.(sessionManager);
     const sessionId = sessionManager.getSessionId();
     const entries = sessionManager.getEntries();
     return {
@@ -383,9 +392,7 @@ export function createWsHub({
         sessionId,
         getSavedMarketStateSymbols(),
       ),
-      // The model this session runs on, so the picker follows the visible
-      // session rather than the server's current one (issue #217).
-      sessionModel: modelSetupController.buildSessionModelState?.(sessionManager),
+      sessionModel,
       entries,
       events: sessionEntriesToChatEvents(entries, {
         sessionId,
