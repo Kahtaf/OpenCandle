@@ -555,6 +555,37 @@ describe("validatePortfolioOutput", () => {
       ]);
     });
 
+    it("spends holdings with no asset-class data on stocks or bonds, not both (#374)", () => {
+      const run = quotedRun({ BAL: { stocks: 50, bonds: 25, other: 25 }, UNK: undefined });
+      const table = (balanced: number) => `| Symbol | Allocation % |
+|---|---|
+| BAL | ${balanced}% |
+| UNK | ${100 - balanced}% |`;
+      const twoPositions = { ...sixty40, positionCount: 2, maxSinglePositionPct: 100 };
+
+      // 80% BAL holds 40% stocks and 20% bonds: reaching 55% and 35% takes
+      // 30 points, and UNK has only 20.
+      expect(validatePortfolioOutput(table(80), twoPositions, run)).toEqual([
+        expect.stringMatching(/stock\/bond split is 40-60% stocks \/ 20-40% bonds/),
+      ]);
+      // 40% BAL needs 35 + 25 = 60 points, exactly UNK's 60.
+      expect(validatePortfolioOutput(table(40), twoPositions, run)).toEqual([]);
+      // 44% BAL needs 33 + 24 = 57 points, one more than UNK's 56.
+      expect(validatePortfolioOutput(table(44), twoPositions, run)).toHaveLength(1);
+    });
+
+    it("still caps each class when holdings with no asset-class data could fill the other", () => {
+      const run = quotedRun({ SPY: STOCK_FUND, UNK: undefined });
+      const table = (stockFund: number) => `| Symbol | Allocation % |
+|---|---|
+| SPY | ${stockFund}% |
+| UNK | ${100 - stockFund}% |`;
+      const twoPositions = { ...sixty40, positionCount: 2, maxSinglePositionPct: 100 };
+
+      expect(validatePortfolioOutput(table(65), twoPositions, run)).toEqual([]);
+      expect(validatePortfolioOutput(table(66), twoPositions, run)).toHaveLength(1);
+    });
+
     it("leaves a draft unchecked for a split when none was requested", () => {
       expect(
         validatePortfolioOutput(

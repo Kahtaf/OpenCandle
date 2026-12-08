@@ -111,7 +111,8 @@ export function validatePortfolioOutput(
 /**
  * The draft's stock and bond shares, measured from each holding's asset mix,
  * against the requested split. A holding with no asset-mix evidence could be
- * anything, so the draft fails only when no reading of those holdings fits.
+ * anything, so the draft fails only when no reading of those holdings fits:
+ * their points may fill the stock shortfall or the bond shortfall, not both.
  */
 function stockBondSplitError(
   rows: AllocationRow[],
@@ -132,10 +133,16 @@ function stockBondSplitError(
     stocks += (row.percent * mix.stocks) / 100;
     bonds += (row.percent * mix.bonds) / 100;
   }
-  const canReach = (share: number, target: number) =>
-    share <= target + STOCK_BOND_SPLIT_TOLERANCE_PCT &&
-    share + unclassified >= target - STOCK_BOND_SPLIT_TOLERANCE_PCT;
-  if (canReach(stocks, split.stocks) && canReach(bonds, split.bonds)) return undefined;
+  const tolerance = STOCK_BOND_SPLIT_TOLERANCE_PCT;
+  const shortfall =
+    Math.max(0, split.stocks - tolerance - stocks) + Math.max(0, split.bonds - tolerance - bonds);
+  if (
+    stocks <= split.stocks + tolerance + 0.001 &&
+    bonds <= split.bonds + tolerance + 0.001 &&
+    shortfall <= unclassified + 0.001
+  ) {
+    return undefined;
+  }
 
   const share = (low: number) =>
     unclassified > 0
