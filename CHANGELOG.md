@@ -4,7 +4,7 @@
 
 - A portfolio request that states a stock/bond split, such as "60/40 stock and bond" or "70% stocks, 30% bonds", now gets an allocation checked against that split using each fund's reported stock and bond holdings, and when the position count and cap cannot hold the split the answer says so.
 
-- A portfolio request keeps the position count it states, or the saved or default count, instead of a count the router guessed from wording such as "stock and bond".
+- A stock and bond portfolio request keeps the position count it states, or the saved or default count, instead of reading "stock and bond" as two positions.
 
 - A reloaded GUI chat no longer shows a "Model response ended without visible text or tool calls" card above a reply that the same turn produced after an empty one, such as after Pi compacts an overflowing context; an empty reply with no answer after it still shows the card with Retry.
 

@@ -3,6 +3,7 @@ import {
   extractEntities,
   isAmbiguousConceptUsage,
   isCurrencyCodeUsage,
+  namesStockBondClasses,
 } from "./entity-extractor.js";
 import {
   computeMissingRequiredSlots,
@@ -182,17 +183,19 @@ const COUNT_WORDS = [
 ];
 
 /**
- * The router's position count, kept only when the request states it: as a
- * number, or as that many named tickers. The router otherwise counts things
- * that are not positions, such as the two asset classes of "60/40 stock and
- * bond".
+ * The router's position count. A request about a stock/bond mix keeps it only
+ * when the request states it, as a number or as that many named tickers: the
+ * router reads the two asset classes of "60/40 stock and bond" as 2 positions.
+ * Any other request keeps the router's count, which also covers summed counts
+ * ("three ETFs and two bonds") and counts carried from earlier turns.
  */
-function statedPositionCount(
+function routerPositionCount(
   text: string,
   count: number | undefined,
   symbols: string[],
+  namesStockBondMix: boolean,
 ): number | undefined {
-  if (count === undefined || symbols.length === count) return count;
+  if (count === undefined || !namesStockBondMix || symbols.length === count) return count;
   const word = COUNT_WORDS[count];
   const stated = new RegExp(`\\b(?:${count}${word ? `|${word}` : ""})\\b`, "i");
   return stated.test(text) ? count : undefined;
@@ -322,8 +325,12 @@ export function postProcessRouterOutput(
       riskProfile: resolvedRiskProfile,
       assetScope: output.entities.assetScope ?? extracted.assetScope,
       positionCount:
-        statedPositionCount(text, output.entities.positionCount, symbolsAfterAmbiguousFilter) ??
-        extracted.positionCount,
+        routerPositionCount(
+          text,
+          output.entities.positionCount,
+          symbolsAfterAmbiguousFilter,
+          extracted.stockBondSplit !== undefined || namesStockBondClasses(text),
+        ) ?? extracted.positionCount,
       maxSinglePositionPct: output.entities.maxSinglePositionPct ?? extracted.maxSinglePositionPct,
       stockBondSplit: extracted.stockBondSplit,
       compareMetrics: mergeStringArrays(output.entities.compareMetrics, extracted.compareMetrics),

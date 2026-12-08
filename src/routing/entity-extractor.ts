@@ -616,12 +616,18 @@ const CLASS_PAIR = `(?:(${STOCK_WORD})${PAIR_JOIN}${BOND_WORD}|${BOND_WORD}${PAI
 /** The pair a ratio names: right after it, or just before it with a short lead-in. */
 const CLASS_PAIR_AFTER = new RegExp(String.raw`^\s*${CLASS_PAIR}`, "i");
 const CLASS_PAIR_BEFORE = new RegExp(String.raw`${CLASS_PAIR}[^\d.]{0,20}$`, "i");
+const NAMES_CLASS_PAIR = new RegExp(CLASS_PAIR, "i");
 const SPLIT_RATIO = /\b(\d{1,3})\s*\/\s*(\d{1,3})\b/g;
 /** A percentage of one class, allowing up to two qualifiers ("50% US large-cap stocks"). */
 const CLASS_PERCENT = new RegExp(
   String.raw`\b(\d{1,3}(?:\.\d+)?)\s*%\s*(?:(?:in|into|of)\s+)?(?:(?!and\b|or\b)[a-z-]+\s+){0,2}?(${STOCK_WORD}|${BOND_WORD})\b`,
   "gi",
 );
+
+/** Whether the text names stocks and bonds as a pair ("stock and bond", "bonds/equities"). */
+export function namesStockBondClasses(input: string): boolean {
+  return NAMES_CLASS_PAIR.test(input);
+}
 
 /**
  * A stock/bond split the user states: a ratio naming both classes ("60/40
