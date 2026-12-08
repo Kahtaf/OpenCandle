@@ -1,28 +1,90 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import { getLseCandles, type LseCandle } from "../../../src/providers/lse.js";
+import { stockHistoryTool } from "../../../src/tools/market/stock-history.js";
 import { correlationTool } from "../../../src/tools/portfolio/correlation.js";
 import { riskAnalysisTool } from "../../../src/tools/portfolio/risk-analysis.js";
 import avDailyCompact from "../../fixtures/alphavantage/AAPL-time-series-daily-compact.json";
 import yahooHistory5y from "../../fixtures/yahoo/AAPL-history-5y.json";
 
-vi.mock("../../../src/config.js", () => ({
-  getConfig: () => ({ alphaVantageApiKey: "av-test-key" }),
+const configMock = vi.hoisted(() => ({
+  alphaVantageApiKey: "av-test-key",
+  lseApiKey: "lse-test-key" as string | undefined,
 }));
 
-const SPLIT_CAVEAT = "Alpha Vantage daily closes are not split-adjusted";
+vi.mock("../../../src/config.js", () => ({ getConfig: () => configMock }));
+
+vi.mock("../../../src/infra/lse-byte-budget.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/infra/lse-byte-budget.js")>();
+  return { ...actual, isOverSoftThreshold: () => false };
+});
+
+vi.mock("../../../src/providers/lse.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/providers/lse.js")>();
+  return { ...actual, getLseCandles: vi.fn() };
+});
 
 const AV_INVALID_CALL = {
   "Error Message":
     "Invalid API call. Please retry or visit the documentation (https://www.alphavantage.co/documentation/) for TIME_SERIES_DAILY.",
 };
 
-function stubProviders(yahooDown: ReadonlySet<string>, avBody: unknown = avDailyCompact) {
+// A stock rising 0.1% every trading day with a 4:1 split 65 bars before the end.
+// Alpha Vantage TIME_SERIES_DAILY reports as-traded closes, so its series drops
+// to a quarter at the split; LSE (adjusted=1) reports the continuous series.
+const BAR_COUNT = 300;
+const SPLIT_INDEX = BAR_COUNT - 65;
+const tradingDates = yahooHistory5y.chart.result[0].timestamp
+  .slice(-BAR_COUNT)
+  .map((ts) => new Date(ts * 1000).toISOString().slice(0, 10));
+const adjustedClose = (i: number) => 100 * 1.001 ** i;
+const asTradedClose = (i: number) => adjustedClose(i) * (i < SPLIT_INDEX ? 4 : 1);
+
+const avSplitSeries = {
+  "Meta Data": { "2. Symbol": "AAPL", "4. Output Size": "Full size" },
+  "Time Series (Daily)": Object.fromEntries(
+    tradingDates.map((date, i) => {
+      const close = asTradedClose(i).toFixed(4);
+      return [
+        date,
+        {
+          "1. open": close,
+          "2. high": close,
+          "3. low": close,
+          "4. close": close,
+          "5. volume": "1",
+        },
+      ];
+    }),
+  ),
+};
+
+function lseAdjustedCandles(symbol: string): LseCandle[] {
+  return tradingDates.map((date, i) => {
+    const close = adjustedClose(i);
+    return {
+      ts: `${date}T14:30:00Z`,
+      symbol,
+      open: close,
+      high: close,
+      low: close,
+      close,
+      volume: 1,
+    };
+  });
+}
+
+function stubProviders(
+  yahooDown: ReadonlySet<string>,
+  avBody: unknown = avSplitSeries,
+  yahooDownStatus = 404,
+) {
   const fetchMock = vi.fn(async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.hostname.includes("yahoo")) {
       const symbol = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
-      if (yahooDown.has(symbol)) return new Response("not found", { status: 404 });
+      if (yahooDown.has(symbol)) return new Response("unavailable", { status: yahooDownStatus });
       return Response.json(yahooHistory5y);
     }
     if (url.hostname === "www.alphavantage.co") return Response.json(avBody);
@@ -32,40 +94,71 @@ function stubProviders(yahooDown: ReadonlySet<string>, avBody: unknown = avDaily
   return fetchMock;
 }
 
+function alphaVantageCalls(fetchMock: ReturnType<typeof stubProviders>): number {
+  return fetchMock.mock.calls.filter(([url]) => String(url).includes("alphavantage.co")).length;
+}
+
 function textOf(result: { content: { type: string; text?: string }[] }): string {
   const item = result.content[0];
   if (item?.type !== "text" || item.text === undefined) throw new Error("expected text content");
   return item.text;
 }
 
-describe("risk tools use the stock history fallback chain", () => {
+describe("risk tools use split-adjusted history from the fallback chain", () => {
   beforeEach(() => {
     cache.clear();
+    configMock.lseApiKey = "lse-test-key";
     rateLimiter.configure("yahoo", 100, 100);
     rateLimiter.configure("alphavantage", 100, 100);
+    vi.mocked(getLseCandles).mockImplementation(async (symbol) => lseAdjustedCandles(symbol));
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+    vi.mocked(getLseCandles).mockReset();
     cache.clear();
   });
 
-  it("analyze_risk computes metrics from Alpha Vantage bars when Yahoo history fails", async () => {
-    const fetchMock = stubProviders(new Set(["AAPL"]));
+  it("analyze_risk takes split-adjusted LSE history over unadjusted Alpha Vantage closes when Yahoo fails", async () => {
+    const fetchMock = stubProviders(new Set(["AAPL"]), avSplitSeries, 503);
 
-    const result = await riskAnalysisTool.execute("risk-fallback", { symbol: "AAPL" });
+    const result = await riskAnalysisTool.execute("risk-split", { symbol: "AAPL", period: "6mo" });
     const text = textOf(result);
 
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("alphavantage.co"))).toBe(
-      true,
-    );
-    expect(text).toContain("**AAPL Risk Analysis** (1y lookback:");
-    expect(text).toContain("Source: Alpha Vantage");
-    expect(text).toContain(SPLIT_CAVEAT);
-    expect(result.details).toMatchObject({ symbol: "AAPL", provider: "alphavantage" });
-    expect(result.details?.caveats).toEqual([expect.stringContaining(SPLIT_CAVEAT)]);
-    expect(Number.isFinite(result.details?.annualizedVolatility)).toBe(true);
+    expect(alphaVantageCalls(fetchMock)).toBe(0);
+    expect(text).toContain("Source: London Strategic Edge");
+    expect(result.details).toMatchObject({ symbol: "AAPL", provider: "lse", caveats: [] });
+    expect(result.details?.annualizedReturn).toBeGreaterThan(0);
+    expect(result.details?.maxDrawdown).toBeLessThan(0.01);
+    expect(text).not.toMatch(/split-adjusted/i);
+  });
+
+  it("analyze_risk reports unavailable instead of using Alpha Vantage when no split-adjusted source answers", async () => {
+    configMock.lseApiKey = undefined;
+    const fetchMock = stubProviders(new Set(["AAPL"]));
+
+    const result = await riskAnalysisTool.execute("risk-no-lse", { symbol: "AAPL", period: "6mo" });
+
+    expect(alphaVantageCalls(fetchMock)).toBe(0);
+    expect(result.details).toBeNull();
+    expect(textOf(result)).toContain("Risk analysis unavailable for AAPL");
+  });
+
+  it("analyze_correlation takes a symbol's split-adjusted LSE history over Alpha Vantage when Yahoo fails", async () => {
+    const fetchMock = stubProviders(new Set(["MSFT"]));
+
+    const result = await correlationTool.execute("corr-split", {
+      symbols: ["AAPL", "MSFT"],
+      period: "1y",
+    });
+    const text = textOf(result);
+
+    expect(alphaVantageCalls(fetchMock)).toBe(0);
+    expect(result.details?.matrix).toHaveProperty("MSFT");
+    expect(result.details?.dropped).toEqual([]);
+    expect(result.details?.sources).toEqual({ AAPL: "yahoo", MSFT: "lse" });
+    expect(result.details?.caveats).toEqual([]);
+    expect(text).toContain("Sources: AAPL Yahoo Finance, MSFT London Strategic Edge");
   });
 
   it("analyze_risk attributes Yahoo with no caveats when Yahoo serves the history", async () => {
@@ -87,6 +180,7 @@ describe("risk tools use the stock history fallback chain", () => {
       volume: 1_000_000,
     }));
     cache.set("yahoo:history:AAPL:1y:1d", bars, -1);
+    configMock.lseApiKey = undefined;
     stubProviders(new Set(["AAPL"]));
 
     const result = await riskAnalysisTool.execute("risk-stale", { symbol: "AAPL" });
@@ -95,49 +189,45 @@ describe("risk tools use the stock history fallback chain", () => {
     expect(result.details).toMatchObject({ provider: "yahoo" });
     expect(result.details?.caveats).toEqual([expect.stringMatching(/stale cache/i)]);
   });
+});
 
-  it("analyze_correlation keeps a symbol whose Yahoo history fails and names its fallback source", async () => {
-    stubProviders(new Set(["MSFT"]));
+describe("get_stock_history keeps the Alpha Vantage fallback", () => {
+  beforeEach(() => {
+    cache.clear();
+    configMock.lseApiKey = undefined;
+    rateLimiter.configure("yahoo", 100, 100);
+    rateLimiter.configure("alphavantage", 100, 100);
+  });
 
-    const result = await correlationTool.execute("corr-fallback", {
-      symbols: ["AAPL", "MSFT"],
-      period: "1y",
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    cache.clear();
+  });
+
+  it("serves Alpha Vantage bars when Yahoo fails", async () => {
+    const fetchMock = stubProviders(new Set(["AAPL"]), avDailyCompact);
+
+    const result = await stockHistoryTool.execute("history-av", { symbol: "AAPL", range: "3mo" });
+
+    expect(alphaVantageCalls(fetchMock)).toBe(1);
+    expect(textOf(result)).toContain("AAPL — 66 bars (3mo, 1d)");
+  });
+
+  it("reports an Alpha Vantage symbol rejection as a rejected symbol, not a stale credential", async () => {
+    stubProviders(new Set(["NOPE"]), AV_INVALID_CALL);
+
+    const result = await stockHistoryTool.execute("history-av-invalid", {
+      symbol: "NOPE",
+      range: "3mo",
     });
     const text = textOf(result);
 
-    expect(result.details?.matrix).toHaveProperty("MSFT");
-    expect(result.details?.dropped).toEqual([]);
-    expect(result.details?.sources).toEqual({ AAPL: "yahoo", MSFT: "alphavantage" });
-    expect(result.details?.caveats).toEqual([expect.stringContaining(`MSFT: ${SPLIT_CAVEAT}`)]);
-    expect(text).toContain("Sources: AAPL Yahoo Finance, MSFT Alpha Vantage");
-    expect(text).toContain(`MSFT: ${SPLIT_CAVEAT}`);
+    expect(text).toContain("Stock history unavailable for NOPE");
+    expect(text).toMatch(/alphavantage: Alpha Vantage rejected the symbol/);
+    expect(text).not.toContain("credential");
   });
 
-  it("analyze_correlation drops a symbol that Alpha Vantage rejects instead of failing the matrix", async () => {
-    stubProviders(new Set(["NOPE"]), AV_INVALID_CALL);
-
-    const result = await correlationTool.execute("corr-av-invalid", {
-      symbols: ["AAPL", "MSFT", "NOPE"],
-      period: "1y",
-    });
-
-    expect(result.details?.matrix).toHaveProperty("AAPL");
-    expect(result.details?.matrix).not.toHaveProperty("NOPE");
-    expect(result.details?.dropped).toEqual([
-      { symbol: "NOPE", reason: expect.stringContaining("alphavantage:") },
-    ]);
-  });
-
-  it("analyze_risk reports unavailable when Yahoo fails and Alpha Vantage rejects the call", async () => {
-    stubProviders(new Set(["NOPE"]), AV_INVALID_CALL);
-
-    const result = await riskAnalysisTool.execute("risk-av-invalid", { symbol: "NOPE" });
-
-    expect(result.details).toBeNull();
-    expect(textOf(result)).toContain("Risk analysis unavailable for NOPE");
-  });
-
-  it("analyze_risk ignores Alpha Vantage bars with a missing or non-finite close", async () => {
+  it("ignores Alpha Vantage bars with a missing or non-finite close", async () => {
     const series = structuredClone(avDailyCompact["Time Series (Daily)"]) as Record<
       string,
       Record<string, string>
@@ -147,15 +237,15 @@ describe("risk tools use the stock history fallback chain", () => {
     series[dates[20]]["4. close"] = "Infinity";
     stubProviders(new Set(["AAPL"]), { ...avDailyCompact, "Time Series (Daily)": series });
 
-    const result = await riskAnalysisTool.execute("risk-av-sparse", { symbol: "AAPL" });
+    const result = await stockHistoryTool.execute("history-av-sparse", {
+      symbol: "AAPL",
+      range: "5y",
+    });
 
-    expect(result.details?.provider).toBe("alphavantage");
-    expect(textOf(result)).toContain(`${dates.length - 2} days)`);
-    expect(result.details?.maxDrawdown).toBeLessThan(0.5);
-    expect(Number.isFinite(result.details?.annualizedVolatility)).toBe(true);
+    expect(textOf(result)).toContain(`AAPL — ${dates.length - 2} bars (5y, 1d)`);
   });
 
-  it("analyze_correlation drops a symbol whose Alpha Vantage history has no usable closes", async () => {
+  it("reports unavailable when Alpha Vantage history has no usable closes", async () => {
     const series = Object.fromEntries(
       Object.entries(avDailyCompact["Time Series (Daily)"]).map(([date, bar]) => [
         date,
@@ -164,14 +254,11 @@ describe("risk tools use the stock history fallback chain", () => {
     );
     stubProviders(new Set(["MSFT"]), { ...avDailyCompact, "Time Series (Daily)": series });
 
-    const result = await correlationTool.execute("corr-av-empty", {
-      symbols: ["AAPL", "MSFT", "QQQ"],
-      period: "1y",
+    const result = await stockHistoryTool.execute("history-av-empty", {
+      symbol: "MSFT",
+      range: "3mo",
     });
 
-    expect(result.details?.matrix).not.toHaveProperty("MSFT");
-    expect(result.details?.dropped).toEqual([
-      { symbol: "MSFT", reason: expect.stringContaining("alphavantage:") },
-    ]);
+    expect(textOf(result)).toMatch(/alphavantage: Alpha Vantage: No usable daily closes for MSFT/);
   });
 });
