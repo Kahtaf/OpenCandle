@@ -8,6 +8,8 @@
 
 - Release validation runs in one GitHub workflow with early credential checks, bounded link retries, and parallel live suites.
 
+- Portfolio builds still produce a draft allocation when the risk data provider is down, with a prominent notice that volatility, drawdown, and correlation were not checked.
+
 ## [0.15.1] - 2026-11-18
 
 - Sentiment release checks recognize explicit shortages of usable sentiment evidence.
