@@ -321,6 +321,37 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
     await vi.waitFor(() => expect(composer().value).toBe("quote NVDA"));
   });
 
+  it("keeps a follow-up typed while the session's reply is still streaming", async () => {
+    guiMocks.currentSessionId = "open-session";
+    routerMocks.location = { pathname: "/sessions/open-session", search: {} };
+    // The first run is accepted and its stream stays open.
+    serveRuns(async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              `data: ${JSON.stringify({ type: "run.started", sessionId: "open-session" })}\n\n`,
+            ),
+          );
+        },
+      });
+      return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+    });
+    renderApp();
+
+    type("quote NVDA");
+    await send();
+    await vi.waitFor(() => expect(runRequests).toHaveLength(1));
+
+    type("and AMD");
+    await act(async () => {
+      composer().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+
+    expect(runRequests).toHaveLength(1);
+    await vi.waitFor(() => expect(composer().value).toBe("and AMD"));
+  });
+
   it("restores the draft when a home send in the empty current session fails", async () => {
     guiMocks.currentSessionId = "open-session";
     serveRuns(() => Promise.reject(new TypeError("Failed to fetch")));
