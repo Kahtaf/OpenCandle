@@ -162,11 +162,15 @@ const modelSetupController = createModelSetupController({
       { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
       sessionId,
     ),
-  isSessionBusy: (sessionId, targetSessionManager) =>
-    activeRunSessionIds.has(sessionId) ||
+  sessionBusyReason: (sessionId, targetSessionManager) => {
+    if (activeRunSessionIds.has(sessionId)) return "reply-running";
     // A stored session is also busy while a tool invoke in this process or
     // another live process holds its transcript.
-    (targetSessionManager ? isSessionTranscriptHeld(targetSessionManager) : false),
+    if (targetSessionManager && isSessionTranscriptHeld(targetSessionManager)) {
+      return "transcript-held";
+    }
+    return undefined;
+  },
 });
 const toolInvokeController = createToolInvokeController({
   role: lockResult.role,
