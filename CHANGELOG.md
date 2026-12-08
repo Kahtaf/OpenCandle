@@ -4,6 +4,8 @@
 
 - A protective-put answer that labels "the 100-share multiplier" as a standard-contract assumption, or lists put contracts as "2 contracts", is no longer marked not validated.
 
+- A portfolio request that rules out an asset class, such as "crypto-only, no ETFs", now builds from the class you asked for instead of the one you excluded.
+
 - The DCF valuation's current price, the daily watchlist report, watchlist checks and the sentiment summary's price context label a quote in the currency the provider reports, so a London listing such as VOD.L shows GBP instead of `$`.
 
 - When CoinGecko rate-limits a crypto request, OpenCandle paces its calls to the keyless limit and waits up to 30 seconds per retry instead of giving up on CoinGecko for the rest of the workflow, so larger crypto portfolios keep their prices and risk check.
