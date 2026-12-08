@@ -165,6 +165,39 @@ function parseJsonPayload(raw: string): unknown {
   }
 }
 
+const COUNT_WORDS = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+];
+
+/**
+ * The router's position count, kept only when the request states it: as a
+ * number, or as that many named tickers. The router otherwise counts things
+ * that are not positions, such as the two asset classes of "60/40 stock and
+ * bond".
+ */
+function statedPositionCount(
+  text: string,
+  count: number | undefined,
+  symbols: string[],
+): number | undefined {
+  if (count === undefined || symbols.length === count) return count;
+  const word = COUNT_WORDS[count];
+  const stated = new RegExp(`\\b(?:${count}${word ? `|${word}` : ""})\\b`, "i");
+  return stated.test(text) ? count : undefined;
+}
+
 function validateEntities(raw: unknown): ExtractedEntities {
   if (!raw || typeof raw !== "object") {
     throw new Error("entities must be an object");
@@ -288,7 +321,9 @@ export function postProcessRouterOutput(
       timeHorizon: authoritativeTimeHorizon ?? output.entities.timeHorizon,
       riskProfile: resolvedRiskProfile,
       assetScope: output.entities.assetScope ?? extracted.assetScope,
-      positionCount: output.entities.positionCount ?? extracted.positionCount,
+      positionCount:
+        statedPositionCount(text, output.entities.positionCount, symbolsAfterAmbiguousFilter) ??
+        extracted.positionCount,
       maxSinglePositionPct: output.entities.maxSinglePositionPct ?? extracted.maxSinglePositionPct,
       stockBondSplit: extracted.stockBondSplit,
       compareMetrics: mergeStringArrays(output.entities.compareMetrics, extracted.compareMetrics),
