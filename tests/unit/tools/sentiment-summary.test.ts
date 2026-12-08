@@ -102,6 +102,33 @@ async function quoteFromYahooCharts(yahooCharts: Record<string, unknown>): Promi
   serveMarketFixtures({ yahooCharts });
 }
 
+function webEnvelope(
+  query: string,
+  fetchedAt: string,
+  url = `https://example.com/${encodeURIComponent(query)}`,
+  snippet = `${query} shares were quiet after recent news.`,
+) {
+  return {
+    status: "ok",
+    data: {
+      query,
+      results: [
+        {
+          title: `${query} update`,
+          url,
+          snippet,
+          source: "example.com",
+          published: null,
+          category: "news",
+        },
+      ],
+      resultCount: 1,
+      fetchedAt,
+      provider: "exa",
+    },
+  } as any;
+}
+
 beforeEach(() => {
   cache.clear();
   vi.clearAllMocks();
@@ -524,6 +551,33 @@ describe("get_sentiment_summary tool", () => {
     expect(text).toContain("Quote timestamp");
     expect(text).toContain("U.S. markets are closed today");
     expect(text).toContain("not active intraday trading");
+  });
+
+  it("shows the stored sentiment trend once a query has history on earlier days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
+    const days = [
+      {
+        at: "2026-06-01T15:00:00Z",
+        snippet: "Widget makers face a bearish crash and weak demand.",
+      },
+      { at: "2026-06-02T15:00:00Z", snippet: "Widget makers traded sideways on the day." },
+      { at: "2026-06-03T15:00:00Z", snippet: "Widget makers rally on bullish strong growth." },
+    ];
+
+    let text = "";
+    for (const [index, day] of days.entries()) {
+      vi.setSystemTime(new Date(day.at));
+      mockedSearchWeb.mockResolvedValue(
+        webEnvelope("widget makers", day.at, `https://example.com/widgets-${index}`, day.snippet),
+      );
+      const result = await sentimentSummaryTool.execute(`call-trend-${index}`, {
+        query: "widget makers",
+      });
+      text = result.content[0].text;
+    }
+
+    expect(text).toMatch(/Trend: \S+ rising \(3 records\)/);
   });
 
   it("does not add ticker price context for broad topic sentiment summaries", async () => {
