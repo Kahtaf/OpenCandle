@@ -71,7 +71,7 @@ the non-404 wiring control they lacked:
 | Route | Existing real proof (retained) |
 | --- | --- |
 | `GET /api/market-state/indices` | `market-indices-route.test.ts` → "rejects untrusted requests before reading the snapshot store"; "ignores query parameters and returns the fixed snapshot" |
-| `GET /api/market-state/sparkline` | `market-indices-route.test.ts` → "rejects untrusted sparkline requests before contacting Ticker Line"; "serves a trusted, same-origin Ticker Line SVG with restrictive headers"; "serves Ticker Line as-of metadata" |
+| `GET /api/market-state/sparkline` | `market-indices-route.test.ts` → "rejects untrusted sparkline requests before contacting Ticker Line"; "serves a trusted sparkline in Ticker Line's own JSON shape"; "forwards Ticker Line's STALE marker so the browser reads it the hosted way" |
 | `GET /api/instruments/history` | `instrument-history-route.test.ts` → "rejects untrusted requests before building a snapshot"; "returns a trusted history snapshot" |
 | `GET /api/instruments/overview` | `instrument-overview-route.test.ts` → "rejects untrusted requests before building an overview"; "returns the memoized overview snapshot as JSON" |
 

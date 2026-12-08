@@ -359,6 +359,8 @@ function HoldingsTable({
                       className="ml-auto"
                       symbol={row.symbol}
                       assetType={row.assetType}
+                      change={row.dayMove}
+                      dataAsOf={row.dataAsOf}
                     />
                   </TableCell>
                   <TableCell className="whitespace-nowrap py-2.5 text-right align-top tabular-nums">
@@ -535,7 +537,12 @@ function MobileHoldingRows({
                 />
               </button>
               <SymbolPageLink symbol={row.symbol} name={row.name} navigate={navigate} />
-              <MarketSparkline symbol={row.symbol} assetType={row.assetType} />
+              <MarketSparkline
+                symbol={row.symbol}
+                assetType={row.assetType}
+                change={row.changePercent}
+                dataAsOf={row.dataAsOf}
+              />
               <span className="flex flex-col items-end gap-0.5 tabular-nums">
                 <span>{moneyOrDash(row.marketValue, row.currency)}</span>
                 <SignedPercent value={row.changePercent} />

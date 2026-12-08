@@ -375,6 +375,8 @@ function MobileQuoteList({
                 <MarketSparkline
                   symbol={item.symbol}
                   assetType={item.assetType ?? quote?.assetType}
+                  change={quote?.status === "ok" ? quote.changePercent : null}
+                  dataAsOf={quote?.dataAsOf}
                   className="max-w-full"
                 />
               </span>
@@ -475,6 +477,8 @@ function DesktopQuoteTable({
                   className="ml-auto"
                   symbol={item.symbol}
                   assetType={item.assetType ?? quote?.assetType}
+                  change={quote?.status === "ok" ? quote.change : null}
+                  dataAsOf={quote?.dataAsOf}
                 />
               </TableCell>
               <TableCell className="whitespace-nowrap px-2 py-2.5 text-right align-top tabular-nums sm:px-3">
