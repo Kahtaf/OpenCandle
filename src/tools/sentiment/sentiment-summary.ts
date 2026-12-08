@@ -14,6 +14,7 @@ import { getSentimentPipeline } from "../../sentiment/index.js";
 import type { SentinelRecord } from "../../sentiment/types.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { AskUserHandler } from "../../types/index.js";
+import { formatMoney } from "../formatting.js";
 import { formatInsightSection } from "./insight-format.js";
 import { createRedditSentimentTool } from "./reddit-sentiment.js";
 import { createTwitterSentimentTool } from "./twitter-sentiment.js";
@@ -312,17 +313,14 @@ async function buildPriceContext(
         ? "roughly aligns with price action"
         : "diverges from price action";
     const freshnessNote = formatQuoteFreshnessNote(quote.timestamp);
-    return `Price context: ${quote.symbol}: $${quote.price.toFixed(2)} (${sign}${quote.changePercent.toFixed(2)}%).${freshnessNote} The ${sentimentDirection} sentiment signal ${relationship}.`;
+    return `Price context: ${quote.symbol}: ${formatMoney(quote.price, quote.currency)} (${sign}${quote.changePercent.toFixed(2)}%).${freshnessNote} The ${sentimentDirection} sentiment signal ${relationship}.`;
   } catch {
     return null;
   }
 }
 
-function formatQuoteFreshnessNote(timestamp: number | undefined): string {
-  if (!timestamp) return "";
+function formatQuoteFreshnessNote(timestamp: number): string {
   const quoteDate = new Date(timestamp);
-  if (Number.isNaN(quoteDate.getTime())) return "";
-
   const now = new Date();
   const quoteDay = quoteDate.toLocaleDateString("en-US", { timeZone: "America/New_York" });
   const currentDay = now.toLocaleDateString("en-US", { timeZone: "America/New_York" });

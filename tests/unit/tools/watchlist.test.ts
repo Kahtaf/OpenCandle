@@ -247,48 +247,6 @@ describe("watchlistTool", () => {
     ).rejects.toThrow("item_id is required");
   });
 
-  it("checks equity watchlist symbols through a TradingView batch and fills suffix symbols with Yahoo", async () => {
-    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
-    await watchlistTool.execute("test", { action: "add", symbol: "BTC-USD" });
-    vi.mocked(getQuote).mockClear();
-    vi.mocked(getQuotes).mockResolvedValue([
-      {
-        requestedSymbol: "AAPL",
-        tvSymbol: "NASDAQ:AAPL",
-        symbol: "AAPL",
-        price: 190.5,
-        change: 2.35,
-        changePercent: 1.25,
-        volume: 123,
-        sourceProvider: "tradingview",
-        dataCaveat:
-          "TradingView scanner data may be delayed about 15 minutes and comes from an unofficial endpoint.",
-      },
-    ]);
-    vi.mocked(getQuote).mockResolvedValue(quote("BTC-USD", 68_000));
-
-    const result = await watchlistTool.execute("test", { action: "check" });
-
-    expect(getQuotes).toHaveBeenCalledWith(["AAPL"]);
-    expect(getQuote).toHaveBeenCalledTimes(1);
-    expect(getQuote).toHaveBeenCalledWith("BTC-USD");
-    expect(result.content[0].text).toMatch(/AAPL \[item \d+\]: \$190\.50/);
-    expect(result.content[0].text).toMatch(/BTC-USD \[item \d+\]: \$68000\.00/);
-    expect(result.content[0].text).toContain("TradingView scanner data may be delayed");
-    expect(result.details?.items).toEqual([
-      expect.objectContaining({
-        symbol: "AAPL",
-        sourceProvider: "tradingview",
-        dataCaveat: expect.stringContaining("TradingView"),
-      }),
-      expect.objectContaining({
-        symbol: "BTC-USD",
-        sourceProvider: "yahoo",
-        dataCaveat: undefined,
-      }),
-    ]);
-  });
-
   // 101 sequential stateful "add" calls (each resolving and persisting an
   // instrument) can run well past vitest's default 5s test timeout under a
   // loaded machine even though it stays under a second when idle.

@@ -17,6 +17,7 @@ import lseBalance from "../../fixtures/lse/financial-reports-AAPL-balance.json";
 import lseCashflow from "../../fixtures/lse/financial-reports-AAPL-cashflow.json";
 import lseIncome from "../../fixtures/lse/financial-reports-AAPL-income.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import yahooFundamentals from "../../fixtures/yahoo-finance2/fundamentals-timeseries-AAPL.json";
 import { lseCsvResponse, lseUsageFixture } from "../../support/lse.js";
 
@@ -225,7 +226,7 @@ interface FetchState {
   lse: "fixtures" | "fail" | "incomplete";
   av: "fixtures" | "fail" | "overview-missing";
   yahooFinancials: "fixture" | "fail";
-  quote: "fixture" | "zero-price" | "zero-market-cap";
+  quote: "fixture" | "zero-price" | "zero-market-cap" | "london";
   lseIncome: typeof lseIncome;
   balance: typeof balanceFixture;
   calls: string[];
@@ -249,6 +250,7 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
   }
 
   if (url.includes("/v8/finance/chart/")) {
+    if (state.quote === "london") return Promise.resolve(jsonResponse(vodChartFixture));
     const quote = structuredClone(quoteFixture);
     if (state.quote === "zero-price") quote.chart.result[0].meta.regularMarketPrice = 0;
     return Promise.resolve(jsonResponse(quote));
@@ -518,6 +520,16 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(textContent(result)).toMatch(/cannot compute|shares outstanding/i);
     expect(textContent(result)).not.toContain("Intrinsic Value:");
     expect(toolDetails(result)).toBeNull();
+  });
+
+  it("labels a London current price in pounds, not dollars", async () => {
+    state.quote = "london";
+
+    const result = await dcfTool.execute("t", { symbol: "VOD.L" });
+
+    expect(toolDetails(result)?.currentPrice).toBe(1.08);
+    expect(textContent(result)).toContain("Current Price: GBP 1.08");
+    expect(textContent(result)).not.toContain("Current Price: $");
   });
 
   it("applies signed net debt so net cash raises the intrinsic value", async () => {

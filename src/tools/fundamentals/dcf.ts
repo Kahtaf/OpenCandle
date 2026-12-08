@@ -9,6 +9,7 @@ import { getQuote, getYahooFinancials } from "../../providers/yahoo-finance.js";
 import type { ProviderResult } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { FinancialStatement } from "../../types/fundamentals.js";
+import { formatMoney } from "../formatting.js";
 
 export interface DCFResult {
   intrinsicValue: number;
@@ -434,7 +435,7 @@ export const dcfTool: AgentTool<typeof params> = {
     const lines = [
       `**${symbol} DCF Valuation**`,
       ``,
-      `Current Price: $${quote.price.toFixed(2)}`,
+      `Current Price: ${formatMoney(quote.price, quote.currency)}`,
       `Intrinsic Value: $${result.intrinsicValue.toFixed(2)}`,
       `Margin of Safety: ${(marginOfSafety * 100).toFixed(1)}%`,
       `Upside/Downside: ${upside >= 0 ? "+" : ""}${(upside * 100).toFixed(1)}%`,
