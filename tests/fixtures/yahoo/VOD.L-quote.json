@@ -1,0 +1,102 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "GBp",
+          "symbol": "VOD.L",
+          "exchangeName": "LSE",
+          "fullExchangeName": "LSE",
+          "instrumentType": "EQUITY",
+          "firstTradeDate": 593769600,
+          "regularMarketTime": 1796736176,
+          "hasPrePostMarketData": false,
+          "gmtoffset": 0,
+          "timezone": "GMT",
+          "exchangeTimezoneName": "Europe/London",
+          "regularMarketPrice": 108,
+          "regularMarketChangePercent": -0.415,
+          "fulldayPrice": 108,
+          "fulldayChange": -0.45,
+          "fulldayChangePercent": -0.415,
+          "fiftyTwoWeekHigh": 132.072,
+          "fiftyTwoWeekLow": 93.26,
+          "regularMarketDayHigh": 109,
+          "regularMarketDayLow": 107.45,
+          "regularMarketVolume": 4579167,
+          "longName": "Vodafone Group Public Limited Company",
+          "shortName": "VODAFONE GROUP PLC ORD USD0.20 ",
+          "chartPreviousClose": 108.45,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "GMT",
+              "start": 1796714100,
+              "end": 1796716800,
+              "gmtoffset": 0
+            },
+            "regular": {
+              "timezone": "GMT",
+              "start": 1796716800,
+              "end": 1796747400,
+              "gmtoffset": 0
+            },
+            "post": {
+              "timezone": "GMT",
+              "start": 1796747400,
+              "end": 1796750100,
+              "gmtoffset": 0
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1796736176
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "high": [
+                109
+              ],
+              "low": [
+                107.44999694824219
+              ],
+              "volume": [
+                4579167
+              ],
+              "open": [
+                107.6500015258789
+              ],
+              "close": [
+                108
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                108
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

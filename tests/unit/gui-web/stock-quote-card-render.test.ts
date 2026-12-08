@@ -11,6 +11,7 @@ describe("StockQuoteCard", () => {
           toolName: "get_stock_quote",
           details: {
             symbol: "MU",
+            currency: "USD",
             price: 919.25,
             change: -65.5,
             changePercent: -6.65,
@@ -40,6 +41,51 @@ describe("StockQuoteCard", () => {
     expect(html).toContain("22.28");
     expect(html).toContain("$103.00B");
     expect(html).not.toContain("<div>—</div>");
+  });
+
+  function renderQuote(extra: Record<string, unknown>) {
+    return renderToStaticMarkup(
+      React.createElement(StockQuoteCard, {
+        message: {
+          toolName: "get_stock_quote",
+          details: {
+            symbol: "VOD.L",
+            price: 1.08,
+            change: -0.0045,
+            changePercent: -0.41,
+            previousClose: 1.0845,
+            open: 1.085,
+            high: 1.09,
+            low: 1.0745,
+            volume: 4_579_167,
+            marketCap: 25_024_329_728,
+            pe: null,
+            week52Low: 0.9326,
+            week52High: 1.32072,
+            timestamp: 1_796_736_176_000,
+            ...extra,
+          },
+        },
+        header: null,
+      }),
+    );
+  }
+
+  it("labels a pound-quoted London listing in GBP, never dollars", () => {
+    const html = renderQuote({ currency: "GBP" });
+
+    expect(html).not.toContain("$");
+    expect(html).toContain("GBP 1.08");
+    expect(html).toContain("GBP 25.02B");
+    expect(html).toContain("GBP 0.93");
+  });
+
+  it("shows no currency symbol when the quote does not report one", () => {
+    const html = renderQuote({ currency: null });
+
+    expect(html).not.toContain("$");
+    expect(html).toContain("1.08");
+    expect(html).toContain("25.02B");
   });
 
   it("shows the provider observation time as of, and retrieval time separately", () => {
