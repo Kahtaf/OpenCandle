@@ -245,13 +245,9 @@ function riskEvidenceReview(
   context?: PromptValidationContext,
 ): RiskEvidenceReview {
   const current = context?.currentEvidence ?? [];
-  const calledTools = new Set(
-    [...(context?.priorEvidence ?? []), ...current].map(({ value }) =>
-      isPlainRecord(value) ? value.tool : undefined,
-    ),
-  );
-  const held = classes.filter((assetClass) =>
-    [...ASSET_CLASS_RISK[assetClass].fetchTools].some((tool) => calledTools.has(tool)),
+  const all = [...(context?.priorEvidence ?? []), ...current];
+  const held = classes.filter(
+    (assetClass) => toolOutcomes(all, ASSET_CLASS_RISK[assetClass].fetchTools).length > 0,
   );
   const required = held.length > 0 ? held : classes;
   const shortfalls = required.flatMap((assetClass) => {
