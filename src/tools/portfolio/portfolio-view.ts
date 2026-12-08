@@ -5,6 +5,7 @@ import {
 import type { FxResult } from "../../portfolio/fx.js";
 import type { valuePortfolio } from "../../portfolio/valuation.js";
 import { createFxResolver } from "../../providers/yahoo-fx.js";
+import { formatMoney } from "../formatting.js";
 
 export type PortfolioPriceResult = SecurityObservation;
 export type PortfolioPriceResolver = (symbol: string) => Promise<PortfolioPriceResult>;
@@ -115,7 +116,4 @@ export function renderPortfolioView(name: string, summary: ResolvedPortfolioSumm
         `  ${p.symbol} [lot ${p.lotId}]: ${p.shares} @ ${money(p.avgCost, p.currency)} → ${money(p.currentPrice, p.quoteCurrency ?? p.currency)} | Value: ${money(p.marketValue)} | P&L: ${money(p.pnl)}${p.exclusionReason ? ` [excluded: ${p.exclusionReason}]` : ""} | Native value: ${money(p.nativeValue?.amount ?? null, p.nativeValue?.currency)} | Native price P&L: ${money(p.nativePnl?.amount ?? null, p.nativePnl?.currency)} | Security: ${p.securityObservedAt === null ? "timestamp unavailable" : new Date(p.securityObservedAt).toISOString()}${p.fx?.status === "ok" && p.fx.method !== "identity" ? ` | FX ${p.fx.source}→${p.fx.target}: ${p.fx.rate} (${p.fx.lastSession ? "last session" : "observed"} ${p.fx.observedAt === null ? "unknown" : new Date(p.fx.observedAt).toISOString()}; ${p.fx.legs.map((leg) => `${leg.provider} ${leg.requestedSymbol}`).join(", ")})` : ""}`,
     ),
   ].join("\n");
-}
-export function formatMoney(value: number, currency: string): string {
-  return currency === "USD" ? `$${value.toFixed(2)}` : `${currency} ${value.toFixed(2)}`;
 }
