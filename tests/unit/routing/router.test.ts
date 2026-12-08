@@ -4342,6 +4342,36 @@ describe("portfolio asset scope from the router classification", () => {
   });
 
   it.each([
+    ["Build me a $50k 60/40 stock and bond portfolio", [], 2],
+    ["Build me an 80/20 stocks and bonds portfolio for $30k", [], 2],
+  ])(
+    "drops a position count the request never states: %s (#374)",
+    async (text, symbols, routerCount) => {
+      const result = await portfolioRoute(text, {
+        symbols,
+        budget: 50000,
+        positionCount: routerCount,
+      });
+
+      expect(result.entities.positionCount).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["Build a $10k portfolio with three stock ETFs", [], 3],
+    ["Build a $100k portfolio, 8 positions, max 15% per position", [], 8],
+    ["Put $15k into JNJ, KO and PG", ["JNJ", "KO", "PG"], 3],
+  ])("keeps a position count the request states: %s", async (text, symbols, routerCount) => {
+    const result = await portfolioRoute(text, {
+      symbols,
+      budget: 10000,
+      positionCount: routerCount,
+    });
+
+    expect(result.entities.positionCount).toBe(routerCount);
+  });
+
+  it.each([
     ["Build a $10k portfolio of stocks + ETFs", "stocks_and_etfs"],
     ["Build me a $10k portfolio of ETFs for retirement", "etf_focused"],
     ["Give me a $10k portfolio of individual stocks", "stocks_only"],
