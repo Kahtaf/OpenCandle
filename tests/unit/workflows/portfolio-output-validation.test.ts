@@ -195,6 +195,91 @@ describe("validatePortfolioOutput", () => {
     ).toEqual(["duplicate allocation symbols: bitcoin and BTC"]);
   });
 
+  describe("price evidence per holding (#357)", () => {
+    /** Stock quotes succeed while CoinGecko is rate limited for every coin call. */
+    const coinGeckoDown = {
+      stepType: "synthesize",
+      currentEvidence: [],
+      priorEvidence: fetchedEvidence([
+        {
+          tool: "get_stock_quote",
+          args: { symbol: "NVDA" },
+          details: { symbol: "NVDA", price: 181.2 },
+        },
+        {
+          tool: "get_stock_quote",
+          args: { symbol: "MSFT" },
+          details: { symbol: "MSFT", price: 452.1 },
+        },
+        { tool: "get_crypto_price", args: { id: "solana" }, details: null },
+        { tool: "get_crypto_history", args: { id: "solana", days: 365 }, details: null },
+        { tool: "search_web", args: { query: "solana price" }, details: { results: [1] } },
+      ]),
+    };
+    const threePositions = { positionCount: 3, maxSinglePositionPct: 40 };
+
+    it("rejects a crypto price that no price tool returned", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares | Role |
+| --- | ---: | ---: | ---: | ---: | --- |
+| NVDA | 40% | $8,000 | $181.20 | 44 | Growth |
+| MSFT | 40% | $8,000 | $452.10 | 17 | Core |
+| SOL | 20% | $4,000 | $180.00 | 22.2 | Crypto |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([
+        "no tool returned a price for SOL; show its current price and estimated shares as unavailable instead of a number",
+      ]);
+    });
+
+    it("accepts a row that discloses its price as unavailable", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares | Role |
+| --- | ---: | ---: | ---: | ---: | --- |
+| NVDA | 40% | $8,000 | $181.20 | 44 | Growth |
+| MSFT | 40% | $8,000 | $452.10 | 17 | Core |
+| SOL | 20% | $4,000 | Unavailable (CoinGecko rate limited) | n/a | Crypto |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([]);
+    });
+
+    it("rejects estimated units derived from a price no tool returned", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Price | Est. Units |
+| --- | ---: | ---: | ---: |
+| NVDA | 40% | $181.20 | 44 |
+| MSFT | 40% | $452.10 | 17 |
+| SOL | 20% | unavailable | ~22 |`,
+          threePositions,
+          coinGeckoDown,
+        ),
+      ).toEqual([
+        "no tool returned a price for SOL; show its current price and estimated shares as unavailable instead of a number",
+      ]);
+    });
+
+    it("accepts prices from a quote or history under any name the run fetched", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Current Price | Estimated Shares |
+| --- | ---: | ---: | ---: |
+| AAPL | 30% | $200.00 | 15 |
+| MSFT | 30% | $450.00 | 6 |
+| BTC | 20% | $48,000 | 0.04 |
+| ethereum | 20% | $1,450 | 1.38 |`,
+          { positionCount: 4, maxSinglePositionPct: 30 },
+          mixedRun(),
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it("builds a bounded repair prompt from deterministic failures", () => {
     const prompt = buildPortfolioRepairPrompt(
       ["allocation percentages sum to 90%; expected 100%"],
