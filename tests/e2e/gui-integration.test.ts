@@ -262,6 +262,18 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     });
     await installMockMarketState(mocked, {
       portfolios: [{ id: 1, name: "Portfolio" }],
+      portfolio: [
+        {
+          id: 11,
+          portfolioId: 1,
+          symbol: "AAPL",
+          name: "Apple Inc.",
+          assetType: "equity",
+          quantity: 2,
+          avgCost: 150,
+          currency: "USD",
+        },
+      ],
       watchlists: [{ id: 1, name: "Default", isDefault: true }],
     });
     await mocked.addInitScript(() => {
@@ -322,6 +334,43 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
       sessionId: "mock-session",
       attachments: [{ kind: "portfolio" }],
     });
+  }, 30_000);
+
+  it("says why saved context with nothing in it cannot be attached", async () => {
+    const mocked = await newPage({ viewport: { width: 1024, height: 720 } });
+    await installMockSocket(mocked);
+    await installMockMarketState(mocked, {
+      portfolios: [{ id: 1, name: "Default", isDefault: true }],
+      watchlists: [
+        { id: 1, name: "Default", isDefault: true },
+        { id: 2, name: "Chips", isDefault: false },
+      ],
+      watchlist: [{ id: 21, watchlistId: 2, symbol: "NVDA", name: "NVIDIA Corporation" }],
+    });
+
+    await mocked.goto(guiUrl, { waitUntil: "networkidle" });
+    await mocked.getByRole("button", { name: "Attach context" }).click();
+
+    const emptyPortfolio = mocked.getByRole("menuitem").filter({ hasText: "No holdings yet" });
+    const emptyWatchlist = mocked.getByRole("menuitem").filter({ hasText: "No symbols yet" });
+    const missingReport = mocked.getByRole("menuitem").filter({ hasText: "No report yet" });
+    await expectVisible(emptyPortfolio);
+    await expectVisible(emptyWatchlist);
+    await expectVisible(missingReport);
+    await expect(emptyPortfolio.textContent()).resolves.toContain("Default");
+    await expect(emptyWatchlist.textContent()).resolves.toContain("Default");
+    await expect(missingReport.textContent()).resolves.toContain("Latest report");
+    for (const item of [emptyPortfolio, emptyWatchlist, missingReport]) {
+      await expect(item.isDisabled()).resolves.toBe(true);
+    }
+
+    const chips = mocked.getByRole("menuitem", { name: "Chips" });
+    await expect(chips.isDisabled()).resolves.toBe(false);
+    await chips.click();
+    await expectVisible(mocked.getByRole("button", { name: "Remove Watchlist: Chips" }));
+    await expect(mocked.getByRole("button", { name: /^Remove Portfolio/ }).count()).resolves.toBe(
+      0,
+    );
   }, 30_000);
 
   it("autocompletes cashtags and opens entity chip popovers", async () => {

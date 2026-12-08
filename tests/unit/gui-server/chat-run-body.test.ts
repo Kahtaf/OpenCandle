@@ -190,6 +190,16 @@ describe("GUI chat-run body parsing", () => {
   });
 
   it.each([
+    [{ kind: "portfolio", id: "default" }, "This portfolio has no holdings yet."],
+    [{ kind: "watchlist", id: "default" }, "This watchlist has no symbols yet."],
+    [{ kind: "report", id: "latest" }, "There is no report yet."],
+  ] as const)("explains why an empty %o attachment cannot be sent", async (attachment, reason) => {
+    await expect(
+      buildDispatchedPrompt({ prompt: "review this", images: [], attachments: [attachment] }),
+    ).rejects.toThrow(`${reason} Remove it from your message and send again.`);
+  });
+
+  it.each([
     [{ prompt: "", images: [] }, "prompt is required"],
     [
       { prompt: "x", images: [{ data: "a", mimeType: "image/gif" }] },

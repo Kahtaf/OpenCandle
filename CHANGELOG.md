@@ -4,6 +4,8 @@
 
 - A model or thinking-level change to a saved GUI chat made just as its reply starts, or while another OpenCandle process is writing to it, is now refused with a "wait for the reply" or "open in another OpenCandle window" message instead of being silently lost, so the picker always matches the model the next reply uses.
 
+- The GUI attach menu greys out a portfolio with no holdings, a watchlist with no symbols, and "Latest report" before any report exists, with the reason under each, and a send whose attachment emptied after it was picked now says which one and what to do.
+
 - A protective-put answer that labels "the 100-share multiplier" as a standard-contract assumption, or lists put contracts as "2 contracts", is no longer marked not validated.
 
 - A portfolio request that rules out an asset class, such as "crypto-only, no ETFs", now builds from the class you asked for instead of the one you excluded.
