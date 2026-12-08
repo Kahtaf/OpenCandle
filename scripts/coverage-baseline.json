@@ -442,7 +442,7 @@
         "gui/web/src/features/renderers/ToolResultCard.jsx": [18, 19, 3, 3, 13, 22, 18, 22],
         "gui/web/src/features/renderers/cards/_shared.jsx": [31, 53, 10, 15, 48, 90, 32, 59],
         "gui/web/src/features/renderers/cards/card-format.js": [17, 40, 7, 11, 18, 50, 21, 57],
-        "gui/web/src/features/renderers/cards/fundamentals.jsx": [0, 29, 0, 6, 0, 125, 0, 29],
+        "gui/web/src/features/renderers/cards/fundamentals.jsx": [6, 29, 1, 6, 13, 119, 6, 29],
         "gui/web/src/features/renderers/cards/index.jsx": [3, 5, 2, 4, 1, 2, 3, 5],
         "gui/web/src/features/renderers/cards/macro.jsx": [0, 27, 0, 6, 0, 47, 0, 32],
         "gui/web/src/features/renderers/cards/market.jsx": [41, 47, 15, 16, 54, 92, 48, 54],

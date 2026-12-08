@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The DCF valuation labels intrinsic value and cash flows in the financial statements' reporting currency. When the quote uses another currency, as with Vodafone's EUR statements and GBP price, it converts at Yahoo Finance's current USD, EUR or GBP exchange rate and names that rate. When no such rate is available or a currency is unknown, it says so and gives no margin of safety or upside.
+
 - Crypto history calls now always name the ticker shown for the coin, so a portfolio coin priced only from its history keeps that price instead of being marked unavailable.
 
 - A stock and crypto portfolio's risk review now needs risk evidence for both its stocks and its coins, and when crypto history is unavailable the answer says the coins' risk was not checked instead of passing on the stock checks alone.
