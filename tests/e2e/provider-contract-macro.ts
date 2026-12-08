@@ -7,6 +7,7 @@ import { getSeries } from "../../src/providers/fred.js";
 import { searchPredictionMarkets } from "../../src/providers/polymarket.js";
 import { type SECFiling, searchFilings } from "../../src/providers/sec-edgar.js";
 import { getAllTools } from "../../src/tools/index.js";
+import type { CryptoHistoryDetails } from "../../src/tools/market/crypto-history.js";
 import { type CanaryCase, skip } from "./live-canary-results.js";
 import type { SmokeToolLike } from "./provider-release-smoke.js";
 
@@ -33,12 +34,12 @@ export function getMacroContractCases(): CanaryCase[] {
           id: "bitcoin",
           days: 1,
         });
-        assert(
-          Array.isArray(result.details) && result.details.length > 2,
-          "expected nonempty intraday candles",
-        );
+        const details = result.details as Partial<CryptoHistoryDetails>;
+        const bars = details?.bars;
+        assert(Array.isArray(bars) && bars.length > 2, "expected nonempty intraday candles");
+        assert(details.volumeAvailable === false, "unavailable volume must be flagged");
         let previous = 0;
-        for (const bar of result.details) {
+        for (const bar of bars) {
           assert(
             typeof bar.timestamp === "number" && bar.timestamp > previous,
             "unique ordered source timestamps required",

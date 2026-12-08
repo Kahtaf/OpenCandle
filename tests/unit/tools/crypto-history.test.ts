@@ -26,7 +26,21 @@ describe("get_crypto_history tool", () => {
     expect(text).toContain("Candle spacing");
     expect(text).toContain("volume is unavailable");
     expect(text).not.toMatch(/Annualized|Sharpe|Value at Risk/);
-    expect(result.details).toHaveLength(45);
+    expect(result.details).toMatchObject({ volumeAvailable: false });
+    expect(result.details.bars).toHaveLength(45);
+    for (const caveat of result.details.caveats) {
+      expect(text).toContain(caveat);
+    }
+    expect(result.details.caveats.join(" ")).toMatch(/Candle spacing/);
+    expect(result.details.caveats.join(" ")).toMatch(/volume is unavailable/);
+  });
+
+  it("returns no structured evidence when the provider returns no candles", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
+
+    const result = await cryptoHistoryTool.execute("call-1", { id: "bitcoin", days: 7 });
+
+    expect(result.details).toEqual([]);
   });
 });
 
