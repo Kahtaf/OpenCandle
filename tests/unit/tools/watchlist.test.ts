@@ -8,6 +8,8 @@ import { getQuotes } from "../../../src/providers/tradingview.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
 import type { StockQuote } from "../../../src/types/market.js";
+import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
+import { serveYahooCharts } from "../../support/yahoo-chart.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
@@ -21,6 +23,7 @@ vi.mock("../../../src/infra/http-client.js", () => ({
 
 describe("watchlistTool", () => {
   const originalEnv = process.env.OPENCANDLE_HOME;
+  const originalFetch = globalThis.fetch;
   let openCandleHome: string;
 
   beforeEach(() => {
@@ -36,6 +39,7 @@ describe("watchlistTool", () => {
   });
 
   afterEach(() => {
+    globalThis.fetch = originalFetch;
     if (originalEnv == null) {
       delete process.env.OPENCANDLE_HOME;
     } else {
@@ -118,9 +122,15 @@ describe("watchlistTool", () => {
   });
 
   it("labels a Yahoo-priced London listing in pounds, not dollars", async () => {
-    vi.mocked(getQuote).mockImplementation(async (symbol: string) =>
-      symbol === "VOD.L" ? quote("VOD.L", 1.08, { currency: "GBP" }) : quote(symbol, 180),
+    const yahoo = await vi.importActual<typeof import("../../../src/providers/yahoo-finance.js")>(
+      "../../../src/providers/yahoo-finance.js",
     );
+    const http = await vi.importActual<typeof import("../../../src/infra/http-client.js")>(
+      "../../../src/infra/http-client.js",
+    );
+    vi.mocked(getQuote).mockImplementation(yahoo.getQuote);
+    vi.mocked(httpGet).mockImplementation(http.httpGet);
+    serveYahooCharts({ "VOD.L": vodChartFixture });
     await watchlistTool.execute("test", { action: "add", symbol: "VOD.L" });
 
     const result = await watchlistTool.execute("test", { action: "check" });

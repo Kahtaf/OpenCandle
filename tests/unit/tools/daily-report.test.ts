@@ -10,6 +10,9 @@ import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { dailyReportTool } from "../../../src/tools/portfolio/daily-report.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
 import type { StockQuote } from "../../../src/types/market.js";
+import aaplChartFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
+import { serveYahooCharts } from "../../support/yahoo-chart.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
@@ -17,6 +20,7 @@ vi.mock("../../../src/providers/yahoo-finance.js", () => ({
 
 describe("dailyReportTool", () => {
   const originalEnv = process.env.OPENCANDLE_HOME;
+  const originalFetch = globalThis.fetch;
   let openCandleHome: string;
 
   beforeEach(() => {
@@ -30,6 +34,7 @@ describe("dailyReportTool", () => {
   });
 
   afterEach(() => {
+    globalThis.fetch = originalFetch;
     vi.useRealTimers();
     if (originalEnv == null) {
       delete process.env.OPENCANDLE_HOME;
@@ -64,11 +69,11 @@ describe("dailyReportTool", () => {
   });
 
   it("labels each quote in its own currency, not dollars", async () => {
-    vi.mocked(getQuote).mockImplementation(async (symbol: string) =>
-      symbol.toUpperCase() === "VOD.L"
-        ? quote("VOD.L", 1.08, { changePercent: -0.41, currency: "GBP" })
-        : quote(symbol.toUpperCase(), 180),
+    const yahoo = await vi.importActual<typeof import("../../../src/providers/yahoo-finance.js")>(
+      "../../../src/providers/yahoo-finance.js",
     );
+    vi.mocked(getQuote).mockImplementation(yahoo.getQuote);
+    serveYahooCharts({ AAPL: aaplChartFixture, "VOD.L": vodChartFixture });
     await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
     await watchlistTool.execute("test", { action: "add", symbol: "VOD.L" });
 
@@ -77,7 +82,7 @@ describe("dailyReportTool", () => {
 
     expect(text).toContain("VOD.L: GBP 1.08 as of");
     expect(text).toContain("VOD.L: -0.41% to GBP 1.08");
-    expect(text).toContain("AAPL: $180.00 as of");
+    expect(text).toContain("AAPL: $178.72 as of");
     expect(text).not.toContain("$1.08");
   });
 

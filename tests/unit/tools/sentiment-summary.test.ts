@@ -12,6 +12,8 @@ import type { ProviderResult } from "../../../src/runtime/evidence.js";
 import type { AskUserHandler } from "../../../src/types/index.js";
 import type { WebSearchEnvelope } from "../../../src/types/sentiment.js";
 import listingFixture from "../../fixtures/reddit/listing-with-ids.json";
+import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
+import { serveYahooCharts } from "../../support/yahoo-chart.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -422,27 +424,18 @@ describe("get_sentiment_summary tool", () => {
         provider: "exa",
       },
     } as any);
-    mockedGetQuote.mockResolvedValue({
-      symbol: "XYZ",
-      price: 1.08,
-      change: -0.0045,
-      changePercent: -0.41,
-      open: 1.08,
-      high: 1.09,
-      low: 1.07,
-      volume: 40_000_000,
-      previousClose: 1.0845,
-      marketCap: 25_024_329_728,
-      week52High: 1.32,
-      week52Low: 0.93,
-      currency: "GBP",
-    } as any);
+    const yahoo = await vi.importActual<typeof import("../../../src/providers/yahoo-finance.js")>(
+      "../../../src/providers/yahoo-finance.js",
+    );
+    mockedGetQuote.mockImplementation(yahoo.getQuote);
+    // The ticker extractor does not take suffixed symbols, so XYZ serves the London chart.
+    serveYahooCharts({ XYZ: vodChartFixture });
 
     const result = await sentimentSummaryTool.execute("call-price-gbp", { query: "XYZ" });
     const text = result.content[0].text;
 
     expect(mockedGetQuote).toHaveBeenCalledWith("XYZ");
-    expect(text).toContain("XYZ: GBP 1.08 (-0.41%)");
+    expect(text).toContain("VOD.L: GBP 1.08 (-0.41%)");
     expect(text).not.toContain("$1.08");
   });
 
