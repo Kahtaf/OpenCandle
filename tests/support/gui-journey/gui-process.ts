@@ -73,6 +73,8 @@ interface ChildStartupFailure {
 }
 
 const LOG_TAIL_LIMIT = 4_000;
+export const GUI_HEALTH_TIMEOUT_MS = 60_000;
+export const PROCESS_STOP_GRACE_MS = 5_000;
 
 /** Bounds startup error output so a runaway child log cannot flood the caller. */
 function boundedLogTail(log: string, limit = LOG_TAIL_LIMIT): string {
@@ -84,7 +86,7 @@ export async function waitForHealth(
   log: () => string,
   child?: ChildProcess,
 ): Promise<void> {
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + GUI_HEALTH_TIMEOUT_MS;
   let lastError = "";
   let failure: ChildStartupFailure | null = null;
 
@@ -148,7 +150,7 @@ export async function stopProcessGroup(child: ChildProcess): Promise<void> {
         child.kill("SIGKILL");
       }
       resolve();
-    }, 5_000);
+    }, PROCESS_STOP_GRACE_MS);
     child.once("exit", () => {
       clearTimeout(timeout);
       resolve();

@@ -118,15 +118,21 @@ describe("public site build contract", () => {
         .map((file) => `docs/${file}`),
     ];
 
-    const pages = new Map<string, { html: string; servedUrl: string; canonical: string | null }>();
+    const pages = new Map<
+      string,
+      { html: string; servedUrl: string; canonical: string | null; hrefs: string[] }
+    >();
+    const parser = new new JSDOM().window.DOMParser();
     for (const file of htmlFiles) {
       const html = await readFile(join(distDir, file), "utf8");
       const servedUrl = file === "index.html" ? `${siteOrigin}/` : `${siteOrigin}/${file}`;
+      const document = parser.parseFromString(html, "text/html");
       const canonical =
-        new JSDOM(html).window.document
-          .querySelector('link[rel="canonical"]')
-          ?.getAttribute("href") ?? null;
-      pages.set(file, { html, servedUrl, canonical });
+        document.querySelector('link[rel="canonical"]')?.getAttribute("href") ?? null;
+      const hrefs = [...document.querySelectorAll("a[href]")].map(
+        (anchor) => anchor.getAttribute("href") ?? "",
+      );
+      pages.set(file, { html, servedUrl, canonical, hrefs });
     }
 
     const redirectStubs = [...pages].filter(([, page]) =>
@@ -151,10 +157,7 @@ describe("public site build contract", () => {
     const linkedNonCanonical = new Set<string>();
     for (const [file, page] of pages) {
       const pageUrl = new URL(page.servedUrl);
-      const anchors = [...new JSDOM(page.html).window.document.querySelectorAll("a[href]")].map(
-        (anchor) => anchor.getAttribute("href") ?? "",
-      );
-      for (const href of anchors) {
+      for (const href of page.hrefs) {
         if (href.startsWith("#") || /^[a-z]+:/i.test(href)) continue;
         const resolved = new URL(href, pageUrl);
         resolved.hash = "";

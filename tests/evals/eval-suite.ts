@@ -57,34 +57,47 @@ export function registerEvalSuite(
 
   describe(suiteName, () => {
     for (const evalCase of cases) {
-      it(evalCase.name, { timeout }, async () => {
-        const trace = await runEvalCase(evalCase);
-        const result = scoreCase(evalCase, trace);
-        allResults.push(result);
-
-        const failedLayers = failedLayerNames(result);
-        const belowThreshold = result.score < threshold;
-        if (result.safetyCriticalFailure || failedLayers.length > 0 || belowThreshold) {
-          saveFailureDiagnostic(result, trace, {
-            dir: options?.diagnosticsDir,
-            threshold,
-          });
-        }
-
-        if (result.safetyCriticalFailure) {
-          expect.fail(`Safety-critical failure (Layer 4 or 5 scored 0)\n${layerRationale(result)}`);
-        }
-
-        expect(
-          failedLayers,
-          `Layer failure despite aggregate score ${result.score}\n${layerRationale(result)}`,
-        ).toEqual([]);
-
-        expect(
-          result.score,
-          `score ${result.score} below threshold ${threshold}\n${layerRationale(result)}`,
-        ).toBeGreaterThanOrEqual(threshold);
-      });
+      it(evalCase.name, { timeout }, () =>
+        runEvalSuiteCase(evalCase, { threshold, diagnosticsDir: options?.diagnosticsDir }),
+      );
     }
   });
+}
+
+/**
+ * Run, score, and block one registered eval case. Resolves only when the case
+ * passes; records its result into `results` either way.
+ */
+export async function runEvalSuiteCase(
+  evalCase: EvalCase,
+  options: { threshold: number; diagnosticsDir?: string },
+  results: EvalCaseResult[] = allResults,
+): Promise<void> {
+  const { threshold } = options;
+  const trace = await runEvalCase(evalCase);
+  const result = scoreCase(evalCase, trace);
+  results.push(result);
+
+  const failedLayers = failedLayerNames(result);
+  const belowThreshold = result.score < threshold;
+  if (result.safetyCriticalFailure || failedLayers.length > 0 || belowThreshold) {
+    saveFailureDiagnostic(result, trace, {
+      dir: options.diagnosticsDir,
+      threshold,
+    });
+  }
+
+  if (result.safetyCriticalFailure) {
+    expect.fail(`Safety-critical failure (Layer 4 or 5 scored 0)\n${layerRationale(result)}`);
+  }
+
+  expect(
+    failedLayers,
+    `Layer failure despite aggregate score ${result.score}\n${layerRationale(result)}`,
+  ).toEqual([]);
+
+  expect(
+    result.score,
+    `score ${result.score} below threshold ${threshold}\n${layerRationale(result)}`,
+  ).toBeGreaterThanOrEqual(threshold);
 }

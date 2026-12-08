@@ -54,7 +54,11 @@ export const stockQuoteTool: AgentTool<
       quote.week52High > 0 && quote.week52Low > 0
         ? `$${quote.week52Low.toFixed(2)} - $${quote.week52High.toFixed(2)}`
         : "N/A";
-    const marketCapStr = quote.marketCap > 0 ? `$${formatLargeNumber(quote.marketCap)}` : "N/A";
+    const providerName = result.provider === "alphavantage" ? "Alpha Vantage" : "Yahoo Finance";
+    const marketCapStr =
+      quote.marketCap > 0
+        ? `$${formatLargeNumber(quote.marketCap)}`
+        : `unavailable from ${providerName}`;
 
     const text = [
       `${quote.symbol}: $${quote.price.toFixed(2)} (${sign}${quote.changePercent.toFixed(2)}%)`,

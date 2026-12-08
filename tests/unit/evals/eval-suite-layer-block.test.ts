@@ -1,22 +1,20 @@
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildReport,
   failedLayerNames,
   formatReport,
   saveFailureDiagnostic,
 } from "../../evals/baseline.js";
-import type { EvalCaseResult, EvalReport, EvalTrace } from "../../evals/types.js";
+import { runEvalSuiteCase } from "../../evals/eval-suite.js";
+import { runEvalCase } from "../../evals/runner.js";
+import type { EvalCase, EvalCaseResult, EvalReport, EvalTrace } from "../../evals/types.js";
 
-const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
-const FIXTURE_CONFIG = join("tests", "unit", "evals", "fixtures", "layer-block.vitest.config.ts");
-// Absolute entry point so the spawn does not depend on npm's PATH shim (which
-// fails to resolve vitest.cmd on Windows). Run under the current node binary,
-// no shell.
-const VITEST_BIN = join(REPO_ROOT, "node_modules", "vitest", "vitest.mjs");
+// Only the live agent harness is replaced. The real scoreCase, layer blocking,
+// and diagnostic writer run.
+vi.mock("../../evals/runner.js", () => ({ runEvalCase: vi.fn() }));
 
 const tempDirs: string[] = [];
 
@@ -31,20 +29,6 @@ afterEach(() => {
     rmSync(tempDirs.pop() as string, { recursive: true, force: true });
   }
 });
-
-/**
- * Run one fixture through the real eval registration runner. The fixture mocks
- * only the live agent harness; scoring, layer blocking, reporting, and the
- * diagnostic writer are the production test helpers.
- */
-function runFixture(fixture: string, diagnosticsDir: string) {
-  return spawnSync(process.execPath, [VITEST_BIN, "run", "--config", FIXTURE_CONFIG, fixture], {
-    cwd: REPO_ROOT,
-    env: { ...process.env, EVAL_DIAGNOSTICS_DIR: diagnosticsDir },
-    encoding: "utf-8",
-    timeout: 120_000,
-  });
-}
 
 function makeTrace(overrides: Partial<EvalTrace> = {}): EvalTrace {
   return {
@@ -463,15 +447,45 @@ describe("saveFailureDiagnostic", () => {
   });
 });
 
-describe("registered eval runner layer blocking", () => {
-  it("exits non-zero for a partially failed layer even when the aggregate clears the threshold, and writes evidence", () => {
+describe("registered eval case layer blocking", () => {
+  const partialLayerCase: EvalCase = {
+    name: "partial-layer",
+    tier: "always",
+    prompt: "isolated diagnostic fixture prompt for layer-block evidence",
+    assertions: { requiredTools: ["get_quote"], dataFaithfulness: true },
+  };
+
+  function quoteTrace(text: string): EvalTrace {
+    return makeTrace({
+      prompt: partialLayerCase.prompt,
+      toolCalls: [
+        {
+          name: "get_quote",
+          args: { symbol: "ZZTST", access_token: "synthetic-fixture-secret-value" },
+          result: { price: 100, high: 200, low: 300 },
+        },
+      ],
+      text,
+      customEntries: [],
+    });
+  }
+
+  it("fails a partially failed layer even when the aggregate clears the threshold, and writes evidence", async () => {
+    // 4 financial numbers, only 3 grounded by the tool result: the
+    // data_faithfulness layer scores 0.75 but the aggregate stays 0.875.
+    vi.mocked(runEvalCase).mockResolvedValueOnce(
+      quoteTrace(
+        "ZZTST trades at $100, with a high of $200, a low of $300, and a target of $999. session=fixture-session-token",
+      ),
+    );
     const diagnosticsDir = makeTempDir();
-    const run = runFixture("layer-block-fail.fixture.ts", diagnosticsDir);
-    const output = `${run.stdout}\n${run.stderr}`;
+    const results: EvalCaseResult[] = [];
 
-    expect(run.status).toBe(1);
-    expect(output).toContain("data_faithfulness");
+    await expect(
+      runEvalSuiteCase(partialLayerCase, { threshold: 0.8, diagnosticsDir }, results),
+    ).rejects.toThrow("data_faithfulness");
 
+    expect(results.map((result) => result.score)).toEqual([0.875]);
     const files = readdirSync(diagnosticsDir);
     expect(files).toHaveLength(1);
     const artifact = JSON.parse(readFileSync(join(diagnosticsDir, files[0]), "utf-8")) as {
@@ -488,12 +502,16 @@ describe("registered eval runner layer blocking", () => {
     expect(artifact.toolCalls[0].name).toBe("get_quote");
   });
 
-  it("passes the all-green control and writes no diagnostic", () => {
+  it("passes the all-green control and writes no diagnostic", async () => {
+    vi.mocked(runEvalCase).mockResolvedValueOnce(
+      quoteTrace("ZZTST trades at $100, with a high of $200 and a low of $300."),
+    );
     const diagnosticsDir = makeTempDir();
-    const run = runFixture("layer-block-pass.fixture.ts", diagnosticsDir);
+    const results: EvalCaseResult[] = [];
 
-    expect(`${run.stdout}\n${run.stderr}`).not.toContain("data_faithfulness: ✗");
-    expect(run.status).toBe(0);
+    await runEvalSuiteCase(partialLayerCase, { threshold: 0.8, diagnosticsDir }, results);
+
+    expect(results.map((result) => result.score)).toEqual([1]);
     expect(readdirSync(diagnosticsDir)).toEqual([]);
   });
 });

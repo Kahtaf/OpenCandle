@@ -347,22 +347,14 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
         writeJson(res, { error: result.reason }, result.status === "invalid_request" ? 400 : 502);
         return;
       }
-      if (url.searchParams.get("metadata") === "1") {
-        if (!result.dataAsOf) {
-          writeJson(res, { error: "Ticker Line did not provide an as-of timestamp" }, 502);
-          return;
-        }
-        writeJson(res, { source: "Ticker Line", dataAsOf: result.dataAsOf });
-        return;
-      }
+      // Same body and STALE marker as Ticker Line's own JSON, so the browser
+      // reads the proxy and the hosted direct fetch with one parser.
+      const { dataAsOf, svg, stale } = result.sparkline;
       res.writeHead(200, {
-        "cache-control": "private, max-age=300",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        "content-type": "image/svg+xml",
-        "x-content-type-options": "nosniff",
-        ...(result.dataAsOf ? { "x-data-as-of": result.dataAsOf } : {}),
+        "content-type": "application/json",
+        ...(stale ? { "x-cache": "STALE" } : {}),
       });
-      res.end(result.svg);
+      res.end(JSON.stringify({ dataAsOf, svg }));
       return;
     }
 

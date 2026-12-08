@@ -82,6 +82,8 @@ export function IndicesStrip({
                   <MarketSparkline
                     symbol={quote.symbol}
                     assetType={quote.assetType}
+                    change={quote.changePercent}
+                    dataAsOf={quote.dataAsOf}
                     className="shrink-0"
                   />
                 </a>
