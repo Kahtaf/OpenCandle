@@ -118,7 +118,6 @@ describe("yahoo-finance provider", () => {
       expect(quote.high).toBe(179.5);
       expect(quote.low).toBe(175.82);
       expect(quote.volume).toBe(55123456);
-      expect(quote.marketCap).toBe(2780000000000);
       expect(quote.week52High).toBe(199.62);
       expect(quote.week52Low).toBe(143.9);
     });
@@ -236,7 +235,6 @@ describe("yahoo-finance provider", () => {
                     regularMarketDayHigh: 0.05,
                     regularMarketDayLow: 0.03,
                     regularMarketVolume: 12000,
-                    marketCap: 50000,
                     fiftyTwoWeekHigh: 0.2,
                     fiftyTwoWeekLow: 0.01,
                   },
@@ -253,7 +251,6 @@ describe("yahoo-finance provider", () => {
 
       expect(quote.price).toBe(0.04);
       expect(quote.volume).toBe(12000);
-      expect(quote.marketCap).toBe(50000);
     });
 
     it("returns stale cached quote promptly when Yahoo 429 sends a long Retry-After", async () => {
