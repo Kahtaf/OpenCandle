@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Risk analysis of a coin that trades every day, such as BTC-USD, annualizes return, volatility and Sharpe ratio over 365 days instead of 252 trading days, so its volatility no longer reads about 17% low.
+
 - The GUI attach menu greys out a portfolio with no holdings, a watchlist with no symbols, and "Latest report" before any report exists, with the reason under each, and a send whose attachment emptied after it was picked now says which one and what to do.
 
 - A protective-put answer that labels "the 100-share multiplier" as a standard-contract assumption, or lists put contracts as "2 contracts", is no longer marked not validated.
