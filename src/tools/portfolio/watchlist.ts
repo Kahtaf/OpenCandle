@@ -260,7 +260,7 @@ async function checkWatchlistPrices(items: WatchlistItemRecord[]): Promise<Watch
         return buildCheckResult(
           item,
           tradingViewQuote.price,
-          tradingViewQuote.market === "america" ? "USD" : null,
+          tradingViewQuote.market?.toLowerCase() === "america" ? "USD" : null,
           "tradingview",
           tradingViewQuote.dataCaveat,
         );

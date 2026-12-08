@@ -162,6 +162,29 @@ describe("watchlistTool", () => {
     expect(result.content[0].text).toMatch(/XETR:SAP \[item \d+\]: 190\.50 \| Source: TradingView/);
   });
 
+  it("labels a US TradingView price in dollars whatever the market's letter case", async () => {
+    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
+    vi.mocked(getQuotes).mockResolvedValue([
+      {
+        requestedSymbol: "AAPL",
+        tvSymbol: "NASDAQ:AAPL",
+        symbol: "AAPL",
+        price: 190.5,
+        change: 2.35,
+        changePercent: 1.25,
+        volume: 123_456,
+        exchange: "NASDAQ",
+        market: "America",
+        sourceProvider: "tradingview",
+        dataCaveat: "delayed",
+      },
+    ]);
+
+    const result = await watchlistTool.execute("test", { action: "check" });
+
+    expect(result.content[0].text).toMatch(/AAPL \[item \d+\]: \$190\.50 \| Source: TradingView/);
+  });
+
   it("creates and checks separate named watchlists", async () => {
     const created = await watchlistTool.execute("test", {
       action: "create",
