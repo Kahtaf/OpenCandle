@@ -87,9 +87,17 @@ describe("session action dedupe store", () => {
         getSessionDir: () => dir,
       };
 
-      for (let index = 0; index < 501; index += 1) {
-        recordAcceptedSessionAction(sessionManager, `accepted-${index}`, `input-${index}`);
-      }
+      const fullStore = Array.from({ length: 500 }, (_, index) => `accepted-${index}`);
+      restoreSessionActionStoreSnapshot(
+        sessionManager,
+        JSON.stringify({
+          acceptedActionIds: fullStore,
+          actionFingerprints: Object.fromEntries(
+            fullStore.map((id, index) => [id, `input-${index}`]),
+          ),
+        }),
+      );
+      recordAcceptedSessionAction(sessionManager, "accepted-500", "input-500");
       recordPendingSessionAction(sessionManager, "pending-expired", "old-input");
 
       vi.setSystemTime(new Date("2026-07-01T00:03:00.000Z"));
