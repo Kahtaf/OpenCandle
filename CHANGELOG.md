@@ -6,6 +6,8 @@
 
 - Risk and correlation analysis fall back to London Strategic Edge's split-adjusted price history when Yahoo Finance is down, name the source and flag stale cached history, and never use Alpha Vantage's unadjusted closes.
 
+- A failed or empty model reply in the GUI shows its failure card with Retry as soon as the run ends, without a page reload, and older sessions with an empty reply show that card too.
+
 - Run notices such as the evidence gap and option quote notices appear in the GUI chat as soon as a run finishes, without a page reload.
 
 - The model chooser includes the models supported by Pi 1.8.0.

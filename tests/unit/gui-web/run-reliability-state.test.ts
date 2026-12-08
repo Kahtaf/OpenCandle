@@ -516,3 +516,83 @@ describe("tool details during research", () => {
     },
   );
 });
+
+describe("run end on the HTTP fallback", () => {
+  const failedRunEvents = [
+    { type: "session.updated", sessionId: "session-1", updatedAt: "2026-12-08T00:00:00Z", seq: 1 },
+    {
+      type: "custom.message",
+      sessionId: "session-1",
+      messageId: "model-error-a1",
+      customType: "opencandle-model-run-failed",
+      content: [{ type: "text", text: "404 model_not_found" }],
+      seq: 2,
+    },
+  ];
+  const bootstrap = (events: unknown[]) => ({
+    role: "writer",
+    sessionId: "session-1",
+    snapshot: { sessionId: "session-1", activeRun: null, events },
+  });
+
+  async function renderConnection(transport: Record<string, unknown>) {
+    let latest: ReturnType<typeof useGuiConnection> | undefined;
+    function Probe() {
+      latest = useGuiConnection();
+      return null;
+    }
+    await act(async () =>
+      root.render(
+        React.createElement(
+          RuntimeTransportContext.Provider,
+          { value: transport },
+          React.createElement(Probe),
+        ),
+      ),
+    );
+    return () => latest!;
+  }
+
+  it("replaces the session's transcript with the persisted one when no channel pushes it", async () => {
+    const transport = {
+      kind: "loopback",
+      openEventChannel: () => null,
+      bootstrap: vi.fn().mockResolvedValue(bootstrap([failedRunEvents[0]])),
+      loadSession: vi.fn().mockResolvedValue(bootstrap(failedRunEvents)),
+    };
+    const gui = await renderConnection(transport);
+    expect(gui().sessionSnapshots["session-1"]?.events).toHaveLength(1);
+
+    await act(async () => gui().syncSessionAfterRun("session-1"));
+
+    expect(transport.loadSession).toHaveBeenCalledWith("session-1");
+    expect(gui().sessionSnapshots["session-1"]?.events).toEqual(failedRunEvents);
+  });
+
+  it("keeps the transcript when the read fails", async () => {
+    const transport = {
+      kind: "loopback",
+      openEventChannel: () => null,
+      bootstrap: vi.fn().mockResolvedValue(bootstrap([failedRunEvents[0]])),
+      loadSession: vi.fn().mockRejectedValue(new Error("offline")),
+    };
+    const gui = await renderConnection(transport);
+
+    await act(async () => gui().syncSessionAfterRun("session-1"));
+
+    expect(gui().sessionSnapshots["session-1"]?.events).toEqual([failedRunEvents[0]]);
+  });
+
+  it("leaves the settled snapshot to an open event channel", async () => {
+    const transport = {
+      kind: "loopback",
+      openEventChannel: () => ({ readyState: 1, send: vi.fn(), close: vi.fn() }),
+      loadSession: vi.fn(),
+    };
+    const gui = await renderConnection(transport);
+
+    await act(async () => gui().syncSessionAfterRun("session-1"));
+
+    expect(transport.loadSession).not.toHaveBeenCalled();
+  });
+});
