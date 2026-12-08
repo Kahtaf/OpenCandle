@@ -111,6 +111,7 @@ export function AppShell() {
         return next;
       });
     }, []),
+    onRunSettled: gui.syncSessionAfterRun,
   });
   const activeDrawer = search?.drawer;
   const catalogOpen = CATALOG_DRAWERS.has(activeDrawer);

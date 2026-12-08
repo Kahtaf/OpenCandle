@@ -74,6 +74,43 @@ describe("sessionEntriesToChatEvents", () => {
     );
   });
 
+  it("renders an empty model reply as a failure with Retry instead of nothing", () => {
+    // Sessions written before the empty-response guard (#300) persisted the
+    // provider's empty answer as an ordinary stop.
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        messageEntry("a1", {
+          ...assistantMessage(""),
+          content: [],
+          provider: "google",
+          model: "gemini-2.5-flash",
+        } as Message),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    const transcript = reduceChatEvents(events).messages.map((message) => ({
+      role: message.role,
+      customType: message.customType,
+      text: message.text,
+      details: message.details,
+    }));
+    expect(transcript).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?", details: undefined },
+      {
+        role: "assistant",
+        customType: "opencandle-model-run-failed",
+        text: "Model response ended without visible text or tool calls.",
+        details: expect.objectContaining({
+          provider: "google",
+          model: "gemini-2.5-flash",
+          prompt: "What is NVDA?",
+        }),
+      },
+    ]);
+  });
+
   it("deduplicates only the assistant failure paired with an explicit failure card", () => {
     const failedAssistant = (): Message =>
       ({
