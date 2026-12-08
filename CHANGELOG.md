@@ -6,6 +6,8 @@
 
 - Risk and correlation analysis fall back to London Strategic Edge's split-adjusted price history when Yahoo Finance is down, name the source and flag stale cached history, and never use Alpha Vantage's unadjusted closes.
 
+- Stock quotes in the chat and the GUI quote card label prices, the 52-week range and market cap in the currency the provider reports, so a London listing such as VOD.L shows GBP instead of `$`, and a quote with no reported currency says so instead of assuming dollars.
+
 - When only a provider without an OpenCandle default model has a key, a stored GUI chat whose model is gone shows and runs on the same fallback model, and a model change refused because another window holds the chat no longer says to wait for a reply.
 
 - A GUI message sent from home stays in the composer, with its attachments, when no run starts because a new session could not be created or another send was still being set up.
