@@ -3,7 +3,7 @@ import { Cache } from "../../../src/infra/cache.js";
 import { getDailyHistory } from "../../../src/providers/alpha-vantage.js";
 import { getLseCandles } from "../../../src/providers/lse.js";
 import { getHistory } from "../../../src/providers/yahoo-finance.js";
-import { stockHistoryTool } from "../../../src/tools/market/stock-history.js";
+import { historyRangeToStart, stockHistoryTool } from "../../../src/tools/market/stock-history.js";
 import candlesFixture from "../../fixtures/lse/candles-AAPL-1d.json";
 
 const configMock = vi.hoisted(() => ({
@@ -193,5 +193,25 @@ describe("get_stock_history tool", () => {
     expect(result.content[0]).toMatchObject({ type: "text" });
     if (result.content[0].type !== "text") throw new Error("expected text content");
     expect(result.content[0].text).toMatch(/stale cache/i);
+  });
+});
+
+describe("historyRangeToStart", () => {
+  const now = new Date("2026-06-15T12:00:00Z");
+
+  it.each([
+    ["1d", "2026-06-14"],
+    ["5d", "2026-06-10"],
+    ["1mo", "2026-05-15"],
+    ["3mo", "2026-03-15"],
+    ["6mo", "2025-12-15"],
+    ["ytd", "2026-01-01"],
+    ["1y", "2025-06-15"],
+    ["2y", "2024-06-15"],
+    ["5y", "2021-06-15"],
+    ["10y", "2016-06-15"],
+    ["max", undefined],
+  ] as const)("starts the %s LSE window at %s", (range, start) => {
+    expect(historyRangeToStart(range, now)).toBe(start);
   });
 });

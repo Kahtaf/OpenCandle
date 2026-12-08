@@ -2,9 +2,9 @@
 
 ## [Unreleased]
 
-- Stock history, risk, and correlation lookups treat an Alpha Vantage key or symbol rejection as one unavailable source and keep trying the remaining sources instead of failing the whole call.
+- Stock history and price comparison treat an Alpha Vantage key problem or rejected symbol as one unavailable source and keep trying the remaining sources, and a rejected symbol is no longer reported as a stale key.
 
-- Risk and correlation analysis use the same backup price history sources as stock history when Yahoo Finance is down, and name the source along with any caveat such as Alpha Vantage closes not being split-adjusted.
+- Risk and correlation analysis fall back to London Strategic Edge's split-adjusted price history when Yahoo Finance is down, name the source and flag stale cached history, and never use Alpha Vantage's unadjusted closes.
 
 - Run notices such as the evidence gap and option quote notices appear in the GUI chat as soon as a run finishes, without a page reload.
 

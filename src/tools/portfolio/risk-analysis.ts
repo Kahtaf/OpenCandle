@@ -30,7 +30,7 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
   async execute(_toolCallId, args) {
     const symbol = args.symbol.toUpperCase();
     const period = args.period ?? "1y";
-    const result = await fetchHistoryWithFallback(symbol, period, "1d");
+    const result = await fetchHistoryWithFallback(symbol, period, "1d", { splitAdjusted: true });
     if (result.status === "unavailable") {
       return {
         content: [

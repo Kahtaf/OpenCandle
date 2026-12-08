@@ -49,14 +49,35 @@ async function credentialAsFailure<T>(label: string, fn: () => Promise<T>): Prom
   }
 }
 
+interface HistorySourceInfo {
+  label: string;
+  splitAdjusted: boolean;
+}
+
+const HISTORY_SOURCES = {
+  // Yahoo chart `close` is split-adjusted.
+  yahoo: { label: "Yahoo Finance", splitAdjusted: true },
+  // TIME_SERIES_DAILY returns as-traded closes; a split shows up as a price jump.
+  alphavantage: { label: "Alpha Vantage", splitAdjusted: false },
+  // getLseCandles requests adjusted=1.
+  lse: { label: "London Strategic Edge", splitAdjusted: true },
+} as const satisfies Record<string, HistorySourceInfo>;
+
+type HistoryProvider = keyof typeof HISTORY_SOURCES;
+
+export interface HistoryFetchOptions {
+  /** Use only sources whose closes are split-adjusted, as return math needs. */
+  splitAdjusted?: boolean;
+}
+
 export async function fetchHistoryWithFallback(
   symbol: string,
   range: (typeof HISTORY_RANGES)[number],
   interval: (typeof HISTORY_INTERVALS)[number],
+  options: HistoryFetchOptions = {},
 ): Promise<ProviderResult<OHLCV[]>> {
   const apiKey = getConfig().alphaVantageApiKey;
   const lseTimeframe = toLseTimeframe(interval);
-  const lseEligible = lseTimeframe !== undefined && lseFallbackEligible(interval);
   const getLseHistory = async (timeframe: LseTimeframe): Promise<OHLCV[]> => {
     const start = historyRangeToStart(range);
     const rows = await credentialAsFailure("LSE", () =>
@@ -82,46 +103,25 @@ export async function fetchHistoryWithFallback(
     });
   };
 
-  if (DAILY_INTERVALS.has(interval)) {
-    const yahooEntry = {
-      provider: "yahoo",
-      fn: () => getHistory(symbol, range, interval),
-    };
-    const entries = [yahooEntry];
-    if (apiKey) {
-      entries.push({
-        provider: "alphavantage",
-        fn: () =>
-          credentialAsFailure("Alpha Vantage", () => getDailyHistory(symbol, apiKey, range)),
-      });
-    }
-    if (lseEligible && lseTimeframe !== undefined) {
-      entries.push({ provider: "lse", fn: () => getLseHistory(lseTimeframe) });
-    }
-    return entries.length === 1
-      ? wrapProvider(yahooEntry.provider, yahooEntry.fn)
-      : withFallback(entries);
+  const entries: { provider: HistoryProvider; fn: () => Promise<OHLCV[]> }[] = [
+    { provider: "yahoo", fn: () => getHistory(symbol, range, interval) },
+  ];
+  if (DAILY_INTERVALS.has(interval) && apiKey) {
+    entries.push({
+      provider: "alphavantage",
+      fn: () => credentialAsFailure("Alpha Vantage", () => getDailyHistory(symbol, apiKey, range)),
+    });
   }
-
-  if (lseEligible && lseTimeframe !== undefined) {
-    return withFallback([
-      { provider: "yahoo", fn: () => getHistory(symbol, range, interval) },
-      { provider: "lse", fn: () => getLseHistory(lseTimeframe) },
-    ]);
+  if (lseTimeframe !== undefined && lseFallbackEligible(interval)) {
+    entries.push({ provider: "lse", fn: () => getLseHistory(lseTimeframe) });
   }
-
-  return wrapProvider("yahoo", () => getHistory(symbol, range, interval));
+  const usable = options.splitAdjusted
+    ? entries.filter((entry) => HISTORY_SOURCES[entry.provider].splitAdjusted)
+    : entries;
+  return usable.length === 1
+    ? wrapProvider(usable[0].provider, usable[0].fn)
+    : withFallback(usable);
 }
-
-const HISTORY_SOURCES: Record<string, { label: string; caveat?: string }> = {
-  yahoo: { label: "Yahoo Finance" },
-  alphavantage: {
-    label: "Alpha Vantage",
-    caveat:
-      "Alpha Vantage daily closes are not split-adjusted; a split inside the lookback window distorts returns and drawdown.",
-  },
-  lse: { label: "London Strategic Edge" },
-};
 
 export interface HistorySource {
   provider: string;
@@ -131,11 +131,12 @@ export interface HistorySource {
 
 export function describeHistorySource(result: ProviderResultOk<OHLCV[]>): HistorySource {
   const provider = result.provider ?? "unknown";
-  const source = HISTORY_SOURCES[provider];
-  const caveats = source?.caveat ? [source.caveat] : [];
-  if (result.stale) {
-    caveats.push(`Stale cache from ${result.timestamp}; live ${provider} history was unavailable.`);
-  }
+  const source: HistorySourceInfo | undefined = Object.hasOwn(HISTORY_SOURCES, provider)
+    ? HISTORY_SOURCES[provider as HistoryProvider]
+    : undefined;
+  const caveats = result.stale
+    ? [`Stale cache from ${result.timestamp}; live ${provider} history was unavailable.`]
+    : [];
   return { provider, label: source?.label ?? provider, caveats };
 }
 

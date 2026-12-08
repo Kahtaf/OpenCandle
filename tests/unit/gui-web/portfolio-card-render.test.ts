@@ -97,10 +97,9 @@ it("renders converted portfolio values separately from unavailable P&L", async (
 });
 
 describe("risk history caveats", () => {
-  const caveat =
-    "Alpha Vantage daily closes are not split-adjusted; a split inside the lookback window distorts returns and drawdown.";
+  const caveat = "Stale cache from 2026-12-01T00:00:00.000Z; live yahoo history was unavailable.";
 
-  it("shows a fallback history caveat on the risk card", () => {
+  it("shows a stale history caveat on the risk card", () => {
     const html = renderToStaticMarkup(
       React.createElement(RiskCard, {
         header: null,
@@ -113,16 +112,16 @@ describe("risk history caveats", () => {
             sharpeRatio: 0.3,
             maxDrawdown: 0.1,
             var95: 0.02,
-            provider: "alphavantage",
+            provider: "yahoo",
             caveats: [caveat],
           },
         },
       }),
     );
-    expect(html).toContain("not split-adjusted");
+    expect(html).toContain("Stale cache from 2026-12-01");
   });
 
-  it("shows a fallback history caveat on the correlation card", () => {
+  it("shows a stale history caveat on the correlation card", () => {
     const html = renderToStaticMarkup(
       React.createElement(CorrelationCard, {
         header: null,
@@ -139,6 +138,6 @@ describe("risk history caveats", () => {
         },
       }),
     );
-    expect(html).toContain("MSFT: Alpha Vantage daily closes are not split-adjusted");
+    expect(html).toContain("MSFT: Stale cache from 2026-12-01");
   });
 });

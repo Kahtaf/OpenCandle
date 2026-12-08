@@ -46,8 +46,12 @@ function throwIfApiMessage(data: unknown): void {
   if (/premium|entitlement|subscription/.test(normalized)) {
     throw new Error("Alpha Vantage entitlement unavailable: premium access required");
   }
-  if (normalized.includes("invalid api")) {
+  if (normalized.includes("invalid api key")) {
     throw new ProviderCredentialError("alpha_vantage", "stale");
+  }
+  // Alpha Vantage accepts any key string; "Invalid API call" means it rejected the symbol.
+  if (normalized.includes("invalid api call")) {
+    throw new Error("Alpha Vantage rejected the symbol (Invalid API call)");
   }
   throw new Error(`Alpha Vantage error: ${message}`);
 }

@@ -119,7 +119,7 @@ export const correlationTool: AgentTool<typeof params> = {
     const results = await Promise.all(
       symbols.map(async (s) => ({
         symbol: s,
-        result: await fetchHistoryWithFallback(s, period, "1d"),
+        result: await fetchHistoryWithFallback(s, period, "1d", { splitAdjusted: true }),
       })),
     );
 
