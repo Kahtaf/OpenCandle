@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A sentiment trend asked for one source, such as Reddit, now counts only that source's records instead of all sources mixed together, and says when that source has no data or is not a known source.
+
 - Crypto history calls now always name the ticker shown for the coin, so a portfolio coin priced only from its history keeps that price instead of being marked unavailable.
 
 - A stock and crypto portfolio's risk review now needs risk evidence for both its stocks and its coins, and when crypto history is unavailable the answer says the coins' risk was not checked instead of passing on the stock checks alone.

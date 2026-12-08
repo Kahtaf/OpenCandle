@@ -151,6 +151,25 @@ describe("SentimentStore", () => {
   });
 
   describe("getTimeSeries", () => {
+    it("counts only the requested source's records when a source is given", () => {
+      const fetchedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      store.insert([
+        makeRecord({ source: "twitter", fetchedAt }),
+        makeRecord({ source: "twitter", fetchedAt }),
+        makeRecord({ source: "reddit", fetchedAt }),
+      ]);
+
+      const total = (source?: "twitter" | "reddit" | "web") =>
+        store
+          .getTimeSeries("AAPL", { days: 7, bucketHours: 24, source })
+          .reduce((sum, b) => sum + b.count, 0);
+
+      expect(total("twitter")).toBe(2);
+      expect(total("reddit")).toBe(1);
+      expect(total("web")).toBe(0);
+      expect(total()).toBe(3);
+    });
+
     it("returns per-source bucketed averages", () => {
       // Insert records across 2 days within the 7-day query window
       const dayMs = 24 * 60 * 60 * 1000;
