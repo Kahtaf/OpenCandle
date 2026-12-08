@@ -172,6 +172,44 @@ describe("formatAsOfLine", () => {
     );
   });
 
+  it("says the price time is unknown for a crypto quote with no market time", () => {
+    const stamp = buildFreshnessStamp({
+      assetClass: "crypto",
+      now: new Date("2026-07-06T15:00:00.000Z"),
+    });
+
+    expect(stamp.marketTime).toBe("unknown");
+    expect(stamp.isStaleForSession).toBe(false);
+    expect(formatAsOfLine(stamp)).toBe(
+      "Price time unknown: the provider reported no market time, so this may not be a live price.",
+    );
+  });
+
+  it("labels a fresh crypto quote by its market time with no equity session", () => {
+    expect(
+      formatAsOfLine(
+        buildFreshnessStamp({
+          assetClass: "crypto",
+          asOf: "2026-07-03T18:55:00.000Z",
+          now: new Date("2026-07-03T19:00:00.000Z"),
+        }),
+      ),
+    ).toBe("As of 2026-07-03 14:55 ET (market session unknown).");
+  });
+
+  it("names the holiday when an earlier session's quote is read on a market holiday", () => {
+    expect(
+      formatAsOfLine(
+        buildFreshnessStamp({
+          asOf: "2026-12-23T21:00:00.000Z",
+          now: new Date("2026-12-25T16:00:00.000Z"),
+        }),
+      ),
+    ).toBe(
+      "Last available price as of 2026-12-23 (market closed — holiday). This is not a live quote.",
+    );
+  });
+
   it("treats an unparseable market time as unknown", () => {
     const stamp = buildFreshnessStamp({
       asOf: "not a date",
