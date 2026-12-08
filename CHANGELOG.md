@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- When a GUI chat's reply finishes while another chat is still running, the composer stays on Send instead of briefly flashing Stop again.
+
 - The DCF valuation labels intrinsic value and cash flows in the financial statements' reporting currency. When the quote uses another currency, as with Vodafone's EUR statements and GBP price, it converts at Yahoo Finance's current USD, EUR or GBP exchange rate and names that rate. When no such rate is available or a currency is unknown, it says so and gives no margin of safety or upside.
 
 - Crypto history calls now always name the ticker shown for the coin, so a portfolio coin priced only from its history keeps that price instead of being marked unavailable.
