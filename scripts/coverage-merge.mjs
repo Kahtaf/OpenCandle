@@ -160,6 +160,8 @@ export function verifyRelayCoverage(map, { repoRoot = process.cwd() } = {}) {
   return { files, coveredLines, uncoveredLines };
 }
 
+const UNKNOWN_END_COLUMN = "?";
+
 /** Build a stable source-location key for istanbul statement/function/branch maps. */
 function locationKey(location) {
   if (!location?.start || !location.end) {
@@ -169,7 +171,23 @@ function locationKey(location) {
   if (typeof start.line !== "number" || typeof end.line !== "number") {
     return null;
   }
-  return `${start.line}|${start.column ?? 0}|${end.line}|${end.column ?? 0}`;
+  const endColumn = Number.isFinite(end.column) ? end.column : UNKNOWN_END_COLUMN;
+  return `${start.line}|${start.column ?? 0}|${end.line}|${endColumn}`;
+}
+
+/**
+ * Istanbul's merge moves the hits of a location with an unknown end column
+ * onto the other lane's location with the same start and end line, so that
+ * location keeps the node hit.
+ */
+function isCoveredInMerged(mergedCovered, key) {
+  if (mergedCovered.get(key) > 0) return true;
+  if (!key.endsWith(`|${UNKNOWN_END_COLUMN}`)) return false;
+  const span = key.slice(0, -UNKNOWN_END_COLUMN.length);
+  for (const [mergedKey, hits] of mergedCovered) {
+    if (hits > 0 && mergedKey.startsWith(span)) return true;
+  }
+  return false;
 }
 
 function coveredLocations(fileCoverage, metric) {
@@ -217,7 +235,7 @@ export function verifyNodeHitsRetained(nodeMap, mergedMap, { repoRoot = process.
     for (const metric of ["statements", "functions", "branches"]) {
       const mergedCovered = coveredLocations(merged, metric);
       for (const [key, hits] of coveredLocations(node, metric)) {
-        if (!(mergedCovered.get(key) > 0)) {
+        if (!isCoveredInMerged(mergedCovered, key)) {
           violations.push(
             `${label}: ${metric} ${key.replaceAll("|", ":")} positive in node (${hits}) but not in merged`,
           );

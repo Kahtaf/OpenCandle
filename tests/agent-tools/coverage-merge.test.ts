@@ -461,6 +461,34 @@ describe("node hit retention across a browser merge", () => {
     // Location-matched overlap: node 3 + browser 4 on the same statement.
     expect(merged.fileCoverageFor(base.core).getLineCoverage()[1]).toBe(7);
   });
+
+  it("keeps a node hit whose unknown end column the merge took from the browser lane", () => {
+    const base = webRepo();
+    const { rootPath, relayPath } = writeNodeAndRelay(base);
+    const nodeLane = JSON.parse(readFileSync(rootPath, "utf8"));
+    nodeLane[base.core].statementMap[1].end.column = null;
+    writeCoverageLane(rootPath, nodeLane);
+    const browserPath = writeBrowser(base);
+
+    const { merged } = mergeLanes({ rootPath, relayPath, browserPath, repoRoot: base.root });
+
+    expect(merged.fileCoverageFor(base.core).getLineCoverage()[1]).toBe(7);
+  });
+
+  it("still flags a node hit with an unknown end column that the merge dropped", () => {
+    const root = makeRepo();
+    const source = writeSource(root, "src/core.ts", 10);
+    const nodeCoverage = rawCoverage(source, { 1: 3 });
+    (
+      nodeCoverage.statementMap as Record<string, { end: { column: number | null } }>
+    )[1].end.column = null;
+    const node = createCoverageMap({ [source]: nodeCoverage });
+    const dropped = createCoverageMap({ [source]: rawCoverage(source, { 2: 5 }) });
+
+    expect(verifyNodeHitsRetained(node, dropped, { repoRoot: root }).join("\n")).toMatch(
+      /statements 1:0:1:\?/,
+    );
+  });
 });
 
 describe("informational browser merge output", () => {
