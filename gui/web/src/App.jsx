@@ -36,6 +36,9 @@ const CatalogOverlay = lazy(() =>
 // The catalog is a run surface: workflows and tools. `providers` stays an
 // accepted drawer value so old links resolve, but it now redirects to Settings.
 const CATALOG_DRAWERS = new Set(["catalog", "tools", "workflows"]);
+// startRoutedChatRun's result when it returns without starting a run, so the
+// composer can give the prompt back instead of losing it.
+const NOT_STARTED = Object.freeze({ started: false });
 
 export function AppShell() {
   const navigate = useNavigate();
@@ -428,6 +431,7 @@ export function AppShell() {
           gui.setToast("The active session changed before your message was sent. Please resend.", {
             destructive: true,
           });
+          return NOT_STARTED;
         }
         return;
       }
@@ -441,12 +445,12 @@ export function AppShell() {
         void chatRun.startChatRun(prompt, options);
         return;
       }
-      if (freshRunPendingRef.current) return;
+      if (freshRunPendingRef.current) return NOT_STARTED;
       freshRunPendingRef.current = true;
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
           const freshSessionId = await createFreshHomeSession();
-          if (!freshSessionId) return;
+          if (!freshSessionId) return NOT_STARTED;
           homeResetSessionRef.current = freshSessionId;
           if (currentSessionRunActive || gui.isDetachedSession?.(freshSessionId)) {
             // The running session stays the server's current one, so route to
@@ -468,6 +472,7 @@ export function AppShell() {
         gui.setToast("The active session changed before your message was sent. Please resend.", {
           destructive: true,
         });
+        return NOT_STARTED;
       } finally {
         freshRunPendingRef.current = false;
       }
