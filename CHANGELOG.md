@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The GUI attach menu greys out a portfolio with no holdings, a watchlist with no symbols, and "Latest report" before any report exists, with the reason under each, and a send whose attachment emptied after it was picked now says which one and what to do.
+
 - The options screener's final answer now sees your own wording, so questions it does not capture as settings, such as your profit or loss if the stock falls by a given amount, get answered instead of dropped.
 
 - Protective-put answers that show dollar profit/loss at expiry prices now use a checked payoff scenarios table, and a wrong scenario figure or a dollar P/L claim in prose sends the answer back for one correction.

@@ -369,8 +369,7 @@ export function ChatPanel({
       setToast={setToast}
       pendingAttachments={pendingAttachments}
       attachmentsEnabled={attachmentsEnabled}
-      portfolios={marketState.state?.portfolios}
-      watchlists={marketState.state?.watchlists}
+      marketState={marketState.state}
       onAddAttachment={addAttachment}
       onRemoveAttachment={removeAttachment}
       onManageModelKeys={onOpenModelSetup}
