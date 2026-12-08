@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetConfigCache } from "../../../src/config.js";
 import { httpGet } from "../../../src/infra/http-client.js";
 import {
   agentToolToPiTool,
@@ -235,5 +236,76 @@ describe("tool adapter", () => {
       const registered = new Set(getAllTools().map((tool) => tool.name));
       for (const name of READ_ONLY_TOOL_NAMES) expect(registered.has(name)).toBe(true);
     });
+  });
+});
+
+describe("tool output secret redaction", () => {
+  // Fake key; "123456" is one of its 6-character runs.
+  const FAKE_FINNHUB_KEY = "ZZTESTKEY123456WXYZ";
+
+  function toolReturning(execute: () => Promise<unknown>) {
+    return agentToolToPiTool({
+      name: "fake_tool",
+      label: "Fake Tool",
+      description: "A fake tool for redaction tests",
+      parameters: Type.Object({}),
+      execute: execute as never,
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("FINNHUB_API_KEY", FAKE_FINNHUB_KEY);
+    resetConfigCache();
+  });
+
+  afterEach(() => {
+    resetConfigCache();
+  });
+
+  it("strips a configured key from a thrown provider error", async () => {
+    const tool = toolReturning(() =>
+      Promise.reject(
+        new Error(
+          `Failed to parse URL from https://finnhub.io/api/v1/company-news?symbol=AAPL&token=${FAKE_FINNHUB_KEY}`,
+        ),
+      ),
+    );
+
+    const error = await tool.execute("call-1", {}, undefined, undefined, {} as never).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("https://finnhub.io/api/v1/company-news");
+    expect((error as Error).message).not.toContain("ZZTESTKEY");
+    expect((error as Error).stack ?? "").not.toContain("ZZTESTKEY");
+  });
+
+  it("strips a configured key from tool content and details", async () => {
+    const tool = toolReturning(() =>
+      Promise.resolve({
+        content: [{ type: "text", text: `Finnhub: request with key ${FAKE_FINNHUB_KEY} failed` }],
+        details: { warnings: [`Finnhub token=${FAKE_FINNHUB_KEY}`], count: 3 },
+      }),
+    );
+
+    const result = await tool.execute("call-2", {}, undefined, undefined, {} as never);
+
+    expect(JSON.stringify(result)).not.toContain(FAKE_FINNHUB_KEY);
+    expect(result.content[0]).toMatchObject({ type: "text" });
+    expect((result.details as { count: number }).count).toBe(3);
+  });
+
+  it("leaves market data that shares a short run with a key unchanged", async () => {
+    const output = {
+      content: [{ type: "text", text: "Volume: 123456 shares" }],
+      details: { volume: "123456", closes: [101.5, 102.25] },
+    };
+    const tool = toolReturning(() => Promise.resolve(output));
+
+    const result = await tool.execute("call-3", {}, undefined, undefined, {} as never);
+
+    expect(result).toEqual(output);
   });
 });

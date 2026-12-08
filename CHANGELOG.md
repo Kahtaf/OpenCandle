@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Provider error text no longer exposes your API keys: a configured key, any run of 6 or more of its characters, and `apikey=`, `api_key=`, `token=` or `key=` values in URLs are replaced with `[REDACTED]` before tool output reaches the model, session files or the GUI, so an Alpha Vantage rate-limit message that quotes your key no longer leaks it.
+
 - The sentiment summary's trend line and `get_sentiment_trend` group records by day again, so several fetches on the same day count as one point instead of one point per second.
 
 - A reloaded GUI chat no longer shows a "Model response ended without visible text or tool calls" card above a reply that the same turn produced after an empty one, such as after Pi compacts an overflowing context; an empty reply with no answer after it still shows the card with Retry.
