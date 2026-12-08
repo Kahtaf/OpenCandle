@@ -1,6 +1,7 @@
 import { parseDteTarget } from "../routing/defaults.js";
 import { areLikelyFundOrIndexSymbols, isFundOrIndexAssetScope } from "../routing/fund-symbols.js";
 import { isLongInvestmentHorizon, riskLookbackInstruction } from "../routing/horizon.js";
+import { portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { RouterOutput } from "../routing/router-types.js";
 import type {
   CompareAssetsSlots,
@@ -152,15 +153,6 @@ function formatSlotValue(value: unknown): string {
 
 export function buildPortfolioPrompt(resolution: SlotResolution<PortfolioSlots>): string {
   const { resolved: s, sources } = resolution;
-  const normalizedScope = s.assetScope.toLowerCase();
-  const isStocksOnly = /(?:^|_)stocks?_only(?:$|_)/.test(normalizedScope);
-  const isStocksAndEtfs = normalizedScope.includes("stocks_and_etfs");
-  const isStocksAndCrypto = normalizedScope.includes("stocks_and_crypto");
-  const isFundBuildingBlocks =
-    (!isStocksAndEtfs && normalizedScope.includes("etf")) ||
-    normalizedScope.includes("fund") ||
-    normalizedScope.includes("building_blocks");
-
   const disclosureBlock = buildDisclosureBlock(
     {
       budget: formatBudget(s.budget),
@@ -173,33 +165,6 @@ export function buildPortfolioPrompt(resolution: SlotResolution<PortfolioSlots>)
     sources as Record<string, SlotSource | undefined>,
   );
 
-  const candidateInstruction = isStocksOnly
-    ? `Identify exactly ${s.positionCount} individual listed common-stock candidates. Exclude ETFs, funds, indexes, cryptocurrencies, commodities, and cash products.`
-    : isStocksAndEtfs
-      ? `Identify exactly ${s.positionCount} candidates drawn only from individual listed stocks and exchange-traded funds. Exclude cryptocurrencies and commodity spot products.`
-      : isStocksAndCrypto
-        ? `Identify exactly ${s.positionCount} candidates drawn only from individual listed stocks and cryptocurrencies. Exclude ETFs and mutual funds.`
-        : isFundBuildingBlocks
-          ? `Identify exactly ${s.positionCount} diversified fund/ETF building-block candidates appropriate for a ${s.riskProfile} ${s.timeHorizon} portfolio.`
-          : `Identify exactly ${s.positionCount} diverse candidates appropriate for a ${s.riskProfile} ${s.timeHorizon} portfolio.`;
-
-  const toolSteps = isFundBuildingBlocks
-    ? `1. Identify ${s.positionCount} diversified fund/ETF building-block candidates appropriate for a ${s.riskProfile} ${s.timeHorizon} portfolio.
-   Include distinct asset-class roles such as core domestic equity, international equity, fixed income, short-duration or cash-like stability, and inflation-sensitive ballast when appropriate.
-2. Use get_stock_quote for each candidate to get its current price.`
-    : isStocksAndEtfs
-      ? `1. ${candidateInstruction}
-2. Use get_stock_quote for each candidate to get its current price.
-3. Use get_company_overview only for individual-stock candidates; do not require company fundamentals for ETF candidates.`
-      : isStocksAndCrypto
-        ? `1. ${candidateInstruction}
-   Label every candidate as stock or cryptocurrency. For cryptocurrency candidates, include the canonical CoinGecko id used by the crypto tools.
-2. For each stock candidate, use get_stock_quote for the current price and get_company_overview for fundamentals.
-3. For each cryptocurrency candidate, use get_crypto_price with its canonical CoinGecko id for the current price.`
-        : `1. ${candidateInstruction}
-2. Use get_stock_quote for each candidate to get its current price.
-3. Use get_company_overview for fundamentals on each candidate.`;
-
   return `${currentDateLine()}
 
 Identify candidate holdings under these parameters:
@@ -211,7 +176,7 @@ Identify candidate holdings under these parameters:
 - Max single position: ${s.maxSinglePositionPct}%${tag(sources.maxSinglePositionPct)}
 
 Steps:
-${toolSteps}
+${portfolioCandidateSteps(s)}
 
 Candidate selection guardrails:
 - Treat asset scope and position count as hard constraints, not preferences.
@@ -227,6 +192,37 @@ ${ASSUMPTIONS_RESPONSE_INSTRUCTION}
 - Report exactly ${s.positionCount} candidates. For each candidate give: symbol (and asset class or intended role), the current price returned by the quote tool and its as-of date, and one line of supporting evidence from the returned data.
 - Base every price and fundamental only on successful tool results. If a candidate's data is unavailable, name it as a data gap instead of filling it in.
 - Do not present a final allocation table, portfolio recommendation, risk metrics, or implementation notes in this step; the risk review and synthesis steps produce those.`;
+}
+
+function portfolioCandidateSteps(s: PortfolioSlots): string {
+  const n = s.positionCount;
+  switch (portfolioUniverse(s.assetScope)) {
+    case "stocks_only":
+      return `1. Identify exactly ${n} individual listed common-stock candidates. Exclude ETFs, funds, indexes, cryptocurrencies, commodities, and cash products.
+2. Use get_stock_quote for each candidate to get its current price.
+3. Use get_company_overview for fundamentals on each candidate.`;
+    case "stocks_and_etfs":
+      return `1. Identify exactly ${n} candidates drawn only from individual listed stocks and exchange-traded funds. Exclude cryptocurrencies and commodity spot products.
+2. Use get_stock_quote for each candidate to get its current price.
+3. Use get_company_overview only for individual-stock candidates; do not require company fundamentals for ETF candidates.`;
+    case "stocks_and_crypto":
+      return `1. Identify exactly ${n} candidates drawn only from individual listed stocks and cryptocurrencies. Exclude ETFs and mutual funds.
+   Label every candidate as stock or cryptocurrency. For cryptocurrency candidates, include the canonical CoinGecko id used by the crypto tools.
+2. For each stock candidate, use get_stock_quote for the current price and get_company_overview for fundamentals.
+3. For each cryptocurrency candidate, use get_crypto_price with its canonical CoinGecko id for the current price.`;
+    case "crypto_only":
+      return `1. Identify exactly ${n} cryptocurrency candidates. Exclude stocks, ETFs, funds, and other non-crypto assets.
+   For every candidate, include the canonical CoinGecko id used by the crypto tools.
+2. Use get_crypto_price with each candidate's canonical CoinGecko id for the current price.`;
+    case "fund_building_blocks":
+      return `1. Identify ${n} diversified fund/ETF building-block candidates appropriate for a ${s.riskProfile} ${s.timeHorizon} portfolio.
+   Include distinct asset-class roles such as core domestic equity, international equity, fixed income, short-duration or cash-like stability, and inflation-sensitive ballast when appropriate.
+2. Use get_stock_quote for each candidate to get its current price.`;
+    case "open":
+      return `1. Identify exactly ${n} diverse candidates appropriate for a ${s.riskProfile} ${s.timeHorizon} portfolio.
+2. Use get_stock_quote for each candidate to get its current price.
+3. Use get_company_overview for fundamentals on each candidate.`;
+  }
 }
 
 export function buildOptionsScreenerPrompt(

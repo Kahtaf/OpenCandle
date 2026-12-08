@@ -41,6 +41,7 @@
 - Price sparklines are drawn in the colour of the change shown beside them, and a slightly stale chart now shows dimmed with an "out of date" note instead of "Unavailable".
 - GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
 
+- Portfolio requests for crypto, stocks and crypto, or stocks build within that asset scope instead of defaulting to an ETF portfolio, and crypto-only portfolios are priced and risk-checked with crypto market data.
 - Mixed stock and crypto portfolio builds complete when the allocation table names crypto positions by their provider ids, such as bitcoin, and count a coin listed under both its id and ticker as one duplicated holding.
 - Stock quotes show the market cap Yahoo Finance reports, and say the market cap is unavailable from the provider instead of showing N/A.
 
