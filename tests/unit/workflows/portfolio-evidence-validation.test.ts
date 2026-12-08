@@ -179,6 +179,35 @@ describe("createPortfolioEvidenceValidation", () => {
     expect(errors).toEqual([]);
   });
 
+  it("does not accept stock risk tools as risk evidence for a crypto-only scope", () => {
+    const validation = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "crypto_only",
+    });
+
+    const errors = validation.validate(
+      "Risk reviewed.",
+      context([toolEvidence("analyze_risk", "ok"), toolEvidence("analyze_correlation", "ok")]),
+    );
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/no usable risk or correlation evidence/i);
+  });
+
+  it("accepts crypto history as risk evidence for an unrecognized scope that mentions crypto", () => {
+    const validation = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "crypto_heavy_growth",
+    });
+
+    const errors = validation.validate(
+      "Risk reviewed.",
+      context([toolEvidence("get_crypto_history", "ok")]),
+    );
+
+    expect(errors).toEqual([]);
+  });
+
   it("does not count crypto history as risk evidence for a stock-only scope", () => {
     const validation = createPortfolioEvidenceValidation({
       step: "risk_review",
@@ -245,6 +274,20 @@ describe("createPortfolioEvidenceValidation", () => {
 
     expect(prompt).toMatch(/analyze_risk/i);
     expect(prompt).toMatch(/get_crypto_history/i);
+    expect(prompt).toMatch(/do not (?:invent|fabricate)/i);
+  });
+
+  it("asks a crypto-only risk repair for crypto history instead of stock risk tools", () => {
+    const validation = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "crypto_only",
+    });
+
+    const prompt = validation.repairPrompt(validation.validate("draft", context([])));
+
+    expect(prompt).toContain("crypto_only");
+    expect(prompt).toMatch(/call get_crypto_history/i);
+    expect(prompt).not.toMatch(/analyze_risk|analyze_correlation/);
     expect(prompt).toMatch(/do not (?:invent|fabricate)/i);
   });
 });
