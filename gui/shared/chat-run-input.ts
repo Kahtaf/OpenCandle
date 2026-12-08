@@ -30,6 +30,13 @@ const MAX_IMAGE_COUNT = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_SAVED_STATE_ATTACHMENTS = 8;
 const MAX_DISPATCHED_PROMPT_LENGTH = 64 * 1024;
+// The run route sends this as its 400 error and the composer shows it as the
+// toast, so it names what is missing in the user's terms.
+const EMPTY_ATTACHMENT_REASON: Record<ChatRunAttachmentInput["kind"], string> = {
+  portfolio: "This portfolio has no holdings yet.",
+  watchlist: "This watchlist has no symbols yet.",
+  report: "There is no report yet.",
+};
 const WORKFLOW_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:[./-][A-Z]{1,2})?$/;
 
 export function shouldPersistOriginalInputMarker(
@@ -120,7 +127,11 @@ export function buildDispatchedPromptFromState(
   if (parsed.prompt.startsWith("/") || parsed.attachments.length === 0) return parsed.prompt;
   const blocks = parsed.attachments.map((attachment) => {
     const lines = attachmentSummaryLines(service, attachment);
-    if (lines.length === 0) throw new Error(`${attachment.kind} attachment was empty`);
+    if (lines.length === 0) {
+      throw new Error(
+        `${EMPTY_ATTACHMENT_REASON[attachment.kind]} Remove it from your message and send again.`,
+      );
+    }
     return `[Attached by user — ${attachment.kind}]\n${lines.join("\n")}`;
   });
   const dispatched = [parsed.prompt, ...blocks].join("\n\n");
@@ -161,7 +172,7 @@ function attachmentSummaryLines(
     attachment.id === "latest"
       ? reports[0]
       : reports.find((candidate) => candidate.id === Number(attachment.id));
-  if (!report) throw new Error("Unknown report attachment");
+  if (!report && attachment.id !== "latest") throw new Error("Unknown report attachment");
   return formatLatestReportSummary(report);
 }
 

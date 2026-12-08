@@ -41,3 +41,38 @@ export function portfolioAttachmentForOption(portfolio) {
     label: `Portfolio: ${option.name || "Default"}`,
   };
 }
+
+/**
+ * Saved context the composer attach menu offers. Each option carries why it
+ * cannot be attached yet, or null: the run route rejects an empty portfolio or
+ * watchlist and a missing report, so the menu must never let one be picked.
+ */
+export function attachMenuOptions(marketState) {
+  const loaded = marketState?.loaded === true;
+  const reason = (count, emptyReason) => {
+    if (!loaded) return "Loading…";
+    return count > 0 ? null : emptyReason;
+  };
+  const lotCounts = countBy(marketState?.portfolio, "portfolioId");
+  const itemCounts = countBy(marketState?.watchlist, "watchlistId");
+  return {
+    portfolios: normalizePortfolioOptions(marketState?.portfolios).map((option) => ({
+      ...option,
+      unavailableReason: reason(lotCounts.get(option.id) ?? 0, "No holdings yet"),
+    })),
+    watchlists: normalizeWatchlistOptions(marketState?.watchlists).map((option) => ({
+      ...option,
+      unavailableReason: reason(itemCounts.get(option.id) ?? 0, "No symbols yet"),
+    })),
+    latestReportUnavailableReason: reason(marketState?.reportRuns?.length ?? 0, "No report yet"),
+  };
+}
+
+function countBy(rows, key) {
+  const counts = new Map();
+  for (const row of rows ?? []) {
+    const id = String(row?.[key]);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
