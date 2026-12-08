@@ -59,11 +59,16 @@ const scenarios: Scenario[] = [
 
 const FOLLOW_UP = "Follow-up: what about the 215 strike?";
 
+// Wednesday 17:00 ET, the after-hours session the after-hours fixture was
+// captured in. The follow-up notice restates its session from the clock.
+const AFTER_HOURS_NOW = new Date("2026-05-20T21:00:00.000Z");
+
 describe("real session non-live option quote notice", () => {
   it.each(scenarios)(
     "$name: deterministic notice, no model repair",
     { timeout: 20_000 },
     async (scenario) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: AFTER_HOURS_NOW });
       const home = mkdtempSync(join(tmpdir(), "oc-quote-gate-"));
       vi.stubEnv("OPENCANDLE_HOME", home);
       cache.clear();
@@ -182,7 +187,7 @@ describe("real session non-live option quote notice", () => {
           // so it gets its own notice, restated for the current session.
           expect(notices).toHaveLength(2);
           expect(JSON.stringify((notices[1] as { content: unknown }).content)).toContain(
-            "Option prices shown are from the last regular session and are not executable now.",
+            AFTER_HOURS_NOTICE,
           );
         } else if (scenario.expectedNotice) {
           expect(notices).toHaveLength(1);
@@ -212,6 +217,7 @@ describe("real session non-live option quote notice", () => {
         guard.restore();
         await server.stop();
         vi.unstubAllEnvs();
+        vi.useRealTimers();
         cache.clear();
         clearCrumbCache();
         rmSync(home, { recursive: true, force: true });

@@ -8,6 +8,8 @@ import globalQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.js
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
+import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
+import vodV7QuoteFixture from "../../fixtures/yahoo/VOD.L-v7-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
 
@@ -86,6 +88,38 @@ describe("get_stock_quote tool", () => {
       type: "text",
       text: expect.stringContaining("Market Cap: $3.16T"),
     });
+  });
+
+  it("labels a London quote in pounds, not dollars, with Yahoo's GBP market cap", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(vodChartFixture)));
+    yahooFinanceMock.quote.mockResolvedValue(vodV7QuoteFixture.quoteResponse.result[0]);
+
+    const result = await stockQuoteTool.execute("call-vod", { symbol: "VOD.L" });
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(result.details?.currency).toBe("GBP");
+    expect(result.details?.marketCap).toBe(25024329728);
+    expect(text.text).not.toContain("$");
+    expect(text.text).toContain("VOD.L: GBP 1.08 (-0.41%)");
+    expect(text.text).toContain("Market Cap: GBP 25.02B");
+    expect(text.text).toContain("52W Range: GBP 0.93 - GBP 1.32");
+  });
+
+  it("says the currency is unreported instead of assuming dollars", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    const response = structuredClone(quoteFixture) as { chart: { result: { meta: object }[] } };
+    delete (response.chart.result[0].meta as { currency?: string }).currency;
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(response)));
+
+    const result = await stockQuoteTool.execute("call-no-currency", { symbol: "AAPL" });
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(text.text).not.toContain("$");
+    expect(text.text).toContain("AAPL: 178.72 (+2.07%)");
+    expect(text.text).toContain("Currency: not reported by Yahoo Finance");
   });
 
   it("says the market cap is unavailable from Yahoo Finance when Yahoo omits it", async () => {
@@ -188,6 +222,10 @@ describe("get_stock_quote tool", () => {
       type: "text",
       text: expect.stringContaining("Market Cap: unavailable from Alpha Vantage"),
     });
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+    expect(text.text).not.toContain("$");
+    expect(text.text).toContain("Currency: not reported by Alpha Vantage");
     const urls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
     expect(urls.some((u: string) => u.includes("query1.finance.yahoo.com"))).toBe(true);
     expect(urls.some((u: string) => u.includes("alphavantage.co"))).toBe(true);
