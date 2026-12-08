@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The sentiment summary's trend line and `get_sentiment_trend` group records by day again, so several fetches on the same day count as one point instead of one point per second.
+
 - A reloaded GUI chat no longer shows a "Model response ended without visible text or tool calls" card above a reply that the same turn produced after an empty one, such as after Pi compacts an overflowing context; an empty reply with no answer after it still shows the card with Retry.
 
 - The sentiment summary's price context dates a quote by its market time, as the stock quote tool does, so a Friday close seen on a weekend or after a later session reads as the last available price instead of a fresh quote stamped with the fetch time.
