@@ -1,3 +1,5 @@
+import type { CustomMessageEntry } from "@earendil-works/pi-coding-agent";
+
 export type ChatRole = "user" | "assistant" | "system";
 
 export interface MessageTextContent {
@@ -164,4 +166,30 @@ export function createChatRenderState(): ChatRenderState {
     thinking: new Map(),
     gaps: [],
   };
+}
+
+/** A Pi custom message, as a session entry or as a live `role: "custom"` message. */
+export interface CustomMessageSource {
+  customType: string;
+  content: CustomMessageEntry["content"];
+  details?: unknown;
+}
+
+/** The one transcript mapping for custom messages, shared by the live and reload paths. */
+export function customMessageEvent(
+  source: CustomMessageSource,
+  messageId: string,
+): Omit<Extract<ChatEvent, { type: "custom.message" }>, "seq" | "sessionId"> {
+  return {
+    type: "custom.message",
+    messageId,
+    customType: source.customType || "custom",
+    content: [{ type: "text", text: customMessageText(source.content) }],
+    details: source.details,
+  };
+}
+
+function customMessageText(content: CustomMessageEntry["content"]): string {
+  if (typeof content === "string") return content;
+  return content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
