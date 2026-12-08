@@ -8,6 +8,7 @@ import {
   createDetachedSessionRegistry,
   createInitialGuiSessionManager,
 } from "../../../gui/server/gui-session-manager.js";
+import { createGuiRunRegistry } from "../../../gui/server/run-cancellation.js";
 import { writerLockScopeForSession } from "../../../gui/server/writer-lock.js";
 
 describe("createInitialGuiSessionManager", () => {
@@ -98,5 +99,27 @@ describe("createDetachedSessionRegistry", () => {
     expect(registry.get(first.getSessionId())).toBeUndefined();
     expect(registry.get(second.getSessionId())).toBe(second);
     expect(registry.get(third.getSessionId())).toBe(third);
+  });
+
+  it("keeps an unsent session whose first run is still in flight when the bound is reached", () => {
+    const runs = createGuiRunRegistry();
+    const registry = createDetachedSessionRegistry({ limit: 2, hasActiveRun: runs.has });
+    const cwd = mkdtempSync(join(tmpdir(), "opencandle-gui-cwd-"));
+    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-gui-sessions-"));
+    const running = registry.create(cwd, sessionDir);
+    const run = runs.start({ sessionId: running.getSessionId(), actionId: "chat-1" });
+    const idle = registry.create(cwd, sessionDir);
+    const newest = registry.create(cwd, sessionDir);
+
+    expect(registry.get(running.getSessionId())).toBe(running);
+    expect(registry.get(idle.getSessionId())).toBeUndefined();
+    expect(registry.get(newest.getSessionId())).toBe(newest);
+
+    // Once the run ends the session is an ordinary eviction candidate again.
+    if (run) runs.finish(run);
+    const after = registry.create(cwd, sessionDir);
+    expect(registry.get(running.getSessionId())).toBeUndefined();
+    expect(registry.get(newest.getSessionId())).toBe(newest);
+    expect(registry.get(after.getSessionId())).toBe(after);
   });
 });
