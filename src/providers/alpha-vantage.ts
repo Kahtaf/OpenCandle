@@ -46,8 +46,12 @@ function throwIfApiMessage(data: unknown): void {
   if (/premium|entitlement|subscription/.test(normalized)) {
     throw new Error("Alpha Vantage entitlement unavailable: premium access required");
   }
-  if (normalized.includes("invalid api")) {
+  if (normalized.includes("invalid api key")) {
     throw new ProviderCredentialError("alpha_vantage", "stale");
+  }
+  // Alpha Vantage accepts any key string; "Invalid API call" means it rejected the symbol.
+  if (normalized.includes("invalid api call")) {
+    throw new Error("Alpha Vantage rejected the symbol (Invalid API call)");
   }
   throw new Error(`Alpha Vantage error: ${message}`);
 }
@@ -342,7 +346,11 @@ export async function getDailyHistory(
         close: parseFloat(bar["4. close"]) || 0,
         volume: parseInt(bar["5. volume"], 10) || 0,
       }))
+      .filter((bar) => Number.isFinite(bar.close) && bar.close > 0)
       .sort((a, b) => a.date.localeCompare(b.date));
+    if (sorted.length === 0) {
+      throw new Error(`Alpha Vantage: No usable daily closes for ${symbol}`);
+    }
 
     // Count-based slicing for ytd is only an estimate (ignores holidays and
     // the starting weekday) and can leak prior-year bars; filter by date.

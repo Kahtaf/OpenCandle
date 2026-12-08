@@ -145,7 +145,19 @@ export function RiskCard({ message, header, text }) {
           tone="destructive"
         />
       </div>
+      <Caveats items={d.caveats} />
     </ToolCard>
+  );
+}
+
+function Caveats({ items }) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return (
+    <ul className="grid gap-1 text-xs text-muted-foreground">
+      {items.map((caveat) => (
+        <li key={caveat}>{caveat}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -227,6 +239,7 @@ export function CorrelationCard({ message, header, text }) {
           ))}
         </ul>
       ) : null}
+      <Caveats items={d?.caveats} />
     </ToolCard>
   );
 }
