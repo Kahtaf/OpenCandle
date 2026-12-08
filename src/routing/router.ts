@@ -12,7 +12,7 @@ import {
   selectToolBundles,
   workflowRequiredSlots,
 } from "./route-manifest.js";
-import { buildRouterPrompt } from "./router-prompt.js";
+import { ASSET_SCOPES, buildRouterPrompt } from "./router-prompt.js";
 import type {
   RouterDiagnostic,
   RouterInputContext,
@@ -194,6 +194,8 @@ function validateEntities(raw: unknown): ExtractedEntities {
   ) {
     out.maxSinglePositionPct = e.maxSinglePositionPct;
   }
+  const assetScope = knownAssetScope(e.assetScope);
+  if (assetScope) out.assetScope = assetScope;
   if (typeof e.riskProfile === "string") out.riskProfile = e.riskProfile;
   if (e.direction === "bullish" || e.direction === "bearish") out.direction = e.direction;
   if (typeof e.dteHint === "string") out.dteHint = e.dteHint;
@@ -285,7 +287,7 @@ export function postProcessRouterOutput(
       maxPremium: output.entities.maxPremium ?? extracted.maxPremium,
       timeHorizon: authoritativeTimeHorizon ?? output.entities.timeHorizon,
       riskProfile: resolvedRiskProfile,
-      assetScope: output.entities.assetScope ?? extracted.assetScope,
+      assetScope: extracted.assetScope ?? output.entities.assetScope,
       positionCount: output.entities.positionCount ?? extracted.positionCount,
       maxSinglePositionPct: output.entities.maxSinglePositionPct ?? extracted.maxSinglePositionPct,
       compareMetrics: mergeStringArrays(output.entities.compareMetrics, extracted.compareMetrics),
@@ -1319,6 +1321,12 @@ const ASSET_SCOPE_SYNONYMS: Record<string, string> = {
 function canonicalAssetScope(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   return ASSET_SCOPE_SYNONYMS[value.toLowerCase()];
+}
+
+function knownAssetScope(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const scope = canonicalAssetScope(value) ?? value.toLowerCase();
+  return (ASSET_SCOPES as readonly string[]).includes(scope) ? scope : undefined;
 }
 
 function canonicalizeAssetScopeVocabulary(output: RouterOutput): RouterOutput {

@@ -1,3 +1,4 @@
+import { portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { EvidenceRecord, ToolEvidenceOutcome } from "../runtime/evidence.js";
 import type { PromptOutputValidation, PromptValidationContext } from "../runtime/prompt-step.js";
 
@@ -98,11 +99,14 @@ const PRICING_EVIDENCE_TOOLS = new Set([
 ]);
 
 const STOCK_RISK_EVIDENCE_TOOLS = new Set(["analyze_risk", "analyze_correlation"]);
-const CRYPTO_RISK_EVIDENCE_TOOLS = new Set([
+const MIXED_RISK_EVIDENCE_TOOLS = new Set([
   "analyze_risk",
   "analyze_correlation",
   "get_crypto_history",
 ]);
+// analyze_risk annualizes with 252 trading days, which misstates 24/7 crypto
+// series, so a crypto-only review must rest on crypto history.
+const CRYPTO_RISK_EVIDENCE_TOOLS = new Set(["get_crypto_history"]);
 
 /**
  * Build an absent-evidence guard for one portfolio workflow step.
@@ -157,9 +161,17 @@ const RISK_EVIDENCE_GAP_DISCLOSURE =
   "Risk check incomplete: risk metrics were unavailable from the data provider, so volatility, drawdown, and correlation were not checked for this portfolio draft. Treat the allocation as unverified and review each position's risk before investing.";
 
 function riskEvidenceTools(assetScope: string): Set<string> {
-  return assetScope.toLowerCase().includes("crypto")
-    ? CRYPTO_RISK_EVIDENCE_TOOLS
-    : STOCK_RISK_EVIDENCE_TOOLS;
+  switch (portfolioUniverse(assetScope)) {
+    case "crypto_only":
+      return CRYPTO_RISK_EVIDENCE_TOOLS;
+    case "stocks_and_crypto":
+      return MIXED_RISK_EVIDENCE_TOOLS;
+    default:
+      // An unrecognized scope that mentions crypto may still hold coins.
+      return assetScope.toLowerCase().includes("crypto")
+        ? MIXED_RISK_EVIDENCE_TOOLS
+        : STOCK_RISK_EVIDENCE_TOOLS;
+  }
 }
 
 /** Outcomes of the captured calls to `tools`, in capture order. */
@@ -191,6 +203,10 @@ function buildPortfolioEvidenceRepairPrompt(
   if (options.step === "fetch_candidates") {
     lines.push(
       `Call get_stock_quote for the stock or ETF candidates now (use get_crypto_price for cryptocurrency candidates), then return the complete revised candidate selection. Base every price only on a successful tool result; if a price is unavailable, say so. Do not invent or fabricate prices, and keep the hard asset scope ${scope}.`,
+    );
+  } else if (portfolioUniverse(options.assetScope) === "crypto_only") {
+    lines.push(
+      `Call get_crypto_history with each cryptocurrency position's canonical CoinGecko id now, then return the complete revised risk review. Do not invent or fabricate volatility, drawdown, or correlation numbers, and keep the hard asset scope ${scope}.`,
     );
   } else {
     lines.push(

@@ -4,7 +4,7 @@ import {
 } from "../prompts/workflow-prompts.js";
 import type { OptionsScreenerSlots, SlotResolution } from "../routing/types.js";
 import type { WorkflowDefinition } from "../runtime/prompt-step.js";
-import { promptStep } from "../runtime/prompt-step.js";
+import { promptStep, userRequestSection } from "../runtime/prompt-step.js";
 import {
   buildProtectivePutSizingContract,
   createProtectivePutValidation,
@@ -12,6 +12,7 @@ import {
 
 export function buildOptionsScreenerWorkflowDefinition(
   resolution: SlotResolution<OptionsScreenerSlots>,
+  userRequest: string,
 ): WorkflowDefinition {
   const s = resolution.resolved;
   const isProtectivePutContext = s.optionStrategy === "protective_put";
@@ -112,7 +113,9 @@ ${protectivePutFallback}
 Length constraints:
 - Max 1 sentence explaining the #1 pick.
 - Risk section: max 3 bullets.
-- ${isProtectivePutContext && s.shareQuantity !== undefined ? "Keep prose concise; allow up to 45 lines to preserve both the position-sizing and premium calculation tables." : "Keep total response under 30 lines."}`,
+- ${isProtectivePutContext && s.shareQuantity !== undefined ? "Keep prose concise; allow up to 45 lines to preserve both the position-sizing and premium calculation tables." : "Keep total response under 30 lines."}
+
+${userRequestSection(userRequest)}`,
         {
           requiredInputs: ["option_chain"],
           expectedOutputs: ["ranked_contracts"],
