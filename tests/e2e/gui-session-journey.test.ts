@@ -712,6 +712,7 @@ describe("GUI session journey", () => {
 
   it("New chat during a held run starts a second session that completes while the first keeps streaming", async () => {
     const page = harness.page;
+    const snapshotRuns = watchSessionSnapshotRuns(page);
     await page.goto(harness.baseUrl, { waitUntil: "networkidle" });
 
     // Session A: a run held mid native answer stream.
@@ -731,6 +732,7 @@ describe("GUI session journey", () => {
     await expect(page.getByRole("button", { name: "Stop response" }).count()).resolves.toBe(0);
 
     // B's run is admitted and completes while A is still held.
+    await recordComposerLabels(page);
     await submitPrompt(page, QUOTE_PROMPT);
     await expectVisible(
       page.getByText("AAPL is trading at $189.42 as of 2026-07-15T20:00:00.000Z.").first(),
@@ -739,6 +741,14 @@ describe("GUI session journey", () => {
     await waitForRunIdle(page);
     expect(sessionIdFromUrl(page)).toBe(sessionB);
     expect(hasCompletedNvdaAnswer(harness.readSessionEntries(sessionA))).toBe(false);
+    // The server releases B's run only after its stream ended. Until that
+    // release reaches the page, a snapshot still naming the finished run must
+    // not bring Stop back (#393).
+    await waitForCondition(() => {
+      const runs = snapshotRuns.get(sessionB) ?? [];
+      return runs.some((run) => run !== null) && runs.at(-1) === null;
+    }, 15_000);
+    expect(await composerLabels(page)).toEqual(["Send message", "Stop response", "Send message"]);
 
     // A's stream was not disrupted: releasing the hold completes it normally.
     answerHold.release();
@@ -1487,6 +1497,50 @@ async function expectStoppedTurn(page: Page): Promise<void> {
 async function submitPrompt(page: Page, text: string): Promise<void> {
   await page.getByLabel("Message OpenCandle").fill(text);
   await page.getByRole("button", { name: "Send message" }).click();
+}
+
+/** The `activeRun` of every session snapshot the page receives, in order, per session. */
+function watchSessionSnapshotRuns(page: Page): Map<string, unknown[]> {
+  const runs = new Map<string, unknown[]>();
+  page.on("websocket", (socket) => {
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(String(payload)) as {
+        type?: string;
+        sessionId?: string;
+        activeRun?: unknown;
+      };
+      if (message.type !== "session.snapshot" || !message.sessionId) return;
+      runs.set(message.sessionId, [...(runs.get(message.sessionId) ?? []), message.activeRun]);
+    });
+  });
+  return runs;
+}
+
+type ComposerLabelWindow = { __composerLabels?: string[] };
+
+/** Records every label the composer's Send/Stop control shows from now on. */
+async function recordComposerLabels(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const labels: string[] = [];
+    (window as ComposerLabelWindow).__composerLabels = labels;
+    const record = () => {
+      const label = document.querySelector('button[aria-label="Stop response"]')
+        ? "Stop response"
+        : "Send message";
+      if (labels.at(-1) !== label) labels.push(label);
+    };
+    record();
+    new MutationObserver(record).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["aria-label"],
+    });
+  });
+}
+
+async function composerLabels(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as ComposerLabelWindow).__composerLabels ?? []);
 }
 
 async function waitForRunIdle(page: Page): Promise<void> {
