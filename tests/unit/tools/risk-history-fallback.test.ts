@@ -136,4 +136,22 @@ describe("risk tools use the stock history fallback chain", () => {
     expect(result.details).toBeNull();
     expect(textOf(result)).toContain("Risk analysis unavailable for NOPE");
   });
+
+  it("analyze_risk ignores Alpha Vantage bars with a missing or non-finite close", async () => {
+    const series = structuredClone(avDailyCompact["Time Series (Daily)"]) as Record<
+      string,
+      Record<string, string>
+    >;
+    const dates = Object.keys(series);
+    series[dates[10]]["4. close"] = "";
+    series[dates[20]]["4. close"] = "Infinity";
+    stubProviders(new Set(["AAPL"]), { ...avDailyCompact, "Time Series (Daily)": series });
+
+    const result = await riskAnalysisTool.execute("risk-av-sparse", { symbol: "AAPL" });
+
+    expect(result.details?.provider).toBe("alphavantage");
+    expect(textOf(result)).toContain(`${dates.length - 2} days)`);
+    expect(result.details?.maxDrawdown).toBeLessThan(0.5);
+    expect(Number.isFinite(result.details?.annualizedVolatility)).toBe(true);
+  });
 });
