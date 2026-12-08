@@ -122,4 +122,18 @@ describe("createDetachedSessionRegistry", () => {
     expect(registry.get(newest.getSessionId())).toBe(newest);
     expect(registry.get(after.getSessionId())).toBe(after);
   });
+
+  it("keeps the session it just created when every older session has a run in flight", () => {
+    const runs = createGuiRunRegistry();
+    const registry = createDetachedSessionRegistry({ limit: 1, hasActiveRun: runs.has });
+    const cwd = mkdtempSync(join(tmpdir(), "opencandle-gui-cwd-"));
+    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-gui-sessions-"));
+    const running = registry.create(cwd, sessionDir);
+    runs.start({ sessionId: running.getSessionId(), actionId: "chat-1" });
+
+    const created = registry.create(cwd, sessionDir);
+
+    expect(registry.get(running.getSessionId())).toBe(running);
+    expect(registry.get(created.getSessionId())).toBe(created);
+  });
 });
