@@ -344,6 +344,9 @@ export async function getDailyHistory(
       }))
       .filter((bar) => Number.isFinite(bar.close) && bar.close > 0)
       .sort((a, b) => a.date.localeCompare(b.date));
+    if (sorted.length === 0) {
+      throw new Error(`Alpha Vantage: No usable daily closes for ${symbol}`);
+    }
 
     // Count-based slicing for ytd is only an estimate (ignores holidays and
     // the starting weekday) and can leak prior-year bars; filter by date.
