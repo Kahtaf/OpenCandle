@@ -15,9 +15,10 @@ vi.mock("../../../src/providers/yahoo-finance.js", () => ({
 vi.mock("../../../src/providers/tradingview.js", () => ({
   getQuotes: vi.fn(),
 }));
-vi.mock("../../../src/infra/http-client.js", () => ({
-  httpGet: vi.fn(),
-}));
+vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/infra/http-client.js")>();
+  return { ...actual, httpGet: vi.fn() };
+});
 
 describe("watchlistTool", () => {
   const originalEnv = process.env.OPENCANDLE_HOME;
