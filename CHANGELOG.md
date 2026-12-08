@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- A portfolio request that rules out an asset class, such as "crypto-only, no ETFs", no longer builds from the excluded class; only a phrase that asks for a class, such as "ETFs only" or "just ETFs", sets the asset scope directly.
+- A portfolio request that rules out an asset class, such as "crypto-only, no ETFs", now builds from the class you asked for instead of the one you excluded.
 
 - The options screener's final answer now sees your own wording, so questions it does not capture as settings, such as your profit or loss if the stock falls by a given amount, get answered instead of dropped.
 

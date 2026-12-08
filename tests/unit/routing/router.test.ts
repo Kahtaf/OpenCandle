@@ -4312,36 +4312,60 @@ describe("portfolio asset scope from the router classification", () => {
     expect(result.entities.assetScope).toBeUndefined();
   });
 
-  it("keeps an asset scope the user spelled out over the router classification", async () => {
-    const result = await portfolioRoute("Build a $10k portfolio of stocks + ETFs", {
-      symbols: [],
-      budget: 10000,
-      assetScope: "etf_focused",
-    });
-
-    expect(result.entities.assetScope).toBe("stocks_and_etfs");
-  });
-
   it.each([
     ["Build me a $10k crypto-only portfolio, no ETFs", "crypto_only"],
     ["Build a $10k portfolio of stocks only, no crypto", "stocks_only"],
     ["Build a $10k portfolio of ETFs but no crypto", "etf_focused"],
     ["Build a $10k portfolio, no individual stocks, just ETFs", "etf_focused"],
+    ["Build a $10k portfolio with three stock ETFs", "etf_focused"],
+    ["Build a $10k portfolio of three stock index funds", "fund_focused"],
+    ["Build me an 80/20 stocks and bonds portfolio for $50k", "etf_focused"],
+    ["Build me a $50k 60/40 stock and bond portfolio", "etf_focused"],
+    ["Build a $10k portfolio of five stocks and two ETFs", "stocks_and_etfs"],
+    ["Build a $10k portfolio of two bond ETFs and some cash", "etf_focused"],
+    ["Build a $10k portfolio of five crypto stocks", "stocks_only"],
+    ["Build a $10k portfolio of four dividend stock ETFs", "etf_focused"],
+  ])("keeps the router scope, which reads the whole sentence: %s", async (text, scope) => {
+    const result = await portfolioRoute(text, { symbols: [], budget: 10000, assetScope: scope });
+
+    expect(result.entities.assetScope).toBe(scope);
+  });
+
+  it.each([
+    ["Build a $10k portfolio of stocks + ETFs", "stocks_and_etfs"],
+    ["Build me a $10k portfolio of ETFs for retirement", "etf_focused"],
+    ["Give me a $10k portfolio of individual stocks", "stocks_only"],
+    ["Put $10k in index funds for retirement", "fund_focused"],
   ])(
-    "keeps the router scope when the user excludes another asset class: %s",
+    "fills the scope from the asset class the user named when the router names none: %s",
     async (text, scope) => {
-      const result = await portfolioRoute(text, { symbols: [], budget: 10000, assetScope: scope });
+      const result = await portfolioRoute(text, { symbols: [], budget: 10000 });
 
       expect(result.entities.assetScope).toBe(scope);
     },
   );
 
-  it("never turns an excluded asset class into the scope when the router names none", async () => {
-    const result = await portfolioRoute("Build me a $10k portfolio, no ETFs", {
-      symbols: [],
-      budget: 10000,
-    });
+  it.each([
+    ["I prefer ETFs", "etf_focused"],
+    ["I like ETFs", "etf_focused"],
+    ["I only want ETFs", "etf_focused"],
+    ["I mostly invest in index funds", "fund_focused"],
+  ])("saves an asset scope preference the user states: %s", async (text, scope) => {
+    const update = { key: "asset_scope", value: scope, confidence: "high", source: "inferred" };
+    const result = await route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "pass_through",
+          entities: { symbols: [] },
+          slots: {},
+          preference_updates: [update],
+          missing_required: [],
+          reasoning: "stated asset scope preference",
+        }),
+      ),
+    );
 
-    expect(result.entities.assetScope).toBeUndefined();
+    expect(result.preference_updates).toEqual([update]);
   });
 });

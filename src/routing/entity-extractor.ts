@@ -576,43 +576,18 @@ function extractTimeHorizon(input: string): string | undefined {
   return undefined;
 }
 
-// Naming two classes together ("stocks + ETFs") already asks for both.
-const ASSET_CLASS_PAIR_SCOPES: ReadonlyArray<readonly [phrase: string, scope: string]> = [
-  [String.raw`stocks?\s*(?:\+|and)\s*etfs?`, "stocks_and_etfs"],
-  [String.raw`stocks?\s*(?:\+|and)\s*crypto(?:currencies)?`, "stocks_and_crypto"],
-];
-
-const ASSET_CLASS_SCOPES: ReadonlyArray<readonly [noun: string, scope: string]> = [
-  [String.raw`(?:u\.?s\.?\s+|individual\s+)?stocks?`, "stocks_only"],
-  [String.raw`etfs?`, "etf_focused"],
-  [String.raw`(?:index\s+)?funds?`, "fund_focused"],
-  [String.raw`index\s+products?`, "index_focused"],
-];
-
-const affirmativeAssetClassFrames = (noun: string): string[] => [
-  String.raw`${noun}[\s-]+(?:only|focused|heavy)`,
-  String.raw`(?:only|just|exclusively)\s+(?:(?:want|use|hold|own|buy|invest\s+in)\s+)?${noun}`,
-  String.raw`${noun}\s+portfolio`,
-  String.raw`(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+${noun}`,
-];
-
-const AFFIRMATIVE_ASSET_SCOPES = [
-  ...ASSET_CLASS_PAIR_SCOPES.map(([phrase, scope]) => ({ frames: [phrase], scope })),
-  ...ASSET_CLASS_SCOPES.map(([noun, scope]) => ({
-    frames: affirmativeAssetClassFrames(noun),
-    scope,
-  })),
-].map(({ frames, scope }) => ({
-  pattern: new RegExp(String.raw`\b(?:${frames.join("|")})\b`),
-  scope,
-}));
-
-// A bare mention of an asset class can be an exclusion ("no ETFs"), so only a
-// phrase that asks for the class sets the scope. The router classification,
-// which reads the whole sentence, decides every other case.
 function extractAssetScope(input: string): string | undefined {
   const lower = input.toLowerCase();
-  return AFFIRMATIVE_ASSET_SCOPES.find(({ pattern }) => pattern.test(lower))?.scope;
+  if (/\bstocks?\s*(?:\+|and)\s*etfs?\b/.test(lower)) return "stocks_and_etfs";
+  if (/\bstocks?\s*(?:\+|and)\s*crypto(?:currencies)?\b/.test(lower)) {
+    return "stocks_and_crypto";
+  }
+  if (/\bstocks?\s+only\b/.test(lower)) return "stocks_only";
+  if (/\b(?:u\.?s\.?\s+stocks?|individual\s+stocks?)\b/.test(lower)) return "stocks_only";
+  if (/\betfs?\b/.test(lower)) return "etf_focused";
+  if (/\bfunds?\b/.test(lower)) return "fund_focused";
+  if (/\bindex\s+(?:funds?|products?)\b/.test(lower)) return "index_focused";
+  return undefined;
 }
 
 function extractPositionCount(input: string): number | undefined {
