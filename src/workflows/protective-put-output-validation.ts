@@ -14,6 +14,9 @@ const SCENARIO_COLUMNS =
   "| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |";
 const SCENARIO_HEADERS = cells(SCENARIO_COLUMNS).map((header) => header.toLowerCase());
 const UNAVAILABLE = "Premium percentage unavailable:";
+// "assuming 100 shares" or "100-share multiplier ... assumption": both orders, within one line.
+const ASSUMPTION_LABEL =
+  /\b(?:assuming|assumption)\b[^\n]{0,80}\b100(?:\s+|-)shares?\b|\b100(?:\s+|-)shares?\b[^\n]{0,80}\b(?:assuming|assumption)\b/i;
 const PROSE_PNL_ERROR = "Keep dollar profit/loss scenarios in the validated payoff scenarios table";
 
 export interface ProtectivePutScenario {
@@ -331,9 +334,9 @@ export function validateProtectivePutOutput(text: string, ownedShares: number): 
     errors.push(
       "Include one complete whole-contract sizing table with uncovered and excess shares",
     );
-  if (!/\b(?:assuming|assumption)\b[^\n]{0,80}\b100\s+shares\b/i.test(text))
+  if (!ASSUMPTION_LABEL.test(text))
     errors.push(
-      "Label the 100-share multiplier as a standard-contract assumption, not verified contract data",
+      'Label the 100-share multiplier as a standard-contract assumption on one line, for example "assuming 100 shares per put contract"; it is not verified contract data',
     );
   if (!costTables && !text.includes(UNAVAILABLE))
     errors.push(
