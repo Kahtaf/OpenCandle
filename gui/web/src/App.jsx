@@ -18,7 +18,7 @@ import {
 import { SessionDrawer, SessionSidebar } from "./features/sessions/SessionHistory.jsx";
 import { SettingsPage } from "./features/settings/SettingsPage.jsx";
 import SymbolPage from "./features/symbol/SymbolPage.jsx";
-import { useChatRun } from "./hooks/useChatRun.jsx";
+import { NOT_STARTED, useChatRun } from "./hooks/useChatRun.jsx";
 import { useGuiConnection } from "./hooks/useGuiConnection.jsx";
 import {
   addressModelCommand,
@@ -108,6 +108,7 @@ export function AppShell() {
         return next;
       });
     }, []),
+    onRunSettled: gui.syncSessionAfterRun,
   });
   const activeDrawer = search?.drawer;
   const catalogOpen = CATALOG_DRAWERS.has(activeDrawer);
@@ -428,7 +429,7 @@ export function AppShell() {
             destructive: true,
           });
         }
-        return;
+        return result;
       }
       // A freshly opened follower can render the home dashboard before it has
       // received a current session projection. Give its first submission a
@@ -437,15 +438,14 @@ export function AppShell() {
       const needsInitialHomeSession = target.mode === "current" && !activeSessionId;
       if (target.mode === "current" && !needsInitialHomeSession) {
         if (pathname === "/") setHomeRunSessionId(activeSessionId);
-        void chatRun.startChatRun(prompt, options);
-        return;
+        return chatRun.startChatRun(prompt, options);
       }
-      if (freshRunPendingRef.current) return;
+      if (freshRunPendingRef.current) return NOT_STARTED;
       freshRunPendingRef.current = true;
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
           const freshSessionId = await createFreshHomeSession();
-          if (!freshSessionId) return;
+          if (!freshSessionId) return NOT_STARTED;
           homeResetSessionRef.current = freshSessionId;
           if (currentSessionRunActive || gui.isDetachedSession?.(freshSessionId)) {
             // The running session stays the server's current one, so route to
@@ -461,12 +461,13 @@ export function AppShell() {
             sessionId: freshSessionId,
             baseEventCount: 0,
           });
-          if (!result?.sessionChanged) return;
+          if (!result?.sessionChanged) return result;
         }
         clearLiveEventsForSession(homeResetSessionRef.current || activeSessionId);
         gui.setToast("The active session changed before your message was sent. Please resend.", {
           destructive: true,
         });
+        return NOT_STARTED;
       } finally {
         freshRunPendingRef.current = false;
       }

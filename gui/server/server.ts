@@ -131,7 +131,6 @@ const heartbeat = setInterval(() => {
 }, 5000);
 const backgroundQuoteRefreshes = new BackgroundQuoteRefreshes();
 const localSessionCoordinator = createLocalSessionCoordinator();
-const detachedSessions = createDetachedSessionRegistry();
 const quoteSnapshotStore = new QuoteSnapshotStore(() => buildMarketStateQuoteSnapshot());
 const indicesSnapshotStore = new MarketIndicesSnapshotStore(() => buildMarketIndicesSnapshot());
 quotePoller = createBackgroundQuotePoller({
@@ -149,6 +148,7 @@ const localAutomationHeartbeat = createLocalAutomationHeartbeat({
 // and session-addressed model changes, which must not race a running reply.
 const activeRunSessionIds = new Set<string>();
 const runRegistry = createGuiRunRegistry();
+const detachedSessions = createDetachedSessionRegistry({ hasActiveRun: runRegistry.has });
 const modelSetupController = createModelSetupController({
   role: lockResult.role,
   getSession: () => session,
@@ -162,11 +162,15 @@ const modelSetupController = createModelSetupController({
       { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
       sessionId,
     ),
-  isSessionBusy: (sessionId, targetSessionManager) =>
-    activeRunSessionIds.has(sessionId) ||
+  sessionBusyReason: (sessionId, targetSessionManager) => {
+    if (activeRunSessionIds.has(sessionId)) return "reply-running";
     // A stored session is also busy while a tool invoke in this process or
     // another live process holds its transcript.
-    (targetSessionManager ? isSessionTranscriptHeld(targetSessionManager) : false),
+    if (targetSessionManager && isSessionTranscriptHeld(targetSessionManager)) {
+      return "transcript-held";
+    }
+    return undefined;
+  },
 });
 const toolInvokeController = createToolInvokeController({
   role: lockResult.role,

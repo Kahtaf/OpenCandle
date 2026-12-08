@@ -48,6 +48,10 @@ export interface InitialModelChoice {
   fallbackMessage?: string;
 }
 
+type InitialModelRuntime = Pick<
+  ModelRuntime,
+  "getModel" | "hasConfiguredAuth" | "getAvailableSnapshot"
+>;
 type SessionModelSource = Pick<SessionManager, "buildSessionContext" | "getBranch">;
 type DefaultModelSettings = Pick<SettingsManager, "getDefaultProvider" | "getDefaultModel">;
 
@@ -61,13 +65,14 @@ type DefaultModelSettings = Pick<SettingsManager, "getDefaultProvider" | "getDef
  *    before the session's first message, which Pi alone would not restore
  * 3. the saved settings default, when it resolves with auth (Pi applies it)
  * 4. OpenCandle's provider default (see findOpenCandleDefaultModel)
- * 5. Pi's own fallback (returned as undefined here)
+ * 5. Pi's last resort (see findPiFallbackModel), chosen here rather than
+ *    left to Pi so a stored chat's picker shows the model its next run uses
  *
  * The saved default is written only by an explicit default choice, such as
  * Pi's `/model` in the terminal. A GUI pick changes only its own session.
  */
 export function chooseOpenCandleInitialModel(options: {
-  modelRuntime: Pick<ModelRuntime, "getModel" | "hasConfiguredAuth">;
+  modelRuntime: InitialModelRuntime;
   settingsManager: DefaultModelSettings;
   sessionManager?: Pick<SessionManager, "buildSessionContext">;
 }): InitialModelChoice | undefined {
@@ -86,7 +91,9 @@ export function chooseOpenCandleInitialModel(options: {
 
   if (savedDefaultModel(lookup, options.settingsManager)) return undefined;
 
-  const model = findOpenCandleDefaultModel(lookup);
+  const model =
+    findOpenCandleDefaultModel(lookup) ??
+    findPiFallbackModel(options.modelRuntime.getAvailableSnapshot());
   if (!model) return undefined;
   return {
     model,
@@ -94,6 +101,44 @@ export function chooseOpenCandleInitialModel(options: {
       ? `${fallbackMessage}. Using ${model.provider}/${model.id}`
       : undefined,
   };
+}
+
+/**
+ * Pi's per-provider default model ids. Pi's model resolver module exports
+ * them, but the package index does not, so they are read from the module
+ * itself. The hosted runtime bundles Pi without that module and gets none,
+ * so it falls back to the first available model. default-model.test.ts
+ * compares findPiFallbackModel with Pi's own findInitialModel to catch drift.
+ */
+const piDefaultModelPerProvider = await loadPiDefaultModelPerProvider();
+
+async function loadPiDefaultModelPerProvider(): Promise<Readonly<Record<string, string>>> {
+  try {
+    const resolver = new URL(
+      "./core/model-resolver.js",
+      import.meta.resolve("@earendil-works/pi-coding-agent"),
+    );
+    const module = (await import(resolver.href)) as {
+      defaultModelPerProvider?: Record<string, string>;
+    };
+    return module.defaultModelPerProvider ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The last step of Pi's `findInitialModel` (pi-coding-agent
+ * dist/core/model-resolver.js, "Try first available model with valid API
+ * key"): the first of Pi's provider defaults that is available, else the
+ * first available model with configured auth, such as a custom model.
+ */
+function findPiFallbackModel(available: readonly Model<Api>[]): Model<Api> | undefined {
+  for (const [provider, modelId] of Object.entries(piDefaultModelPerProvider)) {
+    const match = available.find((model) => model.provider === provider && model.id === modelId);
+    if (match) return match;
+  }
+  return available[0];
 }
 
 function savedDefaultModel(
@@ -132,7 +177,7 @@ export interface SessionModelSelection {
  * the model supports.
  */
 export function resolveSessionModelSelection(options: {
-  modelRuntime: Pick<ModelRuntime, "getModel" | "hasConfiguredAuth">;
+  modelRuntime: InitialModelRuntime;
   settingsManager: DefaultModelSettings &
     Pick<SettingsManager, "getDefaultThinkingLevel" | "getModelThinkingLevel">;
   sessionManager: SessionModelSource;

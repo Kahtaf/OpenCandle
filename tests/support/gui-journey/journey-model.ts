@@ -35,6 +35,8 @@ export const TOOL_HOLD_PROMPT = "Hold the NVDA tool while I think about it.";
 export const COMPARE_HOLD_PROMPT = "Compare AAPL and MSFT side by side for me.";
 /** Stopped during run setup, before the prompt reached the agent. */
 export const SETUP_STOP_PROMPT = "What is MSFT trading at before I change my mind?";
+/** The main-agent model call fails with a non-retryable provider error. */
+export const MODEL_FAILURE_PROMPT = "Answer about NVDA on a model this key cannot call.";
 /** The compare workflow's final (second) step answer. */
 export const COMPARE_VERDICT_TEXT =
   "Comparison verdict: AAPL at $189.42 versus MSFT in this fixture comparison.";
@@ -100,6 +102,12 @@ export function createJourneyModelScript(
     }
 
     const lastUserText = latestUserText(request) ?? "";
+    if (lastUserText.includes(MODEL_FAILURE_PROMPT)) {
+      return {
+        kind: "error",
+        message: "404 The model does not exist or you do not have access to it.",
+      };
+    }
     if (lastUserText.includes(COMPARE_PRESENT_STEP_MARKER)) {
       return { kind: "text", text: COMPARE_VERDICT_TEXT };
     }

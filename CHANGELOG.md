@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- A GUI message stays in the composer, with its attachments, when the server never accepts its run because the request failed, was rejected, or was sent while the chat's previous reply was still running.
+
+- Stock history and price comparison treat an Alpha Vantage key problem or rejected symbol as one unavailable source and keep trying the remaining sources, and a rejected symbol is no longer reported as a stale key.
+
+- Risk and correlation analysis fall back to London Strategic Edge's split-adjusted price history when Yahoo Finance is down, name the source and flag stale cached history, and never use Alpha Vantage's unadjusted closes.
+
+- When only a provider without an OpenCandle default model has a key, a stored GUI chat whose model is gone shows and runs on the same fallback model, and a model change refused because another window holds the chat no longer says to wait for a reply.
+
+- A GUI message sent from home stays in the composer, with its attachments, when no run starts because a new session could not be created or another send was still being set up.
+
+- A new GUI chat whose first reply is still running stays reachable for Stop and reload even after many more new chats are opened.
+
+- A failed or empty model reply in the GUI shows its failure card with Retry as soon as the run ends, without a page reload, and older sessions with an empty reply show that card too.
+
 - Run notices such as the evidence gap and option quote notices appear in the GUI chat as soon as a run finishes, without a page reload.
 
 - The model chooser includes the models supported by Pi 1.8.0.
@@ -16,6 +30,7 @@
 - GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
 
 - Portfolio requests for crypto, stocks and crypto, or stocks build within that asset scope instead of defaulting to an ETF portfolio.
+- Mixed stock and crypto portfolio builds complete when the allocation table names crypto positions by their provider ids, such as bitcoin, and count a coin listed under both its id and ticker as one duplicated holding.
 - Stock quotes show the market cap Yahoo Finance reports, and say the market cap is unavailable from the provider instead of showing N/A.
 
 ## [0.15.1] - 2026-11-18

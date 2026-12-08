@@ -12,6 +12,7 @@ import {
   COMPARE_VERDICT_TEXT,
   createHoldGate,
   createJourneyModelScript,
+  MODEL_FAILURE_PROMPT,
   PREFERENCE_PROMPT,
   QUOTE_PROMPT,
   SECOND_PROMPT,
@@ -402,6 +403,33 @@ describe("GUI session journey", () => {
     },
     120_000,
   );
+
+  it("shows a failed run's model failure card without a reload when the event channel never boots", async () => {
+    const page = harness.page;
+    // The socket opens but never sends its boot frame, as on a slow server, so
+    // the page falls back to HTTP and no snapshot is pushed after the run.
+    await page.routeWebSocket(/\/ws$/, () => {});
+    const httpBootstrap = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/bootstrap",
+    );
+    await page.goto(harness.baseUrl, { waitUntil: "networkidle" });
+    await httpBootstrap;
+    await submitPrompt(page, MODEL_FAILURE_PROMPT);
+    await waitForCondition(() => {
+      const sessionId = sessionIdFromUrl(page);
+      return (
+        sessionId !== "" &&
+        assistantMessages(harness.readSessionEntries(sessionId)).some(
+          (message) => message.stopReason === "error",
+        )
+      );
+    }, 30_000);
+
+    await expectVisible(page.getByText("Model connection failed").first(), 30_000);
+    await expectVisible(page.getByRole("button", { name: "Retry" }).first());
+    await expectVisible(page.getByText(MODEL_FAILURE_PROMPT, { exact: true }));
+    await waitForRunIdle(page);
+  }, 90_000);
 
   it("re-enables the chat after an offline connection returns", async () => {
     const page = harness.page;

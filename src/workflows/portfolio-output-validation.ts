@@ -7,15 +7,25 @@ export interface PortfolioOutputConstraints {
 }
 
 interface AllocationRow {
+  /** The symbol cell as written. */
   symbol: string;
+  /** Lowercase identity: every name the run fetched for one asset shares it. */
+  holding: string;
   percent: number;
 }
 
+/**
+ * A row naming an asset the run fetched (per the context's captured tool
+ * evidence) counts under any name the tools used for it: ticker, provider id,
+ * or provider symbol. Other rows count only when ticker-shaped.
+ */
 export function validatePortfolioOutput(
   rawText: string,
   constraints: PortfolioOutputConstraints,
+  context?: PromptValidationContext,
 ): string[] {
-  const rows = extractAllocationRows(rawText);
+  const evidence = [...(context?.priorEvidence ?? []), ...(context?.currentEvidence ?? [])];
+  const rows = extractAllocationRows(rawText, fetchedAssetNames(evidence));
   const errors: string[] = [];
 
   if (rows.length !== constraints.positionCount) {
@@ -33,14 +43,13 @@ export function validatePortfolioOutput(
     );
   }
 
-  const symbolCounts = new Map<string, number>();
+  const symbolsByHolding = new Map<string, string[]>();
   for (const row of rows) {
-    const symbol = row.symbol.toUpperCase();
-    symbolCounts.set(symbol, (symbolCounts.get(symbol) ?? 0) + 1);
+    symbolsByHolding.set(row.holding, [...(symbolsByHolding.get(row.holding) ?? []), row.symbol]);
   }
-  const duplicateSymbols = [...symbolCounts]
-    .filter(([, count]) => count > 1)
-    .map(([symbol]) => symbol);
+  const duplicateSymbols = [...symbolsByHolding.values()]
+    .filter((symbols) => symbols.length > 1)
+    .map((symbols) => [...new Set(symbols)].join(" and "));
   if (duplicateSymbols.length > 0) {
     errors.push(`duplicate allocation symbols: ${duplicateSymbols.join(", ")}`);
   }
@@ -195,7 +204,44 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function extractAllocationRows(rawText: string): AllocationRow[] {
+const ASSET_FETCH_TOOLS = new Set([...PRICING_EVIDENCE_TOOLS, ...CRYPTO_RISK_EVIDENCE_TOOLS]);
+
+/**
+ * Lowercase name → holding for each asset the run's market tools fetched:
+ * the tickers and provider ids the tools were called with, plus each provider
+ * symbol a result reported for its id, so `bitcoin` and `BTC` are one holding.
+ */
+function fetchedAssetNames(evidence: EvidenceRecord[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const { value } of evidence) {
+    if (!isPlainRecord(value) || !ASSET_FETCH_TOOLS.has(String(value.tool))) continue;
+    for (const name of calledAssetNames(value.args)) {
+      if (!names.has(name)) names.set(name, name);
+    }
+    const asset = isPlainRecord(value.asset) ? value.asset : {};
+    if (typeof asset.id === "string" && typeof asset.symbol === "string") {
+      const holding = asset.id.toLowerCase();
+      names.set(holding, holding);
+      names.set(asset.symbol.toLowerCase(), holding);
+    }
+  }
+  return names;
+}
+
+/** The `id` and `symbol` a captured call's serialized arguments name. */
+function calledAssetNames(args: unknown): string[] {
+  try {
+    const { id, symbol } = JSON.parse(String(args));
+    return [id, symbol]
+      .filter((name): name is string => typeof name === "string" && name.length > 0)
+      .map((name) => name.toLowerCase());
+  } catch {
+    // Capture truncates long arguments, which then no longer parse.
+    return [];
+  }
+}
+
+function extractAllocationRows(rawText: string, assetNames: Map<string, string>): AllocationRow[] {
   const rows: AllocationRow[] = [];
   for (const line of rawText.split("\n")) {
     const cells = line
@@ -203,17 +249,19 @@ function extractAllocationRows(rawText: string): AllocationRow[] {
       .map((cell) => cell.trim())
       .filter(Boolean);
     if (cells.length < 2) continue;
-    const symbol = cleanSymbolCell(cells[0]);
+    const symbol = cleanSymbolCell(cells[0], assetNames);
     const percentMatch = cleanMarkdown(cells[1]).match(/^(\d{1,3}(?:\.\d+)?)\s*%$/);
     if (!symbol || !percentMatch) continue;
-    rows.push({ symbol, percent: Number(percentMatch[1]) });
+    const holding = assetNames.get(symbol.toLowerCase()) ?? symbol.toLowerCase();
+    rows.push({ symbol, holding, percent: Number(percentMatch[1]) });
   }
   return rows;
 }
 
-function cleanSymbolCell(value: string): string | undefined {
+function cleanSymbolCell(value: string, assetNames: Map<string, string>): string | undefined {
   const cleaned = cleanMarkdown(value);
   if (/^(?:symbol|ticker|total)$/i.test(cleaned)) return undefined;
+  if (assetNames.has(cleaned.toLowerCase())) return cleaned;
   if (!/^[A-Z][A-Z0-9.-]{0,9}(?:\s*\/\s*[A-Z][A-Z0-9.-]{0,9})?$/.test(cleaned)) {
     return undefined;
   }

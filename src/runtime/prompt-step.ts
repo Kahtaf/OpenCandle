@@ -3,7 +3,11 @@ import type { FreshnessStamp } from "../infra/freshness.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
 import { extractQuoteStatusSummary } from "./quote-freshness.js";
-import { serializeToolValue, truncateToolValue } from "./tool-evidence-utils.js";
+import {
+  extractAssetIdentity,
+  serializeToolValue,
+  truncateToolValue,
+} from "./tool-evidence-utils.js";
 import type { StepOutput, WorkflowStep } from "./workflow-types.js";
 
 /**
@@ -124,6 +128,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
     const resultValue = message.details ?? message.content ?? "";
     const freshness = extractFreshness(resultValue);
     const quoteStatus = extractQuoteStatusSummary(resultValue);
+    const asset = extractAssetIdentity(resultValue);
     const serializedResult = serializeToolValue(resultValue);
     evidence.push({
       label: `tool:${tool}`,
@@ -137,6 +142,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
         ),
         ...(freshness ? { freshness } : {}),
         ...(quoteStatus ? { quoteStatus } : {}),
+        ...(asset ? { asset } : {}),
         resultDigest: {
           preview: truncateToolValue(serializedResult, 500),
           totalLength: serializedResult.length,

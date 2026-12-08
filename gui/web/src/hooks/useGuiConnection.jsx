@@ -826,6 +826,30 @@ export function useGuiConnection() {
     [applyBootstrap, setToast, transport],
   );
 
+  // After a run, the event channel pushes the session's settled snapshot. In
+  // the HTTP fallback (a socket that did not boot in time) nothing does, and
+  // the transcript would keep its live rows until a reload. Hosted refreshes
+  // after every run stream itself.
+  const syncSessionAfterRun = useCallback(
+    (sessionId) => {
+      const targetSessionId = String(sessionId ?? "").trim();
+      if (!targetSessionId || transport.kind !== "loopback" || wsRef.current?.readyState === 1) {
+        return;
+      }
+      const revision = sessionRevisionsRef.current.get(targetSessionId) || 0;
+      void transport
+        .loadSession(targetSessionId)
+        .then((data) => {
+          if (sessionSnapshotFromPayload(data)?.sessionId !== targetSessionId) return;
+          mergeAuthoritativeSnapshot(data, revision);
+        })
+        .catch(() => {
+          // The live rows stay until the next snapshot or reload.
+        });
+    },
+    [mergeAuthoritativeSnapshot, transport],
+  );
+
   return useMemo(
     () => ({
       role: resolveWritableRole(role, coordination),
@@ -848,6 +872,7 @@ export function useGuiConnection() {
       newSession,
       isDetachedSession,
       loadSession,
+      syncSessionAfterRun,
       adoptSessionId,
     }),
     [
@@ -871,6 +896,7 @@ export function useGuiConnection() {
       newSession,
       isDetachedSession,
       loadSession,
+      syncSessionAfterRun,
       adoptSessionId,
     ],
   );
