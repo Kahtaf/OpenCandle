@@ -69,7 +69,7 @@
         "src/onboarding/validate-model-key.ts": [32, 32, 6, 7, 21, 25, 34, 35],
         "src/onboarding/validation.ts": [44, 44, 3, 3, 40, 41, 46, 46],
         "src/pi/assistant-response-guard.ts": [29, 29, 5, 5, 26, 29, 32, 32],
-        "src/pi/default-model.ts": [43, 44, 11, 11, 42, 44, 50, 52],
+        "src/pi/default-model.ts": [26, 26, 7, 7, 25, 26, 30, 31],
         "src/pi/hosted-tool-adapter.ts": [34, 34, 11, 11, 37, 37, 41, 41],
         "src/pi/model-catalog-lookup.ts": [3, 3, 2, 2, 5, 6, 3, 4],
         "src/pi/model-key-login-guard.ts": [26, 26, 8, 8, 11, 11, 27, 27],

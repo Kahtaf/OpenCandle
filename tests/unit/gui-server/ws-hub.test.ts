@@ -270,7 +270,7 @@ describe("GUI WS hub", () => {
     expect(JSON.stringify(client.messages[0])).not.toContain("owner-secret");
   });
 
-  it("broadcasts targeted snapshots without changing the current session payload", () => {
+  it("broadcasts targeted snapshots without changing the current session payload", async () => {
     const client = createFakeClient();
     const hub = createWsHub({
       ...baseHubOptions(),
@@ -285,12 +285,16 @@ describe("GUI WS hub", () => {
     hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
     hub.broadcastSessionSnapshot(sessionManager);
 
-    expect(client.messages.at(-1)).toMatchObject({
-      type: "session.snapshot",
-      sessionId: "session-2",
-      entries: [],
-      events: [{ type: "session.updated", sessionId: "session-2", title: "Historical session" }],
-    });
+    await vi.waitFor(() =>
+      expect(
+        client.messages.find((message) => asRecord(message).type === "session.snapshot"),
+      ).toMatchObject({
+        type: "session.snapshot",
+        sessionId: "session-2",
+        entries: [],
+        events: [{ type: "session.updated", sessionId: "session-2", title: "Historical session" }],
+      }),
+    );
   });
 
   describe("session-addressed model commands (issue #217)", () => {
@@ -306,7 +310,8 @@ describe("GUI WS hub", () => {
         ...baseHubOptions(),
         modelSetupController: {
           ...baseHubOptions().modelSetupController,
-          buildSessionModelState: (sessionManager: SessionManager) => ({
+          buildCurrentSessionModelState: () => ({ currentModel: "for/session-1" }),
+          buildSessionModelState: async (sessionManager: SessionManager) => ({
             currentModel: `for/${sessionManager.getSessionId()}`,
           }),
           ...controller,
@@ -323,8 +328,57 @@ describe("GUI WS hub", () => {
         expect(client.messages.some((message) => asRecord(message).type === "sessions")).toBe(true),
       );
       client.messages.length = 0;
-      return client;
+      return { client, hub };
     }
+
+    it("sends a session's snapshots in order when an earlier one waits longer for its model", async () => {
+      let releaseFirst = () => {};
+      const firstModel = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const models = ["slow/first", "fast/second"];
+      const { client, hub } = await hubWithController({
+        buildSessionModelState: async () => {
+          const currentModel = models.shift();
+          if (currentModel === "slow/first") await firstModel;
+          return { currentModel };
+        },
+      });
+
+      hub.broadcastSessionSnapshot(stored);
+      hub.broadcastSessionSnapshot(stored);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      releaseFirst();
+
+      await vi.waitFor(() => expect(client.messages).toHaveLength(2));
+      expect(client.messages.map((message) => asRecord(message).sessionModel)).toEqual([
+        { currentModel: "slow/first" },
+        { currentModel: "fast/second" },
+      ]);
+    });
+
+    it("keeps sending a session's snapshots after one fails to build", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let calls = 0;
+      const { client, hub } = await hubWithController({
+        buildSessionModelState: async () => {
+          calls += 1;
+          if (calls === 1) throw new Error("model unavailable");
+          return { currentModel: "for/session-2" };
+        },
+      });
+
+      hub.broadcastSessionSnapshot(stored);
+      hub.broadcastSessionSnapshot(stored);
+
+      await vi.waitFor(() => expect(client.messages).toHaveLength(1));
+      expect(client.messages[0]).toMatchObject({
+        type: "session.snapshot",
+        sessionModel: { currentModel: "for/session-2" },
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("model unavailable"));
+      warn.mockRestore();
+    });
 
     it.each([
       ["model.setup.select_model", { provider: "openai", modelId: "gpt-6-luna" }],
@@ -338,7 +392,7 @@ describe("GUI WS hub", () => {
         current: false,
         sessionManager: stored,
       }));
-      const client = await hubWithController({ handleSelectModel, handleSetThinkingLevel });
+      const { client } = await hubWithController({ handleSelectModel, handleSetThinkingLevel });
 
       client.messageHandlers[0]?.({ type, ...payload, sessionId: " session-2 " });
 
@@ -359,7 +413,7 @@ describe("GUI WS hub", () => {
 
     it("broadcasts model setup and the current state for a current-session change", async () => {
       const handleSelectModel = vi.fn(async () => ({ current: true }));
-      const client = await hubWithController({ handleSelectModel });
+      const { client } = await hubWithController({ handleSelectModel });
 
       client.messageHandlers[0]?.({
         type: "model.setup.select_model",
@@ -384,7 +438,7 @@ describe("GUI WS hub", () => {
         current: false,
         sessionManager: stored,
       }));
-      const client = await hubWithController({ handleSaveModelApiKey });
+      const { client } = await hubWithController({ handleSaveModelApiKey });
 
       client.messageHandlers[0]?.({
         type: "model.setup.save_api_key",
