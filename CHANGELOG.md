@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Risk and correlation analysis use the same backup price history sources as stock history when Yahoo Finance is down, and name the source along with any caveat such as Alpha Vantage closes not being split-adjusted.
+
 - Run notices such as the evidence gap and option quote notices appear in the GUI chat as soon as a run finishes, without a page reload.
 
 - The model chooser includes the models supported by Pi 1.8.0.

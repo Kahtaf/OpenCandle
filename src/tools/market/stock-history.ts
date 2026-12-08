@@ -8,7 +8,7 @@ import { ProviderCredentialError } from "../../providers/provider-credential-err
 import { withFallback } from "../../providers/with-fallback.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getHistory } from "../../providers/yahoo-finance.js";
-import type { ProviderResult } from "../../runtime/evidence.js";
+import type { ProviderResult, ProviderResultOk } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
 
@@ -105,6 +105,32 @@ export async function fetchHistoryWithFallback(
   }
 
   return wrapProvider("yahoo", () => getHistory(symbol, range, interval));
+}
+
+const HISTORY_SOURCES: Record<string, { label: string; caveat?: string }> = {
+  yahoo: { label: "Yahoo Finance" },
+  alphavantage: {
+    label: "Alpha Vantage",
+    caveat:
+      "Alpha Vantage daily closes are not split-adjusted; a split inside the lookback window distorts returns and drawdown.",
+  },
+  lse: { label: "London Strategic Edge" },
+};
+
+export interface HistorySource {
+  provider: string;
+  label: string;
+  caveats: string[];
+}
+
+export function describeHistorySource(result: ProviderResultOk<OHLCV[]>): HistorySource {
+  const provider = result.provider ?? "unknown";
+  const source = HISTORY_SOURCES[provider];
+  const caveats = source?.caveat ? [source.caveat] : [];
+  if (result.stale) {
+    caveats.push(`Stale cache from ${result.timestamp}; live ${provider} history was unavailable.`);
+  }
+  return { provider, label: source?.label ?? provider, caveats };
 }
 
 type HistoryRange = (typeof HISTORY_RANGES)[number];
