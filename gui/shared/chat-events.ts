@@ -165,3 +165,34 @@ export function createChatRenderState(): ChatRenderState {
     gaps: [],
   };
 }
+
+/** A Pi custom message, as a session entry or as a live `role: "custom"` message. */
+export interface CustomMessageSource {
+  customType: string;
+  content: unknown;
+  details?: unknown;
+}
+
+/** The one transcript mapping for custom messages, shared by the live and reload paths. */
+export function customMessageEvent(
+  source: CustomMessageSource,
+  messageId: string,
+): Omit<Extract<ChatEvent, { type: "custom.message" }>, "seq" | "sessionId"> {
+  return {
+    type: "custom.message",
+    messageId,
+    customType: source.customType || "custom",
+    content: [{ type: "text", text: customMessageText(source.content) }],
+    details: source.details,
+  };
+}
+
+function customMessageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) =>
+      typeof part === "object" && part !== null && typeof part.text === "string" ? part.text : "",
+    )
+    .join("");
+}
