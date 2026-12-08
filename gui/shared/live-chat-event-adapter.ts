@@ -1,6 +1,11 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { ChatEvent, MessageAttachmentChip, MessageContent } from "./chat-events.js";
+import {
+  type ChatEvent,
+  customMessageEvent,
+  type MessageAttachmentChip,
+  type MessageContent,
+} from "./chat-events.js";
 import { normalizeToolOutput } from "./tool-output.js";
 
 export interface LiveChatEventAdapterOptions {
@@ -34,6 +39,7 @@ export function createLiveChatEventAdapter(
   let seq = options.startSeq;
   let userCount = 0;
   let assistantCount = 0;
+  let customCount = 0;
   let currentAssistantMessageId: string | undefined;
   let lastAssistantMessageId: string | undefined;
   const completedMessageIds = new Set<string>();
@@ -149,8 +155,12 @@ export function createLiveChatEventAdapter(
         }
 
         case "message_end": {
-          const message = event.message as Message;
+          const message = event.message;
           if (message.role === "assistant") completeAssistantMessage(message);
+          // Run notices: Pi appends a custom_message entry and emits it here.
+          if (message.role === "custom") {
+            emit(customMessageEvent(message, `${options.runId}-custom-${++customCount}`));
+          }
           return;
         }
 
