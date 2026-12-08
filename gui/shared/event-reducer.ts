@@ -3,7 +3,9 @@ import {
   type ChatRenderState,
   createChatRenderState,
   type MessageContent,
+  openCallForResult,
   type RenderMessage,
+  type RenderToolCall,
 } from "./chat-events.js";
 
 export function reduceChatEvents(events: ChatEvent[]): ChatRenderState {
@@ -80,10 +82,15 @@ export function applyChatEvent(state: ChatRenderState, event: ChatEvent): ChatRe
       break;
     }
 
-    case "tool.started":
+    case "tool.started": {
       ensureMessage(next, event.sessionId, event.messageId, "assistant");
-      next.tools.set(scopedId(event.sessionId, event.toolCallId), {
-        id: event.toolCallId,
+      // A reused or empty provider id must not take over an earlier card.
+      const id = next.tools.has(scopedId(event.sessionId, event.toolCallId))
+        ? `${event.toolCallId}#${event.seq}`
+        : event.toolCallId;
+      next.tools.set(scopedId(event.sessionId, id), {
+        id,
+        toolCallId: event.toolCallId,
         sessionId: event.sessionId,
         messageId: event.messageId,
         name: event.name,
@@ -92,15 +99,16 @@ export function applyChatEvent(state: ChatRenderState, event: ChatEvent): ChatRe
         chunks: [],
       });
       break;
+    }
 
     case "tool.delta": {
-      const tool = next.tools.get(scopedId(event.sessionId, event.toolCallId));
+      const tool = openTool(next, event.sessionId, event.toolCallId);
       if (tool) tool.chunks.push(event.chunk);
       break;
     }
 
     case "tool.completed": {
-      const tool = next.tools.get(scopedId(event.sessionId, event.toolCallId));
+      const tool = openTool(next, event.sessionId, event.toolCallId);
       if (tool) {
         tool.status = event.output.isError ? "failed" : "completed";
         tool.output = event.output;
@@ -109,7 +117,7 @@ export function applyChatEvent(state: ChatRenderState, event: ChatEvent): ChatRe
     }
 
     case "tool.failed": {
-      const tool = next.tools.get(scopedId(event.sessionId, event.toolCallId));
+      const tool = openTool(next, event.sessionId, event.toolCallId);
       if (tool) {
         tool.status = "failed";
         tool.error = event.error;
@@ -207,6 +215,17 @@ function ensureThinking(state: ChatRenderState, sessionId: string, runId: string
   const thinking = { runId, sessionId, status: "streaming" as const, text: "" };
   state.thinking.set(key, thinking);
   return thinking;
+}
+
+function openTool(
+  state: ChatRenderState,
+  sessionId: string,
+  toolCallId: string,
+): RenderToolCall | undefined {
+  const open = [...state.tools.values()].filter(
+    (tool) => tool.sessionId === sessionId && tool.status === "running",
+  );
+  return openCallForResult(open, toolCallId);
 }
 
 function scopedId(sessionId: string, id: string): string {

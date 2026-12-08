@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- GUI tool cards stay separate when a model reuses or leaves out tool-call ids, as some self-hosted OpenAI-compatible servers do, so an earlier turn's card no longer sticks on "Working" after a later turn calls a tool, live or after a reload.
+
 - The sentiment summary's trend line and `get_sentiment_trend` group records by day again, so several fetches on the same day count as one point instead of one point per second.
 
 - A reloaded GUI chat no longer shows a "Model response ended without visible text or tool calls" card above a reply that the same turn produced after an empty one, such as after Pi compacts an overflowing context; an empty reply with no answer after it still shows the card with Retry.
