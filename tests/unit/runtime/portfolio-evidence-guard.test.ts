@@ -116,7 +116,10 @@ function stageOf(prompt: string): "fetch" | "risk" | "synthesize" | "fetch_repai
   throw new Error(`unrecognized portfolio prompt: ${prompt.slice(0, 80)}`);
 }
 
-function startHarness(respond: (prompt: string) => TurnScript) {
+function startHarness(
+  respond: (prompt: string) => TurnScript,
+  slots: Partial<PortfolioSlots> = {},
+) {
   vi.useFakeTimers();
   const coord = new SessionCoordinator();
   const entries: SessionEntry[] = [];
@@ -169,7 +172,7 @@ function startHarness(respond: (prompt: string) => TurnScript) {
 
   coord.executeWorkflow(
     pi as never,
-    buildPortfolioWorkflowDefinition(makeResolution()),
+    buildPortfolioWorkflowDefinition(makeResolution(slots)),
     ctx as never,
   );
 
@@ -368,6 +371,78 @@ describe("portfolio workflow absent-evidence guard", () => {
       workflow: "portfolio_builder",
       status: "failed",
     });
+  });
+
+  it("fails closed after exactly one repair when every risk call is unavailable", async () => {
+    const harness = startHarness((prompt) => {
+      switch (stageOf(prompt)) {
+        case "fetch":
+          return {
+            tools: [{ tool: "get_stock_quote", details: { symbol: "VOO", price: 474.96 } }],
+            text: "Quoted candidates with real prices.",
+          };
+        case "risk":
+        case "risk_repair":
+          // Provider outage: every risk tool returns `details: null`.
+          return {
+            tools: [{ tool: "analyze_correlation" }, { tool: "analyze_risk" }],
+            text: "Risk metrics were unavailable from the provider.",
+          };
+        default:
+          return { text: VALID_TABLE };
+      }
+    });
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    const run = harness.coord.getRunner().getActiveRun();
+    expect(run?.status).toBe("failed");
+    expect(run?.steps.find((step) => step.stepType === "risk_review")?.status).toBe("failed");
+    expect(
+      promptsMatching(harness.sentPrompts, "usable risk or correlation evidence"),
+    ).toHaveLength(1);
+    expect(harness.pi.appendEntry).toHaveBeenCalledWith("opencandle-workflow-event", {
+      eventType: "output_validation_failed",
+      stepType: "risk_review",
+      errors: [expect.stringMatching(/no usable risk or correlation evidence/i)],
+      repairAttempted: true,
+    });
+    expect(promptsMatching(harness.sentPrompts, "Present the final portfolio draft")).toHaveLength(
+      0,
+    );
+  });
+
+  it("completes a crypto-scope risk review backed only by crypto history", async () => {
+    const harness = startHarness(
+      (prompt) => {
+        switch (stageOf(prompt)) {
+          case "fetch":
+            return {
+              tools: [{ tool: "get_crypto_price", details: { id: "bitcoin", price: 60_000 } }],
+              text: "Quoted candidates with real prices.",
+            };
+          case "risk":
+            return {
+              tools: [{ tool: "get_crypto_history", details: { id: "bitcoin", prices: [1, 2] } }],
+              text: "Crypto volatility reviewed from dated history.",
+            };
+          default:
+            return { text: VALID_TABLE };
+        }
+      },
+      { assetScope: "stocks_and_crypto" },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    const run = harness.coord.getRunner().getActiveRun();
+    expect(run?.status).toBe("completed");
+    expect(run?.steps.find((step) => step.stepType === "risk_review")?.status).toBe("completed");
+    expect(
+      promptsMatching(harness.sentPrompts, "usable risk or correlation evidence"),
+    ).toHaveLength(0);
   });
 
   it("preserves initial-attempt evidence across a repair when only session entries are available", async () => {
