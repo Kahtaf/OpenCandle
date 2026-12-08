@@ -1,15 +1,17 @@
 import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
 import { isOverSoftThreshold } from "../../infra/lse-byte-budget.js";
+import type { FxResult } from "../../portfolio/fx.js";
 import { getFinancials, getOverview } from "../../providers/alpha-vantage.js";
 import { getLseFinancials } from "../../providers/lse.js";
 import { ProviderCredentialError } from "../../providers/provider-credential-error.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote, getYahooFinancials } from "../../providers/yahoo-finance.js";
+import { createFxResolver } from "../../providers/yahoo-fx.js";
 import type { ProviderResult } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { FinancialStatement } from "../../types/fundamentals.js";
-import { formatMoney } from "../formatting.js";
+import { currencyPrefix, formatMoney } from "../formatting.js";
 
 export interface DCFResult {
   intrinsicValue: number;
@@ -343,13 +345,16 @@ export const dcfTool: AgentTool<typeof params> = {
       financialsSource = "Yahoo Finance";
     }
 
+    // Every statement-derived value stays in the statements' reporting currency.
+    const statementCurrency = financials[0]?.currency ?? null;
+    const unit = currencyPrefix(statementCurrency);
     const latestFCF = financials[0]?.freeCashFlow ?? 0;
     if (latestFCF <= 0) {
       return {
         content: [
           {
             type: "text",
-            text: `${symbol} has negative or zero free cash flow ($${latestFCF.toLocaleString()}). DCF is not meaningful for companies without positive FCF.`,
+            text: `${symbol} has negative or zero free cash flow (${unit}${latestFCF.toLocaleString()}). DCF is not meaningful for companies without positive FCF.`,
           },
         ],
         details: null,
@@ -429,20 +434,37 @@ export const dcfTool: AgentTool<typeof params> = {
       );
     }
 
-    const marginOfSafety = (result.intrinsicValue - quote.price) / result.intrinsicValue;
-    const upside = (result.intrinsicValue - quote.price) / quote.price;
+    const priceCurrency = quote.currency ?? null;
+    const comparison = await priceComparison(
+      result.intrinsicValue,
+      statementCurrency,
+      quote.price,
+      priceCurrency,
+    );
 
     const lines = [
       `**${symbol} DCF Valuation**`,
       ``,
-      `Current Price: ${formatMoney(quote.price, quote.currency)}`,
-      `Intrinsic Value: $${result.intrinsicValue.toFixed(2)}`,
-      `Margin of Safety: ${(marginOfSafety * 100).toFixed(1)}%`,
-      `Upside/Downside: ${upside >= 0 ? "+" : ""}${(upside * 100).toFixed(1)}%`,
+      `Current Price: ${formatMoney(quote.price, priceCurrency)}`,
+      `Intrinsic Value: ${formatMoney(result.intrinsicValue, statementCurrency)}${
+        comparison.status === "ok" && comparison.fx
+          ? ` (${formatMoney(comparison.value, comparison.fx.target)} at ${describeFx(comparison.fx)})`
+          : ""
+      }`,
+      ...(comparison.status === "ok"
+        ? [
+            `Margin of Safety: ${(comparison.marginOfSafety * 100).toFixed(1)}%`,
+            `Upside/Downside: ${comparison.upside >= 0 ? "+" : ""}${(comparison.upside * 100).toFixed(1)}%`,
+          ]
+        : [
+            `Margin of Safety: not computed`,
+            `Upside/Downside: not computed`,
+            `⚠ Currency mismatch: the ${financialsSource} ${comparison.reason}. Intrinsic value is not compared with the current price, so no margin of safety, upside, or over/undervalued verdict follows from these numbers. Do not convert with an assumed exchange rate.`,
+          ]),
       ``,
       `**Assumptions**`,
       `Financial statements source: ${financialsSource}`,
-      `Free Cash Flow: $${(latestFCF / 1e9).toFixed(2)}B`,
+      `Free Cash Flow: ${unit}${(latestFCF / 1e9).toFixed(2)}B`,
       `Growth Rate: ${(growthRate * 100).toFixed(1)}%`,
       `Discount Rate (WACC): ${(discountRate * 100).toFixed(1)}%`,
       `Terminal Growth: ${(terminalGrowth * 100).toFixed(1)}%`,
@@ -451,13 +473,13 @@ export const dcfTool: AgentTool<typeof params> = {
       `**Projected Cash Flows**`,
       ...result.projectedCashFlows.map(
         (cf) =>
-          `  Year ${cf.year}: FCF $${(cf.fcf / 1e9).toFixed(2)}B → PV $${(cf.presentValue / 1e9).toFixed(2)}B`,
+          `  Year ${cf.year}: FCF ${unit}${(cf.fcf / 1e9).toFixed(2)}B → PV ${unit}${(cf.presentValue / 1e9).toFixed(2)}B`,
       ),
-      `  Terminal Value: $${(result.terminalValue / 1e9).toFixed(2)}B`,
-      `  Enterprise Value: $${(result.enterpriseValue / 1e9).toFixed(2)}B`,
+      `  Terminal Value: ${unit}${(result.terminalValue / 1e9).toFixed(2)}B`,
+      `  Enterprise Value: ${unit}${(result.enterpriseValue / 1e9).toFixed(2)}B`,
       ``,
       `**Sensitivity Table** (Intrinsic Value at different Growth/Discount rates)`,
-      ...formatSensitivityTable(result.sensitivityTable),
+      ...formatSensitivityTable(result.sensitivityTable, unit),
       ...(result.warnings.length > 0
         ? ["", "**Warnings**", ...result.warnings.map((warning) => `- ${warning}`)]
         : []),
@@ -465,13 +487,77 @@ export const dcfTool: AgentTool<typeof params> = {
 
     return {
       content: [{ type: "text", text: lines.join("\n") }],
-      details: { ...result, currentPrice: quote.price, marginOfSafety, upside },
+      details: {
+        ...result,
+        currency: statementCurrency,
+        currentPrice: quote.price,
+        priceCurrency,
+        ...(comparison.status === "ok"
+          ? {
+              intrinsicValueInPriceCurrency: comparison.value,
+              fx: comparison.fx,
+              marginOfSafety: comparison.marginOfSafety,
+              upside: comparison.upside,
+            }
+          : { intrinsicValueInPriceCurrency: null, fx: null, marginOfSafety: null, upside: null }),
+      },
     };
   },
 };
 
+type OkFx = Extract<FxResult, { status: "ok" }>;
+type PriceComparison =
+  | { status: "ok"; value: number; fx: OkFx | null; marginOfSafety: number; upside: number }
+  | { status: "refused"; reason: string };
+
+/** Compares intrinsic value with the price in the quote's currency, converting only at a fetched FX rate. */
+async function priceComparison(
+  intrinsicValue: number,
+  statementCurrency: string | null,
+  price: number,
+  priceCurrency: string | null,
+): Promise<PriceComparison> {
+  const compare = (value: number, fx: OkFx | null): PriceComparison => ({
+    status: "ok",
+    value,
+    fx,
+    marginOfSafety: (value - price) / value,
+    upside: (value - price) / price,
+  });
+  if (!statementCurrency) {
+    return { status: "refused", reason: "statements do not state a reporting currency" };
+  }
+  if (!priceCurrency) {
+    return {
+      status: "refused",
+      reason: `statements report in ${statementCurrency} and the quote states no currency`,
+    };
+  }
+  if (statementCurrency === priceCurrency) {
+    return compare(intrinsicValue, null);
+  }
+  const fx = await createFxResolver(Date.now())(statementCurrency, priceCurrency);
+  if (fx.status !== "ok") {
+    return {
+      status: "refused",
+      reason: `statements report in ${statementCurrency} and the quote is in ${priceCurrency}, and no current ${statementCurrency}→${priceCurrency} exchange rate was available (${fx.reason})`,
+    };
+  }
+  return compare(intrinsicValue * fx.rate, fx);
+}
+
+function describeFx(fx: OkFx): string {
+  const symbols = fx.legs.map((leg) => leg.requestedSymbol).join(" and ");
+  const when =
+    fx.observedAt === null
+      ? ""
+      : `, ${fx.lastSession ? "last session" : "observed"} ${new Date(fx.observedAt).toISOString()}`;
+  return `1 ${fx.source} = ${fx.rate.toFixed(4)} ${fx.target} from Yahoo Finance ${symbols}${when}`;
+}
+
 function formatSensitivityTable(
   table: Array<{ growthRate: number; discountRate: number; intrinsicValue: number }>,
+  unit: string,
 ): string[] {
   if (table.length === 0) return ["  (insufficient data for sensitivity table)"];
 
@@ -482,7 +568,7 @@ function formatSensitivityTable(
   const rows = growthRates.map((g) => {
     const cells = discountRates.map((d) => {
       const entry = table.find((e) => e.growthRate === g && e.discountRate === d);
-      return entry ? `$${entry.intrinsicValue.toFixed(0)}`.padStart(8) : "N/A".padStart(8);
+      return entry ? `${unit}${entry.intrinsicValue.toFixed(0)}`.padStart(8) : "N/A".padStart(8);
     });
     return `  ${`${(g * 100).toFixed(0)}%`.padEnd(14)} ${cells.join("")}`;
   });
