@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A long provider error in the GUI's "Model connection failed" card wraps inside the card on phone-width screens instead of running past its edge.
+
 - A GUI page whose live connection is slow to start keeps it and switches to live updates once it connects, instead of staying on the slower fallback until a reload, and retries a dropped connection with growing delays.
 
 - A GUI message stays in the composer, with its attachments, when the server never accepts its run because the request failed, was rejected, or was sent while the chat's previous reply was still running.
