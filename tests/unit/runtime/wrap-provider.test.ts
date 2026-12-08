@@ -7,10 +7,9 @@ import {
 } from "../../../src/providers/external-tool-error.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
 import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
-import { clearRunContext, setRunContext } from "../../../src/runtime/run-context.js";
+import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
 
 afterEach(() => {
-  clearRunContext();
   cache.clear();
 });
 
@@ -39,124 +38,124 @@ describe("wrapProvider", () => {
   it("returns unavailable without calling fn when circuit is open", async () => {
     const tracker = new ProviderTracker(1);
     tracker.recordFailure("alphavantage");
-    setRunContext({ providerTracker: tracker });
+    await runWithProviderTracker(tracker, async () => {
+      let called = false;
+      const result = await wrapProvider("alphavantage", async () => {
+        called = true;
+        return { data: "should not reach" };
+      });
 
-    let called = false;
-    const result = await wrapProvider("alphavantage", async () => {
-      called = true;
-      return { data: "should not reach" };
+      expect(called).toBe(false);
+      expect(result.status).toBe("unavailable");
+      if (result.status === "unavailable") {
+        expect(result.reason).toBe("provider_circuit_open");
+        expect(result.provider).toBe("alphavantage");
+      }
     });
-
-    expect(called).toBe(false);
-    expect(result.status).toBe("unavailable");
-    if (result.status === "unavailable") {
-      expect(result.reason).toBe("provider_circuit_open");
-      expect(result.provider).toBe("alphavantage");
-    }
   });
 
   it("records failure on tracker when provider throws", async () => {
     const tracker = new ProviderTracker(2);
-    setRunContext({ providerTracker: tracker });
+    await runWithProviderTracker(tracker, async () => {
+      await wrapProvider("yahoo", async () => {
+        throw new Error("timeout");
+      });
 
-    await wrapProvider("yahoo", async () => {
-      throw new Error("timeout");
+      expect(tracker.isCircuitOpen("yahoo")).toBe(false); // 1 failure, threshold 2
+
+      await wrapProvider("yahoo", async () => {
+        throw new Error("timeout again");
+      });
+
+      expect(tracker.isCircuitOpen("yahoo")).toBe(true); // 2 failures, circuit open
     });
-
-    expect(tracker.isCircuitOpen("yahoo")).toBe(false); // 1 failure, threshold 2
-
-    await wrapProvider("yahoo", async () => {
-      throw new Error("timeout again");
-    });
-
-    expect(tracker.isCircuitOpen("yahoo")).toBe(true); // 2 failures, circuit open
   });
 
   it("does not record invalid symbols as provider failures", async () => {
     const tracker = new ProviderTracker(1);
-    setRunContext({ providerTracker: tracker });
+    await runWithProviderTracker(tracker, async () => {
+      const result = await wrapProvider("yahoo", async () => {
+        throw new InvalidSymbolError("XXFAKEXX", "yahoo");
+      });
 
-    const result = await wrapProvider("yahoo", async () => {
-      throw new InvalidSymbolError("XXFAKEXX", "yahoo");
+      expect(result).toMatchObject({
+        status: "unavailable",
+        provider: "yahoo",
+      });
+      expect(tracker.isCircuitOpen("yahoo")).toBe(false);
     });
-
-    expect(result).toMatchObject({
-      status: "unavailable",
-      provider: "yahoo",
-    });
-    expect(tracker.isCircuitOpen("yahoo")).toBe(false);
   });
 
   it("does not record external-tool setup errors as provider failures", async () => {
     const tracker = new ProviderTracker(1);
-    setRunContext({ providerTracker: tracker });
+    await runWithProviderTracker(tracker, async () => {
+      const result = await wrapProvider("reddit", async () => {
+        throw new ExternalToolNotInstalled("rdt", "uv tool install rdt-cli");
+      });
 
-    const result = await wrapProvider("reddit", async () => {
-      throw new ExternalToolNotInstalled("rdt", "uv tool install rdt-cli");
+      expect(result).toMatchObject({
+        status: "unavailable",
+        provider: "reddit",
+        reason: "rdt is not installed. Install it with: uv tool install rdt-cli",
+      });
+      expect(tracker.isCircuitOpen("reddit")).toBe(false);
     });
-
-    expect(result).toMatchObject({
-      status: "unavailable",
-      provider: "reddit",
-      reason: "rdt is not installed. Install it with: uv tool install rdt-cli",
-    });
-    expect(tracker.isCircuitOpen("reddit")).toBe(false);
   });
 
   it("does not record external-tool auth errors as provider failures", async () => {
     const tracker = new ProviderTracker(1);
-    setRunContext({ providerTracker: tracker });
+    await runWithProviderTracker(tracker, async () => {
+      const result = await wrapProvider("reddit", async () => {
+        throw new ExternalToolError(
+          "rdt",
+          "No Reddit cookies found. Run rdt login.",
+          "not_authenticated",
+        );
+      });
 
-    const result = await wrapProvider("reddit", async () => {
-      throw new ExternalToolError(
-        "rdt",
-        "No Reddit cookies found. Run rdt login.",
-        "not_authenticated",
-      );
+      expect(result).toMatchObject({
+        status: "unavailable",
+        provider: "reddit",
+        reason: "No Reddit cookies found. Run rdt login.",
+      });
+      expect(tracker.isCircuitOpen("reddit")).toBe(false);
     });
-
-    expect(result).toMatchObject({
-      status: "unavailable",
-      provider: "reddit",
-      reason: "No Reddit cookies found. Run rdt login.",
-    });
-    expect(tracker.isCircuitOpen("reddit")).toBe(false);
   });
 
   it("does not record external-tool missing-session errors as provider failures", async () => {
     const tracker = new ProviderTracker(1);
-    setRunContext({ providerTracker: tracker });
+    await runWithProviderTracker(tracker, async () => {
+      const result = await wrapProvider("twitter", async () => {
+        throw new ExternalToolError("twitter", "No Twitter session found");
+      });
 
-    const result = await wrapProvider("twitter", async () => {
-      throw new ExternalToolError("twitter", "No Twitter session found");
+      expect(result).toMatchObject({
+        status: "unavailable",
+        provider: "twitter",
+        reason: "No Twitter session found",
+      });
+      expect(tracker.isCircuitOpen("twitter")).toBe(false);
     });
-
-    expect(result).toMatchObject({
-      status: "unavailable",
-      provider: "twitter",
-      reason: "No Twitter session found",
-    });
-    expect(tracker.isCircuitOpen("twitter")).toBe(false);
   });
 
   it("records generic external-tool execution errors as provider failures", async () => {
     const tracker = new ProviderTracker(1);
-    setRunContext({ providerTracker: tracker });
+    await runWithProviderTracker(tracker, async () => {
+      const result = await wrapProvider("reddit", async () => {
+        throw new ExternalToolError("rdt", "rdt-cli returned non-JSON output");
+      });
 
-    const result = await wrapProvider("reddit", async () => {
-      throw new ExternalToolError("rdt", "rdt-cli returned non-JSON output");
+      expect(result).toMatchObject({
+        status: "unavailable",
+        provider: "reddit",
+        reason: "rdt-cli returned non-JSON output",
+      });
+      expect(tracker.isCircuitOpen("reddit")).toBe(true);
     });
-
-    expect(result).toMatchObject({
-      status: "unavailable",
-      provider: "reddit",
-      reason: "rdt-cli returned non-JSON output",
-    });
-    expect(tracker.isCircuitOpen("reddit")).toBe(true);
   });
 
   it("works without run context (no tracker present)", async () => {
-    // No setRunContext — tools called outside a workflow
+    // No provider tracker — tools called outside a workflow
     const result = await wrapProvider("yahoo", async () => ({ price: 100 }));
     expect(result.status).toBe("ok");
 

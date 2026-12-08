@@ -7,12 +7,6 @@ import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import { buildResolvedTurnContext } from "../../../src/routing/turn-context.js";
 import type { WorkflowDefinition } from "../../../src/runtime/prompt-step.js";
-import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
-import {
-  clearRunContext,
-  getProviderTracker,
-  setRunContext,
-} from "../../../src/runtime/run-context.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
 
 type ReadonlySessionManager = ExtensionContext["sessionManager"];
@@ -456,7 +450,6 @@ function staleAwareQueueContext(assertActive: () => void, entries: SessionEntry[
 
 afterEach(() => {
   vi.useRealTimers();
-  clearRunContext();
 });
 
 describe("SessionCoordinator runtime composition", () => {
@@ -1210,15 +1203,21 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     expect(coord.getActiveWorkflowType()).toBe("options_screener");
   });
 
-  it("does not clear an unowned run context when no workflow is active", () => {
+  it("stops tracking provider failures for a stopped workflow", () => {
     const coord = new SessionCoordinator();
-    const tracker = new ProviderTracker();
+    const pi = { sendUserMessage: vi.fn(), appendEntry: vi.fn() };
+    expect(coord.getActiveProviderTracker()).toBeUndefined();
 
-    setRunContext({ providerTracker: tracker });
+    coord.executeWorkflow(
+      pi as never,
+      workflowDefinition("stopped"),
+      fakeQueueContext(() => false),
+    );
+    expect(coord.getActiveProviderTracker()).toBeDefined();
 
     coord.cancelActiveWorkflow();
 
-    expect(getProviderTracker()).toBe(tracker);
+    expect(coord.getActiveProviderTracker()).toBeUndefined();
   });
 
   it("does not let a superseded workflow clear the newer workflow context", async () => {
@@ -1239,13 +1238,13 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       fakeQueueContext(() => false),
     );
 
-    const newTracker = getProviderTracker();
+    const newTracker = coord.getActiveProviderTracker();
     expect(newTracker).toBeDefined();
 
     oldWorkflowIdle = true;
     await vi.advanceTimersByTimeAsync(26);
 
-    expect(getProviderTracker()).toBe(newTracker);
+    expect(coord.getActiveProviderTracker()).toBe(newTracker);
   });
 
   it("records a durable cancelled closure and terminal marker when cancelActiveWorkflow stops an active workflow", async () => {

@@ -1,11 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { withFallback } from "../../../src/providers/with-fallback.js";
 import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
-import { clearRunContext, setRunContext } from "../../../src/runtime/run-context.js";
-
-afterEach(() => {
-  clearRunContext();
-});
+import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
 
 describe("withFallback", () => {
   it("returns primary result when it succeeds", async () => {
@@ -86,46 +82,46 @@ describe("withFallback", () => {
   it("skips circuit-open providers", async () => {
     const tracker = new ProviderTracker(1);
     tracker.recordFailure("yahoo"); // circuit open
-    setRunContext({ providerTracker: tracker });
-
-    let yahooCalled = false;
-    const result = await withFallback([
-      {
-        provider: "yahoo",
-        fn: async () => {
-          yahooCalled = true;
-          return { price: 185 };
+    await runWithProviderTracker(tracker, async () => {
+      let yahooCalled = false;
+      const result = await withFallback([
+        {
+          provider: "yahoo",
+          fn: async () => {
+            yahooCalled = true;
+            return { price: 185 };
+          },
         },
-      },
-      { provider: "alphavantage", fn: async () => ({ price: 184 }) },
-    ]);
+        { provider: "alphavantage", fn: async () => ({ price: 184 }) },
+      ]);
 
-    expect(yahooCalled).toBe(false);
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data).toEqual({ price: 184 });
-    }
+      expect(yahooCalled).toBe(false);
+      expect(result.status).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.data).toEqual({ price: 184 });
+      }
+    });
   });
 
   it("returns unavailable when all providers are circuit-open", async () => {
     const tracker = new ProviderTracker(1);
     tracker.recordFailure("yahoo");
     tracker.recordFailure("alphavantage");
-    setRunContext({ providerTracker: tracker });
+    await runWithProviderTracker(tracker, async () => {
+      const result = await withFallback([
+        { provider: "yahoo", fn: async () => ({ price: 185 }) },
+        { provider: "alphavantage", fn: async () => ({ price: 184 }) },
+      ]);
 
-    const result = await withFallback([
-      { provider: "yahoo", fn: async () => ({ price: 185 }) },
-      { provider: "alphavantage", fn: async () => ({ price: 184 }) },
-    ]);
-
-    expect(result.status).toBe("unavailable");
-    if (result.status === "unavailable") {
-      expect(result.reason).toContain("circuit-open");
-    }
+      expect(result.status).toBe("unavailable");
+      if (result.status === "unavailable") {
+        expect(result.reason).toContain("circuit-open");
+      }
+    });
   });
 
   it("works without run context (no tracker)", async () => {
-    // No setRunContext — ad-hoc usage outside a workflow
+    // No provider tracker — ad-hoc usage outside a workflow
     const result = await withFallback([
       {
         provider: "yahoo",
