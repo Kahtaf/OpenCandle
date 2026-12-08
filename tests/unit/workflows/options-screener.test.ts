@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { OptionsScreenerSlots, SlotResolution } from "../../../src/routing/types.js";
 import { buildOptionsScreenerWorkflowDefinition } from "../../../src/workflows/options-screener.js";
 
+const REQUEST = "Find me some options on MSFT.";
+
 function makeResolution(
   overrides: Partial<OptionsScreenerSlots> = {},
 ): SlotResolution<OptionsScreenerSlots> {
@@ -30,11 +32,11 @@ function makeResolution(
 }
 
 function initialPrompt(resolution = makeResolution()): string {
-  return buildOptionsScreenerWorkflowDefinition(resolution).steps[0].prompt;
+  return buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[0].prompt;
 }
 
 function followUpPrompt(resolution = makeResolution()): string {
-  return buildOptionsScreenerWorkflowDefinition(resolution).steps[1].prompt;
+  return buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[1].prompt;
 }
 
 describe("buildOptionsScreenerWorkflowDefinition", () => {
@@ -47,7 +49,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
   });
 
   it("returns follow-up for ranking presentation", () => {
-    const def = buildOptionsScreenerWorkflowDefinition(makeResolution());
+    const def = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST);
     expect(def.steps.slice(1).length).toBeGreaterThanOrEqual(1);
     const rankFollowUp = def.steps
       .slice(1)
@@ -210,6 +212,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
   it("asks for missing owned quantity before personalizing protective-put sizing", () => {
     const definition = buildOptionsScreenerWorkflowDefinition(
       makeResolution({ optionStrategy: "protective_put", direction: "bearish" }),
+      REQUEST,
     );
 
     for (const step of definition.steps) {

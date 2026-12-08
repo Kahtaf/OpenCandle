@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The options screener's final answer now sees your own wording, so questions it does not capture as settings, such as your profit or loss if the stock falls by a given amount, get answered instead of dropped.
+
 - A GUI message stays in the composer, with its attachments, when the server never accepts its run because the request failed, was rejected, or was sent while the chat's previous reply was still running.
 
 - Stock history and price comparison treat an Alpha Vantage key problem or rejected symbol as one unavailable source and keep trying the remaining sources, and a rejected symbol is no longer reported as a stale key.
