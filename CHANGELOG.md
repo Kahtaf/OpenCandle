@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The GUI's Crypto History chart no longer shows `Volume 0` when you hover it, since CoinGecko's price history has no trading volume.
+
 - A model or thinking-level change to a saved GUI chat made just as its reply starts, or while another OpenCandle process is writing to it, is now refused with a "wait for the reply" or "open in another OpenCandle window" message instead of being silently lost, so the picker always matches the model the next reply uses.
 
 - Risk analysis of a coin that trades every day, such as BTC-USD, annualizes return, volatility and Sharpe ratio over 365 days instead of 252 trading days, so its volatility no longer reads about 17% low.
