@@ -12,6 +12,8 @@
 
 - Portfolio builds still produce a draft allocation when the risk data provider is down, with a prominent notice that volatility, drawdown, and correlation were not checked.
 
+- GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
+
 ## [0.15.1] - 2026-11-18
 
 - Sentiment release checks recognize explicit shortages of usable sentiment evidence.
