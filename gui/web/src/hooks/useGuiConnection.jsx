@@ -272,6 +272,49 @@ export function resolveEventChannelBootTimeout(transportKind) {
   return transportKind === "hosted" ? 120_000 : 1_500;
 }
 
+/**
+ * Event channel lifecycle. `attempt` counts closes since the last boot and
+ * sets the retry backoff.
+ *
+ *   connecting   --boot-->         live
+ *   connecting   --boot-timeout--> fallback (HTTP bootstrap serves the page;
+ *                                  the socket keeps waiting for its boot)
+ *   fallback     --boot-->         live
+ *   live         --close-->        disconnected, retry after backoff
+ *   connecting   --close-->        disconnected, retry after backoff
+ *   fallback     --close-->        fallback (HTTP keeps serving), retry after backoff
+ *   disconnected --retry-->        connecting
+ *   any          --unavailable-->  fallback (no socket to retry)
+ *   any          --restart-->      connecting (foreground or back online)
+ */
+export const EVENT_CHANNEL_START = Object.freeze({ phase: "connecting", attempt: 0 });
+
+export function nextEventChannelState(state, event) {
+  switch (event) {
+    case "boot":
+      return { phase: "live", attempt: 0 };
+    case "boot-timeout":
+      return state.phase === "connecting" ? { ...state, phase: "fallback" } : state;
+    case "close":
+      return {
+        phase: state.phase === "fallback" ? "fallback" : "disconnected",
+        attempt: state.attempt + 1,
+      };
+    case "retry":
+      return state.phase === "disconnected" ? { ...state, phase: "connecting" } : state;
+    case "unavailable":
+      return { ...state, phase: "fallback" };
+    case "restart":
+      return EVENT_CHANNEL_START;
+    default:
+      return state;
+  }
+}
+
+export function eventChannelRetryDelay(attempt) {
+  return Math.min(1_000 * 2 ** Math.max(attempt - 1, 0), 10_000);
+}
+
 export function resolveWritableRole(role, coordination) {
   return coordination?.writable === true && role === "follower" ? "writer" : role;
 }
@@ -283,6 +326,14 @@ export function resolveSupportsSessionActions(supported, role, coordination) {
 export function useGuiConnection() {
   const transport = useRuntimeTransport();
   const wsRef = useRef(null);
+  const channelRef = useRef(EVENT_CHANNEL_START);
+  // The socket carries commands and pushes once open, except while its boot is
+  // overdue: until it boots, the HTTP fallback serves as if no socket were open.
+  const openChannel = useCallback(() => {
+    const socket = wsRef.current;
+    if (socket?.readyState !== 1 || typeof socket.send !== "function") return null;
+    return channelRef.current.phase === "fallback" ? null : socket;
+  }, []);
   const requestSeqRef = useRef(0);
   const pendingToolInvokesRef = useRef(new Map());
   // actionId of the key save currently in flight over the socket, or "".
@@ -403,6 +454,11 @@ export function useGuiConnection() {
   useEffect(() => {
     let disposed = false;
     let reconnect = 0;
+    channelRef.current = EVENT_CHANNEL_START;
+    const transition = (event) => {
+      channelRef.current = nextEventChannelState(channelRef.current, event);
+      return channelRef.current;
+    };
 
     const rejectChannelRequests = () => {
       pendingModelKeySaveRef.current = "";
@@ -417,22 +473,26 @@ export function useGuiConnection() {
 
     const connectHttpFallback = async () => {
       try {
-        wsRef.current = null;
         const data = await transport.bootstrap();
-        if (disposed) return;
+        // A socket that booted meanwhile is newer than this read.
+        if (disposed || channelRef.current.phase !== "fallback") return;
         setSupportsSessionActions(
           resolveSupportsSessionActions(data.supportsSessionActions, data.role, data.coordination),
         );
         applyBootstrap(data);
       } catch {
-        if (!disposed) setRole("disconnected");
+        if (!disposed && channelRef.current.phase === "fallback") setRole("disconnected");
       }
+    };
+
+    const retry = () => {
+      if (disposed) return;
+      transition("retry");
+      connect();
     };
 
     const connect = () => {
       let ws;
-      let usingHttpFallback = false;
-      let receivedBoot = false;
       let bootTimeout;
       try {
         ws = transport.openEventChannel({
@@ -445,7 +505,7 @@ export function useGuiConnection() {
               return;
             }
             if (message.type === "boot") {
-              receivedBoot = true;
+              transition("boot");
               window.clearTimeout(bootTimeout);
               // Boot only includes the server's current chat. Runs in other
               // cached chats may have finished while this channel was absent.
@@ -586,25 +646,32 @@ export function useGuiConnection() {
             window.clearTimeout(bootTimeout);
             if (wsRef.current !== ws) return;
             rejectChannelRequests();
-            if (usingHttpFallback) return;
-            setSupportsSessionActions(false);
-            setRole("disconnected");
-            if (!disposed) reconnect = window.setTimeout(connect, 1000);
+            const next = transition("close");
+            // On the fallback the HTTP state keeps serving while the socket retries.
+            if (next.phase === "disconnected") {
+              setSupportsSessionActions(false);
+              setRole("disconnected");
+            }
+            if (!disposed) {
+              reconnect = window.setTimeout(retry, eventChannelRetryDelay(next.attempt));
+            }
           },
         });
       } catch {
-        void connectHttpFallback();
-        return;
+        ws = null;
       }
       if (!ws) {
+        wsRef.current = null;
+        transition("unavailable");
         void connectHttpFallback();
         return;
       }
+      // A slow boot is not a dead socket: serve the page over HTTP meanwhile and
+      // keep the socket, which takes over when its boot arrives.
       bootTimeout = window.setTimeout(() => {
-        if (receivedBoot || disposed) return;
-        usingHttpFallback = true;
-        ws.close();
-        void connectHttpFallback();
+        if (disposed || wsRef.current !== ws) return;
+        const from = channelRef.current.phase;
+        if (transition("boot-timeout").phase !== from) void connectHttpFallback();
       }, resolveEventChannelBootTimeout(transport.kind));
       wsRef.current = ws;
     };
@@ -631,6 +698,7 @@ export function useGuiConnection() {
       rejectChannelRequests();
       wsRef.current = null;
       previousChannel?.close?.();
+      transition("restart");
       connect();
     };
 
@@ -686,8 +754,8 @@ export function useGuiConnection() {
 
   const send = useCallback(
     (type, payload = {}) => {
-      const socket = wsRef.current;
-      if (socket?.readyState !== 1 || typeof socket.send !== "function") {
+      const socket = openChannel();
+      if (!socket) {
         const request = buildHttpFallbackMessageRequest(type, payload);
         if (!request) {
           setToast("GUI connection is not open.", { destructive: true });
@@ -713,7 +781,7 @@ export function useGuiConnection() {
         return false;
       }
     },
-    [currentSessionId, sendHttpFallbackMessage, setToast],
+    [currentSessionId, openChannel, sendHttpFallbackMessage, setToast],
   );
 
   const invokeTool = useCallback(
@@ -733,8 +801,8 @@ export function useGuiConnection() {
           return Promise.reject(new Error(message));
         }
       }
-      const socket = wsRef.current;
-      if (socket?.readyState !== 1 || typeof socket.send !== "function") {
+      const socket = openChannel();
+      if (!socket) {
         try {
           const request = buildToolInvokeHttpFallbackRequest(
             toolName,
@@ -786,7 +854,7 @@ export function useGuiConnection() {
       }
       return promise;
     },
-    [currentSessionId, setToast, transport],
+    [currentSessionId, openChannel, setToast, transport],
   );
 
   const newSession = useCallback(async () => {
@@ -826,14 +894,14 @@ export function useGuiConnection() {
     [applyBootstrap, setToast, transport],
   );
 
-  // After a run, the event channel pushes the session's settled snapshot. In
-  // the HTTP fallback (a socket that did not boot in time) nothing does, and
+  // After a run, the event channel pushes the session's settled snapshot. On
+  // the HTTP fallback (no socket, or one whose boot is overdue) nothing does, and
   // the transcript would keep its live rows until a reload. Hosted refreshes
   // after every run stream itself.
   const syncSessionAfterRun = useCallback(
     (sessionId) => {
       const targetSessionId = String(sessionId ?? "").trim();
-      if (!targetSessionId || transport.kind !== "loopback" || wsRef.current?.readyState === 1) {
+      if (!targetSessionId || transport.kind !== "loopback" || openChannel()) {
         return;
       }
       const revision = sessionRevisionsRef.current.get(targetSessionId) || 0;
@@ -847,7 +915,7 @@ export function useGuiConnection() {
           // The live rows stay until the next snapshot or reload.
         });
     },
-    [mergeAuthoritativeSnapshot, transport],
+    [mergeAuthoritativeSnapshot, openChannel, transport],
   );
 
   return useMemo(

@@ -98,10 +98,9 @@ const INTRADAY_DEPTH_CAP_DAYS: Partial<Record<HistoryInterval, number>> = {
 };
 
 const DAILY_OR_LONGER_INTERVALS = new Set<HistoryInterval>(["1d", "1wk", "1mo"]);
-type InstrumentHistorySource = "Yahoo Finance" | "Alpha Vantage" | "London Strategic Edge";
+type InstrumentHistorySource = "Yahoo Finance" | "London Strategic Edge";
 const HISTORY_PROVIDER_REGISTRY_IDS = {
   yahoo: "yahoo",
-  alphavantage: "alpha_vantage",
   lse: "lse",
 } as const satisfies Record<string, ProviderId>;
 
@@ -152,7 +151,9 @@ export async function getInstrumentHistorySnapshot(
 
   const key = `${symbol}|${resolved.range}|${resolved.interval}`;
   return instrumentHistorySnapshotStore.get(key, async () => {
-    const result = await fetchHistoryWithFallback(symbol, resolved.range, resolved.interval);
+    const result = await fetchHistoryWithFallback(symbol, resolved.range, resolved.interval, {
+      splitAdjusted: true,
+    });
     if (result.status === "unavailable") {
       return { status: "unavailable", reason: result.reason };
     }

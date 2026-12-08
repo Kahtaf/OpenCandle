@@ -71,7 +71,9 @@ export async function getHostedInstrumentHistorySnapshot(symbol: string, rangeLa
   if (!resolved) {
     return { status: "invalid_request" as const, reason: `Unknown history range: ${rangeLabel}` };
   }
-  const result = await fetchHistoryWithFallback(normalized, resolved.range, resolved.interval);
+  const result = await fetchHistoryWithFallback(normalized, resolved.range, resolved.interval, {
+    splitAdjusted: true,
+  });
   if (result.status === "unavailable") {
     return { status: "unavailable" as const, reason: result.reason };
   }
@@ -184,7 +186,6 @@ async function fetchHostedQuoteSnapshot(symbol: string) {
 
 function historySource(provider: string | undefined) {
   if (provider === "yahoo") return "Yahoo Finance" as const;
-  if (provider === "alphavantage") return "Alpha Vantage" as const;
   if (provider === "lse") return "London Strategic Edge" as const;
   return null;
 }

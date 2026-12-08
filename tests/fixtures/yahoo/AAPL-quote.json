@@ -3,6 +3,7 @@
     "result": [
       {
         "meta": {
+          "currency": "USD",
           "symbol": "AAPL",
           "longName": "Apple Inc.",
           "regularMarketPrice": 178.72,

@@ -6,7 +6,6 @@ import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { TOOL_BUNDLE_TOOLS } from "../../../src/routing/route-manifest.js";
 import { getAllTools } from "../../../src/tools/index.js";
 import { priceComparisonTool } from "../../../src/tools/market/price-comparison.js";
-import alphaVantageHistoryFixture from "../../fixtures/alphavantage/AAPL-time-series-daily.json";
 import aaplHistoryFixture from "../../fixtures/yahoo/AAPL-history.json";
 import msftHistoryFixture from "../../fixtures/yahoo/MSFT-history.json";
 
@@ -165,45 +164,6 @@ describe("get_price_comparison tool", () => {
     expect(
       Value.Check(priceComparisonTool.parameters, { symbols: ["AAPL", "MSFT"], range: "1y" }),
     ).toBe(true);
-  });
-
-  it("falls back per symbol without affecting another successful symbol", async () => {
-    configMock.alphaVantageApiKey = "test-key";
-    const overlappingYahooFixture = yahooHistoryFixture("AAPL", [
-      Date.UTC(2026, 3, 1) / 1_000,
-      Date.UTC(2026, 3, 2) / 1_000,
-      Date.UTC(2026, 3, 3) / 1_000,
-    ]);
-    globalThis.fetch = vi.fn(async (input) => {
-      const url = String(input);
-      if (url.includes("query1.finance.yahoo.com") && url.includes("MSFT")) {
-        return new Response("missing", { status: 404, statusText: "Not Found" });
-      }
-      return new Response(
-        JSON.stringify(
-          url.includes("alphavantage") ? alphaVantageHistoryFixture : overlappingYahooFixture,
-        ),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    });
-
-    const result = await priceComparisonTool.execute("call-fallback", {
-      symbols: ["AAPL", "MSFT"],
-      range: "1y",
-      interval: "1d",
-    });
-
-    expect(result.details.series.map((series) => series.symbol)).toEqual(["AAPL", "MSFT"]);
-    expect(result.details.series.every((series) => series.bars.length === 3)).toBe(true);
-    expect(result.details.series[1]?.bars.at(-1)?.close).toBe(186.35);
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      expect.stringContaining("function=TIME_SERIES_DAILY"),
-      expect.anything(),
-    );
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      expect.stringContaining("chart/AAPL"),
-      expect.anything(),
-    );
   });
 
   it("continues with two series and reports one unavailable symbol", async () => {
