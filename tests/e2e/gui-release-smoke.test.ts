@@ -78,6 +78,8 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
     }
     await closeServer(probeServer);
     if (smokeHome) rmSync(smokeHome, { recursive: true, force: true });
+    // The gate must not leave a server behind: once torn down, nothing answers.
+    if (baseUrl) await expect(fetch(`${baseUrl}/health`)).rejects.toThrow();
   });
 
   it("boots the GUI server and exposes health without credentials", async () => {
