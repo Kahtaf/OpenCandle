@@ -6,7 +6,7 @@
 
 - A GUI message stays in the composer, with its attachments, when the server never accepts its run because the request failed, was rejected, or was sent while the chat's previous reply was still running.
 
-- Stock history treats an Alpha Vantage key problem or rejected symbol as one unavailable source and keep trying the remaining sources, and a rejected symbol is no longer reported as a stale key.
+- Stock history treats an Alpha Vantage key problem or rejected symbol as one unavailable source and keeps trying the remaining sources, and a rejected symbol is no longer reported as a stale key.
 
 - Risk and correlation analysis fall back to London Strategic Edge's split-adjusted price history when Yahoo Finance is down, name the source and flag stale cached history, and never use Alpha Vantage's unadjusted closes.
 
