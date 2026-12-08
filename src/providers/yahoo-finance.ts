@@ -112,6 +112,7 @@ interface YahooQuoteSummaryResult {
 }
 
 interface YahooFinance2Quote {
+  marketCap?: number;
   marketState?: string;
   extendedMarketPrice?: number;
   extendedMarketChange?: number;
@@ -229,7 +230,7 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       low: ohlc?.[2] ?? NaN,
       previousClose: prevClose,
       volume: meta.regularMarketVolume ?? 0,
-      marketCap: meta.marketCap ?? 0,
+      marketCap: 0,
       pe: null, // Not in chart endpoint
       week52High: meta.fiftyTwoWeekHigh ?? 0,
       week52Low: meta.fiftyTwoWeekLow ?? 0,
@@ -247,7 +248,7 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
 
     if (!ohlc) throw new Error(`Yahoo Finance: inconsistent session OHLC for ${symbol}`);
 
-    const enrichedQuote = await enrichQuoteWithExtendedHours(symbol, quote);
+    const enrichedQuote = await enrichQuoteFromYahooQuote(symbol, quote);
     const rawCurrency = typeof meta.currency === "string" ? meta.currency.trim() : null;
     const unit = normalizeCurrencyUnit(rawCurrency);
     if (rawCurrency && !unit) throw new Error(`Unsupported quote currency unit: ${rawCurrency}`);
@@ -279,9 +280,9 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
   }
 }
 
-async function enrichQuoteWithExtendedHours(
+async function enrichQuoteFromYahooQuote(
   symbol: string,
-  quote: StockQuote,
+  chartQuote: StockQuote,
 ): Promise<StockQuote> {
   try {
     await rateLimiter.acquire("yahoo");
@@ -289,8 +290,13 @@ async function enrichQuoteWithExtendedHours(
       getYahooFinance2Client().quote(symbol),
       EXTENDED_QUOTE_TIMEOUT_MS,
     )) as YahooFinance2Quote | null;
-    if (!yahooQuote) return quote;
+    if (!yahooQuote) return chartQuote;
 
+    const marketCap = yahooQuote.marketCap;
+    const quote: StockQuote =
+      typeof marketCap === "number" && Number.isFinite(marketCap) && marketCap > 0
+        ? { ...chartQuote, marketCap }
+        : chartQuote;
     const marketState = normalizeMarketState(yahooQuote.marketState);
     if (!marketState) return quote;
     const withMarketState: StockQuote = { ...quote, marketState };
@@ -308,7 +314,7 @@ async function enrichQuoteWithExtendedHours(
       extendedAsOf: toIsoString(extended.time),
     };
   } catch {
-    return quote;
+    return chartQuote;
   }
 }
 
@@ -529,13 +535,7 @@ function normalizeYahooDate(value: Date | string | number | undefined): string |
 }
 
 function isZeroResultQuote(quote: StockQuote): boolean {
-  return (
-    quote.price === 0 &&
-    quote.volume === 0 &&
-    quote.week52High === 0 &&
-    quote.week52Low === 0 &&
-    quote.marketCap === 0
-  );
+  return quote.price === 0 && quote.volume === 0 && quote.week52High === 0 && quote.week52Low === 0;
 }
 
 export async function getHistory(

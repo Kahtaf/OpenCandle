@@ -10,3 +10,27 @@ export function serializeToolValue(value: unknown): string {
 export function truncateToolValue(value: string, maxLength: number): string {
   return value.length > maxLength ? value.slice(0, maxLength) : value;
 }
+
+/** One asset named by both its provider id and its ticker symbol. */
+export interface AssetIdentity {
+  id: string;
+  symbol: string;
+}
+
+/**
+ * The provider id and symbol a tool result reports for its asset, such as a
+ * crypto quote's `bitcoin` / `btc`. Accepts a `{ content, details }` envelope
+ * or bare details.
+ */
+export function extractAssetIdentity(value: unknown): AssetIdentity | undefined {
+  const record = isPlainRecord(value) ? value : {};
+  const details = isPlainRecord(record.details) ? record.details : record;
+  const { id, symbol } = details;
+  return typeof id === "string" && id && typeof symbol === "string" && symbol
+    ? { id, symbol }
+    : undefined;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

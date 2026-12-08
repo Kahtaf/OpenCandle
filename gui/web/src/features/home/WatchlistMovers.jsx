@@ -78,6 +78,8 @@ export function WatchlistMovers({
                 <MarketSparkline
                   symbol={quote.symbol}
                   assetType={quote.assetType}
+                  change={quote.changePercent}
+                  dataAsOf={quote.dataAsOf}
                   className="hidden sm:block"
                 />
                 <span className="tabular-nums text-sm font-medium text-foreground">

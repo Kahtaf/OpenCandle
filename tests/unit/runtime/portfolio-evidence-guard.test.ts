@@ -88,6 +88,7 @@ function makeResolution(overrides: Partial<PortfolioSlots> = {}): SlotResolution
 
 interface ToolScript {
   tool: string;
+  args?: Record<string, unknown>;
   /** Undefined models an unavailable result (`details: null`). */
   details?: unknown;
   isError?: boolean;
@@ -143,7 +144,11 @@ function startHarness(
         for (const call of script.tools ?? []) {
           toolSeq += 1;
           const id = `tc-${toolSeq}`;
-          emit("tool_execution_start", { toolCallId: id, toolName: call.tool, args: {} });
+          emit("tool_execution_start", {
+            toolCallId: id,
+            toolName: call.tool,
+            args: call.args ?? {},
+          });
           emit("tool_execution_end", {
             toolCallId: id,
             toolName: call.tool,
@@ -521,6 +526,57 @@ describe("portfolio workflow absent-evidence guard", () => {
     expect(
       promptsMatching(harness.sentPrompts, "usable risk or correlation evidence"),
     ).toHaveLength(0);
+  });
+
+  it("completes a mixed stock and crypto run whose table names crypto by provider id", async () => {
+    const harness = startHarness(
+      (prompt) => {
+        switch (stageOf(prompt)) {
+          case "fetch":
+            return {
+              tools: [
+                { tool: "get_stock_quote", args: { symbol: "AAPL" }, details: { price: 200 } },
+                { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { price: 450 } },
+                {
+                  tool: "get_crypto_price",
+                  args: { id: "bitcoin" },
+                  details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+                },
+                {
+                  tool: "get_crypto_price",
+                  args: { id: "ethereum" },
+                  details: { id: "ethereum", symbol: "eth", price: 1450 },
+                },
+              ],
+              text: "Quoted candidates with real prices.",
+            };
+          case "risk":
+            return {
+              tools: [
+                { tool: "analyze_risk", args: { symbol: "AAPL" }, details: { volatility: 0.2 } },
+                { tool: "get_crypto_history", args: { id: "bitcoin" }, details: { bars: [1] } },
+              ],
+              text: "Risk reviewed.",
+            };
+          default:
+            return {
+              text: `| Symbol | Allocation % | Role |
+| --- | --- | --- |
+| AAPL | 30% | Core |
+| MSFT | 30% | Core |
+| bitcoin | 20% | Crypto core |
+| ethereum | 20% | Crypto beta |`,
+            };
+        }
+      },
+      { assetScope: "stocks_and_crypto", positionCount: 4, maxSinglePositionPct: 30 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(0);
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
   });
 
   it("preserves initial-attempt evidence across a repair when only session entries are available", async () => {
