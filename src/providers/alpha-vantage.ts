@@ -1,6 +1,7 @@
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
+import { parseReportingCurrency } from "../portfolio/currency-unit.js";
 import type { CompanyOverview, EarningsData, FinancialStatement } from "../types/fundamentals.js";
 import type { OHLCV, StockQuote } from "../types/market.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
@@ -205,6 +206,7 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
         freeCashFlow: opCashFlow - capex,
         totalDebt: totalDebt || undefined,
         cashAndEquivalents: cash || undefined,
+        currency: parseReportingCurrency(r.reportedCurrency),
       };
     });
 
