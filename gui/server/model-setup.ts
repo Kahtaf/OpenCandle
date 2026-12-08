@@ -126,11 +126,22 @@ export interface ModelSetupControllerOptions {
   /** Opens a stored session by id; required for session-addressed changes. */
   resolveSessionManager?: (sessionId: string) => Promise<SessionManager | null>;
   /**
-   * True while a chat run owns the session. `sessionManager` is given for a
-   * stored session, whose run may belong to another process.
+   * Why the session cannot take a model change now, or undefined when it can.
+   * `sessionManager` is given for a stored session, whose transcript may be
+   * held by a tool invoke or another process.
    */
-  isSessionBusy?: (sessionId: string, sessionManager?: SessionManager) => boolean;
+  sessionBusyReason?: (
+    sessionId: string,
+    sessionManager?: SessionManager,
+  ) => SessionBusyReason | undefined;
 }
+
+/**
+ * `reply-running`: a chat run in this process is answering in the session.
+ * `transcript-held`: a tool invoke or another live process (such as a TUI)
+ * holds the session's transcript, possibly while idle.
+ */
+export type SessionBusyReason = "reply-running" | "transcript-held";
 
 export function buildModelSetupState(
   registry: ModelSetupRegistry,
@@ -178,12 +189,18 @@ export function findPreferredModel(
   return findPreferredModelFromCatalog(registry.getAvailable(), provider);
 }
 
+const SESSION_BUSY_MESSAGES: Record<SessionBusyReason, string> = {
+  "reply-running": "Wait for this chat's reply to finish before changing its model.",
+  "transcript-held":
+    "This chat is open in another OpenCandle window or a running tool. Close it there, then change its model.",
+};
+
 class SessionBusyForModelChange extends Error {
   /** The stored session that was busy; absent for the current session. */
   readonly sessionManager?: SessionManager;
 
-  constructor(sessionManager?: SessionManager) {
-    super("Wait for this chat's reply to finish before changing its model.");
+  constructor(reason: SessionBusyReason, sessionManager?: SessionManager) {
+    super(SESSION_BUSY_MESSAGES[reason]);
     this.sessionManager = sessionManager;
   }
 }
@@ -195,7 +212,7 @@ export function createModelSetupController({
   broadcastState,
   settingsManager,
   resolveSessionManager,
-  isSessionBusy,
+  sessionBusyReason,
 }: ModelSetupControllerOptions): ModelSetupController {
   function ensureWriter(): void {
     if (role !== "writer") throw new Error("Read-only follower mode");
@@ -271,13 +288,15 @@ export function createModelSetupController({
    * cannot slip in between the check and the write.
    */
   function assertStoredTargetIdle(sessionId: string, target: SessionManager): void {
-    if (isSessionBusy?.(sessionId, target)) throw new SessionBusyForModelChange(target);
+    const reason = sessionBusyReason?.(sessionId, target);
+    if (reason) throw new SessionBusyForModelChange(reason, target);
   }
 
   /** A model switch mid-reply would split one answer across two models. */
   function assertCurrentSessionIdle(): void {
     const currentId = getSessionManager().getSessionId?.();
-    if (currentId && isSessionBusy?.(currentId)) throw new SessionBusyForModelChange();
+    const reason = currentId ? sessionBusyReason?.(currentId) : undefined;
+    if (reason) throw new SessionBusyForModelChange(reason);
   }
 
   function buildCurrentModelSetupState(): ModelSetupState {
