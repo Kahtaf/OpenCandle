@@ -241,7 +241,7 @@ describe("validatePortfolioOutput", () => {
 | --- | ---: | ---: | ---: | ---: | --- |
 | NVDA | 40% | $8,000 | $181.20 | 44 | Growth |
 | MSFT | 40% | $8,000 | $452.10 | 17 | Core |
-| SOL | 20% | $4,000 | Unavailable (CoinGecko rate limited) | n/a | Crypto |`,
+| SOL | 20% | $4,000 | Unavailable (CoinGecko HTTP 429) | n/a | Crypto |`,
           threePositions,
           coinGeckoDown,
         ),

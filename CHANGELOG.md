@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A portfolio draft shows a holding's price and estimated shares only when a price tool returned that holding's price, so a coin whose price lookup failed is marked unavailable instead of priced from web search or a guess.
+
 - A long provider error in the GUI's "Model connection failed" card wraps inside the card on phone-width screens instead of running past its edge.
 
 - A GUI page whose live connection is slow to start keeps it and switches to live updates once it connects, instead of staying on the slower fallback until a reload, and retries a dropped connection with growing delays.
