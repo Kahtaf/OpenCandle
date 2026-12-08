@@ -8,6 +8,12 @@ const params = Type.Object({
   id: Type.String({
     description: "CoinGecko coin ID (e.g. bitcoin, ethereum, solana)",
   }),
+  symbol: Type.Optional(
+    Type.String({
+      description:
+        "Ticker you will show for this coin (e.g. BTC). Labels the result so its prices count for that ticker.",
+    }),
+  ),
   days: Type.Optional(
     Type.Number({
       description: "Number of days of history: 1, 7, 14, 30, 90, 180, 365, max. Default: 180",
@@ -22,6 +28,9 @@ const CAVEATS = [
 ];
 
 export interface CryptoHistoryDetails {
+  id: string;
+  /** The caller's ticker for the coin; CoinGecko's OHLC endpoint returns none. */
+  symbol?: string;
   bars: OHLCV[];
   volumeAvailable: false;
   caveats: string[];
@@ -62,7 +71,16 @@ export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | 
     const text = [...summary, ...CAVEATS, "", "Recent bars:", table].join("\n");
     return {
       content: [{ type: "text", text }],
-      details: bars.length > 0 ? { bars, volumeAvailable: false, caveats: CAVEATS } : [],
+      details:
+        bars.length > 0
+          ? {
+              id,
+              ...(args.symbol ? { symbol: args.symbol } : {}),
+              bars,
+              volumeAvailable: false,
+              caveats: CAVEATS,
+            }
+          : [],
     };
   },
 };

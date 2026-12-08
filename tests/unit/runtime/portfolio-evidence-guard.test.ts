@@ -108,13 +108,39 @@ const VALID_TABLE = `| Symbol | Allocation % | Dollar Amount | Current Price | E
 | TIP | 15% | $1,500.00 | $108.68 | 13 | Inflation Protection | Inflation hedge. |
 | BNDX | 15% | $1,500.00 | $46.50 | 32 | International Fixed Income | Global bonds. |`;
 
+const UNPRICED_TABLE = `| Symbol | Allocation % | Role |
+| --- | --- | --- |
+| VOO | 18% | Core US Equity |
+| VXUS | 18% | International Equity |
+| BND | 18% | Core US Fixed Income |
+| SHY | 16% | Short-Duration Stability |
+| TIP | 15% | Inflation Protection |
+| BNDX | 15% | International Fixed Income |`;
+
+/** A successful quote for each VALID_TABLE row, at the price the table shows. */
+const QUOTED_CANDIDATES: ToolScript[] = [
+  ["VOO", 474.96],
+  ["VXUS", 60.5],
+  ["BND", 72.33],
+  ["SHY", 80.2],
+  ["TIP", 108.68],
+  ["BNDX", 46.5],
+].map(([symbol, price]) => ({
+  tool: "get_stock_quote",
+  args: { symbol },
+  details: { symbol, price },
+}));
+
 /** Stage markers taken from the live portfolio workflow prompts. */
-function stageOf(prompt: string): "fetch" | "risk" | "synthesize" | "fetch_repair" | "risk_repair" {
+function stageOf(
+  prompt: string,
+): "fetch" | "risk" | "synthesize" | "fetch_repair" | "risk_repair" | "synthesize_repair" {
   if (prompt.includes("Identify candidate holdings")) return "fetch";
   if (prompt.includes("Now review the risk and diversification")) return "risk";
   if (prompt.includes("Present the final portfolio draft")) return "synthesize";
   if (prompt.includes("usable market price evidence")) return "fetch_repair";
   if (prompt.includes("usable risk or correlation evidence")) return "risk_repair";
+  if (prompt.includes("failed deterministic validation")) return "synthesize_repair";
   throw new Error(`unrecognized portfolio prompt: ${prompt.slice(0, 80)}`);
 }
 
@@ -236,7 +262,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       switch (stageOf(prompt)) {
         case "fetch":
           return {
-            tools: [{ tool: "get_stock_quote", details: { symbol: "VOO", price: 474.96 } }],
+            tools: QUOTED_CANDIDATES,
             text: "Candidates: VOO, VXUS, BND, SHY, TIP, BNDX with quoted prices.",
           };
         case "risk":
@@ -286,7 +312,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       }
       if (stage === "fetch_repair") {
         return {
-          tools: [{ tool: "get_stock_quote", details: { symbol: "VOO", price: 474.96 } }],
+          tools: QUOTED_CANDIDATES,
           text: "Quoted candidates with real prices.",
         };
       }
@@ -315,7 +341,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       switch (stageOf(prompt)) {
         case "fetch":
           return {
-            tools: [{ tool: "get_stock_quote", details: { symbol: "VOO", price: 474.96 } }],
+            tools: QUOTED_CANDIDATES,
             text: "Quoted candidates with real prices.",
           };
         case "risk":
@@ -348,7 +374,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       switch (stageOf(prompt)) {
         case "fetch":
           return {
-            tools: [{ tool: "get_stock_quote", details: { symbol: "VOO", price: 474.96 } }],
+            tools: QUOTED_CANDIDATES,
             text: "Quoted candidates with real prices.",
           };
         case "risk":
@@ -384,7 +410,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       switch (stageOf(prompt)) {
         case "fetch":
           return {
-            tools: [{ tool: "get_stock_quote", details: { symbol: "VOO", price: 474.96 } }],
+            tools: QUOTED_CANDIDATES,
             text: "Quoted candidates with real prices.",
           };
         case "risk":
@@ -449,7 +475,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       switch (stageOf(prompt)) {
         case "fetch":
           return {
-            tools: [{ tool: "get_stock_quote", details: { symbol: "VOO", price: 474.96 } }],
+            tools: QUOTED_CANDIDATES,
             text: "Quoted candidates with real prices.",
           };
         case "risk":
@@ -502,7 +528,10 @@ describe("portfolio workflow absent-evidence guard", () => {
         switch (stageOf(prompt)) {
           case "fetch":
             return {
-              tools: [{ tool: "get_crypto_price", details: { id: "bitcoin", price: 60_000 } }],
+              tools: [
+                ...QUOTED_CANDIDATES,
+                { tool: "get_crypto_price", details: { id: "bitcoin", price: 60_000 } },
+              ],
               text: "Quoted candidates with real prices.",
             };
           case "risk":
@@ -579,6 +608,75 @@ describe("portfolio workflow absent-evidence guard", () => {
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
   });
 
+  describe("when CoinGecko is down in a mixed stock and crypto run (#357)", () => {
+    const tableWithSolPrice = (
+      solPrice: string,
+      solUnits: string,
+    ) => `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares | Role |
+| --- | --- | --- | --- | --- | --- |
+| NVDA | 40% | $8,000 | $181.20 | 44 | Growth |
+| MSFT | 40% | $8,000 | $452.10 | 17 | Core |
+| SOL | 20% | $4,000 | ${solPrice} | ${solUnits} | Crypto |`;
+
+    function startCoinGeckoOutage(synthesisRepair: string) {
+      return startHarness(
+        (prompt) => {
+          switch (stageOf(prompt)) {
+            case "fetch":
+              return {
+                tools: [
+                  { tool: "get_stock_quote", args: { symbol: "NVDA" }, details: { price: 181.2 } },
+                  { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { price: 452.1 } },
+                  { tool: "get_crypto_price", args: { id: "solana" } },
+                ],
+                text: "NVDA and MSFT quoted; the SOL price was unavailable.",
+              };
+            case "risk":
+              return {
+                tools: [
+                  { tool: "analyze_risk", args: { symbol: "NVDA" }, details: { volatility: 0.4 } },
+                  { tool: "get_crypto_history", args: { id: "solana" } },
+                ],
+                text: "Risk reviewed.",
+              };
+            case "synthesize":
+              // The price came from web-search prose, not a price tool.
+              return { text: tableWithSolPrice("$180.00", "22.2") };
+            default:
+              return { text: synthesisRepair };
+          }
+        },
+        { assetScope: "stocks_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
+      );
+    }
+
+    it("sends the unsourced crypto price back for repair and accepts a disclosed gap", async () => {
+      const harness = startCoinGeckoOutage(tableWithSolPrice("unavailable", "n/a"));
+
+      await harness.advance();
+      await harness.coord.waitForActiveWorkflow();
+
+      const [repairPrompt] = promptsMatching(
+        harness.sentPrompts,
+        "failed deterministic validation",
+      );
+      expect(repairPrompt).toContain("no tool returned a price for SOL");
+      expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    });
+
+    it("fails the run when the repair still shows the unsourced price", async () => {
+      const harness = startCoinGeckoOutage(tableWithSolPrice("$180.00", "22.2"));
+
+      await harness.advance();
+      await harness.coord.waitForActiveWorkflow();
+
+      expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(
+        1,
+      );
+      expect(harness.coord.getRunner().getActiveRun()?.status).toBe("failed");
+    });
+  });
+
   it("preserves initial-attempt evidence across a repair when only session entries are available", async () => {
     const harness = startSessionEntryHarness();
 
@@ -616,7 +714,9 @@ describe("portfolio workflow absent-evidence guard", () => {
             text: "Risk reviewed from returned metrics.",
           };
         default:
-          return { text: VALID_TABLE };
+          // Indexed comparison series price no single holding, so the table
+          // shows no prices.
+          return { text: UNPRICED_TABLE };
       }
     });
 
