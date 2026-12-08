@@ -117,6 +117,46 @@ ${unavailable}`;
       ).passed,
     ).toBe(true);
   });
+  describe("standard-contract assumption label", () => {
+    const sizing250 = `Owned position: 250 shares.
+| Put contracts | Covered shares | Uncovered shares | Excess shares |
+| --- | --- | --- | --- |
+| 2 puts | 200 shares | 50 shares | 0 shares |
+| 3 puts | 300 shares | 0 shares | 50 shares |`;
+    const assumptionError = (errors: string[]) =>
+      errors.filter((error) => error.includes("standard-contract assumption"));
+
+    it.each([
+      "*Note: The 100-share multiplier is used as a standard-contract assumption, not verified contract data (verify actual multiplier with a broker before trading).*",
+      "*Note: The 100-share multiplier is treated as a standard-contract assumption, not verified contract data. Adjusted contracts can differ; verify the actual multiplier with a broker before trading.*",
+      "Standard-contract illustration: assuming 100 shares per put contract.",
+      "This table uses 100 shares per contract as a standard-contract assumption.",
+    ])("accepts the label in either order on one line: %s", (label) => {
+      expect(validate(`${label}\n${sizing250}\n${unavailable}`, 250)).toEqual([]);
+    });
+
+    it.each([
+      "Each put contract covers 100 shares.",
+      "The 100-share multiplier is standard.\nThis is an assumption, not verified contract data.",
+    ])("rejects a 100-share mention without an assumption label on the same line: %s", (label) => {
+      const errors = assumptionError(validate(`${label}\n${sizing250}\n${unavailable}`, 250));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('"assuming 100 shares per put contract"');
+    });
+  });
+  it("parses put-contract cells written as contracts", () => {
+    const label = "Standard-contract illustration: assuming 100 shares per put contract.";
+    const sizing = `Owned position: 250 shares.
+| Put contracts | Covered shares | Uncovered shares | Excess shares |
+| --- | --- | --- | --- |
+| 2 contracts | 200 shares | 50 shares | 0 shares |
+| 3 contracts | 300 shares | 0 shares | 50 shares |`;
+    const costRows = `| Option | Put contracts | Premium per share | Total premium | Stock mark | Premium % of owned position |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **$350.00 Put** (2027-01-15) | 2 contracts | $10.00 | $2,000.00 | $350.20 | 2.28% |
+| **$350.00 Put** (2027-01-15) | 3 contracts | $10.00 | $3,000.00 | $350.20 | 3.43% |`;
+    expect(validate(`${label}\n${sizing}\n\n${costRows}`, 250)).toEqual([]);
+  });
   it("handles exact and fractional stock positions without inventing fractional option contracts", () => {
     expect(protectivePutCoverage(200)).toEqual([
       { contracts: 2, covered: 200, uncovered: 0, excess: 0 },

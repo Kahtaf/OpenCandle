@@ -11,6 +11,9 @@ const COST_HEADERS = [
   "premium % of owned position",
 ];
 const UNAVAILABLE = "Premium percentage unavailable:";
+// "assuming 100 shares" or "100-share multiplier ... assumption": both orders, within one line.
+const ASSUMPTION_LABEL =
+  /\b(?:assuming|assumption)\b[^\n]{0,80}\b100(?:\s+|-)shares?\b|\b100(?:\s+|-)shares?\b[^\n]{0,80}\b(?:assuming|assumption)\b/i;
 
 /** Conditional standard-contract arithmetic, never a claim about an adjusted option. */
 export function protectivePutCoverage(ownedShares: number) {
@@ -60,7 +63,7 @@ function number(cell: string | undefined): number {
   if (!cell) return NaN;
   const value = cell
     .replace(/^\$/, "")
-    .replace(/\s*(?:puts?|shares?|%)$/i, "")
+    .replace(/\s*(?:puts?|contracts?|shares?|%)$/i, "")
     .trim();
   return /^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?$/.test(value)
     ? Number(value.replace(/,/g, ""))
@@ -155,9 +158,9 @@ export function validateProtectivePutOutput(text: string, ownedShares: number): 
     errors.push(
       "Include one complete whole-contract sizing table with uncovered and excess shares",
     );
-  if (!/\b(?:assuming|assumption)\b[^\n]{0,80}\b100\s+shares\b/i.test(text))
+  if (!ASSUMPTION_LABEL.test(text))
     errors.push(
-      "Label the 100-share multiplier as a standard-contract assumption, not verified contract data",
+      'Label the 100-share multiplier as a standard-contract assumption on one line, for example "assuming 100 shares per put contract"; it is not verified contract data',
     );
   if (!costTables && !text.includes(UNAVAILABLE))
     errors.push(

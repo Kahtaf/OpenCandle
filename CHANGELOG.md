@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A protective-put answer that labels "the 100-share multiplier" as a standard-contract assumption, or lists put contracts as "2 contracts", is no longer marked not validated.
+
 - Price comparison and the GUI symbol chart no longer use Alpha Vantage's unadjusted closes when Yahoo Finance is down, so a stock split inside the range no longer shows as a false drop; they use London Strategic Edge's split-adjusted history or report the symbol unavailable.
 
 - A long provider error in the GUI's "Model connection failed" card wraps inside the card on phone-width screens instead of running past its edge.
