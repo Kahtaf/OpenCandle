@@ -298,7 +298,7 @@ function buildPortfolioEvidenceRepairPrompt(
     );
   } else if (portfolioUniverse(options.assetScope) === "crypto_only") {
     lines.push(
-      `Call get_crypto_history with each cryptocurrency position's canonical CoinGecko id, passing the ticker you will show as symbol, now, then return the complete revised risk review. Do not invent or fabricate volatility, drawdown, or correlation numbers, and keep the hard asset scope ${scope}.`,
+      `Call get_crypto_history with each cryptocurrency position's canonical CoinGecko id now, then return the complete revised risk review. Do not invent or fabricate volatility, drawdown, or correlation numbers, and keep the hard asset scope ${scope}.`,
     );
   } else {
     lines.push(

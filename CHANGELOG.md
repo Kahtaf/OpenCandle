@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Crypto history calls now always name the ticker shown for the coin, so a portfolio coin priced only from its history keeps that price instead of being marked unavailable.
+
 - A stock and crypto portfolio's risk review now needs risk evidence for both its stocks and its coins, and when crypto history is unavailable the answer says the coins' risk was not checked instead of passing on the stock checks alone.
 
 - A portfolio draft shows a holding's price and estimated shares only when a price tool returned that holding's price, so a coin whose price lookup failed is marked unavailable instead of priced from web search or a guess.
