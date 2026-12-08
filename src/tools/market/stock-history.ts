@@ -38,6 +38,17 @@ export function hasIntradayHistoryFallback(interval: (typeof HISTORY_INTERVALS)[
   return !DAILY_INTERVALS.has(interval) && lseFallbackEligible(interval);
 }
 
+async function credentialAsFailure<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof ProviderCredentialError) {
+      throw new Error(`${label} credential ${error.reason}`);
+    }
+    throw error;
+  }
+}
+
 export async function fetchHistoryWithFallback(
   symbol: string,
   range: (typeof HISTORY_RANGES)[number],
@@ -47,19 +58,13 @@ export async function fetchHistoryWithFallback(
   const lseTimeframe = toLseTimeframe(interval);
   const lseEligible = lseTimeframe !== undefined && lseFallbackEligible(interval);
   const getLseHistory = async (timeframe: LseTimeframe): Promise<OHLCV[]> => {
-    let rows: Awaited<ReturnType<typeof getLseCandles>>;
-    try {
-      const start = historyRangeToStart(range);
-      rows = await getLseCandles(symbol, timeframe, {
+    const start = historyRangeToStart(range);
+    const rows = await credentialAsFailure("LSE", () =>
+      getLseCandles(symbol, timeframe, {
         ...(start === undefined ? {} : { start }),
         order: "asc",
-      });
-    } catch (error) {
-      if (error instanceof ProviderCredentialError && error.provider === "lse") {
-        throw new Error(`LSE credential ${error.reason}`);
-      }
-      throw error;
-    }
+      }),
+    );
     return rows.map((row) => {
       // Verified UTC from a live 2026-07-14 1h capture: naive 08:00–23:00 bars
       // match the 04:00–19:00 ET extended session. Treat naive values as UTC.
@@ -86,7 +91,8 @@ export async function fetchHistoryWithFallback(
     if (apiKey) {
       entries.push({
         provider: "alphavantage",
-        fn: () => getDailyHistory(symbol, apiKey, range),
+        fn: () =>
+          credentialAsFailure("Alpha Vantage", () => getDailyHistory(symbol, apiKey, range)),
       });
     }
     if (lseEligible && lseTimeframe !== undefined) {
