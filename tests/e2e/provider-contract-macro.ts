@@ -32,6 +32,7 @@ export function getMacroContractCases(): CanaryCase[] {
       run: async () => {
         const result = await tool("get_crypto_history").execute("provider-contract", {
           id: "bitcoin",
+          symbol: "BTC",
           days: 1,
         });
         const details = result.details as Partial<CryptoHistoryDetails>;

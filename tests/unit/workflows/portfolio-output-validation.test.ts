@@ -103,6 +103,22 @@ describe("validatePortfolioOutput", () => {
     ]);
   });
 
+  it("reports fractional percentages to two decimals at most", () => {
+    expect(
+      validatePortfolioOutput(
+        `| Symbol | Allocation % |
+| --- | ---: |
+| AAPL | 33.5% |
+| MSFT | 33.33% |
+| GOOGL | 33.1% |`,
+        { positionCount: 3, maxSinglePositionPct: 33.25 },
+      ),
+    ).toEqual([
+      "positions above the 33.25% cap: AAPL 33.5%, MSFT 33.33%",
+      "allocation percentages sum to 99.93%; expected 100%",
+    ]);
+  });
+
   it("rejects duplicate and composite holdings that bypass diversification constraints", () => {
     expect(
       validatePortfolioOutput(

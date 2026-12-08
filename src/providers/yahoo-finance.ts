@@ -5,7 +5,7 @@ import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { classifyMarketStatusAt } from "../infra/market-calendar.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
-import { normalizeCurrencyUnit } from "../portfolio/currency-unit.js";
+import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
 import { computeGreeks } from "../tools/options/greeks.js";
 import type { CompanyOverview, FinancialStatement } from "../types/fundamentals.js";
 import type { OHLCV, StockQuote } from "../types/market.js";
@@ -112,6 +112,7 @@ interface YahooQuoteSummaryResult {
 }
 
 interface YahooFinance2Quote {
+  financialCurrency?: string;
   marketCap?: number;
   marketState?: string;
   extendedMarketPrice?: number;
@@ -427,19 +428,22 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
 
     const period1 = new Date();
     period1.setUTCFullYear(period1.getUTCFullYear() - 6);
-    const rows = (await getYahooFinance2Client().fundamentalsTimeSeries(
-      normalizedSymbol,
-      {
-        period1,
-        period2: new Date(),
-        type: "annual",
-        module: "all",
-      },
-      { validateResult: false },
-    )) as YahooFundamentalsRow[];
+    const [rows, currency] = await Promise.all([
+      getYahooFinance2Client().fundamentalsTimeSeries(
+        normalizedSymbol,
+        {
+          period1,
+          period2: new Date(),
+          type: "annual",
+          module: "all",
+        },
+        { validateResult: false },
+      ) as Promise<YahooFundamentalsRow[]>,
+      getYahooReportingCurrency(normalizedSymbol),
+    ]);
 
     const statements = rows
-      .map((row) => yahooFundamentalsRowToStatement(row))
+      .map((row) => yahooFundamentalsRowToStatement(row, currency))
       .filter((statement): statement is FinancialStatement => statement !== null)
       .sort((a, b) => b.fiscalDate.localeCompare(a.fiscalDate))
       .slice(0, 4);
@@ -457,7 +461,24 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
   }
 }
 
-function yahooFundamentalsRowToStatement(row: YahooFundamentalsRow): FinancialStatement | null {
+/** Timeseries rows drop Yahoo's currency code; the quote's financialCurrency names it. */
+async function getYahooReportingCurrency(symbol: string): Promise<string | null> {
+  try {
+    await rateLimiter.acquire("yahoo");
+    const quote = (await withTimeout(
+      getYahooFinance2Client().quote(symbol),
+      EXTENDED_QUOTE_TIMEOUT_MS,
+    )) as YahooFinance2Quote | null;
+    return parseReportingCurrency(quote?.financialCurrency);
+  } catch {
+    return null;
+  }
+}
+
+function yahooFundamentalsRowToStatement(
+  row: YahooFundamentalsRow,
+  currency: string | null,
+): FinancialStatement | null {
   const fiscalDate = normalizeYahooDate(row.date);
   if (!fiscalDate) return null;
 
@@ -518,6 +539,7 @@ function yahooFundamentalsRowToStatement(row: YahooFundamentalsRow): FinancialSt
       row.dilutedAverageShares ??
       row.annualBasicAverageShares ??
       row.basicAverageShares,
+    currency,
   };
 }
 

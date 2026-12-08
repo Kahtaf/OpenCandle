@@ -41,7 +41,6 @@ import { createGracefulShutdown } from "./shutdown.js";
 import { installUnhandledRejectionGuard } from "./unhandled-rejection-guard.js";
 import {
   acquireWriterLock,
-  isSessionTranscriptHeld,
   migrateWriterLockScope,
   refreshWriterLock,
   releaseWriterLock,
@@ -144,9 +143,8 @@ const localAutomationHeartbeat = createLocalAutomationHeartbeat({
   getSessionId: () => sessionManager.getSessionId(),
   intervalMs: automationHeartbeatMs,
 });
-// Sessions a chat run currently owns in this process; shared by the run routes
+// Chat runs admitted in this process, by session; shared by the run routes
 // and session-addressed model changes, which must not race a running reply.
-const activeRunSessionIds = new Set<string>();
 const runRegistry = createGuiRunRegistry();
 const detachedSessions = createDetachedSessionRegistry({ hasActiveRun: runRegistry.has });
 const modelSetupController = createModelSetupController({
@@ -162,15 +160,7 @@ const modelSetupController = createModelSetupController({
       { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
       sessionId,
     ),
-  sessionBusyReason: (sessionId, targetSessionManager) => {
-    if (activeRunSessionIds.has(sessionId)) return "reply-running";
-    // A stored session is also busy while a tool invoke in this process or
-    // another live process holds its transcript.
-    if (targetSessionManager && isSessionTranscriptHeld(targetSessionManager)) {
-      return "transcript-held";
-    }
-    return undefined;
-  },
+  hasActiveRun: runRegistry.has,
 });
 const toolInvokeController = createToolInvokeController({
   role: lockResult.role,
@@ -280,7 +270,6 @@ const httpRequestHandler = createHttpRequestHandler({
   localSessionCoordinator,
   detachedSessions,
   cancelAskUserPromptsForSession: (sessionId) => askUserBridge.cancelForSession(sessionId),
-  activeRunSessionIds,
   runRegistry,
 });
 
