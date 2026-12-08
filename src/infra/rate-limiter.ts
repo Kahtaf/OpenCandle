@@ -56,7 +56,10 @@ export class RateLimiter {
 // Shared instance with default provider limits
 export const rateLimiter = new RateLimiter();
 rateLimiter.configure("yahoo", 5, 5); // 5 req/s
-rateLimiter.configure("coingecko", 10, 0.167); // 10 req/min
+// Keyless CoinGecko allows "5 to 15 calls per minute" per IP
+// (support.coingecko.com/hc/en-us/articles/4538771776153). Sustain the floor;
+// a 6th call inside one minute can still get a 429, which the provider waits out.
+rateLimiter.configure("coingecko", 5, 5 / 60); // 5 burst, 5 req/min
 rateLimiter.configure("feargreed", 1, 1);
 rateLimiter.configure(
   "alphavantage",
