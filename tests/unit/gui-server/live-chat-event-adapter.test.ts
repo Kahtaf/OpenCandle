@@ -1,6 +1,8 @@
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
+import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
 import type { ChatEvent } from "../../../gui/shared/chat-events.js";
+import { reduceChatEvents } from "../../../gui/shared/event-reducer.js";
 import { createLiveChatEventAdapter } from "../../../gui/shared/live-chat-event-adapter.js";
 
 describe("live chat event adapter", () => {
@@ -310,7 +312,85 @@ describe("live chat event adapter", () => {
       },
     ]);
   });
+
+  it("renders run notices live in the same order as the reloaded transcript", () => {
+    // Pi appends a display custom message as one session entry and emits it
+    // live as message_start/message_end with role "custom".
+    const notices = [
+      {
+        customType: "Evidence gap notice",
+        content: [{ type: "text" as const, text: "Risk check incomplete." }],
+        display: true,
+        details: { reason: "evidence_gap" },
+      },
+      {
+        customType: "Option quote notice",
+        content: [{ type: "text" as const, text: "Option quotes are delayed." }],
+        display: true,
+        details: { reason: "non_live_option_quotes" },
+      },
+    ];
+    const answer = {
+      ...assistantMessage([]),
+      content: [{ type: "text" as const, text: "Answer" }],
+    };
+
+    const liveEvents: ChatEvent[] = [];
+    const adapter = createLiveChatEventAdapter({
+      runId: "run-1",
+      sessionId: "session-1",
+      startSeq: 1,
+      emit: (event) => liveEvents.push(event),
+    });
+    adapter.handle(
+      agentEvent({
+        type: "message_start",
+        message: { role: "user", content: "Build a portfolio", timestamp: Date.now() },
+      }),
+    );
+    adapter.handle(agentEvent({ type: "message_start", message: answer }));
+    adapter.handle(agentEvent({ type: "message_end", message: answer }));
+    for (const notice of notices) {
+      const message = { role: "custom" as const, ...notice, timestamp: Date.now() };
+      adapter.handle(agentEvent({ type: "message_start", message }));
+      adapter.handle(agentEvent({ type: "message_end", message }));
+    }
+
+    const reloadEvents = sessionEntriesToChatEvents(
+      [
+        sessionEntry("u1", {
+          type: "message",
+          message: { role: "user", content: "Build a portfolio", timestamp: Date.now() },
+        }),
+        sessionEntry("a1", { type: "message", message: answer }),
+        ...notices.map((notice, index) =>
+          sessionEntry(`n${index}`, { type: "custom_message", ...notice }),
+        ),
+      ],
+      { sessionId: "session-1" },
+    );
+
+    const transcript = (events: ChatEvent[]) =>
+      reduceChatEvents(events).messages.map((message) => ({
+        role: message.role,
+        text: message.text,
+        customType: message.customType,
+        details: message.details,
+      }));
+    const live = transcript(liveEvents);
+    expect(live.map((message) => message.customType ?? message.role)).toEqual([
+      "user",
+      "assistant",
+      "Evidence gap notice",
+      "Option quote notice",
+    ]);
+    expect(live).toEqual(transcript(reloadEvents));
+  });
 });
+
+function sessionEntry(id: string, fields: Record<string, unknown>): SessionEntry {
+  return { id, parentId: null, timestamp: "2026-12-08T00:00:00.000Z", ...fields } as SessionEntry;
+}
 
 function agentEvent(event: AgentSessionEvent): AgentSessionEvent {
   return event;

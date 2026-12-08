@@ -1,7 +1,12 @@
 import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { EMPTY_ASSISTANT_RESPONSE_MESSAGE } from "../../src/pi/assistant-response-guard.js";
-import type { ChatEvent, MessageContent, ToolOutput } from "../shared/chat-events.js";
+import {
+  type ChatEvent,
+  customMessageEvent,
+  type MessageContent,
+  type ToolOutput,
+} from "../shared/chat-events.js";
 import { normalizeToolOutput } from "../shared/tool-output.js";
 import { RUN_STOPPED_CUSTOM_TYPE, userStoppedAssistantEntries } from "./run-stop-marker.js";
 
@@ -68,14 +73,9 @@ export function sessionEntriesToChatEvents(
       ) {
         turnHasTerminalNotice = true;
       }
-      const messageId = entry.id;
       events.push({
-        type: "custom.message",
+        ...customMessageEvent(entry, entry.id),
         sessionId: options.sessionId,
-        messageId,
-        customType: String((entry as { customType?: unknown }).customType || "custom"),
-        content: [{ type: "text", text: customMessageText(entry.content) }],
-        details: (entry as { details?: unknown }).details,
         seq: seq++,
       });
       continue;
@@ -591,11 +591,6 @@ export function originalInputAttachments(
       return kind && label ? { kind, label } : null;
     })
     .filter((attachment): attachment is { kind: string; label: string } => attachment != null);
-}
-
-function customMessageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  return messageText(content);
 }
 
 function messageText(content: unknown): string {

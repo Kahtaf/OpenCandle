@@ -4,6 +4,8 @@
 
 - A failed or empty model reply in the GUI shows its failure card with Retry as soon as the run ends, without a page reload, and older sessions with an empty reply show that card too.
 
+- Run notices such as the evidence gap and option quote notices appear in the GUI chat as soon as a run finishes, without a page reload.
+
 - The model chooser includes the models supported by Pi 1.8.0.
 
 - Workflows running at the same time in different GUI sessions keep separate provider fallback state, so one session's provider failures no longer make another session skip that provider.
@@ -11,6 +13,8 @@
 - Release validation runs in one GitHub workflow with early credential checks, bounded link retries, and parallel live suites.
 
 - Portfolio builds still produce a draft allocation when the risk data provider is down, with a prominent notice that volatility, drawdown, and correlation were not checked.
+
+- GUI stock quote cards show the provider observation time separately from retrieval time, and crypto history cards show volume as unavailable with the source caveats visible.
 
 ## [0.15.1] - 2026-11-18
 
