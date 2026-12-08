@@ -1,8 +1,7 @@
 import { Type } from "@sinclair/typebox";
-import { wrapProvider } from "../../providers/wrap-provider.js";
-import { getHistory } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import { RISK_LOOKBACK_PERIODS, type RiskMetrics } from "../../types/portfolio.js";
+import { describeHistorySource, fetchHistoryWithFallback } from "../market/stock-history.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, MSFT, SPY)" }),
@@ -17,7 +16,12 @@ const params = Type.Object({
   ),
 });
 
-export const riskAnalysisTool: AgentTool<typeof params, RiskMetrics | null> = {
+export interface RiskAnalysisDetails extends RiskMetrics {
+  provider: string;
+  caveats: string[];
+}
+
+export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | null> = {
   name: "analyze_risk",
   label: "Risk Analysis",
   description:
@@ -26,7 +30,7 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskMetrics | null> = {
   async execute(_toolCallId, args) {
     const symbol = args.symbol.toUpperCase();
     const period = args.period ?? "1y";
-    const result = await wrapProvider("yahoo", () => getHistory(symbol, period, "1d"));
+    const result = await fetchHistoryWithFallback(symbol, period, "1d", { splitAdjusted: true });
     if (result.status === "unavailable") {
       return {
         content: [
@@ -35,6 +39,7 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskMetrics | null> = {
         details: null,
       };
     }
+    const source = describeHistorySource(result);
     const bars = result.data;
     const closes = bars.map((b) => b.close);
 
@@ -70,6 +75,8 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskMetrics | null> = {
 
     const text = [
       `**${symbol} Risk Analysis** (${period} lookback: ${bars[0].date} to ${bars[bars.length - 1].date}, ${closes.length} days)`,
+      `Source: ${source.label}`,
+      ...source.caveats.map((caveat) => `Caveat: ${caveat}`),
       ``,
       `Annualized Return: ${(metrics.annualizedReturn * 100).toFixed(2)}%`,
       `Annualized Volatility: ${(metrics.annualizedVolatility * 100).toFixed(2)}%`,
@@ -80,7 +87,10 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskMetrics | null> = {
       riskSummary(metrics),
     ].join("\n");
 
-    return { content: [{ type: "text", text }], details: metrics };
+    return {
+      content: [{ type: "text", text }],
+      details: { ...metrics, provider: source.provider, caveats: source.caveats },
+    };
   },
 };
 

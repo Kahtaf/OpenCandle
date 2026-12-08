@@ -1,9 +1,8 @@
 import { Type } from "@sinclair/typebox";
-import { wrapProvider } from "../../providers/wrap-provider.js";
-import { getHistory } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
 import { RISK_LOOKBACK_PERIODS } from "../../types/portfolio.js";
+import { describeHistorySource, fetchHistoryWithFallback } from "../market/stock-history.js";
 import { computeDailyReturns } from "./risk-analysis.js";
 
 export function computeCorrelation(returnsA: number[], returnsB: number[]): number {
@@ -120,7 +119,7 @@ export const correlationTool: AgentTool<typeof params> = {
     const results = await Promise.all(
       symbols.map(async (s) => ({
         symbol: s,
-        result: await wrapProvider("yahoo", () => getHistory(s, period, "1d")),
+        result: await fetchHistoryWithFallback(s, period, "1d", { splitAdjusted: true }),
       })),
     );
 
@@ -145,8 +144,16 @@ export const correlationTool: AgentTool<typeof params> = {
     }
 
     const historiesBySymbol = new Map<string, OHLCV[]>();
+    const sources: Record<string, string> = {};
+    const sourceLabels: string[] = [];
+    const caveats: string[] = [];
     for (const { symbol: sym, result: r } of results) {
-      if (r.status === "ok") historiesBySymbol.set(sym, r.data);
+      if (r.status !== "ok") continue;
+      historiesBySymbol.set(sym, r.data);
+      const source = describeHistorySource(r);
+      sources[sym] = source.provider;
+      sourceLabels.push(`${sym} ${source.label}`);
+      caveats.push(...source.caveats.map((caveat) => `${sym}: ${caveat}`));
     }
 
     const returnsBySymbol = alignReturnsByDate(historiesBySymbol);
@@ -186,7 +193,11 @@ export const correlationTool: AgentTool<typeof params> = {
       return `${a.padEnd(8)} ${cells.join("")}`;
     });
 
-    const lines = [header, "", colHeader, ...rows];
+    const lines = [header, `Sources: ${sourceLabels.join(", ")}`, "", colHeader, ...rows];
+    if (caveats.length > 0) {
+      lines.push("", "Caveats:");
+      for (const caveat of caveats) lines.push(`  - ${caveat}`);
+    }
     if (dropped.length > 0) {
       lines.push("", "Symbols dropped:");
       for (const drop of dropped) lines.push(`  - ${drop.symbol}: ${drop.reason}`);
@@ -200,7 +211,7 @@ export const correlationTool: AgentTool<typeof params> = {
 
     return {
       content: [{ type: "text", text: lines.join("\n") }],
-      details: { matrix, warnings, dropped },
+      details: { matrix, warnings, dropped, sources, caveats },
     };
   },
 };
