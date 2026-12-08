@@ -1,32 +1,20 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { ProviderTracker } from "./provider-tracker.js";
 
-interface RunContext {
-  providerTracker: ProviderTracker;
-}
+/**
+ * The ProviderTracker of the workflow run a tool executes for. Sessions run
+ * workflows concurrently in one process, so each tool call carries its own
+ * run's tracker through its async scope instead of reading a shared global.
+ */
+const providerTrackerStorage = new AsyncLocalStorage<ProviderTracker>();
 
-export interface RunContextToken {
-  readonly id: symbol;
-}
-
-let activeContext: RunContext | null = null;
-let activeToken: RunContextToken | null = null;
-
-/** Set the active run context. Called by SessionCoordinator at workflow start. */
-export function setRunContext(ctx: RunContext): RunContextToken {
-  const token = { id: Symbol("run-context") };
-  activeContext = ctx;
-  activeToken = token;
-  return token;
-}
-
-/** Clear the active run context. Called when a workflow ends or is cancelled. */
-export function clearRunContext(token?: RunContextToken): void {
-  if (token && activeToken !== token) return;
-  activeContext = null;
-  activeToken = null;
+/** Run `fn` with `tracker` as the current run's tracker, if there is one. */
+export function runWithProviderTracker<T>(tracker: ProviderTracker | undefined, fn: () => T): T {
+  if (!tracker) return providerTrackerStorage.exit(fn);
+  return providerTrackerStorage.run(tracker, fn);
 }
 
 /** Get the current run's ProviderTracker, or undefined outside a workflow. */
 export function getProviderTracker(): ProviderTracker | undefined {
-  return activeContext?.providerTracker;
+  return providerTrackerStorage.getStore();
 }

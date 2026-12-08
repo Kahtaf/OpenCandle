@@ -1,49 +1,27 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
-import {
-  clearRunContext,
-  getProviderTracker,
-  setRunContext,
-} from "../../../src/runtime/run-context.js";
-
-afterEach(() => {
-  clearRunContext();
-});
+import { getProviderTracker, runWithProviderTracker } from "../../../src/runtime/run-context.js";
 
 describe("run-context", () => {
-  it("returns undefined when no context is active", () => {
+  it("returns undefined outside a run scope", () => {
     expect(getProviderTracker()).toBeUndefined();
   });
 
-  it("returns the tracker after setRunContext", () => {
+  it("returns the scope's tracker across awaits and only inside the scope", async () => {
     const tracker = new ProviderTracker();
-    setRunContext({ providerTracker: tracker });
-    expect(getProviderTracker()).toBe(tracker);
-  });
-
-  it("returns undefined after clearRunContext", () => {
-    const tracker = new ProviderTracker();
-    setRunContext({ providerTracker: tracker });
-    clearRunContext();
+    await runWithProviderTracker(tracker, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      expect(getProviderTracker()).toBe(tracker);
+    });
     expect(getProviderTracker()).toBeUndefined();
   });
 
-  it("replaces previous context on new setRunContext", () => {
-    const tracker1 = new ProviderTracker();
-    const tracker2 = new ProviderTracker();
-    setRunContext({ providerTracker: tracker1 });
-    setRunContext({ providerTracker: tracker2 });
-    expect(getProviderTracker()).toBe(tracker2);
-  });
-
-  it("does not let an older owner clear a newer context", () => {
-    const tracker1 = new ProviderTracker();
-    const tracker2 = new ProviderTracker();
-    const owner1 = setRunContext({ providerTracker: tracker1 });
-    setRunContext({ providerTracker: tracker2 });
-
-    clearRunContext(owner1);
-
-    expect(getProviderTracker()).toBe(tracker2);
+  it("gives a call made with no active run no tracker, even inside another scope", () => {
+    const tracker = new ProviderTracker();
+    runWithProviderTracker(tracker, () => {
+      runWithProviderTracker(undefined, () => {
+        expect(getProviderTracker()).toBeUndefined();
+      });
+    });
   });
 });

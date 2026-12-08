@@ -1,4 +1,4 @@
-import type { EvidenceRecord } from "../runtime/evidence.js";
+import type { EvidenceRecord, ToolEvidenceOutcome } from "../runtime/evidence.js";
 import type { PromptOutputValidation, PromptValidationContext } from "../runtime/prompt-step.js";
 
 export interface PortfolioOutputConstraints {
@@ -102,7 +102,9 @@ const CRYPTO_RISK_EVIDENCE_TOOLS = new Set([
  * prose — so a plausible draft written without completed tool calls cannot
  * advance. A failed guard consumes the coordinator's single repair budget with
  * a corrective tool-fetch prompt; if the retry still carries no usable
- * evidence the step fails and the run fails closed.
+ * evidence the step fails and the run fails closed. The one exception is a
+ * risk-provider outage: when risk_review attempted risk tools and every result
+ * was unavailable, the step completes with a disclosed evidence gap instead.
  */
 export function createPortfolioEvidenceValidation(
   options: PortfolioEvidenceValidationOptions,
@@ -122,7 +124,7 @@ export function createPortfolioEvidenceValidation(
         options.step === "fetch_candidates"
           ? [...(context?.currentEvidence ?? []), ...(context?.priorEvidence ?? [])]
           : (context?.currentEvidence ?? []);
-      if (hasUsableToolEvidence(evidence, requiredTools)) return [];
+      if (toolOutcomes(evidence, requiredTools).includes("ok")) return [];
       return [
         options.step === "fetch_candidates"
           ? "fetch_candidates produced no usable market price evidence from completed tool calls"
@@ -132,8 +134,18 @@ export function createPortfolioEvidenceValidation(
     repairPrompt(errors: string[]): string {
       return buildPortfolioEvidenceRepairPrompt(errors, options);
     },
+    evidenceGap(context: PromptValidationContext): string | undefined {
+      // Without prices there is no draft to disclose a gap on.
+      if (options.step !== "risk_review") return undefined;
+      const outcomes = toolOutcomes(context.currentEvidence, requiredTools);
+      const providerOutage = outcomes.includes("unavailable") && !outcomes.includes("ok");
+      return providerOutage ? RISK_EVIDENCE_GAP_DISCLOSURE : undefined;
+    },
   };
 }
+
+const RISK_EVIDENCE_GAP_DISCLOSURE =
+  "Risk check incomplete: risk metrics were unavailable from the data provider, so volatility, drawdown, and correlation were not checked for this portfolio draft. Treat the allocation as unverified and review each position's risk before investing.";
 
 function riskEvidenceTools(assetScope: string): Set<string> {
   return assetScope.toLowerCase().includes("crypto")
@@ -141,16 +153,20 @@ function riskEvidenceTools(assetScope: string): Set<string> {
     : STOCK_RISK_EVIDENCE_TOOLS;
 }
 
-function hasUsableToolEvidence(evidence: EvidenceRecord[], tools: Set<string>): boolean {
+/** Outcomes of the captured calls to `tools`, in capture order. */
+function toolOutcomes(evidence: EvidenceRecord[], tools: Set<string>): ToolEvidenceOutcome[] {
+  const outcomes: ToolEvidenceOutcome[] = [];
   for (const record of evidence) {
     const value = isPlainRecord(record.value) ? record.value : undefined;
-    if (!value) continue;
+    const tool = value?.tool;
+    if (typeof tool !== "string" || !tools.has(tool)) continue;
     // Error and unavailable tool results carry no market evidence.
-    if (value.outcome !== "ok") continue;
-    const tool = value.tool;
-    if (typeof tool === "string" && tools.has(tool)) return true;
+    const outcome = value?.outcome;
+    if (outcome === "ok" || outcome === "error" || outcome === "unavailable") {
+      outcomes.push(outcome);
+    }
   }
-  return false;
+  return outcomes;
 }
 
 function buildPortfolioEvidenceRepairPrompt(

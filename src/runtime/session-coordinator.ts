@@ -35,6 +35,7 @@ import type { RouterRouteKind } from "../routing/router-types.js";
 import type { ResolvedTurnContext } from "../routing/turn-context.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
+import { EVIDENCE_GAP_NOTICE_TYPE, withEvidenceGaps } from "./evidence-gap-notice.js";
 import { collectToolNumbers, extractNumericClaims } from "./numeric-claims.js";
 import type { WorkflowDefinition } from "./prompt-step.js";
 import {
@@ -46,7 +47,6 @@ import {
 import { ProviderTracker } from "./provider-tracker.js";
 import { buildNonLiveQuoteNotice, extractQuoteStatusSummary } from "./quote-freshness.js";
 import { OPTION_QUOTE_NOTICE_TYPE } from "./quote-notice.js";
-import { clearRunContext, type RunContextToken, setRunContext } from "./run-context.js";
 import type { StateDatabase } from "./state-database.js";
 import { serializeToolValue, truncateToolValue } from "./tool-evidence-utils.js";
 import { checkNumberMatch } from "./validation.js";
@@ -59,7 +59,8 @@ const IMMEDIATE_IDLE_GRACE_MS = 100;
 
 interface ActiveWorkflowRunRef {
   active: boolean;
-  contextToken: RunContextToken;
+  /** The tracker tools of this run record provider failures in, until it is stopped. */
+  providerTracker?: ProviderTracker;
   /**
    * Set when a run is terminated by something other than its own steps —
    * today, the session it is bound to being replaced or disposed. A run that
@@ -591,6 +592,11 @@ export class SessionCoordinator {
     return this.activeWorkflowRunRef?.active ? this.activeWorkflowType : undefined;
   }
 
+  /** ProviderTracker for tool calls made while this session's workflow runs. */
+  getActiveProviderTracker(): ProviderTracker | undefined {
+    return this.activeWorkflowRunRef?.providerTracker;
+  }
+
   /** Wait until the current workflow, including every queued Pi prompt, is terminal. */
   async waitForActiveWorkflow(): Promise<void> {
     while (this.activeWorkflowPromise) {
@@ -641,10 +647,10 @@ export class SessionCoordinator {
       }
     }
 
-    // Make the run's ProviderTracker accessible to tools during execution
-    const contextToken = setRunContext({ providerTracker: this.providerTracker });
-    const runRef: ActiveWorkflowRunRef = { active: true, contextToken };
+    const runRef: ActiveWorkflowRunRef = { active: true, providerTracker: this.providerTracker };
     this.activeWorkflowRunRef = runRef;
+    // Disclosures of evidence gaps that steps completed with, in step order.
+    const evidenceGaps: string[] = [];
 
     // Start the runner in the background for state tracking
     const stepDefs = toStepDefinitions(definition.steps);
@@ -675,11 +681,14 @@ export class SessionCoordinator {
               }
               entriesBeforeStep = readSessionEntries(ctx).length;
               entriesBeforeActivePrompt = entriesBeforeStep;
-              const prompt = this.prepareWorkflowPrompt(
-                pi,
-                definition.steps[stepIndex].prompt,
-                step.stepType,
-                runner.getActiveRun(),
+              const prompt = withEvidenceGaps(
+                this.prepareWorkflowPrompt(
+                  pi,
+                  definition.steps[stepIndex].prompt,
+                  step.stepType,
+                  runner.getActiveRun(),
+                ),
+                evidenceGaps,
               );
               activePrompt = prompt;
               pi.sendUserMessage(prompt);
@@ -773,14 +782,26 @@ export class SessionCoordinator {
                 evidence: capturedEvidence(eventCapture, allStepEntries.slice(entriesBeforeStep)),
                 rawText,
               });
-              validationErrors = outputValidation.validate(rawText, {
+              const repairedContext = {
                 stepType: step.stepType,
                 // Re-validation sees the complete step evidence (original
                 // attempt + repair), from live capture or session entries.
                 currentEvidence: output.evidence,
                 priorEvidence: priorStepEvidence,
-              });
-              if (validationErrors.length > 0) {
+              };
+              validationErrors = outputValidation.validate(rawText, repairedContext);
+              const disclosure =
+                validationErrors.length > 0
+                  ? outputValidation.evidenceGap?.(repairedContext)
+                  : undefined;
+              if (disclosure) {
+                this.appendWorkflowEvent(pi, "evidence_gap_disclosed", {
+                  stepType: step.stepType,
+                  errors: validationErrors,
+                  disclosure,
+                });
+                evidenceGaps.push(disclosure);
+              } else if (validationErrors.length > 0) {
                 this.appendWorkflowEvent(pi, "output_validation_failed", {
                   stepType: step.stepType,
                   errors: validationErrors,
@@ -793,11 +814,12 @@ export class SessionCoordinator {
                 throw new Error(
                   `workflow_output_validation_failed: ${validationErrors.join("; ")}`,
                 );
+              } else {
+                this.appendWorkflowEvent(pi, "output_validation_passed", {
+                  stepType: step.stepType,
+                  repairAttempted: true,
+                });
               }
-              this.appendWorkflowEvent(pi, "output_validation_passed", {
-                stepType: step.stepType,
-                repairAttempted: true,
-              });
             }
 
             for (const record of output.evidence) {
@@ -838,13 +860,10 @@ export class SessionCoordinator {
           }
         },
       )
-      .then((completedRun) => this.finishWorkflowRun(pi, runRef, completedRun))
+      .then((completedRun) => this.finishWorkflowRun(pi, runRef, completedRun, evidenceGaps))
       .finally(() => {
         if (this.activeWorkflowRunRef === runRef) {
           this.activeStepCapture = null;
-        }
-        clearRunContext(runRef.contextToken);
-        if (this.activeWorkflowRunRef === runRef) {
           this.activeWorkflowRunRef = null;
         }
         if (this.activeWorkflowPromise === workflowPromise) {
@@ -891,6 +910,7 @@ export class SessionCoordinator {
     pi: ExtensionAPI,
     runRef: ActiveWorkflowRunRef,
     completedRun: WorkflowRun,
+    evidenceGaps: readonly string[],
   ): void {
     if (this.activeWorkflowRunRef !== runRef) return;
     const reason = runRef.interruptedReason;
@@ -911,6 +931,20 @@ export class SessionCoordinator {
         status,
         ...(reason ? { reason } : {}),
       });
+      // A run that completed with an evidence gap gets a fixed notice built
+      // from the gap disclosures, so the unchecked evidence is flagged even
+      // when the model's answer understates it.
+      if (status === "completed" && !reason && evidenceGaps.length > 0) {
+        pi.sendMessage(
+          {
+            customType: EVIDENCE_GAP_NOTICE_TYPE,
+            content: [{ type: "text", text: evidenceGaps.join(" ") }],
+            display: true,
+            details: { reason: "evidence_gap" },
+          },
+          { triggerTurn: false },
+        );
+      }
       // Answers built from non-live option chains get a fixed notice derived
       // from the chain's own quote status, never from the model's wording.
       // finishWorkflowRun runs once per run, so the notice is never repeated.
@@ -977,7 +1011,7 @@ export class SessionCoordinator {
       // `workflow_interrupted` closure and appends the failed terminal marker
       // instead of leaving a silent stop with no transcript trace.
       this.markWorkflowInterrupted(activeRef, "stopped");
-      clearRunContext(activeRef.contextToken);
+      activeRef.providerTracker = undefined;
     } else {
       this.runner?.cancel();
     }

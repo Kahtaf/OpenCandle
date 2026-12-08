@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
+- Workflows running at the same time in different GUI sessions keep separate provider fallback state, so one session's provider failures no longer make another session skip that provider.
+
 - Release validation runs in one GitHub workflow with early credential checks, bounded link retries, and parallel live suites.
+
+- Portfolio builds still produce a draft allocation when the risk data provider is down, with a prominent notice that volatility, drawdown, and correlation were not checked.
 
 ## [0.15.1] - 2026-11-18
 
