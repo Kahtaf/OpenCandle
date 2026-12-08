@@ -131,7 +131,6 @@ const heartbeat = setInterval(() => {
 }, 5000);
 const backgroundQuoteRefreshes = new BackgroundQuoteRefreshes();
 const localSessionCoordinator = createLocalSessionCoordinator();
-const detachedSessions = createDetachedSessionRegistry();
 const quoteSnapshotStore = new QuoteSnapshotStore(() => buildMarketStateQuoteSnapshot());
 const indicesSnapshotStore = new MarketIndicesSnapshotStore(() => buildMarketIndicesSnapshot());
 quotePoller = createBackgroundQuotePoller({
@@ -149,6 +148,7 @@ const localAutomationHeartbeat = createLocalAutomationHeartbeat({
 // and session-addressed model changes, which must not race a running reply.
 const activeRunSessionIds = new Set<string>();
 const runRegistry = createGuiRunRegistry();
+const detachedSessions = createDetachedSessionRegistry({ hasActiveRun: runRegistry.has });
 const modelSetupController = createModelSetupController({
   role: lockResult.role,
   getSession: () => session,

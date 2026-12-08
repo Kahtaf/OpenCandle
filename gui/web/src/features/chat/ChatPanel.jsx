@@ -260,9 +260,22 @@ export function ChatPanel({
     setDraft("");
     const attachments = includePendingAttachments ? pendingAttachments : [];
     if (includePendingAttachments) setPendingAttachmentState({ sessionId, attachments: [] });
-    void startChatRun(prompt, {
+    const run = startChatRun(prompt, {
       ...attachmentsForRequest(attachments),
       optimisticAttachments: attachmentsForOptimisticMessage(attachments),
+    });
+    // The composer clears on send. When no run started (for example a fresh
+    // home session could not be created), put the prompt and its attachments
+    // back unless the user has already typed or attached something new.
+    void Promise.resolve(run).then((result) => {
+      if (result?.started !== false) return;
+      setDraft((current) => current || prompt);
+      if (!includePendingAttachments) return;
+      setPendingAttachmentState((current) =>
+        current.sessionId === sessionId && current.attachments.length === 0
+          ? { sessionId, attachments }
+          : current,
+      );
     });
   };
 
