@@ -54,6 +54,8 @@ export interface StartIsolatedGuiServerOptions {
   healthTimeoutMs?: number;
   /** Extra environment merged after the isolation baseline. */
   env?: Record<string, string>;
+  /** Launch through `npm run gui`, the command a user runs, instead of the entry directly. */
+  viaNpmScript?: boolean;
   /** Observes the child as soon as it is spawned so a test can capture its pid. */
   onSpawn?: (child: ChildProcessWithoutNullStreams, homeDir: string) => void;
 }
@@ -62,10 +64,10 @@ export interface StartIsolatedGuiServerOptions {
  * Start the real local GUI server against a throwaway HOME/OPENCANDLE_HOME on
  * an OS-allocated port, with every model and provider credential blanked.
  *
- * The server runs directly under `node --import tsx` rather than through
- * `npm run gui`: npm and the tsx bin are wrapper processes, and killing the
- * wrapper does not reliably stop the server it spawned. `detached` puts the
- * server in its own process group so teardown can signal the whole tree.
+ * The server runs under `node --import tsx`, or under `npm run gui` with
+ * `viaNpmScript`. npm, its shell, and the tsx bin are wrapper processes, and
+ * killing a wrapper does not stop the server it spawned. `detached` puts the
+ * launch in its own process group so teardown signals the whole tree.
  *
  * On any startup failure the child group is killed and the temporary home is
  * removed before the original error is rethrown. `stop()` does the same after
@@ -89,7 +91,10 @@ export async function startIsolatedGuiServer(
   let log = "";
   let spawnError: Error | undefined;
 
-  const child = spawn(process.execPath, ["--import", "tsx", entry], {
+  const [command, args] = options.viaNpmScript
+    ? ["npm", ["run", "gui"]]
+    : [process.execPath, ["--import", "tsx", entry]];
+  const child = spawn(command, args, {
     cwd: options.cwd,
     env: isolatedGuiServerEnv({ homeDir, port, overrides: options.env }),
     stdio: ["ignore", "pipe", "pipe"],
@@ -272,23 +277,5 @@ export function waitForExit(
       resolve(false);
     }, timeoutMs);
     child.once("exit", onExit);
-  });
-}
-
-/**
- * Child environment for the GUI release-gate smoke (`npm run gui`): the
- * isolated GUI baseline over `smokeHome`, plus the model-key probe stub URL.
- */
-export function releaseSmokeServerEnv(options: {
-  smokeHome: string;
-  port: number;
-  probeBaseUrl: string;
-  parentEnv?: NodeJS.ProcessEnv;
-}): NodeJS.ProcessEnv {
-  return isolatedGuiServerEnv({
-    homeDir: options.smokeHome,
-    port: options.port,
-    parentEnv: options.parentEnv,
-    overrides: { OPENCANDLE_MODEL_KEY_PROBE_BASE_URL: options.probeBaseUrl },
   });
 }
