@@ -35,9 +35,11 @@ export function createDetachedSessionRegistry(
   return {
     create(cwd, sessionDir) {
       const manager = SessionManager.create(cwd, sessionDir);
-      sessions.set(manager.getSessionId(), manager);
+      const sessionId = manager.getSessionId();
+      sessions.set(sessionId, manager);
+      // Past the limit only while every older session has a run in flight.
       for (const oldest of sessions.keys()) {
-        if (sessions.size <= limit) break;
+        if (sessions.size <= limit || oldest === sessionId) break;
         if (!hasActiveRun(oldest)) sessions.delete(oldest);
       }
       return manager;
