@@ -60,7 +60,9 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
     const fetched = await Promise.all(
       symbols.map(async (symbol) => ({
         symbol,
-        result: await fetchHistoryWithFallback(symbol, args.range, interval),
+        result: await fetchHistoryWithFallback(symbol, args.range, interval, {
+          splitAdjusted: true,
+        }),
       })),
     );
     const available = fetched.flatMap(({ symbol, result }) =>

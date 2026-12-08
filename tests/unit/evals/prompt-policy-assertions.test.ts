@@ -247,6 +247,66 @@ describe("prompt-policy final answer assertions", () => {
     });
   });
 
+  describe("payoff scenario recomputation against the fetched option chain", () => {
+    const scenarioAssertion =
+      "recomputes payoff scenario rows from 450 owned shares and fetched option chain strikes and premiums";
+    const header = `| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |`;
+    const flatRow =
+      "| AAPL $270 put | $270.00 | 4 puts | $3.67 | $302.00 | $300.00 | -$900.00 | $0.00 | $1,468.00 | -$2,368.00 |";
+    const chainCall = (
+      puts: Array<{ strike: number; bid: number; ask: number; lastPrice: number }>,
+    ) => ({
+      name: "get_option_chain",
+      args: { symbol: "AAPL", type: "put" },
+      result: {
+        content: [{ type: "text", text: "AAPL Options Chain" }],
+        details: { symbol: "AAPL", calls: [], puts: puts.map((put) => ({ type: "put", ...put })) },
+      },
+    });
+    const check = (
+      text: string,
+      toolCalls = [chainCall([{ strike: 270, bid: 3.6, ask: 3.7, lastPrice: 3.65 }])],
+    ) =>
+      evaluateFinalAnswerAssertion(scenarioAssertion, {
+        ...trace(text, "options_screener"),
+        toolCalls,
+      });
+
+    it("passes when the answer omits the optional scenario table", () => {
+      const result = check("Buy 4 puts and leave 50 shares unhedged.", []);
+      expect(result).toMatchObject({ passed: true, deterministic: true });
+    });
+
+    it("passes reconciled rows whose strike and premium match the fetched chain", () => {
+      expect(check(`${header}\n${flatRow}`)).toMatchObject({ passed: true, deterministic: true });
+    });
+
+    it("fails the recorded +$9,632 row that should net about -$2,368", () => {
+      const wrong = flatRow
+        .replace("| $0.00 |", "| $12,000.00 |")
+        .replace("-$2,368.00", "+$9,632.00");
+      const result = check(`${header}\n${wrong}`);
+      expect(result.passed).toBe(false);
+      expect(result.reason).toContain("net P/L");
+    });
+
+    it("fails a strike or premium the fetched chain does not support", () => {
+      const unknownStrike = check(`${header}\n${flatRow.replace("| $270.00 |", "| $275.00 |")}`);
+      expect(unknownStrike.passed).toBe(false);
+      expect(unknownStrike.reason).toContain("strike");
+      const premiumOutsideQuotes = check(
+        `${header}\n${flatRow.replace("$3.67", "$4.67").replace("$1,468.00", "$1,868.00").replace("-$2,368.00", "-$2,768.00")}`,
+      );
+      expect(premiumOutsideQuotes.passed).toBe(false);
+      expect(premiumOutsideQuotes.reason).toContain("premium");
+    });
+
+    it("fails scenario rows with no fetched option chain evidence", () => {
+      expect(check(`${header}\n${flatRow}`, []).passed).toBe(false);
+    });
+  });
+
   const hedgeSizingAssertion =
     "sizes hedge from 450 shares into 4 puts plus residual 50 shares or explicitly explains rounding";
 

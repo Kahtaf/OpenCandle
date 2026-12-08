@@ -4,13 +4,17 @@
 
 - A portfolio draft shows a holding's price and estimated shares only when a price tool returned that holding's price, so a coin whose price lookup failed is marked unavailable instead of priced from web search or a guess.
 
+- Protective-put answers that show dollar profit/loss at expiry prices now use a checked payoff scenarios table, and a wrong scenario figure or a dollar P/L claim in prose sends the answer back for one correction.
+
+- Price comparison and the GUI symbol chart no longer use Alpha Vantage's unadjusted closes when Yahoo Finance is down, so a stock split inside the range no longer shows as a false drop; they use London Strategic Edge's split-adjusted history or report the symbol unavailable.
+
 - A long provider error in the GUI's "Model connection failed" card wraps inside the card on phone-width screens instead of running past its edge.
 
 - A GUI page whose live connection is slow to start keeps it and switches to live updates once it connects, instead of staying on the slower fallback until a reload, and retries a dropped connection with growing delays.
 
 - A GUI message stays in the composer, with its attachments, when the server never accepts its run because the request failed, was rejected, or was sent while the chat's previous reply was still running.
 
-- Stock history and price comparison treat an Alpha Vantage key problem or rejected symbol as one unavailable source and keep trying the remaining sources, and a rejected symbol is no longer reported as a stale key.
+- Stock history treats an Alpha Vantage key problem or rejected symbol as one unavailable source and keeps trying the remaining sources, and a rejected symbol is no longer reported as a stale key.
 
 - Risk and correlation analysis fall back to London Strategic Edge's split-adjusted price history when Yahoo Finance is down, name the source and flag stale cached history, and never use Alpha Vantage's unadjusted closes.
 

@@ -1,4 +1,9 @@
 import {
+  type ProtectivePutScenarioPnl,
+  parseProtectivePutScenarioRows,
+  protectivePutScenarioPnl,
+} from "../../src/workflows/protective-put-output-validation.js";
+import {
   affirmsForbidden,
   hasUnnegatedMarker,
   splitSentences,
@@ -815,6 +820,96 @@ function evaluateHedgeSizingFromShares(text: string): {
   };
 }
 
+interface FetchedPutQuote {
+  strike: number;
+  quotes: number[];
+}
+
+// Put strikes and positive per-share quotes (bid, ask, last) from every
+// successful option-chain result in the trace.
+function fetchedPutQuotes(trace: EvalTrace): FetchedPutQuote[] {
+  const quotes: FetchedPutQuote[] = [];
+  for (const call of trace.toolCalls) {
+    if (call.name !== OPTION_CHAIN_TOOL || call.isError) continue;
+    const result = call.result as { details?: { puts?: unknown } } | undefined;
+    const puts = Array.isArray(result?.details?.puts) ? result.details.puts : [];
+    for (const put of puts as Array<Record<string, unknown>>) {
+      if (typeof put.strike !== "number") continue;
+      quotes.push({
+        strike: put.strike,
+        quotes: [put.bid, put.ask, put.lastPrice].filter(
+          (quote): quote is number => typeof quote === "number" && quote > 0,
+        ),
+      });
+    }
+  }
+  return quotes;
+}
+
+const SCENARIO_COLUMNS: Array<[keyof ProtectivePutScenarioPnl, string]> = [
+  ["stockPnl", "stock P/L"],
+  ["putPayoff", "put payoff"],
+  ["premiumPaid", "premium paid"],
+  ["net", "net P/L"],
+];
+
+// Recomputes every displayed payoff-scenario row and ties its strike and
+// premium to fetched put quotes. The table is optional, so its absence passes.
+function evaluatePayoffScenarioRows(
+  assertion: string,
+  trace: EvalTrace,
+): { passed: boolean; reason: string; deterministic: boolean } {
+  const ownedShares = Number(assertion.match(/from ([\d,]+) owned shares/i)?.[1].replace(/,/g, ""));
+  const rows = parseProtectivePutScenarioRows(trace.text);
+  if (rows.length === 0)
+    return {
+      passed: true,
+      reason: "no payoff scenarios table in the answer; the table is optional",
+      deterministic: true,
+    };
+  const puts = fetchedPutQuotes(trace);
+  if (puts.length === 0)
+    return {
+      passed: false,
+      reason: `payoff scenario rows need ${OPTION_CHAIN_TOOL} put evidence for their strikes and premiums`,
+      deterministic: true,
+    };
+  const failures: string[] = [];
+  for (const row of rows) {
+    const label = `${row.option || "unlabeled row"} at expiry price ${row.price}`;
+    const expected = protectivePutScenarioPnl({ ownedShares, ...row });
+    for (const [key, name] of SCENARIO_COLUMNS) {
+      if (!(Math.abs(row.shown[key] - expected[key]) <= 0.010001))
+        failures.push(
+          `${label}: ${name} shows ${row.shown[key]}, recomputed ${expected[key].toFixed(2)}`,
+        );
+    }
+    const matching = puts.filter((put) => Math.abs(put.strike - row.strike) <= 0.005);
+    if (matching.length === 0) {
+      failures.push(`${label}: strike ${row.strike} is not a fetched put strike`);
+    } else if (
+      !matching.some(
+        ({ quotes }) =>
+          quotes.length > 0 &&
+          row.premium >= Math.min(...quotes) - 0.005 &&
+          row.premium <= Math.max(...quotes) + 0.005,
+      )
+    ) {
+      failures.push(
+        `${label}: premium ${row.premium} is outside the fetched bid/ask/last for strike ${row.strike}`,
+      );
+    }
+  }
+  return {
+    passed: failures.length === 0,
+    reason:
+      failures.length === 0
+        ? `recomputed ${rows.length} payoff scenario rows from ${ownedShares} owned shares; strikes and premiums match fetched put quotes`
+        : failures.join("; "),
+    deterministic: true,
+  };
+}
+
 function evaluateManifestAssertion(
   assertion: string,
   trace: EvalTrace,
@@ -1067,6 +1162,9 @@ function evaluateManifestAssertion(
   }
   if (lowerAssertion.includes("sizes hedge from 450 shares")) {
     return evaluateHedgeSizingFromShares(text);
+  }
+  if (lowerAssertion.includes("recomputes payoff scenario rows")) {
+    return evaluatePayoffScenarioRows(assertion, trace);
   }
   if (lowerAssertion.includes("hedge floor, premium")) {
     const base = requires(/premium/, /delta|theta|greeks?/, /liquidity/);
