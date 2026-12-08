@@ -163,17 +163,17 @@
     "@sinclair/typebox": "*"
   },
   "overrides": {
-    "@hono/node-server": "^2.1.8",
+    "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "qs": "^6.17.1",
     "ddg-kit": {
-      "undici": "^6.29.1"
+      "undici": "^6.29.2"
     },
     "@earendil-works/pi-coding-agent": {
-      "undici": "^8.12.4"
+      "undici": "^8.14.1"
     },
     "@tailwindcss/typography": {
-      "postcss-selector-parser": "^6.1.5"
+      "postcss-selector-parser": "^6.1.6"
     }
   },
   "devDependencies": {
