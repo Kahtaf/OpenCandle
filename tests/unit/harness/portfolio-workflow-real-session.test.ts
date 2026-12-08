@@ -6,6 +6,7 @@ import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetConfigCache } from "../../../src/config.js";
 import { listApiKeyProviders } from "../../../src/onboarding/providers.js";
+import { EVIDENCE_GAP_NOTICE_TYPE } from "../../../src/runtime/evidence-gap-notice.js";
 import { captureToolEvidence, extractAssistantText } from "../../../src/runtime/prompt-step.js";
 import {
   drainOpenCandleCustomEntries,
@@ -560,6 +561,140 @@ describe("portfolio builder real-session evidence guard", () => {
           lastUserText(request).includes("Present the final portfolio draft"),
         ),
       ).toBe(true);
+      expect(guard.unrecognizedUrls).toEqual([]);
+    } finally {
+      restoreAgentDir();
+      restoreProviderKeys();
+      harness.cleanup();
+    }
+  });
+  it("completes with a visible risk gap when the risk provider is down", {
+    timeout: 90_000,
+  }, async () => {
+    const harness = createHarness();
+    const restoreProviderKeys = isolateDataProviderKeys();
+    const restoreAgentDir = isolatePiAgentDir(harness.agentDir);
+    let riskCalls = 0;
+    const modelServer = await startDeterministicModelServer((request) => {
+      if (isRouterRequest(request)) {
+        return { kind: "text", text: JSON.stringify(ROUTER_RESPONSE) };
+      }
+      if (isTitleRequest(request)) {
+        return { kind: "text", text: "Portfolio build" };
+      }
+      const userText = lastUserText(request);
+      const lastRole = request.messages.at(-1)?.role;
+      if (userText.includes("Present the final portfolio draft")) {
+        return {
+          kind: "text",
+          text: `Risk metrics were unavailable, so volatility and drawdown were not checked.
+| Symbol | Allocation % |
+| VOO | 20% |
+| VXUS | 15% |
+| BND | 20% |
+| SHY | 15% |
+| TIP | 15% |
+| BNDX | 15%`,
+        };
+      }
+      if (
+        userText.includes("Now review the risk and diversification") ||
+        userText.includes("usable risk or correlation evidence")
+      ) {
+        if (lastRole === "tool") {
+          return { kind: "text", text: "Risk metrics were unavailable from the provider." };
+        }
+        riskCalls += 1;
+        return {
+          kind: "tool_call",
+          id: `call-portfolio-risk-${riskCalls}`,
+          name: "analyze_risk",
+          arguments: { symbol: "AAPL" },
+        };
+      }
+      if (userText.includes("Identify candidate holdings")) {
+        return lastRole === "tool"
+          ? { kind: "text", text: "AAPL is the candidate, quoted from the fixture." }
+          : {
+              kind: "tool_call",
+              id: "call-portfolio-quote",
+              name: "get_stock_quote",
+              arguments: { symbol: "AAPL" },
+            };
+      }
+      return { kind: "text", text: "unexpected scripted request" };
+    });
+    activeModelServers.push(modelServer);
+    const guard = installDeterministicFetchGuard([
+      { prefix: modelServer.baseUrl, passthrough: true },
+      // The quote's session candle is served; every risk history request hits an outage.
+      {
+        prefix: "https://query1.finance.yahoo.com/v8/finance/chart/AAPL?interval=1d&range=1d",
+        json: buildHistoryFixture("AAPL", 1),
+      },
+      { prefix: "https://query1.finance.yahoo.com/", status: 503 },
+      { prefix: "https://query2.finance.yahoo.com/", status: 503 },
+      { prefix: "https://finance.yahoo.com/", status: 503 },
+    ]);
+    activeFetchGuards.push(guard);
+
+    try {
+      const modelRuntime = await createModelRuntime(modelServer.baseUrl);
+      const sessionManager = SessionManager.create(process.cwd(), harness.sessionDir);
+
+      const result = await runOpenCandleSession({
+        prompt: USER_PROMPT,
+        cwd: process.cwd(),
+        openCandleHome: harness.openCandleHome,
+        modelRuntime,
+        sessionManager,
+        defaultProvider: PROVIDER_ID,
+        defaultModel: MODEL_ID,
+        settleGraceMs: SETTLE_GRACE_MS,
+        timeoutMs: 60_000,
+      });
+
+      const entries = (result.agentTrace.customEntries ?? []).map((entry) => ({
+        customType: entry.customType,
+        data: entry.data,
+      }));
+      const workflow = summarizeWorkflow(entries);
+
+      // The risk step tried, got only unavailable results, and was repaired once.
+      expect(result.agentTrace.toolSequence).toEqual([
+        "get_stock_quote",
+        "analyze_risk",
+        "analyze_risk",
+      ]);
+      expect(workflow.validationFailedSteps).toEqual(["risk_review"]);
+      expect(entries).toContainEqual({
+        customType: "opencandle-workflow-event",
+        data: expect.objectContaining({
+          eventType: "evidence_gap_disclosed",
+          stepType: "risk_review",
+        }),
+      });
+      // The draft is still produced, with the gap handed to synthesis.
+      expect(workflow.completeStatus).toBe("completed");
+      expect(result.agentTrace.workflowFailure).toBeUndefined();
+      const synthesis = modelServer.requests.find((request) =>
+        lastUserText(request).includes("Present the final portfolio draft"),
+      );
+      expect(synthesis && lastUserText(synthesis)).toMatch(/evidence gap/i);
+      // A deterministic notice flags the unchecked risk in the transcript.
+      const gapNotices = sessionManager
+        .getEntries()
+        .filter(
+          (entry) =>
+            entry.type === "custom_message" && entry.customType === EVIDENCE_GAP_NOTICE_TYPE,
+        );
+      expect(gapNotices).toHaveLength(1);
+      const notice = gapNotices[0] as { display?: boolean; content?: unknown };
+      expect(notice.display).toBe(true);
+      expect(textOf(notice.content)).toMatch(
+        /risk metrics were unavailable.*volatility, drawdown, and correlation were not checked/i,
+      );
+      expect(visibleValidationFailureMessages(sessionManager.getEntries())).toEqual([]);
       expect(guard.unrecognizedUrls).toEqual([]);
     } finally {
       restoreAgentDir();

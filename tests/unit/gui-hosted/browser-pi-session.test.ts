@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -149,6 +149,8 @@ describe("BrowserPiSession model history", () => {
     const sessionFile = manager.getSessionFile();
     const header = manager.getHeader();
     if (!sessionFile || !header) throw new Error("Expected a Pi session header");
+    // BrowserHostedGuiRuntime.create makes the session directory; Pi makes it lazily.
+    mkdirSync(sessionDir, { recursive: true });
     writeFileSync(sessionFile, `${JSON.stringify(header)}\n`, { flag: "wx" });
     manager.appendModelChange("openai", "gpt-5-mini");
     manager.appendThinkingLevelChange("minimal");

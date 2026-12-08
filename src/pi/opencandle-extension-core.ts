@@ -43,6 +43,7 @@ import type {
   SlotSource,
 } from "../routing/types.js";
 import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../runtime/quote-notice.js";
+import { runWithProviderTracker } from "../runtime/run-context.js";
 import {
   SessionCoordinator,
   type SessionCoordinatorOptions,
@@ -143,9 +144,14 @@ export default function openCandleExtension(
   // One terminal cancelled-turn entry per input turn, however many guards fire.
   let cancelledInputRecorded = false;
 
-  // Register tools
+  // Register tools. Each call runs in this session's workflow run scope, so
+  // provider fallback bookkeeping never crosses into a concurrent session.
   for (const tool of options?.toolDefinitions ?? []) {
-    pi.registerTool(tool);
+    pi.registerTool({
+      ...tool,
+      execute: (...args) =>
+        runWithProviderTracker(coordinator.getActiveProviderTracker(), () => tool.execute(...args)),
+    });
   }
   registerAskUserTool(pi, options?.askUserHandler);
 

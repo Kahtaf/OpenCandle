@@ -39,6 +39,17 @@ describe("durable cancelled-session persistence", () => {
     });
   });
 
+  it("creates a session directory that does not exist yet", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "oc-durable-cwd-"));
+    tempDirs.push(cwd);
+    const manager = SessionManager.create(cwd, join(cwd, "fresh", "sessions"));
+    manager.appendCustomEntry("opencandle-run-cancelled", { text: "first stop" });
+
+    expect(persistUnflushedSession(manager)).toBe(true);
+
+    expect(SessionManager.open(manager.getSessionFile()!).getEntries()).toHaveLength(1);
+  });
+
   it("lets a later append reach disk and reopen without a duplicate header", () => {
     const { manager } = makeSessionManager();
     manager.appendCustomEntry("opencandle-run-cancelled", { text: "hold then stop" });
@@ -111,6 +122,7 @@ describe("durable cancelled-session persistence", () => {
     const { sessionDir, manager } = makeSessionManager();
     manager.appendCustomEntry("opencandle-run-cancelled", { text: "hold then stop" });
     rmSync(sessionDir, { recursive: true, force: true });
+    writeFileSync(sessionDir, "not a directory");
 
     expect(() => persistUnflushedSession(manager)).toThrow();
     expect(existsSync(manager.getSessionFile()!)).toBe(false);
