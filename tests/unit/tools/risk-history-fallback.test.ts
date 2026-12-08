@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import { priceComparisonTool } from "../../../src/tools/market/price-comparison.js";
 import { stockHistoryTool } from "../../../src/tools/market/stock-history.js";
 import { correlationTool } from "../../../src/tools/portfolio/correlation.js";
 import { riskAnalysisTool } from "../../../src/tools/portfolio/risk-analysis.js";
@@ -244,6 +245,50 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
     expect(textOf(result)).toMatch(/stale cache/i);
     expect(result.details).toMatchObject({ provider: "yahoo" });
     expect(result.details?.caveats).toEqual([expect.stringMatching(/stale cache/i)]);
+  });
+});
+
+describe("get_price_comparison uses split-adjusted history from the fallback chain", () => {
+  beforeEach(() => {
+    cache.clear();
+    configMock.lseApiKey = "lse-test-key";
+    rateLimiter.configure("yahoo", 100, 100);
+    rateLimiter.configure("alphavantage", 100, 100);
+    rateLimiter.configure("lse", 100, 100);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    cache.clear();
+  });
+
+  it("indexes a symbol from split-adjusted LSE history instead of Alpha Vantage closes when Yahoo fails", async () => {
+    const fetchMock = stubProviders(new Set(["MSFT"]), avSplitSeries, 503);
+
+    const result = await priceComparisonTool.execute("compare-split", {
+      symbols: ["AAPL", "MSFT"],
+      range: "1y",
+    });
+    const msft = result.details.series.find((series) => series.symbol === "MSFT");
+
+    expect(Math.min(...(msft?.indexed ?? []))).toBeGreaterThanOrEqual(100);
+    expect(msft?.provider).toBe("lse");
+    expect(result.details.unavailableSymbols).toEqual([]);
+    expect(alphaVantageCalls(fetchMock)).toBe(0);
+  });
+
+  it("reports a symbol unavailable instead of using Alpha Vantage when no split-adjusted source answers", async () => {
+    configMock.lseApiKey = undefined;
+    const fetchMock = stubProviders(new Set(["MSFT"]), avSplitSeries, 503);
+
+    const result = await priceComparisonTool.execute("compare-no-lse", {
+      symbols: ["AAPL", "MSFT", "QQQ"],
+      range: "1y",
+    });
+
+    expect(result.details.series.map((series) => series.symbol)).toEqual(["AAPL", "QQQ"]);
+    expect(result.details.unavailableSymbols).toEqual(["MSFT"]);
+    expect(alphaVantageCalls(fetchMock)).toBe(0);
   });
 });
 

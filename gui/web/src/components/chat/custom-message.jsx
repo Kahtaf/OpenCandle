@@ -19,7 +19,7 @@ export function CustomMessage({
     return (
       <div className="max-w-[760px] rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
         <div className="mb-1 font-medium text-destructive">Model connection failed</div>
-        <p className="m-0 text-foreground">{textContent(content)}</p>
+        <p className="m-0 break-words text-foreground">{textContent(content)}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button
             type="button"
