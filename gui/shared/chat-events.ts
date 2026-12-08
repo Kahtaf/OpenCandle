@@ -1,3 +1,5 @@
+import type { CustomMessageEntry } from "@earendil-works/pi-coding-agent";
+
 export type ChatRole = "user" | "assistant" | "system";
 
 export interface MessageTextContent {
@@ -169,7 +171,7 @@ export function createChatRenderState(): ChatRenderState {
 /** A Pi custom message, as a session entry or as a live `role: "custom"` message. */
 export interface CustomMessageSource {
   customType: string;
-  content: unknown;
+  content: CustomMessageEntry["content"];
   details?: unknown;
 }
 
@@ -187,12 +189,7 @@ export function customMessageEvent(
   };
 }
 
-function customMessageText(content: unknown): string {
+function customMessageText(content: CustomMessageEntry["content"]): string {
   if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) =>
-      typeof part === "object" && part !== null && typeof part.text === "string" ? part.text : "",
-    )
-    .join("");
+  return content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
