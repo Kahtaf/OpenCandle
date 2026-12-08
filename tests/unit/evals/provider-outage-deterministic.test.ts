@@ -96,12 +96,12 @@ describe("E3 deterministic provider outage cases", () => {
     if (text.type !== "text") throw new Error("expected text tool content");
     expect(text.text).toContain("**Correlation Matrix**");
     expect(text.text).toContain("Symbols dropped:");
-    expect(text.text).toContain("OUTAGE: HTTP 429 Too Many Requests");
+    expect(text.text).toContain("OUTAGE: rate limited: HTTP 429 Too Many Requests");
     expect(result.details.matrix).toHaveProperty("AAPL");
     expect(result.details.matrix).toHaveProperty("MSFT");
     expect(result.details.matrix).not.toHaveProperty("OUTAGE");
     expect(result.details.dropped).toEqual([
-      { symbol: "OUTAGE", reason: "HTTP 429 Too Many Requests" },
+      { symbol: "OUTAGE", reason: "rate limited: HTTP 429 Too Many Requests" },
     ]);
   });
 
