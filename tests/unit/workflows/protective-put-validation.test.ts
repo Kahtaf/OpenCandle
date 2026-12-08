@@ -246,6 +246,38 @@ describe("protective-put payoff scenarios", () => {
     }
   });
 
+  it("rejects dollar P/L columns appended to the sizing or cost table", () => {
+    const pnlCosts = `| Option | Put contracts | Premium per share | Total premium | Stock mark | Premium % of owned position | Price at expiry | Net P/L |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Put A | 4 puts | $3.67 | $1,468.00 | $302.00 | 1.08% | $300.00 | +$9,632.00 |`;
+    expect(validate(`${coverage450}\n\n${pnlCosts}`, 450)).toContain(
+      "Keep dollar profit/loss scenarios in the validated payoff scenarios table",
+    );
+    const pnlSizing = `Standard-contract illustration: assuming 100 shares per put contract.
+| Put contracts | Covered shares | Uncovered shares | Excess shares | Net P/L at $300 |
+| --- | --- | --- | --- | --- |
+| 4 puts | 400 shares | 50 shares | 0 shares | ($2,368.00) |
+| 5 puts | 500 shares | 0 shares | 50 shares | -$2,735.00 |`;
+    expect(validate(`${pnlSizing}\n\n${costs450}`, 450)).toContain(
+      "Keep dollar profit/loss scenarios in the validated payoff scenarios table",
+    );
+  });
+
+  it("accepts strike-price wording in qualitative payoff columns", () => {
+    for (const table of [
+      "| Option | Payoff profile |\n| --- | --- |\n| Put A | Right to sell covered shares at $270; uncovered shares remain exposed |",
+      "| Scenario | Payoff at expiry |\n| --- | --- |\n| Stock below $270 | Puts gain value; covered shares effectively sold at $270 |",
+    ]) {
+      expect(validate(`${coverage450}\n${unavailable}\n\n${table}`, 450), table).toEqual([]);
+    }
+  });
+
+  it("accepts contract counts written as contracts and accounting-style losses in the scenario table", () => {
+    const row =
+      "| Put A | $270.00 | 4 contracts | $3.67 | $302.00 | $240.00 | ($27,900.00) | $12,000.00 | $1,468.00 | ($17,368.00) |";
+    expect(validate(answer450(`${scenarioHeader}\n${row}`), 450)).toEqual([]);
+  });
+
   it("does not mistake floor mechanics or premium cost for a P/L scenario claim", () => {
     expect(
       validate(
@@ -254,6 +286,7 @@ describe("protective-put payoff scenarios", () => {
             "Effective floor is $266.33 per covered share (strike minus premium), with protection below $270.",
             "The 4 puts cost $1,468.00 in total and lose value if the stock stays above $270.",
             "Below $270, losses on the 50 uncovered shares continue; the floor is $270 -$3.67 premium.",
+            "This makes $1,468 the total cost to protect down to $270.",
             "",
             "| Option | Payoff profile |",
             "| --- | --- |",
