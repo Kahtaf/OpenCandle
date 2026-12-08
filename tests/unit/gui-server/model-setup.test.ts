@@ -333,7 +333,7 @@ describe("GUI model setup", () => {
         settingsManager,
         resolveSessionManager: async (sessionId) =>
           sessionId === other.getSessionId() ? other : null,
-        isSessionBusy: () => options.busy === true,
+        sessionBusyReason: () => (options.busy ? "reply-running" : undefined),
       });
       return { controller, globalSession, currentManager, other, settingsManager };
     }
@@ -420,12 +420,59 @@ describe("GUI model setup", () => {
         broadcastState: vi.fn(),
         settingsManager,
         resolveSessionManager: async () => other,
-        isSessionBusy: () => state.busy,
+        sessionBusyReason: () => (state.busy ? "reply-running" : undefined),
       });
 
       await expect(
         controller.handleSelectModel("openai", "gpt-5.5", other.getSessionId()),
       ).rejects.toThrow("finish");
+      expect(other.buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
+    });
+
+    it("shows and changes the fallback model of a stored chat whose recorded model is gone", async () => {
+      const { modelRuntime } = await createTestModelRuntime({
+        xai: { type: "api_key", key: "test-key" },
+      });
+      const settingsManager = SettingsManager.inMemory();
+      const other = SessionManager.inMemory();
+      other.appendModelChange("openai", "gpt-5.5");
+      const controller = createModelSetupController({
+        role: "writer",
+        getSession: () => ({ modelRuntime, setModel: vi.fn(), settingsManager }) as never,
+        getSessionManager: () => SessionManager.inMemory(),
+        broadcastState: vi.fn(),
+        settingsManager,
+        resolveSessionManager: async () => other,
+      });
+
+      expect(controller.buildSessionModelState?.(other)?.currentModel).toMatch(/^xai\//);
+      await controller.handleSetThinkingLevel?.("high", other.getSessionId());
+      expect(controller.buildSessionModelState?.(other)).toMatchObject({
+        currentThinkingLevel: "high",
+      });
+    });
+
+    it("does not tell the user to wait for a reply when another process holds the chat", async () => {
+      const { modelRuntime } = await createTestModelRuntime({
+        google: { type: "api_key", key: "test-key" },
+        openai: { type: "api_key", key: "test-key" },
+      });
+      const settingsManager = SettingsManager.inMemory();
+      const other = SessionManager.inMemory();
+      other.appendModelChange("google", "gemini-2.5-flash");
+      const controller = createModelSetupController({
+        role: "writer",
+        getSession: () => ({ modelRuntime, setModel: vi.fn(), settingsManager }) as never,
+        getSessionManager: () => SessionManager.inMemory(),
+        broadcastState: vi.fn(),
+        settingsManager,
+        resolveSessionManager: async () => other,
+        sessionBusyReason: () => "transcript-held",
+      });
+
+      const change = controller.handleSelectModel("openai", "gpt-5.5", other.getSessionId());
+      await expect(change).rejects.toThrow("open in another OpenCandle window");
+      await expect(change).rejects.not.toThrow("reply");
       expect(other.buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
     });
 
@@ -510,7 +557,7 @@ describe("GUI model setup", () => {
         broadcastState,
         settingsManager: SettingsManager.inMemory(),
         resolveSessionManager: async () => other,
-        isSessionBusy: () => true,
+        sessionBusyReason: () => "reply-running",
       });
 
       const target = await controller.handleSaveModelApiKey(
