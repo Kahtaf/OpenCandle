@@ -1,5 +1,6 @@
 import { currentAbortSignal } from "../infra/abort-context.js";
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
+import { parseReportingCurrency } from "../portfolio/currency-unit.js";
 import type { FinancialStatement } from "../types/fundamentals.js";
 import { lseCacheKey, lseExport } from "./lse-transport.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
@@ -217,10 +218,10 @@ export async function getLseFinancials(symbol: string): Promise<FinancialStateme
     .flatMap((row) => {
       if (typeof row.date !== "string") return [];
       const income = parseReportData(row);
-      return income ? [{ date: row.date, income }] : [];
+      return income ? [{ date: row.date, income, currency: row.reported_currency }] : [];
     })
     .sort((a, b) => b.date.localeCompare(a.date))
-    .flatMap(({ date, income }) => {
+    .flatMap(({ date, income, currency }) => {
       const balance = balanceByDate.get(date);
       const cashflow = cashflowByDate.get(date);
       if (!balance || !cashflow) return [];
@@ -273,6 +274,7 @@ export async function getLseFinancials(symbol: string): Promise<FinancialStateme
           totalDebt: parseNum(balance.totalDebt),
           cashAndEquivalents: parseNum(balance.cashAndCashEquivalents),
           sharesOutstanding: parseNum(income.weightedAverageShsOut),
+          currency: parseReportingCurrency(currency),
         },
       ];
     })

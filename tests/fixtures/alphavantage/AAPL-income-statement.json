@@ -2,6 +2,7 @@
   "annualReports": [
     {
       "fiscalDateEnding": "2024-09-30",
+      "reportedCurrency": "USD",
       "totalRevenue": "391035000000",
       "grossProfit": "180683000000",
       "operatingIncome": "123216000000",
@@ -10,6 +11,7 @@
     },
     {
       "fiscalDateEnding": "2023-09-30",
+      "reportedCurrency": "USD",
       "totalRevenue": "383285000000",
       "grossProfit": "169148000000",
       "operatingIncome": "114301000000",
