@@ -10,21 +10,24 @@ import { evaluateFinalAnswerAssertion } from "../../evals/prompt-policy-assertio
 import type { EvalTrace } from "../../evals/types.js";
 
 function workflow(shares = 375, strategy = "protective_put") {
-  return buildOptionsScreenerWorkflowDefinition({
-    resolved: {
-      symbol: "TEST",
-      direction: "bearish",
-      optionStrategy: strategy,
-      shareQuantity: shares,
-      dteTarget: "25_to_45_days",
-      objective: "balanced_leverage_and_probability",
-      moneynessPreference: "atm_to_slightly_otm",
-      liquidityMinimum: "high_open_interest_and_tight_spread",
-    },
-    sources: {},
-    defaultsUsed: [],
-    missingRequired: [],
-  } as SlotResolution<OptionsScreenerSlots>);
+  return buildOptionsScreenerWorkflowDefinition(
+    {
+      resolved: {
+        symbol: "TEST",
+        direction: "bearish",
+        optionStrategy: strategy,
+        shareQuantity: shares,
+        dteTarget: "25_to_45_days",
+        objective: "balanced_leverage_and_probability",
+        moneynessPreference: "atm_to_slightly_otm",
+        liquidityMinimum: "high_open_interest_and_tight_spread",
+      },
+      sources: {},
+      defaultsUsed: [],
+      missingRequired: [],
+    } as SlotResolution<OptionsScreenerSlots>,
+    "Hedge my shares with puts.",
+  );
 }
 const coverage = `Standard-contract illustration only: assuming 100 shares per put contract; verify the actual multiplier with your broker.
 Owned position: 375 shares.

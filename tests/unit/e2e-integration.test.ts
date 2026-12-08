@@ -129,7 +129,7 @@ describe("E2E integration: full orchestration pipeline", () => {
       expect(resolution.resolved.dteTarget).toBe("25_to_45_days");
       expect(resolution.sources.dteTarget).toBe("user"); // mapped from dteHint
 
-      const plan = workflowPrompts(buildOptionsScreenerWorkflowDefinition(resolution));
+      const plan = workflowPrompts(buildOptionsScreenerWorkflowDefinition(resolution, INPUT));
       expect(plan.initialPrompt).toContain("MSFT");
       expect(plan.initialPrompt).toContain("get_option_chain");
       expect(plan.followUps.length).toBeGreaterThanOrEqual(1);
@@ -330,11 +330,10 @@ describe("E2E integration: full orchestration pipeline", () => {
     });
 
     it("covered call prompt carries strategy and cost basis into the options workflow", () => {
-      const entities = extractEntities(
-        "Sell a covered call on MSFT. Cost basis 123.45. Best return for something 1 or 2 weeks out?",
-      );
-      const resolution = resolveOptionsScreenerSlots(entities);
-      const plan = workflowPrompts(buildOptionsScreenerWorkflowDefinition(resolution));
+      const request =
+        "Sell a covered call on MSFT. Cost basis 123.45. Best return for something 1 or 2 weeks out?";
+      const resolution = resolveOptionsScreenerSlots(extractEntities(request));
+      const plan = workflowPrompts(buildOptionsScreenerWorkflowDefinition(resolution, request));
 
       expect(resolution.resolved.optionStrategy).toBe("covered_call");
       expect(resolution.resolved.costBasis).toBe(123.45);
@@ -411,9 +410,9 @@ describe("E2E integration: full orchestration pipeline", () => {
     });
 
     it("options prompt expiration window uses local dates", () => {
-      const entities = extractEntities("MSFT calls a month out");
-      const resolution = resolveOptionsScreenerSlots(entities);
-      const plan = workflowPrompts(buildOptionsScreenerWorkflowDefinition(resolution));
+      const request = "MSFT calls a month out";
+      const resolution = resolveOptionsScreenerSlots(extractEntities(request));
+      const plan = workflowPrompts(buildOptionsScreenerWorkflowDefinition(resolution, request));
 
       // The expiration window should contain dates that are local, not UTC.
       // We verify by checking the window start date is ~25 days from local today.

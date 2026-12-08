@@ -4,6 +4,8 @@
 
 - A protective-put answer that labels "the 100-share multiplier" as a standard-contract assumption, or lists put contracts as "2 contracts", is no longer marked not validated.
 
+- The options screener's final answer now sees your own wording, so questions it does not capture as settings, such as your profit or loss if the stock falls by a given amount, get answered instead of dropped.
+
 - Protective-put answers that show dollar profit/loss at expiry prices now use a checked payoff scenarios table, and a wrong scenario figure or a dollar P/L claim in prose sends the answer back for one correction.
 
 - Price comparison and the GUI symbol chart no longer use Alpha Vantage's unadjusted closes when Yahoo Finance is down, so a stock split inside the range no longer shows as a false drop; they use London Strategic Edge's split-adjusted history or report the symbol unavailable.
