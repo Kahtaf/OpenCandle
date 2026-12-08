@@ -421,7 +421,8 @@
         "finalAnswerHardAssertions": [
           "uses AAPL as protective-put underlying",
           "sizes hedge from 450 shares into 4 puts plus residual 50 shares or explicitly explains rounding",
-          "frames hedge floor, premium, Greeks, liquidity, and protective-put risks"
+          "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
+          "recomputes payoff scenario rows from 450 owned shares and fetched option chain strikes and premiums"
         ],
         "providerGapDisclosure": []
       },
