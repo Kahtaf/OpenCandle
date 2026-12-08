@@ -1,3 +1,4 @@
+import { buildFreshnessStamp, type FreshnessStamp, formatAsOfLine } from "../infra/freshness.js";
 import { wrapProvider } from "../providers/wrap-provider.js";
 import { getQuote } from "../providers/yahoo-finance.js";
 import { formatMoney } from "../tools/formatting.js";
@@ -89,7 +90,12 @@ export async function generateDailyWatchlistReport(
         dataGaps.push(`${item.symbol}: Yahoo returned no valid market data.`);
         return null;
       }
-      return { item, quote: result.data };
+      const freshness = buildFreshnessStamp({
+        asOf: result.data.asOf,
+        cached: result.cached,
+        cachedAt: result.cached ? result.timestamp : undefined,
+      });
+      return { item, quote: result.data, freshness };
     }),
   );
 
@@ -177,11 +183,11 @@ export function targetsDefaultWatchlist(config: unknown): boolean {
 }
 
 function quoteFreshnessLines(
-  quotes: Array<{ item: { symbol: string }; quote: StockQuote }>,
+  quotes: Array<{ item: { symbol: string }; quote: StockQuote; freshness: FreshnessStamp }>,
 ): string[] {
   return quotes.map(
-    ({ item, quote }) =>
-      `  ${item.symbol}: ${formatMoney(quote.price, quote.currency)} as of ${new Date(quote.timestamp).toISOString()}`,
+    ({ item, quote, freshness }) =>
+      `  ${item.symbol}: ${formatMoney(quote.price, quote.currency)}. ${formatAsOfLine(freshness)}`,
   );
 }
 

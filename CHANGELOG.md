@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The daily watchlist report, in the terminal and the GUI, dates each quote by its market time instead of the time OpenCandle fetched it, so a Friday close read on a weekend says so, and a quote with no market time says its price time is unknown.
+
 - A quote whose provider reports no market time now says its price time is unknown and may not be live, instead of showing the fetch time as "As of ... (market open)". This covers stock quotes from Yahoo Finance or Alpha Vantage, the sentiment summary's price context, the stock screener and the GUI price-comparison card.
 
 - The sentiment summary's price context dates a quote by its market time, as the stock quote tool does, so a Friday close seen on a weekend or after a later session reads as the last available price instead of a fresh quote stamped with the fetch time.
