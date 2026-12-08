@@ -129,27 +129,27 @@ describe("watchlistTool", () => {
     expect(result.content[0].text).not.toContain("$1.08");
   });
 
-  it("keeps dollars for US listings priced by TradingView's America scanner", async () => {
+  it("prints a bare number for a non-US TradingView price, whose currency it does not report", async () => {
+    await watchlistTool.execute("test", { action: "add", symbol: "XETR:SAP" });
     vi.mocked(getQuotes).mockResolvedValue([
       {
-        requestedSymbol: "AAPL",
-        tvSymbol: "NASDAQ:AAPL",
-        symbol: "AAPL",
+        requestedSymbol: "XETR:SAP",
+        tvSymbol: "XETR:SAP",
+        symbol: "SAP",
         price: 190.5,
         change: 2.35,
         changePercent: 1.25,
-        volume: 123_456_789,
-        exchange: "NASDAQ",
-        market: "america",
+        volume: 123_456,
+        exchange: "XETR",
+        market: "germany",
         sourceProvider: "tradingview",
         dataCaveat: "delayed",
       },
     ]);
-    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
 
     const result = await watchlistTool.execute("test", { action: "check" });
 
-    expect(result.content[0].text).toMatch(/AAPL \[item \d+\]: \$190\.50 \| Source: TradingView/);
+    expect(result.content[0].text).toMatch(/XETR:SAP \[item \d+\]: 190\.50 \| Source: TradingView/);
   });
 
   it("creates and checks separate named watchlists", async () => {
@@ -294,6 +294,7 @@ describe("watchlistTool", () => {
         change: 2.35,
         changePercent: 1.25,
         volume: 123,
+        market: "america",
         sourceProvider: "tradingview",
         dataCaveat:
           "TradingView scanner data may be delayed about 15 minutes and comes from an unofficial endpoint.",

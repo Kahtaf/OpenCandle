@@ -10,10 +10,12 @@ import { getQuotes, type TradingViewQuote } from "../../providers/tradingview.js
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
+import { formatMoney } from "../formatting.js";
 import { resolveStatefulInstrument, type StatefulToolOptions } from "./stateful-tool-options.js";
 
 interface WatchlistCheck extends WatchlistItemRecord {
   currentPrice: number | null;
+  quoteCurrency?: string | null;
   statuses: string[];
   sourceProvider?: "tradingview" | "yahoo";
   dataCaveat?: string;
@@ -223,7 +225,9 @@ function formatWatchlistCheck(watchlist: CollectionRecord, checks: WatchlistChec
       ? ` | Source: ${c.sourceProvider === "tradingview" ? "TradingView" : "Yahoo"}`
       : "";
     const priceStr =
-      typeof c.currentPrice === "number" ? `$${c.currentPrice.toFixed(2)}` : "Unavailable";
+      typeof c.currentPrice === "number"
+        ? formatMoney(c.currentPrice, c.quoteCurrency)
+        : "Unavailable";
     lines.push(`  ${c.symbol} [item ${c.id}]: ${priceStr}${sourceStr}${statusStr}`);
   }
   return lines.join("\n");
@@ -256,6 +260,7 @@ async function checkWatchlistPrices(items: WatchlistItemRecord[]): Promise<Watch
         return buildCheckResult(
           item,
           tradingViewQuote.price,
+          tradingViewQuote.market === "america" ? "USD" : null,
           "tradingview",
           tradingViewQuote.dataCaveat,
         );
@@ -284,7 +289,7 @@ async function checkWatchlistPrices(items: WatchlistItemRecord[]): Promise<Watch
           statuses: ["UNAVAILABLE: Yahoo returned no valid market data."],
         };
       }
-      return buildCheckResult(item, quote.price, "yahoo");
+      return buildCheckResult(item, quote.price, quote.currency, "yahoo");
     }),
   );
 }
@@ -292,12 +297,14 @@ async function checkWatchlistPrices(items: WatchlistItemRecord[]): Promise<Watch
 function buildCheckResult(
   item: WatchlistItemRecord,
   price: number,
+  quoteCurrency: string | null | undefined,
   sourceProvider: "tradingview" | "yahoo",
   dataCaveat?: string,
 ): WatchlistCheck {
   return {
     ...item,
     currentPrice: price,
+    quoteCurrency,
     statuses: [],
     sourceProvider,
     dataCaveat,
