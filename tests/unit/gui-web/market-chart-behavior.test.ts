@@ -94,6 +94,7 @@ vi.mock("lightweight-charts", () => ({
 }));
 
 import { MarketChart } from "../../../gui/web/src/components/market-chart.jsx";
+import { HistoryCard } from "../../../gui/web/src/features/renderers/cards/market.jsx";
 
 const bars = [
   { time: 1_784_204_100, open: 190, high: 192, low: 189, close: 191, volume: 10_000 },
@@ -475,5 +476,48 @@ describe("MarketChart chart behavior", () => {
     await strict.unmount();
     expect(mocks.charts.length).toBeGreaterThanOrEqual(2);
     for (const chart of mocks.charts) expect(chart.remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("HistoryCard chart tooltip", () => {
+  const dailyBars = [
+    { date: "2026-07-14", open: 190, high: 194, low: 189, close: 192, volume: 10_000 },
+    { date: "2026-07-15", open: 192, high: 198, low: 191, close: 197, volume: 12_000 },
+  ];
+
+  async function hoverFirstBar(message: Record<string, unknown>) {
+    const view = await mount(React.createElement(HistoryCard, { message, header: null }));
+    mounted.push(view);
+    const chart = latestChart();
+    const area = addedByDefinition(chart, mocks.AreaSeries)[0];
+    const time = Date.parse("2026-07-14T00:00:00.000Z") / 1000;
+    await act(async () => {
+      chart.crosshairCallback?.({
+        point: { x: 120, y: 80 },
+        time,
+        seriesData: new Map([[area, { time, value: 192 }]]),
+      });
+    });
+    return view.container.querySelector('[data-slot="market-chart-tooltip"]')?.textContent ?? "";
+  }
+
+  it("leaves volume out when the tool result says volume is unavailable", async () => {
+    const tooltip = await hoverFirstBar({
+      toolName: "get_crypto_history",
+      details: {
+        bars: dailyBars.map((bar) => ({ ...bar, volume: 0 })),
+        volumeAvailable: false,
+      },
+    });
+
+    expect(tooltip).toContain("Price 192.00");
+    expect(tooltip).not.toContain("Volume");
+  });
+
+  it("keeps real stock volume in the tooltip", async () => {
+    const tooltip = await hoverFirstBar({ toolName: "get_stock_history", details: dailyBars });
+
+    expect(tooltip).toContain("Price 192.00");
+    expect(tooltip).toContain("Volume 10K");
   });
 });

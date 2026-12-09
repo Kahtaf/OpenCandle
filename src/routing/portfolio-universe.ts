@@ -29,3 +29,17 @@ export function portfolioUniverse(assetScope: string): PortfolioUniverse {
   }
   return "open";
 }
+
+/** Whether each universe can hold bonds, as bond funds or as any asset in the open universe. */
+const HOLDS_BONDS: Record<PortfolioUniverse, boolean> = {
+  stocks_only: false,
+  stocks_and_etfs: true,
+  stocks_and_crypto: false,
+  crypto_only: false,
+  fund_building_blocks: true,
+  open: true,
+};
+
+export function assetScopeHoldsBonds(assetScope: string): boolean {
+  return HOLDS_BONDS[portfolioUniverse(assetScope)];
+}

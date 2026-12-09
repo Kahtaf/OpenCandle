@@ -1,0 +1,102 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "BIL",
+          "exchangeName": "PCX",
+          "fullExchangeName": "NYSEArca",
+          "instrumentType": "ETF",
+          "firstTradeDate": 1180531800,
+          "regularMarketTime": 1796763600,
+          "hasPrePostMarketData": true,
+          "gmtoffset": -18000,
+          "timezone": "EST",
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 91.46,
+          "regularMarketChangePercent": 0.011,
+          "fulldayPrice": 91.46,
+          "fulldayChange": 0.01,
+          "fulldayChangePercent": 0.011,
+          "fiftyTwoWeekHigh": 91.71,
+          "fiftyTwoWeekLow": 91.26,
+          "regularMarketDayHigh": 91.46,
+          "regularMarketDayLow": 91.45,
+          "regularMarketVolume": 6766644,
+          "longName": "State Street SPDR Bloomberg 1-3 Month T-Bill ETF",
+          "shortName": "State Street SPDR Bloomberg 1-3",
+          "chartPreviousClose": 91.45,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "EST",
+              "start": 1796720400,
+              "end": 1796740200,
+              "gmtoffset": -18000
+            },
+            "regular": {
+              "timezone": "EST",
+              "start": 1796740200,
+              "end": 1796763600,
+              "gmtoffset": -18000
+            },
+            "post": {
+              "timezone": "EST",
+              "start": 1796763600,
+              "end": 1796778000,
+              "gmtoffset": -18000
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1796763600
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "high": [
+                91.45999908447266
+              ],
+              "low": [
+                91.44999694824219
+              ],
+              "close": [
+                91.45999908447266
+              ],
+              "volume": [
+                6766644
+              ],
+              "open": [
+                91.45999908447266
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                91.45999908447266
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

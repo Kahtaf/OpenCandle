@@ -5,6 +5,7 @@ import { classifyToolOutcome } from "./evidence.js";
 import { extractQuoteStatusSummary } from "./quote-freshness.js";
 import {
   extractAssetIdentity,
+  extractAssetMix,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -38,11 +39,12 @@ export interface PromptOutputValidation {
   /**
    * Consulted only when the step still fails validation after its single
    * repair. Returns a user-facing disclosure when the captured evidence shows
-   * the missing evidence is a known provider gap the run may complete with;
-   * the step then completes and the run discloses the gap. Returns undefined
-   * to fail the step.
+   * the missing evidence is a known provider gap the run may complete with,
+   * or when the repaired text misses only a request the step's own limits
+   * rule out; the step then completes and the run discloses the gap. Returns
+   * undefined to fail the step.
    */
-  evidenceGap?(context: PromptValidationContext): string | undefined;
+  evidenceGap?(context: PromptValidationContext, rawText: string): string | undefined;
 }
 
 /**
@@ -142,6 +144,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
     const freshness = extractFreshness(resultValue);
     const quoteStatus = extractQuoteStatusSummary(resultValue);
     const asset = extractAssetIdentity(resultValue);
+    const assetMix = extractAssetMix(resultValue);
     const serializedResult = serializeToolValue(resultValue);
     evidence.push({
       label: `tool:${tool}`,
@@ -156,6 +159,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
         ...(freshness ? { freshness } : {}),
         ...(quoteStatus ? { quoteStatus } : {}),
         ...(asset ? { asset } : {}),
+        ...(assetMix ? { assetMix } : {}),
         resultDigest: {
           preview: truncateToolValue(serializedResult, 500),
           totalLength: serializedResult.length,

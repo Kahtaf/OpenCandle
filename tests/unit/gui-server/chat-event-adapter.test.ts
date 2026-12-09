@@ -111,6 +111,62 @@ describe("sessionEntriesToChatEvents", () => {
     ]);
   });
 
+  it("shows no failure card for an empty reply that the same turn recovered from", () => {
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        messageEntry("a1", silentOverflowReply()),
+        compactionEntry("c1", "u1"),
+        messageEntry("a2", assistantMessage("NVDA closed at its last recorded price.")),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    expect(transcriptOf(events)).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      { role: "assistant", customType: undefined, text: "NVDA closed at its last recorded price." },
+    ]);
+  });
+
+  it("keeps the failure card when no reply follows the empty one in its turn", () => {
+    // Pi compacts after a silent overflow but does not retry a stop reply, so
+    // the question is still unanswered and Retry is the way forward.
+    const unanswered = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        messageEntry("a1", silentOverflowReply()),
+        compactionEntry("c1", "u1"),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+    const answeredNextTurn = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        messageEntry("a1", silentOverflowReply()),
+        compactionEntry("c1", "u1"),
+        messageEntry("u2", { role: "user", content: "And AMD?", timestamp: Date.now() }),
+        messageEntry("a2", assistantMessage("AMD closed at its last recorded price.")),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    const emptyReplyCard = {
+      role: "assistant",
+      customType: "opencandle-model-run-failed",
+      text: "Model response ended without visible text or tool calls.",
+    };
+    expect(transcriptOf(unanswered)).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      emptyReplyCard,
+    ]);
+    expect(transcriptOf(answeredNextTurn)).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      emptyReplyCard,
+      { role: "user", customType: undefined, text: "And AMD?" },
+      { role: "assistant", customType: undefined, text: "AMD closed at its last recorded price." },
+    ]);
+  });
+
   it("deduplicates only the assistant failure paired with an explicit failure card", () => {
     const failedAssistant = (): Message =>
       ({
@@ -686,6 +742,57 @@ describe("sessionEntriesToChatEvents", () => {
       seq: 2,
     });
     expect(events.some((event) => event.type === "message.created")).toBe(false);
+  });
+
+  it("rebuilds a chat whose session file holds a notice line with missing or non-text content", () => {
+    const corruptNotice = (id: string, content: unknown) =>
+      ({
+        type: "custom_message",
+        id,
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        customType: "Option quote notice",
+        display: true,
+        ...(content === undefined ? {} : { content }),
+      }) as unknown as SessionEntry;
+
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", {
+          role: "user",
+          content: "Show options chain for AAPL",
+          timestamp: Date.now(),
+        } as Message),
+        messageEntry("a1", assistantMessage("Here is the chain.")),
+        corruptNotice("missing", undefined),
+        corruptNotice("number", 42),
+        corruptNotice("bad-parts", [
+          null,
+          7,
+          { type: "text", text: 3 },
+          { type: "text", text: "ok" },
+        ]),
+        {
+          type: "custom_message",
+          id: "good",
+          parentId: null,
+          timestamp: new Date().toISOString(),
+          customType: "Evidence gap notice",
+          content: [{ type: "text", text: "Risk check incomplete." }],
+          display: true,
+        } as unknown as SessionEntry,
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    expect(transcriptOf(events)).toEqual([
+      { role: "user", customType: undefined, text: "Show options chain for AAPL" },
+      { role: "assistant", customType: undefined, text: "Here is the chain." },
+      { role: "assistant", customType: "Option quote notice", text: "" },
+      { role: "assistant", customType: "Option quote notice", text: "" },
+      { role: "assistant", customType: "Option quote notice", text: "ok" },
+      { role: "assistant", customType: "Evidence gap notice", text: "Risk check incomplete." },
+    ]);
   });
 
   it("preserves final assistant prose after a normal Pi tool turn", () => {
@@ -1404,6 +1511,39 @@ function assistantMessage(text: string): Message {
     stopReason: "stop",
     timestamp: Date.now(),
   } as Message;
+}
+
+// An empty `stop` reply whose input exceeded the model's context window: the
+// #300 guard leaves it as a stop so Pi can compact.
+function silentOverflowReply(): Message {
+  return {
+    ...assistantMessage(""),
+    content: [],
+    usage: { ...usage(), input: 1_048_600, totalTokens: 1_048_600 },
+  } as Message;
+}
+
+// Shape of the entry Pi's SessionManager.appendCompaction writes.
+function compactionEntry(id: string, firstKeptEntryId: string): SessionEntry {
+  return {
+    type: "compaction",
+    id,
+    parentId: null,
+    timestamp: new Date().toISOString(),
+    summary: "## Goal\nSummary of the earlier chat.",
+    firstKeptEntryId,
+    tokensBefore: 1_048_600,
+    details: { readFiles: [], modifiedFiles: [] },
+    fromHook: false,
+  } as unknown as SessionEntry;
+}
+
+function transcriptOf(events: ReturnType<typeof sessionEntriesToChatEvents>) {
+  return reduceChatEvents(events).messages.map((message) => ({
+    role: message.role,
+    customType: message.customType,
+    text: message.text,
+  }));
 }
 
 function usage() {

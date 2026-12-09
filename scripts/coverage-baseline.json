@@ -75,7 +75,7 @@
         "src/pi/model-key-login-guard.ts": [26, 26, 8, 8, 11, 11, 27, 27],
         "src/pi/model-provider-catalog.ts": [16, 17, 11, 12, 18, 20, 19, 21],
         "src/pi/model-provider-metadata.ts": [3, 3, 1, 1, 2, 2, 3, 3],
-        "src/pi/opencandle-extension-core.ts": [351, 436, 44, 53, 279, 402, 386, 488],
+        "src/pi/opencandle-extension-core.ts": [348, 433, 43, 52, 275, 398, 383, 485],
         "src/pi/opencandle-extension.ts": [2, 2, 2, 2, 12, 12, 2, 2],
         "src/pi/session-action-dedupe.ts": [96, 101, 27, 28, 77, 93, 111, 127],
         "src/pi/session-cancellation.ts": [13, 13, 8, 8, 6, 6, 15, 15],
@@ -229,7 +229,7 @@
         "src/workflows/compare-assets.ts": [15, 15, 1, 1, 35, 35, 15, 15],
         "src/workflows/index.ts": [0, 0, 0, 0, 0, 0, 0, 0],
         "src/workflows/options-screener.ts": [19, 22, 2, 2, 52, 56, 23, 28],
-        "src/workflows/portfolio-builder.ts": [7, 8, 2, 3, 4, 4, 7, 8],
+        "src/workflows/portfolio-builder.ts": [9, 9, 2, 2, 14, 14, 9, 9],
         "src/workflows/portfolio-output-validation.ts": [76, 76, 24, 24, 60, 62, 85, 85],
         "src/workflows/protective-put-output-validation.ts": [76, 77, 21, 21, 67, 70, 90, 93]
       }
@@ -383,7 +383,7 @@
         "gui/web/src/features/chat/attachments.js": [45, 53, 12, 18, 41, 69, 51, 65],
         "gui/web/src/features/chat/cashtag-autocomplete-helpers.js": [13, 13, 2, 2, 7, 10, 14, 14],
         "gui/web/src/features/chat/cashtag-autocomplete.jsx": [9, 36, 3, 8, 9, 30, 10, 39],
-        "gui/web/src/features/chat/chat-rows.js": [46, 60, 14, 18, 42, 93, 49, 68],
+        "gui/web/src/features/chat/chat-rows.js": [58, 60, 16, 16, 69, 95, 62, 67],
         "gui/web/src/features/chat/entity-popover.jsx": [59, 69, 23, 27, 96, 129, 69, 83],
         "gui/web/src/features/chat/model-selector.jsx": [20, 25, 4, 8, 20, 26, 21, 27],
         "gui/web/src/features/chat/optimistic-user-message.js": [10, 10, 4, 4, 12, 17, 10, 11],

@@ -115,7 +115,10 @@ export interface RenderMessage {
 }
 
 export interface RenderToolCall {
+  /** The card's id, unique in its chat. Equals `toolCallId` unless that id is already taken. */
   id: string;
+  /** The provider's tool-call id, which some providers leave empty or reuse across turns. */
+  toolCallId: string;
   sessionId?: string;
   messageId: string;
   name: string;
@@ -166,6 +169,21 @@ export function createChatRenderState(): ChatRenderState {
     thinking: new Map(),
     gaps: [],
   };
+}
+
+/**
+ * The open call a tool result with this id belongs to, from open calls in call
+ * order. A provider can leave ids empty or reuse them across turns, so the
+ * result goes to the newest reply that still waits on that id, and within one
+ * reply to its first such call, since Pi writes results in call order.
+ */
+export function openCallForResult<T extends { toolCallId: string; messageId: string }>(
+  openCalls: T[],
+  toolCallId: string,
+): T | undefined {
+  const sameId = openCalls.filter((call) => call.toolCallId === toolCallId);
+  const newest = sameId.at(-1);
+  return sameId.find((call) => call.messageId === newest?.messageId);
 }
 
 /** A Pi custom message, as a session entry or as a live `role: "custom"` message. */

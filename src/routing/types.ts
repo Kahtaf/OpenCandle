@@ -15,6 +15,7 @@ export interface ExtractedEntities {
   assetScope?: string;
   positionCount?: number;
   maxSinglePositionPct?: number;
+  stockBondSplit?: StockBondSplit;
   riskProfile?: string;
   direction?: "bullish" | "bearish";
   dteHint?: string;
@@ -24,6 +25,12 @@ export interface ExtractedEntities {
   costBasis?: number;
   shareQuantity?: number;
   compareMetrics?: string[];
+}
+
+/** A requested stock/bond split in whole percent of the portfolio; the two sum to 100. */
+export interface StockBondSplit {
+  stocks: number;
+  bonds: number;
 }
 
 export interface ClassificationResult {
@@ -40,6 +47,7 @@ export interface PortfolioSlots {
   assetScope: string;
   positionCount: number;
   maxSinglePositionPct: number;
+  stockBondSplit?: StockBondSplit;
   excludeSectors?: string[];
   incomeVsGrowth?: string;
   accountType?: string;

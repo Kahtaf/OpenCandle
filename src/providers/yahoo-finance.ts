@@ -8,7 +8,7 @@ import { rateLimiter } from "../infra/rate-limiter.js";
 import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
 import { computeGreeks } from "../tools/options/greeks.js";
 import type { CompanyOverview, FinancialStatement } from "../types/fundamentals.js";
-import type { OHLCV, StockQuote } from "../types/market.js";
+import type { AssetMix, OHLCV, StockQuote } from "../types/market.js";
 import type {
   OptionContract,
   OptionsChain,
@@ -16,7 +16,7 @@ import type {
   OptionsQuoteStatus,
 } from "../types/options.js";
 import type { FundHoldings } from "../types/portfolio.js";
-import { InvalidSymbolError } from "./errors.js";
+import { InvalidSymbolError, SymbolDataError } from "./errors.js";
 
 const BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart";
 const QUOTE_SUMMARY_URL = "https://query1.finance.yahoo.com/v10/finance/quoteSummary";
@@ -99,6 +99,12 @@ interface YahooQuoteSummaryResult {
     totalRevenue?: YahooNumber;
   };
   topHoldings?: {
+    stockPosition?: YahooNumber;
+    bondPosition?: YahooNumber;
+    cashPosition?: YahooNumber;
+    otherPosition?: YahooNumber;
+    preferredPosition?: YahooNumber;
+    convertiblePosition?: YahooNumber;
     holdings?: Array<{
       symbol?: string;
       holdingName?: string;
@@ -204,7 +210,9 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     const changePercent = prevClose !== 0 ? (change / prevClose) * 100 : 0;
 
     // Daily indicator fields share a candle; metadata extrema can be rounded differently.
-    const candle = [indicators?.open?.[0], indicators?.high?.[0], indicators?.low?.[0]];
+    const candle = [indicators?.open?.[0], indicators?.high?.[0], indicators?.low?.[0]].map(
+      decodeFloat32,
+    );
     const metadata = [meta.regularMarketOpen, meta.regularMarketDayHigh, meta.regularMarketDayLow];
     const ohlc = [candle, metadata].find(
       ([open, high, low]) =>
@@ -241,18 +249,23 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
         typeof meta.currency === "string" && meta.currency.trim() !== ""
           ? meta.currency.trim().toUpperCase()
           : null,
+      ...(typeof meta.instrumentType === "string" && meta.instrumentType !== ""
+        ? { instrumentType: meta.instrumentType }
+        : {}),
     };
 
     if (isZeroResultQuote(quote)) {
       throw new InvalidSymbolError(symbol.toUpperCase(), "yahoo");
     }
 
-    if (!ohlc) throw new Error(`Yahoo Finance: inconsistent session OHLC for ${symbol}`);
+    if (!ohlc) throw new SymbolDataError(symbol, "yahoo", "inconsistent session OHLC");
 
     const enrichedQuote = await enrichQuoteFromYahooQuote(symbol, quote);
     const rawCurrency = typeof meta.currency === "string" ? meta.currency.trim() : null;
     const unit = normalizeCurrencyUnit(rawCurrency);
-    if (rawCurrency && !unit) throw new Error(`Unsupported quote currency unit: ${rawCurrency}`);
+    if (rawCurrency && !unit) {
+      throw new SymbolDataError(symbol, "yahoo", `Unsupported quote currency unit: ${rawCurrency}`);
+    }
     enrichedQuote.rawCurrency = rawCurrency;
     enrichedQuote.currency = unit?.currency ?? null;
     if (unit && unit.scale !== 1) {
@@ -279,6 +292,17 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     if (stale) return stale.value;
     throw error;
   }
+}
+
+// Chart indicator arrays carry float32 values: 100.49 arrives as 100.48999786376953,
+// below a meta price of 100.49. Decode to the shortest decimal with the same float32.
+function decodeFloat32(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value) || Math.fround(value) !== value) return value;
+  for (let digits = 1; digits <= 9; digits++) {
+    const decoded = Number(value.toPrecision(digits));
+    if (Math.fround(decoded) === value) return decoded;
+  }
+  return value;
 }
 
 async function enrichQuoteFromYahooQuote(
@@ -584,7 +608,9 @@ export async function getHistory(
     const result = data.chart.result[0];
     const rawUnit = result.meta.currency?.trim();
     const unit = normalizeCurrencyUnit(rawUnit);
-    if (rawUnit && !unit) throw new Error(`Unsupported quote currency unit: ${rawUnit}`);
+    if (rawUnit && !unit) {
+      throw new SymbolDataError(symbol, "yahoo", `Unsupported quote currency unit: ${rawUnit}`);
+    }
     const scale = unit?.scale ?? 1;
     const timestamps = result.timestamp;
     const quotes = result.indicators.quote[0];
@@ -668,6 +694,64 @@ export async function getFundHoldings(symbol: string): Promise<FundHoldings> {
     if (stale) return stale.value;
     throw error;
   }
+}
+
+/**
+ * A fund's stock, bond and other shares of its holdings, from Yahoo's fund
+ * composition, or null when Yahoo reports no composition for the fund.
+ */
+export async function getFundAssetMix(symbol: string): Promise<AssetMix | null> {
+  const normalizedSymbol = symbol.toUpperCase();
+  const cacheKey = `yahoo:fund-asset-mix:${normalizedSymbol}`;
+  const cached = cache.get<AssetMix | null>(cacheKey);
+  if (cached !== undefined) return cached;
+
+  await rateLimiter.acquire("yahoo");
+  const mix = fundAssetMix(await getFundCompositionSummary(normalizedSymbol));
+  cache.set(cacheKey, mix, TTL.FUNDAMENTALS);
+  return mix;
+}
+
+/**
+ * Yahoo reports each position as a fraction of the fund. A fund holding no
+ * stocks or bonds, such as a gold trust, still reports its other position, so
+ * only a composition with no positions at all leaves the mix unknown.
+ */
+function fundAssetMix(composition: YahooQuoteSummaryResult["topHoldings"]): AssetMix | null {
+  const reported = [
+    composition?.stockPosition,
+    composition?.bondPosition,
+    composition?.cashPosition,
+    composition?.otherPosition,
+    composition?.preferredPosition,
+    composition?.convertiblePosition,
+  ].reduce((sum: number, position) => sum + Math.max(0, yahooNumber(position) ?? 0), 0);
+  if (reported <= 0) return null;
+  const stocks = Math.max(0, yahooNumber(composition?.stockPosition) ?? 0);
+  const bonds = Math.max(0, yahooNumber(composition?.bondPosition) ?? 0);
+  const percent = (share: number) => Math.round(share * 10_000) / 100;
+  return {
+    stocks: percent(stocks),
+    bonds: percent(bonds),
+    other: percent(Math.max(0, 1 - stocks - bonds)),
+  };
+}
+
+async function getFundCompositionSummary(
+  symbol: string,
+): Promise<YahooQuoteSummaryResult["topHoldings"]> {
+  try {
+    const result = (await getYahooFinance2Client().quoteSummary(
+      symbol,
+      { modules: ["topHoldings"] },
+      { validateResult: false },
+    )) as YahooQuoteSummaryResult;
+    if (result.topHoldings) return result.topHoldings;
+  } catch {
+    // Fall through to the raw endpoint.
+  }
+  const data = await getYahooQuoteSummary(symbol, "topHoldings");
+  return data.quoteSummary.result?.[0]?.topHoldings;
 }
 
 async function getFundHoldingsSummary(symbol: string): Promise<YahooQuoteSummaryResponse> {

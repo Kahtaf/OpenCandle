@@ -4331,6 +4331,97 @@ describe("portfolio asset scope from the router classification", () => {
     expect(result.entities.assetScope).toBe(scope);
   });
 
+  it("carries the stock/bond split the user stated into the portfolio entities", async () => {
+    const result = await portfolioRoute("Build me a $50k 60/40 stock and bond portfolio", {
+      symbols: [],
+      budget: 50000,
+      assetScope: "stocks_and_etfs",
+    });
+
+    expect(result.entities.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+  });
+
+  it.each([
+    ["Build me a $50k 60/40 stock and bond portfolio", [], 2],
+    ["Build me an 80/20 stocks and bonds portfolio for $30k", [], 2],
+  ])(
+    "drops a position count the request never states: %s (#374)",
+    async (text, symbols, routerCount) => {
+      const result = await portfolioRoute(text, {
+        symbols,
+        budget: 50000,
+        positionCount: routerCount,
+      });
+
+      expect(result.entities.positionCount).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["Build a $10k portfolio with three stock ETFs", [], 3],
+    ["Build a $100k portfolio, 8 positions, max 15% per position", [], 8],
+    ["Put $15k into JNJ, KO and PG", ["JNJ", "KO", "PG"], 3],
+  ])("keeps a position count the request states: %s", async (text, symbols, routerCount) => {
+    const result = await portfolioRoute(text, {
+      symbols,
+      budget: 10000,
+      positionCount: routerCount,
+    });
+
+    expect(result.entities.positionCount).toBe(routerCount);
+  });
+
+  it.each([
+    ["Build me a $30k portfolio with three ETFs and two bonds", 5],
+    ["Build me a 5-stock portfolio of three ETFs and two bonds", 5],
+    ["Build me a $50k portfolio of a dozen stocks", 12],
+    ["Build me a $50k portfolio of twenty stocks", 20],
+  ])(
+    "keeps the router's count for a request that names no stock/bond split: %s (#374)",
+    async (text, routerCount) => {
+      const result = await portfolioRoute(text, {
+        symbols: [],
+        budget: 30000,
+        positionCount: routerCount,
+      });
+
+      expect(result.entities.positionCount).toBe(routerCount);
+    },
+  );
+
+  it("keeps a position count the router carries from an earlier turn (#374)", async () => {
+    const result = await route(
+      {
+        ...BASE_INPUT,
+        text: "Same thing but with $80k",
+        priorTurns: [{ role: "user", text: "Build me a $50k portfolio of 5 stocks" }],
+      },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "portfolio_builder",
+          entities: { symbols: [], budget: 80000, positionCount: 5 },
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "portfolio follow-up",
+        }),
+      ),
+    );
+
+    expect(result.entities.positionCount).toBe(5);
+  });
+
+  it("drops a count the router read from a stock and bond class pair with no split (#374)", async () => {
+    const result = await portfolioRoute("Build me a $40k stock and bond portfolio", {
+      symbols: [],
+      budget: 40000,
+      positionCount: 2,
+    });
+
+    expect(result.entities.positionCount).toBeUndefined();
+  });
+
   it.each([
     ["Build a $10k portfolio of stocks + ETFs", "stocks_and_etfs"],
     ["Build me a $10k portfolio of ETFs for retirement", "etf_focused"],

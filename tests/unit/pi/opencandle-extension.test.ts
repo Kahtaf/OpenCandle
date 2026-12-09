@@ -476,39 +476,48 @@ describe("opencandle extension", () => {
       ];
     }
 
-    async function settle(outcome: string, entries: unknown[] = []) {
+    // Settles once and returns the option quote notices the handler sent.
+    async function settle(outcome: string, laterEntries: unknown[] = []) {
       const fake = createFakeApi();
       openCandleExtension(fake.api);
       const handler = fake.handlers.get("agent_before_settle")?.[0];
       expect(handler).toBeDefined();
-      const branch = await afterHoursBranch();
-      return handler!(
-        { type: "agent_before_settle", outcome, entries, continue: false },
+      const branch = [...(await afterHoursBranch()), ...laterEntries];
+      const result = await handler!(
+        { type: "agent_before_settle", outcome, entries: [], continue: false },
         { sessionManager: { getBranch: () => branch } },
-      ) as Promise<{ entries?: { customType?: string; content?: unknown }[] } | undefined>;
+      );
+      // No boundary draft: the notice is persisted once, by sendMessage.
+      expect(result).toBeUndefined();
+      return (fake.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls.filter(
+        ([message]) => message?.customType === OPTION_QUOTE_NOTICE_TYPE,
+      );
     }
 
-    it("appends the fixed notice after a completed single-turn answer", async () => {
-      const result = await settle("completed");
-      expect(result?.entries).toHaveLength(1);
-      expect(result?.entries?.[0]).toMatchObject({
+    it("sends the fixed notice after a completed single-turn answer", async () => {
+      const sent = await settle("completed");
+      expect(sent).toHaveLength(1);
+      const [message, options] = sent[0];
+      expect(message).toMatchObject({ customType: OPTION_QUOTE_NOTICE_TYPE, display: true });
+      expect(JSON.stringify(message.content)).toContain("not executable now");
+      expect(options).toEqual({ triggerTurn: false });
+    });
+
+    it("never sends a second notice once one follows the user message", async () => {
+      const notice = {
         type: "custom_message",
+        id: "n1",
+        parentId: "t1",
+        timestamp: "2026-05-21T02:05:02.000Z",
         customType: OPTION_QUOTE_NOTICE_TYPE,
+        content: [{ type: "text", text: "Option prices are not executable now." }],
         display: true,
-      });
-      expect(JSON.stringify(result?.entries?.[0].content)).toContain("not executable now");
+      };
+      expect(await settle("completed", [notice])).toEqual([]);
     });
 
-    it("keeps drafts from earlier handlers and never adds a second notice", async () => {
-      const earlier = { type: "custom", customType: "other-extension" };
-      const first = await settle("completed", [earlier]);
-      expect(first?.entries?.[0]).toBe(earlier);
-      expect(first?.entries).toHaveLength(2);
-      expect(await settle("completed", first?.entries ?? [])).toBeUndefined();
-    });
-
-    it("adds nothing when the run did not complete", async () => {
-      expect(await settle("aborted")).toBeUndefined();
+    it("sends nothing when the run did not complete", async () => {
+      expect(await settle("aborted")).toEqual([]);
     });
   });
 
