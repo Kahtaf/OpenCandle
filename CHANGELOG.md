@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- The daily watchlist report, in the terminal and the GUI, dates each quote by its market time instead of the time OpenCandle fetched it, so a Friday close read on a weekend says so, a crypto entry is judged by around-the-clock trading instead of stock market hours, and a quote with no market time says its price time is unknown.
+
+- A quote whose provider reports no market time now says its price time is unknown and may not be live, instead of showing the fetch time as "As of ... (market open)". This covers stock quotes from Yahoo Finance or Alpha Vantage, the sentiment summary's price context, the stock screener and the GUI price-comparison card.
+
+
 - Quotes for T-bill ETFs such as SGOV and BIL that close at their daily high no longer fail as "inconsistent session OHLC", and a symbol whose Yahoo data is rejected is reported as data unavailable or inconsistent for that symbol only, instead of opening the Yahoo circuit and failing every later quote in the run.
 
 - GUI tool cards stay separate when a model reuses or leaves out tool-call ids, as some self-hosted OpenAI-compatible servers do, so an earlier turn's card no longer sticks on "Working" after a later turn calls a tool, live or after a reload.
