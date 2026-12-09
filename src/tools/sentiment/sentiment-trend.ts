@@ -48,26 +48,26 @@ export const sentimentTrendTool: AgentTool<typeof params> & {
     return sentimentTrendTool.executeWithStore(toolCallId, args, store);
   },
   async executeWithStore(_toolCallId, args, store) {
+    if (args.source !== undefined && !isSentimentTrendSource(args.source)) {
+      return textOnly(
+        `Unknown sentiment source "${args.source}". Use one of: ${SENTIMENT_SOURCES.join(", ")}.`,
+      );
+    }
+    const source = args.source;
     const days = Math.min(args.days ?? 7, 30);
-    const series = store.getTimeSeries(args.query, { days, bucketHours: 24 });
+    const series = store.getTimeSeries(args.query, { days, bucketHours: 24, source });
+    const sourceLabel = source ? `${source} ` : "";
 
     if (series.length === 0) {
-      return {
-        content: [
-          {
-            type: "text",
-            text: `No historical sentiment data for "${args.query}". Run a sentiment query first to populate the store.`,
-          },
-        ],
-        details: null,
-      };
+      return textOnly(
+        `No historical ${sourceLabel}sentiment data for "${args.query}". Run a sentiment query first to populate the store.`,
+      );
     }
 
-    const source = isSentimentTrendSource(args.source) ? args.source : "aggregate";
-    const trend = computeTrend(series, source);
+    const trend = computeTrend(series, source ?? "aggregate");
 
     const lines = [
-      `**Sentiment trend for "${args.query}"** (${days}d):`,
+      `**${source ? `${source} sentiment` : "Sentiment"} trend for "${args.query}"** (${days}d):`,
       "",
       `${trend.sparkline}  ${trend.direction} (${trend.delta >= 0 ? "+" : ""}${trend.delta.toFixed(2)})`,
       `Avg: ${trend.avgScore.toFixed(2)} | Records: ${trend.count}`,
@@ -76,6 +76,10 @@ export const sentimentTrendTool: AgentTool<typeof params> & {
     return { content: [{ type: "text", text: lines.join("\n") }], details: { trend, series } };
   },
 };
+
+function textOnly(text: string): TrendToolResult {
+  return { content: [{ type: "text", text }], details: null };
+}
 
 function isSentimentTrendSource(source: string | undefined): source is SentimentSource {
   return source !== undefined && SENTIMENT_SOURCES.includes(source as SentimentSource);

@@ -1,0 +1,102 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "GLD",
+          "exchangeName": "PCX",
+          "fullExchangeName": "NYSEArca",
+          "instrumentType": "ETF",
+          "firstTradeDate": 1100788200,
+          "regularMarketTime": 1796763600,
+          "hasPrePostMarketData": true,
+          "gmtoffset": -18000,
+          "timezone": "EST",
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 344.61,
+          "regularMarketChangePercent": -0.511,
+          "fulldayPrice": 344.47,
+          "fulldayChange": -1.91,
+          "fulldayChangePercent": -0.551,
+          "fiftyTwoWeekHigh": 509.7,
+          "fiftyTwoWeekLow": 313.96,
+          "regularMarketDayHigh": 348.18,
+          "regularMarketDayLow": 344.355,
+          "regularMarketVolume": 6089002,
+          "longName": "SPDR Gold Shares",
+          "shortName": "SPDR Gold Shares",
+          "chartPreviousClose": 346.38,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "EST",
+              "start": 1796720400,
+              "end": 1796740200,
+              "gmtoffset": -18000
+            },
+            "regular": {
+              "timezone": "EST",
+              "start": 1796740200,
+              "end": 1796763600,
+              "gmtoffset": -18000
+            },
+            "post": {
+              "timezone": "EST",
+              "start": 1796763600,
+              "end": 1796778000,
+              "gmtoffset": -18000
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1796763600
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "volume": [
+                6089002
+              ],
+              "open": [
+                346.635009765625
+              ],
+              "low": [
+                344.3550109863281
+              ],
+              "high": [
+                348.17999267578125
+              ],
+              "close": [
+                344.6099853515625
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                344.6099853515625
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

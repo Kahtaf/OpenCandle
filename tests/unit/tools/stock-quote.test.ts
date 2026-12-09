@@ -2,10 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetConfigCache } from "../../../src/config.js";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
+import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
 import { stockQuoteTool } from "../../../src/tools/market/stock-quote.js";
 import type { StockQuote } from "../../../src/types/market.js";
 import globalQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import bndChartFixture from "../../fixtures/yahoo/BND-quote.json";
+import bndTopHoldingsFixture from "../../fixtures/yahoo/BND-top-holdings.json";
+import gldChartFixture from "../../fixtures/yahoo/GLD-quote.json";
+import gldTopHoldingsFixture from "../../fixtures/yahoo/GLD-top-holdings.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
@@ -13,11 +19,11 @@ import vodV7QuoteFixture from "../../fixtures/yahoo/VOD.L-v7-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
 
-const yahooFinanceMock = vi.hoisted(() => ({ quote: vi.fn() }));
+const yahooFinanceMock = vi.hoisted(() => ({ quote: vi.fn(), quoteSummary: vi.fn() }));
 
 vi.mock("yahoo-finance2", () => ({
   default: vi.fn(function YahooFinance() {
-    return { quote: yahooFinanceMock.quote };
+    return { quote: yahooFinanceMock.quote, quoteSummary: yahooFinanceMock.quoteSummary };
   }),
 }));
 
@@ -28,6 +34,7 @@ describe("get_stock_quote tool", () => {
   beforeEach(() => {
     cache.clear();
     yahooFinanceMock.quote.mockReset();
+    yahooFinanceMock.quoteSummary.mockReset();
     // Pin the Alpha Vantage key so the fallback branch is covered identically
     // with or without a developer .env / shell key. An empty string is
     // deliberately not `undefined`, which stops `loadEnv()` from refilling it.
@@ -88,6 +95,103 @@ describe("get_stock_quote tool", () => {
       type: "text",
       text: expect.stringContaining("Market Cap: $3.16T"),
     });
+  });
+
+  it("reports a bond fund's asset mix from the fund's holdings composition (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(bndChartFixture)));
+    yahooFinanceMock.quoteSummary.mockResolvedValue(bndTopHoldingsFixture);
+
+    const result = await stockQuoteTool.execute("call-bnd", { symbol: "BND" });
+
+    expect(result.details?.assetMix).toEqual({ stocks: 0, bonds: 98.62, other: 1.38 });
+    expect(result.content[0]).toEqual({
+      type: "text",
+      text: expect.stringContaining("Asset mix: 0% stocks, 98.6% bonds, 1.4% other"),
+    });
+  });
+
+  it("reports a company share as all stocks without a fund lookup (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(nvdaChartFixture)));
+    yahooFinanceMock.quote.mockResolvedValue(nvdaV7QuoteFixture.quoteResponse.result[0]);
+
+    const result = await stockQuoteTool.execute("call-nvda", { symbol: "NVDA" });
+
+    expect(result.details?.assetMix).toEqual({ stocks: 100, bonds: 0, other: 0 });
+    expect(yahooFinanceMock.quoteSummary).not.toHaveBeenCalled();
+  });
+
+  it("still returns a fund's price when its holdings composition is unavailable (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) =>
+      String(url).includes("/v8/finance/chart/")
+        ? new Response(JSON.stringify(bndChartFixture))
+        : new Response("unavailable", { status: 503 }),
+    ) as typeof fetch;
+    yahooFinanceMock.quoteSummary.mockRejectedValue(new Error("quoteSummary down"));
+
+    const result = await stockQuoteTool.execute("call-bnd", { symbol: "BND" });
+
+    expect(result.details?.price).toBe(70.88);
+    expect(result.details).not.toHaveProperty("assetMix");
+    expect(result.content[0]).toEqual({
+      type: "text",
+      text: expect.not.stringContaining("Asset mix"),
+    });
+  });
+
+  it("counts a fund whose composition holds no stocks or bonds as all other (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(gldChartFixture)));
+    yahooFinanceMock.quoteSummary.mockResolvedValue(gldTopHoldingsFixture);
+
+    const result = await stockQuoteTool.execute("call-gld", { symbol: "GLD" });
+
+    expect(result.details?.assetMix).toEqual({ stocks: 0, bonds: 0, other: 100 });
+  });
+
+  it("asks once for a fund that reports no holdings composition (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) =>
+      String(url).includes("/v8/finance/chart/")
+        ? new Response(JSON.stringify(gldChartFixture))
+        : new Response(JSON.stringify({ quoteSummary: { result: [{}], error: null } })),
+    ) as typeof fetch;
+    yahooFinanceMock.quoteSummary.mockResolvedValue({});
+
+    const first = await stockQuoteTool.execute("call-gld-1", { symbol: "GLD" });
+    const second = await stockQuoteTool.execute("call-gld-2", { symbol: "GLD" });
+
+    expect(first.details?.price).toBe(344.61);
+    expect(first.details).not.toHaveProperty("assetMix");
+    expect(second.details).not.toHaveProperty("assetMix");
+    expect(yahooFinanceMock.quoteSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("still quotes stocks after funds' holdings compositions fail (#374)", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const href = String(url);
+      if (href.includes("/v8/finance/chart/GLD")) {
+        return new Response(JSON.stringify(gldChartFixture));
+      }
+      if (href.includes("/v8/finance/chart/BND")) {
+        return new Response(JSON.stringify(bndChartFixture));
+      }
+      if (href.includes("/v8/finance/chart/AAPL"))
+        return new Response(JSON.stringify(quoteFixture));
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    yahooFinanceMock.quoteSummary.mockRejectedValue(new Error("quoteSummary down"));
+
+    const aapl = await runWithProviderTracker(new ProviderTracker(), async () => {
+      await stockQuoteTool.execute("call-gld", { symbol: "GLD" });
+      await stockQuoteTool.execute("call-bnd", { symbol: "BND" });
+      return stockQuoteTool.execute("call-aapl", { symbol: "AAPL" });
+    });
+
+    expect(aapl.details?.price).toBe(178.72);
   });
 
   it("labels a London quote in pounds, not dollars, with Yahoo's GBP market cap", async () => {
@@ -229,6 +333,63 @@ describe("get_stock_quote tool", () => {
     const urls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
     expect(urls.some((u: string) => u.includes("query1.finance.yahoo.com"))).toBe(true);
     expect(urls.some((u: string) => u.includes("alphavantage.co"))).toBe(true);
+  });
+
+  // Monday 2026-07-06 11:00 ET: the market is open at fetch time.
+  const MARKET_OPEN_NOW = new Date("2026-07-06T15:00:00.000Z");
+  const UNKNOWN_PRICE_TIME =
+    "Price time unknown: the provider reported no market time, so this may not be a live price.";
+
+  it("says the price time is unknown when Yahoo omits regularMarketTime", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(MARKET_OPEN_NOW);
+    rateLimiter.configure("yahoo", 1000, 1000);
+    const response = structuredClone(quoteFixture) as { chart: { result: { meta: object }[] } };
+    delete (response.chart.result[0].meta as { regularMarketTime?: number }).regularMarketTime;
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(response)));
+
+    const result = await stockQuoteTool.execute("call-no-market-time", { symbol: "AAPL" });
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(result.details?.price).toBe(178.72);
+    expect(result.details?.freshness.marketTime).toBe("unknown");
+    expect(text.text.split("\n").at(-1)).toBe(UNKNOWN_PRICE_TIME);
+    expect(text.text).not.toContain("market open");
+    expect(text.text).not.toContain("As of");
+    expect(text.text).not.toContain("11:00");
+  });
+
+  it("says the price time is unknown when the Alpha Vantage fallback omits its trading day", async () => {
+    // Freeze the clock before configuring the rate limiters so their buckets start full.
+    vi.useFakeTimers();
+    vi.setSystemTime(MARKET_OPEN_NOW);
+    process.env.ALPHA_VANTAGE_API_KEY = "test-av-key";
+    resetConfigCache();
+    rateLimiter.configure("yahoo", 1000, 1000);
+    rateLimiter.configure("alphavantage", 1000, 1000);
+    const response = structuredClone(globalQuoteFixture) as {
+      "Global Quote": Record<string, string>;
+    };
+    delete response["Global Quote"]["07. latest trading day"];
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes("alphavantage.co")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(response) });
+      }
+      return Promise.reject(new Error("yahoo down"));
+    });
+
+    const quote = stockQuoteTool.execute("call-av-no-market-time", { symbol: "AAPL" });
+    await vi.runAllTimersAsync();
+    const result = await quote;
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(result.details?.price).toBe(186.35);
+    expect(result.details?.freshness.marketTime).toBe("unknown");
+    expect(text.text.split("\n").at(-1)).toBe(UNKNOWN_PRICE_TIME);
+    expect(text.text).not.toContain("market open");
+    expect(text.text).not.toContain("As of");
   });
 
   it("formats a falling Yahoo quote with a negative percentage", async () => {

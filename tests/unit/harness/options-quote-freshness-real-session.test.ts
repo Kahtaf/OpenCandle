@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
+import type { ChatEvent } from "../../../gui/shared/chat-events.js";
+import { createLiveChatEventAdapter } from "../../../gui/shared/live-chat-event-adapter.js";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { createOpenCandleSessionCore } from "../../../src/pi/session-core.js";
@@ -162,6 +164,16 @@ describe("real session non-live option quote notice", () => {
               ),
           },
         });
+        // The GUI's live transcript: each notice must reach it during the run,
+        // not only once the run ends and persisted rows replace live ones.
+        const liveEvents: ChatEvent[] = [];
+        const liveAdapter = createLiveChatEventAdapter({
+          runId: "run-1",
+          sessionId: "session-1",
+          startSeq: 1,
+          emit: (event) => liveEvents.push(event),
+        });
+        created.session.subscribe((event) => liveAdapter.handle(event));
         await created.session.prompt("Find me a bullish AAPL call about a month out.");
         await created.waitForSettled();
         if (scenario.followUp) {
@@ -180,6 +192,13 @@ describe("real session non-live option quote notice", () => {
             entry.type === "custom_message" && entry.customType === OPTION_QUOTE_NOTICE_TYPE,
         );
         expect(chainCalls).toBe(1);
+        const liveNotices = liveEvents.filter(
+          (event) =>
+            event.type === "custom.message" && event.customType === OPTION_QUOTE_NOTICE_TYPE,
+        );
+        expect(liveNotices.map((event) => (event as { content: unknown }).content)).toEqual(
+          notices.map((notice) => (notice as { content: unknown }).content),
+        );
         // No model repair is ever requested for quote freshness.
         expect(validationEvents).toEqual([]);
         if (scenario.followUp) {

@@ -370,32 +370,24 @@ export default function openCandleExtension(
   // quote status. Workflows append theirs when the run finishes, so skip here
   // while one is active. quoteNoticeForTurn returns nothing once a notice
   // follows the latest user message, so repeated boundaries never duplicate it.
+  // sendMessage, like the workflow notices, so Pi emits it as a live message
+  // event; a boundary draft entry would reach the GUI only after the run.
   pi.on("agent_before_settle", async (event, ctx) => {
     if (event.outcome !== "completed") return;
     if (coordinator.getActiveWorkflowType() !== undefined) return;
-    if (
-      event.entries.some(
-        (entry) => entry.type === "custom_message" && entry.customType === OPTION_QUOTE_NOTICE_TYPE,
-      )
-    ) {
-      return;
-    }
     const branch = ctx?.sessionManager?.getBranch?.();
     if (!branch) return;
     const notice = quoteNoticeForTurn(branch);
     if (!notice) return;
-    return {
-      entries: [
-        ...event.entries,
-        {
-          type: "custom_message",
-          customType: OPTION_QUOTE_NOTICE_TYPE,
-          content: [{ type: "text", text: notice }],
-          display: true,
-          details: { reason: "non_live_option_quotes" },
-        },
-      ],
-    };
+    pi.sendMessage(
+      {
+        customType: OPTION_QUOTE_NOTICE_TYPE,
+        content: [{ type: "text", text: notice }],
+        display: true,
+        details: { reason: "non_live_option_quotes" },
+      },
+      { triggerTurn: false },
+    );
   });
 
   // LLM session titles. After the first completed user↔assistant exchange,

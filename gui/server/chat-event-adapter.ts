@@ -1,8 +1,9 @@
-import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { Message, TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { EMPTY_ASSISTANT_RESPONSE_MESSAGE } from "../../src/pi/assistant-response-guard.js";
 import {
   type ChatEvent,
+  type CustomMessageSource,
   customMessageEvent,
   type MessageContent,
   openCallForResult,
@@ -67,15 +68,15 @@ export function sessionEntriesToChatEvents(
 
     if (entry.type === "custom_message") {
       lastEntryWasUserMessage = false;
-      const customType = (entry as { customType?: unknown }).customType;
+      const notice = parseCustomMessageEntry(entry);
       if (
-        customType === "opencandle-model-run-failed" ||
-        customType === "opencandle-run-cancelled"
+        notice.customType === "opencandle-model-run-failed" ||
+        notice.customType === "opencandle-run-cancelled"
       ) {
         turnHasTerminalNotice = true;
       }
       events.push({
-        ...customMessageEvent(entry, entry.id),
+        ...customMessageEvent(notice, entry.id),
         sessionId: options.sessionId,
         seq: seq++,
       });
@@ -342,6 +343,29 @@ export function sessionEntriesToChatEvents(
   }
 
   return events;
+}
+
+// A custom_message line as read from the session file. A corrupt or
+// hand-edited line can hold any content, so keep only its text parts.
+function parseCustomMessageEntry(entry: SessionEntry): CustomMessageSource {
+  const line = entry as { customType?: unknown; content?: unknown; details?: unknown };
+  return {
+    customType: typeof line.customType === "string" ? line.customType : "custom",
+    content: parseCustomMessageContent(line.content),
+    details: line.details,
+  };
+}
+
+function parseCustomMessageContent(content: unknown): string | TextContent[] {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter(
+    (part): part is TextContent =>
+      typeof part === "object" &&
+      part !== null &&
+      part.type === "text" &&
+      typeof part.text === "string",
+  );
 }
 
 function supersededAssistantFailureIds(entries: SessionEntry[]): Set<string> {

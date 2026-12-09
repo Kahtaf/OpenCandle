@@ -480,6 +480,28 @@ describe("get_sentiment_summary tool", () => {
     expect(text).not.toContain("11:00");
   });
 
+  it("says the price time is unknown when Yahoo omits the market time", async () => {
+    // Monday 11:00 ET: the market is open at fetch time.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2024-03-25T15:00:00Z"));
+    mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
+    mockedSearchWeb.mockResolvedValue(webEnvelope("GME", "2024-03-25T14:00:00Z"));
+    const chart = structuredClone(weekendStaleQuoteFixture) as {
+      chart: { result: { meta: { regularMarketTime?: number } }[] };
+    };
+    delete chart.chart.result[0].meta.regularMarketTime;
+    await quoteFromYahooCharts({ GME: chart });
+
+    const result = await sentimentSummaryTool.execute("call-no-market-time", { query: "GME" });
+    const text = result.content[0].text;
+
+    expect(text).toContain(
+      "Price time unknown: the provider reported no market time, so this may not be a live price.",
+    );
+    expect(text).not.toContain("market open");
+    expect(text).not.toContain("As of");
+  });
+
   it("flags an earlier session's quote as not live after the next session closes", async () => {
     // Tuesday 18:00 ET; the fixture's regularMarketTime is still Friday 2024-03-22 16:00 ET.
     vi.useFakeTimers({ toFake: ["Date"] });

@@ -1,0 +1,102 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "BND",
+          "exchangeName": "NGM",
+          "fullExchangeName": "NasdaqGM",
+          "instrumentType": "ETF",
+          "firstTradeDate": 1176211800,
+          "regularMarketTime": 1796763600,
+          "hasPrePostMarketData": true,
+          "gmtoffset": -18000,
+          "timezone": "EST",
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 70.88,
+          "regularMarketChangePercent": -0.07,
+          "fulldayPrice": 70.85,
+          "fulldayChange": -0.08,
+          "fulldayChangePercent": -0.113,
+          "fiftyTwoWeekHigh": 75.23,
+          "fiftyTwoWeekLow": 69.65,
+          "regularMarketDayHigh": 71.08,
+          "regularMarketDayLow": 70.88,
+          "regularMarketVolume": 12977631,
+          "longName": "Vanguard Total Bond Market Index Fund ETF Shares",
+          "shortName": "Vanguard Total Bond Market ETF",
+          "chartPreviousClose": 70.93,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "EST",
+              "end": 1796740200,
+              "start": 1796720400,
+              "gmtoffset": -18000
+            },
+            "regular": {
+              "timezone": "EST",
+              "end": 1796763600,
+              "start": 1796740200,
+              "gmtoffset": -18000
+            },
+            "post": {
+              "timezone": "EST",
+              "end": 1796778000,
+              "start": 1796763600,
+              "gmtoffset": -18000
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1796763600
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "open": [
+                71.05999755859375
+              ],
+              "volume": [
+                12977631
+              ],
+              "low": [
+                70.87999725341797
+              ],
+              "high": [
+                71.08000183105469
+              ],
+              "close": [
+                70.87999725341797
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                70.87999725341797
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

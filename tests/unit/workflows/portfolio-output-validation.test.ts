@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { captureToolEvidence } from "../../../src/runtime/prompt-step.js";
 import {
   buildPortfolioRepairPrompt,
+  createPortfolioOutputValidation,
   validatePortfolioOutput,
 } from "../../../src/workflows/portfolio-output-validation.js";
 
@@ -427,6 +428,228 @@ describe("validatePortfolioOutput", () => {
           coinGeckoDown,
         ),
       ).toEqual([]);
+    });
+  });
+
+  describe("requested stock/bond split (#374)", () => {
+    const sixty40 = {
+      positionCount: 6,
+      maxSinglePositionPct: 20,
+      stockBondSplit: { stocks: 60, bonds: 40 },
+    };
+    const STOCK_FUND = { stocks: 99.9, bonds: 0, other: 0.1 };
+    const COMPANY = { stocks: 100, bonds: 0, other: 0 };
+    const BOND_FUND = { stocks: 0, bonds: 98.6, other: 1.4 };
+
+    /** Synthesize-step context after quotes that reported each holding's asset mix. */
+    function quotedRun(mixes: Record<string, object | undefined>) {
+      return {
+        stepType: "synthesize",
+        currentEvidence: [],
+        priorEvidence: fetchedEvidence(
+          Object.entries(mixes).map(([symbol, assetMix]) => ({
+            tool: "get_stock_quote",
+            args: { symbol },
+            details: { symbol, price: 100, ...(assetMix ? { assetMix } : {}) },
+          })),
+        ),
+      };
+    }
+
+    const issueRun = quotedRun({
+      SPY: STOCK_FUND,
+      SCHD: STOCK_FUND,
+      QQQ: STOCK_FUND,
+      XLV: STOCK_FUND,
+      AAPL: COMPANY,
+      BND: BOND_FUND,
+      AGG: BOND_FUND,
+    });
+
+    it("rejects a 90/10 draft when 60/40 was requested", () => {
+      const errors = validatePortfolioOutput(
+        `| Symbol | Allocation % | Role |
+|---|---|---|
+| SPY | 20% | Core |
+| SCHD | 20% | Dividend |
+| QQQ | 20% | Growth |
+| XLV | 15% | Healthcare |
+| AAPL | 15% | Single stock |
+| BND | 10% | Bonds |`,
+        sixty40,
+        issueRun,
+      );
+
+      expect(errors).toEqual([
+        expect.stringMatching(
+          /stock\/bond split is 90% stocks \/ 10% bonds; requested 60% stocks \/ 40% bonds/,
+        ),
+      ]);
+    });
+
+    it("accepts a draft within 5 points of the requested split", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Role |
+|---|---|---|
+| SPY | 20% | Core |
+| SCHD | 20% | Dividend |
+| QQQ | 17% | Growth |
+| BND | 20% | Bonds |
+| AGG | 20% | Bonds |
+| AAPL | 3% | Single stock |`,
+          sixty40,
+          issueRun,
+        ),
+      ).toEqual([]);
+    });
+
+    it("rejects a draft 6 points off the requested split", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % | Role |
+|---|---|---|
+| SPY | 20% | Core |
+| SCHD | 20% | Dividend |
+| QQQ | 20% | Growth |
+| XLV | 6% | Healthcare |
+| BND | 17% | Bonds |
+| AGG | 17% | Bonds |`,
+          sixty40,
+          issueRun,
+        ),
+      ).toEqual([expect.stringMatching(/stock\/bond split is 66% stocks \/ 34% bonds/)]);
+    });
+
+    it("counts a balanced fund by the stocks and bonds it holds", () => {
+      const run = quotedRun({
+        SPY: STOCK_FUND,
+        AOR: { stocks: 58.8, bonds: 40.3, other: 0.9 },
+      });
+
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % |
+|---|---|
+| SPY | 50% |
+| AOR | 50% |`,
+          { positionCount: 2, maxSinglePositionPct: 50, stockBondSplit: { stocks: 80, bonds: 20 } },
+          run,
+        ),
+      ).toEqual([]);
+    });
+
+    it("rejects only a split that holdings with no asset-class data cannot explain", () => {
+      const run = quotedRun({ SPY: STOCK_FUND, QQQ: STOCK_FUND, BND: BOND_FUND, GLD: undefined });
+      const table = (stockFund: number, bonds: number, gold: number) => `| Symbol | Allocation % |
+|---|---|
+| SPY | ${stockFund}% |
+| QQQ | ${stockFund}% |
+| BND | ${bonds}% |
+| GLD | ${gold}% |`;
+      const fourPositions = { ...sixty40, positionCount: 4, maxSinglePositionPct: 40 };
+
+      expect(validatePortfolioOutput(table(30, 30, 10), fourPositions, run)).toEqual([]);
+      expect(validatePortfolioOutput(table(40, 10, 10), fourPositions, run)).toEqual([
+        expect.stringMatching(/80-90% stocks \/ 10-20% bonds \(no asset-class data for GLD\)/),
+      ]);
+    });
+
+    it("spends holdings with no asset-class data on stocks or bonds, not both (#374)", () => {
+      const run = quotedRun({ BAL: { stocks: 50, bonds: 25, other: 25 }, UNK: undefined });
+      const table = (balanced: number) => `| Symbol | Allocation % |
+|---|---|
+| BAL | ${balanced}% |
+| UNK | ${100 - balanced}% |`;
+      const twoPositions = { ...sixty40, positionCount: 2, maxSinglePositionPct: 100 };
+
+      // 80% BAL holds 40% stocks and 20% bonds: reaching 55% and 35% takes
+      // 30 points, and UNK has only 20.
+      expect(validatePortfolioOutput(table(80), twoPositions, run)).toEqual([
+        expect.stringMatching(/stock\/bond split is 40-60% stocks \/ 20-40% bonds/),
+      ]);
+      // 40% BAL needs 35 + 25 = 60 points, exactly UNK's 60.
+      expect(validatePortfolioOutput(table(40), twoPositions, run)).toEqual([]);
+      // 44% BAL needs 33 + 24 = 57 points, one more than UNK's 56.
+      expect(validatePortfolioOutput(table(44), twoPositions, run)).toHaveLength(1);
+    });
+
+    it("still caps each class when holdings with no asset-class data could fill the other", () => {
+      const run = quotedRun({ SPY: STOCK_FUND, UNK: undefined });
+      const table = (stockFund: number) => `| Symbol | Allocation % |
+|---|---|
+| SPY | ${stockFund}% |
+| UNK | ${100 - stockFund}% |`;
+      const twoPositions = { ...sixty40, positionCount: 2, maxSinglePositionPct: 100 };
+
+      expect(validatePortfolioOutput(table(65), twoPositions, run)).toEqual([]);
+      expect(validatePortfolioOutput(table(66), twoPositions, run)).toHaveLength(1);
+    });
+
+    it("leaves a draft unchecked for a split when none was requested", () => {
+      expect(
+        validatePortfolioOutput(
+          `| Symbol | Allocation % |
+|---|---|
+| SPY | 20% |
+| SCHD | 20% |
+| QQQ | 20% |
+| XLV | 20% |
+| AAPL | 10% |
+| BND | 10% |`,
+          { positionCount: 6, maxSinglePositionPct: 20 },
+          issueRun,
+        ),
+      ).toEqual([]);
+    });
+
+    it("discloses a split the positions cannot hold only when every other check passes", () => {
+      const twoPositions = createPortfolioOutputValidation(
+        { positionCount: 2, maxSinglePositionPct: 50, stockBondSplit: { stocks: 60, bonds: 40 } },
+        "stocks_and_etfs",
+      );
+      const run = quotedRun({ SPY: STOCK_FUND, BND: BOND_FUND });
+      const fullTable = `| Symbol | Allocation % |
+|---|---|
+| SPY | 50% |
+| BND | 50% |`;
+
+      expect(twoPositions.evidenceGap?.(run, fullTable)).toMatch(
+        /^The requested 60% stocks \/ 40% bonds split was not met/,
+      );
+      expect(
+        twoPositions.evidenceGap?.(
+          run,
+          `| Symbol | Allocation % |
+|---|---|
+| SPY | 50% |`,
+        ),
+      ).toBeUndefined();
+    });
+
+    it("discloses a split the positions could hold but the repaired table still misses (#374)", () => {
+      const sixPositions = createPortfolioOutputValidation(sixty40, "stocks_and_etfs");
+      const allEquity = `| Symbol | Allocation % |
+|---|---|
+| SPY | 20% |
+| SCHD | 20% |
+| QQQ | 20% |
+| XLV | 20% |
+| AAPL | 10% |
+| BND | 10% |`;
+
+      expect(sixPositions.evidenceGap?.(issueRun, allEquity)).toBe(
+        "The requested 60% stocks / 40% bonds split was not met, so check the stock and bond shares in the table before investing.",
+      );
+      expect(
+        sixPositions.evidenceGap?.(issueRun, allEquity.replace("| BND | 10% |", "")),
+      ).toBeUndefined();
+    });
+
+    it("names the requested split in the repair prompt", () => {
+      expect(buildPortfolioRepairPrompt(["split missed"], sixty40, "stocks_and_etfs")).toContain(
+        "60% stocks / 40% bonds",
+      );
     });
   });
 

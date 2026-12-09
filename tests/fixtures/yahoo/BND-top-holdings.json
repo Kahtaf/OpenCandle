@@ -1,0 +1,11 @@
+{
+  "topHoldings": {
+    "maxAge": 1,
+    "cashPosition": 0.0137,
+    "stockPosition": 0,
+    "bondPosition": 0.98620003,
+    "otherPosition": 0,
+    "preferredPosition": 0,
+    "convertiblePosition": 0.0001
+  }
+}
