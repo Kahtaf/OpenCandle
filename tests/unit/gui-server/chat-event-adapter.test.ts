@@ -744,6 +744,57 @@ describe("sessionEntriesToChatEvents", () => {
     expect(events.some((event) => event.type === "message.created")).toBe(false);
   });
 
+  it("rebuilds a chat whose session file holds a notice line with missing or non-text content", () => {
+    const corruptNotice = (id: string, content: unknown) =>
+      ({
+        type: "custom_message",
+        id,
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        customType: "Option quote notice",
+        display: true,
+        ...(content === undefined ? {} : { content }),
+      }) as unknown as SessionEntry;
+
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", {
+          role: "user",
+          content: "Show options chain for AAPL",
+          timestamp: Date.now(),
+        } as Message),
+        messageEntry("a1", assistantMessage("Here is the chain.")),
+        corruptNotice("missing", undefined),
+        corruptNotice("number", 42),
+        corruptNotice("bad-parts", [
+          null,
+          7,
+          { type: "text", text: 3 },
+          { type: "text", text: "ok" },
+        ]),
+        {
+          type: "custom_message",
+          id: "good",
+          parentId: null,
+          timestamp: new Date().toISOString(),
+          customType: "Evidence gap notice",
+          content: [{ type: "text", text: "Risk check incomplete." }],
+          display: true,
+        } as unknown as SessionEntry,
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    expect(transcriptOf(events)).toEqual([
+      { role: "user", customType: undefined, text: "Show options chain for AAPL" },
+      { role: "assistant", customType: undefined, text: "Here is the chain." },
+      { role: "assistant", customType: "Option quote notice", text: "" },
+      { role: "assistant", customType: "Option quote notice", text: "" },
+      { role: "assistant", customType: "Option quote notice", text: "ok" },
+      { role: "assistant", customType: "Evidence gap notice", text: "Risk check incomplete." },
+    ]);
+  });
+
   it("preserves final assistant prose after a normal Pi tool turn", () => {
     const events = sessionEntriesToChatEvents(
       [

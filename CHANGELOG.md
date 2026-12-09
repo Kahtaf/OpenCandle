@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Opening a GUI chat whose session file has a damaged notice line, such as one with no text, no longer crashes the GUI server; the damaged notice shows as an empty row and the rest of the chat loads.
+
+- In a plain GUI chat answered from a delayed option chain, the option quote notice now appears while the run is still going, as it already did for options workflows.
+
 - A portfolio request that states a stock/bond split, such as "60/40 stock and bond" or "70% stocks, 30% bonds", now gets an allocation checked against that split using each fund's reported stock and bond holdings, and when the final table still misses the split the answer says so.
 
 - A stock and bond portfolio request keeps the position count it states, or the saved or default count, instead of reading "stock and bond" as two positions.
