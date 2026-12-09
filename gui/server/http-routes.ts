@@ -1367,10 +1367,7 @@ async function broadcastFreshRunSessionSnapshot(
       ...buildSnapshotPayload(freshSessionManager),
     });
   } else {
-    options.wsHub.broadcast({
-      type: "session.snapshot",
-      ...buildSnapshotPayload(freshSessionManager),
-    });
+    options.wsHub.broadcastSessionSnapshot(freshSessionManager);
     options.wsHub.broadcastSessions();
   }
 }

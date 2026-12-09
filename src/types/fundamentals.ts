@@ -44,4 +44,6 @@ export interface FinancialStatement {
   totalDebt?: number;
   cashAndEquivalents?: number;
   sharesOutstanding?: number;
+  /** ISO code the statement reports in; null when the provider does not state one. */
+  currency: string | null;
 }

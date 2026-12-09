@@ -182,7 +182,7 @@ export class SentimentStore {
 
     const sql = `
       SELECT
-        (CAST(strftime('%s', fetched_at) AS INTEGER) / ?) * ? AS bucket_ts,
+        (CAST(strftime('%s', fetched_at) AS INTEGER) / CAST(? AS INTEGER)) * CAST(? AS INTEGER) AS bucket_ts,
         AVG(sentiment_score) AS avg_score,
         COUNT(*) AS cnt
       FROM sentinel_records

@@ -1,6 +1,7 @@
 import { Badge } from "../../../components/ui/badge.jsx";
 import { DeltaChip, MoneyTile, PlainOutput, StatRow, ToolCard } from "./_shared.jsx";
 import {
+  currencyPrefix,
   extractDetails,
   formatDateShort,
   formatLargeNumber,
@@ -237,14 +238,10 @@ export function EarningsCard({ message, header, text }) {
 
 export function DcfCard({ message, header, text }) {
   const d = extractDetails(message);
-  const fairValue = d.fairValue ?? d.intrinsicValue ?? d.value;
-  const currentPrice = d.currentPrice ?? d.price;
-  const upside =
-    d.upside ??
-    d.upsidePercent ??
-    (Number.isFinite(fairValue) && Number.isFinite(currentPrice)
-      ? ((fairValue - currentPrice) / currentPrice) * 100
-      : null);
+  const fairValue = d.intrinsicValue;
+  const currentPrice = d.currentPrice;
+  // compute_dcf sends upside as a fraction, and null when its currencies differ.
+  const upside = Number.isFinite(d.upside) ? d.upside * 100 : null;
   if (!Number.isFinite(fairValue) && !Number.isFinite(currentPrice)) {
     return (
       <ToolCard>
@@ -262,8 +259,18 @@ export function DcfCard({ message, header, text }) {
             Fair value
           </div>
           <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatPrice(fairValue)}
+            {formatPrice(fairValue, undefined, currencyPrefix(d.currency))}
           </div>
+          {d.fx && Number.isFinite(d.intrinsicValueInPriceCurrency) ? (
+            <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+              ≈{" "}
+              {formatPrice(
+                d.intrinsicValueInPriceCurrency,
+                undefined,
+                currencyPrefix(d.priceCurrency),
+              )}
+            </div>
+          ) : null}
         </div>
         <div>
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -271,7 +278,7 @@ export function DcfCard({ message, header, text }) {
           </div>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="text-2xl font-semibold tabular-nums tracking-tight text-muted-foreground">
-              {formatPrice(currentPrice)}
+              {formatPrice(currentPrice, undefined, currencyPrefix(d.priceCurrency))}
             </span>
             {Number.isFinite(upside) ? <DeltaChip percent={upside} /> : null}
           </div>

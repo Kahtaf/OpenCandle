@@ -1,6 +1,7 @@
 import { currentAbortSignal } from "../infra/abort-context.js";
 import { runWithStaleMetadata } from "../infra/cache.js";
 import { HttpError } from "../infra/http-client.js";
+import { redactSecretText } from "../infra/secret-redaction.js";
 import type { ProviderResult } from "../runtime/evidence.js";
 import { getProviderTracker } from "../runtime/run-context.js";
 import { InvalidSymbolError } from "./errors.js";
@@ -64,14 +65,14 @@ export async function wrapProvider<T>(
     if (isExternalToolSetupError(error)) {
       return {
         status: "unavailable",
-        reason: error.message,
+        reason: redactSecretText(error.message),
         provider: providerId,
       };
     }
     if (error instanceof InvalidSymbolError) {
       return {
         status: "unavailable",
-        reason: error.message,
+        reason: redactSecretText(error.message),
         provider: providerId,
       };
     }
@@ -81,12 +82,12 @@ export async function wrapProvider<T>(
     if (error instanceof HttpError && error.status === 429) {
       return {
         status: "unavailable",
-        reason: `rate limited: ${error.message}`,
+        reason: `rate limited: ${redactSecretText(error.message)}`,
         provider: providerId,
       };
     }
     tracker?.recordFailure(providerId);
-    const reason = error instanceof Error ? error.message : "unknown_error";
+    const reason = error instanceof Error ? redactSecretText(error.message) : "unknown_error";
     return {
       status: "unavailable",
       reason,
