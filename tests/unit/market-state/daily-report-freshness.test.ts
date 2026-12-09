@@ -73,6 +73,37 @@ describe("daily watchlist report quote freshness", () => {
     globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(response)));
   }
 
+  function addBitcoinToWatchlist(): void {
+    const db = initDefaultDatabase();
+    new MarketStateService(db).addWatchlistItem({
+      instrument: {
+        symbol: "BTC-USD",
+        assetType: "crypto",
+        name: "Bitcoin USD",
+        exchange: "CCC",
+        currency: "USD",
+        provider: "yahoo",
+      },
+    });
+    db.close();
+  }
+
+  function serveCharts(regularMarketTimes: Record<string, number>): void {
+    globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const symbol = Object.keys(regularMarketTimes).find((candidate) =>
+        url.includes(`/${encodeURIComponent(candidate)}?`),
+      );
+      if (symbol === undefined) throw new Error(`unexpected fetch ${url}`);
+      const response = structuredClone(quoteFixture) as {
+        chart: { result: { meta: { symbol: string; regularMarketTime?: number } }[] };
+      };
+      response.chart.result[0].meta.symbol = symbol;
+      response.chart.result[0].meta.regularMarketTime = regularMarketTimes[symbol];
+      return new Response(JSON.stringify(response));
+    });
+  }
+
   async function runReport(): Promise<{ text: string; summaryText: string }> {
     const result = await dailyReportTool.execute("report-freshness", { action: "run" });
     const content = result.content[0];
@@ -98,6 +129,30 @@ describe("daily watchlist report quote freshness", () => {
       "  AAPL: $178.72. Price time unknown: the provider reported no market time, so this may not be a live price.",
     );
     expect(text).not.toMatch(/AAPL: \$178\.72 as of/);
+  });
+
+  it("judges a crypto watchlist entry by around-the-clock time, not the stock session", async () => {
+    addBitcoinToWatchlist();
+    const fiveMinutesAgo = SATURDAY_NOW.getTime() / 1000 - 5 * 60;
+    serveCharts({ AAPL: FRIDAY_CLOSE_SECONDS, "BTC-USD": fiveMinutesAgo });
+
+    const { text } = await runReport();
+
+    expect(text).toContain("  AAPL: $178.72. As of 2026-12-04 16:00 ET (market closed — weekend).");
+    expect(text).toMatch(/ {2}BTC-USD: \$178\.72\. As of 2026-12-05 09:55 ET \(/);
+    expect(text).not.toMatch(/BTC-USD: [^\n]*market closed/);
+  });
+
+  it("flags a crypto quote left over from Friday's stock close as not live on Saturday", async () => {
+    addBitcoinToWatchlist();
+    serveCharts({ AAPL: FRIDAY_CLOSE_SECONDS, "BTC-USD": FRIDAY_CLOSE_SECONDS });
+
+    const { text } = await runReport();
+
+    expect(text).toContain("  AAPL: $178.72. As of 2026-12-04 16:00 ET (market closed — weekend).");
+    expect(text).toContain(
+      "  BTC-USD: $178.72. Last available price as of 2026-12-04. This is not a live quote.",
+    );
   });
 
   it("shows the market time in the GUI's morning report, not the fetch time", async () => {

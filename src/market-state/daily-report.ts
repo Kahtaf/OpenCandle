@@ -94,6 +94,7 @@ export async function generateDailyWatchlistReport(
         asOf: result.data.asOf,
         cached: result.cached,
         cachedAt: result.cached ? result.timestamp : undefined,
+        assetClass: item.assetType === "crypto" ? "crypto" : "equity",
       });
       return { item, quote: result.data, freshness };
     }),
