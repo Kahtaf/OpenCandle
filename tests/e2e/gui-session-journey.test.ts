@@ -1386,7 +1386,13 @@ describe("GUI session journey: per-session model", () => {
     const beforeB = harness.modelServer.requests.length;
     await submitPrompt(page, QUOTE_PROMPT);
     await expectVisible(page.getByText("$189.42").first(), 30_000);
-    await waitForRunIdle(page);
+    // Wait on the state asserted below, B's persisted answer, not on the
+    // composer: its Send control can flip back to Stop for a moment after the
+    // run ends, while A is still running (#388).
+    await waitForCondition(
+      () => hasCompletedAnswer(harness.readSessionEntries(sessionB), "AAPL is trading at"),
+      30_000,
+    );
     expect(sessionIdFromUrl(page)).toBe(sessionB);
     expect(requestModels(beforeB)).toEqual([GUI_JOURNEY_SECOND_MODEL_ID]);
     expect(lastAssistantModel(harness.readSessionEntries(sessionB))).toBe(
@@ -1750,6 +1756,16 @@ function hasCompletedNvdaAnswer(entries: readonly unknown[]): boolean {
     const text = messageContentText(message.content);
     return text.includes("NVDA is trading at") || text.includes("$185.25");
   });
+}
+
+/** True for a completed assistant answer containing `text`. */
+function hasCompletedAnswer(entries: readonly unknown[], text: string): boolean {
+  return assistantMessages(entries).some(
+    (message) =>
+      message.stopReason !== "aborted" &&
+      message.stopReason !== "error" &&
+      messageContentText(message.content).includes(text),
+  );
 }
 
 /**
