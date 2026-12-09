@@ -2,12 +2,12 @@ import { buildPortfolioPrompt } from "../prompts/workflow-prompts.js";
 import { riskLookbackInstruction } from "../routing/horizon.js";
 import { portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { PortfolioSlots, SlotResolution } from "../routing/types.js";
-import type { PromptValidationContext, WorkflowDefinition } from "../runtime/prompt-step.js";
+import type { WorkflowDefinition } from "../runtime/prompt-step.js";
 import { promptStep } from "../runtime/prompt-step.js";
 import {
-  buildPortfolioRepairPrompt,
   createPortfolioEvidenceValidation,
-  validatePortfolioOutput,
+  createPortfolioOutputValidation,
+  stockBondSplitConstraint,
 } from "./portfolio-output-validation.js";
 
 export function buildPortfolioWorkflowDefinition(
@@ -15,10 +15,11 @@ export function buildPortfolioWorkflowDefinition(
 ): WorkflowDefinition {
   const s = resolution.resolved;
   const allocationConstraintsAreCompatible = s.positionCount * s.maxSinglePositionPct >= 100;
+  const split = s.stockBondSplit ? stockBondSplitConstraint(s.stockBondSplit) : undefined;
   const riskReviewPrompt = `Now review the risk and diversification of the selected candidates, then propose a risk-appropriate draft allocation:
 ${riskReviewSteps(s)}
 5. Preserve the hard asset scope "${s.assetScope}" for every replacement.
-6. Propose a draft allocation with exactly ${s.positionCount} positions, keep every allocation at or below ${s.maxSinglePositionPct}%, and make the allocations sum to 100%.
+6. Propose a draft allocation with exactly ${s.positionCount} positions, keep every allocation at or below ${s.maxSinglePositionPct}%,${split ? ` hold ${split},` : ""} and make the allocations sum to 100%.
 7. Confirm the draft allocation fits a ${s.riskProfile} risk profile for a ${s.timeHorizon} investment horizon.`;
 
   return {
@@ -54,7 +55,7 @@ ${riskReviewSteps(s)}
         `Present the final portfolio draft as a structured summary:
 - Start with "Bottom line:" and directly state the portfolio you would build for the user.
 - State all assumptions at the top, naming the budget ($${s.budget.toLocaleString("en-US")}), risk profile (${s.riskProfile}), time horizon (${s.timeHorizon}), position count (${s.positionCount}), and asset scope (${s.assetScope}), and which parameters were defaults vs user-specified vs saved preferences. Preserve the source attribution established in the earlier assumptions disclosure (user-specified, saved preference, prior context, or default) for each named parameter; do not relabel sources.
-- Treat these as hard final constraints: asset scope "${s.assetScope}", exactly ${s.positionCount} positions, no position above ${s.maxSinglePositionPct}%, and allocations summing to 100%.
+- Treat these as hard final constraints: asset scope "${s.assetScope}", exactly ${s.positionCount} positions, no position above ${s.maxSinglePositionPct}%,${split ? ` ${split},` : ""} and allocations summing to 100%.
 - If those constraints are mathematically incompatible, say so explicitly instead of violating one. Otherwise, verify the final table satisfies each constraint before presenting it.
 - Commit to the allocation: concrete percentages per position, not ranges.
 - Present an allocation table: symbol, allocation %, dollar amount ($${s.budget.toLocaleString("en-US")} total), current price used, estimated shares, role, and one-line analyst rationale per position.
@@ -74,26 +75,14 @@ Length constraints:
           expectedOutputs: ["portfolio_summary"],
           ...(allocationConstraintsAreCompatible
             ? {
-                outputValidation: {
-                  validate: (rawText: string, context?: PromptValidationContext) =>
-                    validatePortfolioOutput(
-                      rawText,
-                      {
-                        positionCount: s.positionCount,
-                        maxSinglePositionPct: s.maxSinglePositionPct,
-                      },
-                      context,
-                    ),
-                  repairPrompt: (errors: string[]) =>
-                    buildPortfolioRepairPrompt(
-                      errors,
-                      {
-                        positionCount: s.positionCount,
-                        maxSinglePositionPct: s.maxSinglePositionPct,
-                      },
-                      s.assetScope,
-                    ),
-                },
+                outputValidation: createPortfolioOutputValidation(
+                  {
+                    positionCount: s.positionCount,
+                    maxSinglePositionPct: s.maxSinglePositionPct,
+                    stockBondSplit: s.stockBondSplit,
+                  },
+                  s.assetScope,
+                ),
               }
             : {}),
         },

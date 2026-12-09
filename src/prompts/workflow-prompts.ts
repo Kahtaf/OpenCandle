@@ -10,6 +10,7 @@ import type {
   SlotResolution,
   SlotSource,
 } from "../routing/types.js";
+import { formatStockBondSplit } from "../workflows/portfolio-output-validation.js";
 import { buildProtectivePutSizingContract } from "../workflows/protective-put-output-validation.js";
 
 function tag(source: string | undefined): string {
@@ -45,6 +46,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   assetScope: "asset scope",
   positionCount: "positions",
   maxSinglePositionPct: "max single position",
+  stockBondSplit: "stock/bond split",
   symbol: "symbol",
   direction: "direction",
   dteTarget: "DTE target",
@@ -161,6 +163,7 @@ export function buildPortfolioPrompt(resolution: SlotResolution<PortfolioSlots>)
       positionCount: s.positionCount,
       assetScope: s.assetScope,
       maxSinglePositionPct: `${s.maxSinglePositionPct}%`,
+      ...(s.stockBondSplit ? { stockBondSplit: formatStockBondSplit(s.stockBondSplit) } : {}),
     },
     sources as Record<string, SlotSource | undefined>,
   );
@@ -173,7 +176,7 @@ Identify candidate holdings under these parameters:
 - Time horizon: ${s.timeHorizon}${tag(sources.timeHorizon)}
 - Positions: ${s.positionCount}${tag(sources.positionCount)}
 - Asset scope: ${s.assetScope}${tag(sources.assetScope)}
-- Max single position: ${s.maxSinglePositionPct}%${tag(sources.maxSinglePositionPct)}
+- Max single position: ${s.maxSinglePositionPct}%${tag(sources.maxSinglePositionPct)}${s.stockBondSplit ? `\n- Stock/bond split: ${formatStockBondSplit(s.stockBondSplit)}${tag(sources.stockBondSplit)}` : ""}
 
 Steps:
 ${portfolioCandidateSteps(s)}

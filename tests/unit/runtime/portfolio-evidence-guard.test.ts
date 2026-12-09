@@ -807,6 +807,173 @@ describe("portfolio workflow absent-evidence guard", () => {
   });
 });
 
+describe("portfolio workflow with a requested stock/bond split (#374)", () => {
+  const STOCK_FUND = { stocks: 99.9, bonds: 0, other: 0.1 };
+  const BOND_FUND = { stocks: 0, bonds: 98.6, other: 1.4 };
+  const quotes: ToolScript[] = [
+    {
+      tool: "get_stock_quote",
+      args: { symbol: "SPY" },
+      details: { price: 1, assetMix: STOCK_FUND },
+    },
+    {
+      tool: "get_stock_quote",
+      args: { symbol: "QQQ" },
+      details: { price: 1, assetMix: STOCK_FUND },
+    },
+    {
+      tool: "get_stock_quote",
+      args: { symbol: "BND" },
+      details: { price: 1, assetMix: BOND_FUND },
+    },
+    {
+      tool: "get_stock_quote",
+      args: { symbol: "AGG" },
+      details: { price: 1, assetMix: BOND_FUND },
+    },
+  ];
+  const table = (rows: Array<[string, number]>) =>
+    [
+      "| Symbol | Allocation % |",
+      "|---|---|",
+      ...rows.map(([s, pct]) => `| ${s} | ${pct}% |`),
+    ].join("\n");
+
+  function splitHarness(
+    drafts: { first: string; repaired: string },
+    slots: Partial<PortfolioSlots>,
+  ) {
+    return startHarness(
+      (prompt) => {
+        switch (stageOf(prompt)) {
+          case "fetch":
+            return { tools: quotes, text: "Quoted SPY, QQQ, BND and AGG." };
+          case "risk":
+            return {
+              tools: [{ tool: "analyze_risk", details: { volatility: 0.15 } }],
+              text: "Risk reviewed.",
+            };
+          case "synthesize_repair":
+            return { text: drafts.repaired };
+          default:
+            return { text: drafts.first };
+        }
+      },
+      { stockBondSplit: { stocks: 60, bonds: 40 }, ...slots },
+    );
+  }
+
+  it("repairs a draft that misses the split and completes with the repaired one", async () => {
+    const harness = splitHarness(
+      {
+        first: table([
+          ["SPY", 40],
+          ["QQQ", 40],
+          ["BND", 10],
+          ["AGG", 10],
+        ]),
+        repaired: table([
+          ["SPY", 30],
+          ["QQQ", 30],
+          ["BND", 20],
+          ["AGG", 20],
+        ]),
+      },
+      { positionCount: 4, maxSinglePositionPct: 40 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    const repairs = promptsMatching(harness.sentPrompts, "failed deterministic validation");
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]).toContain("stock/bond split is 80% stocks / 20% bonds");
+    expect(harness.pi.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("states that a split the repair still missed was not met instead of failing the run", async () => {
+    const draft = table([
+      ["SPY", 40],
+      ["QQQ", 40],
+      ["BND", 10],
+      ["AGG", 10],
+    ]);
+    const harness = splitHarness(
+      { first: draft, repaired: draft },
+      { positionCount: 4, maxSinglePositionPct: 40 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    expect(harness.pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customType: EVIDENCE_GAP_NOTICE_TYPE,
+        content: [
+          {
+            type: "text",
+            text: expect.stringMatching(/^The requested 60% stocks \/ 40% bonds split was not met/),
+          },
+        ],
+      }),
+      { triggerTurn: false },
+    );
+  });
+
+  it("fails the run when the repaired table misses the split and another check", async () => {
+    const draft = table([
+      ["SPY", 40],
+      ["QQQ", 40],
+      ["BND", 10],
+    ]);
+    const harness = splitHarness(
+      { first: draft, repaired: draft },
+      { positionCount: 4, maxSinglePositionPct: 40 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("failed");
+    expect(harness.pi.sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
+      expect.anything(),
+    );
+  });
+
+  it("states plainly in the answer that a split the positions cannot hold was not met", async () => {
+    const draft = table([
+      ["SPY", 50],
+      ["BND", 50],
+    ]);
+    const harness = splitHarness(
+      { first: draft, repaired: draft },
+      { positionCount: 2, maxSinglePositionPct: 50 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    expect(harness.pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customType: EVIDENCE_GAP_NOTICE_TYPE,
+        content: [
+          {
+            type: "text",
+            text: expect.stringMatching(
+              /requested 60% stocks \/ 40% bonds split was not met.*2 positions capped at 50%/i,
+            ),
+          },
+        ],
+      }),
+      { triggerTurn: false },
+    );
+  });
+});
+
 /** A get_price_comparison envelope with actual aligned series. */
 function usableComparisonDetails() {
   return {

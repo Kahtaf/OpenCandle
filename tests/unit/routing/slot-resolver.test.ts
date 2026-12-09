@@ -20,6 +20,55 @@ describe("resolvePortfolioSlots", () => {
     expect(result.sources.positionCount).toBe("user");
     expect(result.sources.maxSinglePositionPct).toBe("user");
   });
+  it("keeps a user-stated stock/bond split as a user-specified slot", () => {
+    const result = resolvePortfolioSlots({
+      symbols: [],
+      budget: 50_000,
+      stockBondSplit: { stocks: 60, bonds: 40 },
+    });
+
+    expect(result.resolved.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+    expect(result.sources.stockBondSplit).toBe("user");
+    expect(resolvePortfolioSlots({ symbols: [], budget: 50_000 }).resolved).not.toHaveProperty(
+      "stockBondSplit",
+    );
+  });
+  it.each(["stocks_only", "crypto_only", "stocks_and_crypto"])(
+    "drops a stock/bond split when the %s asset scope holds no bonds (#374)",
+    (assetScope) => {
+      const result = resolvePortfolioSlots({
+        symbols: [],
+        budget: 20_000,
+        assetScope,
+        stockBondSplit: { stocks: 60, bonds: 40 },
+      });
+
+      expect(result.resolved.assetScope).toBe(assetScope);
+      expect(result.resolved).not.toHaveProperty("stockBondSplit");
+      expect(result.sources).not.toHaveProperty("stockBondSplit");
+    },
+  );
+  it("drops a stock/bond split when a saved bond-free asset scope applies (#374)", () => {
+    const result = resolvePortfolioSlots(
+      { symbols: [], budget: 20_000, stockBondSplit: { stocks: 60, bonds: 40 } },
+      { assetScope: "stocks_only" },
+    );
+
+    expect(result.resolved).not.toHaveProperty("stockBondSplit");
+  });
+  it.each(["stocks_and_etfs", "etf_focused", "fund_focused", "index_focused"])(
+    "keeps a stock/bond split under the %s asset scope (#374)",
+    (assetScope) => {
+      const result = resolvePortfolioSlots({
+        symbols: [],
+        budget: 20_000,
+        assetScope,
+        stockBondSplit: { stocks: 60, bonds: 40 },
+      });
+
+      expect(result.resolved.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+    },
+  );
   it("uses budget from entities and defaults for the rest", () => {
     const entities: ExtractedEntities = {
       symbols: [],

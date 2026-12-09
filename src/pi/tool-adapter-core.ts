@@ -1,6 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "@sinclair/typebox";
 import { runWithAbortSignal } from "../infra/abort-context.js";
+import { redactToolExecution } from "../infra/secret-redaction.js";
 import type { AgentTool } from "../types/agent-tool.js";
 
 /**
@@ -27,31 +28,40 @@ export function agentToolToPiTool<TParams extends TSchema, TDetails>(
   tool: AgentTool<TParams, TDetails>,
   options: AgentToolAdapterOptions = {},
 ): ToolDefinition<TParams, TDetails> {
+  const execute: ToolDefinition<TParams, TDetails>["execute"] = async (
+    toolCallId,
+    params,
+    signal,
+    onUpdate,
+    ctx,
+  ) => {
+    const executeWithContext = tool.execute as unknown as (
+      id: string,
+      params: unknown,
+      signal: AbortSignal | undefined,
+      onUpdate: unknown,
+      ctx: unknown,
+    ) => ReturnType<typeof tool.execute>;
+    if (!options.abandonOnAbort) {
+      return executeWithContext(toolCallId, params, signal, onUpdate, ctx);
+    }
+    if (signal?.aborted) throw new Error(ABORTED_MESSAGE);
+    // Provider fetches made anywhere inside the tool see the run's signal.
+    const execution = runWithAbortSignal(signal, () =>
+      executeWithContext(toolCallId, params, signal, onUpdate, ctx),
+    );
+    if (!signal) return execution;
+    return settleOrAbandonOnAbort(execution, signal);
+  };
   return {
     name: tool.name,
     label: tool.label,
     description: tool.description,
     promptSnippet: `${tool.name}: ${tool.description}`,
     parameters: tool.parameters,
-    execute: async (toolCallId, params, signal, onUpdate, ctx) => {
-      const executeWithContext = tool.execute as unknown as (
-        id: string,
-        params: unknown,
-        signal: AbortSignal | undefined,
-        onUpdate: unknown,
-        ctx: unknown,
-      ) => ReturnType<typeof tool.execute>;
-      if (!options.abandonOnAbort) {
-        return executeWithContext(toolCallId, params, signal, onUpdate, ctx);
-      }
-      if (signal?.aborted) throw new Error(ABORTED_MESSAGE);
-      // Provider fetches made anywhere inside the tool see the run's signal.
-      const execution = runWithAbortSignal(signal, () =>
-        executeWithContext(toolCallId, params, signal, onUpdate, ctx),
-      );
-      if (!signal) return execution;
-      return settleOrAbandonOnAbort(execution, signal);
-    },
+    // Everything a tool returns or throws reaches the model, the Pi session
+    // file and the GUI from here, so no configured provider key passes.
+    execute: (...args) => redactToolExecution(execute(...args)),
   };
 }
 

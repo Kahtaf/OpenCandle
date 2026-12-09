@@ -357,18 +357,40 @@ describe("GUI WS hub", () => {
       ]);
     });
 
-    it("keeps sending a session's snapshots after one fails to build", async () => {
+    it("still sends the snapshot that clears Stop when the model preview fails (issue #363)", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      let calls = 0;
       const { client, hub } = await hubWithController({
         buildSessionModelState: async () => {
-          calls += 1;
-          if (calls === 1) throw new Error("model unavailable");
-          return { currentModel: "for/session-2" };
+          throw new Error("model unavailable");
         },
       });
 
       hub.broadcastSessionSnapshot(stored);
+
+      await vi.waitFor(() => expect(client.messages).toHaveLength(1));
+      expect(client.messages[0]).toMatchObject({
+        type: "session.snapshot",
+        sessionId: "session-2",
+        activeRun: null,
+      });
+      // Without a model the browser keeps the one it already shows.
+      expect(JSON.parse(JSON.stringify(client.messages[0]))).not.toHaveProperty("sessionModel");
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("model unavailable"));
+      warn.mockRestore();
+    });
+
+    it("keeps sending snapshots after one fails to build (issue #363)", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const broken = {
+        getSessionId: () => "session-2",
+        getSessionName: () => "Historical session",
+        getEntries: () => {
+          throw new Error("transcript unreadable");
+        },
+      } as unknown as SessionManager;
+      const { client, hub } = await hubWithController({});
+
+      hub.broadcastSessionSnapshot(broken);
       hub.broadcastSessionSnapshot(stored);
 
       await vi.waitFor(() => expect(client.messages).toHaveLength(1));
@@ -376,7 +398,7 @@ describe("GUI WS hub", () => {
         type: "session.snapshot",
         sessionModel: { currentModel: "for/session-2" },
       });
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("model unavailable"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("transcript unreadable"));
       warn.mockRestore();
     });
 

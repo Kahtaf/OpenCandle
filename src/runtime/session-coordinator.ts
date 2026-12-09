@@ -50,6 +50,7 @@ import { OPTION_QUOTE_NOTICE_TYPE } from "./quote-notice.js";
 import type { StateDatabase } from "./state-database.js";
 import {
   extractAssetIdentity,
+  extractAssetMix,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -796,7 +797,7 @@ export class SessionCoordinator {
               validationErrors = outputValidation.validate(rawText, repairedContext);
               const disclosure =
                 validationErrors.length > 0
-                  ? outputValidation.evidenceGap?.(repairedContext)
+                  ? outputValidation.evidenceGap?.(repairedContext, rawText)
                   : undefined;
               if (disclosure) {
                 this.appendWorkflowEvent(pi, "evidence_gap_disclosed", {
@@ -1237,6 +1238,7 @@ function toolEvidenceRecord(input: {
   const freshness = extractFreshness(input.result);
   const quoteStatus = extractQuoteStatusSummary(input.result);
   const asset = extractAssetIdentity(input.result);
+  const assetMix = extractAssetMix(input.result);
   return {
     label: `tool:${input.tool}`,
     value: {
@@ -1246,6 +1248,7 @@ function toolEvidenceRecord(input: {
       ...(freshness ? { freshness } : {}),
       ...(quoteStatus ? { quoteStatus } : {}),
       ...(asset ? { asset } : {}),
+      ...(assetMix ? { assetMix } : {}),
       resultDigest: {
         preview: truncateToolValue(serializedResult, 500),
         totalLength: serializedResult.length,

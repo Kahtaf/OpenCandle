@@ -152,22 +152,17 @@ function formatFreshnessLine(freshness) {
     return `Using cached data from ${formatEtDateTime(new Date(freshness.cachedAt))} ET (provider unavailable).${notLive}`;
   }
 
-  if (
-    freshness.providerDataAt ||
-    freshness.providerDataDate ||
-    freshness.dataDelayMs !== undefined
-  ) {
-    const reference = freshness.providerDataAt ?? freshness.cachedAt ?? freshness.fetchedAt;
-    const asOf =
-      freshness.providerDataDate ??
-      (reference ? formatEtDateTime(new Date(reference)) : "unavailable");
-    if (freshness.dataDelayMs !== undefined) {
-      return `As of ${asOf} ET (~${Math.round(freshness.dataDelayMs / 60_000)}m delayed).`;
-    }
-    return `As of ${asOf} ET (${marketSessionLabel(freshness.marketSession)}).`;
+  const delay =
+    freshness.dataDelayMs === undefined
+      ? undefined
+      : `~${Math.round(freshness.dataDelayMs / 60_000)}m delayed`;
+  if (!freshness.providerDataAt && !freshness.providerDataDate) {
+    const typicalDelay = delay ? ` (typically ${delay})` : "";
+    return `Price time unknown: the provider reported no market time${typicalDelay}, so this may not be a live price.`;
   }
 
-  return `As of ${formatEtDateTime(new Date(freshness.fetchedAt))} ET (${marketSessionLabel(freshness.marketSession)}).`;
+  const asOf = freshness.providerDataDate ?? formatEtDateTime(new Date(freshness.providerDataAt));
+  return `As of ${asOf} ET (${delay ?? marketSessionLabel(freshness.marketSession)}).`;
 }
 
 function formatEtDate(date) {
