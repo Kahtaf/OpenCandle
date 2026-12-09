@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- When a GUI chat's reply finishes while another chat is still running, the composer stays on Send instead of briefly flashing Stop again.
+
 - A sentiment trend asked for one source, such as Reddit, now counts only that source's records instead of all sources mixed together, and says when that source has no data or is not a known source.
 
 - Provider error text no longer exposes your API keys: a configured key, any run of 6 or more of its characters, and `apikey=`, `api_key=`, `token=` or `key=` values in URLs are replaced with `[REDACTED]` before tool output reaches the model, session files or the GUI, so an Alpha Vantage rate-limit message that quotes your key no longer leaks it.
