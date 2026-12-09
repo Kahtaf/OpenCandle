@@ -383,7 +383,7 @@
         "gui/web/src/features/chat/attachments.js": [45, 53, 12, 18, 41, 69, 51, 65],
         "gui/web/src/features/chat/cashtag-autocomplete-helpers.js": [13, 13, 2, 2, 7, 10, 14, 14],
         "gui/web/src/features/chat/cashtag-autocomplete.jsx": [9, 36, 3, 8, 9, 30, 10, 39],
-        "gui/web/src/features/chat/chat-rows.js": [46, 60, 14, 18, 42, 93, 49, 68],
+        "gui/web/src/features/chat/chat-rows.js": [58, 60, 16, 16, 69, 95, 62, 67],
         "gui/web/src/features/chat/entity-popover.jsx": [59, 69, 23, 27, 96, 129, 69, 83],
         "gui/web/src/features/chat/model-selector.jsx": [20, 25, 4, 8, 20, 26, 21, 27],
         "gui/web/src/features/chat/optimistic-user-message.js": [10, 10, 4, 4, 12, 17, 10, 11],

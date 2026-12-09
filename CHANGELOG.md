@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- GUI tool cards stay separate when a model reuses or leaves out tool-call ids, as some self-hosted OpenAI-compatible servers do, so an earlier turn's card no longer sticks on "Working" after a later turn calls a tool, live or after a reload.
+
 - Opening a GUI chat whose session file has a damaged notice line, such as one with no text, no longer crashes the GUI server; the damaged notice shows as an empty row and the rest of the chat loads.
 
 - In a plain GUI chat answered from a delayed option chain, the option quote notice now appears while the run is still going, as it already did for options workflows.

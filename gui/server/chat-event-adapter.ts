@@ -6,6 +6,7 @@ import {
   type CustomMessageSource,
   customMessageEvent,
   type MessageContent,
+  openCallForResult,
   type ToolOutput,
 } from "../shared/chat-events.js";
 import { normalizeToolOutput } from "../shared/tool-output.js";
@@ -25,9 +26,8 @@ export function sessionEntriesToChatEvents(
 ): ChatEvent[] {
   let seq = options.startSeq ?? 1;
   const events: ChatEvent[] = [];
-  const seenToolCalls = new Set<string>();
-  const resolvedToolCalls = new Set<string>();
-  const pendingToolCalls = new Map<string, { name: string }>();
+  // Calls still waiting on a result, in call order.
+  const openToolCalls: Array<{ toolCallId: string; messageId: string; name: string }> = [];
   const assistantErrorsWithExplicitFailure = supersededAssistantFailureIds(entries);
   const recoveredEmptyReplies = recoveredEmptyReplyIds(entries);
   // Abort-shaped error replies from runs the user stopped (durable marker).
@@ -260,8 +260,7 @@ export function sessionEntriesToChatEvents(
           continue;
         }
         if (part.type === "toolCall") {
-          seenToolCalls.add(part.id);
-          pendingToolCalls.set(part.id, { name: part.name });
+          openToolCalls.push({ toolCallId: part.id, messageId, name: part.name });
           content.push({ type: "tool", toolCallId: part.id });
           events.push({
             type: "tool.started",
@@ -296,10 +295,12 @@ export function sessionEntriesToChatEvents(
     if (message.role === "toolResult") {
       lastEntryWasUserMessage = false;
       const tool = message as ToolResultMessage;
-      const toolCallId = tool.toolCallId || `tool-${entry.id}`;
-      resolvedToolCalls.add(toolCallId);
-      pendingToolCalls.delete(toolCallId);
-      if (!seenToolCalls.has(toolCallId)) {
+      // "" is a real id: Pi's openai-completions adapter gives it to calls a server left unnamed.
+      const toolCallId = tool.toolCallId ?? `tool-${entry.id}`;
+      const call = openCallForResult(openToolCalls, toolCallId);
+      if (call) {
+        openToolCalls.splice(openToolCalls.indexOf(call), 1);
+      } else {
         events.push({
           type: "tool.started",
           sessionId: options.sessionId,
@@ -323,16 +324,18 @@ export function sessionEntriesToChatEvents(
   }
 
   if (options.markUnresolvedToolCalls !== false) {
-    for (const [toolCallId, tool] of pendingToolCalls) {
-      if (resolvedToolCalls.has(toolCallId)) continue;
+    // Fail each call in the order the reducer pairs these results with them.
+    for (let open = openToolCalls.at(-1); open; open = openToolCalls.at(-1)) {
+      const call = openCallForResult(openToolCalls, open.toolCallId) ?? open;
+      openToolCalls.splice(openToolCalls.indexOf(call), 1);
       events.push({
         type: "tool.failed",
         sessionId: options.sessionId,
-        toolCallId,
+        toolCallId: call.toolCallId,
         error: {
           message:
             "Tool call did not finish. The run may have been interrupted before OpenCandle received a tool result.",
-          details: { toolName: tool.name, reason: "missing_tool_result" },
+          details: { toolName: call.name, reason: "missing_tool_result" },
         },
         seq: seq++,
       });
