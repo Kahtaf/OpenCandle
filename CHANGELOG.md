@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A saved GUI chat whose reply ran in another OpenCandle window no longer briefly shows an older transcript after the reply ends, and its Stop button clears even when OpenCandle cannot read which model the chat runs on.
+
 - The GUI's Crypto History chart no longer shows `Volume 0` when you hover it, since CoinGecko's price history has no trading volume.
 
 - The sentiment summary's trend line and `get_sentiment_trend` group records by day again, so several fetches on the same day count as one point instead of one point per second.
