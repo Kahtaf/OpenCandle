@@ -2,6 +2,7 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { Message, ToolCall, Usage } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "@sinclair/typebox";
+import { redactToolExecution } from "../../src/infra/secret-redaction.js";
 import type { AskUserHandler } from "../../src/types/index.js";
 import { assertValidToolArguments } from "./tool-argument-validation.js";
 
@@ -57,18 +58,20 @@ export async function invokeToolFromUi(
   let result: AgentToolResult<unknown>;
   let isError = false;
   try {
-    result = await (
-      tool.execute as (
-        id: string,
-        params: never,
-        signal: AbortSignal | undefined,
-        onUpdate: undefined,
-        ctx: { askUserHandler?: AskUserHandler; hasUI: false },
-      ) => ReturnType<typeof tool.execute>
-    )(toolCallId, args as never, undefined, undefined, {
-      askUserHandler: options.askUserHandler,
-      hasUI: false,
-    });
+    result = await redactToolExecution(
+      (
+        tool.execute as (
+          id: string,
+          params: never,
+          signal: AbortSignal | undefined,
+          onUpdate: undefined,
+          ctx: { askUserHandler?: AskUserHandler; hasUI: false },
+        ) => ReturnType<typeof tool.execute>
+      )(toolCallId, args as never, undefined, undefined, {
+        askUserHandler: options.askUserHandler,
+        hasUI: false,
+      }),
+    );
   } catch (error) {
     isError = true;
     result = {

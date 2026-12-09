@@ -42,11 +42,17 @@ describe("redactSecretText (provider error text)", () => {
 });
 
 describe("redactSecretValues (tool output data)", () => {
-  it("removes a whole key and key query parameters", () => {
-    const redacted = redactSecretValues(`key ${KEY} at https://x.test/?apikey=OLDKEY99999`, [KEY]);
+  it("removes a whole configured key, inside a URL too", () => {
+    const redacted = redactSecretValues(`key ${KEY} at https://x.test/?apikey=${KEY}`, [KEY]);
 
     expect(redacted).not.toContain(KEY);
-    expect(redacted).not.toContain("OLDKEY99999");
+  });
+
+  it("keeps links whose query carries an unrelated key or token", () => {
+    const text =
+      "https://news.example/story?key=driver&id=4 and https://img.example/a.png?token=abc123";
+
+    expect(redactSecretValues(text, [KEY])).toBe(text);
   });
 
   it("keeps a short run that a key shares with market data", () => {

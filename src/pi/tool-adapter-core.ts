@@ -1,7 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "@sinclair/typebox";
 import { runWithAbortSignal } from "../infra/abort-context.js";
-import { redactSecretText, redactSecretValues } from "../infra/secret-redaction.js";
+import { redactToolExecution } from "../infra/secret-redaction.js";
 import type { AgentTool } from "../types/agent-tool.js";
 
 /**
@@ -61,39 +61,8 @@ export function agentToolToPiTool<TParams extends TSchema, TDetails>(
     parameters: tool.parameters,
     // Everything a tool returns or throws reaches the model, the Pi session
     // file and the GUI from here, so no configured provider key passes.
-    execute: (...args) => withoutSecrets(execute(...args)),
+    execute: (...args) => redactToolExecution(execute(...args)),
   };
-}
-
-async function withoutSecrets<T extends { content: unknown[]; details: unknown }>(
-  execution: Promise<T>,
-): Promise<T> {
-  let result: T;
-  try {
-    result = await execution;
-  } catch (error) {
-    if (error instanceof Error) {
-      // An own property, because `message` is a read-only getter on DOMException.
-      for (const field of ["message", "stack"] as const) {
-        const text = error[field];
-        const redacted = text && redactSecretText(text);
-        if (redacted !== text) Object.defineProperty(error, field, { value: redacted });
-      }
-    }
-    throw error;
-  }
-  return redactStrings(result) as T;
-}
-
-/** Copies plain objects and arrays, redacting every string inside them. */
-function redactStrings(value: unknown): unknown {
-  if (typeof value === "string") return redactSecretValues(value);
-  if (Array.isArray(value)) return value.map(redactStrings);
-  if (value === null || typeof value !== "object") return value;
-  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [key, redactStrings(entry)]),
-  );
 }
 
 function settleOrAbandonOnAbort<T>(execution: Promise<T>, signal: AbortSignal): Promise<T> {

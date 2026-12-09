@@ -50,15 +50,51 @@ export function redactSecretText(text: string, secrets = configuredSecrets()): s
 }
 
 /**
- * For tool output data: masks key query parameters and whole key values only,
- * so a short run of digits that a key shares with market data is never altered.
+ * For tool output data: masks whole configured keys only, so market data that
+ * shares a run of digits with a key, and links with their own `key=` or
+ * `token=` parameters, are never altered.
  */
 export function redactSecretValues(text: string, secrets = configuredSecrets()): string {
-  let result = maskKeyQueryParams(text);
+  let result = text;
   for (const secret of secrets) {
     if (secret.length >= MIN_FRAGMENT_LENGTH) result = result.replaceAll(secret, REDACTED);
   }
   return result;
+}
+
+/**
+ * Redacts what a tool execution returns or throws. Every path that hands tool
+ * output to the model, a Pi session file or the GUI goes through this.
+ */
+export async function redactToolExecution<T extends { content: unknown[]; details: unknown }>(
+  execution: Promise<T>,
+): Promise<T> {
+  let result: T;
+  try {
+    result = await execution;
+  } catch (error) {
+    if (error instanceof Error) {
+      // An own property, because `message` is a read-only getter on DOMException.
+      for (const field of ["message", "stack"] as const) {
+        const text = error[field];
+        const redacted = text && redactSecretText(text);
+        if (redacted !== text) Object.defineProperty(error, field, { value: redacted });
+      }
+    }
+    throw error;
+  }
+  return redactStrings(result) as T;
+}
+
+/** Copies plain objects and arrays, redacting every string inside them. */
+function redactStrings(value: unknown): unknown {
+  if (typeof value === "string") return redactSecretValues(value);
+  if (Array.isArray(value)) return value.map(redactStrings);
+  if (value === null || typeof value !== "object") return value;
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, redactStrings(entry)]),
+  );
 }
 
 function maskKeyQueryParams(text: string): string {
