@@ -229,7 +229,7 @@
         "src/workflows/compare-assets.ts": [15, 15, 1, 1, 35, 35, 15, 15],
         "src/workflows/index.ts": [0, 0, 0, 0, 0, 0, 0, 0],
         "src/workflows/options-screener.ts": [19, 22, 2, 2, 52, 56, 23, 28],
-        "src/workflows/portfolio-builder.ts": [7, 8, 2, 3, 4, 4, 7, 8],
+        "src/workflows/portfolio-builder.ts": [9, 9, 2, 2, 14, 14, 9, 9],
         "src/workflows/portfolio-output-validation.ts": [76, 76, 24, 24, 60, 62, 85, 85],
         "src/workflows/protective-put-output-validation.ts": [76, 77, 21, 21, 67, 70, 90, 93]
       }

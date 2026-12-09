@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A portfolio request that states a stock/bond split, such as "60/40 stock and bond" or "70% stocks, 30% bonds", now gets an allocation checked against that split using each fund's reported stock and bond holdings, and when the final table still misses the split the answer says so.
+
+- A stock and bond portfolio request keeps the position count it states, or the saved or default count, instead of reading "stock and bond" as two positions.
+
 - A quote whose provider reports no market time now says its price time is unknown and may not be live, instead of showing the fetch time as "As of ... (market open)". This covers stock quotes from Yahoo Finance or Alpha Vantage, the sentiment summary's price context, the stock screener and the GUI price-comparison card.
 
 - When a GUI chat's reply finishes while another chat is still running, the composer stays on Send instead of briefly flashing Stop again.

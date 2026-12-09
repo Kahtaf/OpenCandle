@@ -1,4 +1,5 @@
 import { OPTIONS_SCREENER_DEFAULTS, PORTFOLIO_DEFAULTS } from "./defaults.js";
+import { assetScopeHoldsBonds } from "./portfolio-universe.js";
 import type {
   ExtractedEntities,
   OptionsScreenerSlots,
@@ -124,6 +125,11 @@ export function resolvePortfolioSlots(
   sources.maxSinglePositionPct = maxPct.source;
   if (maxPct.source === "default") defaultsUsed.push("maxSinglePositionPct");
 
+  // Only the request itself states a split; it has no default or preference.
+  // A scope with no bonds wins over it, as a scope wins over named classes.
+  const stockBondSplit = assetScopeHoldsBonds(scope.value) ? entities.stockBondSplit : undefined;
+  if (stockBondSplit) sources.stockBondSplit = "user";
+
   return {
     resolved: {
       budget,
@@ -132,6 +138,7 @@ export function resolvePortfolioSlots(
       assetScope: scope.value,
       positionCount: count.value,
       maxSinglePositionPct: maxPct.value,
+      ...(stockBondSplit ? { stockBondSplit } : {}),
     },
     sources,
     defaultsUsed,

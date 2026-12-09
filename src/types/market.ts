@@ -23,6 +23,16 @@ export interface StockQuote {
   extendedChange?: number;
   extendedChangePercent?: number;
   extendedAsOf?: string;
+  /** Provider instrument type, e.g. EQUITY, ETF or MUTUALFUND. */
+  instrumentType?: string;
+}
+
+/** How a holding's value divides across asset classes, in percent. */
+export interface AssetMix {
+  stocks: number;
+  bonds: number;
+  /** Cash, preferred, convertible and anything else. */
+  other: number;
 }
 
 export interface OHLCV {

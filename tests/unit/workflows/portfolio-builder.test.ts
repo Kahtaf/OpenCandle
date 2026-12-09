@@ -52,6 +52,18 @@ describe("buildPortfolioWorkflowDefinition", () => {
     expect(def.steps.slice(1).length).toBeGreaterThanOrEqual(1);
   });
 
+  it("carries a requested stock/bond split into every step as a constraint (#374)", () => {
+    const resolution = makeResolution({ stockBondSplit: { stocks: 60, bonds: 40 } });
+    resolution.sources.stockBondSplit = "user";
+    const [fetch, risk, synthesize] = buildPortfolioWorkflowDefinition(resolution).steps;
+
+    expect(fetch.prompt).toMatch(/User-specified:.*stock\/bond split \(60% stocks \/ 40% bonds\)/);
+    for (const step of [fetch, risk, synthesize]) {
+      expect(step.prompt).toContain("60% stocks / 40% bonds");
+    }
+    expect(promptAt(2)).not.toContain("stocks / ");
+  });
+
   it("initial prompt contains tool instructions", () => {
     expect(promptAt(0)).toContain("get_stock_quote");
   });
