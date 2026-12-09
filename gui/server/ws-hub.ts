@@ -342,8 +342,9 @@ export function createWsHub({
     });
   }
 
-  // Building a session snapshot waits for the session's model; chaining keeps
-  // snapshots reaching browsers in the order they were requested.
+  // Building a session snapshot waits for the session's model. Every session
+  // snapshot goes through this one chain so browsers get them in the order
+  // they were requested, and a step that fails does not stop later ones.
   let sessionSnapshots = Promise.resolve();
   function broadcastSessionSnapshot(sessionManager: SessionManager): void {
     sessionSnapshots = sessionSnapshots
@@ -379,8 +380,15 @@ export function createWsHub({
 
   async function buildSnapshotForSession(sessionManager: SessionManager) {
     // The model this session runs on, so the picker follows the visible
-    // session rather than the server's current one (issue #217).
-    const sessionModel = await modelSetupController.buildSessionModelState?.(sessionManager);
+    // session rather than the server's current one (issue #217). Without it
+    // the browser keeps the model it shows; the rest of the snapshot, such as
+    // the cleared active run, still goes out (issue #363).
+    const sessionModel = await modelSetupController
+      .buildSessionModelState?.(sessionManager)
+      .catch((error: unknown) => {
+        console.warn(`Could not read a session's model for its snapshot: ${String(error)}`);
+        return undefined;
+      });
     const sessionId = sessionManager.getSessionId();
     const entries = sessionManager.getEntries();
     return {

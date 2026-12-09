@@ -97,6 +97,22 @@ describe("PriceComparisonCard", () => {
     expect(html).not.toContain('data-slot="market-chart-range-selector"');
   });
 
+  it("never labels a comparison with no market time by its fetch time or as market open", async () => {
+    const html = await renderComparison({
+      ...details,
+      freshness: {
+        fetchedAt: "2026-07-15T15:00:00.000Z",
+        cacheStatus: "live",
+        marketSession: "open",
+        isStaleForSession: false,
+      } as typeof details.freshness,
+    });
+
+    expect(html).toContain("Price time unknown");
+    expect(html).not.toContain("market open");
+    expect(html).not.toContain("11:00");
+  });
+
   it("uses tabular numerals and no currency symbols in legend, subtitle, or end labels", async () => {
     const html = await renderComparison();
     const subtitle = html.match(/data-slot="comparison-subtitle"[^>]*>(.*?)<\/div>/)?.[1] ?? "";

@@ -507,3 +507,137 @@ describe("useChatRun terminal state", () => {
     });
   });
 });
+
+// The run's terminal SSE event and the WebSocket snapshot travel on different
+// channels. A snapshot built before the server released the run still names it
+// as active, and can reach the browser after the run already ended here.
+describe("a session snapshot that lags behind the run's end", () => {
+  type Snapshots = Record<string, { activeRun: { actionId: string } | null }>;
+  let startedActionIds: string[];
+  let stream: ReadableStreamDefaultController<Uint8Array>;
+  const transport = {
+    startChatRun: vi.fn(async (_sessionId: string, body: { actionId: string }) => {
+      startedActionIds.push(body.actionId);
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            stream = controller;
+            controller.enqueue(new TextEncoder().encode('data: {"type":"run.started"}\n\n'));
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }),
+    cancelChatRun: vi.fn(async () => ({ ok: true, cancelled: true })),
+  };
+  function SnapshotProbe({ sessionSnapshots }: { sessionSnapshots: Snapshots }) {
+    latestRun = useChatRun({
+      activeSessionId: "session-1",
+      sessionSnapshots,
+      setToast: vi.fn(),
+      onRunStart: vi.fn(),
+      onRunError: vi.fn(),
+    });
+    return null;
+  }
+  const renderSnapshot = (activeRunId: string | null) =>
+    act(async () =>
+      root.render(
+        React.createElement(
+          RuntimeTransportContext.Provider,
+          { value: transport },
+          React.createElement(SnapshotProbe, {
+            sessionSnapshots: {
+              "session-1": { activeRun: activeRunId ? { actionId: activeRunId } : null },
+            },
+          }),
+        ),
+      ),
+    );
+  async function runToEnd(terminal: string) {
+    let run: Promise<unknown> | undefined;
+    await act(async () => {
+      run = latestRun?.startChatRun("Research AAPL");
+    });
+    const actionId = startedActionIds.at(-1) as string;
+    await renderSnapshot(actionId);
+    expect(latestRun?.runState).toBe("streaming");
+    await act(async () => {
+      stream.enqueue(new TextEncoder().encode(`data: ${terminal}\n\n`));
+      stream.close();
+      await run;
+    });
+    return actionId;
+  }
+
+  beforeEach(() => {
+    startedActionIds = [];
+    transport.startChatRun.mockClear();
+  });
+
+  it.each([
+    ['{"type":"run.completed"}', "ready"],
+    ['{"type":"run.failed","error":{"message":"Runtime stopped"}}', "failed"],
+  ])("keeps Send after %s when a late snapshot still names that run", async (terminal, settled) => {
+    await renderSnapshot(null);
+    const finishedRun = await runToEnd(terminal);
+    expect(latestRun?.runState).toBe(settled);
+
+    await renderSnapshot(finishedRun);
+
+    expect(latestRun?.runState).toBe(settled);
+    expect(latestRun?.runStates["session-1"]).toBe(settled);
+  });
+
+  it("shows Stop for a different run the server reports after this one ended", async () => {
+    await renderSnapshot(null);
+    const finishedRun = await runToEnd('{"type":"run.completed"}');
+    await renderSnapshot(finishedRun);
+    expect(latestRun?.runState).toBe("ready");
+
+    await renderSnapshot("run-from-another-tab");
+
+    expect(latestRun?.runState).toBe("streaming");
+  });
+
+  it("shows Stop for this tab's next run once the server reports it", async () => {
+    await renderSnapshot(null);
+    const finishedRun = await runToEnd('{"type":"run.completed"}');
+    await renderSnapshot(finishedRun);
+
+    let nextRun: Promise<unknown> | undefined;
+    await act(async () => {
+      nextRun = latestRun?.startChatRun("And MSFT?");
+    });
+    const nextActionId = startedActionIds.at(-1) as string;
+    expect(nextActionId).not.toBe(finishedRun);
+    await renderSnapshot(nextActionId);
+    expect(latestRun?.runState).toBe("streaming");
+
+    await act(async () => {
+      stream.enqueue(new TextEncoder().encode('data: {"type":"run.completed"}\n\n'));
+      stream.close();
+      await nextRun;
+    });
+  });
+
+  it("hides a snapshot's run only after the server confirms this tab stopped it", async () => {
+    let confirmStop!: (result: { ok: boolean; cancelled: boolean }) => void;
+    transport.cancelChatRun.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          confirmStop = resolve;
+        }),
+    );
+    await renderSnapshot("restored-run");
+    expect(latestRun?.runState).toBe("streaming");
+
+    await act(async () => latestRun?.stopRun());
+    await renderSnapshot("restored-run");
+    expect(latestRun?.runState).toBe("streaming");
+
+    await act(async () => confirmStop({ ok: true, cancelled: true }));
+    await renderSnapshot("restored-run");
+    expect(latestRun?.runState).toBe("ready");
+  });
+});

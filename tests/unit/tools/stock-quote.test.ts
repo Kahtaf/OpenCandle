@@ -335,6 +335,63 @@ describe("get_stock_quote tool", () => {
     expect(urls.some((u: string) => u.includes("alphavantage.co"))).toBe(true);
   });
 
+  // Monday 2026-07-06 11:00 ET: the market is open at fetch time.
+  const MARKET_OPEN_NOW = new Date("2026-07-06T15:00:00.000Z");
+  const UNKNOWN_PRICE_TIME =
+    "Price time unknown: the provider reported no market time, so this may not be a live price.";
+
+  it("says the price time is unknown when Yahoo omits regularMarketTime", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(MARKET_OPEN_NOW);
+    rateLimiter.configure("yahoo", 1000, 1000);
+    const response = structuredClone(quoteFixture) as { chart: { result: { meta: object }[] } };
+    delete (response.chart.result[0].meta as { regularMarketTime?: number }).regularMarketTime;
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(response)));
+
+    const result = await stockQuoteTool.execute("call-no-market-time", { symbol: "AAPL" });
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(result.details?.price).toBe(178.72);
+    expect(result.details?.freshness.marketTime).toBe("unknown");
+    expect(text.text.split("\n").at(-1)).toBe(UNKNOWN_PRICE_TIME);
+    expect(text.text).not.toContain("market open");
+    expect(text.text).not.toContain("As of");
+    expect(text.text).not.toContain("11:00");
+  });
+
+  it("says the price time is unknown when the Alpha Vantage fallback omits its trading day", async () => {
+    // Freeze the clock before configuring the rate limiters so their buckets start full.
+    vi.useFakeTimers();
+    vi.setSystemTime(MARKET_OPEN_NOW);
+    process.env.ALPHA_VANTAGE_API_KEY = "test-av-key";
+    resetConfigCache();
+    rateLimiter.configure("yahoo", 1000, 1000);
+    rateLimiter.configure("alphavantage", 1000, 1000);
+    const response = structuredClone(globalQuoteFixture) as {
+      "Global Quote": Record<string, string>;
+    };
+    delete response["Global Quote"]["07. latest trading day"];
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes("alphavantage.co")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(response) });
+      }
+      return Promise.reject(new Error("yahoo down"));
+    });
+
+    const quote = stockQuoteTool.execute("call-av-no-market-time", { symbol: "AAPL" });
+    await vi.runAllTimersAsync();
+    const result = await quote;
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(result.details?.price).toBe(186.35);
+    expect(result.details?.freshness.marketTime).toBe("unknown");
+    expect(text.text.split("\n").at(-1)).toBe(UNKNOWN_PRICE_TIME);
+    expect(text.text).not.toContain("market open");
+    expect(text.text).not.toContain("As of");
+  });
+
   it("formats a falling Yahoo quote with a negative percentage", async () => {
     const response = structuredClone(quoteFixture);
     response.chart.result[0].meta.previousClose = 180;

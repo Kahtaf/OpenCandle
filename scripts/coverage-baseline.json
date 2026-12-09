@@ -27,7 +27,7 @@
         "src/index.ts": [0, 0, 0, 0, 0, 0, 0, 0],
         "src/infra/abort-context.ts": [6, 6, 3, 3, 4, 4, 7, 7],
         "src/infra/cache.ts": [32, 32, 7, 7, 22, 22, 35, 35],
-        "src/infra/freshness.ts": [59, 61, 10, 10, 75, 85, 63, 67],
+        "src/infra/freshness.ts": [56, 57, 10, 10, 81, 86, 63, 64],
         "src/infra/http-client.ts": [53, 53, 13, 13, 39, 43, 59, 62],
         "src/infra/index.ts": [0, 0, 0, 0, 0, 0, 0, 0],
         "src/infra/lse-byte-budget.ts": [37, 37, 10, 10, 40, 40, 40, 40],
@@ -451,7 +451,7 @@
         "gui/web/src/features/renderers/cards/portfolio.jsx": [18, 48, 7, 13, 38, 157, 19, 49],
         "gui/web/src/features/renderers/cards/price-comparison-format.js": [1, 1, 1, 1, 0, 0, 1, 1],
         "gui/web/src/features/renderers/cards/price-comparison.jsx": [
-          40, 76, 14, 25, 30, 93, 44, 93
+          41, 75, 14, 25, 31, 91, 45, 92
         ],
         "gui/web/src/features/renderers/cards/technical.jsx": [0, 79, 0, 28, 0, 78, 0, 95],
         "gui/web/src/features/renderers/tool-icon.jsx": [17, 22, 4, 5, 17, 35, 19, 32],
