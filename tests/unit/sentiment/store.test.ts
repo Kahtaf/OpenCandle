@@ -151,6 +151,25 @@ describe("SentimentStore", () => {
   });
 
   describe("getTimeSeries", () => {
+    it("counts only the requested source's records when a source is given", () => {
+      const fetchedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      store.insert([
+        makeRecord({ source: "twitter", fetchedAt }),
+        makeRecord({ source: "twitter", fetchedAt }),
+        makeRecord({ source: "reddit", fetchedAt }),
+      ]);
+
+      const total = (source?: "twitter" | "reddit" | "web") =>
+        store
+          .getTimeSeries("AAPL", { days: 7, bucketHours: 24, source })
+          .reduce((sum, b) => sum + b.count, 0);
+
+      expect(total("twitter")).toBe(2);
+      expect(total("reddit")).toBe(1);
+      expect(total("web")).toBe(0);
+      expect(total()).toBe(3);
+    });
+
     it("returns per-source bucketed averages", () => {
       // Insert records across 2 days within the 7-day query window
       const dayMs = 24 * 60 * 60 * 1000;
@@ -175,6 +194,56 @@ describe("SentimentStore", () => {
         expect(bucket).toHaveProperty("avgScore");
         expect(bucket).toHaveProperty("count");
       }
+    });
+
+    const hourMs = 60 * 60 * 1000;
+    const dayMs = 24 * hourMs;
+    // Noon UTC two days ago: inside a 7-day window, away from any bucket edge.
+    const noonTwoDaysAgo = (() => {
+      const d = new Date(Date.now() - 2 * dayMs);
+      d.setUTCHours(12, 0, 0, 0);
+      return d.getTime();
+    })();
+    const at = (ms: number, score: number) =>
+      makeRecord({
+        fetchedAt: new Date(ms).toISOString(),
+        sentiment: { score, confidence: 0.8, method: "keyword", tickers: ["AAPL"] },
+      });
+
+    it("puts two records a few seconds apart on the same day in one daily bucket", () => {
+      store.insert([at(noonTwoDaysAgo, 0.2), at(noonTwoDaysAgo + 5_000, 0.6)]);
+
+      const series = store.getTimeSeries("AAPL", { days: 7, bucketHours: 24 });
+
+      expect(series).toHaveLength(1);
+      expect(series[0].count).toBe(2);
+      expect(series[0].avgScore).toBeCloseTo(0.4);
+      expect(series[0].timestamp).toBe(new Date(noonTwoDaysAgo - 12 * hourMs).toISOString());
+    });
+
+    it("puts records on two different days in two daily buckets", () => {
+      store.insert([at(noonTwoDaysAgo, 0.2), at(noonTwoDaysAgo + dayMs, 0.6)]);
+
+      const series = store.getTimeSeries("AAPL", { days: 7, bucketHours: 24 });
+
+      expect(series.map((b) => b.count)).toEqual([1, 1]);
+      expect(series.map((b) => b.avgScore)).toEqual([0.2, 0.6]);
+    });
+
+    it("buckets by the hour when bucketHours is 1", () => {
+      store.insert([
+        at(noonTwoDaysAgo + 10_000, 0.1),
+        at(noonTwoDaysAgo + 30 * 60_000, 0.3),
+        at(noonTwoDaysAgo + hourMs + 5_000, 0.9),
+      ]);
+
+      const series = store.getTimeSeries("AAPL", { days: 7, bucketHours: 1 });
+
+      expect(series.map((b) => b.timestamp)).toEqual([
+        new Date(noonTwoDaysAgo).toISOString(),
+        new Date(noonTwoDaysAgo + hourMs).toISOString(),
+      ]);
+      expect(series.map((b) => b.count)).toEqual([2, 1]);
     });
   });
 
