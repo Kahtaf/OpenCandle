@@ -4,6 +4,28 @@
 
 - Quotes for T-bill ETFs such as SGOV and BIL that close at their daily high no longer fail as "inconsistent session OHLC", and a symbol whose Yahoo data is rejected is reported as data unavailable or inconsistent for that symbol only, instead of opening the Yahoo circuit and failing every later quote in the run.
 
+- GUI tool cards stay separate when a model reuses or leaves out tool-call ids, as some self-hosted OpenAI-compatible servers do, so an earlier turn's card no longer sticks on "Working" after a later turn calls a tool, live or after a reload.
+
+- Opening a GUI chat whose session file has a damaged notice line, such as one with no text, no longer crashes the GUI server; the damaged notice shows as an empty row and the rest of the chat loads.
+
+- In a plain GUI chat answered from a delayed option chain, the option quote notice now appears while the run is still going, as it already did for options workflows.
+
+- A portfolio request that states a stock/bond split, such as "60/40 stock and bond" or "70% stocks, 30% bonds", now gets an allocation checked against that split using each fund's reported stock and bond holdings, and when the final table still misses the split the answer says so.
+
+- A stock and bond portfolio request keeps the position count it states, or the saved or default count, instead of reading "stock and bond" as two positions.
+
+- A quote whose provider reports no market time now says its price time is unknown and may not be live, instead of showing the fetch time as "As of ... (market open)". This covers stock quotes from Yahoo Finance or Alpha Vantage, the sentiment summary's price context, the stock screener and the GUI price-comparison card.
+
+- When a GUI chat's reply finishes while another chat is still running, the composer stays on Send instead of briefly flashing Stop again.
+
+- A sentiment trend asked for one source, such as Reddit, now counts only that source's records instead of all sources mixed together, and says when that source has no data or is not a known source.
+
+- Provider error text no longer exposes your API keys: a configured key, any run of 6 or more of its characters, and `apikey=`, `api_key=`, `token=` or `key=` values in URLs are replaced with `[REDACTED]` before tool output reaches the model, session files or the GUI, so an Alpha Vantage rate-limit message that quotes your key no longer leaks it.
+
+- A saved GUI chat whose reply ran in another OpenCandle window no longer briefly shows an older transcript after the reply ends, and its Stop button clears even when OpenCandle cannot read which model the chat runs on.
+
+- The GUI's Crypto History chart no longer shows `Volume 0` when you hover it, since CoinGecko's price history has no trading volume.
+
 - The sentiment summary's trend line and `get_sentiment_trend` group records by day again, so several fetches on the same day count as one point instead of one point per second.
 
 - A reloaded GUI chat no longer shows a "Model response ended without visible text or tool calls" card above a reply that the same turn produced after an empty one, such as after Pi compacts an overflowing context; an empty reply with no answer after it still shows the card with Retry.

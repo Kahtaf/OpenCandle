@@ -1,10 +1,12 @@
-import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { Message, TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { EMPTY_ASSISTANT_RESPONSE_MESSAGE } from "../../src/pi/assistant-response-guard.js";
 import {
   type ChatEvent,
+  type CustomMessageSource,
   customMessageEvent,
   type MessageContent,
+  openCallForResult,
   type ToolOutput,
 } from "../shared/chat-events.js";
 import { normalizeToolOutput } from "../shared/tool-output.js";
@@ -24,9 +26,8 @@ export function sessionEntriesToChatEvents(
 ): ChatEvent[] {
   let seq = options.startSeq ?? 1;
   const events: ChatEvent[] = [];
-  const seenToolCalls = new Set<string>();
-  const resolvedToolCalls = new Set<string>();
-  const pendingToolCalls = new Map<string, { name: string }>();
+  // Calls still waiting on a result, in call order.
+  const openToolCalls: Array<{ toolCallId: string; messageId: string; name: string }> = [];
   const assistantErrorsWithExplicitFailure = supersededAssistantFailureIds(entries);
   const recoveredEmptyReplies = recoveredEmptyReplyIds(entries);
   // Abort-shaped error replies from runs the user stopped (durable marker).
@@ -67,15 +68,15 @@ export function sessionEntriesToChatEvents(
 
     if (entry.type === "custom_message") {
       lastEntryWasUserMessage = false;
-      const customType = (entry as { customType?: unknown }).customType;
+      const notice = parseCustomMessageEntry(entry);
       if (
-        customType === "opencandle-model-run-failed" ||
-        customType === "opencandle-run-cancelled"
+        notice.customType === "opencandle-model-run-failed" ||
+        notice.customType === "opencandle-run-cancelled"
       ) {
         turnHasTerminalNotice = true;
       }
       events.push({
-        ...customMessageEvent(entry, entry.id),
+        ...customMessageEvent(notice, entry.id),
         sessionId: options.sessionId,
         seq: seq++,
       });
@@ -259,8 +260,7 @@ export function sessionEntriesToChatEvents(
           continue;
         }
         if (part.type === "toolCall") {
-          seenToolCalls.add(part.id);
-          pendingToolCalls.set(part.id, { name: part.name });
+          openToolCalls.push({ toolCallId: part.id, messageId, name: part.name });
           content.push({ type: "tool", toolCallId: part.id });
           events.push({
             type: "tool.started",
@@ -295,10 +295,12 @@ export function sessionEntriesToChatEvents(
     if (message.role === "toolResult") {
       lastEntryWasUserMessage = false;
       const tool = message as ToolResultMessage;
-      const toolCallId = tool.toolCallId || `tool-${entry.id}`;
-      resolvedToolCalls.add(toolCallId);
-      pendingToolCalls.delete(toolCallId);
-      if (!seenToolCalls.has(toolCallId)) {
+      // "" is a real id: Pi's openai-completions adapter gives it to calls a server left unnamed.
+      const toolCallId = tool.toolCallId ?? `tool-${entry.id}`;
+      const call = openCallForResult(openToolCalls, toolCallId);
+      if (call) {
+        openToolCalls.splice(openToolCalls.indexOf(call), 1);
+      } else {
         events.push({
           type: "tool.started",
           sessionId: options.sessionId,
@@ -322,16 +324,18 @@ export function sessionEntriesToChatEvents(
   }
 
   if (options.markUnresolvedToolCalls !== false) {
-    for (const [toolCallId, tool] of pendingToolCalls) {
-      if (resolvedToolCalls.has(toolCallId)) continue;
+    // Fail each call in the order the reducer pairs these results with them.
+    for (let open = openToolCalls.at(-1); open; open = openToolCalls.at(-1)) {
+      const call = openCallForResult(openToolCalls, open.toolCallId) ?? open;
+      openToolCalls.splice(openToolCalls.indexOf(call), 1);
       events.push({
         type: "tool.failed",
         sessionId: options.sessionId,
-        toolCallId,
+        toolCallId: call.toolCallId,
         error: {
           message:
             "Tool call did not finish. The run may have been interrupted before OpenCandle received a tool result.",
-          details: { toolName: tool.name, reason: "missing_tool_result" },
+          details: { toolName: call.name, reason: "missing_tool_result" },
         },
         seq: seq++,
       });
@@ -339,6 +343,29 @@ export function sessionEntriesToChatEvents(
   }
 
   return events;
+}
+
+// A custom_message line as read from the session file. A corrupt or
+// hand-edited line can hold any content, so keep only its text parts.
+function parseCustomMessageEntry(entry: SessionEntry): CustomMessageSource {
+  const line = entry as { customType?: unknown; content?: unknown; details?: unknown };
+  return {
+    customType: typeof line.customType === "string" ? line.customType : "custom",
+    content: parseCustomMessageContent(line.content),
+    details: line.details,
+  };
+}
+
+function parseCustomMessageContent(content: unknown): string | TextContent[] {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter(
+    (part): part is TextContent =>
+      typeof part === "object" &&
+      part !== null &&
+      part.type === "text" &&
+      typeof part.text === "string",
+  );
 }
 
 function supersededAssistantFailureIds(entries: SessionEntry[]): Set<string> {

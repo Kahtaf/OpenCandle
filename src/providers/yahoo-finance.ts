@@ -8,7 +8,7 @@ import { rateLimiter } from "../infra/rate-limiter.js";
 import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
 import { computeGreeks } from "../tools/options/greeks.js";
 import type { CompanyOverview, FinancialStatement } from "../types/fundamentals.js";
-import type { OHLCV, StockQuote } from "../types/market.js";
+import type { AssetMix, OHLCV, StockQuote } from "../types/market.js";
 import type {
   OptionContract,
   OptionsChain,
@@ -99,6 +99,12 @@ interface YahooQuoteSummaryResult {
     totalRevenue?: YahooNumber;
   };
   topHoldings?: {
+    stockPosition?: YahooNumber;
+    bondPosition?: YahooNumber;
+    cashPosition?: YahooNumber;
+    otherPosition?: YahooNumber;
+    preferredPosition?: YahooNumber;
+    convertiblePosition?: YahooNumber;
     holdings?: Array<{
       symbol?: string;
       holdingName?: string;
@@ -243,6 +249,9 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
         typeof meta.currency === "string" && meta.currency.trim() !== ""
           ? meta.currency.trim().toUpperCase()
           : null,
+      ...(typeof meta.instrumentType === "string" && meta.instrumentType !== ""
+        ? { instrumentType: meta.instrumentType }
+        : {}),
     };
 
     if (isZeroResultQuote(quote)) {
@@ -685,6 +694,64 @@ export async function getFundHoldings(symbol: string): Promise<FundHoldings> {
     if (stale) return stale.value;
     throw error;
   }
+}
+
+/**
+ * A fund's stock, bond and other shares of its holdings, from Yahoo's fund
+ * composition, or null when Yahoo reports no composition for the fund.
+ */
+export async function getFundAssetMix(symbol: string): Promise<AssetMix | null> {
+  const normalizedSymbol = symbol.toUpperCase();
+  const cacheKey = `yahoo:fund-asset-mix:${normalizedSymbol}`;
+  const cached = cache.get<AssetMix | null>(cacheKey);
+  if (cached !== undefined) return cached;
+
+  await rateLimiter.acquire("yahoo");
+  const mix = fundAssetMix(await getFundCompositionSummary(normalizedSymbol));
+  cache.set(cacheKey, mix, TTL.FUNDAMENTALS);
+  return mix;
+}
+
+/**
+ * Yahoo reports each position as a fraction of the fund. A fund holding no
+ * stocks or bonds, such as a gold trust, still reports its other position, so
+ * only a composition with no positions at all leaves the mix unknown.
+ */
+function fundAssetMix(composition: YahooQuoteSummaryResult["topHoldings"]): AssetMix | null {
+  const reported = [
+    composition?.stockPosition,
+    composition?.bondPosition,
+    composition?.cashPosition,
+    composition?.otherPosition,
+    composition?.preferredPosition,
+    composition?.convertiblePosition,
+  ].reduce((sum: number, position) => sum + Math.max(0, yahooNumber(position) ?? 0), 0);
+  if (reported <= 0) return null;
+  const stocks = Math.max(0, yahooNumber(composition?.stockPosition) ?? 0);
+  const bonds = Math.max(0, yahooNumber(composition?.bondPosition) ?? 0);
+  const percent = (share: number) => Math.round(share * 10_000) / 100;
+  return {
+    stocks: percent(stocks),
+    bonds: percent(bonds),
+    other: percent(Math.max(0, 1 - stocks - bonds)),
+  };
+}
+
+async function getFundCompositionSummary(
+  symbol: string,
+): Promise<YahooQuoteSummaryResult["topHoldings"]> {
+  try {
+    const result = (await getYahooFinance2Client().quoteSummary(
+      symbol,
+      { modules: ["topHoldings"] },
+      { validateResult: false },
+    )) as YahooQuoteSummaryResult;
+    if (result.topHoldings) return result.topHoldings;
+  } catch {
+    // Fall through to the raw endpoint.
+  }
+  const data = await getYahooQuoteSummary(symbol, "topHoldings");
+  return data.quoteSummary.result?.[0]?.topHoldings;
 }
 
 async function getFundHoldingsSummary(symbol: string): Promise<YahooQuoteSummaryResponse> {

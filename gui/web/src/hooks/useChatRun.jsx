@@ -130,6 +130,11 @@ export function useChatRun({
   // confirmed }. Taken by the next start.
   const stoppedRunsRef = useRef(null);
   stoppedRunsRef.current ??= new Map();
+  // The action id of the run whose stream last ended here, per session key.
+  // The server releases a run after its terminal SSE event, so a snapshot can
+  // still name it as active after it ended.
+  const endedRunsRef = useRef(null);
+  endedRunsRef.current ??= new Map();
   const runStatesRef = useRef({});
   const [runStates, setRunStates] = useState({});
   const [lastRuns, setLastRuns] = useState({});
@@ -225,6 +230,9 @@ export function useChatRun({
         setRunStateFor(key, "streaming");
         await drainSse(response, (event) => {
           onEvent?.(event, targetSessionId);
+          if (event.type === "run.completed" || event.type === "run.failed") {
+            endedRunsRef.current.set(key, actionId);
+          }
           if (event.type === "run.failed") {
             setLastRuns((current) => ({
               ...current,
@@ -350,7 +358,11 @@ export function useChatRun({
     for (const [sessionId, snapshot] of Object.entries(sessionSnapshots)) {
       const actionId = snapshot.activeRun?.actionId;
       const stopped = stoppedRunsRef.current.get(sessionId);
-      if (actionId && !(stopped?.actionId === actionId && stopped.confirmed)) {
+      if (
+        actionId &&
+        endedRunsRef.current.get(sessionId) !== actionId &&
+        !(stopped?.actionId === actionId && stopped.confirmed)
+      ) {
         states[sessionId] = "streaming";
       }
     }

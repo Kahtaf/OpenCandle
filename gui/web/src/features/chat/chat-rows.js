@@ -74,12 +74,16 @@ export function mergeChatEvents(events = [], liveEvents = []) {
 }
 
 function contentForMessage(message, tools, sessionId = "") {
+  // A provider can repeat one tool-call id within a reply, so each tool part
+  // takes the next card with its id, in call order.
+  const unclaimed = [...tools];
   const content = (message.content || []).map((part) => {
     if (part.type === "tool") {
-      const tool = tools.find((candidate) => candidate.id === part.toolCallId);
+      const index = unclaimed.findIndex((candidate) => candidate.toolCallId === part.toolCallId);
+      const tool = index === -1 ? undefined : unclaimed.splice(index, 1)[0];
       return {
         type: "toolCall",
-        id: part.toolCallId,
+        id: tool?.id ?? part.toolCallId,
         name: tool?.name || "tool",
         arguments: tool?.input || {},
         sessionId: tool?.sessionId || sessionId,
@@ -88,11 +92,8 @@ function contentForMessage(message, tools, sessionId = "") {
     return part;
   });
 
-  const contentToolIds = new Set(
-    content.filter((part) => part.type === "toolCall").map((part) => part.id),
-  );
-  for (const tool of tools) {
-    if (contentToolIds.has(tool.id) || isBackgroundTool(tool)) continue;
+  for (const tool of unclaimed) {
+    if (isBackgroundTool(tool)) continue;
     content.push({
       type: "toolCall",
       id: tool.id,
