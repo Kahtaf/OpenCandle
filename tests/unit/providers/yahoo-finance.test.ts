@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
-import { InvalidSymbolError } from "../../../src/providers/errors.js";
+import { InvalidSymbolError, SymbolDataError } from "../../../src/providers/errors.js";
 import { getHistory, getQuote, getYahooFinancials } from "../../../src/providers/yahoo-finance.js";
 import type { StockQuote } from "../../../src/types/market.js";
 import historyFixture from "../../fixtures/yahoo/AAPL-history.json";
 import postMarketQuoteFixture from "../../fixtures/yahoo/AAPL-post-market-quote.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import bilQuoteFixture from "../../fixtures/yahoo/BIL-quote.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
+import sgovQuoteFixture from "../../fixtures/yahoo/SGOV-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
 import intradayHistoryFixture from "../../fixtures/yahoo-finance/chart-1d-5m.json";
@@ -87,6 +89,13 @@ describe("yahoo-finance provider", () => {
       expect(quote.marketCap).toBe(0);
     });
 
+    it("rejects history in unsupported subunits as this symbol's data", async () => {
+      const fixture = structuredClone(historyFixture);
+      fixture.chart.result[0]!.meta.currency = "ZAc";
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      await expect(getHistory("ZA")).rejects.toBeInstanceOf(SymbolDataError);
+    });
+
     it("keeps history in the same pound units as normalized quotes", async () => {
       const fixture = structuredClone(historyFixture);
       fixture.chart.result[0]!.meta.currency = "GBp";
@@ -101,7 +110,30 @@ describe("yahoo-finance provider", () => {
       const fixture = structuredClone(quoteFixture);
       fixture.chart.result[0]!.meta.currency = "ZAc";
       globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
-      await expect(getQuote("ZA")).rejects.toThrow("Unsupported quote currency unit");
+      await expect(getQuote("ZA")).rejects.toBeInstanceOf(SymbolDataError);
+    });
+
+    // Live 2026-12-08 responses: the candle arrays carry 100.49 as 100.48999786376953,
+    // the session closed at its high, and meta has no regularMarketOpen.
+    it.each([
+      ["SGOV", sgovQuoteFixture, { price: 100.49, open: 100.49, high: 100.49, low: 100.48 }],
+      ["BIL", bilQuoteFixture, { price: 91.46, open: 91.46, high: 91.46, low: 91.45 }],
+    ])("accepts the %s session that closed at its high", async (symbol, fixture, expected) => {
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      yahooFinanceMock.quote.mockResolvedValue(null);
+
+      const quote = await getQuote(symbol);
+
+      expect(quote).toMatchObject(expected);
+    });
+
+    it("rejects a session whose high is below its price in both the candle and meta", async () => {
+      const fixture = structuredClone(quoteFixture);
+      fixture.chart.result[0]!.meta.regularMarketDayHigh = 170;
+      fixture.chart.result[0]!.indicators.quote[0]!.high = [170];
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+
+      await expect(getQuote("AAPL")).rejects.toBeInstanceOf(SymbolDataError);
     });
 
     it("returns a StockQuote for a valid symbol", async () => {

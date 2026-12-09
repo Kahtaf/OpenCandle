@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Quotes for T-bill ETFs such as SGOV and BIL that close at their daily high no longer fail as "inconsistent session OHLC", and a symbol whose Yahoo data is rejected is reported as data unavailable or inconsistent for that symbol only, instead of opening the Yahoo circuit and failing every later quote in the run.
+
 - GUI tool cards stay separate when a model reuses or leaves out tool-call ids, as some self-hosted OpenAI-compatible servers do, so an earlier turn's card no longer sticks on "Working" after a later turn calls a tool, live or after a reload.
 
 - Opening a GUI chat whose session file has a damaged notice line, such as one with no text, no longer crashes the GUI server; the damaged notice shows as an empty row and the rest of the chat loads.

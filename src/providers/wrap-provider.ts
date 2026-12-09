@@ -4,7 +4,7 @@ import { HttpError } from "../infra/http-client.js";
 import { redactSecretText } from "../infra/secret-redaction.js";
 import type { ProviderResult } from "../runtime/evidence.js";
 import { getProviderTracker } from "../runtime/run-context.js";
-import { InvalidSymbolError } from "./errors.js";
+import { InvalidSymbolError, SymbolDataError } from "./errors.js";
 import { ExternalToolError, ExternalToolNotInstalled } from "./external-tool-error.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
 
@@ -69,7 +69,7 @@ export async function wrapProvider<T>(
         provider: providerId,
       };
     }
-    if (error instanceof InvalidSymbolError) {
+    if (error instanceof InvalidSymbolError || error instanceof SymbolDataError) {
       return {
         status: "unavailable",
         reason: redactSecretText(error.message),
