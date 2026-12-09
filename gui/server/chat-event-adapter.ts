@@ -28,6 +28,7 @@ export function sessionEntriesToChatEvents(
   const resolvedToolCalls = new Set<string>();
   const pendingToolCalls = new Map<string, { name: string }>();
   const assistantErrorsWithExplicitFailure = supersededAssistantFailureIds(entries);
+  const recoveredEmptyReplies = recoveredEmptyReplyIds(entries);
   // Abort-shaped error replies from runs the user stopped (durable marker).
   const userStoppedAssistants = userStoppedAssistantEntries(entries);
   // Set by an opencandle-user-input marker: the user's words before a workflow
@@ -205,6 +206,7 @@ export function sessionEntriesToChatEvents(
 
     if (message.role === "assistant") {
       lastEntryWasUserMessage = false;
+      if (recoveredEmptyReplies.has(messageId)) continue;
       const userStopped = userStoppedAssistants.has(messageId);
       const failure = userStopped ? null : assistantFailure(message);
       if (failure) {
@@ -363,6 +365,32 @@ function supersededAssistantFailureIds(entries: SessionEntry[]): Set<string> {
   return paired;
 }
 
+// An empty stop reply is no failure when its turn still answered, for example
+// when Pi compacts after a silent context overflow and the run goes on.
+function recoveredEmptyReplyIds(entries: SessionEntry[]): Set<string> {
+  const recovered = new Set<string>();
+  let unanswered: string[] = [];
+  for (const entry of entries) {
+    if (entry.type !== "message") continue;
+    const message = entry.message as Message;
+    if (message.role === "user") unanswered = [];
+    if (isEmptyStopReply(message)) unanswered.push(entry.id);
+    else if (assistantHasVisibleContent(message)) {
+      for (const id of unanswered) recovered.add(id);
+      unanswered = [];
+    }
+  }
+  return recovered;
+}
+
+function isEmptyStopReply(message: Message): boolean {
+  return (
+    message.role === "assistant" &&
+    message.stopReason === "stop" &&
+    !assistantHasVisibleContent(message)
+  );
+}
+
 function assistantHasVisibleContent(message: Message): boolean {
   if (message.role !== "assistant" || !Array.isArray(message.content)) return false;
   return message.content.some(
@@ -404,9 +432,10 @@ function assistantFailure(message: Message): {
   model?: string;
 } | null {
   if (message.role !== "assistant") return null;
-  // Sessions written before the empty-response guard persisted an empty
-  // answer as a plain stop; show it as the failure the guard now records.
-  const emptyAnswer = message.stopReason === "stop" && !assistantHasVisibleContent(message);
+  // An empty stop reply comes from sessions written before the empty-response
+  // guard or from a silent context overflow the guard leaves to Pi. Show it
+  // as the failure the guard records.
+  const emptyAnswer = isEmptyStopReply(message);
   if (message.stopReason !== "error" && !emptyAnswer) return null;
   const failure = message as Message & {
     errorMessage?: unknown;

@@ -1,3 +1,4 @@
+import { validateToolArguments } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { cryptoHistoryTool } from "../../../src/tools/market/crypto-history.js";
@@ -20,7 +21,11 @@ describe("get_crypto_history tool", () => {
       json: () => Promise.resolve(makeOhlcRows(45)),
     });
 
-    const result = await cryptoHistoryTool.execute("call-1", { id: "bitcoin", days: 45 });
+    const result = await cryptoHistoryTool.execute("call-1", {
+      id: "bitcoin",
+      symbol: "BTC",
+      days: 45,
+    });
     const text = result.content[0].text;
 
     expect(text).toContain("Candle spacing");
@@ -50,10 +55,27 @@ describe("get_crypto_history tool", () => {
     expect(result.details).toMatchObject({ id: "bitcoin", symbol: "BTC" });
   });
 
+  it("rejects a call without the ticker the coin is shown as", () => {
+    const call = (args: Record<string, unknown>) =>
+      validateToolArguments(cryptoHistoryTool, {
+        type: "toolCall",
+        id: "call-1",
+        name: "get_crypto_history",
+        arguments: args,
+      });
+
+    expect(() => call({ id: "bitcoin", days: 7 })).toThrow(/symbol/);
+    expect(call({ id: "bitcoin", symbol: "BTC", days: 7 })).toMatchObject({ symbol: "BTC" });
+  });
+
   it("returns no structured evidence when the provider returns no candles", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
 
-    const result = await cryptoHistoryTool.execute("call-1", { id: "bitcoin", days: 7 });
+    const result = await cryptoHistoryTool.execute("call-1", {
+      id: "bitcoin",
+      symbol: "BTC",
+      days: 7,
+    });
 
     expect(result.details).toEqual([]);
   });
