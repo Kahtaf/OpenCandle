@@ -308,4 +308,23 @@ describe("tool output secret redaction", () => {
 
     expect(result).toEqual(output);
   });
+
+  it("keeps class instances in details as they are", async () => {
+    const asOf = new Date("2026-12-08T21:00:00Z");
+    const tool = toolReturning(() =>
+      Promise.resolve({ content: [{ type: "text", text: "ok" }], details: { asOf } }),
+    );
+
+    const result = await tool.execute("call-4", {}, undefined, undefined, {} as never);
+
+    expect((result.details as { asOf: Date }).asOf).toBe(asOf);
+  });
+
+  it("rethrows a thrown non-Error value unchanged", async () => {
+    const tool = toolReturning(() => Promise.reject("provider unavailable"));
+
+    await expect(tool.execute("call-5", {}, undefined, undefined, {} as never)).rejects.toBe(
+      "provider unavailable",
+    );
+  });
 });

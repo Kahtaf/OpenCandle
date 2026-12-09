@@ -90,8 +90,7 @@ function redactStrings(value: unknown): unknown {
   if (typeof value === "string") return redactSecretValues(value);
   if (Array.isArray(value)) return value.map(redactStrings);
   if (value === null || typeof value !== "object") return value;
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) return value;
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, entry]) => [key, redactStrings(entry)]),
   );
