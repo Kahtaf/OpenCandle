@@ -155,8 +155,9 @@ export function HistoryCard({ message, header }) {
   const volumeAvailable = raw?.volumeAvailable !== false;
   const caveats = Array.isArray(raw?.caveats) ? raw.caveats : [];
   const symbol = message?.details?.args?.symbol ?? raw?.symbol ?? "Price";
-  const chartBars = bars.map((bar) => ({
+  const chartBars = bars.map(({ volume, ...bar }) => ({
     ...bar,
+    ...(volumeAvailable ? { volume } : {}),
     time: Number.isFinite(bar.timestamp) ? bar.timestamp : utcMidnightEpochSeconds(bar.date),
   }));
   return (
