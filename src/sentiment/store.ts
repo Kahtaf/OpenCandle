@@ -62,6 +62,7 @@ export interface SearchOptions {
 export interface TimeSeriesOptions {
   days: number;
   bucketHours: number;
+  source?: SentimentSource;
 }
 
 export class SentimentStore {
@@ -186,11 +187,15 @@ export class SentimentStore {
         COUNT(*) AS cnt
       FROM sentinel_records
       WHERE query = ? AND fetched_at >= ?
+        AND (? IS NULL OR source = ?)
       GROUP BY bucket_ts
       ORDER BY bucket_ts
     `;
 
-    const rows = this.db.prepare(sql).all(bucketSeconds, bucketSeconds, query, sinceStr) as Array<{
+    const source = options.source ?? null;
+    const rows = this.db
+      .prepare(sql)
+      .all(bucketSeconds, bucketSeconds, query, sinceStr, source, source) as Array<{
       bucket_ts: number;
       avg_score: number;
       cnt: number;
