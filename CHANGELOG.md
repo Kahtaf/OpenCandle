@@ -4,6 +4,14 @@
 
 - A saved GUI chat whose reply ran in another OpenCandle window no longer briefly shows an older transcript after the reply ends, and its Stop button clears even when OpenCandle cannot read which model the chat runs on.
 
+- The GUI's Crypto History chart no longer shows `Volume 0` when you hover it, since CoinGecko's price history has no trading volume.
+
+- The sentiment summary's trend line and `get_sentiment_trend` group records by day again, so several fetches on the same day count as one point instead of one point per second.
+
+- A reloaded GUI chat no longer shows a "Model response ended without visible text or tool calls" card above a reply that the same turn produced after an empty one, such as after Pi compacts an overflowing context; an empty reply with no answer after it still shows the card with Retry.
+
+- The sentiment summary's price context dates a quote by its market time, as the stock quote tool does, so a Friday close seen on a weekend or after a later session reads as the last available price instead of a fresh quote stamped with the fetch time.
+
 - The DCF valuation labels intrinsic value and cash flows in the financial statements' reporting currency. When the quote uses another currency, as with Vodafone's EUR statements and GBP price, it converts at Yahoo Finance's current USD, EUR or GBP exchange rate and names that rate. When no such rate is available or a currency is unknown, it says so and gives no margin of safety or upside.
 
 - Crypto history calls now always name the ticker shown for the coin, so a portfolio coin priced only from its history keeps that price instead of being marked unavailable.
