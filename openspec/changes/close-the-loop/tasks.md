@@ -29,5 +29,5 @@ Follow AGENTS.md (TDD, CHANGELOG, `graphify update .`). Memory-schema authorizat
 ## 5. Verification
 
 - [ ] 5.1 Live ledger evidence: two `/analyze NVDA` runs via the harness; second run's trace shows the reflection data block with the first run's tally/price; a `/analyze TSLA` trace shows no reflection section.
-- [ ] 5.2 `npm test`, `npx tsc --noEmit`, `npx biome ci .` green; CHANGELOG `[Unreleased]` entries (ledger; daemon; doctor).
+- [ ] 5.2 `npm test`, `npx tsc --noEmit`, `npx biome ci .` green; `changelog.d/` entries (ledger; daemon; doctor).
 - [ ] 5.3 `graphify update .`; `npx openspec validate close-the-loop --strict`.

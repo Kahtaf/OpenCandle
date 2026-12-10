@@ -12,7 +12,7 @@ import { getLseCandles, getLseFinancials } from "../../src/providers/lse.js";
 import { searchPredictionMarkets } from "../../src/providers/polymarket.js";
 import { getPostComments, getSubredditPosts } from "../../src/providers/reddit.js";
 import { getHistory, getQuote } from "../../src/providers/yahoo-finance.js";
-import { computeRiskMetrics } from "../../src/tools/portfolio/risk-analysis.js";
+import { computeRiskMetrics, periodsPerYear } from "../../src/tools/portfolio/risk-analysis.js";
 import {
   computeBollingerBands,
   computeMACD,
@@ -172,8 +172,17 @@ for (const t of riskTickers) {
     const bars = await getHistory(t, "1y", "1d");
     const closes = bars.map((b) => b.close);
     if (closes.length < 30) throw new Error("insufficient data");
-    const metrics = computeRiskMetrics(t, closes);
-    if (Number.isNaN(metrics.sharpeRatio)) throw new Error("NaN sharpe");
+    // Same annualization basis analyze_risk derives from the bar dates (252 stocks, 365 crypto).
+    const metrics = computeRiskMetrics(t, closes, periodsPerYear(bars.map((b) => b.date)));
+    for (const key of [
+      "annualizedReturn",
+      "annualizedVolatility",
+      "sharpeRatio",
+      "maxDrawdown",
+      "var95",
+    ] as const) {
+      if (!Number.isFinite(metrics[key])) throw new Error(`non-finite ${key}`);
+    }
     return metrics;
   });
 }

@@ -26,4 +26,4 @@ Follow AGENTS.md (TDD, CHANGELOG, `graphify update .`). Eval author ground rule 
 ## 5. Live verification
 
 - [ ] 5.1 One live frozen run end to end (credentials + acpx per `docs/internal/competitive-benchmarking.md`). Expected: existing 5 prompts behave as before; new prompts produce results; any new-assertion failure is recorded as a FINDING in the PR (not fixed here); ledger row appended; report shows judge disclosure fields.
-- [ ] 5.2 `npm test`, `npx tsc --noEmit`, `npx biome ci .`, prompt-debt guard green; CHANGELOG `[Unreleased]` entry; `graphify update .`; `npx openspec validate competitive-panel-hard-assertions --strict`.
+- [ ] 5.2 `npm test`, `npx tsc --noEmit`, `npx biome ci .`, prompt-debt guard green; `changelog.d/` entry; `graphify update .`; `npx openspec validate competitive-panel-hard-assertions --strict`.
