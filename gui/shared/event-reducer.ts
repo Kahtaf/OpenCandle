@@ -84,10 +84,7 @@ export function applyChatEvent(state: ChatRenderState, event: ChatEvent): ChatRe
 
     case "tool.started": {
       ensureMessage(next, event.sessionId, event.messageId, "assistant");
-      // A reused or empty provider id must not take over an earlier card.
-      const id = next.tools.has(scopedId(event.sessionId, event.toolCallId))
-        ? `${event.toolCallId}#${event.seq}`
-        : event.toolCallId;
+      const id = toolCardId(next, event.sessionId, event.toolCallId);
       next.tools.set(scopedId(event.sessionId, id), {
         id,
         toolCallId: event.toolCallId,
@@ -102,13 +99,13 @@ export function applyChatEvent(state: ChatRenderState, event: ChatEvent): ChatRe
     }
 
     case "tool.delta": {
-      const tool = openTool(next, event.sessionId, event.toolCallId);
+      const tool = openTool(next, event.sessionId, event.toolCallId, event.name);
       if (tool) tool.chunks.push(event.chunk);
       break;
     }
 
     case "tool.completed": {
-      const tool = openTool(next, event.sessionId, event.toolCallId);
+      const tool = openTool(next, event.sessionId, event.toolCallId, event.name);
       if (tool) {
         tool.status = event.output.isError ? "failed" : "completed";
         tool.output = event.output;
@@ -117,7 +114,7 @@ export function applyChatEvent(state: ChatRenderState, event: ChatEvent): ChatRe
     }
 
     case "tool.failed": {
-      const tool = openTool(next, event.sessionId, event.toolCallId);
+      const tool = openTool(next, event.sessionId, event.toolCallId, event.name);
       if (tool) {
         tool.status = "failed";
         tool.error = event.error;
@@ -221,11 +218,25 @@ function openTool(
   state: ChatRenderState,
   sessionId: string,
   toolCallId: string,
+  name: string | undefined,
 ): RenderToolCall | undefined {
   const open = [...state.tools.values()].filter(
     (tool) => tool.sessionId === sessionId && tool.status === "running",
   );
-  return openCallForResult(open, toolCallId);
+  return openCallForResult(open, toolCallId, name);
+}
+
+// A provider can leave a tool-call id empty or reuse it, so the nth call with
+// one id in a chat gets `<id>#<n>`. Counting calls, not event numbers, gives a
+// card the same id live and after a reload.
+function toolCardId(state: ChatRenderState, sessionId: string, toolCallId: string): string {
+  let occurrence = 1;
+  for (const tool of state.tools.values()) {
+    if (tool.sessionId === sessionId && tool.toolCallId === toolCallId) occurrence += 1;
+  }
+  let id = occurrence === 1 ? toolCallId : `${toolCallId}#${occurrence}`;
+  while (state.tools.has(scopedId(sessionId, id))) id = `${toolCallId}#${++occurrence}`;
+  return id;
 }
 
 function scopedId(sessionId: string, id: string): string {

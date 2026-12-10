@@ -16,6 +16,7 @@ import { groupToolRuns } from "../../../gui/web/src/features/chat/tool-run-group
 interface Call {
   id: string;
   symbol: string;
+  name?: string;
 }
 
 describe("tool cards when a provider repeats tool-call ids", () => {
@@ -86,6 +87,57 @@ describe("tool cards when a provider repeats tool-call ids", () => {
     expect(runs.flatMap((run) => run.steps.map((step) => step.id))).toEqual(["call-a", "call-b"]);
     expect(reloadSteps(entries).map((step) => step.status)).toEqual(["completed", "completed"]);
   });
+
+  it("gives a card the same id live and after a reload", () => {
+    // Live events take sequence numbers after the stored ones, so an id built
+    // from a sequence number would change on reload.
+    const turns = [1, 2, 3].map((turn) => turnEntries(turn, [{ id: "", symbol: "AAPL" }]));
+    const stored = sessionEntriesToChatEvents(turns[0], { sessionId: "s1" });
+    const live = [
+      ...liveTurnEvents(2, [{ id: "", symbol: "AAPL" }]),
+      ...liveTurnEvents(3, [{ id: "", symbol: "AAPL" }]),
+    ];
+    const liveIds = stepIds(stored, live);
+    const reloadIds = stepIds(sessionEntriesToChatEvents(turns.flat(), { sessionId: "s1" }), []);
+
+    expect(liveIds).toEqual(["", "#2", "#3"]);
+    expect(reloadIds).toEqual(liveIds);
+  });
+
+  // Pi runs tools in parallel by default: it emits tool_execution_end in
+  // completion order, then the tool-result messages in call order.
+  it("never swaps the outputs of same-id calls that finish in reverse order", () => {
+    const calls = [
+      { id: "", symbol: "AAPL" },
+      { id: "", symbol: "MSFT" },
+    ];
+
+    expect(steps([], liveTurnEvents(1, calls, { endOrder: [1, 0], stopAfter: "ends" }))).toEqual([
+      { name: "get_stock_quote", symbol: "AAPL", status: "pending", result: null },
+      { name: "get_stock_quote", symbol: "MSFT", status: "pending", result: null },
+    ]);
+    expect(steps([], liveTurnEvents(1, calls, { endOrder: [1, 0] }))).toEqual([
+      { name: "get_stock_quote", symbol: "AAPL", status: "completed", result: "AAPL $101" },
+      { name: "get_stock_quote", symbol: "MSFT", status: "completed", result: "MSFT $102" },
+    ]);
+  });
+
+  it("pairs a same-id result with its call by tool name as soon as it ends", () => {
+    const calls = [
+      { id: "", symbol: "AAPL", name: "get_stock_quote" },
+      { id: "", symbol: "MSFT", name: "get_financials" },
+    ];
+    const expected = [
+      { name: "get_stock_quote", symbol: "AAPL", status: "completed", result: "AAPL $101" },
+      { name: "get_financials", symbol: "MSFT", status: "completed", result: "MSFT $102" },
+    ];
+
+    expect(steps([], liveTurnEvents(1, calls, { endOrder: [1, 0], stopAfter: "ends" }))).toEqual(
+      expected,
+    );
+    expect(steps([], liveTurnEvents(1, calls, { endOrder: [1, 0] }))).toEqual(expected);
+    expect(reloadSteps(turnEntries(1, calls))).toEqual(expected);
+  });
 });
 
 const PRICES: Record<string, number> = { AAPL: 101, MSFT: 102 };
@@ -104,6 +156,11 @@ interface Step {
 
 function isToolRun(row: { type: string }): row is { type: "tool_run"; steps: Step[] } {
   return row.type === "tool_run";
+}
+
+function stepIds(stored: ChatEvent[], live: ChatEvent[]) {
+  const rows = groupToolRuns(chatRowsFromEvents(stored, live, "s1"));
+  return rows.filter(isToolRun).flatMap((run) => run.steps.map((step) => step.id));
 }
 
 function steps(stored: ChatEvent[], live: ChatEvent[]) {
@@ -131,7 +188,11 @@ function turnEntries(turn: number, calls: Call[]): SessionEntry[] {
 }
 
 // The AgentSessionEvents Pi emits for the same turn, through the live adapter.
-function liveTurnEvents(turn: number, calls: Call[]): ChatEvent[] {
+function liveTurnEvents(
+  turn: number,
+  calls: Call[],
+  options: { endOrder?: number[]; stopAfter?: "ends" } = {},
+): ChatEvent[] {
   const events: ChatEvent[] = [];
   const adapter = createLiveChatEventAdapter({
     runId: `run-${turn}`,
@@ -150,20 +211,22 @@ function liveTurnEvents(turn: number, calls: Call[]): ChatEvent[] {
     handle({
       type: "tool_execution_start",
       toolCallId: call.id,
-      toolName: "get_stock_quote",
+      toolName: toolName(call),
       args: { symbol: call.symbol },
     });
   }
-  for (const call of calls) {
+  for (const index of options.endOrder ?? calls.map((_, index) => index)) {
+    const call = calls[index];
     const result = toolResult(call);
     handle({
       type: "tool_execution_end",
       toolCallId: call.id,
-      toolName: "get_stock_quote",
+      toolName: toolName(call),
       result: { content: result.content, details: result.details },
       isError: false,
     });
   }
+  if (options.stopAfter === "ends") return events;
   for (const call of calls) {
     const result = toolResult(call);
     handle({ type: "message_start", message: result });
@@ -175,13 +238,17 @@ function liveTurnEvents(turn: number, calls: Call[]): ChatEvent[] {
   return events;
 }
 
+function toolName(call: Call): string {
+  return call.name ?? "get_stock_quote";
+}
+
 function toolUseReply(calls: Call[]): AssistantMessage {
   return assistant(
     calls.map(
       (call): ToolCall => ({
         type: "toolCall",
         id: call.id,
-        name: "get_stock_quote",
+        name: toolName(call),
         arguments: { symbol: call.symbol },
       }),
     ),
@@ -198,7 +265,7 @@ function toolResult(call: Call): Extract<Message, { role: "toolResult" }> {
   return {
     role: "toolResult",
     toolCallId: call.id,
-    toolName: "get_stock_quote",
+    toolName: toolName(call),
     content: [{ type: "text", text: `${call.symbol} $${PRICES[call.symbol]}` }],
     details: { symbol: call.symbol, price: PRICES[call.symbol] },
     isError: false,
