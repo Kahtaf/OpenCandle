@@ -122,6 +122,22 @@ function setValue(input: HTMLInputElement, value: string) {
 }
 
 describe("Settings model section", () => {
+  it("keeps the key form after a save and reports the model state on the panel", () => {
+    // The hosted smoke saves a key here and must not wait for the form to
+    // close: Settings keeps it open, so it waits on the reported state.
+    renderSection({ modelSetup: { ...READY_SETUP, requirement: "api_key", currentModel: "" } });
+    chooseProvider("OpenAI");
+    expect(query('[data-slot="connect-model-panel"]')?.getAttribute("data-requirement")).toBe(
+      "api_key",
+    );
+
+    renderSection();
+    expect(keyInput()).toBeTruthy();
+    expect(query('[data-slot="connect-model-panel"]')?.getAttribute("data-requirement")).toBe(
+      "ready",
+    );
+  });
+
   it("is the registered component for the model section", () => {
     expect(settingsSectionRegistry.model.Component).toBe(ModelSection);
   });

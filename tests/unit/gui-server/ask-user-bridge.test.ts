@@ -37,6 +37,16 @@ describe("GUI ask_user bridge", () => {
     });
   });
 
+  it("records the tool call that asked, so the card can stay with that turn", () => {
+    const bridge = createAskUserBridge({ broadcast: vi.fn(), getSessionId: () => "session-1" });
+    void bridge.ask({ question: "Proceed?", questionType: "confirm" }, { toolCallId: "call-3" });
+    void bridge.ask({ question: "Proceed?", questionType: "confirm" });
+
+    const [asked, unattributed] = bridge.getPrompts();
+    expect(asked.toolCallId).toBe("call-3");
+    expect(unattributed).not.toHaveProperty("toolCallId");
+  });
+
   it("cancels a pending prompt", async () => {
     const bridge = createAskUserBridge({ broadcast: vi.fn(), getSessionId: () => "session-1" });
     const pending = bridge.ask({ question: "Proceed?", questionType: "confirm" });

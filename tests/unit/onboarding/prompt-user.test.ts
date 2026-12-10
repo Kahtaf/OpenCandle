@@ -229,6 +229,24 @@ describe("promptUser — abort signal", () => {
     });
   });
 
+  it("forwards the asking tool call id to the injected handler", async () => {
+    const handler: AskUserHandler = vi.fn(async () => ({ answer: "a", cancelled: false }));
+    const controller = new AbortController();
+
+    await promptUser(
+      { hasUI: false, ui: {} } as any,
+      { question: "Q", questionType: "select", options: ["a"] },
+      handler,
+      controller.signal,
+      "call-7",
+    );
+
+    expect(handler).toHaveBeenCalledWith(expect.objectContaining({ question: "Q" }), {
+      signal: controller.signal,
+      toolCallId: "call-7",
+    });
+  });
+
   it("dismisses the TUI dialog and reports cancelled when the run is stopped", async () => {
     const controller = new AbortController();
     const ui = createUi();
