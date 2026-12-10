@@ -107,8 +107,8 @@ export function resolveCodexBinary({
   return null;
 }
 
-function defaultRunCommand() {
-  const binary = resolveCodexBinary();
+function defaultRunCommand(env = process.env) {
+  const binary = resolveCodexBinary({ env });
   if (!binary)
     return { status: null, error: Object.assign(new Error("codex not found"), { code: "ENOENT" }) };
   // Codex installed through npm is a `.cmd` shim on Windows, which cannot be
@@ -119,9 +119,9 @@ function defaultRunCommand() {
   return spawnSync(binary, ["--version"], { encoding: "utf8" });
 }
 
-/** Read the version of the Codex CLI that autoreview will run. */
-export function getCodexVersion({ runCommand = defaultRunCommand } = {}) {
-  const result = runCommand();
+/** Read the version of the Codex CLI that autoreview will run (resolved from `env`). */
+export function getCodexVersion({ runCommand = defaultRunCommand, env = process.env } = {}) {
+  const result = runCommand(env);
   if (result.error) {
     return result.error.code === "ENOENT" ? { status: "missing" } : { status: "unknown" };
   }
@@ -130,14 +130,66 @@ export function getCodexVersion({ runCommand = defaultRunCommand } = {}) {
   return version ? { status: "ok", version } : { status: "unknown" };
 }
 
+const REVIEWER_OPTIONS = ["--engine", "--reviewers", "--panel"];
+
 /**
- * Whether review:pr will run the Codex engine. Autoreview defaults to Codex but
- * honors AUTOREVIEW_ENGINE (claude, droid, copilot), where the keyed
- * `codex=gpt-6.1-sol` model does not apply and Codex need not be installed.
+ * Last value of a forwarded `--name value` or `--name=value` option, or
+ * undefined. Like argparse, a later occurrence overrides an earlier one.
  */
-export function reviewUsesCodex(env = process.env) {
-  const engine = env.AUTOREVIEW_ENGINE;
+function lastOptionValue(args, name) {
+  let value;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === name && index + 1 < args.length) {
+      value = args[index + 1];
+      index += 1;
+    } else if (arg.startsWith(`${name}=`)) {
+      value = arg.slice(name.length + 1);
+    }
+  }
+  return value;
+}
+
+/**
+ * Whether review:pr will run the Codex engine, mirroring autoreview's
+ * `reviewer_args()`: `--reviewers` (engine of each `engine[:model[:thinking]]`
+ * token, or `all`) wins; otherwise `--panel` adds codex and claude to the
+ * engine; otherwise the single engine runs. The engine is the last forwarded
+ * `--engine`, else AUTOREVIEW_ENGINE, else codex. Non-Codex engines ignore the
+ * keyed `codex=gpt-6.1-sol` model and need no Codex install. Autoreview's
+ * argparse also accepts unambiguous option prefixes (`--rev`, `--pan`); those
+ * cannot be resolved here, so they run the check.
+ */
+export function reviewUsesCodex(env = process.env, args = []) {
+  const abbreviated = args.some((arg) => {
+    const name = arg.split("=", 1)[0];
+    return (
+      name.length > 2 &&
+      REVIEWER_OPTIONS.some((option) => option !== name && option.startsWith(name))
+    );
+  });
+  if (abbreviated) return true;
+  const reviewers = lastOptionValue(args, "--reviewers");
+  if (reviewers) {
+    const engines = reviewers
+      .split(",")
+      .map((token) => token.trim())
+      .filter(Boolean)
+      .map((token) => token.split(":")[0].trim());
+    return engines.includes("codex") || (engines.length === 1 && engines[0] === "all");
+  }
+  if (args.includes("--panel")) return true;
+  const engine = lastOptionValue(args, "--engine") ?? env.AUTOREVIEW_ENGINE;
   return !engine || engine === "codex";
+}
+
+/**
+ * The environment to probe Codex with: a forwarded `--codex-bin` overrides
+ * CODEX_BIN, as it does in autoreview.
+ */
+export function reviewCodexEnv(env = process.env, args = []) {
+  const codexBin = lastOptionValue(args, "--codex-bin");
+  return codexBin === undefined ? env : { ...env, CODEX_BIN: codexBin };
 }
 
 /** Check the installed Codex CLI against `minVersion`. */
