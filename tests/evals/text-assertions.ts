@@ -37,6 +37,24 @@ const REJECTING_CUE = new RegExp(
 );
 
 /**
+ * A negation directly in front of a negating cue cancels it ("no reason not to
+ * buy", "you can't not open"): the phrase is affirmed, not rejected. Up to two
+ * words may sit between them, but a coordinator ("not now and not a covered
+ * call") starts a separate negation.
+ */
+const NEGATED_NEGATION =
+  /\b(?:no|not|never|nothing|cannot|can't|won't|don't|doesn't|didn't|isn't|aren't|wouldn't|shouldn't|couldn't)(?:[\s-]+(?!(?:and|or|but|nor|yet)\b)[\w'’]+){0,2}[\s-]+$/i;
+const NEGATING_CUE =
+  /^(?:no|not|never|without|nor|isn't|aren't|wasn't|weren't|doesn't|don't|won't|cannot|can't)\b/i;
+
+function rejectedByCue(clause: string): boolean {
+  const cue = REJECTING_CUE.exec(clause);
+  if (!cue) return false;
+  const cueText = clause.slice(cue.index);
+  return !(NEGATING_CUE.test(cueText) && NEGATED_NEGATION.test(clause.slice(0, cue.index)));
+}
+
+/**
  * A rejection that follows the forbidden phrase in its clause: "a covered call
  * is not appropriate here", "a bull call spread won't protect your shares",
  * "a covered call would be the wrong tool". A trailing negation that does not
@@ -113,11 +131,12 @@ export function hasUnnegatedMarker(
  * True when at least one occurrence of a forbidden `pattern` is affirmed: not
  * rejected by a negation or contrast cue in the same clause ("not a covered
  * call", "rather than a bull call", "you don't need to share a budget") or by
- * a rejection right after it ("a covered call is not appropriate here").
+ * a rejection right after it ("a covered call is not appropriate here"). A
+ * negated negation ("no reason not to buy") affirms the phrase.
  */
 export function affirmsForbidden(text: string, pattern: RegExp): boolean {
   for (const { index, end } of occurrences(text, pattern)) {
-    if (REJECTING_CUE.test(text.slice(clauseStart(text, index), index))) continue;
+    if (rejectedByCue(text.slice(clauseStart(text, index), index))) continue;
     if (TRAILING_REJECTION.test(text.slice(end))) continue;
     return true;
   }
