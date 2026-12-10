@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { RateLimitedError } from "../../../src/infra/http-client.js";
 import { ALPHA_VANTAGE_RATE_LIMIT, RateLimiter } from "../../../src/infra/rate-limiter.js";
-import { runWithToolStatus } from "../../../src/infra/throttle.js";
+import { RunThrottle, runWithRunThrottle, runWithToolStatus } from "../../../src/infra/throttle.js";
 
 describe("RateLimiter", () => {
   it("allows requests within limit", async () => {
@@ -36,6 +37,29 @@ describe("RateLimiter", () => {
       ]);
       await vi.advanceTimersByTimeAsync(36_000);
       await Promise.all(queued);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails at once, taking no slot, for a URL whose host the run is cooling down (#373)", async () => {
+    vi.useFakeTimers();
+    try {
+      const limiter = new RateLimiter();
+      limiter.configure("slow", 1, 5 / 60, "Slow API");
+      const throttle = new RunThrottle();
+      throttle.startCooldown("api.slow.example", 20_000);
+
+      await expect(
+        runWithRunThrottle(throttle, () => limiter.acquire("slow", "https://api.slow.example/v1")),
+      ).rejects.toThrow(
+        new RateLimitedError(
+          "Slow API",
+          "rate limit: skipped while it cools down for 20s after a 429",
+        ),
+      );
+      // The slot is still free for a call to another host.
+      await runWithRunThrottle(throttle, () => limiter.acquire("slow", "https://other.example/"));
     } finally {
       vi.useRealTimers();
     }

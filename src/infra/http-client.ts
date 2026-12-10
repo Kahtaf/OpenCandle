@@ -3,6 +3,7 @@ import {
   currentRunThrottle,
   DEFAULT_RATE_LIMIT_COOLDOWN_MS,
   formatWaitSeconds,
+  MIN_RATE_LIMIT_RETRY_MS,
   reportToolStatus,
 } from "./throttle.js";
 
@@ -47,6 +48,22 @@ export class RateLimitedError extends HttpError {
   }
 }
 
+/**
+ * Fails at once with `RateLimitedError` while the current run skips `url`'s
+ * host after a 429. Callers that queue for a rate-limit slot check this first,
+ * so a call to a cooling-down host neither waits for a slot nor reaches it.
+ */
+export function throwIfHostCoolingDown(url: string, providerName?: string): void {
+  const host = hostOf(url);
+  const coolingMs = currentRunThrottle()?.cooldownRemainingMs(host) ?? 0;
+  if (coolingMs > 0) {
+    throw new RateLimitedError(
+      providerName ?? host,
+      `rate limit: skipped while it cools down for ${formatWaitSeconds(coolingMs)} after a 429`,
+    );
+  }
+}
+
 export async function httpGet<T>(url: string, options: HttpClientOptions = {}): Promise<T> {
   return httpRequest<T>(url, { ...options, method: "GET" });
 }
@@ -81,13 +98,7 @@ async function httpRequest<T>(url: string, options: HttpRequestOptions): Promise
   const throttle = currentRunThrottle();
   const host = hostOf(url);
   const providerName = opts.providerName ?? host;
-  const coolingMs = throttle?.cooldownRemainingMs(host) ?? 0;
-  if (coolingMs > 0) {
-    throw new RateLimitedError(
-      providerName,
-      `rate limit: skipped while it cools down for ${formatWaitSeconds(coolingMs)} after a 429`,
-    );
-  }
+  throwIfHostCoolingDown(url, providerName);
   let lastError: Error | undefined;
 
   for (let attempt = 0; attempt <= opts.maxRetries; attempt++) {
@@ -126,7 +137,10 @@ async function httpRequest<T>(url: string, options: HttpRequestOptions): Promise
         const throttled = error instanceof HttpError && error.status === 429;
         retryDelayMs =
           throttled && error.retryAfterMs !== undefined
-            ? capRetryAfterMs(error.retryAfterMs, opts.maxRetryAfterMs)
+            ? capRetryAfterMs(
+                Math.max(error.retryAfterMs, MIN_RATE_LIMIT_RETRY_MS),
+                opts.maxRetryAfterMs,
+              )
             : throttled && opts.rateLimitDelayMs !== undefined
               ? opts.rateLimitDelayMs
               : opts.retryDelayMs * (attempt + 1);
@@ -179,9 +193,11 @@ function parseRetryAfterMs(value: string | null): number | undefined {
   const trimmed = value.trim();
   if (trimmed.length === 0) return undefined;
 
+  // 0, a negative number and a past date all mean "no wait": 0 here, which
+  // the retry and cooldown floors then raise.
   const seconds = Number(trimmed);
-  if (Number.isFinite(seconds) && seconds >= 0) {
-    return seconds * 1000;
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
   }
 
   const dateMs = Date.parse(trimmed);

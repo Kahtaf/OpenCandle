@@ -262,7 +262,10 @@ describe("provider status lines (#373)", () => {
       description: "Fetches from a provider that throttles once",
       parameters: Type.Object({}),
       execute: async () => {
-        await httpGet("https://api.example.com/data", { providerName: "Example" });
+        await httpGet("https://api.example.com/data", {
+          providerName: "Example",
+          maxRetryAfterMs: 1,
+        });
         return { content: [{ type: "text", text: "done" }], details: {} };
       },
     } as never);

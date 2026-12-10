@@ -168,6 +168,118 @@ describe("provider throttling within one run (#373)", () => {
     ).resolves.toMatchObject({ status: "ok" });
   });
 
+  /** Takes every keyless CoinGecko token, so the next call must queue for a slot. */
+  async function drainCoinGeckoBucket() {
+    for (let index = 0; index < 5; index++) await rateLimiter.acquire("coingecko");
+  }
+
+  function settle<T>(promise: Promise<T>) {
+    const state: { value?: T } = {};
+    void promise.then((value) => {
+      state.value = value;
+    });
+    return state;
+  }
+
+  it("skips a cooling-down host at once instead of queueing for a request slot", async () => {
+    const run = newRun();
+    await drainCoinGeckoBucket();
+    run.throttle.startCooldown("api.coingecko.com", 30_000);
+    globalThis.fetch = vi.fn().mockResolvedValue(okResponse(priceFixture));
+    const statuses: string[] = [];
+
+    const call = settle(
+      runWithToolStatus(
+        (text) => statuses.push(text),
+        () => inRun(run, () => wrapProvider("coingecko", () => getCryptoPrice("bitcoin"))),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(call.value).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("CoinGecko rate limit: skipped while it cools down for 30s"),
+    });
+    expect(statuses).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("skips a queued call when the host starts cooling down during its wait", async () => {
+    const run = newRun();
+    await drainCoinGeckoBucket();
+    globalThis.fetch = vi.fn().mockResolvedValue(okResponse(ohlcFixture));
+
+    const call = settle(
+      inRun(run, () => wrapProvider("coingecko", () => getCryptoHistory("bitcoin", 7))),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    run.throttle.startCooldown("api.coingecko.com", 60_000);
+    await vi.advanceTimersByTimeAsync(12_000);
+
+    expect(call.value).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("skipped while it cools down"),
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("still serves stale cache when a cooling-down host is skipped", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(okResponse(priceFixture));
+    await getCryptoPrice("bitcoin");
+    // Past the quote TTL, within the stale limit.
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    const run = newRun();
+    await drainCoinGeckoBucket();
+    run.throttle.startCooldown("api.coingecko.com", 30_000);
+
+    const call = settle(
+      inRun(run, () => wrapProvider("coingecko", () => getCryptoPrice("bitcoin"))),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(call.value).toMatchObject({ status: "ok", stale: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the demo key, never its value, when CoinGecko rejects it", async () => {
+    vi.stubEnv("COINGECKO_DEMO_API_KEY", "CG-zq81Xv04Lm77");
+    for (const status of [401, 403]) {
+      cache.clear();
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status,
+        statusText: status === 401 ? "Unauthorized" : "Forbidden",
+        headers: { get: () => null },
+        text: async () => '{"error":"invalid api key CG-zq81Xv04Lm77"}',
+      });
+
+      const result = await wrapProvider("coingecko", () => getCryptoPrice("bitcoin"));
+
+      expect(result).toMatchObject({
+        status: "unavailable",
+        reason: `HTTP ${status} ${status === 401 ? "Unauthorized" : "Forbidden"}: CoinGecko rejected the configured demo API key (COINGECKO_DEMO_API_KEY)`,
+      });
+      expect(JSON.stringify(result)).not.toContain("CG-zq81Xv04Lm77");
+    }
+  });
+
+  it("keeps a plain 401 message without a demo key", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      statusText: "Unauthorized",
+      headers: { get: () => null },
+      text: async () => "",
+    });
+
+    await expect(
+      wrapProvider("coingecko", () => getCryptoHistory("bitcoin", 7)),
+    ).resolves.toMatchObject({
+      status: "unavailable",
+      reason: "HTTP 401 Unauthorized",
+    });
+  });
+
   it("shows a status line while a call queues for a CoinGecko request slot", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(okResponse(ohlcFixture));
     const statuses: string[] = [];

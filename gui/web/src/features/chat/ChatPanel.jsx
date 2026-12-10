@@ -1096,18 +1096,22 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
   const runs = [...liveState.runs.values()];
   const activeRun = runs.find((run) => run.status === "running") || runs.at(-1);
   const thinking = activeRun ? thinkingForRun(liveState, activeRun) : undefined;
-  const activeTool = [...liveState.tools.values()].find((tool) => tool.status === "running");
+  const runningTools = [...liveState.tools.values()].filter((tool) => tool.status === "running");
+  const activeTool = runningTools[0];
   const assistantText = liveState.messages.some(
     (message) => message.role === "assistant" && message.text.trim(),
   );
 
   // A running tool's status line (a provider rate-limit wait) is newer than
-  // any thinking the model did before calling it.
-  const toolStatus = activeTool ? latestToolStatus(activeTool) : undefined;
-  if (toolStatus) {
+  // any thinking the model did before calling it, and explains a slow run
+  // better than another running tool's name.
+  const statusTool = runningTools
+    .map((tool) => ({ tool, status: latestToolStatus(tool) }))
+    .find(({ status }) => status);
+  if (statusTool) {
     return {
       status: "pending",
-      label: `${friendlyToolName(activeTool.name)}: ${toolStatus}`,
+      label: `${friendlyToolName(statusTool.tool.name)}: ${statusTool.status}`,
       thinkingText: "",
     };
   }

@@ -1,3 +1,4 @@
+import { throwIfHostCoolingDown } from "./http-client.js";
 import { formatWaitSeconds, reportToolStatus } from "./throttle.js";
 
 /** Shortest queue wait worth a status line on the waiting tool. */
@@ -25,23 +26,36 @@ export const ALPHA_VANTAGE_RATE_LIMIT = {
 export class RateLimiter {
   private buckets = new Map<string, Bucket>();
 
-  configure(provider: string, maxTokens: number, refillRate: number, label = provider): void {
+  /**
+   * `label` is the provider's display name in status lines. Re-configuring a
+   * bucket without one keeps its current label.
+   */
+  configure(provider: string, maxTokens: number, refillRate: number, label?: string): void {
+    const existingLabel = this.buckets.get(provider)?.label;
     this.buckets.set(provider, {
       tokens: maxTokens,
       lastRefill: Date.now(),
       config: { maxTokens, refillRate },
-      label,
+      label: label ?? existingLabel ?? provider,
       waiting: 0,
     });
   }
 
-  async acquire(provider: string): Promise<void> {
+  /**
+   * Waits for a request slot. Pass the request's `url` when the HTTP client
+   * makes it: while the current run skips that host after a 429, the call
+   * then fails at once, before and after any wait, instead of queueing for a
+   * slot only to be skipped (or to reach the host again once its wait ends).
+   */
+  async acquire(provider: string, url?: string): Promise<void> {
     const bucket = this.buckets.get(provider);
+    if (url) throwIfHostCoolingDown(url, bucket?.label);
     if (!bucket) return; // No limit configured
 
     let queued = false;
     try {
       while (true) {
+        if (queued && url) throwIfHostCoolingDown(url, bucket.label);
         this.refill(bucket);
 
         if (bucket.tokens >= 1) {
@@ -89,24 +103,25 @@ rateLimiter.configure("coingecko", 5, 5 / 60, "CoinGecko"); // 5 burst, 5 req/mi
 // A demo key (COINGECKO_DEMO_API_KEY) allows a stable 100 calls/min
 // (coingecko.com/en/api/pricing). 10 burst + 90/min never passes 100 in a minute.
 rateLimiter.configure("coingecko_demo", 10, 90 / 60, "CoinGecko"); // 10 burst, 90 req/min
-rateLimiter.configure("feargreed", 1, 1);
+rateLimiter.configure("feargreed", 1, 1, "Fear & Greed Index");
 rateLimiter.configure(
   "alphavantage",
   ALPHA_VANTAGE_RATE_LIMIT.maxTokens,
   ALPHA_VANTAGE_RATE_LIMIT.refillRate,
+  "Alpha Vantage",
 ); // 5 req/min (free tier)
-rateLimiter.configure("fred", 120, 2); // 120 req/min
-rateLimiter.configure("twitter", 5, 0.167); // 5 req, ~10 req/min
-rateLimiter.configure("reddit", 5, 0.167); // 5 req, ~10 req/min
-rateLimiter.configure("reddit_comments", 10, 0.5); // 10 req, ~30 req/min
-rateLimiter.configure("ddg", 3, 0.1); // 3 req, ~6 req/min
-rateLimiter.configure("brave_search", 5, 0.083); // 5 req, ~5 req/min
-rateLimiter.configure("exa", 5, 0.1); // 5 req, ~6 req/min
-rateLimiter.configure("finnhub", 60, 1); // 60 req/min (free tier)
+rateLimiter.configure("fred", 120, 2, "FRED"); // 120 req/min
+rateLimiter.configure("twitter", 5, 0.167, "X / Twitter"); // 5 req, ~10 req/min
+rateLimiter.configure("reddit", 5, 0.167, "Reddit"); // 5 req, ~10 req/min
+rateLimiter.configure("reddit_comments", 10, 0.5, "Reddit"); // 10 req, ~30 req/min
+rateLimiter.configure("ddg", 3, 0.1, "DuckDuckGo"); // 3 req, ~6 req/min
+rateLimiter.configure("brave_search", 5, 0.083, "Brave Search"); // 5 req, ~5 req/min
+rateLimiter.configure("exa", 5, 0.1, "Exa"); // 5 req, ~6 req/min
+rateLimiter.configure("finnhub", 60, 1, "Finnhub"); // 60 req/min (free tier)
 rateLimiter.configure("ticker_line", 10, 5); // 10 request burst, 5 req/s sustained
 // TradingView scanner is undocumented; keep usage batch-first and paced.
-rateLimiter.configure("tradingview", 5, 1); // 5 burst, 1 req/s sustained
-rateLimiter.configure("polymarket", 10, 5); // 10 burst, 5 req/s sustained
+rateLimiter.configure("tradingview", 5, 1, "TradingView Scanner"); // 5 burst, 1 req/s sustained
+rateLimiter.configure("polymarket", 10, 5, "Polymarket"); // 10 burst, 5 req/s sustained
 // SEC EDGAR fair-access guideline is 10 req/s; stay below it.
-rateLimiter.configure("sec_edgar", 5, 5); // 5 burst, 5 req/s sustained
-rateLimiter.configure("lse", 1, 1); // v3 free tier: pace at 60 req/min without a burst
+rateLimiter.configure("sec_edgar", 5, 5, "SEC EDGAR"); // 5 burst, 5 req/s sustained
+rateLimiter.configure("lse", 1, 1, "London Strategic Edge"); // v3 free tier: pace at 60 req/min without a burst

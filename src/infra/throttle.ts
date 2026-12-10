@@ -10,6 +10,13 @@ export const RUN_THROTTLE_WAIT_BUDGET_MS = 120_000;
 export const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 30_000;
 /** Longest cooldown a Retry-After can ask for within a run. */
 export const MAX_RATE_LIMIT_COOLDOWN_MS = 60_000;
+/**
+ * Shortest wait before retrying a 429, up to the caller's Retry-After cap. A
+ * Retry-After of 0, below 0 or in the past would otherwise retry at once.
+ */
+export const MIN_RATE_LIMIT_RETRY_MS = 2_000;
+/** Shortest time a run skips a host after a call to it ends rate limited. */
+export const MIN_RATE_LIMIT_COOLDOWN_MS = 5_000;
 
 /**
  * Throttle state shared by every provider call of one run: the 429 wait
@@ -20,7 +27,14 @@ export class RunThrottle {
   private spentMs = 0;
   private readonly cooldownUntil = new Map<string, number>();
 
-  constructor(readonly budgetMs: number = RUN_THROTTLE_WAIT_BUDGET_MS) {}
+  /**
+   * `now` is a monotonic clock in ms, so a wall clock set backwards never
+   * stretches a cooldown.
+   */
+  constructor(
+    readonly budgetMs: number = RUN_THROTTLE_WAIT_BUDGET_MS,
+    private readonly now: () => number = () => performance.now(),
+  ) {}
 
   /** Claims `waitMs` of the run's budget; false, claiming nothing, when it cannot cover it. */
   claimWait(waitMs: number): boolean {
@@ -30,12 +44,17 @@ export class RunThrottle {
   }
 
   startCooldown(host: string, cooldownMs: number): void {
-    const until = Date.now() + Math.min(Math.max(0, cooldownMs), MAX_RATE_LIMIT_COOLDOWN_MS);
+    const clamped = Math.min(
+      Math.max(MIN_RATE_LIMIT_COOLDOWN_MS, cooldownMs),
+      MAX_RATE_LIMIT_COOLDOWN_MS,
+    );
+    const until = this.now() + clamped;
     if (until > (this.cooldownUntil.get(host) ?? 0)) this.cooldownUntil.set(host, until);
   }
 
   cooldownRemainingMs(host: string): number {
-    return Math.max(0, (this.cooldownUntil.get(host) ?? 0) - Date.now());
+    const until = this.cooldownUntil.get(host);
+    return until === undefined ? 0 : Math.max(0, until - this.now());
   }
 }
 

@@ -67,7 +67,7 @@ export async function getOverview(symbol: string, apiKey: string): Promise<Compa
   }
 
   try {
-    await rateLimiter.acquire("alphavantage");
+    await rateLimiter.acquire("alphavantage", BASE_URL);
 
     const url = buildUrl("OVERVIEW", { symbol }, apiKey);
     const data = await httpGet<Record<string, string>>(url);
@@ -255,7 +255,7 @@ async function fetchEarningsPayload(symbol: string, apiKey: string): Promise<unk
 }
 
 async function fetchStatement<T>(fn: string, symbol: string, apiKey: string): Promise<T> {
-  await rateLimiter.acquire("alphavantage");
+  await rateLimiter.acquire("alphavantage", BASE_URL);
   const url = buildUrl(fn, { symbol }, apiKey);
   const data = await httpGet<T>(url);
   throwIfApiMessage(data);
@@ -268,7 +268,7 @@ export async function getGlobalQuote(symbol: string, apiKey: string): Promise<St
   if (cached) return cached;
 
   try {
-    await rateLimiter.acquire("alphavantage");
+    await rateLimiter.acquire("alphavantage", BASE_URL);
 
     const url = buildUrl("GLOBAL_QUOTE", { symbol }, apiKey);
     const data = await httpGet<{ "Global Quote": Record<string, string> }>(url);
@@ -323,7 +323,7 @@ export async function getDailyHistory(
   if (cached) return cached;
 
   try {
-    await rateLimiter.acquire("alphavantage");
+    await rateLimiter.acquire("alphavantage", BASE_URL);
 
     // compact = last 100 data points, full = full 20+ year history
     const daysNeeded = rangeToDays(range);
