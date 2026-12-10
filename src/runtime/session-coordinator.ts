@@ -33,6 +33,7 @@ import { type FallbackContext, PromptContextBuilder } from "../prompts/context-b
 import type { SymbolValidationCache } from "../prompts/symbol-preflight.js";
 import type { RouterRouteKind } from "../routing/router-types.js";
 import type { ResolvedTurnContext } from "../routing/turn-context.js";
+import { dcfCurrencyDisclosure, latestDcfOutcomes } from "./dcf-currency-notice.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
 import { EVIDENCE_GAP_NOTICE_TYPE, withEvidenceGaps } from "./evidence-gap-notice.js";
@@ -51,6 +52,7 @@ import type { StateDatabase } from "./state-database.js";
 import {
   extractAssetIdentity,
   extractAssetMix,
+  extractDcfCurrencyRefusal,
   extractOptionChainSummary,
   serializeToolValue,
   truncateToolValue,
@@ -657,6 +659,8 @@ export class SessionCoordinator {
     this.activeWorkflowRunRef = runRef;
     // Disclosures of evidence gaps that steps completed with, in step order.
     const evidenceGaps: string[] = [];
+    // The DCF currency disclosure in evidenceGaps per symbol, from its latest DCF.
+    const dcfGapBySymbol = new Map<string, string>();
 
     // Start the runner in the background for state tracking
     const stepDefs = toStepDefinitions(definition.steps);
@@ -836,6 +840,32 @@ export class SessionCoordinator {
                 ? outputValidation?.record?.(rawText, finalValidationContext)
                 : undefined;
             if (outputRecord) pi.appendEntry(outputRecord.customType, outputRecord.data);
+
+            // A DCF that refused a currency comparison is an evidence gap: later
+            // steps are told not to fill it in, and the run ends with the notice.
+            // A later DCF for the same symbol supersedes it, so a success drops it.
+            for (const [symbol, refusal] of latestDcfOutcomes(output.evidence)) {
+              const previous = dcfGapBySymbol.get(symbol);
+              const disclosure = refusal ? dcfCurrencyDisclosure(refusal) : undefined;
+              if (previous === disclosure) continue;
+              if (previous !== undefined) {
+                evidenceGaps.splice(evidenceGaps.indexOf(previous), 1);
+                dcfGapBySymbol.delete(symbol);
+                this.appendWorkflowEvent(pi, "evidence_gap_resolved", {
+                  stepType: step.stepType,
+                  errors: ["dcf_currency_refused"],
+                  disclosure: previous,
+                });
+              }
+              if (disclosure === undefined) continue;
+              this.appendWorkflowEvent(pi, "evidence_gap_disclosed", {
+                stepType: step.stepType,
+                errors: ["dcf_currency_refused"],
+                disclosure,
+              });
+              evidenceGaps.push(disclosure);
+              dcfGapBySymbol.set(symbol, disclosure);
+            }
 
             for (const record of output.evidence) {
               const value = isPlainObject(record.value) ? record.value : {};
@@ -1249,7 +1279,10 @@ function toolEvidenceRecord(input: {
   const quoteStatus = extractQuoteStatusSummary(input.result);
   const asset = extractAssetIdentity(input.result);
   const assetMix = extractAssetMix(input.result);
-  const optionChain = extractOptionChainSummary(input.result);
+  const optionChain =
+    input.tool === "get_option_chain" ? extractOptionChainSummary(input.result) : undefined;
+  const dcfCurrencyRefusal =
+    input.tool === "compute_dcf" ? extractDcfCurrencyRefusal(input.result) : undefined;
   return {
     label: `tool:${input.tool}`,
     value: {
@@ -1261,6 +1294,7 @@ function toolEvidenceRecord(input: {
       ...(asset ? { asset } : {}),
       ...(assetMix ? { assetMix } : {}),
       ...(optionChain ? { optionChain } : {}),
+      ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
       resultDigest: {
         preview: truncateToolValue(serializedResult, 500),
         totalLength: serializedResult.length,

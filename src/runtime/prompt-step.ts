@@ -6,6 +6,7 @@ import { extractQuoteStatusSummary } from "./quote-freshness.js";
 import {
   extractAssetIdentity,
   extractAssetMix,
+  extractDcfCurrencyRefusal,
   extractOptionChainSummary,
   serializeToolValue,
   truncateToolValue,
@@ -208,7 +209,10 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
     const quoteStatus = extractQuoteStatusSummary(resultValue);
     const asset = extractAssetIdentity(resultValue);
     const assetMix = extractAssetMix(resultValue);
-    const optionChain = extractOptionChainSummary(resultValue);
+    const optionChain =
+      tool === "get_option_chain" ? extractOptionChainSummary(resultValue) : undefined;
+    const dcfCurrencyRefusal =
+      tool === "compute_dcf" ? extractDcfCurrencyRefusal(resultValue) : undefined;
     const serializedResult = serializeToolValue(resultValue);
     evidence.push({
       label: `tool:${tool}`,
@@ -225,6 +229,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
         ...(asset ? { asset } : {}),
         ...(assetMix ? { assetMix } : {}),
         ...(optionChain ? { optionChain } : {}),
+        ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
         resultDigest: {
           preview: truncateToolValue(serializedResult, 500),
           totalLength: serializedResult.length,

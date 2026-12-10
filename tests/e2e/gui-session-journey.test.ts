@@ -13,6 +13,9 @@ import {
   createHoldGate,
   createJourneyModelScript,
   MODEL_FAILURE_PROMPT,
+  OVERFLOW_ANSWER,
+  OVERFLOW_PROMPT,
+  OVERFLOW_SETUP_PROMPT,
   PREFERENCE_PROMPT,
   QUOTE_PROMPT,
   SECOND_PROMPT,
@@ -1356,6 +1359,92 @@ describe("GUI session journey", () => {
     expect(sessionIdFromUrl(page)).toBe(sessionId);
     await expectVisible(page.getByText(SETUP_STOP_PROMPT).first(), 30_000);
     await expectStoppedTurn(page);
+  }, 120_000);
+});
+
+describe("GUI session journey: silent context overflow", () => {
+  const EMPTY_REPLY_CARD = "Model response ended without visible text or tool calls.";
+  let summaryHold = createHoldGate();
+  const overflowAgain = { value: false };
+
+  beforeEach(async () => {
+    summaryHold = createHoldGate();
+    overflowAgain.value = false;
+    harness = await startGuiJourneyHarness({
+      modelScript: createJourneyModelScript({
+        summaryHold,
+        overflowAgain: () => overflowAgain.value,
+      }),
+      // A short fixture chat stands in for a long one: Pi keeps only the
+      // latest turn and summarizes the rest when the context overflows.
+      compaction: { keepRecentTokens: 200, reserveTokens: 1024 },
+    });
+  });
+
+  afterEach(async () => {
+    summaryHold.release();
+    await harness?.stop();
+  });
+
+  const overflowRequests = () =>
+    harness.modelServer.requests.filter((request) => {
+      const flat = JSON.stringify(request.messages);
+      return (
+        flat.includes(OVERFLOW_PROMPT) &&
+        !flat.includes("routing agent") &&
+        !flat.includes("context summarization assistant") &&
+        !flat.includes("Write a 4-8 word title")
+      );
+    });
+
+  async function overflowAfterOneTurn(page: Page): Promise<string> {
+    await page.goto(harness.baseUrl, { waitUntil: "networkidle" });
+    await submitPrompt(page, OVERFLOW_SETUP_PROMPT);
+    await waitForRunIdle(page);
+    const sessionId = sessionIdFromUrl(page);
+    await submitPrompt(page, OVERFLOW_PROMPT);
+    return sessionId;
+  }
+
+  it("retries once after Pi compacts the overflow and shows only the answer", async () => {
+    const page = harness.page;
+    const sessionId = await overflowAfterOneTurn(page);
+
+    // While Pi compacts, the run is still going: no failure card yet.
+    await waitForCondition(() => summaryHold.waitCount > 0, 30_000);
+    await expectVisible(page.getByRole("button", { name: "Stop response" }));
+    await expect(page.getByText(EMPTY_REPLY_CARD).count()).resolves.toBe(0);
+    summaryHold.release();
+    await expectVisible(page.getByText(OVERFLOW_ANSWER).first(), 60_000);
+    await waitForRunIdle(page);
+    await expect(page.getByText(EMPTY_REPLY_CARD).count()).resolves.toBe(0);
+    expect(overflowRequests()).toHaveLength(2);
+    const retry = overflowRequests()[1]!;
+    expect(retry.messages.at(-1)?.role).toBe("user");
+
+    const entries = harness.readSessionEntries(sessionId) as { type?: string }[];
+    expect(entries.some((entry) => entry.type === "compaction")).toBe(true);
+    expect(entries.some((entry) => entry.type === "context_edit")).toBe(true);
+    await page.reload({ waitUntil: "networkidle" });
+    await expectVisible(page.getByText(OVERFLOW_ANSWER).first(), 30_000);
+    await expect(page.getByText(EMPTY_REPLY_CARD).count()).resolves.toBe(0);
+  }, 120_000);
+
+  it("shows the empty-reply card with Retry when the retry overflows again", async () => {
+    const page = harness.page;
+    overflowAgain.value = true;
+    summaryHold.release();
+    await overflowAfterOneTurn(page);
+
+    await expectVisible(page.getByText(EMPTY_REPLY_CARD).first(), 60_000);
+    await waitForRunIdle(page);
+    await expect(page.getByText(EMPTY_REPLY_CARD).count()).resolves.toBe(1);
+    expect(overflowRequests()).toHaveLength(2);
+
+    overflowAgain.value = false;
+    await page.getByRole("button", { name: "Retry" }).first().click();
+    await expectVisible(page.getByText(OVERFLOW_ANSWER).first(), 60_000);
+    await waitForRunIdle(page);
   }, 120_000);
 });
 

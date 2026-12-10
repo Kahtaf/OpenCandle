@@ -33,6 +33,8 @@ export function writeModelRuntimeConfig(options: {
   apiKey?: string;
   /** Extra model ids served by the same fixture provider. */
   extraModelIds?: string[];
+  /** Pi compaction settings, e.g. a small keepRecentTokens to stand in for a long chat. */
+  compaction?: { keepRecentTokens?: number; reserveTokens?: number };
 }): void {
   const providerId = options.providerId ?? GUI_JOURNEY_PROVIDER_ID;
   const modelId = options.modelId ?? GUI_JOURNEY_MODEL_ID;
@@ -73,6 +75,7 @@ export function writeModelRuntimeConfig(options: {
     defaultModel: modelId,
     // Never prompt about project trust in the isolated child.
     defaultProjectTrust: "never",
+    ...(options.compaction ? { compaction: options.compaction } : {}),
   };
   writeFileSync(join(options.agentDir, "settings.json"), JSON.stringify(settingsJson, null, 2));
 }
