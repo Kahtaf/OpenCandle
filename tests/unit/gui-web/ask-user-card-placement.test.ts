@@ -61,8 +61,11 @@ function cancelledPrompt(id = "ask-user-1", question = QUESTION, toolCallId = "a
   };
 }
 
-function stoppedQuestionTurn(turn: number, question = QUESTION): SessionEntry[] {
-  const callId = `ask-${turn}`;
+function stoppedQuestionTurn(
+  turn: number,
+  question = QUESTION,
+  callId = `ask-${turn}`,
+): SessionEntry[] {
   return [
     entry(`u${turn}`, {
       role: "user",
@@ -219,7 +222,158 @@ describe("ask_user question cards after a GUI server restart", () => {
   });
 });
 
-function openQuestionTurn(turn: number, question = QUESTION): SessionEntry[] {
+describe("ask_user question cards when the model reuses one tool-call id", () => {
+  // Some OpenAI-compatible servers send the same tool-call id every turn (#405).
+  const REUSED = "call-ask-user";
+
+  it("puts the open card after a restart with the newest turn, not the first", () => {
+    renderTranscript(
+      [
+        ...answeredQuestionTurn(1, REUSED),
+        ...answeredQuestionTurn(2, REUSED),
+        ...openQuestionTurn(3, QUESTION, REUSED),
+      ],
+      [{ ...cancelledPrompt("ask-user-1", QUESTION, REUSED), status: "pending" }],
+    );
+
+    const card = positionOf("Under $10,000");
+    expect(card).toBeGreaterThan(positionOf("Plan for turn 2."));
+    expect(card).toBeGreaterThan(positionOf("Rebalance my portfolio"));
+  });
+
+  it("gives each turn's card to that turn when every call has the same id", () => {
+    renderTranscript(
+      [
+        ...stoppedQuestionTurn(1, QUESTION, REUSED),
+        ...answeredQuoteTurn(),
+        ...stoppedQuestionTurn(2, QUESTION, REUSED),
+      ],
+      [
+        cancelledPrompt("ask-user-1", QUESTION, REUSED),
+        cancelledPrompt("ask-user-2", QUESTION, REUSED),
+      ],
+    );
+
+    const first = positionOf("The question was cancelled.");
+    const second = positionOf("The question was cancelled.", first + 1);
+    const quote = positionOf("Apple last traded near its prior close.");
+    expect(first).toBeLessThan(quote);
+    expect(second).toBeGreaterThan(quote);
+  });
+
+  it("keeps a newer same-id turn's card with that turn when an older call has no card", () => {
+    // Restarted after turn 1: only turn 2's (cancelled) question has a card.
+    renderTranscript(
+      [
+        ...stoppedQuestionTurn(1, QUESTION, REUSED),
+        ...stoppedQuestionTurn(2, QUESTION, REUSED),
+        ...answeredQuoteTurn(),
+      ],
+      [cancelledPrompt("ask-user-2", QUESTION, REUSED)],
+    );
+
+    const card = positionOf("The question was cancelled.");
+    const secondTurn = positionOf("Build me a portfolio", positionOf("Build me a portfolio") + 1);
+    expect(card).toBeGreaterThan(secondTurn);
+    expect(card).toBeLessThan(positionOf("Apple last traded near its prior close."));
+  });
+
+  it("keeps an open card at the end while its reused-id call has not streamed in", () => {
+    renderTranscript(
+      [...answeredQuestionTurn(1, REUSED), ...answeredQuoteTurn()],
+      [{ ...cancelledPrompt("ask-user-1", QUESTION, REUSED), status: "pending" }],
+    );
+
+    expect(positionOf("Under $10,000")).toBeGreaterThan(
+      positionOf("Apple last traded near its prior close."),
+    );
+  });
+
+  it("keeps two same-id questions in one turn in call order", () => {
+    renderTranscript(
+      [
+        entry("u1", {
+          role: "user",
+          content: [{ type: "text", text: "Build me a portfolio" }],
+          timestamp: 1,
+        }),
+        entry(
+          "a1",
+          assistant(
+            [
+              {
+                type: "toolCall",
+                id: REUSED,
+                name: "ask_user",
+                arguments: { question: "Which budget?", questionType: "select" },
+              },
+              {
+                type: "toolCall",
+                id: REUSED,
+                name: "ask_user",
+                arguments: { question: "Which horizon?", questionType: "select" },
+              },
+            ],
+            "toolUse",
+          ),
+        ),
+      ],
+      [
+        {
+          ...cancelledPrompt("ask-user-1", "Which budget?", REUSED),
+          status: "pending",
+          options: ["Budget option"],
+        },
+        {
+          ...cancelledPrompt("ask-user-2", "Which horizon?", REUSED),
+          status: "pending",
+          options: ["Horizon option"],
+        },
+      ],
+    );
+
+    expect(positionOf("Budget option")).toBeLessThan(positionOf("Horizon option"));
+  });
+});
+
+function answeredQuestionTurn(turn: number, callId: string): SessionEntry[] {
+  return [
+    entry(`u${turn}`, {
+      role: "user",
+      content: [{ type: "text", text: `Plan request ${turn}` }],
+      timestamp: 1,
+    }),
+    entry(
+      `a${turn}`,
+      assistant(
+        [
+          {
+            type: "toolCall",
+            id: callId,
+            name: "ask_user",
+            arguments: { question: QUESTION, questionType: "select" },
+          },
+        ],
+        "toolUse",
+      ),
+    ),
+    entry(`r${turn}`, {
+      role: "toolResult",
+      toolCallId: callId,
+      toolName: "ask_user",
+      content: [{ type: "text", text: "User answered: Over $10,000" }],
+      isError: false,
+      timestamp: 1,
+    }),
+    entry(`f${turn}`, assistant([{ type: "text", text: `Plan for turn ${turn}.` }], "stop")),
+  ];
+}
+
+function openQuestionTurn(
+  turn: number,
+  question = QUESTION,
+  callId = `ask-${turn}`,
+): SessionEntry[] {
   return [
     entry(`u${turn}`, {
       role: "user",
@@ -232,7 +386,7 @@ function openQuestionTurn(turn: number, question = QUESTION): SessionEntry[] {
         [
           {
             type: "toolCall",
-            id: `ask-${turn}`,
+            id: callId,
             name: "ask_user",
             arguments: { question, questionType: "select" },
           },
