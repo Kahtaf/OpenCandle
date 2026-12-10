@@ -1101,6 +1101,16 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
     (message) => message.role === "assistant" && message.text.trim(),
   );
 
+  // A running tool's status line (a provider rate-limit wait) is newer than
+  // any thinking the model did before calling it.
+  const toolStatus = activeTool ? latestToolStatus(activeTool) : undefined;
+  if (toolStatus) {
+    return {
+      status: "pending",
+      label: `${friendlyToolName(activeTool.name)}: ${toolStatus}`,
+      thinkingText: "",
+    };
+  }
   if (thinking?.text) {
     return {
       status: thinking.status === "completed" ? "completed" : "pending",
@@ -1109,12 +1119,9 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
     };
   }
   if (activeTool) {
-    const toolStatus = latestToolStatus(activeTool);
     return {
       status: "pending",
-      label: toolStatus
-        ? `${friendlyToolName(activeTool.name)}: ${toolStatus}`
-        : `Running ${friendlyToolName(activeTool.name)}…`,
+      label: `Running ${friendlyToolName(activeTool.name)}…`,
       thinkingText: "",
     };
   }

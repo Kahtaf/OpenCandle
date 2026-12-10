@@ -399,6 +399,43 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
   });
 
+  it("shows a tool's rate-limit status ahead of the model's completed thinking (#373)", () => {
+    const html = renderChatPanelHtml({
+      runState: "streaming",
+      liveEvents: [
+        { type: "run.started", sessionId: "session-1", runId: "run-1", seq: 1 },
+        {
+          type: "thinking.delta",
+          sessionId: "session-1",
+          runId: "run-1",
+          text: "Fetching the bitcoin price",
+          seq: 2,
+        },
+        { type: "thinking.completed", sessionId: "session-1", runId: "run-1", seq: 3 },
+        {
+          type: "tool.started",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          messageId: "assistant-1",
+          name: "get_crypto_price",
+          input: { id: "bitcoin" },
+          seq: 4,
+        },
+        {
+          type: "tool.delta",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          chunk: { content: [{ type: "text", text: "CoinGecko rate limit: retrying in 30s" }] },
+          seq: 5,
+        },
+      ],
+    });
+
+    expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
+  });
+
   it("keeps the home surface and a draftable composer behind first-run setup", () => {
     const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
     const html = renderChatPanelHtml({

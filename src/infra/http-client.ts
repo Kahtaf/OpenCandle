@@ -165,11 +165,7 @@ function rateLimitCooldownMs(error: HttpError, opts: HttpClientOptions): number 
 }
 
 function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
+  return URL.canParse(url) ? new URL(url).host : url;
 }
 
 function isRetryableError(error: unknown): boolean {
