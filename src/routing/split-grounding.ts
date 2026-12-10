@@ -39,14 +39,14 @@ const ONES: Record<string, number> = {
   nine: 9,
 };
 const NUMBER_WORD = new RegExp(
-  String.raw`\b(${Object.keys(UNITS).join("|")})(?:[\s-](${Object.keys(ONES).join("|")}))?\b|\b(fifteen|hundred)\b`,
+  String.raw`\b(${Object.keys(UNITS).join("|")})(?:[\s-](${Object.keys(ONES).join("|")}))?\b|\b(fifteen)\b`,
   "gi",
 );
 
 /** "sixty/forty" → "60/40", "twenty-five percent" → "25 percent". */
 function normalizeNumberWords(text: string): string {
   return text.replace(NUMBER_WORD, (_match, tens: string, ones: string, other: string) => {
-    if (other) return other.toLowerCase() === "fifteen" ? "15" : "100";
+    if (other) return "15";
     return String(UNITS[tens.toLowerCase()] + (ones ? ONES[ones.toLowerCase()] : 0));
   });
 }

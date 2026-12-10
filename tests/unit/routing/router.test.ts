@@ -6,7 +6,11 @@ import {
   ROUTE_CAPABILITY_MANIFEST,
   TOOL_BUNDLE_TOOLS,
 } from "../../../src/routing/index.js";
-import { route, validateRouterOutput } from "../../../src/routing/router.js";
+import {
+  postProcessRouterOutput,
+  route,
+  validateRouterOutput,
+} from "../../../src/routing/router.js";
 import { buildRouterPrompt } from "../../../src/routing/router-prompt.js";
 import type {
   RouterInputContext,
@@ -4794,6 +4798,13 @@ describe("lasting asset-scope and horizon preferences from the router (#374 veri
     },
   );
 
+  it("drops an unmarked horizon update when this request states no horizon", async () => {
+    const update = { key: "time_horizon", value: "10y", confidence: "high", source: "inferred" };
+    const result = await preferenceRoute("What horizon do you have saved for me?", {}, [update]);
+
+    expect(result.preference_updates).toEqual([]);
+  });
+
   it("does not keep a this-request horizon update written in other units", async () => {
     const update = {
       key: "time_horizon",
@@ -4879,6 +4890,8 @@ describe("router split grounding in the user's words (#374 verifier)", () => {
     ["Build me a $40k 40/60 stocks/bonds portfolio", { stocks: 60, bonds: 40 }],
     ["Build me a $40k portfolio, 40% stocks and 60% bonds", { stocks: 60, bonds: 40 }],
     ["Build me a $40k 60/40 portfolio", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k stock/bond portfolio, 70/30", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k 60/40 stocks/equities portfolio", { stocks: 60, bonds: 40 }],
     [
       "Build me a $40k portfolio with no more than 10% in any stock, 90% bonds",
       { stocks: 10, bonds: 90 },
@@ -4899,6 +4912,10 @@ describe("router split grounding in the user's words (#374 verifier)", () => {
     ["Build me a $40k sixty/forty stock and bond portfolio", { stocks: 60, bonds: 40 }],
     ["Build me a $40k portfolio, half stocks and half bonds", { stocks: 50, bonds: 50 }],
     ["Build me a $40k 40/60 stocks/bonds portfolio", { stocks: 40, bonds: 60 }],
+    [
+      "Build me a $40k portfolio, eighty-five percent stocks and fifteen percent bonds",
+      { stocks: 85, bonds: 15 },
+    ],
     ["Build me a $40k 60/40 portfolio of stocks and bonds", { stocks: 60, bonds: 40 }],
     ["Build me a $40k portfolio split evenly between stocks and bonds", { stocks: 50, bonds: 50 }],
   ])("keeps a split the user stated: %s", async (text, split) => {
@@ -4918,6 +4935,28 @@ describe("router split grounding in the user's words (#374 verifier)", () => {
     );
 
     expect(result.entities.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+  });
+
+  it("grounds a split in this turn's words when there is no conversation context", () => {
+    const output = validateRouterOutput(
+      JSON.stringify({
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: {
+          symbols: [],
+          stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
+        },
+        slots: {},
+        preference_updates: [],
+        missing_required: [],
+        reasoning: "portfolio request",
+      }),
+    );
+
+    expect(
+      postProcessRouterOutput("Build a 60/40 stock and bond portfolio", output).entities
+        .stockBondSplit,
+    ).toEqual({ stocks: 60, bonds: 40 });
   });
 
   it("does not ground a split in numbers only the assistant wrote", async () => {
