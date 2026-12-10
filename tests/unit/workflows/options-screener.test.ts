@@ -222,7 +222,10 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
       expect(step.prompt).not.toContain("Owned position:");
       expect(step.prompt).not.toContain("| Put contracts | Covered shares |");
     }
-    expect(definition.steps[1].outputValidation).toBeUndefined();
+    // Without a share count only the recommended-contract record is checked.
+    expect(
+      definition.steps[1].outputValidation?.validate("No contract recommended: no quotes."),
+    ).toEqual([]);
   });
 
   it("follow-up prompt does not mix covered-call fallback into catalyst-driven protective puts", () => {
@@ -243,5 +246,78 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     expect(followUp).not.toContain("Covered-call fallback");
     expect(followUp).not.toContain("premium collected");
     expect(followUp).not.toContain("return-if-assigned");
+  });
+
+  describe("recommended contract record (#250)", () => {
+    const RECORD_HEADER = "| Role | Underlying | Type | Strike | Expiry |";
+
+    it.each([
+      [
+        "protective put",
+        makeResolution({ optionStrategy: "protective_put", direction: "bearish" }),
+      ],
+      [
+        "protective put with a share count",
+        makeResolution({
+          optionStrategy: "protective_put",
+          direction: "bearish",
+          shareQuantity: 200,
+        }),
+      ],
+      ["covered call", makeResolution({ optionStrategy: "covered_call" })],
+    ])("asks the %s answer for a validated contract record", (_name, resolution) => {
+      const step = buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[1];
+      expect(step.prompt).toContain(RECORD_HEADER);
+      expect(step.prompt).toContain("No contract recommended:");
+      const validation = step.outputValidation;
+      expect(validation?.validate("Buy the 400 put.").join(" ")).toContain(
+        "No contract recommended:",
+      );
+      expect(validation?.record).toBeTypeOf("function");
+    });
+
+    it("keeps the share-count sizing check alongside the contract record", () => {
+      const step = buildOptionsScreenerWorkflowDefinition(
+        makeResolution({
+          optionStrategy: "protective_put",
+          direction: "bearish",
+          shareQuantity: 200,
+        }),
+        REQUEST,
+      ).steps[1];
+      const errors = step.outputValidation?.validate("No contract recommended: no quotes.") ?? [];
+      expect(errors.join(" ")).toContain("whole-contract sizing table");
+    });
+
+    it.each([
+      [
+        "a cost basis",
+        makeResolution({ symbol: "DRAM", costBasis: 51, catalystSymbols: ["NVDA"] }),
+      ],
+      [
+        "a share count",
+        makeResolution({ symbol: "DRAM", shareQuantity: 300, catalystSymbols: ["NVDA"] }),
+      ],
+    ])("asks a covered call on shares held with %s for the record", (_name, resolution) => {
+      const step = buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[1];
+      expect(step.prompt).toContain(RECORD_HEADER);
+      expect(step.outputValidation?.record).toBeTypeOf("function");
+    });
+
+    it("leaves a catalyst-only call screen with no owned shares without the record", () => {
+      const step = buildOptionsScreenerWorkflowDefinition(
+        makeResolution({ symbol: "DRAM", catalystSymbols: ["NVDA"] }),
+        REQUEST,
+      ).steps[1];
+      expect(step.prompt).not.toContain(RECORD_HEADER);
+      expect(step.prompt).not.toContain("No contract recommended:");
+      expect(step.outputValidation).toBeUndefined();
+    });
+
+    it("leaves a plain call screen without the record", () => {
+      const step = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST).steps[1];
+      expect(step.prompt).not.toContain(RECORD_HEADER);
+      expect(step.outputValidation).toBeUndefined();
+    });
   });
 });

@@ -20,6 +20,8 @@ export interface Config {
   exaApiKey?: string;
   finnhubApiKey?: string;
   lseApiKey?: string;
+  /** Optional CoinGecko demo key: a stable 100 calls/min instead of the keyless 5 to 15. */
+  coingeckoDemoApiKey?: string;
   sentiment?: SentimentConfig;
 }
 
@@ -42,6 +44,9 @@ export interface OpenCandleFileConfig {
     };
     lse?: {
       apiKey?: string;
+    };
+    coingecko?: {
+      demoApiKey?: string;
     };
   };
   sentiment?: {
@@ -118,6 +123,8 @@ function resolveConfig(fileConfig: OpenCandleFileConfig): Config {
     exaApiKey: process.env.EXA_API_KEY ?? fileConfig.providers?.exa?.apiKey,
     finnhubApiKey: process.env.FINNHUB_API_KEY ?? fileConfig.providers?.finnhub?.apiKey,
     lseApiKey: process.env.LSE_API_KEY ?? fileConfig.providers?.lse?.apiKey,
+    coingeckoDemoApiKey:
+      process.env.COINGECKO_DEMO_API_KEY ?? fileConfig.providers?.coingecko?.demoApiKey,
     sentiment: {
       retentionDays: fileSentiment?.retentionDays ?? SENTIMENT_DEFAULTS.retentionDays,
       defaultSubreddits: fileSentiment?.defaultSubreddits ?? SENTIMENT_DEFAULTS.defaultSubreddits,

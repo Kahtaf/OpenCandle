@@ -370,6 +370,111 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).not.toContain('data-slot="home-dashboard"');
   });
 
+  it("shows a running tool's latest status line, such as a rate-limit wait (#373)", () => {
+    const html = renderChatPanelHtml({
+      runState: "streaming",
+      liveEvents: [
+        { type: "run.started", sessionId: "session-1", runId: "run-1", seq: 1 },
+        {
+          type: "tool.started",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          messageId: "assistant-1",
+          name: "get_crypto_price",
+          input: { id: "bitcoin" },
+          seq: 2,
+        },
+        {
+          type: "tool.delta",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          chunk: { content: [{ type: "text", text: "CoinGecko rate limit: retrying in 30s" }] },
+          seq: 3,
+        },
+      ],
+    });
+
+    expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
+  });
+
+  it("shows a tool's rate-limit status ahead of the model's completed thinking (#373)", () => {
+    const html = renderChatPanelHtml({
+      runState: "streaming",
+      liveEvents: [
+        { type: "run.started", sessionId: "session-1", runId: "run-1", seq: 1 },
+        {
+          type: "thinking.delta",
+          sessionId: "session-1",
+          runId: "run-1",
+          text: "Fetching the bitcoin price",
+          seq: 2,
+        },
+        { type: "thinking.completed", sessionId: "session-1", runId: "run-1", seq: 3 },
+        {
+          type: "tool.started",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          messageId: "assistant-1",
+          name: "get_crypto_price",
+          input: { id: "bitcoin" },
+          seq: 4,
+        },
+        {
+          type: "tool.delta",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          chunk: { content: [{ type: "text", text: "CoinGecko rate limit: retrying in 30s" }] },
+          seq: 5,
+        },
+      ],
+    });
+
+    expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
+  });
+
+  it("shows a throttled tool's status ahead of another running tool without one (#373)", () => {
+    const html = renderChatPanelHtml({
+      runState: "streaming",
+      liveEvents: [
+        { type: "run.started", sessionId: "session-1", runId: "run-1", seq: 1 },
+        {
+          type: "tool.started",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          messageId: "assistant-1",
+          name: "get_stock_quote",
+          input: { symbol: "AAPL" },
+          seq: 2,
+        },
+        {
+          type: "tool.started",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-2",
+          messageId: "assistant-1",
+          name: "get_crypto_price",
+          input: { id: "bitcoin" },
+          seq: 3,
+        },
+        {
+          type: "tool.delta",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-2",
+          chunk: { content: [{ type: "text", text: "CoinGecko rate limit: retrying in 30s" }] },
+          seq: 4,
+        },
+      ],
+    });
+
+    expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
+  });
+
   it("keeps the home surface and a draftable composer behind first-run setup", () => {
     const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
     const html = renderChatPanelHtml({
