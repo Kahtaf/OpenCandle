@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
+import { HttpError } from "../../../src/infra/http-client.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { InvalidSymbolError, SymbolDataError } from "../../../src/providers/errors.js";
 import { getHistory, getQuote, getYahooFinancials } from "../../../src/providers/yahoo-finance.js";
@@ -8,9 +9,11 @@ import historyFixture from "../../fixtures/yahoo/AAPL-history.json";
 import postMarketQuoteFixture from "../../fixtures/yahoo/AAPL-post-market-quote.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import bilQuoteFixture from "../../fixtures/yahoo/BIL-quote.json";
+import brkaQuoteFixture from "../../fixtures/yahoo/BRK-A-quote.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import sgovQuoteFixture from "../../fixtures/yahoo/SGOV-quote.json";
+import delistedChartFixture from "../../fixtures/yahoo/TWTR-delisted-chart.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
 import intradayHistoryFixture from "../../fixtures/yahoo-finance/chart-1d-5m.json";
@@ -127,6 +130,35 @@ describe("yahoo-finance provider", () => {
       expect(quote).toMatchObject(expected);
     });
 
+    // Above 131072 a float32 step exceeds a cent: 865238.45 and 865238.44 share one float32,
+    // and real responses omit meta.regularMarketOpen, so the candle is the only source.
+    it("accepts a high-priced session that closed at its float32 high (#412)", async () => {
+      const fixture = structuredClone(brkaQuoteFixture);
+      const result = fixture.chart.result[0]!;
+      result.meta.regularMarketPrice = 865238.45;
+      delete (result.meta as { regularMarketDayHigh?: number }).regularMarketDayHigh;
+      result.indicators.quote[0]!.high = [Math.fround(865238.45)];
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      yahooFinanceMock.quote.mockResolvedValue(null);
+
+      const quote = await getQuote("BRK-A");
+
+      expect(quote.price).toBe(865238.45);
+      expect(quote.high).toBe(865238.45);
+      expect(quote.low).toBe(854974.9);
+    });
+
+    it("still rejects a high-priced session whose high is a float32 step below its price", async () => {
+      const fixture = structuredClone(brkaQuoteFixture);
+      const result = fixture.chart.result[0]!;
+      result.meta.regularMarketPrice = 865238.5;
+      delete (result.meta as { regularMarketDayHigh?: number }).regularMarketDayHigh;
+      result.indicators.quote[0]!.high = [Math.fround(865238.4)];
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+
+      await expect(getQuote("BRK-A")).rejects.toBeInstanceOf(SymbolDataError);
+    });
+
     it("rejects a session whose high is below its price in both the candle and meta", async () => {
       const fixture = structuredClone(quoteFixture);
       fixture.chart.result[0]!.meta.regularMarketDayHigh = 170;
@@ -223,7 +255,7 @@ describe("yahoo-finance provider", () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     });
 
-    it("throws on API error response", async () => {
+    it("reports a chart.error answer as this symbol's data, not a provider failure", async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: () =>
@@ -235,7 +267,45 @@ describe("yahoo-finance provider", () => {
           }),
       });
 
-      await expect(getQuote("INVALID")).rejects.toThrow("No data found");
+      const error = getQuote("INVALID");
+      await expect(error).rejects.toBeInstanceOf(SymbolDataError);
+      await expect(error).rejects.toThrow("No data found");
+    });
+
+    // Live 2026-12-10: Yahoo answers a delisted symbol with HTTP 404 and a chart.error body.
+    it("reports Yahoo's 404 chart.error for a delisted symbol as this symbol's data (#412)", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(delistedChartFixture), {
+          status: 404,
+          statusText: "Not Found",
+        }),
+      );
+
+      const error = getQuote("TWTR");
+      await expect(error).rejects.toBeInstanceOf(SymbolDataError);
+      await expect(error).rejects.toThrow(
+        "yahoo data unavailable or inconsistent for TWTR: No data found, symbol may be delisted",
+      );
+    });
+
+    it("keeps a 404 without a chart.error body counting as a provider failure", async () => {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(
+          new Response("<html>gateway</html>", { status: 404, statusText: "Not Found" }),
+        );
+
+      const error = getQuote("AAPL");
+      await expect(error).rejects.toBeInstanceOf(HttpError);
+      await expect(error).rejects.not.toBeInstanceOf(SymbolDataError);
+    });
+
+    it("reports an empty chart result as this symbol's data", async () => {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify({ chart: { result: [], error: null } })));
+
+      await expect(getQuote("EMPTY")).rejects.toBeInstanceOf(SymbolDataError);
     });
 
     it("throws InvalidSymbolError for sparse zero-result quote responses", async () => {
@@ -357,6 +427,17 @@ describe("yahoo-finance provider", () => {
       expect(bars[0].open).toBe(171.0);
       expect(bars[0].close).toBe(172.28);
       expect(bars[3].close).toBe(178.72);
+    });
+
+    it("reports Yahoo's 404 chart.error for a delisted symbol as this symbol's data (#412)", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(delistedChartFixture), {
+          status: 404,
+          statusText: "Not Found",
+        }),
+      );
+
+      await expect(getHistory("TWTR")).rejects.toBeInstanceOf(SymbolDataError);
     });
 
     it("caches history results", async () => {
