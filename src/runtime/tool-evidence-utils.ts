@@ -111,16 +111,50 @@ export interface OptionChainSummary {
   expiration: string;
   puts: number[];
   calls: number[];
+  /** Per-share bid and last price of each call, for a covered call's premium. */
+  callQuotes?: OptionQuote[];
+  /** The chain's stated currency; absent when the provider states none. */
+  currency?: string;
+}
+
+export interface OptionQuote {
+  strike: number;
+  bid: number;
+  lastPrice: number;
 }
 
 /** Summarize an option chain result (`{ content, details }` envelope or bare details). */
 export function extractOptionChainSummary(value: unknown): OptionChainSummary | undefined {
   const record = isPlainRecord(value) ? value : {};
   const details = isPlainRecord(record.details) ? record.details : record;
-  const { symbol, expirationDate, puts, calls } = details;
+  const { symbol, expirationDate, puts, calls, currency } = details;
   if (typeof symbol !== "string" || !symbol || typeof expirationDate !== "string") return undefined;
   if (!Array.isArray(puts) || !Array.isArray(calls)) return undefined;
-  return { symbol, expiration: expirationDate, puts: strikes(puts), calls: strikes(calls) };
+  return {
+    symbol,
+    expiration: expirationDate,
+    puts: strikes(puts),
+    calls: strikes(calls),
+    callQuotes: quotes(calls),
+    ...(typeof currency === "string" && currency ? { currency } : {}),
+  };
+}
+
+function quotes(contracts: unknown[]): OptionQuote[] {
+  return contracts.flatMap((contract) =>
+    isPlainRecord(contract) &&
+    [contract.strike, contract.bid, contract.lastPrice].every(
+      (value) => typeof value === "number" && Number.isFinite(value),
+    )
+      ? [
+          {
+            strike: contract.strike as number,
+            bid: contract.bid as number,
+            lastPrice: contract.lastPrice as number,
+          },
+        ]
+      : [],
+  );
 }
 
 function strikes(contracts: unknown[]): number[] {

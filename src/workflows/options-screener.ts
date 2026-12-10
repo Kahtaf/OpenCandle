@@ -114,6 +114,7 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
           createOptionRecommendationValidation({
             strategy: recommendationStrategy,
             ownedSymbol: s.symbol,
+            ...(s.costBasis !== undefined ? { costBasis: s.costBasis } : {}),
           }),
         ]
       : []),

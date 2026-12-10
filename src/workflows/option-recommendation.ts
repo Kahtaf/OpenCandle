@@ -1,15 +1,20 @@
 import type { EvidenceRecord } from "../runtime/evidence.js";
 import type {
+  PromptOutputNotice,
   PromptOutputRecord,
   PromptOutputValidation,
   PromptValidationContext,
 } from "../runtime/prompt-step.js";
 import { quoteSymbolKey } from "../runtime/quote-freshness.js";
 import type { OptionChainSummary } from "../runtime/tool-evidence-utils.js";
+import { currencyDigits, formatMoney } from "../tools/formatting.js";
 import { type MarkdownTable, markdownTables } from "./protective-put-output-validation.js";
 
 /** Session entry holding the contract an options answer recommends. */
 export const OPTION_RECOMMENDATION_ENTRY = "opencandle-option-recommendation";
+
+/** Custom message type of the covered-call assignment notice (also its visible label). */
+export const ASSIGNMENT_NOTICE_TYPE = "Assignment notice";
 
 const OPTION_CHAIN_TOOL = "get_option_chain";
 const RECORD_COLUMNS = "| Role | Underlying | Type | Strike | Expiry |";
@@ -207,6 +212,46 @@ function validateRecommendation(
 }
 
 /**
+ * The notice owed when a covered call's recorded primary call on the held
+ * symbol strikes below the user's grounded cost basis and assignment would
+ * realize a loss: strike plus the premium collected (the bid, or the last
+ * price when there is no bid) against the basis, from the fetched chain.
+ * Undefined when no loss is shown, so the answer's wording never decides it.
+ */
+export function coveredCallAssignmentNotice(
+  record: OptionRecommendationRecord,
+  costBasis: number,
+  chains: readonly OptionChainSummary[],
+): string | undefined {
+  const call = record.primary;
+  if (record.strategy !== "covered_call" || !call || call.type !== "call") return undefined;
+  if (quoteSymbolKey(call.underlying) !== quoteSymbolKey(record.ownedSymbol)) return undefined;
+  if (!(call.strike < costBasis)) return undefined;
+  const chain = chains.find(
+    (candidate) =>
+      quoteSymbolKey(candidate.symbol) === quoteSymbolKey(call.underlying) &&
+      candidate.expiration === call.expiry,
+  );
+  const currency = chain?.currency ?? null;
+  const money = (value: number) => formatMoney(value, currency);
+  const cents = (value: number) => Math.round(value * 10 ** currencyDigits(currency));
+  const quote = chain?.callQuotes?.find(
+    (candidate) => Math.abs(candidate.strike - call.strike) <= STRIKE_TOLERANCE,
+  );
+  const opening = `Assignment below cost basis: the recommended ${contractLabel(call)}`;
+  const premium =
+    quote && quote.bid > 0 ? quote.bid : quote && quote.lastPrice > 0 ? quote.lastPrice : undefined;
+  if (premium === undefined) {
+    const gap = costBasis - call.strike;
+    return `${opening} has a strike ${money(gap)} below your ${money(costBasis)} cost basis. If assigned, you realize a loss per share unless the premium you collect is more than ${money(gap)}.`;
+  }
+  const source = quote && quote.bid > 0 ? "bid" : "last price, no bid";
+  const sale = call.strike + premium;
+  if (cents(costBasis) - cents(sale) <= 0) return undefined;
+  return `${opening} has a strike below your ${money(costBasis)} cost basis. If assigned, you sell at ${money(call.strike)} plus the ${money(premium)} premium (${source}), ${money(sale)} per share: a realized loss of ${money(costBasis - sale)} per share against your basis.`;
+}
+
+/**
  * Requires the options answer to end with a machine-readable record of the
  * contract it recommends, grounded in the option chains the tools fetched,
  * and records it once valid. The record states what the answer recommends; it
@@ -215,24 +260,39 @@ function validateRecommendation(
 export function createOptionRecommendationValidation(options: {
   strategy: OptionRecommendationStrategy;
   ownedSymbol: string;
+  /** The router's grounded cost basis per share, when the user stated one. */
+  costBasis?: number;
 }): PromptOutputValidation {
+  const recordOf = (
+    text: string,
+    context: PromptValidationContext,
+  ): OptionRecommendationRecord | undefined => {
+    // Never record an answer this check would reject, whatever the caller.
+    if (validateRecommendation(text, options.strategy, context).length > 0) return undefined;
+    const parsed = parseOptionRecommendation(text);
+    const primary = parsed.contracts.find((contract) => contract.role === "primary") ?? null;
+    return {
+      strategy: options.strategy,
+      ownedSymbol: options.ownedSymbol.toUpperCase(),
+      primary,
+      alternatives: parsed.contracts.filter((contract) => contract.role === "alternative"),
+      ...(primary ? {} : { noContractReason: parsed.noContractReason ?? "" }),
+    };
+  };
   return {
     validate: (text, context) => validateRecommendation(text, options.strategy, context),
     repairPrompt: (errors) =>
       `The options answer's recommended contract record failed validation:\n${errors.map((error) => `- ${error}`).join("\n")}\n\nReturn a complete corrected answer using the existing evidence. Keep the analysis, tables and risks, and fix only what the errors name. Do not make new tool calls or invent contracts.\n${buildOptionRecommendationContract()}`,
     record: (text, context): PromptOutputRecord | undefined => {
-      // Never record an answer this check would reject, whatever the caller.
-      if (validateRecommendation(text, options.strategy, context).length > 0) return undefined;
-      const parsed = parseOptionRecommendation(text);
-      const primary = parsed.contracts.find((contract) => contract.role === "primary") ?? null;
-      const data: OptionRecommendationRecord = {
-        strategy: options.strategy,
-        ownedSymbol: options.ownedSymbol.toUpperCase(),
-        primary,
-        alternatives: parsed.contracts.filter((contract) => contract.role === "alternative"),
-        ...(primary ? {} : { noContractReason: parsed.noContractReason ?? "" }),
-      };
-      return { customType: OPTION_RECOMMENDATION_ENTRY, data: { ...data } };
+      const data = recordOf(text, context);
+      return data ? { customType: OPTION_RECOMMENDATION_ENTRY, data: { ...data } } : undefined;
+    },
+    notice: (text, context): PromptOutputNotice | undefined => {
+      if (options.costBasis === undefined) return undefined;
+      const data = recordOf(text, context);
+      const notice =
+        data && coveredCallAssignmentNotice(data, options.costBasis, chainsIn(context));
+      return notice ? { customType: ASSIGNMENT_NOTICE_TYPE, text: notice } : undefined;
     },
   };
 }

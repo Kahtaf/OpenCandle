@@ -62,6 +62,18 @@ export interface PromptOutputValidation {
    * read structured data instead of re-parsing the answer text.
    */
   record?(rawText: string, context: PromptValidationContext): PromptOutputRecord | undefined;
+  /**
+   * A user-facing notice owed for output that passed validation, built from
+   * the structured record and captured evidence, never from the model's
+   * wording. The coordinator shows it once the run completes.
+   */
+  notice?(rawText: string, context: PromptValidationContext): PromptOutputNotice | undefined;
+}
+
+/** A fixed notice shown after a validated answer; `customType` is also its visible label. */
+export interface PromptOutputNotice {
+  customType: string;
+  text: string;
 }
 
 /** A custom session entry describing a validated step output. */
@@ -75,7 +87,7 @@ export interface PromptOutputRecord {
  * the repair prompt gives each contract the errors it raised (an error the
  * last validation did not raise goes to every contract). A gap is disclosed
  * only when every failing contract discloses one, and the first contract that
- * builds a record supplies it.
+ * builds a record (or owes a notice) supplies it.
  */
 export function combineOutputValidations(
   ...validations: PromptOutputValidation[]
@@ -113,6 +125,13 @@ export function combineOutputValidations(
       for (const validation of validations) {
         const record = validation.record?.(rawText, context);
         if (record) return record;
+      }
+      return undefined;
+    },
+    notice(rawText, context) {
+      for (const validation of validations) {
+        const notice = validation.notice?.(rawText, context);
+        if (notice) return notice;
       }
       return undefined;
     },
