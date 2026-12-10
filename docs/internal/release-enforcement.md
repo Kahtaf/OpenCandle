@@ -41,7 +41,7 @@ and packaged CLI-boot proof run on every supported runtime.
 
 ## Prepare the version PR
 
-Run `node scripts/release.mjs <major|minor|patch> [--dry-run]` in a clean version branch at the current `origin/main`. It checks that the tag is unused, bumps the version, moves the changelog notes into the version heading, restores `Unreleased`, and commits those three files. Merge that commit through the normal version PR. Dry run prints the proposed version without mutations.
+Run `node scripts/release.mjs <major|minor|patch> [--dry-run]` in a clean version branch at the current `origin/main`. It checks that the tag is unused, bumps the version, moves the `Unreleased` notes and every `changelog.d/` fragment into the version heading, restores `Unreleased`, deletes the folded fragments, and commits those changes. Merge that commit through the normal version PR. Dry run prints the proposed version without mutations.
 
 Use [the maintainer instructions](../../CONTRIBUTING.md#release-notes-and-changelog-discipline) to dispatch Publish. Local tests are available for diagnosis. The trusted workflow owns the release decision.
 
