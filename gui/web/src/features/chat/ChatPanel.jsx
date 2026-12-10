@@ -1,5 +1,13 @@
 import { ArrowDown, CircleHelp, Send, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { reduceChatEvents } from "../../../../shared/event-reducer.ts";
 import { ChatComposer } from "../../components/chat/chat-composer.jsx";
 import { homePromptsForMarketState } from "../../components/chat/home-prompts.js";
@@ -25,6 +33,7 @@ import {
   readFirstRunOnboardingSeen,
 } from "../onboarding/setup-dismissal.js";
 import { ToolResultCard } from "../renderers/ToolResultCard.jsx";
+import { placeAskUserPrompts } from "./ask-user-placement.js";
 import { attachmentsForOptimisticMessage, attachmentsForRequest } from "./attachments.js";
 import { chatRowsFromEvents } from "./chat-rows.js";
 import { EntityPopover } from "./entity-popover.jsx";
@@ -114,6 +123,10 @@ export function ChatPanel({
     [liveState, role, runElapsedSeconds, runState],
   );
   const hasAskUserPrompts = askUserPrompts.length > 0;
+  const askUserPlacement = useMemo(
+    () => placeAskUserPrompts(groupedRows, askUserPrompts),
+    [groupedRows, askUserPrompts],
+  );
   const autoOpenRunId = useMemo(() => {
     if (!allowToolAutoOpen) return null;
     const pendingRuns = groupedRows.filter(
@@ -428,26 +441,32 @@ export function ChatPanel({
           ) : (
             <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
               {groupedRows.map((entry) => (
-                <MessageRow
-                  key={entry.id}
-                  entry={entry}
-                  catalog={catalog}
-                  autoOpenToolRun={entry.id === autoOpenRunId}
-                  anchorRowId={rowAnchorId}
-                  anchorRef={transcript.anchorRowRef}
-                  knownSymbols={knownSymbols}
-                  onRetryToolRun={retryFailedRun}
-                  onRetryFailedRun={(failedPrompt) =>
-                    retryFailedRun(
-                      typeof failedPrompt === "string" && failedPrompt ? failedPrompt : lastPrompt,
-                    )
-                  }
-                  onRetryStoppedRun={retryStoppedRun}
-                  onFixModelKey={onOpenModelSetup}
-                  retryDisabled={chatDisabled || canStopRun}
-                />
+                <Fragment key={entry.id}>
+                  <MessageRow
+                    entry={entry}
+                    catalog={catalog}
+                    autoOpenToolRun={entry.id === autoOpenRunId}
+                    anchorRowId={rowAnchorId}
+                    anchorRef={transcript.anchorRowRef}
+                    knownSymbols={knownSymbols}
+                    onRetryToolRun={retryFailedRun}
+                    onRetryFailedRun={(failedPrompt) =>
+                      retryFailedRun(
+                        typeof failedPrompt === "string" && failedPrompt
+                          ? failedPrompt
+                          : lastPrompt,
+                      )
+                    }
+                    onRetryStoppedRun={retryStoppedRun}
+                    onFixModelKey={onOpenModelSetup}
+                    retryDisabled={chatDisabled || canStopRun}
+                  />
+                  {askUserPlacement.anchored.get(entry.id)?.map((prompt) => (
+                    <AskUserPromptCard key={prompt.id} prompt={prompt} send={send} />
+                  ))}
+                </Fragment>
               ))}
-              {askUserPrompts.map((prompt) => (
+              {askUserPlacement.trailing.map((prompt) => (
                 <AskUserPromptCard key={prompt.id} prompt={prompt} send={send} />
               ))}
               {activity ? <AgentActivity activity={activity} /> : null}
