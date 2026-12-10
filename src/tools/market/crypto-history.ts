@@ -31,8 +31,41 @@ export interface CryptoHistoryDetails {
   /** The caller's ticker for the coin; CoinGecko's OHLC endpoint returns none. */
   symbol: string;
   bars: OHLCV[];
+  /** Largest fall from a candle high to a later candle low; absent with fewer than two candles. */
+  maxDrawdown?: CandleDrawdown;
   volumeAvailable: false;
   caveats: string[];
+}
+
+export interface CandleDrawdown {
+  /** Positive percent fall from the peak high to the trough low, to two decimals. */
+  percent: number;
+  peak: { date: string; price: number };
+  trough: { date: string; price: number };
+}
+
+/**
+ * The largest fall from a candle's high to a later candle's low. Highs and
+ * lows rather than closes, so wide candles do not hide a fall inside them;
+ * a candle's own high and low are not paired, since their order is unknown.
+ */
+export function candleDrawdown(bars: OHLCV[]): CandleDrawdown | undefined {
+  let peak: OHLCV | undefined;
+  let worst: CandleDrawdown | undefined;
+  for (const bar of bars) {
+    if (peak && peak.high > 0 && bar.low < peak.high) {
+      const percent = Math.round(((peak.high - bar.low) / peak.high) * 10_000) / 100;
+      if (!worst || percent > worst.percent) {
+        worst = {
+          percent,
+          peak: { date: peak.date, price: peak.high },
+          trough: { date: bar.date, price: bar.low },
+        };
+      }
+    }
+    if (!peak || bar.high > peak.high) peak = bar;
+  }
+  return worst;
 }
 
 export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | OHLCV[]> = {
@@ -67,6 +100,13 @@ export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | 
       )
       .join("\n");
 
+    const drawdown = candleDrawdown(bars);
+    if (drawdown) {
+      summary.push(
+        `Largest peak-to-trough decline in these candles: -${drawdown.percent.toFixed(2)}% (high ${drawdown.peak.price.toFixed(2)} on ${drawdown.peak.date} to low ${drawdown.trough.price.toFixed(2)} on ${drawdown.trough.date})`,
+      );
+    }
+
     const text = [...summary, ...CAVEATS, "", "Recent bars:", table].join("\n");
     return {
       content: [{ type: "text", text }],
@@ -76,6 +116,7 @@ export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | 
               id,
               symbol: args.symbol,
               bars,
+              ...(drawdown ? { maxDrawdown: drawdown } : {}),
               volumeAvailable: false,
               caveats: CAVEATS,
             }

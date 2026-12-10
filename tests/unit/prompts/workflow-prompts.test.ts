@@ -182,6 +182,21 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("Use analyze_correlation only across the stock candidates");
   });
 
+  it("draws a funds-plus-crypto portfolio from funds and coins only, each with its own price tool (#375)", () => {
+    const prompt = buildPortfolioPrompt(
+      makePortfolioResolution({ assetScope: "etfs_and_crypto" }, { assetScope: "user" }),
+    );
+
+    expect(prompt).toContain(
+      "funds (exchange-traded funds, index funds, or mutual funds) and cryptocurrencies",
+    );
+    expect(prompt).toMatch(/Exclude individual stocks and commodity spot products/);
+    expect(prompt).toMatch(/fund candidate[^.]*get_stock_quote/);
+    expect(prompt).toMatch(/cryptocurrency candidate[^.]*get_crypto_price/);
+    expect(prompt).toContain("canonical CoinGecko id");
+    expect(prompt).not.toContain("get_company_overview");
+  });
+
   it("limits a stocks-only portfolio to individual stocks with fundamentals", () => {
     const prompt = buildPortfolioPrompt(
       makePortfolioResolution({ assetScope: "stocks_only" }, { assetScope: "user" }),

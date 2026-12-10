@@ -8,6 +8,7 @@ export type PortfolioUniverse =
   | "stocks_only"
   | "stocks_and_etfs"
   | "stocks_and_crypto"
+  | "etfs_and_crypto"
   | "crypto_only"
   | "fund_building_blocks"
   | "open";
@@ -23,6 +24,7 @@ export function portfolioUniverse(assetScope: string): PortfolioUniverse {
   if (/(?:^|_)stocks?_only(?:$|_)/.test(scope)) return "stocks_only";
   if (scope.includes("stocks_and_etfs")) return "stocks_and_etfs";
   if (scope.includes("stocks_and_crypto")) return "stocks_and_crypto";
+  if (scope.includes("etfs_and_crypto")) return "etfs_and_crypto";
   if (scope.includes("crypto_only")) return "crypto_only";
   if (scope.includes("etf") || scope.includes("fund") || scope.includes("building_blocks")) {
     return "fund_building_blocks";
@@ -35,6 +37,7 @@ const HOLDS_BONDS: Record<PortfolioUniverse, boolean> = {
   stocks_only: false,
   stocks_and_etfs: true,
   stocks_and_crypto: false,
+  etfs_and_crypto: true,
   crypto_only: false,
   fund_building_blocks: true,
   open: true,

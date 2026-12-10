@@ -158,8 +158,8 @@ describe("hosted PWA assets", () => {
     expect(smoke).toContain("OPENCANDLE_PROVIDER_RELAY_E2E");
     expect(smoke).toContain("get_stock_quote");
     expect(smoke).toContain("get_stock_history");
-    expect(smoke).toContain('waitForText(page, "Stock quote"');
-    expect(smoke).toContain('waitForText(page, "Price history"');
+    expect(smoke).toContain('waitForModelText(page, "Stock quote"');
+    expect(smoke).toContain('waitForModelText(page, "Price history"');
     expect(smoke).toContain('waitForText(restored, "Stock quote"');
     expect(smoke).toContain('waitForText(restored, "Price history"');
   });

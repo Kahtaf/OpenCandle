@@ -7,6 +7,8 @@ import {
   extractAssetIdentity,
   extractAssetMix,
   extractDcfCurrencyRefusal,
+  extractOptionChainSummary,
+  extractRiskStats,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -40,12 +42,81 @@ export interface PromptOutputValidation {
   /**
    * Consulted only when the step still fails validation after its single
    * repair. Returns a user-facing disclosure when the captured evidence shows
-   * the missing evidence is a known provider gap the run may complete with,
-   * or when the repaired text misses only a request the step's own limits
-   * rule out; the step then completes and the run discloses the gap. Returns
-   * undefined to fail the step.
+   * the missing evidence is a known provider gap the run may complete with;
+   * the step then completes and the run discloses the gap. Returns undefined
+   * to fail the step, unless `unmetRequest` reports the failure.
    */
   evidenceGap?(context: PromptValidationContext, rawText: string): string | undefined;
+  /**
+   * Consulted after `evidenceGap` finds no gap. Returns a user-facing notice
+   * when the repaired text misses only a user request the run may complete
+   * without, such as a requested split the positions cannot hold; the step
+   * then completes and the run shows the notice. Returns undefined to fail
+   * the step.
+   */
+  unmetRequest?(context: PromptValidationContext, rawText: string): string | undefined;
+  /**
+   * A structured record of the output, built only once the step's output has
+   * passed validation (never after a disclosed gap or a failure). The
+   * coordinator appends it to the session as a custom entry, so later checks
+   * read structured data instead of re-parsing the answer text.
+   */
+  record?(rawText: string, context: PromptValidationContext): PromptOutputRecord | undefined;
+}
+
+/** A custom session entry describing a validated step output. */
+export interface PromptOutputRecord {
+  customType: string;
+  data: Record<string, unknown>;
+}
+
+/**
+ * Run several independent output contracts on one step. Errors are combined;
+ * the repair prompt gives each contract the errors it raised (an error the
+ * last validation did not raise goes to every contract). A gap is disclosed
+ * only when every failing contract discloses one, and the first contract that
+ * builds a record supplies it.
+ */
+export function combineOutputValidations(
+  ...validations: PromptOutputValidation[]
+): PromptOutputValidation {
+  const owners = new Map<string, number>();
+  const failing = () =>
+    validations.filter((_validation, index) => [...owners.values()].includes(index));
+  return {
+    validate(rawText, context) {
+      owners.clear();
+      const errors: string[] = [];
+      validations.forEach((validation, index) => {
+        for (const error of validation.validate(rawText, context)) {
+          if (!owners.has(error)) owners.set(error, index);
+          errors.push(error);
+        }
+      });
+      return [...new Set(errors)];
+    },
+    repairPrompt(errors, context) {
+      return validations
+        .flatMap((validation, index) => {
+          const own = errors.filter((error) => (owners.get(error) ?? index) === index);
+          return own.length > 0 ? [validation.repairPrompt(own, context)] : [];
+        })
+        .join("\n\n");
+    },
+    evidenceGap(context, rawText) {
+      const disclosures = failing().map((validation) => validation.evidenceGap?.(context, rawText));
+      return disclosures.length > 0 && disclosures.every(Boolean)
+        ? disclosures.join(" ")
+        : undefined;
+    },
+    record(rawText, context) {
+      for (const validation of validations) {
+        const record = validation.record?.(rawText, context);
+        if (record) return record;
+      }
+      return undefined;
+    },
+  };
 }
 
 /**
@@ -146,6 +217,9 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
     const quoteStatus = extractQuoteStatusSummary(resultValue);
     const asset = extractAssetIdentity(resultValue);
     const assetMix = extractAssetMix(resultValue);
+    const riskStats = extractRiskStats(resultValue);
+    const optionChain =
+      tool === "get_option_chain" ? extractOptionChainSummary(resultValue) : undefined;
     const dcfCurrencyRefusal =
       tool === "compute_dcf" ? extractDcfCurrencyRefusal(resultValue) : undefined;
     const serializedResult = serializeToolValue(resultValue);
@@ -163,6 +237,8 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
         ...(quoteStatus ? { quoteStatus } : {}),
         ...(asset ? { asset } : {}),
         ...(assetMix ? { assetMix } : {}),
+        ...(riskStats ? { riskStats } : {}),
+        ...(optionChain ? { optionChain } : {}),
         ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
         resultDigest: {
           preview: truncateToolValue(serializedResult, 500),

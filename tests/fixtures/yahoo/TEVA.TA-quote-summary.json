@@ -1,0 +1,47 @@
+{
+  "quoteSummary": {
+    "result": [
+      {
+        "price": {
+          "symbol": "TEVA.TA",
+          "longName": "Teva Pharmaceutical Industries Limited",
+          "exchangeName": "Tel Aviv",
+          "currency": "ILA",
+          "marketCap": {
+            "raw": 148420362240,
+            "fmt": "148420362240"
+          }
+        },
+        "summaryDetail": {
+          "currency": "ILA",
+          "trailingPE": {
+            "raw": 95.63909,
+            "fmt": "95.63909"
+          },
+          "fiftyTwoWeekHigh": {
+            "raw": 13190,
+            "fmt": "13190"
+          },
+          "fiftyTwoWeekLow": {
+            "raw": 8860,
+            "fmt": "8860"
+          },
+          "averageVolume": {
+            "raw": 1500000,
+            "fmt": "1500000"
+          }
+        },
+        "defaultKeyStatistics": {
+          "trailingEps": {
+            "raw": 1.33,
+            "fmt": "1.33"
+          }
+        },
+        "financialData": {
+          "financialCurrency": "USD"
+        }
+      }
+    ],
+    "error": null
+  }
+}

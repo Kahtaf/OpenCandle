@@ -10,6 +10,7 @@ import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getOptionsChain } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OptionContract, OptionsChain, OptionsQuoteStatus } from "../../types/options.js";
+import { formatMoney } from "../formatting.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, TSLA, SPY, MSFT)" }),
@@ -62,11 +63,14 @@ export const optionChainTool: AgentTool<
       venue: US_LISTING,
     });
 
+    // Chains cached before the currency field existed carry no currency.
+    const currency = chain.currency ?? null;
     const status = chain.quoteStatus;
     const columns = contractColumns(status);
     const lines: string[] = [
       `**${chain.symbol} Options Chain** — Expiry: ${chain.expirationDate}`,
-      `Underlying: $${chain.underlyingPrice.toFixed(2)}`,
+      `Underlying: ${formatMoney(chain.underlyingPrice, currency)}`,
+      ...(currency ? [] : [currencyNote(chain.statedCurrencies ?? [])]),
       `Quote status: ${status.marketSession} / ${status.bidAskState}`,
       `Session source: ${formatSessionSource(status)}`,
       ...(status.latestContractTradeAt
@@ -88,7 +92,7 @@ export const optionChainTool: AgentTool<
       lines.push(columns);
       const topCalls = sortByVolume(chain.calls).slice(0, 10);
       for (const c of topCalls) {
-        lines.push(formatContract(c));
+        lines.push(formatContract(c, currency));
       }
       lines.push("");
     }
@@ -100,7 +104,7 @@ export const optionChainTool: AgentTool<
       lines.push(columns);
       const topPuts = sortByVolume(chain.puts).slice(0, 10);
       for (const c of topPuts) {
-        lines.push(formatContract(c));
+        lines.push(formatContract(c, currency));
       }
       lines.push("");
     }
@@ -110,7 +114,7 @@ export const optionChainTool: AgentTool<
 
     return {
       content: [{ type: "text", text: lines.join("\n") }],
-      details: { ...chain, freshness },
+      details: { ...chain, currency, freshness },
     };
   },
 };
@@ -163,8 +167,20 @@ function formatEasternTime(iso: string): string {
   return `${parts.date} ${parts.time}`;
 }
 
-function formatContract(c: OptionContract): string {
+/** Why an unlabelled chain is bare: Yahoo stated nothing, several units, or one it does not recognise. */
+function currencyNote(stated: string[]): string {
+  if (stated.length === 0)
+    return "Currency: not stated by Yahoo, so prices carry no currency label.";
+  const which =
+    stated.length > 1
+      ? `mixed currencies (${stated.join(", ")})`
+      : `an unrecognised unit (${stated[0]})`;
+  return `Currency: Yahoo states ${which}, so prices carry no currency label.`;
+}
+
+function formatContract(c: OptionContract, currency: string | null): string {
   const itm = c.inTheMoney ? "*" : " ";
   const lastTrade = c.lastTradeDate ? formatEasternTime(c.lastTradeDate) : "n/a";
-  return `${itm}$${c.strike.toFixed(2)} | $${c.bid.toFixed(2)}/$${c.ask.toFixed(2)} | $${c.lastPrice.toFixed(2)} | ${lastTrade} | ${c.volume} | ${c.openInterest} | ${(c.impliedVolatility * 100).toFixed(1)}% | ${c.greeks.delta.toFixed(3)} | ${c.greeks.gamma.toFixed(3)} | ${c.greeks.theta.toFixed(3)} | ${c.greeks.vega.toFixed(3)} | ${c.greeks.rho.toFixed(3)}`;
+  const money = (value: number) => formatMoney(value, currency);
+  return `${itm}${money(c.strike)} | ${money(c.bid)}/${money(c.ask)} | ${money(c.lastPrice)} | ${lastTrade} | ${c.volume} | ${c.openInterest} | ${(c.impliedVolatility * 100).toFixed(1)}% | ${c.greeks.delta.toFixed(3)} | ${c.greeks.gamma.toFixed(3)} | ${c.greeks.theta.toFixed(3)} | ${c.greeks.vega.toFixed(3)} | ${c.greeks.rho.toFixed(3)}`;
 }

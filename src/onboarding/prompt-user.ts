@@ -34,15 +34,17 @@ export interface PromptResult {
  *
  * `signal` is the asking tool's run signal: a stopped run never opens a new
  * question, and an open one is dismissed and reported as cancelled.
+ * `toolCallId` names the `ask_user` call asking; it goes to the handler only.
  */
 export async function promptUser(
   ctx: ExtensionContext | undefined,
   opts: PromptOptions,
   handler?: AskUserHandler,
   signal?: AbortSignal,
+  toolCallId?: string,
 ): Promise<PromptResult> {
   if (signal?.aborted) return { answer: null, cancelled: true };
-  const result = await askOnce(ctx, opts, handler, signal);
+  const result = await askOnce(ctx, opts, handler, signal, toolCallId);
   return signal?.aborted ? { answer: null, cancelled: true } : result;
 }
 
@@ -51,8 +53,11 @@ async function askOnce(
   opts: PromptOptions,
   handler: AskUserHandler | undefined,
   signal: AbortSignal | undefined,
+  toolCallId: string | undefined,
 ): Promise<PromptResult> {
   const dialogOptions = signal ? [{ signal }] : [];
+  const handlerOptions =
+    signal || toolCallId ? [{ ...(signal && { signal }), ...(toolCallId && { toolCallId }) }] : [];
   // Priority: injected handler > UI > no-UI fallback.
   if (handler) {
     const result = await handler(
@@ -63,7 +68,7 @@ async function askOnce(
         placeholder: opts.placeholder,
         reason: opts.reason,
       },
-      ...dialogOptions,
+      ...handlerOptions,
     );
     if (result.cancelled) {
       return { answer: null, cancelled: true };

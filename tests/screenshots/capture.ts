@@ -1114,7 +1114,7 @@ const CAPTURES: Capture[] = [
     setup: async (page) => {
       // The dialog auto-opens on the brand slide.
       await page.getByRole("dialog", { name: "Welcome to OpenCandle" }).waitFor();
-      await page.getByText("Market research, on your machine").waitFor();
+      await page.getByText("Open source market research").waitFor();
     },
   },
   {

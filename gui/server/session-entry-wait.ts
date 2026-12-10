@@ -225,15 +225,16 @@ export function findUnresolvedToolCalls(entries: SessionEntry[]): UnresolvedTool
   const calls = toolCallsFromContent(assistant?.content);
   if (calls.length === 0) return [];
 
-  const resolved = new Set<string>();
+  // A provider can leave ids empty ("") or repeat them, so each result
+  // settles one call with its id, in call order.
+  const unresolved = [...calls];
   for (const entry of entries.slice(latestAssistantIndex + 1)) {
     const message = asMessage(entry);
-    if (message?.role !== "toolResult") continue;
-    const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : "";
-    if (toolCallId) resolved.add(toolCallId);
+    if (message?.role !== "toolResult" || typeof message.toolCallId !== "string") continue;
+    const index = unresolved.findIndex((call) => call.id === message.toolCallId);
+    if (index !== -1) unresolved.splice(index, 1);
   }
-
-  return calls.filter((call) => !resolved.has(call.id));
+  return unresolved;
 }
 
 export async function waitForResolvedToolCalls(
@@ -287,8 +288,9 @@ function toolCallsFromContent(content: unknown): UnresolvedToolCall[] {
     if (typeof part !== "object" || part === null || Array.isArray(part)) return [];
     const record = part as Record<string, unknown>;
     if (record.type !== "toolCall") return [];
-    const id = typeof record.id === "string" ? record.id : "";
+    // "" is a real id: Pi's openai-completions adapter gives it to calls a server left unnamed.
+    if (typeof record.id !== "string") return [];
     const name = typeof record.name === "string" ? record.name : "tool";
-    return id ? [{ id, name }] : [];
+    return [{ id: record.id, name }];
   });
 }

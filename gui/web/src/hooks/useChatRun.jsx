@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { createSessionActionId } from "../lib/session-action-id.js";
 import { useRuntimeTransport } from "../runtime/runtime-transport-context.js";
 
 const CURRENT_SESSION_KEY = "__current__";
@@ -45,11 +46,7 @@ export function runCancelUnconfirmedMessage(result) {
   return RUN_CANCEL_UNCONFIRMED_MESSAGE;
 }
 
-export function createSessionActionId(prefix = "action") {
-  const random =
-    globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return `${prefix}-${random}`;
-}
+export { createSessionActionId };
 
 export function buildChatRunRequestBody(prompt, sessionId, actionId, extras = {}) {
   const expectedSessionId = normalizeSessionId(sessionId);

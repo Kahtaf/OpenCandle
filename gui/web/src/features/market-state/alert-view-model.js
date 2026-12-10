@@ -1,4 +1,4 @@
-import { formatMoney } from "../../lib/financial-format.js";
+import { formatMoney, plainUsTickerCurrency } from "../../lib/financial-format.js";
 import { relativeTime } from "./format.js";
 
 export function buildAlertSentenceRows(
@@ -23,7 +23,8 @@ export function buildAlertSentenceRows(
     const event = latestEvents.get(rule.id);
     const tone = rowTone(rule, enabled, event);
     const instrument = rule.instrumentId ? instrumentsById.get(rule.instrumentId) : null;
-    const currency = instrument?.currency ?? null;
+    // An instrument saved without a currency keeps $ only for a plain US ticker.
+    const currency = instrument?.currency ?? plainUsTickerCurrency(instrument?.symbol);
     return {
       id: rule.id,
       symbol: rule.instrumentId ? (instrument?.symbol ?? "Unknown") : scopeLabel(rule),
@@ -130,11 +131,10 @@ function scopeLabel(rule) {
 }
 
 // A price is stated in the currency its listing trades in when the caller knows
-// it. Rules that were saved without a resolvable instrument keep the plain
-// dollar label rather than guessing a currency.
+// it, and as a bare number otherwise rather than a guessed currency.
 function moneyLabel(value, currency = null) {
   if (typeof value !== "number") return "N/A";
-  return currency ? formatMoney(value, currency) : `$${value.toFixed(2)}`;
+  return formatMoney(value, currency);
 }
 
 export function formatAlertObservedValue(conditionType, condition, observed, currency = null) {
@@ -327,7 +327,7 @@ function pluralWindow(count, unit) {
 
 // The threshold sheet keeps the live price beside the level being typed so the
 // number never has to be judged in isolation.
-export function thresholdDistanceHint(currentPrice, threshold, currency = "USD") {
+export function thresholdDistanceHint(currentPrice, threshold, currency = null) {
   if (typeof currentPrice !== "number" || !Number.isFinite(currentPrice) || currentPrice <= 0) {
     return null;
   }
@@ -396,7 +396,7 @@ function eventLabel(event) {
 
 function describeCondition(condition) {
   if (!condition || typeof condition !== "object") return "";
-  if (typeof condition.threshold === "number") return `$${condition.threshold}`;
+  if (typeof condition.threshold === "number") return String(condition.threshold);
   return JSON.stringify(condition);
 }
 

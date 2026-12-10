@@ -9,11 +9,20 @@ import {
 import { runEvalCase } from "./runner.js";
 import { scoreCase } from "./score-case.js";
 import type { EvalCase, EvalCaseResult } from "./types.js";
+import {
+  NOT_MEASURED,
+  type SessionUsage,
+  type UsageSidecarEntry,
+  writeUsageFragment,
+} from "./usage.js";
 
 // Collect all case results within this file's suites
 const allResults: EvalCaseResult[] = [];
+// Each case's usage; this file's share of the cases suite sidecar.
+const allUsage: UsageSidecarEntry[] = [];
 
 afterAll(() => {
+  if (allUsage.length > 0) writeUsageFragment(allUsage);
   if (allResults.length > 0) {
     const report = buildReport(allResults);
     const path = saveRun(report);
@@ -70,11 +79,26 @@ export function registerEvalSuite(
  */
 export async function runEvalSuiteCase(
   evalCase: EvalCase,
-  options: { threshold: number; diagnosticsDir?: string },
+  options: { threshold: number; diagnosticsDir?: string; usage?: UsageSidecarEntry[] },
   results: EvalCaseResult[] = allResults,
 ): Promise<void> {
   const { threshold } = options;
-  const trace = await runEvalCase(evalCase);
+  let usage: SessionUsage | undefined;
+  let trace: Awaited<ReturnType<typeof runEvalCase>>;
+  try {
+    trace = await runEvalCase(evalCase, {
+      onUsage: (recorded) => {
+        usage = recorded;
+      },
+    });
+  } finally {
+    // A case whose session threw has no usage to read: not measured.
+    (options.usage ?? allUsage).push({
+      id: evalCase.name,
+      usage: usage?.total ?? NOT_MEASURED,
+      ...(usage ? { router: usage.router } : {}),
+    });
+  }
   const result = scoreCase(evalCase, trace);
   results.push(result);
 

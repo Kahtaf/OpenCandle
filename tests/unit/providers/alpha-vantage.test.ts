@@ -64,6 +64,29 @@ describe("alpha-vantage provider", () => {
       expect(statements[0].eps).toBe(6.08);
     });
 
+    it("states EPS from the currency-less earnings feed in dollars only for a plain US ticker", async () => {
+      // TM's statements report in yen, but its annual EPS comes from the
+      // EARNINGS endpoint, which states no currency (it is dollars per ADR).
+      rateLimiter.configure("alphavantage", 1000, 1000);
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url.includes("EARNINGS")
+            ? {
+                annualEarnings: [{ fiscalDateEnding: "2025-03-31", reportedEPS: "26.65" }],
+                quarterlyEarnings: [],
+              }
+            : { annualReports: [{ fiscalDateEnding: "2025-03-31", reportedCurrency: "JPY" }] },
+      }));
+
+      const [tm] = await getFinancials("TM", "test-key");
+      expect(tm.currency).toBe("JPY");
+      expect(tm.epsCurrency).toBe("USD");
+
+      const [suffixed] = await getFinancials("7203.T", "test-key");
+      expect(suffixed.epsCurrency).toBeNull();
+    });
+
     it("rejects a missing quarterly earnings schema", async () => {
       globalThis.fetch = vi
         .fn()

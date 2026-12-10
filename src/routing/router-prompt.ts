@@ -6,11 +6,34 @@ export const ASSET_SCOPES = [
   "stocks_only",
   "stocks_and_etfs",
   "stocks_and_crypto",
+  "etfs_and_crypto",
   "crypto_only",
   "etf_focused",
   "fund_focused",
   "index_focused",
 ] as const;
+
+/** The kinds of instruments each asset scope holds, as the router is told. */
+const ASSET_SCOPE_INSTRUMENTS: Record<(typeof ASSET_SCOPES)[number], string> = {
+  stocks_only: "individual company stocks only; no funds of any kind and no cryptocurrency",
+  stocks_and_etfs:
+    "individual stocks together with funds (ETFs, index funds, mutual funds); no cryptocurrency",
+  stocks_and_crypto: "individual stocks together with cryptocurrencies; no funds",
+  etfs_and_crypto:
+    "funds of any kind (ETFs, index funds, mutual funds) together with cryptocurrencies; no individual stocks",
+  crypto_only: "cryptocurrencies (coins and tokens) only",
+  etf_focused: "exchange-traded funds only; no individual stocks and no cryptocurrency",
+  fund_focused:
+    "funds generally, including mutual funds; no individual stocks and no cryptocurrency",
+  index_focused:
+    "index funds or index-tracking ETFs only; no individual stocks and no cryptocurrency",
+};
+
+function renderAssetScopes(): string {
+  return ASSET_SCOPES.map((scope) => `  - "${scope}": ${ASSET_SCOPE_INSTRUMENTS[scope]}`).join(
+    "\n",
+  );
+}
 
 /**
  * Privacy note — priorTurns rendering:
@@ -79,7 +102,7 @@ function renderRecentRuns(
     .join("\n");
 }
 
-const SCHEMA_SPEC = `You MUST respond with a SINGLE JSON object and nothing else (no markdown fences, no prose outside the JSON). The object MUST conform to this TypeScript interface exactly:
+const SCHEMA_SPEC = `You MUST respond with a SINGLE JSON object and nothing else (no markdown fences, no prose outside the JSON). The object MUST conform to this TypeScript interface exactly. Omit an optional field (marked "?") when you have no value for it; never write undefined, which is not valid JSON.
 
 interface RouterOutput {
   routeKind: "workflow_dispatch" | "agent_task" | "clarification" | "pass_through";
@@ -89,9 +112,12 @@ interface RouterOutput {
     budget?: number;                 // dollar amount if user stated one
     maxPremium?: number;
     timeHorizon?: string;            // e.g. "6mo", "1y_plus", "short", "long"
+    timeHorizonAppliesTo?: "this_request" | "future_requests";  // with timeHorizon: which requests the user says the horizon is for
     assetScope?: ${ASSET_SCOPES.map((scope) => `"${scope}"`).join(" | ")};  // set only when the user named the asset classes or the assets
-    positionCount?: number;          // explicit requested number of portfolio positions
+    assetScopeAppliesTo?: "this_request" | "future_requests";   // with assetScope: which requests the user says the scope is for
+    positionCount?: number;          // requested number of portfolio positions, summed when given per class; not the number of asset classes named
     maxSinglePositionPct?: number;   // explicit per-position allocation cap as a percentage
+    stockBondSplit?: { stocks: number; bonds: number; describes: "requested_portfolio" | "existing_holdings" };  // a stated stock/bond ratio, summing to 100, and which portfolio it describes
     riskProfile?: string;            // "conservative" | "balanced" | "aggressive"
     direction?: "bullish" | "bearish";
     dteHint?: string;
@@ -126,8 +152,11 @@ const ROUTING_RULES = `Routing rules:
 - Choose routeKind = "clarification" when required slots are missing (e.g. options workflow needs a symbol, portfolio needs a budget). List specific slot names in missing_required. The main agent will use ask_user to collect them.
 - Choose routeKind = "pass_through" when the request is outside OpenCandle's finance task surface.
 - DO NOT invent a "direct_tool" route. Tool execution belongs to the main agent.
+- Asset scopes: choose assetScope from the kinds of instruments the user asks for, not the words used. A named coin is a cryptocurrency; an index fund, a mutual fund, or a stock or bond ETF is a fund, not an individual stock.
+${renderAssetScopes()}
 - For covered call prompts, distinguish the owned underlying from catalyst tickers. Put the owned symbol first in symbols, set heldSymbol to the owned symbol, put event/context tickers in catalystSymbols, set workflow="options_screener", and preserve costBasis if stated.
 - For protective put prompts, treat the owned/held ticker as the option-chain underlying, set optionStrategy="protective_put", direction="bearish", and preserve shareQuantity if stated. This is a hedge on an existing long share position, not a bullish call screen.
+- Portfolio constraints: stockBondSplit.describes is "requested_portfolio" only for the stock/bond mix of the portfolio this turn asks to build, stated as a ratio or as one share per class, or one carried from a prior turn about that same portfolio. It is "existing_holdings" when the ratio describes an account or holdings the user already has, even in a turn that also asks for a new portfolio. A percentage that caps each position is maxSinglePositionPct, not a split. Naming the asset classes a portfolio holds is not a positionCount.
 - Source attribution rules (per-slot source field):
   - source = "user": the value came from THIS turn's text.
   - source = "preference": the value came from profileSnapshot (not this turn).
@@ -137,6 +166,9 @@ const ROUTING_RULES = `Routing rules:
 - Preference updates:
   - Emit preference_updates ONLY for stable user-dispositions stated (or very strongly implied) in the current turn. E.g. "I'm aggressive" → risk_profile=aggressive, high.
   - Do NOT emit preference_updates that merely echo profileSnapshot.
+  - assetScopeAppliesTo / timeHorizonAppliesTo: "future_requests" only when the user's words extend the scope or horizon past this turn, as a standing rule or habit for what they ask later. Otherwise "this_request": a turn that asks for a portfolio, trade or answer now, or changes the one being discussed, scopes only that request. Saying they like or love an asset class does not extend it.
+  - Emit asset_scope only when assetScopeAppliesTo is "future_requests", with the assetScope value.
+  - Emit time_horizon only when timeHorizonAppliesTo is "future_requests", with the timeHorizon value.
   - Only confidence="high" updates will be persisted; medium/low are logged but dropped.
 - You have NO tools. Do not request tool execution. Classify on text alone.`;
 

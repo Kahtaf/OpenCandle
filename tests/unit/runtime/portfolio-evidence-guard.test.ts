@@ -2,7 +2,10 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PortfolioSlots, SlotResolution } from "../../../src/routing/types.js";
 import type { EvidenceRecord } from "../../../src/runtime/evidence.js";
-import { EVIDENCE_GAP_NOTICE_TYPE } from "../../../src/runtime/evidence-gap-notice.js";
+import {
+  EVIDENCE_GAP_NOTICE_TYPE,
+  UNMET_REQUEST_NOTICE_TYPE,
+} from "../../../src/runtime/evidence-gap-notice.js";
 import type {
   PromptOutputValidation,
   PromptValidationContext,
@@ -592,7 +595,9 @@ describe("portfolio workflow absent-evidence guard", () => {
             };
           default:
             return {
-              text: `| Symbol | Allocation % | Role |
+              text: `Crypto risk: crypto is 40% of this portfolio, and its drawdown could not be measured from the fetched data.
+
+| Symbol | Allocation % | Role |
 | --- | --- | --- |
 | AAPL | 30% | Core |
 | MSFT | 30% | Core |
@@ -609,6 +614,144 @@ describe("portfolio workflow absent-evidence guard", () => {
 
     expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(0);
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+  });
+
+  it("repairs an ETFs-and-crypto answer that omits the crypto risk disclosure and the tool drawdown (#375)", async () => {
+    const table = `| Symbol | Allocation % | Role |
+| --- | --- | --- |
+| VOO | 40% | Core |
+| BND | 30% | Ballast |
+| BTC | 30% | Crypto |`;
+    const harness = startHarness(
+      (prompt) => {
+        switch (stageOf(prompt)) {
+          case "fetch":
+            return {
+              tools: [
+                { tool: "get_stock_quote", args: { symbol: "VOO" }, details: { price: 600 } },
+                { tool: "get_stock_quote", args: { symbol: "BND" }, details: { price: 70 } },
+                {
+                  tool: "get_crypto_price",
+                  args: { id: "bitcoin", symbol: "BTC" },
+                  details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+                },
+              ],
+              text: "Quoted candidates with real prices.",
+            };
+          case "risk":
+            return {
+              tools: [
+                { tool: "analyze_risk", args: { symbol: "VOO" }, details: { volatility: 0.2 } },
+                { tool: "analyze_correlation", args: { symbols: ["VOO", "BND"] }, details: {} },
+                {
+                  tool: "get_crypto_history",
+                  args: { id: "bitcoin", symbol: "BTC" },
+                  details: {
+                    id: "bitcoin",
+                    symbol: "BTC",
+                    bars: [{ date: "2026-12-05", close: 48_000 }],
+                    maxDrawdown: {
+                      percent: 31.4,
+                      peak: { date: "2026-03-01", price: 70_000 },
+                      trough: { date: "2026-08-01", price: 48_000 },
+                    },
+                  },
+                },
+              ],
+              text: "Risk reviewed.",
+            };
+          case "synthesize":
+            return {
+              text: `Bottom line: funds plus bitcoin.\n\n${table}\n\nPortfolio volatility: ~12%.`,
+            };
+          default:
+            return {
+              text: `Bottom line: funds plus bitcoin.\nCrypto risk: crypto is 30% of this portfolio, and BTC fell 31.4% from its high in the fetched history.\n\n${table}`,
+            };
+        }
+      },
+      { assetScope: "etfs_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    const repairs = promptsMatching(harness.sentPrompts, "failed deterministic validation");
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]).toContain("cryptocurrency is 30% of the portfolio");
+    expect(repairs[0]).toContain("BTC fell 31.4% from its high on 2026-03-01 to 2026-08-01");
+    expect(repairs[0]).toContain("portfolio-level risk figure 12%");
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+  });
+
+  it("completes with one crypto risk notice when the repair still omits the disclosure (#375)", async () => {
+    const table = `| Symbol | Allocation % | Role |
+| --- | --- | --- |
+| VOO | 40% | Core |
+| BND | 30% | Ballast |
+| BTC | 30% | Crypto |`;
+    const harness = startHarness(
+      (prompt) => {
+        switch (stageOf(prompt)) {
+          case "fetch":
+            return {
+              tools: [
+                { tool: "get_stock_quote", args: { symbol: "VOO" }, details: { price: 600 } },
+                { tool: "get_stock_quote", args: { symbol: "BND" }, details: { price: 70 } },
+                {
+                  tool: "get_crypto_price",
+                  args: { id: "bitcoin", symbol: "BTC" },
+                  details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+                },
+              ],
+              text: "Quoted candidates with real prices.",
+            };
+          case "risk":
+            return {
+              tools: [
+                { tool: "analyze_risk", args: { symbol: "VOO" }, details: { volatility: 0.2 } },
+                {
+                  tool: "get_crypto_history",
+                  args: { id: "bitcoin", symbol: "BTC" },
+                  details: {
+                    id: "bitcoin",
+                    symbol: "BTC",
+                    bars: [{ date: "2026-12-05", close: 48_000 }],
+                    maxDrawdown: {
+                      percent: 31.4,
+                      peak: { date: "2026-03-01", price: 70_000 },
+                      trough: { date: "2026-08-01", price: 48_000 },
+                    },
+                  },
+                },
+              ],
+              text: "Risk reviewed.",
+            };
+          default:
+            return { text: `Bottom line: funds plus bitcoin.\n\n${table}` };
+        }
+      },
+      { assetScope: "etfs_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(1);
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    expect(harness.pi.sendMessage).toHaveBeenCalledTimes(1);
+    expect(harness.pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customType: UNMET_REQUEST_NOTICE_TYPE,
+        content: [
+          {
+            type: "text",
+            text: "Crypto risk: cryptocurrency is 30% of this portfolio. In the fetched data, BTC fell 31.4% from its high on 2026-03-01 to 2026-08-01. The answer above does not state this risk; weigh it before investing.",
+          },
+        ],
+      }),
+      { triggerTurn: false },
+    );
   });
 
   describe("when CoinGecko is down in a mixed stock and crypto run (#357)", () => {
@@ -691,7 +834,9 @@ describe("portfolio workflow absent-evidence guard", () => {
                 text: "Risk reviewed.",
               };
             default:
-              return { text: tableWithSolPrice("unavailable", "n/a") };
+              return {
+                text: `Crypto risk: crypto is 20% of this portfolio, and its drawdown could not be measured from the fetched data.\n\n${tableWithSolPrice("unavailable", "n/a")}`,
+              };
           }
         },
         { assetScope: "stocks_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
@@ -892,7 +1037,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
     expect(harness.pi.sendMessage).not.toHaveBeenCalled();
   });
 
-  it("states that a split the repair still missed was not met instead of failing the run", async () => {
+  it("labels a split the repair still missed as an unmet request, not an evidence gap", async () => {
     const draft = table([
       ["SPY", 40],
       ["QQQ", 40],
@@ -910,15 +1055,22 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
     expect(harness.pi.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        customType: EVIDENCE_GAP_NOTICE_TYPE,
+        customType: UNMET_REQUEST_NOTICE_TYPE,
         content: [
           {
             type: "text",
-            text: expect.stringMatching(/^The requested 60% stocks \/ 40% bonds split was not met/),
+            text: expect.stringMatching(
+              /^The requested 60% stocks \/ 40% bonds split was not met, although \d+ positions capped at \d+% each can hold it\. The allocation table holds about 80% stocks and 20% bonds/,
+            ),
           },
         ],
+        details: { reason: "unmet_request" },
       }),
       { triggerTurn: false },
+    );
+    expect(harness.pi.sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
+      expect.anything(),
     );
   });
 
@@ -938,7 +1090,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
 
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("failed");
     expect(harness.pi.sendMessage).not.toHaveBeenCalledWith(
-      expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
+      expect.objectContaining({ customType: UNMET_REQUEST_NOTICE_TYPE }),
       expect.anything(),
     );
   });
@@ -959,7 +1111,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
     expect(harness.pi.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        customType: EVIDENCE_GAP_NOTICE_TYPE,
+        customType: UNMET_REQUEST_NOTICE_TYPE,
         content: [
           {
             type: "text",

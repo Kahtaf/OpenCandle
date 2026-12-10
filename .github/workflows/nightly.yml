@@ -30,6 +30,10 @@ jobs:
         run: npm ci
 
       - name: Run live provider checks
+        # LSE stays "not run" until the LSE_API_KEY secret is set; scoped to
+        # this step so the advisory evals below do not gain LSE tools.
+        env:
+          LSE_API_KEY: ${{ secrets.LSE_API_KEY }}
         run: npm run test:e2e:providers
 
       - name: Report missing Gemini API key

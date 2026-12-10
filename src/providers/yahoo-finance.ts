@@ -6,7 +6,11 @@ import { quoteVenue } from "../infra/freshness.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { classifyMarketStatusAt } from "../infra/market-calendar.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
-import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
+import {
+  type CurrencyUnit,
+  normalizeCurrencyUnit,
+  parseReportingCurrency,
+} from "../portfolio/currency-unit.js";
 import { computeGreeks } from "../tools/options/greeks.js";
 import type { CompanyOverview, FinancialStatement } from "../types/fundamentals.js";
 import type { AssetMix, HistorySeries, OHLCV, StockQuote } from "../types/market.js";
@@ -69,6 +73,7 @@ interface YahooQuoteSummaryResult {
     longName?: string;
     exchangeName?: string;
     marketCap?: YahooNumber;
+    currency?: string;
   };
   assetProfile?: {
     longBusinessSummary?: string;
@@ -95,6 +100,7 @@ interface YahooQuoteSummaryResult {
     beta?: YahooNumber;
   };
   financialData?: {
+    financialCurrency?: string;
     profitMargins?: YahooNumber;
     revenueGrowth?: YahooNumber;
     totalRevenue?: YahooNumber;
@@ -150,6 +156,14 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
     }
 
     const profile = result.assetProfile ?? result.summaryProfile;
+    // Market cap arrives in the major trading currency; the 52-week range in the
+    // quoted unit (pence for GBp), so it scales to match.
+    const unit = normalizeCurrencyUnit(result.price.currency?.trim());
+    const scale = unit?.scale ?? 1;
+    const currency = unit?.currency ?? null;
+    // Yahoo's EPS follows the trading currency for some cross-currency listings
+    // and the reporting currency for others, so it is labelled only when they agree.
+    const reportingCurrency = parseReportingCurrency(result.financialData?.financialCurrency);
     const overview: CompanyOverview = {
       symbol: result.price.symbol.toUpperCase(),
       name: result.price.longName ?? result.price.shortName ?? result.price.symbol,
@@ -167,11 +181,13 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       beta:
         yahooNullableNumber(result.summaryDetail?.beta) ??
         yahooNullableNumber(result.defaultKeyStatistics?.beta),
-      week52High: yahooNumber(result.summaryDetail?.fiftyTwoWeekHigh) ?? 0,
-      week52Low: yahooNumber(result.summaryDetail?.fiftyTwoWeekLow) ?? 0,
+      week52High: (yahooNumber(result.summaryDetail?.fiftyTwoWeekHigh) ?? 0) * scale,
+      week52Low: (yahooNumber(result.summaryDetail?.fiftyTwoWeekLow) ?? 0) * scale,
       avgVolume: yahooNumber(result.summaryDetail?.averageVolume) ?? 0,
       profitMargin: yahooNullableNumber(result.financialData?.profitMargins),
       revenueGrowth: yahooNullableNumber(result.financialData?.revenueGrowth),
+      currency,
+      epsCurrency: currency !== null && reportingCurrency === currency ? currency : null,
     };
 
     cache.set(cacheKey, overview, TTL.FUNDAMENTALS);
@@ -195,6 +211,7 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     const result = await fetchYahooChart(symbol, url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
       maxRetryAfterMs: STALE_QUOTE_MAX_RETRY_AFTER_MS,
+      providerName: "Yahoo Finance",
     });
     const meta = result.meta;
     const indicators = result.indicators.quote[0];
@@ -687,6 +704,7 @@ export async function getHistorySeries(
     const url = `${BASE_URL}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
     const result = await fetchYahooChart(symbol, url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
+      providerName: "Yahoo Finance",
     });
     const rawUnit = result.meta.currency?.trim();
     const unit = normalizeCurrencyUnit(rawUnit);
@@ -1305,8 +1323,12 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
 
   const result = data.optionChain.result[0];
   const quote = result.quote;
-  const underlyingPrice = quote.regularMarketPrice ?? 0;
   const opts = result.options[0];
+  const units = resolveOptionsUnits(quote.currency, [
+    ...(opts?.calls ?? []),
+    ...(opts?.puts ?? []),
+  ]);
+  const underlyingPrice = (quote.regularMarketPrice ?? 0) * units.underlyingScale;
   if (!opts && underlyingPrice === 0) {
     throw new InvalidSymbolError(result.underlyingSymbol, "yahoo");
   }
@@ -1317,7 +1339,8 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
   const timeYears = computeTimeToExpiry(expirationTs);
 
   const mapContract = (c: any, type: "call" | "put"): OptionContract => {
-    const strike = c.strike ?? c.strike?.raw ?? 0;
+    const scale = units.contractScale(c);
+    const strike = (c.strike ?? c.strike?.raw ?? 0) * scale;
     const iv = c.impliedVolatility ?? c.impliedVolatility?.raw ?? 0;
     const greeks = computeGreeks({
       type,
@@ -1332,9 +1355,9 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
       type,
       strike,
       expiration: expirationDate,
-      bid: c.bid ?? c.bid?.raw ?? 0,
-      ask: c.ask ?? c.ask?.raw ?? 0,
-      lastPrice: c.lastPrice ?? c.lastPrice?.raw ?? 0,
+      bid: (c.bid ?? c.bid?.raw ?? 0) * scale,
+      ask: (c.ask ?? c.ask?.raw ?? 0) * scale,
+      lastPrice: (c.lastPrice ?? c.lastPrice?.raw ?? 0) * scale,
       volume: c.volume ?? c.volume?.raw ?? 0,
       openInterest: c.openInterest ?? c.openInterest?.raw ?? 0,
       impliedVolatility: iv,
@@ -1356,6 +1379,10 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
   return {
     symbol: result.underlyingSymbol,
     underlyingPrice,
+    currency: units.currency,
+    ...(units.currency === null && units.stated.length > 0
+      ? { statedCurrencies: units.stated }
+      : {}),
     expirationDate,
     expirationDates: result.expirationDates.map(
       (ts) => new Date(ts * 1000).toISOString().split("T")[0],
@@ -1368,6 +1395,59 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
     quoteStatus,
     fetchedAt: new Date().toISOString(),
     asOf: yahooMarketTimeToIso(quote.regularMarketTime),
+  };
+}
+
+interface OptionsUnits {
+  /** One major currency for every price in the chain, else null. */
+  currency: string | null;
+  /** The distinct units Yahoo stated, quote first. */
+  stated: string[];
+  underlyingScale: number;
+  contractScale: (contract: { currency?: unknown }) => number;
+}
+
+type StatedUnit = CurrencyUnit | "unrecognised" | null;
+
+/** A stated unit: a known (or minor) unit, a well-formed unknown ISO code as itself, or unrecognised. */
+function statedOptionsUnit(raw: unknown): StatedUnit {
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  const unit = raw.trim();
+  return (
+    normalizeCurrencyUnit(unit) ??
+    (/^[A-Z]{3}$/.test(unit) ? { raw: unit, currency: unit, scale: 1 } : "unrecognised")
+  );
+}
+
+function isCurrencyUnit(unit: StatedUnit): unit is CurrencyUnit {
+  return unit !== null && unit !== "unrecognised";
+}
+
+/**
+ * Units for the quote and each contract. A contract that states no unit is
+ * priced like the quote, and a quote that states none like its contracts.
+ * Minor units (GBp) scale to their major currency, so pence contracts on a
+ * pound quote agree. The chain is labelled only when every unit resolves to
+ * one currency; mixed or unrecognised units leave it bare.
+ */
+function resolveOptionsUnits(
+  quoteCurrency: unknown,
+  contracts: Array<{ currency?: unknown }>,
+): OptionsUnits {
+  const quote = statedOptionsUnit(quoteCurrency);
+  const contractUnits = contracts.map((c) => statedOptionsUnit(c.currency));
+  const base = quote ?? contractUnits.find((unit) => unit !== null) ?? null;
+  const effective = [base, ...contractUnits.map((unit) => unit ?? base)];
+  const scaleOf = (unit: StatedUnit) => (isCurrencyUnit(unit) ? unit.scale : 1);
+  const majors = new Set(effective.filter(isCurrencyUnit).map((unit) => unit.currency));
+  const raws = [quoteCurrency, ...contracts.map((c) => c.currency)]
+    .filter((raw): raw is string => typeof raw === "string" && raw.trim() !== "")
+    .map((raw) => raw.trim());
+  return {
+    currency: effective.every(isCurrencyUnit) && majors.size === 1 ? [...majors][0] : null,
+    stated: [...new Set(raws)],
+    underlyingScale: scaleOf(base),
+    contractScale: (contract) => scaleOf(statedOptionsUnit(contract.currency) ?? base),
   };
 }
 

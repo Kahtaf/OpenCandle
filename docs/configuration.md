@@ -61,6 +61,7 @@ Most users only need model credentials, optional data-provider keys, the OpenCan
 | `EXA_API_KEY` | unset | Upgrades Exa search from its keyless MCP endpoint to the direct Exa API (better quality/limits). Overrides `providers.exa.apiKey`. |
 | `FINNHUB_API_KEY` | unset | Finnhub company news for sentiment summaries. Overrides `providers.finnhub.apiKey`. |
 | `LSE_API_KEY` | unset | London Strategic Edge free-tier key for financial statements and intraday/deep-range history fallbacks. Overrides `providers.lse.apiKey`. |
+| `COINGECKO_DEMO_API_KEY` | unset | Optional free CoinGecko demo key, sent as `x-cg-demo-api-key`. Crypto prices and history then get a stable 100 calls/min instead of the keyless 5 to 15, so long crypto runs wait less on rate limits. CoinGecko works without it. Overrides `providers.coingecko.demoApiKey`. Set it here or in the file config; `/connect` and the GUI do not list it. |
 | `OPENCANDLE_HOME` | `~/.opencandle` | Directory for OpenCandle config and local state. |
 | `OPENCANDLE_GUI_HOST` | `127.0.0.1` | GUI bind host. Set `0.0.0.0` only when you intentionally want LAN/Tailscale access. |
 | `OPENCANDLE_GUI_ALLOW_REMOTE_PRIVATE_API` | unset | Allow the GUI's private market-state API to accept cookie-authenticated requests from non-loopback peers. Set `1` only together with an intentional `OPENCANDLE_GUI_HOST` network bind. |
@@ -95,7 +96,8 @@ Run `opencandle doctor` to check OpenCandle health, including runtime, `OPENCAND
     "brave": { "apiKey": "..." },
     "exa": { "apiKey": "..." },
     "finnhub": { "apiKey": "..." },
-    "lse": { "apiKey": "..." }
+    "lse": { "apiKey": "..." },
+    "coingecko": { "demoApiKey": "..." }
   },
   "sentiment": {
     "retentionDays": 30,

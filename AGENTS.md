@@ -88,7 +88,7 @@ When fixing eval or competitive-benchmark regressions, classify the issue into t
 ## RUNTIME STATE
 - Pi config: `.pi/` and `~/.pi/agent/` — do not move into OpenCandle storage.
 - OpenCandle user state: `~/.opencandle/` — CLI must not depend on repo-local `.pi/extensions/`.
-- GUI writer/follower: one process holds `writer.lock` per Pi session; followers are read-only and poll/re-render session entries.
+- GUI writer/follower: one process holds `writer.lock` per Pi session; other processes never watch or poll session files, and a browser re-reads the open stored chat's model when its window returns to the foreground or its model picker opens.
 
 ## GRAPHIFY
 

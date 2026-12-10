@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   extractDcfCurrencyRefusal,
+  extractOptionChainSummary,
+  extractRiskStats,
   serializeToolValue,
   truncateToolValue,
 } from "../../../src/runtime/tool-evidence-utils.js";
@@ -19,6 +21,48 @@ describe("tool evidence utilities", () => {
   it("caps evidence previews without changing shorter values", () => {
     expect(truncateToolValue("abcdef", 3)).toBe("abc");
     expect(truncateToolValue("abc", 3)).toBe("abc");
+  });
+
+  it("summarizes an option chain's symbol, expiry and strikes for grounding", () => {
+    const details = {
+      symbol: "XYZ",
+      expirationDate: "2026-12-18",
+      underlyingPrice: 101.5,
+      puts: [
+        { type: "put", strike: 95, expiration: "2026-12-18", bid: 1.1 },
+        { type: "put", strike: 100, expiration: "2026-12-18", bid: 2.4 },
+      ],
+      calls: [{ type: "call", strike: 105, expiration: "2026-12-18", bid: 1.9 }],
+    };
+    const summary = { symbol: "XYZ", expiration: "2026-12-18", puts: [95, 100], calls: [105] };
+    expect(extractOptionChainSummary({ content: [], details })).toEqual(summary);
+    expect(extractOptionChainSummary(details)).toEqual(summary);
+  });
+
+  it("skips chain rows without a numeric strike", () => {
+    expect(
+      extractOptionChainSummary({
+        symbol: "XYZ",
+        expirationDate: "2026-12-18",
+        puts: [{ strike: "95" }, { strike: 100 }, null, { strike: Number.NaN }],
+        calls: [],
+      }),
+    ).toEqual({ symbol: "XYZ", expiration: "2026-12-18", puts: [100], calls: [] });
+  });
+
+  it("does not summarize a result that is not an option chain", () => {
+    expect(extractOptionChainSummary({ content: [], details: null })).toBeUndefined();
+    expect(extractOptionChainSummary({ symbol: "XYZ", price: 10 })).toBeUndefined();
+    expect(
+      extractOptionChainSummary({ symbol: "XYZ", expirationDate: "2026-12-18", puts: "none" }),
+    ).toBeUndefined();
+    expect(extractOptionChainSummary("**XYZ chain**")).toBeUndefined();
+    expect(extractOptionChainSummary(null)).toBeUndefined();
+    const chain = { symbol: "XYZ", expirationDate: "2026-12-18", puts: [], calls: [] };
+    expect(extractOptionChainSummary({ ...chain, symbol: "" })).toBeUndefined();
+    expect(extractOptionChainSummary({ ...chain, symbol: 7 })).toBeUndefined();
+    expect(extractOptionChainSummary({ ...chain, expirationDate: 20261218 })).toBeUndefined();
+    expect(extractOptionChainSummary({ ...chain, calls: undefined })).toBeUndefined();
   });
 });
 
@@ -61,5 +105,60 @@ describe("extractDcfCurrencyRefusal", () => {
         currencyRefusal: { ...refusal, statementCurrency: "", priceCurrency: undefined, code: 3 },
       }),
     ).toEqual({ ...refusal, statementCurrency: null, priceCurrency: null, code: "" });
+  });
+});
+
+describe("extractRiskStats", () => {
+  it("reads an analyze_risk result's fractions as percents", () => {
+    expect(
+      extractRiskStats({
+        content: [],
+        details: {
+          annualizedVolatility: 0.1823,
+          maxDrawdown: -0.19,
+          var95: -0.021,
+          annualizedReturn: 0.08,
+        },
+      }),
+    ).toEqual({ volatilityPct: 18.23, maxDrawdownPct: 19, var95Pct: 2.1, annualizedReturnPct: 8 });
+  });
+
+  it("leaves out VaR and return when the risk result has none", () => {
+    expect(extractRiskStats({ annualizedVolatility: 0.55, maxDrawdown: 0.6 })).toEqual({
+      volatilityPct: 55,
+      maxDrawdownPct: 60,
+    });
+  });
+
+  it("reads a crypto history's candle drawdown with its dates", () => {
+    expect(
+      extractRiskStats({
+        details: {
+          maxDrawdown: {
+            percent: -31.456,
+            peak: { date: "2026-03-01", price: 2 },
+            trough: { date: "2026-08-01", price: 1 },
+          },
+        },
+      }),
+    ).toEqual({
+      maxDrawdownPct: 31.46,
+      drawdownPeakDate: "2026-03-01",
+      drawdownTroughDate: "2026-08-01",
+    });
+  });
+
+  it("reads a candle drawdown without dates when the history gives none", () => {
+    expect(extractRiskStats({ maxDrawdown: { percent: 12.5, peak: null, trough: "x" } })).toEqual({
+      maxDrawdownPct: 12.5,
+    });
+    expect(
+      extractRiskStats({ maxDrawdown: { percent: 12.5, peak: { date: 1 }, trough: { date: 2 } } }),
+    ).toEqual({ maxDrawdownPct: 12.5 });
+  });
+
+  it("returns nothing for a result without risk figures", () => {
+    expect(extractRiskStats({ details: { price: 10 } })).toBeUndefined();
+    expect(extractRiskStats("text")).toBeUndefined();
   });
 });

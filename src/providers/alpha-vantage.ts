@@ -1,7 +1,11 @@
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
-import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
+import {
+  normalizeCurrencyUnit,
+  parseReportingCurrency,
+  plainUsTickerCurrency,
+} from "../portfolio/currency-unit.js";
 import type { CompanyOverview, EarningsData, FinancialStatement } from "../types/fundamentals.js";
 import type { OHLCV, StockQuote } from "../types/market.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
@@ -67,7 +71,7 @@ export async function getOverview(symbol: string, apiKey: string): Promise<Compa
   }
 
   try {
-    await rateLimiter.acquire("alphavantage");
+    await rateLimiter.acquire("alphavantage", BASE_URL);
 
     const url = buildUrl("OVERVIEW", { symbol }, apiKey);
     const data = await httpGet<Record<string, string>>(url);
@@ -139,7 +143,8 @@ export async function getEarnings(symbol: string, apiKey: string): Promise<Earni
 }
 
 export async function getFinancials(symbol: string, apiKey: string): Promise<FinancialStatement[]> {
-  const cacheKey = `av:financials:${symbol}`;
+  // v2: statements carry epsCurrency; older cached rows would label EPS in the statement currency.
+  const cacheKey = `av:financials:v2:${symbol}`;
   const cached = cache.get<FinancialStatement[]>(cacheKey);
   if (cached) return cached;
 
@@ -209,6 +214,8 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
         totalDebt: totalDebt || undefined,
         cashAndEquivalents: cash || undefined,
         currency: parseReportingCurrency(r.reportedCurrency),
+        // EPS comes from the EARNINGS endpoint, which states no currency.
+        epsCurrency: plainUsTickerCurrency(symbol),
       };
     });
 
@@ -257,7 +264,7 @@ async function fetchEarningsPayload(symbol: string, apiKey: string): Promise<unk
 }
 
 async function fetchStatement<T>(fn: string, symbol: string, apiKey: string): Promise<T> {
-  await rateLimiter.acquire("alphavantage");
+  await rateLimiter.acquire("alphavantage", BASE_URL);
   const url = buildUrl(fn, { symbol }, apiKey);
   const data = await httpGet<T>(url);
   throwIfApiMessage(data);
@@ -270,7 +277,7 @@ export async function getGlobalQuote(symbol: string, apiKey: string): Promise<St
   if (cached) return cached;
 
   try {
-    await rateLimiter.acquire("alphavantage");
+    await rateLimiter.acquire("alphavantage", BASE_URL);
 
     const url = buildUrl("GLOBAL_QUOTE", { symbol }, apiKey);
     const data = await httpGet<{ "Global Quote": Record<string, string> }>(url);
@@ -325,7 +332,7 @@ export async function getDailyHistory(
   if (cached) return cached;
 
   try {
-    await rateLimiter.acquire("alphavantage");
+    await rateLimiter.acquire("alphavantage", BASE_URL);
 
     // compact = last 100 data points, full = full 20+ year history
     const daysNeeded = rangeToDays(range);

@@ -9,6 +9,7 @@ import { wrapProvider } from "../../providers/wrap-provider.js";
 import type { ProviderResult } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { FinancialStatement } from "../../types/fundamentals.js";
+import { currencyPrefix } from "../formatting.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, MSFT)" }),
@@ -50,11 +51,14 @@ export const financialsTool: AgentTool<
       }
 
       const header = `${symbol} — Annual Income Statement (${statements.length} years)`;
-      const rows = statements.map(
-        (s) =>
-          `${s.fiscalDate} | Rev: $${fmt(s.revenue)} | GP: $${fmt(s.grossProfit)} | OpInc: $${fmt(s.operatingIncome)} | Net: $${fmt(s.netIncome)}`,
-      );
+      const rows = statements.map((s) => {
+        const money = (n: number) => `${currencyPrefix(s.currency)}${fmt(n)}`;
+        return `${s.fiscalDate} | Rev: ${money(s.revenue)} | GP: ${money(s.grossProfit)} | OpInc: ${money(s.operatingIncome)} | Net: ${money(s.netIncome)}`;
+      });
       const sourceLine = source ? [`Source: ${source}`] : [];
+      const currencyLine = statements.some((s) => !s.currency)
+        ? ["Reporting currency: not stated by the provider, so figures carry no currency label."]
+        : [];
       const staleLine = result.stale
         ? [`Data status: stale cache from ${result.timestamp} (provider unavailable)`]
         : [];
@@ -62,7 +66,7 @@ export const financialsTool: AgentTool<
         content: [
           {
             type: "text" as const,
-            text: [header, ...sourceLine, ...staleLine, ...rows].join("\n"),
+            text: [header, ...sourceLine, ...staleLine, ...currencyLine, ...rows].join("\n"),
           },
         ],
         details: statements,
@@ -138,6 +142,7 @@ export const financialsTool: AgentTool<
 };
 
 function fmt(n: number): string {
+  if (n >= 1e12) return `${(n / 1e12).toFixed(2)}T`;
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
   if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
   return n.toLocaleString();

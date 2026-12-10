@@ -190,7 +190,7 @@ describe("computeDCF", () => {
 // tests/AGENTS.md convention of mocking globalThis.fetch with fixture JSON.
 // ---------------------------------------------------------------------------
 
-const AV_FINANCIALS_KEY = "av:financials:AAPL";
+const AV_FINANCIALS_KEY = "av:financials:v2:AAPL";
 const YAHOO_FINANCIALS_KEY = "yahoo:financials:AAPL";
 
 function jsonResponse(body: unknown, status = 200): Response {

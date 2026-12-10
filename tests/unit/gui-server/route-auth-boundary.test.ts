@@ -264,6 +264,63 @@ describe("GUI route authorization HTTP integration", () => {
   );
 });
 
+describe("model setup HTTP responses", () => {
+  let server: Server;
+  let endpoint: string;
+
+  beforeAll(async () => {
+    mocks.buildBootstrapPayload.mockResolvedValue({ sessionId: "session-1" });
+    const handler = createHttpRequestHandler({
+      host: "127.0.0.1",
+      port: 0,
+      webDist: "/missing-web-dist",
+      role: "writer",
+      cwd: process.cwd(),
+      agentDir: "/missing-agent-dir",
+      sessionDir: "/missing-session-dir",
+      privateApiSessionToken,
+      localCoordinatorEndpoint: "",
+      localCoordinatorSecret: "coordinator-secret",
+      allowRemotePrivateApi: false,
+      getSession: mocks.getSession as unknown as () => never,
+      getSessionManager: mocks.getSessionManager as unknown as () => never,
+      createSessionForManager: async () => {
+        throw new Error("not used by model setup response tests");
+      },
+      wsHub: fakeWsHub(),
+      modelSetupController: fakeModelSetupController(),
+      sessionActionsController: fakeSessionActionsController(),
+      toolInvokeController: fakeToolInvokeController(),
+      quoteSnapshotStore: {} as QuoteSnapshotStore,
+      indicesSnapshotStore: { get: mocks.indicesGet } as unknown as MarketIndicesSnapshotStore,
+    });
+    server = createServer((req, res) => void handler(req, res));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  });
+
+  // Issue #386: the HTTP fallback shows the same notice the socket sends.
+  it("returns why a busy chat kept its model with a key save's bootstrap", async () => {
+    const notice = "Saved the Google Gemini key. This chat keeps its model while its reply runs.";
+    mocks.handleSaveModelApiKey.mockResolvedValueOnce({ current: true, notice });
+
+    const response = await fetch(`${endpoint}/api/model-setup/api-key`, {
+      method: "POST",
+      headers: { ...trustedHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ provider: "google", apiKey: "gem-key" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sessionId: "session-1", notice });
+  });
+});
+
 function fakeWsHub(): WsHub {
   return {
     handleUpgrade: vi.fn(),

@@ -85,6 +85,12 @@ export function applySocketErrorFrame(
     : pendingModelKeySaveActionId;
 }
 
+/** Shows the server's note on a model setup change, from a socket frame or a bootstrap. */
+export function toastModelSetupNotice(payload, setToast) {
+  const notice = typeof payload?.notice === "string" ? payload.notice.trim() : "";
+  if (notice) setToast(notice);
+}
+
 export function buildHttpFallbackMessageRequest(type, payload = {}) {
   switch (type) {
     case "model.setup.refresh":
@@ -151,6 +157,8 @@ export function sessionSnapshotFromPayload(payload) {
   if (!sessionId) return null;
   const dashboard = asRecord(snapshot.state);
   const sessionModel = snapshot.sessionModel ?? record.sessionModel;
+  const sessionModelUnavailable =
+    snapshot.sessionModelUnavailable === true || record.sessionModelUnavailable === true;
   return {
     sessionId,
     entries: Array.isArray(snapshot.entries) ? snapshot.entries : [],
@@ -158,19 +166,47 @@ export function sessionSnapshotFromPayload(payload) {
     ...(Object.hasOwn(snapshot, "activeRun") ? { activeRun: snapshot.activeRun } : {}),
     dashboard: Object.keys(dashboard).length > 0 ? dashboard : EMPTY_DASHBOARD,
     ...(sessionModel && typeof sessionModel === "object" ? { sessionModel } : {}),
+    ...(sessionModelUnavailable ? { sessionModelUnavailable } : {}),
   };
 }
 
 export function mergeSessionSnapshotMap(current, payload) {
-  const snapshot = sessionSnapshotFromPayload(payload);
-  if (!snapshot) return current;
-  // A payload without the session's model keeps the one already known.
-  const previousModel = current[snapshot.sessionId]?.sessionModel;
-  const next =
-    snapshot.sessionModel || !previousModel
-      ? snapshot
-      : { ...snapshot, sessionModel: previousModel };
+  const { sessionModelUnavailable, ...snapshot } = sessionSnapshotFromPayload(payload) || {};
+  if (!snapshot.sessionId) return current;
+  if (snapshot.sessionModel) return { ...current, [snapshot.sessionId]: snapshot };
+  // A payload without the session's model keeps the one already known, and
+  // whether it went stale.
+  const previous = current[snapshot.sessionId];
+  if (previous?.sessionModel) {
+    return {
+      ...current,
+      [snapshot.sessionId]: {
+        ...snapshot,
+        sessionModel: previous.sessionModel,
+        ...(previous.sessionModelStale ? { sessionModelStale: true } : {}),
+      },
+    };
+  }
+  // The server could not read the model of a chat this browser never loaded:
+  // mark it unknown rather than show the server's current chat's, and load
+  // the chat again when it is shown (issue #398).
+  const next = sessionModelUnavailable
+    ? { ...snapshot, sessionModel: { unavailable: true }, sessionModelStale: true }
+    : snapshot;
   return { ...current, [snapshot.sessionId]: next };
+}
+
+/**
+ * Takes only the model from a re-read of a stored chat (issue #386): another
+ * GUI server process may have changed it. The transcript stays as shown, so
+ * nothing re-renders or scrolls, and an unreadable model keeps the shown one.
+ */
+export function mergeSessionModelOnly(current, payload) {
+  const snapshot = sessionSnapshotFromPayload(payload);
+  const previous = snapshot ? current[snapshot.sessionId] : undefined;
+  if (!snapshot?.sessionModel || !previous) return current;
+  const { sessionModelStale: _stale, ...rest } = previous;
+  return { ...current, [snapshot.sessionId]: { ...rest, sessionModel: snapshot.sessionModel } };
 }
 
 export function buildToolInvokeSocketMessage(payload, currentSessionId = "", targetSessionId = "") {
@@ -350,6 +386,9 @@ export function useGuiConnection() {
   const sessionSnapshotsRef = useRef(sessionSnapshots);
   sessionSnapshotsRef.current = sessionSnapshots;
   const [askUserPrompts, setAskUserPrompts] = useState([]);
+  // Counts the times this window came back to the foreground, so the open
+  // chat can re-read what another process may have changed meanwhile.
+  const [foregroundSignal, setForegroundSignal] = useState(0);
   const [dashboard, setDashboard] = useState(EMPTY_DASHBOARD);
   const [currentSessionId, setCurrentSessionId] = useState("");
   // New chats the server created beside its still-running current session.
@@ -595,6 +634,8 @@ export function useGuiConnection() {
                   },
                 ),
               );
+            } else if (message.type === "model.setup.notice") {
+              toastModelSetupNotice(message, setToast);
             } else if (message.type === "sessions") {
               startTransition(() => setSessions(message.sessions));
             } else if (message.type === "state.snapshot") {
@@ -680,6 +721,7 @@ export function useGuiConnection() {
       if (disposed || navigator.onLine === false) return;
       const documentVisibility =
         typeof document === "undefined" ? "visible" : document.visibilityState;
+      if (documentVisibility === "visible") setForegroundSignal((count) => count + 1);
       if (
         !force &&
         !shouldReconnectOnForeground({
@@ -742,8 +784,10 @@ export function useGuiConnection() {
       try {
         const data = await transport.postCommand(request.path, request.body);
         applyBootstrap(data);
+        toastModelSetupNotice(data, setToast);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        notifySessionActionError(request.actionId);
         // Same rule as the socket path: inline in setup, or a toast, not both.
         if (request.type === "model.setup.save_api_key") setModelSetupError(message);
         else setToast(message, { destructive: true });
@@ -761,7 +805,7 @@ export function useGuiConnection() {
           setToast("GUI connection is not open.", { destructive: true });
           return false;
         }
-        void sendHttpFallbackMessage({ ...request, type });
+        void sendHttpFallbackMessage({ ...request, type, actionId: payload.actionId });
         return true;
       }
       try {
@@ -894,6 +938,26 @@ export function useGuiConnection() {
     [applyBootstrap, setToast, transport],
   );
 
+  // Re-reads a stored chat's model from the local server, which opens the
+  // chat's file afresh. Silent: a failed read keeps what is shown. A snapshot
+  // pushed meanwhile is newer, so the read is dropped.
+  const refreshSessionModel = useCallback(
+    async (sessionId) => {
+      const targetSessionId = String(sessionId ?? "").trim();
+      if (!targetSessionId || transport.kind !== "loopback") return;
+      const revision = sessionRevisionsRef.current.get(targetSessionId) || 0;
+      let data;
+      try {
+        data = await transport.loadSession(targetSessionId);
+      } catch {
+        return;
+      }
+      if ((sessionRevisionsRef.current.get(targetSessionId) || 0) !== revision) return;
+      setSessionSnapshots((current) => mergeSessionModelOnly(current, data));
+    },
+    [transport],
+  );
+
   // After a run, the event channel pushes the session's settled snapshot. On
   // the HTTP fallback (no socket, or one whose boot is overdue) nothing does, and
   // the transcript would keep its live rows until a reload. Hosted refreshes
@@ -940,6 +1004,8 @@ export function useGuiConnection() {
       newSession,
       isDetachedSession,
       loadSession,
+      refreshSessionModel,
+      foregroundSignal,
       syncSessionAfterRun,
       adoptSessionId,
     }),
@@ -964,6 +1030,8 @@ export function useGuiConnection() {
       newSession,
       isDetachedSession,
       loadSession,
+      refreshSessionModel,
+      foregroundSignal,
       syncSessionAfterRun,
       adoptSessionId,
     ],

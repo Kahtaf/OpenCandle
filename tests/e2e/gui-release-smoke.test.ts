@@ -83,7 +83,7 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
       // First-run setup auto-opens as a modal dialog over the home surface.
       const setupDialog = page.getByRole("dialog", { name: "Welcome to OpenCandle" });
       await expectVisible(setupDialog);
-      await expectVisible(page.getByText("Market research, on your machine"));
+      await expectVisible(page.getByText("Open source market research"));
 
       const bootstrap = await page.evaluate(async () => {
         const response = await fetch("/api/bootstrap");

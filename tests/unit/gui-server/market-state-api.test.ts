@@ -327,9 +327,23 @@ describe("market-state API helpers", () => {
       revenueGrowth: 0.05,
       week52High: 260.1,
       week52Low: 164.08,
+      currency: "USD",
+      epsCurrency: "USD",
       stale: false,
     });
     expect(getYahooCompanyOverview).toHaveBeenCalledWith("AAPL");
+  });
+
+  it("states null currencies when the overview carries none", async () => {
+    vi.mocked(getYahooCompanyOverview).mockResolvedValue(
+      companyOverview("XYZ", { currency: undefined, epsCurrency: undefined }),
+    );
+
+    await expect(getInstrumentOverviewSnapshot("XYZ")).resolves.toMatchObject({
+      status: "ok",
+      currency: null,
+      epsCurrency: null,
+    });
   });
 
   it("returns unavailable overview snapshots for empty and unknown symbols", async () => {
@@ -921,6 +935,8 @@ function companyOverview(
     avgVolume: 55_000_000,
     profitMargin: 0.24,
     revenueGrowth: 0.05,
+    currency: "USD",
+    epsCurrency: "USD",
     ...overrides,
   };
 }

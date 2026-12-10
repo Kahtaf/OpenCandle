@@ -12,6 +12,7 @@
     "tests/e2e/live-canary-results.ts",
     "tests/e2e/provider-release-smoke.ts",
     "tests/e2e/provider-contracts.ts",
+    "tests/e2e/provider-canary-checks.ts",
     "tests/e2e/providers.test.ts"
   ],
   "exclude": [

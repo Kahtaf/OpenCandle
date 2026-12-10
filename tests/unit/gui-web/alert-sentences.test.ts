@@ -115,6 +115,48 @@ describe("buildAlertSentenceRows", () => {
     expect(rows[1].detail).toBe("Armed · not checked yet");
   });
 
+  it("states a scope-wide price rule as a bare level, with no instrument to name a currency", () => {
+    const [row] = buildAlertSentenceRows(
+      [rule({ scopeType: "watchlist", instrumentId: null })],
+      [],
+      INSTRUMENTS,
+      NOW,
+    );
+
+    expect(row.symbol).toBe("Watchlist");
+    expect(row.sentence).toBe("Price crosses above 220.00");
+  });
+
+  it("states a suffixed listing saved without a currency as a bare level", () => {
+    const [row] = buildAlertSentenceRows(
+      [rule({ instrumentId: 5 })],
+      [],
+      [{ id: 5, symbol: "7203.T", name: "Toyota Motor" }],
+      NOW,
+    );
+
+    expect(row.sentence).toBe("Price crosses above 220.00");
+    expect(row.detail).toBe("Armed · last checked 4m ago · price 204.25 vs threshold 220.00");
+  });
+
+  it("states a rule missing its level as N/A rather than a placeholder", () => {
+    const [row] = buildAlertSentenceRows(
+      [
+        rule({
+          conditionType: "rsi_threshold",
+          conditionJson: { type: "rsi_threshold", direction: "below" },
+          lastObservedJson: null,
+        }),
+      ],
+      [],
+      INSTRUMENTS,
+      NOW,
+    );
+
+    expect(row.sentence).toContain("N/A");
+    expect(row.sentence).not.toContain("you set");
+  });
+
   it("falls back to the scope label when the instrument is unknown", () => {
     const [row] = buildAlertSentenceRows([rule({ instrumentId: 99 })], [], INSTRUMENTS, NOW);
     expect(row.symbol).toBe("Unknown");
@@ -141,9 +183,17 @@ describe("formatAlertObservedValue", () => {
   ])(
     "describes the observed edge state for $conditionType at $value",
     ({ conditionType, value, expected }) => {
-      expect(formatAlertObservedValue(conditionType, { threshold: 55 }, { value })).toBe(expected);
+      expect(formatAlertObservedValue(conditionType, { threshold: 55 }, { value }, "USD")).toBe(
+        expected,
+      );
     },
   );
+
+  it("prints bare prices when no currency is known, rather than guessing dollars", () => {
+    expect(formatAlertObservedValue("price_crosses_above", { threshold: 55 }, { value: 50 })).toBe(
+      "price 50.00 vs threshold 55.00",
+    );
+  });
 
   it("uses condition context and human units for every alert condition", () => {
     expect(
@@ -151,6 +201,7 @@ describe("formatAlertObservedValue", () => {
         "price_crosses_above",
         { threshold: 80 },
         { field: "last_price", value: 83.55 },
+        "USD",
       ),
     ).toBe("price $83.55 · above $80.00, waiting for next upward cross");
     expect(
@@ -158,6 +209,7 @@ describe("formatAlertObservedValue", () => {
         "price_crosses_below",
         { threshold: 80 },
         { field: "last_price", value: 78.25 },
+        "USD",
       ),
     ).toBe("price $78.25 · below $80.00, waiting for next downward cross");
     expect(
@@ -165,6 +217,7 @@ describe("formatAlertObservedValue", () => {
         "price_crosses_sma",
         { direction: "below", period: 20 },
         { field: "price_sma_spread", value: -12.9, price: 82.62, sma: 95.52 },
+        "USD",
       ),
     ).toBe("price $82.62 is 13.5% below the 20-day SMA");
     expect(
@@ -193,6 +246,7 @@ describe("formatAlertObservedValue", () => {
         "sma_cross",
         { direction: "above", fast_period: 20, slow_period: 50 },
         { field: "sma_spread", value: -1.5, fast_sma: 98.5, slow_sma: 100 },
+        "USD",
       ),
     ).toBe("20-day SMA $98.50 is 1.5% below 50-day SMA $100.00");
   });

@@ -36,7 +36,11 @@ import type { ResolvedTurnContext } from "../routing/turn-context.js";
 import { dcfCurrencyDisclosure, latestDcfOutcomes } from "./dcf-currency-notice.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
-import { EVIDENCE_GAP_NOTICE_TYPE, withEvidenceGaps } from "./evidence-gap-notice.js";
+import {
+  EVIDENCE_GAP_NOTICE_TYPE,
+  UNMET_REQUEST_NOTICE_TYPE,
+  withEvidenceGaps,
+} from "./evidence-gap-notice.js";
 import { collectToolNumbers, extractNumericClaims } from "./numeric-claims.js";
 import type { WorkflowDefinition } from "./prompt-step.js";
 import {
@@ -46,13 +50,15 @@ import {
   toStepDefinitions,
 } from "./prompt-step.js";
 import { ProviderTracker } from "./provider-tracker.js";
-import { buildNonLiveQuoteNotice, extractQuoteStatusSummary } from "./quote-freshness.js";
-import { OPTION_QUOTE_NOTICE_TYPE } from "./quote-notice.js";
+import { extractQuoteStatusSummary } from "./quote-freshness.js";
+import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForRun } from "./quote-notice.js";
 import type { StateDatabase } from "./state-database.js";
 import {
   extractAssetIdentity,
   extractAssetMix,
   extractDcfCurrencyRefusal,
+  extractOptionChainSummary,
+  extractRiskStats,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -141,6 +147,13 @@ function readSessionEntries(ctx: QueueContext): SessionEntry[] {
   const manager = "sessionManager" in ctx ? ctx.sessionManager : undefined;
   const entries = manager?.getEntries?.() ?? manager?.getBranch?.();
   return Array.isArray(entries) ? entries : [];
+}
+
+/** The current session branch, for judging chains earlier turns fetched. */
+function readSessionBranch(ctx: QueueContext): SessionEntry[] {
+  const manager = "sessionManager" in ctx ? ctx.sessionManager : undefined;
+  const entries = manager?.getBranch?.() ?? manager?.getEntries?.();
+  return Array.isArray(entries) ? [...entries] : [];
 }
 
 function canObserveSessionEntries(ctx: QueueContext): boolean {
@@ -641,6 +654,9 @@ export class SessionCoordinator {
     this.outputValidationFailure = null;
 
     const [firstStep] = definition.steps;
+    // The branch before the run's first prompt: its route context and the
+    // chains earlier turns fetched, for the run's quote notice.
+    const branchBeforeRun = readSessionBranch(ctx);
     let entriesBeforeActivePrompt = readSessionEntries(ctx).length;
     let activePrompt = firstPromptMode === "send" ? firstStep.prompt : undefined;
 
@@ -658,6 +674,8 @@ export class SessionCoordinator {
     this.activeWorkflowRunRef = runRef;
     // Disclosures of evidence gaps that steps completed with, in step order.
     const evidenceGaps: string[] = [];
+    // Notices of user requests that steps completed without meeting.
+    const unmetRequests: string[] = [];
     // The DCF currency disclosure in evidenceGaps per symbol, from its latest DCF.
     const dcfGapBySymbol = new Map<string, string>();
 
@@ -757,6 +775,7 @@ export class SessionCoordinator {
               priorEvidence: priorStepEvidence,
             };
             let validationErrors = outputValidation?.validate(rawText, validationContext) ?? [];
+            let finalValidationContext = validationContext;
             if (outputValidation && validationErrors.length > 0) {
               this.appendWorkflowEvent(pi, "output_validation_failed", {
                 stepType: step.stepType,
@@ -799,9 +818,14 @@ export class SessionCoordinator {
                 priorEvidence: priorStepEvidence,
               };
               validationErrors = outputValidation.validate(rawText, repairedContext);
+              finalValidationContext = repairedContext;
               const disclosure =
                 validationErrors.length > 0
                   ? outputValidation.evidenceGap?.(repairedContext, rawText)
+                  : undefined;
+              const unmetRequest =
+                validationErrors.length > 0 && !disclosure
+                  ? outputValidation.unmetRequest?.(repairedContext, rawText)
                   : undefined;
               if (disclosure) {
                 this.appendWorkflowEvent(pi, "evidence_gap_disclosed", {
@@ -810,6 +834,13 @@ export class SessionCoordinator {
                   disclosure,
                 });
                 evidenceGaps.push(disclosure);
+              } else if (unmetRequest) {
+                this.appendWorkflowEvent(pi, "unmet_request_disclosed", {
+                  stepType: step.stepType,
+                  errors: validationErrors,
+                  notice: unmetRequest,
+                });
+                unmetRequests.push(unmetRequest);
               } else if (validationErrors.length > 0) {
                 this.appendWorkflowEvent(pi, "output_validation_failed", {
                   stepType: step.stepType,
@@ -830,6 +861,13 @@ export class SessionCoordinator {
                 });
               }
             }
+            // Only output that passed validation is recorded; a disclosed gap
+            // or a failure leaves no structured record behind.
+            const outputRecord =
+              validationErrors.length === 0
+                ? outputValidation?.record?.(rawText, finalValidationContext)
+                : undefined;
+            if (outputRecord) pi.appendEntry(outputRecord.customType, outputRecord.data);
 
             // A DCF that refused a currency comparison is an evidence gap: later
             // steps are told not to fill it in, and the run ends with the notice.
@@ -895,7 +933,15 @@ export class SessionCoordinator {
           }
         },
       )
-      .then((completedRun) => this.finishWorkflowRun(pi, runRef, completedRun, evidenceGaps))
+      .then((completedRun) =>
+        this.finishWorkflowRun(
+          pi,
+          runRef,
+          completedRun,
+          { evidenceGaps, unmetRequests },
+          branchBeforeRun,
+        ),
+      )
       .finally(() => {
         if (this.activeWorkflowRunRef === runRef) {
           this.activeStepCapture = null;
@@ -945,8 +991,10 @@ export class SessionCoordinator {
     pi: ExtensionAPI,
     runRef: ActiveWorkflowRunRef,
     completedRun: WorkflowRun,
-    evidenceGaps: readonly string[],
+    notices: { evidenceGaps: readonly string[]; unmetRequests: readonly string[] },
+    branchBeforeRun: readonly SessionEntry[],
   ): void {
+    const { evidenceGaps, unmetRequests } = notices;
     if (this.activeWorkflowRunRef !== runRef) return;
     const reason = runRef.interruptedReason;
     const validationFailure = this.outputValidationFailure;
@@ -980,11 +1028,27 @@ export class SessionCoordinator {
           { triggerTurn: false },
         );
       }
+      // A run that completed without meeting a user request gets its own
+      // fixed notice, built from the measured table rather than the answer.
+      if (status === "completed" && !reason && unmetRequests.length > 0) {
+        pi.sendMessage(
+          {
+            customType: UNMET_REQUEST_NOTICE_TYPE,
+            content: [{ type: "text", text: unmetRequests.join(" ") }],
+            display: true,
+            details: { reason: "unmet_request" },
+          },
+          { triggerTurn: false },
+        );
+      }
       // Answers built from non-live option chains get a fixed notice derived
-      // from the chain's own quote status, never from the model's wording.
+      // from the chain's own quote status, never from the model's wording:
+      // the chains the run fetched, plus earlier chains carried for routed
+      // symbols it did not fetch, judged as the free-form turn notice is.
       // finishWorkflowRun runs once per run, so the notice is never repeated.
       if (!reason) {
-        const notice = buildNonLiveQuoteNotice(
+        const notice = quoteNoticeForRun(
+          branchBeforeRun,
           [...completedRun.stepOutputs.values()].flatMap((output) => output.evidence),
         );
         if (notice) {
@@ -1269,6 +1333,9 @@ function toolEvidenceRecord(input: {
   const quoteStatus = extractQuoteStatusSummary(input.result);
   const asset = extractAssetIdentity(input.result);
   const assetMix = extractAssetMix(input.result);
+  const riskStats = extractRiskStats(input.result);
+  const optionChain =
+    input.tool === "get_option_chain" ? extractOptionChainSummary(input.result) : undefined;
   const dcfCurrencyRefusal =
     input.tool === "compute_dcf" ? extractDcfCurrencyRefusal(input.result) : undefined;
   return {
@@ -1281,6 +1348,8 @@ function toolEvidenceRecord(input: {
       ...(quoteStatus ? { quoteStatus } : {}),
       ...(asset ? { asset } : {}),
       ...(assetMix ? { assetMix } : {}),
+      ...(riskStats ? { riskStats } : {}),
+      ...(optionChain ? { optionChain } : {}),
       ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
       resultDigest: {
         preview: truncateToolValue(serializedResult, 500),

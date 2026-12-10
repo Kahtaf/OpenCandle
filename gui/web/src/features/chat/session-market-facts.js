@@ -17,6 +17,7 @@ const QUOTE_FIELDS = [
   "name",
   "price",
   "currentPrice",
+  "currency",
   "change",
   "changePercent",
   "open",

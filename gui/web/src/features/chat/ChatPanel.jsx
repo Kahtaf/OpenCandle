@@ -1,5 +1,13 @@
 import { ArrowDown, CircleHelp, Send, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { reduceChatEvents } from "../../../../shared/event-reducer.ts";
 import { ChatComposer } from "../../components/chat/chat-composer.jsx";
 import { homePromptsForMarketState } from "../../components/chat/home-prompts.js";
@@ -25,6 +33,7 @@ import {
   readFirstRunOnboardingSeen,
 } from "../onboarding/setup-dismissal.js";
 import { ToolResultCard } from "../renderers/ToolResultCard.jsx";
+import { placeAskUserPrompts } from "./ask-user-placement.js";
 import { attachmentsForOptimisticMessage, attachmentsForRequest } from "./attachments.js";
 import { chatRowsFromEvents } from "./chat-rows.js";
 import { EntityPopover } from "./entity-popover.jsx";
@@ -61,6 +70,8 @@ export function ChatPanel({
   setDraft: setDraftProp,
   onOpenCommandPalette,
   onOpenModelSetup,
+  refreshSessionModel,
+  foregroundSignal = 0,
   onOpenSidebar,
   onOpenHome,
   sidebarCollapsed,
@@ -114,6 +125,10 @@ export function ChatPanel({
     [liveState, role, runElapsedSeconds, runState],
   );
   const hasAskUserPrompts = askUserPrompts.length > 0;
+  const askUserPlacement = useMemo(
+    () => placeAskUserPrompts(groupedRows, askUserPrompts),
+    [groupedRows, askUserPrompts],
+  );
   const autoOpenRunId = useMemo(() => {
     if (!allowToolAutoOpen) return null;
     const pendingRuns = groupedRows.filter(
@@ -370,11 +385,7 @@ export function ChatPanel({
       placeholder={placeholder}
       canSend={Boolean(draft.trim()) && !chatDisabled}
       canStop={canStopRun}
-      notice={
-        refusedSendSessionId === sessionId
-          ? "Not sent. Wait for the reply to finish, or stop it, then send."
-          : ""
-      }
+      notice={refusedSendSessionId === sessionId ? refusedSendNotice(modelSetup) : ""}
       onSubmit={() => submit()}
       onStop={stop}
       onOpenCatalog={() => onOpenCommandPalette?.("catalog")}
@@ -387,6 +398,12 @@ export function ChatPanel({
       onAddAttachment={addAttachment}
       onRemoveAttachment={removeAttachment}
       onManageModelKeys={onOpenModelSetup}
+      onRefreshModel={
+        refreshSessionModel && sessionId ? () => refreshSessionModel(sessionId) : undefined
+      }
+      refreshModelBlocked={canStopRun}
+      foregroundSignal={foregroundSignal}
+      sessionId={sessionId}
     />
   );
 
@@ -428,26 +445,32 @@ export function ChatPanel({
           ) : (
             <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
               {groupedRows.map((entry) => (
-                <MessageRow
-                  key={entry.id}
-                  entry={entry}
-                  catalog={catalog}
-                  autoOpenToolRun={entry.id === autoOpenRunId}
-                  anchorRowId={rowAnchorId}
-                  anchorRef={transcript.anchorRowRef}
-                  knownSymbols={knownSymbols}
-                  onRetryToolRun={retryFailedRun}
-                  onRetryFailedRun={(failedPrompt) =>
-                    retryFailedRun(
-                      typeof failedPrompt === "string" && failedPrompt ? failedPrompt : lastPrompt,
-                    )
-                  }
-                  onRetryStoppedRun={retryStoppedRun}
-                  onFixModelKey={onOpenModelSetup}
-                  retryDisabled={chatDisabled || canStopRun}
-                />
+                <Fragment key={entry.id}>
+                  <MessageRow
+                    entry={entry}
+                    catalog={catalog}
+                    autoOpenToolRun={entry.id === autoOpenRunId}
+                    anchorRowId={rowAnchorId}
+                    anchorRef={transcript.anchorRowRef}
+                    knownSymbols={knownSymbols}
+                    onRetryToolRun={retryFailedRun}
+                    onRetryFailedRun={(failedPrompt) =>
+                      retryFailedRun(
+                        typeof failedPrompt === "string" && failedPrompt
+                          ? failedPrompt
+                          : lastPrompt,
+                      )
+                    }
+                    onRetryStoppedRun={retryStoppedRun}
+                    onFixModelKey={onOpenModelSetup}
+                    retryDisabled={chatDisabled || canStopRun}
+                  />
+                  {askUserPlacement.anchored.get(entry.id)?.map((prompt) => (
+                    <AskUserPromptCard key={prompt.id} prompt={prompt} send={send} />
+                  ))}
+                </Fragment>
               ))}
-              {askUserPrompts.map((prompt) => (
+              {askUserPlacement.trailing.map((prompt) => (
                 <AskUserPromptCard key={prompt.id} prompt={prompt} send={send} />
               ))}
               {activity ? <AgentActivity activity={activity} /> : null}
@@ -1096,11 +1119,25 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
   const runs = [...liveState.runs.values()];
   const activeRun = runs.find((run) => run.status === "running") || runs.at(-1);
   const thinking = activeRun ? thinkingForRun(liveState, activeRun) : undefined;
-  const activeTool = [...liveState.tools.values()].find((tool) => tool.status === "running");
+  const runningTools = [...liveState.tools.values()].filter((tool) => tool.status === "running");
+  const activeTool = runningTools[0];
   const assistantText = liveState.messages.some(
     (message) => message.role === "assistant" && message.text.trim(),
   );
 
+  // A running tool's status line (a provider rate-limit wait) is newer than
+  // any thinking the model did before calling it, and explains a slow run
+  // better than another running tool's name.
+  const statusTool = runningTools
+    .map((tool) => ({ tool, status: latestToolStatus(tool) }))
+    .find(({ status }) => status);
+  if (statusTool) {
+    return {
+      status: "pending",
+      label: `${friendlyToolName(statusTool.tool.name)}: ${statusTool.status}`,
+      thinkingText: "",
+    };
+  }
   if (thinking?.text) {
     return {
       status: thinking.status === "completed" ? "completed" : "pending",
@@ -1137,6 +1174,18 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
   };
 }
 
+/** The latest status line a running tool posted, such as a provider rate-limit wait. */
+function latestToolStatus(tool) {
+  for (const chunk of [...(tool.chunks || [])].reverse()) {
+    const content = Array.isArray(chunk?.content) ? chunk.content : [];
+    const text = content
+      .find((part) => part?.type === "text" && typeof part.text === "string")
+      ?.text?.trim();
+    if (text) return text;
+  }
+  return undefined;
+}
+
 function friendlyToolName(name) {
   return String(name || "tool")
     .replace(/_/g, " ")
@@ -1152,4 +1201,17 @@ function thinkingForRun(liveState, run) {
       (thinking) => thinking.runId === run.id && thinking.sessionId === run.sessionId,
     )
   );
+}
+
+// A send during a run is refused, and the composer keeps it. When a stored
+// chat's model switch is still pending (issue #386), the run is the earlier
+// message waiting for that switch, not a reply.
+function refusedSendNotice(modelSetup) {
+  const pendingModel =
+    modelSetup?.pendingModel && modelSetup.pendingModel !== modelSetup.currentModel
+      ? modelSetup.pendingModel
+      : "";
+  if (!pendingModel) return "Not sent. Wait for the reply to finish, or stop it, then send.";
+  const modelId = pendingModel.split("/").slice(1).join("/") || pendingModel;
+  return `Not sent. Your last message is waiting for the switch to ${modelId}; send this after its reply, or stop it.`;
 }

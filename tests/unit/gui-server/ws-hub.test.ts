@@ -502,6 +502,8 @@ describe("GUI WS hub", () => {
         type: "session.snapshot",
         sessionId: "session-2",
         activeRun: null,
+        // Tells a browser that never loaded the chat not to show another chat's model (#398).
+        sessionModelUnavailable: true,
       });
       // Without a model the browser keeps the one it already shows.
       expect(JSON.parse(JSON.stringify(client.messages[0]))).not.toHaveProperty("sessionModel");
@@ -606,6 +608,34 @@ describe("GUI WS hub", () => {
         ]),
       );
       expect(handleSaveModelApiKey).toHaveBeenCalledWith("google", "gem-key", "session-2");
+    });
+
+    // Issue #386: a key saved on a busy chat keeps the chat's model; the
+    // browser that saved it is told why instead of seeing nothing change.
+    it("tells the saving browser why a busy chat kept its model", async () => {
+      const notice = "Saved the Google Gemini key. This chat keeps its model while its reply runs.";
+      const handleSaveModelApiKey = vi.fn(async () => ({
+        current: false,
+        sessionManager: stored,
+        notice,
+      }));
+      const { client } = await hubWithController({ handleSaveModelApiKey });
+
+      client.messageHandlers[0]?.({
+        type: "model.setup.save_api_key",
+        actionId: "save-1",
+        provider: "google",
+        apiKey: "gem-key",
+        sessionId: "session-2",
+      });
+
+      await vi.waitFor(() =>
+        expect(client.messages).toContainEqual({
+          type: "model.setup.notice",
+          actionId: "save-1",
+          notice,
+        }),
+      );
     });
   });
 

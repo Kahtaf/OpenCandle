@@ -2,6 +2,12 @@
 export const EVIDENCE_GAP_NOTICE_TYPE = "Evidence gap notice";
 
 /**
+ * Custom message type of the notice for a user request the answer does not
+ * meet, such as a requested stock/bond split (also its visible label).
+ */
+export const UNMET_REQUEST_NOTICE_TYPE = "Unmet request notice";
+
+/**
  * Prefix a later workflow step's prompt with the evidence gaps an earlier step
  * completed with, so the model discloses them instead of filling them in.
  * The disclosures come from captured tool outcomes, never the model's prose.

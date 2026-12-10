@@ -161,6 +161,18 @@ const modelSetupController = createModelSetupController({
       sessionId,
     ),
   hasActiveRun: runRegistry.has,
+  // Every window, and a reload, shows a stored chat's queued pick as pending
+  // until it settles (issue #386).
+  onStoredChangesChanged: (sessionId) => {
+    void resolveSessionManagerById(
+      { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
+      sessionId,
+    )
+      .then((target) => (target ? wsHub.broadcastSessionSnapshot(target) : undefined))
+      .catch((error: unknown) => {
+        console.warn(`Could not show a chat's model change: ${String(error)}`);
+      });
+  },
 });
 const toolInvokeController = createToolInvokeController({
   role: lockResult.role,

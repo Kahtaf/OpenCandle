@@ -217,14 +217,18 @@ describe("ask_user tool with injected handler", () => {
       ctx,
     );
 
-    // Handler receives all params correctly
-    expect(handler).toHaveBeenCalledWith({
-      question: "Which sector?",
-      questionType: "select",
-      options: ["Technology", "Healthcare"],
-      placeholder: "pick one",
-      reason: "need to narrow search",
-    });
+    // Handler receives all params, and the tool call that asked, so a GUI can
+    // keep the question card with that call's turn.
+    expect(handler).toHaveBeenCalledWith(
+      {
+        question: "Which sector?",
+        questionType: "select",
+        options: ["Technology", "Healthcare"],
+        placeholder: "pick one",
+        reason: "need to narrow search",
+      },
+      { toolCallId: "call-1" },
+    );
 
     // Answer flows back to tool result
     expect(result.details.cancelled).toBe(false);

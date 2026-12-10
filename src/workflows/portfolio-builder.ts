@@ -16,6 +16,9 @@ export function buildPortfolioWorkflowDefinition(
   const s = resolution.resolved;
   const allocationConstraintsAreCompatible = s.positionCount * s.maxSinglePositionPct >= 100;
   const split = s.stockBondSplit ? stockBondSplitConstraint(s.stockBondSplit) : undefined;
+  const cryptoDisclosure = holdsCrypto(s.assetScope)
+    ? "\n- If the table holds any cryptocurrency, put a crypto risk disclosure above the allocation table, right after the Bottom line, in one sentence: the crypto share of the portfolio and the drawdown or volatility the tools returned for the coins."
+    : "";
   const riskReviewPrompt = `Now review the risk and diversification of the selected candidates, then propose a risk-appropriate draft allocation:
 ${riskReviewSteps(s)}
 5. Preserve the hard asset scope "${s.assetScope}" for every replacement.
@@ -60,7 +63,7 @@ ${riskReviewSteps(s)}
 - Commit to the allocation: concrete percentages per position, not ranges.
 - Present an allocation table: symbol, allocation %, dollar amount ($${s.budget.toLocaleString("en-US")} total), current price used, estimated shares, role, and one-line analyst rationale per position.
 - Add a brief "Why this fits the horizon" summary explaining the growth/stability tradeoff for the ${s.timeHorizon} horizon.
-- Include overall portfolio risk summary: estimated volatility, diversification quality, largest single risk. State an invalidation condition for the draft.
+- Include overall portfolio risk summary: the volatility and drawdown the risk tools returned for the holdings (state no portfolio-level figure the tools did not return), diversification quality, largest single risk. State an invalidation condition for the draft.${cryptoDisclosure}
 - Include implementation notes: rebalance cadence, low-cost/liquid implementation, and tax/account caveats where relevant.
 - Suggest what to change for more growth or more safety.
 
@@ -100,6 +103,12 @@ function riskReviewSteps(s: PortfolioSlots): string {
 2. For each cryptocurrency candidate, use get_crypto_history with its canonical CoinGecko id to assess the available dated volatility and drawdown evidence. Do not send cryptocurrencies to stock-only risk or correlation tools.
 3. Assess stock/crypto diversification from the available evidence and disclose that a cross-asset correlation matrix is unavailable instead of inventing one.
 4. If any candidate's risk evidence undermines its intended role, lower its allocation, replace it with an eligible role-equivalent candidate, or explicitly justify why it remains.`;
+    case "etfs_and_crypto":
+      return `${riskLookbackInstruction(s.timeHorizon)}
+1. For each selected fund candidate, use analyze_risk for volatility and max drawdown. Use analyze_correlation only across the fund positions.
+2. For each cryptocurrency candidate, use get_crypto_history with its canonical CoinGecko id to assess the available dated volatility and drawdown evidence. Do not send cryptocurrencies to stock-only risk or correlation tools.
+3. Assess fund/crypto diversification from the available evidence and disclose that a cross-asset correlation matrix is unavailable instead of inventing one.
+4. If any candidate's risk evidence undermines its intended role, lower its allocation, replace it with an eligible role-equivalent candidate, or explicitly justify why it remains.`;
     case "crypto_only":
       return `1. For each cryptocurrency candidate, use get_crypto_history with its canonical CoinGecko id to assess the available dated volatility and drawdown evidence. Do not send cryptocurrencies to stock-only risk or correlation tools.
 2. Disclose that a correlation matrix across the cryptocurrencies is unavailable instead of inventing one.
@@ -115,4 +124,15 @@ function riskReviewSteps(s: PortfolioSlots): string {
 3. If correlation is too high (>0.7 between any pair), suggest a role-equivalent replacement to improve diversification.
 4. If any candidate's risk metrics undermine its intended role, lower its allocation, replace it with a role-equivalent candidate, or explicitly justify why it remains.`;
   }
+}
+
+/** Whether a portfolio in this scope can hold cryptocurrency. */
+function holdsCrypto(assetScope: string): boolean {
+  const universe = portfolioUniverse(assetScope);
+  return (
+    universe === "crypto_only" ||
+    universe === "stocks_and_crypto" ||
+    universe === "etfs_and_crypto" ||
+    assetScope.toLowerCase().includes("crypto")
+  );
 }

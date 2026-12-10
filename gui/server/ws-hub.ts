@@ -173,6 +173,15 @@ export function createWsHub({
           if (target && !target.current && target.sessionManager) {
             broadcastSessionSnapshot(target.sessionManager);
           }
+          // Only the browser that saved the key learns why its chat kept its model.
+          if (target?.notice) {
+            const actionId = typeof data.actionId === "string" ? data.actionId : "";
+            client.send({
+              type: "model.setup.notice",
+              ...(actionId ? { actionId } : {}),
+              notice: target.notice,
+            });
+          }
           break;
         }
         case "model.setup.select_model": {
@@ -391,11 +400,14 @@ export function createWsHub({
     // The model this session runs on, so the picker follows the visible
     // session rather than the server's current one (issue #217). Without it
     // the browser keeps the model it shows; the rest of the snapshot, such as
-    // the cleared active run, still goes out (issue #363).
+    // the cleared active run, still goes out (issue #363). The flag tells a
+    // browser that knows no model for it to show none (issue #398).
+    let sessionModelUnavailable = false;
     const sessionModel = await modelSetupController
       .buildSessionModelState?.(sessionManager)
       .catch((error: unknown) => {
         console.warn(`Could not read a session's model for its snapshot: ${String(error)}`);
+        sessionModelUnavailable = true;
         return undefined;
       });
     const sessionId = sessionManager.getSessionId();
@@ -410,6 +422,7 @@ export function createWsHub({
         getSavedMarketStateSymbols(),
       ),
       sessionModel,
+      ...(sessionModelUnavailable ? { sessionModelUnavailable } : {}),
       entries,
       events: sessionEntriesToChatEvents(entries, {
         sessionId,

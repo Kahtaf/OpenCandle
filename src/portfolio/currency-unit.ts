@@ -22,6 +22,20 @@ export function normalizeCurrencyUnit(raw: string | null | undefined): CurrencyU
   return { raw, currency: raw, scale: 1 };
 }
 
+/** A plain US ticker, including hyphenated share classes such as BRK-B. */
+const PLAIN_US_TICKER = /^[A-Z]{1,5}(?:-[A-Z]{1,2})?$/;
+
+/**
+ * "USD" for a plain US ticker, null for anything else. Only for figures whose
+ * data states no currency (Alpha Vantage earnings): a US listing reports them in
+ * dollars, while a symbol with an exchange suffix stays unlabelled, not guessed.
+ */
+export function plainUsTickerCurrency(symbol: string | null | undefined): "USD" | null {
+  return typeof symbol === "string" && PLAIN_US_TICKER.test(symbol.trim().toUpperCase())
+    ? "USD"
+    : null;
+}
+
 /** A statement's reporting currency as a major ISO code; null when absent or not a major unit. */
 export function parseReportingCurrency(raw: unknown): string | null {
   if (typeof raw !== "string") return null;

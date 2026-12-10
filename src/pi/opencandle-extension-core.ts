@@ -10,6 +10,7 @@ import {
   isAnalysisRequest,
   normalizeSymbol,
 } from "../analysts/orchestrator.js";
+import { RunThrottle, runWithRunThrottle } from "../infra/throttle.js";
 import type { InstrumentCandidate } from "../market-state/resolve.js";
 import { runProviderConnect } from "../onboarding/connect.js";
 import { resolveCredentialRequired } from "../onboarding/credential-interceptor.js";
@@ -31,9 +32,11 @@ import { buildAssumptionsBlockFromRouter } from "../prompts/workflow-prompts.js"
 import {
   buildResolvedTurnContext,
   createPiAiRouterClient,
+  ROUTER_USAGE_KIND,
   resolveOptionsScreenerSlots,
   resolvePortfolioSlots,
   route as routeLlm,
+  SESSION_TITLE_USAGE_KIND,
 } from "../routing/index.js";
 import type { RouterInputContext, RouterLlmClient, RouterOutput } from "../routing/router-types.js";
 import type {
@@ -46,6 +49,14 @@ import {
   DCF_CURRENCY_NOTICE_TYPE,
   dcfCurrencyNoticeForTurn,
 } from "../runtime/dcf-currency-notice.js";
+import { EVIDENCE_GAP_NOTICE_TYPE } from "../runtime/evidence-gap-notice.js";
+import {
+  PROVIDER_OUTCOMES_TYPE,
+  type ProviderOutcome,
+  providerGapNoticeForTurn,
+  providerOutcomeEntry,
+  runWithProviderOutcomeLog,
+} from "../runtime/provider-outcomes.js";
 import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../runtime/quote-notice.js";
 import { runWithProviderTracker } from "../runtime/run-context.js";
 import {
@@ -149,13 +160,37 @@ export default function openCandleExtension(
   // One terminal cancelled-turn entry per input turn, however many guards fire.
   let cancelledInputRecorded = false;
 
+  // Rate-limit waits and cooldowns are budgeted per run: per user prompt, or
+  // across every step prompt of an active workflow (its tracker's throttle).
+  let promptThrottle = new RunThrottle();
+  pi.on("agent_start", async () => {
+    promptThrottle = new RunThrottle();
+  });
+
   // Register tools. Each call runs in this session's workflow run scope, so
   // provider fallback bookkeeping never crosses into a concurrent session.
+  // Each call also logs its provider outcomes, and a call where a provider
+  // was rate limited or unavailable persists them for the turn's evidence-gap
+  // notice.
   for (const tool of options?.toolDefinitions ?? []) {
     pi.registerTool({
       ...tool,
-      execute: (...args) =>
-        runWithProviderTracker(coordinator.getActiveProviderTracker(), () => tool.execute(...args)),
+      execute: async (...args) => {
+        const outcomes: ProviderOutcome[] = [];
+        const tracker = coordinator.getActiveProviderTracker();
+        let result: unknown;
+        try {
+          result = await runWithProviderOutcomeLog(outcomes, () =>
+            runWithProviderTracker(tracker, () =>
+              runWithRunThrottle(tracker?.throttle ?? promptThrottle, () => tool.execute(...args)),
+            ),
+          );
+          return result as Awaited<ReturnType<typeof tool.execute>>;
+        } finally {
+          const entry = providerOutcomeEntry(args[0], tool.name, outcomes, result);
+          if (entry) pi.appendEntry(PROVIDER_OUTCOMES_TYPE, entry);
+        }
+      },
     });
   }
   registerAskUserTool(pi, options?.askUserHandler);
@@ -415,6 +450,21 @@ export default function openCandleExtension(
         { triggerTurn: false },
       );
     }
+    // A tool call that ended with no data because a provider was rate limited
+    // or unavailable gets a fixed notice built from the recorded provider
+    // outcomes, never from the model's wording. Workflows send their own.
+    const gapNotice = providerGapNoticeForTurn(branch);
+    if (gapNotice) {
+      pi.sendMessage(
+        {
+          customType: EVIDENCE_GAP_NOTICE_TYPE,
+          content: [{ type: "text", text: gapNotice }],
+          display: true,
+          details: { reason: "provider_unavailable" },
+        },
+        { triggerTurn: false },
+      );
+    }
   });
 
   // LLM session titles. After the first completed user↔assistant exchange,
@@ -472,7 +522,8 @@ export default function openCandleExtension(
     const completion =
       options?.titleCompletion ??
       (() => {
-        const client = options?.routerLlmClient ?? resolveRouterLlmClient(ctx);
+        const client =
+          options?.routerLlmClient ?? resolveRouterLlmClient(ctx, SESSION_TITLE_USAGE_KIND);
         return client ? (prompt: string) => client.complete(prompt) : null;
       })();
     if (!completion) return;
@@ -1291,14 +1342,25 @@ export default function openCandleExtension(
 
   function resolveRouterLlmClient(
     ctx: Parameters<Parameters<ExtensionAPI["on"]>[1]>[1],
+    usageKind: string = ROUTER_USAGE_KIND,
   ): RouterLlmClient | null {
     // `ctx.model` is the currently selected pi-ai model. When unset (no auth
     // configured yet), we skip the router and the main agent runs with its
     // default unrouted flow for the turn.
-    const model = (ctx as { model?: unknown }).model;
+    const model = (ctx as { model?: unknown }).model as Model<Api> | undefined;
     if (!model) return null;
     const complete = options?.modelRuntime?.completeSimple.bind(options.modelRuntime);
-    return createPiAiRouterClient(model as Model<Api>, complete);
+    // Router calls are not agent messages, so record their usage for the
+    // session's totals (Pi's footer and getSessionStats count usage entries).
+    return createPiAiRouterClient(model, complete, {
+      onUsage: (usage) =>
+        pi.appendUsage({
+          kind: usageKind,
+          provider: model.provider,
+          model: model.id,
+          usage,
+        }),
+    });
   }
 
   // System prompt assembly — delegate to coordinator. When a fallback context

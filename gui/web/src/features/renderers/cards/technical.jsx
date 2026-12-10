@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { cn } from "../../../lib/utils.js";
 import { PlainOutput, ToolCard } from "./_shared.jsx";
-import { extractDetails } from "./card-format.js";
+import { currencyPrefix, extractDetails, prefixDigits } from "./card-format.js";
 
 // Technical indicators card. The tool returns a human-readable summary in
 // `text` plus the full per-bar arrays in `details`. Rendering them as numbers
@@ -56,6 +56,8 @@ function projectSeries(d) {
     macdHist: macd.map((m) => m.histogram),
     bbUpper: bb.map((b) => b.upper),
     bbLower: bb.map((b) => b.lower),
+    // Histories from before the currency field print a bare range.
+    unit: currencyPrefix(d.currency),
   };
 }
 
@@ -98,7 +100,7 @@ function PriceChart({ series }) {
         { color: "hsl(var(--tw-warning))", label: "SMA(50)" },
         { color: "hsl(var(--tw-foreground) / 0.18)", label: "Bollinger" },
       ]}
-      valueLabel={`$${vmin.toFixed(2)} – $${vmax.toFixed(2)}`}
+      valueLabel={`${series.unit}${vmin.toFixed(prefixDigits(series.unit))} – ${series.unit}${vmax.toFixed(prefixDigits(series.unit))}`}
     >
       <svg
         viewBox={`0 0 ${width} ${height}`}

@@ -6,11 +6,15 @@ import { initDefaultDatabase } from "../../src/memory/sqlite.js";
 import { runOpenCandleSession } from "../harness/opencandle-runner.js";
 import type { SeededMarketStateFixture } from "./competitive-finance.js";
 import type { EvalCase, EvalTrace } from "./types.js";
+import type { SessionUsage } from "./usage.js";
 
 /**
  * Runs an eval case through the OpenCandle harness and returns the trace.
  */
-export async function runEvalCase(evalCase: EvalCase): Promise<EvalTrace> {
+export async function runEvalCase(
+  evalCase: EvalCase,
+  options: { onUsage?: (usage: SessionUsage) => void } = {},
+): Promise<EvalTrace> {
   const fixture = evalCase.savedMarketStateFixture;
   const seededHome = fixture ? mkdtempSync(join(tmpdir(), "oc-eval-state-")) : undefined;
 
@@ -38,6 +42,7 @@ export async function runEvalCase(evalCase: EvalCase): Promise<EvalTrace> {
       openCandleHome: seededHome,
       timeoutMs: 600_000,
     });
+    options.onUsage?.(result.usage);
     return result.evalTrace;
   } finally {
     if (seededHome) {

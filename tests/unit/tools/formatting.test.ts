@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLargeNumber, formatMoney } from "../../../src/tools/formatting.js";
+import { formatEps, formatLargeNumber, formatMoney } from "../../../src/tools/formatting.js";
 
 describe("tool output formatting", () => {
   it("formats large financial values with stable magnitude suffixes", () => {
@@ -14,5 +14,21 @@ describe("tool output formatting", () => {
     expect(formatMoney(1.08, "GBP")).toBe("GBP 1.08");
     expect(formatMoney(1.08, null)).toBe("1.08");
     expect(formatMoney(1.08, undefined)).toBe("1.08");
+  });
+
+  it("prints a currency's own minor-unit digits, never invented decimals", () => {
+    expect(formatMoney(2450.5, "JPY")).toBe("JPY 2451");
+    expect(formatMoney(71_300, "KRW")).toBe("KRW 71300");
+    expect(formatMoney(248.8, "USD")).toBe("$248.80");
+    expect(formatMoney(1.2346, "KWD")).toBe("KWD 1.235");
+    expect(formatMoney(248.8, "XAU")).toBe("XAU 248.80");
+  });
+
+  it("keeps EPS decimals only when the figure has them", () => {
+    expect(formatEps(245, "JPY")).toBe("JPY 245");
+    expect(formatEps(26.65, "JPY")).toBe("JPY 26.65");
+    expect(formatEps(7.5, "USD")).toBe("$7.50");
+    expect(formatEps(7, "USD")).toBe("$7.00");
+    expect(formatEps(1.5, null)).toBe("1.50");
   });
 });

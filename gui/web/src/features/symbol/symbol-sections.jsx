@@ -5,6 +5,7 @@ import { Skeleton } from "../../components/ui/skeleton.jsx";
 import {
   formatCompactMoney,
   formatCompactNumber,
+  formatEps,
   formatMoney,
   formatNumber,
   formatPercent,
@@ -441,13 +442,18 @@ export function TrendCard({ trend, basisNote }) {
   );
 }
 
-export function KeyStats({ overview, currency = "USD" }) {
+export function KeyStats({ overview, currency = null }) {
   if (overview?.status !== "ok") return null;
+  // Market cap is in the listing's trading currency. Yahoo's EPS is in the
+  // trading or the reporting currency depending on the listing, so it carries
+  // only the currency the overview states for it.
+  const capCurrency = overview.currency ?? currency;
+  const epsCurrency = overview.epsCurrency ?? null;
   const stats = [
-    ["Market cap", overview.marketCap, (value) => formatCompactMoney(value, currency)],
+    ["Market cap", overview.marketCap, (value) => formatCompactMoney(value, capCurrency)],
     ["Trailing P/E", overview.pe, formatDecimal],
     ["Forward P/E", overview.forwardPe, formatDecimal],
-    ["EPS", overview.eps, (value) => formatMoney(value, currency)],
+    ["EPS", overview.eps, (value) => formatEps(value, epsCurrency)],
     ["Dividend yield", overview.dividendYield, formatRatioPercent],
     ["Beta", overview.beta, formatDecimal],
     ["Average volume", overview.avgVolume, formatCompactNumber],

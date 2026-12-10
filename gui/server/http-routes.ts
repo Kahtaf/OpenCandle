@@ -264,10 +264,12 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
           optionalSessionId(body),
         );
         options.wsHub.broadcastModelSetup();
+        const notice = target?.notice;
         if (target && !target.current && target.sessionManager) {
           options.wsHub.broadcastSessionSnapshot(target.sessionManager);
-          return target.sessionManager;
+          return { sessionManager: target.sessionManager, notice };
         }
+        return { notice };
       });
       return;
     }
@@ -458,6 +460,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowLocalCoordinatorRequest(req, res, options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, body)) return;
+      if (!(await waitForModelChanges(res, options, String(body.sessionId)))) return;
       const sessionManager = await resolveSessionManagerById(options, String(body.sessionId));
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -586,6 +589,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowTrustedGuiRequest(req, res, "Chat run API", options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, { ...body, sessionId: runSessionId }, false)) return;
+      if (!(await waitForModelChanges(res, options, runSessionId))) return;
       const sessionManager = await resolveSessionManagerById(options, runSessionId);
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -1069,7 +1073,12 @@ async function streamAcceptedSseChatRun({
   // token cancel above only reaches the extension input hook, which slash
   // commands such as `/analyze` never pass through.
   const cancelledDuringSetup = runHandle.cancelRequested;
-  if (!prompt.startsWith("/") && !runSessionManager.getSessionName()) {
+  // Name the chat after what the user typed. A workflow command such as
+  // `/analyze AAPL` counts: otherwise the name falls back to Pi's first
+  // message, the expanded internal workflow prompt.
+  const userFacingPrompt =
+    !prompt.startsWith("/") || shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels);
+  if (userFacingPrompt && !runSessionManager.getSessionName()) {
     runSessionManager.appendSessionInfo(prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt);
   }
   const beforeEntries = runSessionManager.getEntries();
@@ -1428,6 +1437,20 @@ export async function buildSessionBootstrapPayload(
   const sessionId = sessionManager.getSessionId();
   const entries = sessionManager.getEntries();
   const bootstrap = await options.wsHub.buildBootstrapPayload();
+  // The model and thinking level this session runs on, not the server's
+  // current session's (issue #217). A failed preview still loads the chat,
+  // flagged so the browser shows no other chat's model (issue #398).
+  const controller = options.modelSetupController;
+  let sessionModelUnavailable = false;
+  const unavailable = (error: unknown) => {
+    console.warn(`Could not read a session's model for its bootstrap: ${String(error)}`);
+    sessionModelUnavailable = true;
+    return undefined;
+  };
+  const sessionModelSetup = await controller
+    .buildModelSetupStateForSession?.(sessionManager)
+    .catch(unavailable);
+  const sessionModel = await controller.buildSessionModelState?.(sessionManager).catch(unavailable);
   return {
     role: roleForSessionBootstrap(options, sessionManager),
     sessionId,
@@ -1443,11 +1466,7 @@ export async function buildSessionBootstrapPayload(
       ownerKind: ownerKindForSessionBootstrap(options, sessionManager),
     },
     catalog: buildCatalog(),
-    // The model and thinking level this session runs on, not the server's
-    // current session's (issue #217).
-    modelSetup:
-      (await options.modelSetupController.buildModelSetupStateForSession?.(sessionManager)) ??
-      options.modelSetupController.buildCurrentModelSetupState(),
+    modelSetup: sessionModelSetup ?? controller.buildCurrentModelSetupState(),
     askUserPrompts: Array.isArray(bootstrap.askUserPrompts) ? bootstrap.askUserPrompts : [],
     sessions: await listDisplaySessions(options.cwd, options.sessionDir),
     snapshot: {
@@ -1456,7 +1475,7 @@ export async function buildSessionBootstrapPayload(
         ? { actionId: options.runRegistry.activeActionId(sessionId) }
         : null,
       state: projectDashboard(entries, sessionId, getSavedMarketStateSymbols()),
-      sessionModel: await options.modelSetupController.buildSessionModelState?.(sessionManager),
+      ...(sessionModelUnavailable ? { sessionModelUnavailable } : { sessionModel }),
       entries,
       events: sessionEntriesToChatEvents(entries, {
         sessionId,
@@ -1615,6 +1634,23 @@ async function handleTrustedPreferencesMutation(
   }
 }
 
+/**
+ * A message sent while the chat's model or reasoning change is still queued
+ * (issue #386) waits for it, and the chat is opened only after, so the run
+ * reads the picked model. When that change failed the message is not sent:
+ * answers 409 and returns false, and the browser keeps the text.
+ */
+async function waitForModelChanges(
+  res: ServerResponse,
+  options: GuiHttpRouteOptions,
+  sessionId: string,
+): Promise<boolean> {
+  const outcome = await options.modelSetupController.waitForStoredChanges?.(sessionId);
+  if (!outcome?.failure) return true;
+  writeJson(res, { error: outcome.failure, code: "model_change_failed" }, 409);
+  return false;
+}
+
 function optionalSessionId(body: Record<string, unknown>): string | undefined {
   const sessionId = String(body.sessionId ?? "").trim();
   return sessionId || undefined;
@@ -1625,17 +1661,22 @@ async function handleTrustedGuiMutation(
   res: ServerResponse,
   options: GuiHttpRouteOptions,
   // An action that changed a non-current session returns it, so the response
-  // bootstraps that session instead of the server's current one.
-  action: (body: Record<string, unknown>) => Promise<SessionManager | undefined | void>,
+  // bootstraps that session instead of the server's current one. A `notice`
+  // rides along for the browser to show.
+  action: (
+    body: Record<string, unknown>,
+  ) => Promise<
+    SessionManager | { sessionManager?: SessionManager; notice?: string } | undefined | void
+  >,
 ): Promise<void> {
   try {
-    const targetSessionManager = await action(asRecord(await readJsonBody(req)));
-    writeJson(
-      res,
-      targetSessionManager
-        ? await buildSessionBootstrapPayload(options, targetSessionManager)
-        : await options.wsHub.buildBootstrapPayload(),
-    );
+    const result = await action(asRecord(await readJsonBody(req)));
+    const { sessionManager: targetSessionManager, notice } =
+      result && "notice" in result ? result : { sessionManager: result || undefined };
+    const payload = targetSessionManager
+      ? await buildSessionBootstrapPayload(options, targetSessionManager)
+      : await options.wsHub.buildBootstrapPayload();
+    writeJson(res, notice ? { ...payload, notice } : payload);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const coordinationError = message === "Read-only follower mode";
@@ -1659,7 +1700,9 @@ function serveStaticAsset(
   const path = resolve(join(options.webDist, requested));
   if (!path.startsWith(options.webDist) || !existsSync(path)) {
     const fallback = resolve(join(options.webDist, "index.html"));
-    if (!extname(requested) && fallback.startsWith(options.webDist) && existsSync(fallback)) {
+    // A symbol route is a client route even when its ticker has a dot (TEVA.TA, BRK.B).
+    const clientRoute = !extname(requested) || /^\/symbol\/[^/]+$/.test(requested);
+    if (clientRoute && fallback.startsWith(options.webDist) && existsSync(fallback)) {
       res.writeHead(200, privateGuiHeaders("text/html; charset=utf-8", options));
       createReadStream(fallback).pipe(res);
       return;

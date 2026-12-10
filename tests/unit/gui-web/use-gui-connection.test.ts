@@ -23,6 +23,7 @@ import {
   settlePendingToolInvoke,
   shouldReconnectOnForeground,
   TOOL_INVOKE_TIMEOUT_MESSAGE,
+  toastModelSetupNotice,
 } from "../../../gui/web/src/hooks/useGuiConnection.jsx";
 import { subscribeSessionActionErrors } from "../../../gui/web/src/lib/session-action-errors.js";
 import {
@@ -52,6 +53,18 @@ describe("useGuiConnection helpers", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  // Issue #386: a key saved on a busy chat says why the chat kept its model,
+  // from a socket frame or the HTTP fallback's bootstrap alike.
+  it("toasts a model setup notice from a socket frame or a bootstrap", () => {
+    const setToast = vi.fn();
+    toastModelSetupNotice({ type: "model.setup.notice", notice: "Kept its model." }, setToast);
+    toastModelSetupNotice({ sessionId: "session-1", notice: "Kept it again." }, setToast);
+    toastModelSetupNotice({ sessionId: "session-1" }, setToast);
+    toastModelSetupNotice({ notice: "" }, setToast);
+
+    expect(setToast.mock.calls).toEqual([["Kept its model."], ["Kept it again."]]);
   });
 
   it("renders the in-flight key save's failure inline and clears it", () => {
@@ -407,6 +420,55 @@ describe("useGuiConnection helpers", () => {
       });
     });
 
+    // Issue #398: a chat whose model preview failed before this browser ever
+    // loaded it must not show the server's current chat's model, and must be
+    // loaded again when it is shown.
+    it("marks a never-loaded chat whose model is unavailable for a reload, as unknown", () => {
+      const merged = mergeSessionSnapshotMap(
+        {},
+        { type: "session.snapshot", sessionId: "session-x", sessionModelUnavailable: true },
+      );
+      const global = {
+        requirement: "ready",
+        currentModel: "google/gemini-2.5-flash",
+        availableModels: [{ provider: "google", id: "gemini-2.5-flash" }],
+        providers: [],
+      };
+
+      expect(staleSessionModelToReload(merged["session-x"], "session-x")).toBe("session-x");
+      // Unknown, not missing: "unknown" never opens model setup over the chat.
+      expect(resolveVisibleModelSetup(global, merged["session-x"]?.sessionModel)).toMatchObject({
+        requirement: "unknown",
+        currentModel: undefined,
+        currentModelUnavailable: true,
+        availableModels: global.availableModels,
+      });
+
+      const reloaded = mergeSessionSnapshotMap(merged, {
+        type: "session.snapshot",
+        sessionId: "session-x",
+        sessionModel: { currentModel: "openai/gpt-6-luna" },
+      });
+      expect(reloaded["session-x"]?.sessionModel).toEqual({ currentModel: "openai/gpt-6-luna" });
+      expect(staleSessionModelToReload(reloaded["session-x"], "session-x")).toBe("");
+    });
+
+    it("keeps a known model's stale mark when a snapshot arrives without a model", () => {
+      const stale = markSessionModelsStale({
+        "session-a": { sessionId: "session-a", sessionModel: { currentModel: "google/x" } },
+      });
+      for (const payload of [
+        { type: "session.snapshot", sessionId: "session-a" },
+        { type: "session.snapshot", sessionId: "session-a", sessionModelUnavailable: true },
+      ]) {
+        const merged = mergeSessionSnapshotMap(stale, payload);
+        expect(merged["session-a"]).toMatchObject({
+          sessionModel: { currentModel: "google/x" },
+          sessionModelStale: true,
+        });
+      }
+    });
+
     it("shows the visible session's model over the server's current session", () => {
       const global = {
         requirement: "ready",
@@ -434,6 +496,20 @@ describe("useGuiConnection helpers", () => {
         availableModels: global.availableModels,
       });
       expect(resolveVisibleModelSetup(global, undefined)).toBe(global);
+      // A queued pick on a stored chat (issue #386) shows until it settles,
+      // and never carries over from another chat.
+      expect(
+        resolveVisibleModelSetup(global, {
+          currentModel: "google/gemini-2.5-flash",
+          pendingModel: "openai/gpt-6-luna",
+        }).pendingModel,
+      ).toBe("openai/gpt-6-luna");
+      expect(
+        resolveVisibleModelSetup(
+          { ...global, pendingModel: "openai/gpt-6-luna" },
+          { currentModel: "google/gemini-2.5-flash" },
+        ).pendingModel,
+      ).toBeUndefined();
       expect(resolveVisibleModelSetup(global, {})).toMatchObject({
         requirement: "select_model",
         currentModel: undefined,
