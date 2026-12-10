@@ -48,6 +48,41 @@ export function extractAssetMix(value: unknown): AssetMix | undefined {
     : undefined;
 }
 
+/** compute_dcf's structured refusal to compare intrinsic value with a price in another currency. */
+export interface DcfCurrencyRefusal {
+  symbol: string;
+  statementCurrency: string | null;
+  priceCurrency: string | null;
+  reason: string;
+  code: string;
+}
+
+/**
+ * The currency refusal a compute_dcf result carries, null when it compared
+ * value and price, or undefined for any other result. Accepts a
+ * `{ content, details }` envelope or bare details.
+ */
+export function extractDcfCurrencyRefusal(value: unknown): DcfCurrencyRefusal | null | undefined {
+  const record = isPlainRecord(value) ? value : {};
+  const details = isPlainRecord(record.details) ? record.details : record;
+  if (!("currencyRefusal" in details)) return undefined;
+  const refusal = isPlainRecord(details.currencyRefusal) ? details.currencyRefusal : {};
+  const symbol = refusal.symbol;
+  const reason = refusal.reason;
+  if (typeof symbol !== "string" || typeof reason !== "string") return null;
+  return {
+    symbol,
+    statementCurrency: stringOrNull(refusal.statementCurrency),
+    priceCurrency: stringOrNull(refusal.priceCurrency),
+    reason,
+    code: typeof refusal.code === "string" ? refusal.code : "",
+  };
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
 function isPercent(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
 }

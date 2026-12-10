@@ -467,7 +467,7 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
     ]);
 
     const statements = rows
-      .map((row) => yahooFundamentalsRowToStatement(row, currency))
+      .map((row) => yahooFundamentalsRowToStatement(row, currency.code))
       .filter((statement): statement is FinancialStatement => statement !== null)
       .sort((a, b) => b.fiscalDate.localeCompare(a.fiscalDate))
       .slice(0, 4);
@@ -476,7 +476,8 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
       throw new Error(`Yahoo Finance: no financial statements returned for ${normalizedSymbol}`);
     }
 
-    cache.set(cacheKey, statements, TTL.FUNDAMENTALS);
+    // A failed currency lookup is retried on the next call, not kept for a day.
+    if (!currency.lookupFailed) cache.set(cacheKey, statements, TTL.FUNDAMENTALS);
     return statements;
   } catch (error) {
     const stale = cache.getStale<FinancialStatement[]>(cacheKey, STALE_LIMIT.FUNDAMENTALS);
@@ -486,16 +487,18 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
 }
 
 /** Timeseries rows drop Yahoo's currency code; the quote's financialCurrency names it. */
-async function getYahooReportingCurrency(symbol: string): Promise<string | null> {
+async function getYahooReportingCurrency(
+  symbol: string,
+): Promise<{ code: string | null; lookupFailed: boolean }> {
   try {
     await rateLimiter.acquire("yahoo");
     const quote = (await withTimeout(
       getYahooFinance2Client().quote(symbol),
       EXTENDED_QUOTE_TIMEOUT_MS,
     )) as YahooFinance2Quote | null;
-    return parseReportingCurrency(quote?.financialCurrency);
+    return { code: parseReportingCurrency(quote?.financialCurrency), lookupFailed: false };
   } catch {
-    return null;
+    return { code: null, lookupFailed: true };
   }
 }
 

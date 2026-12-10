@@ -858,6 +858,87 @@ describe("sessionEntriesToChatEvents", () => {
     ]);
   });
 
+  it("rebuilds a chat whose session file holds malformed message lines, with a placeholder for each", () => {
+    const line = (id: string, message: unknown) =>
+      ({
+        type: "message",
+        id,
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        ...(message === undefined ? {} : { message }),
+      }) as unknown as SessionEntry;
+    const toolCall = (id: string, name: string) =>
+      messageEntry(`call-${id}`, {
+        ...assistantMessage(""),
+        content: [{ type: "toolCall", id, name, arguments: { symbol: "AAPL" } }],
+        stopReason: "toolUse",
+      } as Message);
+    const toolResult = (id: string, name: string, content: unknown) =>
+      line(`result-${id}`, {
+        role: "toolResult",
+        toolCallId: id,
+        toolName: name,
+        isError: false,
+        timestamp: Date.now(),
+        ...(content === undefined ? {} : { content }),
+      });
+
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", {
+          role: "user",
+          content: "Quote AAPL",
+          timestamp: Date.now(),
+        } as Message),
+        toolCall("quote-missing", "get_stock_quote"),
+        toolResult("quote-missing", "get_stock_quote", undefined),
+        toolCall("chain-missing", "get_option_chain"),
+        toolResult("chain-missing", "get_option_chain", undefined),
+        toolCall("quote-string", "get_stock_quote"),
+        toolResult("quote-string", "get_stock_quote", "oops"),
+        toolCall("chain-bad-parts", "get_option_chain"),
+        toolResult("chain-bad-parts", "get_option_chain", [null, { type: "text", text: "Chain" }]),
+        line("no-message", undefined),
+        line("null-message", null),
+        line("bad-assistant", {
+          ...assistantMessage(""),
+          content: [null, { type: "text", text: 3 }, { type: "text", text: "Done." }],
+        }),
+        line("bad-user", {
+          role: "user",
+          content: [null, 5, { type: "text", text: "Next" }],
+          timestamp: Date.now(),
+        }),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    const unreadableResult = { message: "OpenCandle could not read this saved tool result." };
+    const tools = [...reduceChatEvents(events).tools.values()].map((tool) => ({
+      toolCallId: tool.toolCallId,
+      status: tool.status,
+      error: tool.error,
+    }));
+    expect(tools).toEqual([
+      { toolCallId: "quote-missing", status: "failed", error: unreadableResult },
+      { toolCallId: "chain-missing", status: "failed", error: unreadableResult },
+      { toolCallId: "quote-string", status: "failed", error: unreadableResult },
+      { toolCallId: "chain-bad-parts", status: "completed", error: undefined },
+    ]);
+    const unreadableMessage = {
+      role: "assistant",
+      customType: "Unreadable entry",
+      text: "OpenCandle could not read this saved message.",
+    };
+    expect(transcriptOf(events).filter((message) => message.text !== "")).toEqual([
+      { role: "user", customType: undefined, text: "Quote AAPL" },
+      unreadableMessage,
+      unreadableMessage,
+      { role: "assistant", customType: undefined, text: "Done." },
+      { role: "user", customType: undefined, text: "Next" },
+    ]);
+  });
+
   it("preserves final assistant prose after a normal Pi tool turn", () => {
     const events = sessionEntriesToChatEvents(
       [
