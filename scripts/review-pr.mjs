@@ -29,16 +29,23 @@ export const AUTOREVIEW_BASE_ARGS = [
   "npm run gates:full",
 ];
 
+/**
+ * Run autoreview (`command`) and return its exit code: its own code, or 1 when
+ * it could not start or was killed by a signal, so review:pr never passes a
+ * review that did not finish.
+ */
+export function runAutoreviewCommand(command, args) {
+  const result = spawnSync(command, args, { cwd: repoRoot, stdio: "inherit" });
+  if (result.error) {
+    console.error(`Could not run autoreview: ${result.error.message}`);
+    return 1;
+  }
+  return result.status ?? 1;
+}
+
 const defaults = {
   check: (env) => checkCodexVersion(MIN_CODEX_VERSION, { env }),
-  runAutoreview: (args) => {
-    const result = spawnSync(AUTOREVIEW, args, { cwd: repoRoot, stdio: "inherit" });
-    if (result.error) {
-      console.error(`Could not run autoreview: ${result.error.message}`);
-      return 1;
-    }
-    return result.status ?? 1;
-  },
+  runAutoreview: (args) => runAutoreviewCommand(AUTOREVIEW, args),
   logError: (message) => console.error(message),
 };
 

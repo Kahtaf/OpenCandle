@@ -13,7 +13,11 @@ import {
   reviewCodexEnv,
   reviewUsesCodex,
 } from "../../scripts/check-codex-version.mjs";
-import { AUTOREVIEW_BASE_ARGS, runReviewPr } from "../../scripts/review-pr.mjs";
+import {
+  AUTOREVIEW_BASE_ARGS,
+  runAutoreviewCommand,
+  runReviewPr,
+} from "../../scripts/review-pr.mjs";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -340,6 +344,37 @@ describe("review:pr preflight", () => {
     expect(panel.status).toBe(1);
     expect(panel.stderr).toContain("Codex CLI 0.100.0 is older than");
   }, 60_000);
+
+  it("exits with autoreview's own non-zero code when autoreview fails", () => {
+    // An invalid --mode makes autoreview's argparse exit 2 before any review.
+    const env = { ...process.env };
+    delete env.AUTOREVIEW_ENGINE;
+    const result = spawnSync(
+      process.execPath,
+      [resolve(repoRoot, "scripts/review-pr.mjs"), "--engine", "claude", "--mode", "bogus"],
+      { cwd: repoRoot, encoding: "utf8", env },
+    );
+    expect(result.stderr).toContain("invalid choice");
+    expect(result.status).toBe(2);
+  }, 60_000);
+
+  it("propagates the autoreview command's exact exit code", () => {
+    const root = makeTempDir();
+    const command = join(root, "autoreview");
+    writeFileSync(command, "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+    expect(runAutoreviewCommand(command, [])).toBe(7);
+    writeFileSync(command, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    expect(runAutoreviewCommand(command, [])).toBe(0);
+  });
+
+  it("exits non-zero when autoreview is killed by a signal", () => {
+    const root = makeTempDir();
+    const command = join(root, "autoreview");
+    writeFileSync(command, "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
+    const code = runAutoreviewCommand(command, []);
+    expect(code).not.toBe(0);
+    expect(typeof code).toBe("number");
+  });
 
   it("keeps the minimum version in the shared constant", () => {
     expect(MIN_CODEX_VERSION).toBe("0.159.0");
