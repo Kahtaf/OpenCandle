@@ -61,6 +61,8 @@ export function ChatPanel({
   setDraft: setDraftProp,
   onOpenCommandPalette,
   onOpenModelSetup,
+  refreshSessionModel,
+  foregroundSignal = 0,
   onOpenSidebar,
   onOpenHome,
   sidebarCollapsed,
@@ -383,6 +385,11 @@ export function ChatPanel({
       onAddAttachment={addAttachment}
       onRemoveAttachment={removeAttachment}
       onManageModelKeys={onOpenModelSetup}
+      onRefreshModel={
+        refreshSessionModel && sessionId ? () => refreshSessionModel(sessionId) : undefined
+      }
+      refreshModelBlocked={canStopRun}
+      foregroundSignal={foregroundSignal}
       sessionId={sessionId}
     />
   );

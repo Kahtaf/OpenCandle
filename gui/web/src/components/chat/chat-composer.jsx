@@ -38,6 +38,9 @@ export function ChatComposer({
   onAddAttachment,
   onRemoveAttachment,
   onManageModelKeys,
+  onRefreshModel,
+  refreshModelBlocked = false,
+  foregroundSignal = 0,
   sessionId = "",
 }) {
   const imageCount = pendingAttachments.filter((attachment) => attachment.kind === "image").length;
@@ -139,6 +142,9 @@ export function ChatComposer({
               send={send}
               disabled={disabled}
               onManageKeys={onManageModelKeys}
+              onRefresh={onRefreshModel}
+              refreshBlocked={refreshModelBlocked}
+              foregroundSignal={foregroundSignal}
             />
           </div>
           {attachmentsEnabled ? (

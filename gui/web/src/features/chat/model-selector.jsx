@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Loader2, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.jsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.jsx";
 import { subscribeSessionActionErrors } from "../../lib/session-action-errors.js";
@@ -15,7 +15,16 @@ const PROVIDER_LABEL = {
   anthropic: "Anthropic",
 };
 
-export function ModelSelector({ modelSetup, sessionId = "", send, disabled, onManageKeys }) {
+export function ModelSelector({
+  modelSetup,
+  sessionId = "",
+  send,
+  disabled,
+  onManageKeys,
+  onRefresh,
+  refreshBlocked = false,
+  foregroundSignal = 0,
+}) {
   const [open, setOpen] = useState(false);
   // The last pick sent for a chat, until the chat's model becomes it or the
   // server refuses it. A stored chat's change can wait out a crashed
@@ -41,6 +50,23 @@ export function ModelSelector({ modelSetup, sessionId = "", send, disabled, onMa
     : formatModelLabel(currentModel) ||
       (modelSetup?.currentModelUnavailable ? "Model unavailable" : "No model connected");
   const pendingLabel = pendingModel ? `Switching to ${formatModelLabel(pendingModel)}…` : "";
+
+  // Another GUI server process may have changed this chat's model (issue
+  // #386): re-read it when the window comes back and when the picker opens.
+  // This window's own pick, send or reply wins, so none is in flight then.
+  const refreshRef = useRef(undefined);
+  refreshRef.current = pendingModel || refreshBlocked ? undefined : onRefresh;
+  const seenForegroundSignal = useRef(foregroundSignal);
+  useEffect(() => {
+    if (foregroundSignal === seenForegroundSignal.current) return;
+    seenForegroundSignal.current = foregroundSignal;
+    refreshRef.current?.();
+  }, [foregroundSignal]);
+
+  const onOpenChange = (nextOpen) => {
+    setOpen(nextOpen);
+    if (nextOpen) refreshRef.current?.();
+  };
 
   useEffect(() => {
     if (!pendingPick) return undefined;
@@ -78,7 +104,7 @@ export function ModelSelector({ modelSetup, sessionId = "", send, disabled, onMa
 
   return (
     <div className="relative inline-block">
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger asChild>
           <Button
             variant="bordered"

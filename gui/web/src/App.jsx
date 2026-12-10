@@ -728,6 +728,8 @@ export function AppShell() {
               setDraft={setDraft}
               onOpenCommandPalette={openCatalog}
               onOpenModelSetup={openModelSettings}
+              refreshSessionModel={gui.refreshSessionModel}
+              foregroundSignal={gui.foregroundSignal}
               onOpenSidebar={() => openDrawer("history")}
               onOpenHome={openHome}
               sidebarCollapsed={sidebarCollapsed}
