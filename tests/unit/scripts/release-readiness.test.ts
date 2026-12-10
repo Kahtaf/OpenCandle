@@ -54,6 +54,23 @@ describe("release candidate preparation", () => {
     expect(effects).toEqual([]);
   });
 
+  it.each([false, true])(
+    "rejects a bad changelog fragment before bumping (dryRun=%s)",
+    (dryRun) => {
+      const { effects, deps } = preparation();
+      const checked = {
+        ...deps,
+        checkChangelogFragments: () => {
+          throw new Error("Changelog fragment changelog.d/5-empty.md has no entries");
+        },
+      };
+      expect(() => prepareReleaseCandidate({ bumpType: "patch", dryRun, deps: checked })).toThrow(
+        /5-empty\.md/,
+      );
+      expect(effects).toEqual([]);
+    },
+  );
+
   it("supports a dry run and rejects old publish flags", () => {
     const { effects, deps } = preparation();
     expect(prepareReleaseCandidate({ bumpType: "minor", dryRun: true, deps })).toBe("1.3.0");
@@ -201,30 +218,103 @@ describe("release workflow security contract", () => {
   });
 });
 
+// Split a workflow into its top-level jobs (two-space indented keys under
+// `jobs:`). Enough structure to tie each assertion to one job without a YAML
+// dependency.
+function workflowJobs(workflow: string): Map<string, string> {
+  const jobs = new Map<string, string>();
+  const body = workflow.slice(workflow.indexOf("\njobs:\n") + "\njobs:\n".length);
+  let current: string | null = null;
+  for (const line of body.split("\n")) {
+    const header = /^ {2}([\w-]+):\s*$/.exec(line);
+    if (header) {
+      current = header[1];
+      jobs.set(current, "");
+    } else if (current) {
+      jobs.set(current, `${jobs.get(current)}${line}\n`);
+    }
+  }
+  return jobs;
+}
+
 describe("CI workflow contract", () => {
   const ciWorkflow = read(".github/workflows/ci.yml");
-
-  it("runs the full gate once on Node 24 while preserving docs links and packed proof", () => {
-    expect(ciWorkflow).toContain('node-version: ["22.22.2", "24.x", "26.x"]');
-    expect(ciWorkflow).toContain("npm run gates:full");
-    expect(ciWorkflow).toMatch(/if:\s*matrix\.node-version == '24\.x'[\s\S]*npm run gates:full/);
-    // The external docs link check stays a canonical Node 24 step.
-    expect(ciWorkflow).toContain("npm run docs:links:check");
-    expect(ciWorkflow).toMatch(
-      /if:\s*matrix\.node-version == '24\.x'[\s\S]*npm run docs:links:check/,
+  const jobs = workflowJobs(ciWorkflow);
+  const policy = JSON.parse(read("scripts/test-gate-policy.json")) as {
+    ci: Record<string, string[]>;
+  };
+  const shardJobs = Object.keys(policy.ci ?? {}).map((shard) => {
+    const runners = [...jobs].filter(([, job]) =>
+      job.includes(`node scripts/test-gate.mjs ci:${shard}\n`),
     );
-    // Packed install and CLI boot run on every supported runtime, not just non-24.
-    expect(ciWorkflow).toContain("npm run test:packed-install");
-    expect(ciWorkflow).toContain("node dist/cli.js --version");
-    expect(ciWorkflow).not.toContain("matrix.node-version != '24.x'");
+    return { shard, runners };
   });
 
-  it("uploads coverage-summary and gate reports with an explicit missing-file failure", () => {
-    expect(ciWorkflow).toContain("actions/upload-artifact@v7");
-    expect(ciWorkflow).toContain("if-no-files-found: error");
-    expect(ciWorkflow).toContain("coverage/coverage-summary.json");
-    expect(ciWorkflow).toContain("validation-output/gates/*.json");
+  it("keeps the supported-runtime matrix on Node 22 and 26 with packed proof", () => {
+    const matrix = jobs.get("test") ?? "";
+    expect(matrix).toContain('node-version: ["22.22.2", "26.x"]');
+    expect(matrix).toContain("npm run test:packed-install");
+    expect(matrix).toContain("node dist/cli.js --version");
+    expect(matrix).not.toContain("test-gate.mjs");
+  });
+
+  it("runs every CI shard of the gate policy in exactly one Node 24 job", () => {
+    expect(shardJobs.length).toBeGreaterThan(1);
+    for (const { shard, runners } of shardJobs) {
+      expect(
+        runners.map(([name]) => name),
+        `ci:${shard}`,
+      ).toHaveLength(1);
+      const [, job] = runners[0];
+      expect(job, `ci:${shard} runtime`).toContain("node-version: 24.x");
+      expect(job, `ci:${shard} check name`).toMatch(/(^|\n) {4}name: test \(24\.x\) [a-z]+\n/);
+    }
+    // The single-job full gate is gone from CI; the shards replace it.
+    expect(ciWorkflow).not.toContain("npm run gates:full");
+  });
+
+  it("installs Chromium (with a cached download) for every shard that drives a browser", () => {
+    for (const shard of ["unit", "browser", "package"]) {
+      const [, job] = shardJobs.find((entry) => entry.shard === shard)?.runners[0] ?? [];
+      expect(job, `ci:${shard}`).toContain("uses: ./.github/actions/setup-chromium");
+    }
+    const action = read(".github/actions/setup-chromium/action.yml");
+    expect(action).toContain("actions/cache@v6");
+    expect(action).toContain("~/.cache/ms-playwright");
+    expect(action).toContain("npx playwright-core install --with-deps chromium");
+  });
+
+  it("keeps packed install and CLI boot proof on Node 24", () => {
+    const node24 = [...jobs.values()].filter((job) => job.includes("node-version: 24.x"));
+    const packed = node24.filter((job) => job.includes("npm run test:packed-install"));
+    expect(packed).toHaveLength(1);
+    expect(packed[0]).toContain("node dist/cli.js --version");
+  });
+
+  it("merges both coverage lanes after they pass and uploads one coverage artifact", () => {
+    const [, coverage] = shardJobs.find((entry) => entry.shard === "coverage")?.runners[0] ?? [];
+    expect(coverage).toBeDefined();
+    const [unitName] = shardJobs.find((entry) => entry.shard === "unit")?.runners[0] ?? [];
+    const [browserName] = shardJobs.find((entry) => entry.shard === "browser")?.runners[0] ?? [];
+    expect(coverage).toContain(`needs: [${unitName}, ${browserName}]`);
+    expect(coverage).toContain("actions/download-artifact@v8");
+    expect(coverage).toContain("name: coverage-unit");
+    expect(coverage).toContain("name: coverage-browser");
+    expect(coverage).toMatch(/name: coverage\n/);
+    expect(coverage).toContain("coverage/coverage-summary.json");
+    expect(coverage).toContain("validation-output/gates/*.json");
+    expect(coverage).toContain("if-no-files-found: error");
     expect(ciWorkflow).not.toContain("\n            coverage-summary.json");
+  });
+
+  it("uploads every shard's gate report even when the shard fails", () => {
+    for (const { shard, runners } of shardJobs) {
+      const [, job] = runners[0];
+      const upload = job.slice(job.indexOf("actions/upload-artifact@v7") - 200);
+      expect(upload, `ci:${shard}`).toContain("if: always()");
+      expect(upload, `ci:${shard}`).toContain("validation-output/gates/*.json");
+      expect(upload, `ci:${shard}`).toContain("if-no-files-found: error");
+    }
   });
 
   it("does not skip infrastructure failures", () => {
@@ -295,6 +385,7 @@ describe("preserved release-readiness contracts", () => {
     expect(isDeniedPackagePath("gui/shared/chat-events.ts")).toBe(true);
     expect(isDeniedPackagePath("gui/server/.env.local")).toBe(true);
     expect(isDeniedPackagePath("website/dist/index.html")).toBe(true);
+    expect(isDeniedPackagePath("changelog.d/407-gui-server-crash.md")).toBe(true);
     expect(isDeniedPackagePath("dist/providers/yahoo-finance.js")).toBe(false);
     expect(isDeniedPackagePath("dist/gui/server/server.js")).toBe(false);
     expect(
