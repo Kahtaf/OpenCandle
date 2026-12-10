@@ -50,6 +50,7 @@ function sessionFailureResult(evalCase: ProductEvalCase, reason: string): Produc
       {
         id: "session_completed",
         description: "The OpenCandle session completed with a final answer.",
+        status: "failed",
         passed: false,
         score: 0,
         weight: 1,
@@ -61,7 +62,7 @@ function sessionFailureResult(evalCase: ProductEvalCase, reason: string): Produc
 }
 
 function productEvalFailureReason(result: ProductEvalCaseResult): string {
-  const failedDimensions = result.dimensions.filter((dimension) => !dimension.passed);
+  const failedDimensions = result.dimensions.filter((dimension) => dimension.status === "failed");
   const reason =
     failedDimensions.length > 0
       ? failedDimensions.map((dimension) => `${dimension.id}: ${dimension.message}`).join("; ")

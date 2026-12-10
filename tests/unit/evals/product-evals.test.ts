@@ -523,12 +523,14 @@ describe("product eval scoring", () => {
       }),
     );
 
+    // A clean run gives the dimension nothing to grade: it is not applicable,
+    // never an automatic pass (maintainer decision on #204).
     expect(
-      available.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.passed,
-    ).toBe(true);
+      available.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.status,
+    ).toBe("not_applicable");
     expect(
-      unavailable.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.passed,
-    ).toBe(false);
+      unavailable.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.status,
+    ).toBe("failed");
   });
 
   it("does not count a commitment heading alone as a direct answer", () => {
@@ -628,7 +630,7 @@ describe("product eval scoring", () => {
     );
   });
 
-  it("documents that a bare 'no' token still satisfies direct_answer (pre-existing limitation)", () => {
+  it("does not let a bare 'no' token turn a refusal into a direct answer", () => {
     const nvdaCase = PRODUCT_EVAL_CASES.find(
       (evalCase) => evalCase.id === "single-asset-nvda-recommendation",
     );
@@ -647,11 +649,10 @@ describe("product eval scoring", () => {
       }),
     );
 
-    // The pre-existing "no" alternative in the direct-answer regex matches
-    // here even though this is an explicit refusal, not a stance. Recorded as a
-    // known limitation rather than widened in this fix.
+    // An explicit refusal is not a stance. The old direct-answer regex
+    // accepted the bare "no" token here (#204).
     expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
+      false,
     );
   });
 
@@ -755,8 +756,11 @@ describe("product eval scoring", () => {
     expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
       true,
     );
+    // "portfolio for a 3 year horizon" is copied from the prompt, and the
+    // growth/stability rationale never mentions the horizon, so the answer
+    // has not tied its allocation to the horizon (#204).
     expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      true,
+      false,
     );
   });
 
@@ -894,7 +898,7 @@ describe("product eval scoring", () => {
     expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
       true,
     );
-    expect(result.dimensions.every((dimension) => dimension.passed)).toBe(true);
+    expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
 
@@ -1206,7 +1210,7 @@ describe("product eval scoring", () => {
     expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
       true,
     );
-    expect(result.dimensions.every((dimension) => dimension.passed)).toBe(true);
+    expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
 
@@ -1237,7 +1241,7 @@ describe("product eval scoring", () => {
     expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
       true,
     );
-    expect(result.dimensions.every((dimension) => dimension.passed)).toBe(true);
+    expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
 

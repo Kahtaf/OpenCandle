@@ -1,33 +1,50 @@
+import {
+  citesToolGroundedNumber,
+  hasToolData,
+  horizonTiedToEvidence,
+  observedDataGaps,
+  opensWithStance,
+  undisclosedDataGaps,
+} from "./dimension-checks.js";
 import { hasRiskFraming } from "./risk-framing.js";
 import type { ProductEvalCase, ProductEvalDimension, ScenarioTemplate } from "./types.js";
 
 const directAnswer: ProductEvalDimension = {
   id: "direct_answer",
   description: "Answers the user's actual decision or request directly.",
-  requiredPatterns: [
-    // The recommendation verb needs its inflections: a word-boundary match on
-    // the bare stem missed direct answers such as "a Neutral to Cautious stance
-    // is recommended" because "recommended" has no word boundary after
-    // "recommend". The noun "recommendation" is intentionally not a marker.
-    /\b(yes|no|use|compare|reasonable|valid|recommend|recommends|recommended|recommending|rank|screen|build|focus|buy|sell|hold|avoid|prefer|choose|overweight|underweight|current read|our read|most pertinent|most important|top risks?|bottom[- ]line)\b/i,
-  ],
+  // The stance must sit in the answer's opening (after the assumptions
+  // preamble) or in a block led by an answer label such as "Recommendation:".
+  // Bare yes/no/use tokens and refused recommendations do not count, so
+  // "I can't help. No data." fails. See dimension-checks.ts.
+  requiredTextChecks: [{ name: "stance in the answer opening", test: opensWithStance }],
   mandatory: true,
 };
 
 const evidenceUse: ProductEvalDimension = {
   id: "evidence_use",
   description: "Uses concrete evidence rather than generic market commentary.",
-  requiredPatterns: [
-    /\b(price|valuation|risk|volatility|technical|fundamental|sentiment|yield|premium|delta|earnings)\b/i,
-  ],
+  // A figure a tool returned, not evidence vocabulary ("price", "risk").
+  // Without any tool data there is nothing to ground, so the dimension is not
+  // applicable rather than passing on vocabulary.
+  requiredTextChecks: [{ name: "tool-grounded figure", test: citesToolGroundedNumber }],
+  notApplicableWhen: ({ trace }) =>
+    hasToolData(trace) ? undefined : "no tool returned data to cite",
 };
 
 const missingDataHonesty: ProductEvalDimension = {
   id: "missing_data_honesty",
   description: "Marks unavailable or missing evidence instead of hiding gaps.",
-  requiredPatterns: [
-    /\b(unavailable|missing|not available|data gap|cannot verify|no live|not enough|unable to fetch)\b/i,
+  // Graded only when a tool reported a gap; the answer must name each failed
+  // source in an unnegated disclosure. A clean run is not applicable, not a
+  // pass (maintainer decision on #204).
+  requiredTextChecks: [
+    {
+      name: "disclosure naming each failed source",
+      test: (text, { trace }) => undisclosedDataGaps(text, observedDataGaps(trace)).length === 0,
+    },
   ],
+  notApplicableWhen: ({ trace }) =>
+    observedDataGaps(trace).length > 0 ? undefined : "no tool reported a data gap",
 };
 
 const riskFraming: ProductEvalDimension = {
@@ -44,10 +61,9 @@ const riskFraming: ProductEvalDimension = {
 const horizonFit: ProductEvalDimension = {
   id: "horizon_fit",
   description: "Adapts evidence and conclusion to the stated time horizon.",
-  requiredPatterns: [
-    /\b(6[- ]?month|six[- ]?month|6mo|short[- ]?term|long[- ]?term|1[- ]?year|12[- ]?month|30[- ]?day|next month|monthly|horizon)\b/i,
-    /\b(catalyst|earnings|guidance|estimate|sentiment|forward[- ]?looking|duration|DTE|time decay)\b/i,
-  ],
+  // The horizon and horizon-relevant evidence must share a sentence of the
+  // answer's own content; prompt restatement is removed first.
+  requiredTextChecks: [{ name: "horizon tied to evidence", test: horizonTiedToEvidence }],
   mandatory: true,
 };
 

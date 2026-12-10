@@ -36,7 +36,9 @@ const { results, completionCases } = await runProductCases(selectedCases, async 
     const result = scoreProductEvalCase(evalCase, evalTrace);
     console.log(`score=${formatPct(result.score)} ${result.passed ? "PASS" : "FAIL"}`);
     for (const dimension of result.dimensions) {
-      console.log(`  ${dimension.passed ? "✓" : "✗"} ${dimension.id}: ${dimension.message}`);
+      const mark =
+        dimension.status === "not_applicable" ? "–" : dimension.status === "passed" ? "✓" : "✗";
+      console.log(`  ${mark} ${dimension.id}: ${dimension.message}`);
     }
     return result;
   } finally {

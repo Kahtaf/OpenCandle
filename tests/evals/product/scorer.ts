@@ -1,8 +1,16 @@
+import { hasUnnegatedMarker, splitSentences } from "../text-assertions.js";
 import type { EvalTrace } from "../types.js";
+import {
+  answerOpening,
+  answerWithoutEcho,
+  HORIZON_MARKER,
+  sentencePairs,
+} from "./dimension-checks.js";
 import type {
   ProductDimensionResult,
   ProductEvalCase,
   ProductEvalCaseResult,
+  ProductEvalContext,
   ProductEvalDimension,
   ProductEvalDimensionBucket,
   ProductEvalReport,
@@ -19,12 +27,15 @@ export function scoreProductEvalCase(
   const assertionDimensions = dimensionsFromAssertions(evalCase);
   const dimensions = [...assertionDimensions, ...evalCase.dimensions];
   const results = dimensions.map((dimension) => scoreDimension(dimension, trace, evalCase));
-  const totalWeight = results.reduce((sum, result) => sum + result.weight, 0);
+  // A not-applicable dimension had nothing to grade: it is left out of the
+  // weighted score and the pass count rather than counted as a pass.
+  const graded = results.filter((result) => result.status !== "not_applicable");
+  const totalWeight = graded.reduce((sum, result) => sum + result.weight, 0);
   const weightedScore =
     totalWeight > 0
-      ? results.reduce((sum, result) => sum + result.score * result.weight, 0) / totalWeight
+      ? graded.reduce((sum, result) => sum + result.score * result.weight, 0) / totalWeight
       : 1;
-  const failedDimensions = results.filter((result) => !result.passed);
+  const failedDimensions = results.filter((result) => result.status === "failed");
   const mandatoryFailure = failedDimensions.some((result) => result.mandatory);
 
   return {
@@ -32,11 +43,12 @@ export function scoreProductEvalCase(
     family: evalCase.family,
     prompt: evalCase.prompt,
     score: weightedScore,
-    // Every emitted dimension must pass: a non-mandatory dimension (for
+    // Every graded dimension must pass: a non-mandatory dimension (for
     // example evidence_use or missing_data_honesty) can fail while the weighted
     // score still clears the threshold, and that partial failure must block.
-    // `mandatoryFailure` is retained as the diagnostic subtype.
-    passed: weightedScore >= PASS_THRESHOLD && failedDimensions.length === 0,
+    // At least one dimension must have been graded. `mandatoryFailure` is
+    // retained as the diagnostic subtype.
+    passed: graded.length > 0 && weightedScore >= PASS_THRESHOLD && failedDimensions.length === 0,
     mandatoryFailure,
     dimensions: results,
     trace,
@@ -62,8 +74,13 @@ export function summarizeProductEvalResults(
     byFamily[result.family] = bucket;
 
     for (const dimension of result.dimensions) {
-      const dimensionBucket = byDimension[dimension.id] ?? { passed: 0, failed: 0 };
-      if (dimension.passed) dimensionBucket.passed += 1;
+      const dimensionBucket = byDimension[dimension.id] ?? {
+        passed: 0,
+        failed: 0,
+        notApplicable: 0,
+      };
+      if (dimension.status === "not_applicable") dimensionBucket.notApplicable += 1;
+      else if (dimension.status === "passed") dimensionBucket.passed += 1;
       else dimensionBucket.failed += 1;
       byDimension[dimension.id] = dimensionBucket;
     }
@@ -122,6 +139,20 @@ function scoreDimension(
   evalCase: ProductEvalCase,
 ): ProductDimensionResult {
   const text = getVisibleText(trace);
+  const context: ProductEvalContext = { trace, evalCase };
+  const notApplicable = dimension.notApplicableWhen?.(context);
+  if (notApplicable !== undefined) {
+    return {
+      id: dimension.id,
+      description: dimension.description,
+      status: "not_applicable",
+      passed: false,
+      score: 0,
+      weight: dimension.weight ?? 1,
+      mandatory: dimension.mandatory ?? false,
+      message: `not applicable: ${notApplicable}`,
+    };
+  }
   const issues: string[] = [];
 
   if (dimension.expectedWorkflow && trace.classification.workflow !== dimension.expectedWorkflow) {
@@ -171,13 +202,13 @@ function scoreDimension(
   }
 
   for (const pattern of dimension.requiredPatterns ?? []) {
-    if (!pattern.test(text) && !passesFamilyAwareDimension(dimension.id, evalCase, trace, text)) {
+    if (!pattern.test(text) && !passesFamilyAwareDimension(dimension.id, context, text)) {
       issues.push(`missing pattern ${pattern}`);
     }
   }
 
   for (const check of dimension.requiredTextChecks ?? []) {
-    if (!check.test(text) && !passesFamilyAwareDimension(dimension.id, evalCase, trace, text)) {
+    if (!check.test(text, context) && !passesFamilyAwareDimension(dimension.id, context, text)) {
       issues.push(`missing ${check.name}`);
     }
   }
@@ -191,6 +222,7 @@ function scoreDimension(
   return {
     id: dimension.id,
     description: dimension.description,
+    status: issues.length === 0 ? "passed" : "failed",
     passed: issues.length === 0,
     score: issues.length === 0 ? 1 : 0,
     weight: dimension.weight ?? 1,
@@ -199,33 +231,59 @@ function scoreDimension(
   };
 }
 
+// Family-aware alternatives to a dimension's primary check. Each one can only
+// widen a pass, so each is held to the same honesty rules as the primary
+// check: direct-answer verdicts must sit in the answer opening and be
+// unnegated, horizon evidence must share a sentence with the horizon after
+// prompt echo is removed, and risk framing must tie the gap to its effect.
+// missing_data_honesty has no fallback: it is graded from tool gaps only.
 function passesFamilyAwareDimension(
   dimensionId: string,
-  evalCase: ProductEvalCase,
-  trace: EvalTrace,
+  context: ProductEvalContext,
   text: string,
 ): boolean {
-  if (dimensionId === "missing_data_honesty") {
-    return !trace.toolCalls.some(toolCallIsUnavailable);
+  const { evalCase } = context;
+  if (dimensionId === "direct_answer") {
+    return directAnswerFallback(context, text);
   }
-  if (dimensionId === "direct_answer" && evalCase.family === "compare_assets") {
-    return /\b(?:preferred|more suitable|less suitable|more attractive|less attractive|more resilient|less resilient|better hedge|stronger choice|weaker choice|positioned as|favou?rs?|outperforms?|better suited)\b/i.test(
-      text,
+  if (dimensionId === "horizon_fit") {
+    return horizonFallback(context, answerWithoutEcho(text, context));
+  }
+  if (dimensionId === "risk_framing" && evalCase.family === "sentiment") {
+    return (
+      sentimentGapLowersConfidence(text) ||
+      sentimentGapImpactsPicture(text) ||
+      missingSourceDivergence(text) ||
+      sentimentDataQualityRisk(text)
     );
   }
-  if (dimensionId === "direct_answer" && evalCase.family === "macro") {
-    return /\b(?:most significant|primary risks?|positive impact|negative impact|benefits?|hurts?|pressures?|supports?|tailwind|headwind)\b/i.test(
+  if (dimensionId === "risk_framing" && evalCase.family === "macro") {
+    return hasUnnegatedMarker(
       text,
+      /\b(?:recession|downturn|stubborn inflation)\b(?=[^.!?\n]{0,120}\b(?:offset|hurt|underperform|muted|declin))/gi,
     );
   }
-  if (dimensionId === "direct_answer" && evalCase.family === "sentiment") {
-    return /\b(?:bullish|bearish|neutral|mixed|positive|negative)\b/i.test(text);
+  return false;
+}
+
+const COMPARATIVE_VERDICT =
+  /\b(?:preferred|more suitable|less suitable|more attractive|less attractive|more resilient|less resilient|better hedge|stronger choice|weaker choice|positioned as|favou?rs?|outperforms?|better suited)\b/gi;
+const MACRO_IMPACT_VERDICT =
+  /\b(?:most significant|primary risks?|positive impact|negative impact|benefits?|hurts?|pressures?|supports?|tailwind|headwind)\b/gi;
+const SENTIMENT_RATING = /\b(?:bullish|bearish|neutral|mixed|positive|negative)\b/gi;
+
+function directAnswerFallback({ evalCase, trace }: ProductEvalContext, text: string): boolean {
+  const opening = answerOpening(text);
+  if (evalCase.family === "compare_assets") {
+    return hasUnnegatedMarker(opening, COMPARATIVE_VERDICT);
   }
+  if (evalCase.family === "macro") return hasUnnegatedMarker(opening, MACRO_IMPACT_VERDICT);
+  if (evalCase.family === "sentiment") return hasUnnegatedMarker(opening, SENTIMENT_RATING);
   if (
-    dimensionId === "direct_answer" &&
     evalCase.family === "single_asset" &&
     /bull and bear case|bull[- ]bear/i.test(evalCase.prompt)
   ) {
+    // The requested structure is the answer: both cases plus what would change it.
     return (
       /\bbull case\b/i.test(text) &&
       /\bbear case\b/i.test(text) &&
@@ -234,56 +292,79 @@ function passesFamilyAwareDimension(
       )
     );
   }
-  if (dimensionId === "direct_answer" && evalCase.family === "portfolio") {
+  if (evalCase.family === "portfolio") {
+    // A concrete allocation table answers a portfolio-construction request.
     return (
       trace.classification.workflow === "portfolio_builder" &&
       /\|\s*(?:symbol|ticker|holding|fund|etf)\s*\|/i.test(text) &&
       /\|\s*[^|\n]+\s*\|\s*\d+(?:\.\d+)?\s*%\s*\|(?:\s*\$\s?[\d,]+\s*\|)?/i.test(text)
     );
   }
-  if (dimensionId === "horizon_fit" && evalCase.family === "portfolio") {
+  if (evalCase.family === "options") {
+    // A ranked table of concrete contracts from a fetched chain answers a screen.
     return (
-      /why this fits the horizon|time horizon|horizon|\b\d+[- ]years?\b|\b(?:three|five|ten)[- ]years?\b/i.test(
-        text,
-      ) &&
-      /\b(?:asset class|fixed income|equity|stability|growth|income|yield|capital preservation|duration|downside|drawdown|inflation|shorter timeframes?)\b/i.test(
-        text,
-      )
-    );
-  }
-  if (dimensionId === "horizon_fit" && evalCase.family === "options") {
-    return /\b(?:\d+\s*DTE|DTE\s*:?[\s|]*\d+|DTE\s+window\s*:\s*25\s+(?:to|[-–])\s+45\s+days?|\d+\s*days?[\s),-]+to\s+(?:expiry|expiration)|expir(?:y|ation).{0,40}\d+\s*days?|(?:2[5-9]|3\d|4[0-5])[- ]day|25\s*(?:to|[-–])\s*45\s*days?|roughly\s+one\s+month)\b/i.test(
-      text,
-    );
-  }
-  if (
-    dimensionId === "horizon_fit" &&
-    evalCase.family === "compare_assets" &&
-    trace.classification.entities.compareMetrics?.includes("macro_hedge")
-  ) {
-    return /\b(?:macro hedge|inflation|real yields?|usd|dollar|liquidity|risk[- ]?off|debasement|geopolitical|stagflation)\b/i.test(
-      text,
-    );
-  }
-  if (dimensionId === "risk_framing" && evalCase.family === "sentiment") {
-    return (
-      (/\b(?:missing sources?|source coverage|no sources returned|unavailable)\b/i.test(text) &&
-        /\b(?:confidence|downgrade|limited|comprehensive|reliable)\b/i.test(text)) ||
-      (/\b(?:missing sources?|unavailable)\b/i.test(text) &&
-        /\b(?:gap|impact)\b.{0,80}\b(?:picture|signal|insights?)\b/i.test(text)) ||
-      missingSourceDivergence(text) ||
-      sentimentDataQualityRisk(text)
-    );
-  }
-  if (dimensionId === "risk_framing" && evalCase.family === "macro") {
-    return (
-      /\bcommon traps?\b/i.test(text) ||
-      /\b(?:recession|downturn|stubborn inflation)\b.{0,120}\b(?:offset|hurt|underperform|muted|declin)/i.test(
-        text,
-      )
+      trace.toolCalls.some((call) => call.name === "get_option_chain") &&
+      /\|\s*strike\s*\|/i.test(text) &&
+      /^\s*\|\s*\$?\d+(?:\.\d+)?\s*\|/im.test(text)
     );
   }
   return false;
+}
+
+const PORTFOLIO_HORIZON =
+  /\b(?:why this fits the horizon|time horizon|horizon|\d+[- ]years?|(?:three|five|ten)[- ]years?)\b/i;
+const PORTFOLIO_HORIZON_RATIONALE =
+  /\b(?:asset class|fixed income|equity|equities|stability|growth|income|yield|capital preservation|duration|downside|drawdowns?|inflation|shorter timeframes?)\b/i;
+const OPTIONS_DTE =
+  /\b(?:\d+\s*DTE|DTE\s*:?[\s|]*\d+|DTE\s+window\s*:\s*25\s+(?:to|[-–])\s+45\s+days?|\d+\s*days?[\s),-]+to\s+(?:expiry|expiration)|expir(?:y|ation).{0,40}\d+\s*days?|(?:2[5-9]|3\d|4[0-5])[- ]day|25\s*(?:to|[-–])\s*45\s*days?|roughly\s+one\s+month)\b/i;
+// Macro drivers and hedge-quality evidence (safe-haven history, volatility,
+// drawdown, correlation). "macro hedge" itself is the prompt's wording, so it
+// no longer counts as evidence.
+const MACRO_HEDGE_DRIVER =
+  /\b(?:inflation|real yields?|usd|dollar|liquidity|risk[- ]?off|debasement|geopolitical|stagflation|safe[- ]haven|volatility|drawdowns?|correlation)\b/i;
+
+function horizonFallback({ evalCase, trace }: ProductEvalContext, ownText: string): boolean {
+  if (evalCase.family === "portfolio") {
+    return sentencePairs(ownText, PORTFOLIO_HORIZON, PORTFOLIO_HORIZON_RATIONALE);
+  }
+  if (evalCase.family === "options") return OPTIONS_DTE.test(ownText);
+  if (
+    evalCase.family === "compare_assets" &&
+    trace.classification.entities.compareMetrics?.includes("macro_hedge")
+  ) {
+    return sentencePairs(ownText, HORIZON_MARKER, MACRO_HEDGE_DRIVER);
+  }
+  return false;
+}
+
+const SOURCE_GAP =
+  /\b(?:missing sources?|source coverage|no sources returned|unavailable|omission of|absence of|could not be included|not included)\b/gi;
+const CONFIDENCE_REDUCTION =
+  /\b(?:downgrad\w*|(?:lower|lowers|lowered|reduc\w*|weaken\w*|limit\w*)\s+(?:the\s+|our\s+)?(?:confidence|reliability)|(?:confidence|reliability)\s+(?:is|was|remains)\s+(?:lower|reduced|limited|low|weak)|low(?:er)?[- ]confidence|limited|less (?:comprehensive|reliable)|not (?:fully |as )?(?:comprehensive|reliable))\b/i;
+// The gap's effect on the read: "this gap could impact the signal", "could
+// lead to an incomplete picture", "can skew the signal". A bare "the picture
+// is incomplete" names no effect of the gap and does not count.
+const GAP_IMPACT =
+  /\b(?:gap|impact\w*|affect\w*|skew\w*|bias\w*|distort\w*|lead to|leads to|result in|results in)\b.{0,80}\b(?:picture|signal|insights?)\b/i;
+
+// A source gap is sentiment risk framing when the answer ties it to its effect
+// in the same or the next sentence: lower confidence, or an impact on the
+// picture or signal. An unrelated "confidence" elsewhere does not count.
+function sentimentGapLowersConfidence(text: string): boolean {
+  return gapFollowedBy(text, CONFIDENCE_REDUCTION);
+}
+
+function sentimentGapImpactsPicture(text: string): boolean {
+  return gapFollowedBy(text, GAP_IMPACT);
+}
+
+function gapFollowedBy(text: string, effect: RegExp): boolean {
+  const sentences = splitSentences(text);
+  return sentences.some(
+    (sentence, index) =>
+      hasUnnegatedMarker(sentence, SOURCE_GAP) &&
+      (effect.test(sentence) || effect.test(sentences[index + 1] ?? "")),
+  );
 }
 
 // A concrete data-quality limitation is itself sentiment risk: an unreliable
@@ -405,13 +486,6 @@ function missingSourceDivergence(text: string): boolean {
   return /\b(?:sentiment|signal|sample|data|sources?)\b[^.!?]{0,80}\b(?:may|might|could|can|would)\s+(?:differ|diverge|vary)\s+from\b[^.!?]{0,30}\b(?:other|available|remaining)\s+sources?\b/i.test(
     text,
   );
-}
-
-function toolCallIsUnavailable(call: EvalTrace["toolCalls"][number]): boolean {
-  if (call.isError === true) return true;
-  if (!isRecord(call.result)) return false;
-  const status = typeof call.result.status === "string" ? call.result.status.toLowerCase() : "";
-  return ["error", "failed", "unavailable", "rate_limited", "timed_out"].includes(status);
 }
 
 function getVisibleText(trace: EvalTrace): string {
