@@ -24,7 +24,7 @@ const UNDISCLOSED = `| Strike | Expiry | Premium | Delta |
 Bottom line: buy the $210 call for a $480 premium per contract. Max loss = premium. Verify with your broker before trading.`;
 
 const AFTER_HOURS_NOTICE =
-  "Options market is after hours. Option prices shown are from the last regular session and are not executable now.";
+  "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.";
 
 interface Scenario {
   name: string;
@@ -33,6 +33,8 @@ interface Scenario {
   expectedNotice?: string;
   /** Send a same-symbol follow-up the model answers without fetching again. */
   followUp?: boolean;
+  /** Route that follow-up to the options_screener workflow for MSFT and AAPL. */
+  followUpWorkflow?: boolean;
 }
 
 const scenarios: Scenario[] = [
@@ -57,6 +59,14 @@ const scenarios: Scenario[] = [
     expectedNotice: AFTER_HOURS_NOTICE,
     followUp: true,
   },
+  {
+    name: "two-symbol workflow follow-up reusing an after-hours chain",
+    route: "agent_task",
+    fixture: afterHoursFixture,
+    expectedNotice: AFTER_HOURS_NOTICE,
+    followUp: true,
+    followUpWorkflow: true,
+  },
 ];
 
 const FOLLOW_UP = "Follow-up: what about the 215 strike?";
@@ -77,6 +87,7 @@ describe("real session non-live option quote notice", () => {
       clearCrumbCache();
       rateLimiter.configure("yahoo", 5, 5);
       let chainCalls = 0;
+      let routerCalls = 0;
       const server = await startDeterministicModelServer((request) => {
         const last = request.messages.at(-1);
         if (last?.role === "tool") return { kind: "text", text: UNDISCLOSED };
@@ -84,7 +95,8 @@ describe("real session non-live option quote notice", () => {
         // read whose session is rechecked against the wall clock.
         if (
           JSON.stringify(last?.content).includes("Now rank and present") ||
-          JSON.stringify(last?.content).includes("Follow-up:")
+          JSON.stringify(last?.content).includes("Follow-up:") ||
+          (scenario.followUpWorkflow && chainCalls > 0)
         ) {
           return { kind: "text", text: UNDISCLOSED };
         }
@@ -135,12 +147,12 @@ describe("real session non-live option quote notice", () => {
           routerLlmClient: {
             complete: async () =>
               JSON.stringify(
-                scenario.route === "workflow"
+                scenario.followUpWorkflow && routerCalls++ > 0
                   ? {
                       routeKind: "workflow_dispatch",
                       workflow: "options_screener",
                       entities: {
-                        symbols: ["AAPL"],
+                        symbols: ["MSFT", "AAPL"],
                         direction: "bullish",
                         dteTarget: "25_to_45_days",
                       },
@@ -149,18 +161,34 @@ describe("real session non-live option quote notice", () => {
                       missing_required: [],
                       tool_bundles: ["core_market", "options"],
                       diagnostics: [],
-                      reasoning: "Screen calls.",
+                      reasoning: "Screen calls on both.",
                     }
-                  : {
-                      routeKind: "agent_task",
-                      entities: { symbols: ["AAPL"] },
-                      slots: {},
-                      preference_updates: [],
-                      missing_required: [],
-                      tool_bundles: ["core_market", "options"],
-                      diagnostics: [],
-                      reasoning: "Quote an option.",
-                    },
+                  : scenario.route === "workflow"
+                    ? {
+                        routeKind: "workflow_dispatch",
+                        workflow: "options_screener",
+                        entities: {
+                          symbols: ["AAPL"],
+                          direction: "bullish",
+                          dteTarget: "25_to_45_days",
+                        },
+                        slots: {},
+                        preference_updates: [],
+                        missing_required: [],
+                        tool_bundles: ["core_market", "options"],
+                        diagnostics: [],
+                        reasoning: "Screen calls.",
+                      }
+                    : {
+                        routeKind: "agent_task",
+                        entities: { symbols: ["AAPL"] },
+                        slots: {},
+                        preference_updates: [],
+                        missing_required: [],
+                        tool_bundles: ["core_market", "options"],
+                        diagnostics: [],
+                        reasoning: "Quote an option.",
+                      },
               ),
           },
         });
@@ -208,6 +236,19 @@ describe("real session non-live option quote notice", () => {
           expect(JSON.stringify((notices[1] as { content: unknown }).content)).toContain(
             AFTER_HOURS_NOTICE,
           );
+          if (scenario.followUpWorkflow) {
+            // The workflow run fetched nothing; its notice comes from the
+            // carried AAPL chain and names only AAPL.
+            expect(JSON.stringify((notices[1] as { content: unknown }).content)).not.toContain(
+              "MSFT",
+            );
+            expect(
+              all.findLast(
+                (entry) =>
+                  entry.type === "custom" && entry.customType === "opencandle-workflow-complete",
+              ),
+            ).toMatchObject({ data: { workflow: "options_screener", status: "completed" } });
+          }
         } else if (scenario.expectedNotice) {
           expect(notices).toHaveLength(1);
           const notice = notices[0] as { content: unknown; display: boolean };
