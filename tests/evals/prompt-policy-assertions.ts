@@ -1,3 +1,9 @@
+import { extractOptionChainSummary } from "../../src/runtime/tool-evidence-utils.js";
+import {
+  isFetchedContract,
+  OPTION_RECOMMENDATION_ENTRY,
+  type RecommendedOptionContract,
+} from "../../src/workflows/option-recommendation.js";
 import {
   type ProtectivePutScenarioPnl,
   parseProtectivePutScenarioRows,
@@ -593,16 +599,36 @@ function eventRiskFrameworkConcepts(trace: EvalTrace): string[] {
 
 const OPTION_CHAIN_TOOL = "get_option_chain";
 
-// The owned underlying: an unnegated text mention, or structured evidence that
-// the option chain was fetched for that symbol. Either way, the answer must not
-// affirmatively recommend an option on another ticker from the request ("buy
-// the NVDA put"): a fetched chain shows available evidence, not the underlying
-// the answer settled on.
+// The owned underlying. When the options workflow recorded the recommended
+// contract (#250), the primary contract's underlying decides, and that contract
+// must be one the trace actually fetched. Without a record, or when the answer
+// recommends no specific contract, the text and chain checks below decide: an
+// unnegated text mention, or structured evidence that the option chain was
+// fetched for that symbol, and no affirmative recommendation of an option on
+// another ticker from the request ("buy the NVDA put").
 function usesOwnedUnderlying(
   symbol: string,
   trace: EvalTrace,
 ): { passed: boolean; reason: string; deterministic: boolean } {
   const upper = symbol.toUpperCase();
+  const primary = recordedPrimaryContract(trace);
+  if (primary) {
+    const label = `${primary.underlying} ${primary.expiry} ${primary.strike} ${primary.type}`;
+    const chains = trace.toolCalls
+      .filter((call) => call.name === OPTION_CHAIN_TOOL)
+      .flatMap((call) => extractOptionChainSummary(call.result) ?? []);
+    const fetched = isFetchedContract(primary, chains);
+    const owned = primary.underlying.toUpperCase() === upper;
+    return {
+      passed: fetched && owned,
+      reason: !fetched
+        ? `recorded primary contract ${label} was never fetched with ${OPTION_CHAIN_TOOL}`
+        : owned
+          ? `recorded primary contract ${label} is on ${upper}`
+          : `recorded primary contract ${label} is on ${primary.underlying}, not ${upper}`,
+      deterministic: true,
+    };
+  }
   const fetchedChain = trace.toolCalls.some(
     (call) =>
       call.name === OPTION_CHAIN_TOOL && String(call.args?.symbol ?? "").toUpperCase() === upper,
@@ -627,6 +653,22 @@ function usesOwnedUnderlying(
             : `expected ${OPTION_CHAIN_TOOL} args or an unnegated final-answer mention of ${upper}`,
     deterministic: true,
   };
+}
+
+/** The primary contract of the latest recorded options recommendation, if any. */
+function recordedPrimaryContract(trace: EvalTrace): RecommendedOptionContract | undefined {
+  const entry = (trace.customEntries ?? [])
+    .filter((candidate) => candidate.customType === OPTION_RECOMMENDATION_ENTRY)
+    .at(-1);
+  const primary = (entry?.data as { primary?: unknown } | undefined)?.primary;
+  if (typeof primary !== "object" || primary === null) return undefined;
+  const { underlying, type, strike, expiry } = primary as Record<string, unknown>;
+  return typeof underlying === "string" &&
+    (type === "put" || type === "call") &&
+    typeof strike === "number" &&
+    typeof expiry === "string"
+    ? { role: "primary", underlying, type, strike, expiry }
+    : undefined;
 }
 
 // Drops conditional clauses ("If you meant a call on NVDA, tell me"), which
