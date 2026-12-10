@@ -189,6 +189,39 @@ describe("non-live option quote notice", () => {
     );
   });
 
+  it("names three or more non-live symbols as a list", async () => {
+    const evidence = captureToolEvidence([
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "NVDA", SATURDAY), "1"),
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "MSFT", SATURDAY), "2"),
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "AAPL", SATURDAY), "3"),
+    ]);
+    expect(buildNonLiveQuoteNotice(evidence)).toBe(
+      "Options market is after hours. AAPL, MSFT, and NVDA option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("names no symbol when any non-live chain's symbol is unknown, so none is left out", async () => {
+    const [named] = await chainEvidence(afterHoursFixture);
+    const value = named.value as { quoteStatus: Record<string, unknown> };
+    const { symbol: _dropped, ...status } = value.quoteStatus;
+    const unnamed = { ...named, value: { ...value, quoteStatus: status } };
+    expect(buildNonLiveQuoteNotice([named, unnamed])).toBe(
+      "Options market is after hours. Option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("reads the chain symbol from bare tool details", async () => {
+    const result = (await optionChainToolResult(afterHoursFixture)) as { details: unknown };
+    expect(extractQuoteStatusSummary(result.details)?.symbol).toBe("AAPL");
+  });
+
+  it("ignores a chain whose fetch failed", async () => {
+    const [record] = await chainEvidence(afterHoursFixture);
+    const failed = { ...record, value: { ...(record.value as object), outcome: "error" } };
+    expect(findNonLiveQuoteEvidence([failed])).toEqual([]);
+    expect(buildNonLiveQuoteNotice([failed])).toBeUndefined();
+  });
+
   it("adds nothing for live evidence or when no chain was fetched", async () => {
     expect(buildNonLiveQuoteNotice(await chainEvidence(regularFixture))).toBeUndefined();
     expect(buildNonLiveQuoteNotice([])).toBeUndefined();
@@ -436,6 +469,31 @@ describe("quoteNoticeForTurn", () => {
 });
 
 describe("quoteNoticeForRun", () => {
+  it("judges a session with no user message by every chain in it", async () => {
+    expect(quoteNoticeForTurn(chainEntries(await optionChainToolResult(afterHoursFixture)))).toBe(
+      "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("still carries a routed symbol's chain when the run's own chain names no symbol", async () => {
+    const before = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      routeEntry("r2", ["AAPL"]),
+    ];
+    const [live] = captureToolEvidence(
+      chainEntries(await chainFetchedAt(regularFixture, "AAPL", REGULAR_SESSION), "2"),
+    );
+    const value = live.value as { quoteStatus: Record<string, unknown> };
+    const { symbol: _dropped, ...status } = value.quoteStatus;
+    const unnamed = { ...live, value: { ...value, quoteStatus: status } };
+    // The live chain is not judged stale; the carried AAPL chain still is.
+    expect(quoteNoticeForRun(before, [unnamed], REGULAR_SESSION)).toBe(
+      "AAPL option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
   it("carries an earlier chain for a routed symbol the workflow run did not fetch", async () => {
     // Routed to MSFT and AAPL; the run fetched only a live MSFT chain.
     const before = [
