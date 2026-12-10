@@ -44,7 +44,8 @@ export function agentToolToPiTool<TParams extends TSchema, TDetails>(
       ctx: unknown,
     ) => ReturnType<typeof tool.execute>;
     // Provider code anywhere inside the tool can post a status line, such as
-    // a rate-limit wait, as a partial result the TUI and GUI tool card show.
+    // a rate-limit wait, as a partial result: the TUI tool row and the GUI
+    // progress line show it.
     const reportStatus: ToolStatusReporter | undefined = onUpdate
       ? (text) => onUpdate({ content: [{ type: "text", text }], details: undefined as TDetails })
       : undefined;
