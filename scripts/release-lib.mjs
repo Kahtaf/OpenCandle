@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildNpmInvocation } from "./npm-command.mjs";
 
@@ -21,16 +21,80 @@ export function bumpSemver(version, bumpType) {
   throw new Error(`Unknown bump type "${bumpType}"`);
 }
 
+export const CHANGELOG_FRAGMENTS_DIR = "changelog.d";
+
+function fragmentNumber(name) {
+  const match = /^(\d+)/.exec(name);
+  return match ? Number(match[1]) : null;
+}
+
+// Newest first, matching CHANGELOG.md: higher issue/PR numbers first, then
+// unnumbered files, with ties broken by file name.
+function compareFragmentNames(a, b) {
+  const numberA = fragmentNumber(a);
+  const numberB = fragmentNumber(b);
+  if (numberA !== numberB) {
+    if (numberA === null) return 1;
+    if (numberB === null) return -1;
+    return numberB - numberA;
+  }
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+function parseFragmentEntries(content) {
+  return content
+    .replace(/\r\n?/g, "\n")
+    .split(/\n[ \t]*\n/)
+    .map((block) =>
+      block
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join(" ")
+        .replace(/^[-*]\s+/, ""),
+    )
+    .filter(Boolean);
+}
+
+/**
+ * Reads `changelog.d/*.md` (except README.md). Each blank-line-separated
+ * paragraph in a file is one changelog entry.
+ */
+export function readChangelogFragments(fragmentsDir) {
+  if (!existsSync(fragmentsDir)) return [];
+  return readdirSync(fragmentsDir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() && entry.name.endsWith(".md") && entry.name.toLowerCase() !== "readme.md",
+    )
+    .map((entry) => entry.name)
+    .sort(compareFragmentNames)
+    .map((name) => {
+      const entries = parseFragmentEntries(readFileSync(join(fragmentsDir, name), "utf-8"));
+      if (entries.length === 0) {
+        throw new Error(`Changelog fragment ${CHANGELOG_FRAGMENTS_DIR}/${name} has no entries`);
+      }
+      return { name, entries };
+    });
+}
+
 export function updateChangelogForRelease(
   changelogPath,
   version,
   date = new Date().toISOString().split("T")[0],
+  entries = [],
 ) {
   const content = readFileSync(changelogPath, "utf-8");
   if (!content.includes("## [Unreleased]")) {
     throw new Error(`Missing [Unreleased] section in ${changelogPath}`);
   }
-  writeFileSync(changelogPath, content.replace("## [Unreleased]", `## [${version}] - ${date}`));
+  const bullets = entries.map((entry) => `\n\n- ${entry}`).join("");
+  // Function replacement keeps `$` in entries literal.
+  writeFileSync(
+    changelogPath,
+    content.replace("## [Unreleased]", () => `## [${version}] - ${date}${bullets}`),
+  );
 }
 
 export function addUnreleasedSection(changelogPath) {
@@ -43,6 +107,26 @@ export function addUnreleasedSection(changelogPath) {
     throw new Error(`Missing changelog header in ${changelogPath}`);
   }
   writeFileSync(changelogPath, updated);
+}
+
+/**
+ * Moves fragment entries and the existing [Unreleased] bullets under the
+ * version heading, restores an empty [Unreleased], and deletes the folded
+ * fragment files. Returns the deleted paths relative to `cwd`.
+ */
+export function releaseChangelog({ cwd, version, date }) {
+  const changelogPath = join(cwd, "CHANGELOG.md");
+  const fragmentsDir = join(cwd, CHANGELOG_FRAGMENTS_DIR);
+  const fragments = readChangelogFragments(fragmentsDir);
+  updateChangelogForRelease(
+    changelogPath,
+    version,
+    date,
+    fragments.flatMap((fragment) => fragment.entries),
+  );
+  addUnreleasedSection(changelogPath);
+  for (const fragment of fragments) rmSync(join(fragmentsDir, fragment.name));
+  return fragments.map((fragment) => `${CHANGELOG_FRAGMENTS_DIR}/${fragment.name}`);
 }
 
 export function parseReleaseArgs(argv) {
@@ -113,7 +197,7 @@ export function createReleaseDeps({ cwd = process.cwd(), runner } = {}) {
     return (result.stdout ?? "").trim();
   };
   const packageJsonPath = join(cwd, "package.json");
-  const changelogPath = join(cwd, "CHANGELOG.md");
+  let foldedFragments = [];
 
   return {
     isWorkingTreeClean: () => capture("git", ["status", "--porcelain"]) === "",
@@ -128,11 +212,17 @@ export function createReleaseDeps({ cwd = process.cwd(), runner } = {}) {
     readVersion: () => JSON.parse(readFileSync(packageJsonPath, "utf-8")).version,
     runBump: (bumpType) => status("npm", ["run", `version:${bumpType}`]),
     markChangelogReleased: (version, date) => {
-      updateChangelogForRelease(changelogPath, version, date);
-      addUnreleasedSection(changelogPath);
+      foldedFragments = releaseChangelog({ cwd, version, date });
     },
     commitCandidate: (version) => {
-      const added = status("git", ["add", "package.json", "package-lock.json", "CHANGELOG.md"]);
+      const added = status("git", [
+        "add",
+        "--",
+        "package.json",
+        "package-lock.json",
+        "CHANGELOG.md",
+        ...foldedFragments,
+      ]);
       if (added !== 0) return added;
       return status("git", ["commit", "-m", `Release v${version}`]);
     },

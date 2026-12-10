@@ -295,6 +295,7 @@ describe("preserved release-readiness contracts", () => {
     expect(isDeniedPackagePath("gui/shared/chat-events.ts")).toBe(true);
     expect(isDeniedPackagePath("gui/server/.env.local")).toBe(true);
     expect(isDeniedPackagePath("website/dist/index.html")).toBe(true);
+    expect(isDeniedPackagePath("changelog.d/407-gui-server-crash.md")).toBe(true);
     expect(isDeniedPackagePath("dist/providers/yahoo-finance.js")).toBe(false);
     expect(isDeniedPackagePath("dist/gui/server/server.js")).toBe(false);
     expect(
