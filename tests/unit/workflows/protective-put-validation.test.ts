@@ -46,10 +46,29 @@ function validate(text: string, shares = 375) {
     validation,
     "protective-put synthesis must enforce owned versus covered quantities",
   ).toBeDefined();
-  // The contract record (#250) is validated separately; state that no contract
-  // is recommended so these cases check only the sizing contract.
-  return validation?.validate(`${text}\nNo contract recommended: sizing fixture.`) ?? [];
+  // The contract record (#250) is validated separately; end with a grounded
+  // record so these cases check only the sizing contract.
+  return validation?.validate(`${text}\n\n${RECORD}`, RECORD_CONTEXT) ?? [];
 }
+
+const RECORD = `| Role | Underlying | Type | Strike | Expiry |
+| --- | --- | --- | --- | --- |
+| Primary | TEST | put | 100 | 2026-12-18 |`;
+const RECORD_CONTEXT = {
+  stepType: "rank_and_present",
+  currentEvidence: [
+    {
+      label: "tool:get_option_chain",
+      value: {
+        tool: "get_option_chain",
+        outcome: "ok",
+        optionChain: { symbol: "TEST", expiration: "2026-12-18", puts: [100], calls: [] },
+      },
+      provenance: { source: "computed" as const },
+    },
+  ],
+  priorEvidence: [],
+};
 
 describe("protective-put workflow financial contract", () => {
   it("rejects the actual live answer with unexplained rounding and the wrong premium denominator", () => {

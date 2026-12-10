@@ -182,6 +182,59 @@ describe("option recommendation validation", () => {
     });
   });
 
+  describe("a no-contract answer must not carry contract rows", () => {
+    it.each([
+      [
+        "a ranked table with strikes",
+        "| Rank | Strike | Bid | Ask |\n| --- | --- | --- | --- |\n| 1 | $95.00 | 1.10 | 1.25 |",
+      ],
+      [
+        "a premium cost table",
+        "| Option | Put contracts | Premium per share | Total premium |\n| --- | --- | --- | --- |\n| Dec 18 put | 2 | 1.20 | 240.00 |",
+      ],
+    ])("rejects a no-contract statement next to %s", (_name, rows) => {
+      const text = `${rows}\n\nNo contract recommended: quotes are stale.`;
+      expect(putValidation.validate(text, context([chainEvidence("XYZ", [95])]))).not.toEqual([]);
+      expect(putValidation.record?.(text, context([chainEvidence("XYZ", [95])]))).toBeUndefined();
+    });
+
+    it("accepts a no-contract statement next to a table that names no contract", () => {
+      const text =
+        "| Expiration | Status |\n| --- | --- |\n| 2026-12-18 | unavailable |\n\nNo contract recommended: every chain fetch failed.";
+      expect(putValidation.validate(text, context([]))).toEqual([]);
+    });
+  });
+
+  it.each([
+    ["protective put", putValidation, "call", "the Primary contract must be a put"],
+    [
+      "covered call",
+      createOptionRecommendationValidation({ strategy: "covered_call", ownedSymbol: "XYZ" }),
+      "put",
+      "the Primary contract must be a call",
+    ],
+  ])("rejects a %s whose Primary is the wrong option type", (_name, validation, type, error) => {
+    const text = table(`| Primary | XYZ | ${type} | 95 | 2026-12-18 |`);
+    const ctx = context([chainEvidence("XYZ", [95], [95])]);
+    expect(validation.validate(text, ctx).join(" ")).toContain(error);
+    expect(validation.record?.(text, ctx)).toBeUndefined();
+  });
+
+  it("matches a share-class symbol across dot and dash spellings", () => {
+    const text = table("| Primary | BRK.B | put | 450 | 2026-12-18 |");
+    expect(putValidation.validate(text, context([chainEvidence("BRK-B", [450])]))).toEqual([]);
+  });
+
+  it("records nothing when the record table does not parse", () => {
+    const text = table("| Primary | XYZ | put | ATM | 2026-12-18 |");
+    expect(putValidation.record?.(text, context([chainEvidence("XYZ", [95])]))).toBeUndefined();
+  });
+
+  it("records nothing for a contract no fetched chain lists", () => {
+    const text = table("| Primary | XYZ | put | 97 | 2026-12-18 |");
+    expect(putValidation.record?.(text, context([chainEvidence("XYZ", [95])]))).toBeUndefined();
+  });
+
   it("asks the repair to fix the record from fetched contracts only", () => {
     const repair = putValidation.repairPrompt(["Recommended contract XYZ put 97 is missing"]);
     expect(repair).toContain("Recommended contract XYZ put 97 is missing");

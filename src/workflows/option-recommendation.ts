@@ -4,8 +4,9 @@ import type {
   PromptOutputValidation,
   PromptValidationContext,
 } from "../runtime/prompt-step.js";
+import { quoteSymbolKey } from "../runtime/quote-freshness.js";
 import type { OptionChainSummary } from "../runtime/tool-evidence-utils.js";
-import { markdownTables } from "./protective-put-output-validation.js";
+import { type MarkdownTable, markdownTables } from "./protective-put-output-validation.js";
 
 /** Session entry holding the contract an options answer recommends. */
 export const OPTION_RECOMMENDATION_ENTRY = "opencandle-option-recommendation";
@@ -22,6 +23,14 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STRIKE = /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
 // One display rounding of a listed strike.
 const STRIKE_TOLERANCE = 0.005;
+// A column that prices or places a specific contract (a ranked table's strike,
+// a cost table's premium per share).
+const CONTRACT_COLUMN = /\b(?:strike|premium)\b/;
+// The option type each held-position strategy's primary contract must be.
+const PRIMARY_TYPE: Readonly<Record<OptionRecommendationStrategy, "put" | "call">> = {
+  protective_put: "put",
+  covered_call: "call",
+};
 
 export type OptionRecommendationStrategy = "protective_put" | "covered_call";
 
@@ -67,15 +76,24 @@ function contractLabel(contract: RecommendedOptionContract): string {
 
 /** Read the recommended-contract record table, or the no-contract statement, from an answer. */
 export function parseOptionRecommendation(text: string): ParsedOptionRecommendation {
-  const tables = markdownTables(text.split("\n")).filter((table) =>
-    RECORD_HEADERS.every((header) => table.headers.includes(header)),
-  );
+  const allTables = markdownTables(text.split("\n"));
+  const isRecordTable = (table: MarkdownTable) =>
+    RECORD_HEADERS.every((header) => table.headers.includes(header));
+  const tables = allTables.filter(isRecordTable);
   const noContract = text.match(NO_CONTRACT_LINE);
   const missing = `Add the recommended contract table (${RECORD_COLUMNS}) with one Primary row, or write "${NO_CONTRACT}" followed by the reason`;
   if (tables.length === 0) {
-    return noContract
-      ? { contracts: [], noContractReason: noContract[1].trim(), errors: [] }
-      : { contracts: [], errors: [missing] };
+    if (!noContract) return { contracts: [], errors: [missing] };
+    // Prose is not parsed for contracts, so "no contract" is trusted only
+    // when no other table in the answer prices or places a contract.
+    return allTables.some((table) => !isRecordTable(table) && hasContractRows(table))
+      ? {
+          contracts: [],
+          errors: [
+            `The answer lists specific contracts but says "${NO_CONTRACT}"; either record the contract you recommend in the table (${RECORD_COLUMNS}) or remove the contract rows`,
+          ],
+        }
+      : { contracts: [], noContractReason: noContract[1].trim(), errors: [] };
   }
   const errors: string[] = [];
   if (tables.length > 1) errors.push("Show the recommended contract table exactly once");
@@ -124,6 +142,14 @@ export function parseOptionRecommendation(text: string): ParsedOptionRecommendat
   return { contracts, errors: [...new Set(errors)] };
 }
 
+/** True when a table has a strike or premium column with a number in some row. */
+function hasContractRows(table: MarkdownTable): boolean {
+  const columns = table.headers.flatMap((header, index) =>
+    CONTRACT_COLUMN.test(header) ? [index] : [],
+  );
+  return table.rows.some(({ cells }) => columns.some((index) => /\d/.test(cells[index] ?? "")));
+}
+
 /** Option chains successfully fetched in the captured evidence. */
 export function fetchedOptionChains(records: readonly EvidenceRecord[]): OptionChainSummary[] {
   return records.flatMap((record) => {
@@ -141,7 +167,7 @@ export function isFetchedContract(
 ): boolean {
   return chains.some(
     (chain) =>
-      chain.symbol.toUpperCase() === contract.underlying.toUpperCase() &&
+      quoteSymbolKey(chain.symbol) === quoteSymbolKey(contract.underlying) &&
       chain.expiration === contract.expiry &&
       (contract.type === "put" ? chain.puts : chain.calls).some(
         (strike) => Math.abs(strike - contract.strike) <= STRIKE_TOLERANCE,
@@ -153,16 +179,31 @@ function chainsIn(context: PromptValidationContext | undefined): OptionChainSumm
   return context ? fetchedOptionChains([...context.priorEvidence, ...context.currentEvidence]) : [];
 }
 
-function validateRecommendation(text: string, context?: PromptValidationContext): string[] {
+function validateRecommendation(
+  text: string,
+  strategy: OptionRecommendationStrategy,
+  context?: PromptValidationContext,
+): string[] {
   const parsed = parseOptionRecommendation(text);
   if (parsed.errors.length > 0) return parsed.errors;
   const chains = chainsIn(context);
-  return parsed.contracts
-    .filter((contract) => !isFetchedContract(contract, chains))
-    .map(
-      (contract) =>
-        `Recommended contract ${contractLabel(contract)} is not in any option chain fetched in this conversation; list only fetched contracts, or write "${NO_CONTRACT}" with the reason`,
-    );
+  const primaryType = PRIMARY_TYPE[strategy];
+  const wrongType = parsed.contracts.some(
+    (contract) => contract.role === "primary" && contract.type !== primaryType,
+  );
+  return [
+    ...(wrongType
+      ? [
+          `This is a ${strategy.replace("_", " ")} answer, so the Primary contract must be a ${primaryType}`,
+        ]
+      : []),
+    ...parsed.contracts
+      .filter((contract) => !isFetchedContract(contract, chains))
+      .map(
+        (contract) =>
+          `Recommended contract ${contractLabel(contract)} is not in any option chain fetched in this conversation; list only fetched contracts, or write "${NO_CONTRACT}" with the reason`,
+      ),
+  ];
 }
 
 /**
@@ -176,12 +217,13 @@ export function createOptionRecommendationValidation(options: {
   ownedSymbol: string;
 }): PromptOutputValidation {
   return {
-    validate: validateRecommendation,
+    validate: (text, context) => validateRecommendation(text, options.strategy, context),
     repairPrompt: (errors) =>
       `The options answer's recommended contract record failed validation:\n${errors.map((error) => `- ${error}`).join("\n")}\n\nReturn a complete corrected answer using the existing evidence. Keep the analysis, tables and risks, and fix only what the errors name. Do not make new tool calls or invent contracts.\n${buildOptionRecommendationContract()}`,
-    record: (text): PromptOutputRecord | undefined => {
+    record: (text, context): PromptOutputRecord | undefined => {
+      // Never record an answer this check would reject, whatever the caller.
+      if (validateRecommendation(text, options.strategy, context).length > 0) return undefined;
       const parsed = parseOptionRecommendation(text);
-      if (parsed.errors.length > 0) return undefined;
       const primary = parsed.contracts.find((contract) => contract.role === "primary") ?? null;
       const data: OptionRecommendationRecord = {
         strategy: options.strategy,
