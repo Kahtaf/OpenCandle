@@ -239,6 +239,44 @@ describe("tool adapter", () => {
   });
 });
 
+describe("provider status lines (#373)", () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it("sends a rate-limit wait to the tool's update callback, for the TUI and GUI tool card", async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: { get: (name: string) => (name === "retry-after" ? "0" : null) },
+        text: async () => "",
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) });
+    const adapted = agentToolToPiTool({
+      name: "throttled_tool",
+      label: "Throttled Tool",
+      description: "Fetches from a provider that throttles once",
+      parameters: Type.Object({}),
+      execute: async () => {
+        await httpGet("https://api.example.com/data", { providerName: "Example" });
+        return { content: [{ type: "text", text: "done" }], details: {} };
+      },
+    } as never);
+    const onUpdate = vi.fn();
+
+    await adapted.execute("tool-1", {}, undefined, onUpdate, {} as never);
+
+    expect(onUpdate).toHaveBeenCalledWith({
+      content: [{ type: "text", text: "Example rate limit: retrying in 1s" }],
+      details: undefined,
+    });
+  });
+});
+
 describe("tool output secret redaction", () => {
   // Fake key; "123456" is one of its 6-character runs.
   const FAKE_FINNHUB_KEY = "ZZTESTKEY123456WXYZ";
@@ -280,6 +318,22 @@ describe("tool output secret redaction", () => {
     expect((error as Error).message).toContain("https://finnhub.io/api/v1/company-news");
     expect((error as Error).message).not.toContain("ZZTESTKEY");
     expect((error as Error).stack ?? "").not.toContain("ZZTESTKEY");
+  });
+
+  it("strips a configured CoinGecko demo key too (#373)", async () => {
+    vi.stubEnv("COINGECKO_DEMO_API_KEY", "CG-TESTDEMOKEY98765");
+    resetConfigCache();
+    const tool = toolReturning(() =>
+      Promise.reject(new Error("CoinGecko rejected x-cg-demo-api-key CG-TESTDEMOKEY98765")),
+    );
+
+    const error = await tool.execute("call-1", {}, undefined, undefined, {} as never).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+
+    expect((error as Error).message).toContain("CoinGecko rejected");
+    expect((error as Error).message).not.toContain("TESTDEMOKEY");
   });
 
   it("strips a configured key from tool content and details", async () => {

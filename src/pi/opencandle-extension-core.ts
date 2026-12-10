@@ -10,6 +10,7 @@ import {
   isAnalysisRequest,
   normalizeSymbol,
 } from "../analysts/orchestrator.js";
+import { RunThrottle, runWithRunThrottle } from "../infra/throttle.js";
 import type { InstrumentCandidate } from "../market-state/resolve.js";
 import { runProviderConnect } from "../onboarding/connect.js";
 import { resolveCredentialRequired } from "../onboarding/credential-interceptor.js";
@@ -144,13 +145,24 @@ export default function openCandleExtension(
   // One terminal cancelled-turn entry per input turn, however many guards fire.
   let cancelledInputRecorded = false;
 
+  // Rate-limit waits and cooldowns are budgeted per run: per user prompt, or
+  // across every step prompt of an active workflow (its tracker's throttle).
+  let promptThrottle = new RunThrottle();
+  pi.on("agent_start", async () => {
+    promptThrottle = new RunThrottle();
+  });
+
   // Register tools. Each call runs in this session's workflow run scope, so
   // provider fallback bookkeeping never crosses into a concurrent session.
   for (const tool of options?.toolDefinitions ?? []) {
     pi.registerTool({
       ...tool,
-      execute: (...args) =>
-        runWithProviderTracker(coordinator.getActiveProviderTracker(), () => tool.execute(...args)),
+      execute: (...args) => {
+        const tracker = coordinator.getActiveProviderTracker();
+        return runWithProviderTracker(tracker, () =>
+          runWithRunThrottle(tracker?.throttle ?? promptThrottle, () => tool.execute(...args)),
+        );
+      },
     });
   }
   registerAskUserTool(pi, options?.askUserHandler);

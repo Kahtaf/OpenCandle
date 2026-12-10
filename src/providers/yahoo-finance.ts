@@ -194,6 +194,7 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     const data = await httpGet<YahooChartResponse>(url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
       maxRetryAfterMs: STALE_QUOTE_MAX_RETRY_AFTER_MS,
+      providerName: "Yahoo Finance",
     });
 
     if (data.chart.error) {
@@ -599,6 +600,7 @@ export async function getHistory(
     const url = `${BASE_URL}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
     const data = await httpGet<YahooChartResponse>(url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
+      providerName: "Yahoo Finance",
     });
 
     if (data.chart.error) {

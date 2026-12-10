@@ -370,6 +370,35 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).not.toContain('data-slot="home-dashboard"');
   });
 
+  it("shows a running tool's latest status line, such as a rate-limit wait (#373)", () => {
+    const html = renderChatPanelHtml({
+      runState: "streaming",
+      liveEvents: [
+        { type: "run.started", sessionId: "session-1", runId: "run-1", seq: 1 },
+        {
+          type: "tool.started",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          messageId: "assistant-1",
+          name: "get_crypto_price",
+          input: { id: "bitcoin" },
+          seq: 2,
+        },
+        {
+          type: "tool.delta",
+          sessionId: "session-1",
+          runId: "run-1",
+          toolCallId: "call-1",
+          chunk: { content: [{ type: "text", text: "CoinGecko rate limit: retrying in 30s" }] },
+          seq: 3,
+        },
+      ],
+    });
+
+    expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
+  });
+
   it("keeps the home surface and a draftable composer behind first-run setup", () => {
     const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
     const html = renderChatPanelHtml({

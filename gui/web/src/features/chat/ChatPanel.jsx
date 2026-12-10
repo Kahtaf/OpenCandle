@@ -1109,9 +1109,12 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
     };
   }
   if (activeTool) {
+    const toolStatus = latestToolStatus(activeTool);
     return {
       status: "pending",
-      label: `Running ${friendlyToolName(activeTool.name)}…`,
+      label: toolStatus
+        ? `${friendlyToolName(activeTool.name)}: ${toolStatus}`
+        : `Running ${friendlyToolName(activeTool.name)}…`,
       thinkingText: "",
     };
   }
@@ -1135,6 +1138,18 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
           : "Request received…",
     thinkingText: "",
   };
+}
+
+/** The latest status line a running tool posted, such as a provider rate-limit wait. */
+function latestToolStatus(tool) {
+  for (const chunk of [...(tool.chunks || [])].reverse()) {
+    const content = Array.isArray(chunk?.content) ? chunk.content : [];
+    const text = content
+      .find((part) => part?.type === "text" && typeof part.text === "string")
+      ?.text?.trim();
+    if (text) return text;
+  }
+  return undefined;
 }
 
 function friendlyToolName(name) {

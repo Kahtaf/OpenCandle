@@ -2,6 +2,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "@sinclair/typebox";
 import { runWithAbortSignal } from "../infra/abort-context.js";
 import { redactToolExecution } from "../infra/secret-redaction.js";
+import { runWithToolStatus, type ToolStatusReporter } from "../infra/throttle.js";
 import type { AgentTool } from "../types/agent-tool.js";
 
 /**
@@ -42,13 +43,22 @@ export function agentToolToPiTool<TParams extends TSchema, TDetails>(
       onUpdate: unknown,
       ctx: unknown,
     ) => ReturnType<typeof tool.execute>;
+    // Provider code anywhere inside the tool can post a status line, such as
+    // a rate-limit wait, as a partial result the TUI and GUI tool card show.
+    const reportStatus: ToolStatusReporter | undefined = onUpdate
+      ? (text) => onUpdate({ content: [{ type: "text", text }], details: undefined as TDetails })
+      : undefined;
     if (!options.abandonOnAbort) {
-      return executeWithContext(toolCallId, params, signal, onUpdate, ctx);
+      return runWithToolStatus(reportStatus, () =>
+        executeWithContext(toolCallId, params, signal, onUpdate, ctx),
+      );
     }
     if (signal?.aborted) throw new Error(ABORTED_MESSAGE);
     // Provider fetches made anywhere inside the tool see the run's signal.
     const execution = runWithAbortSignal(signal, () =>
-      executeWithContext(toolCallId, params, signal, onUpdate, ctx),
+      runWithToolStatus(reportStatus, () =>
+        executeWithContext(toolCallId, params, signal, onUpdate, ctx),
+      ),
     );
     if (!signal) return execution;
     return settleOrAbandonOnAbort(execution, signal);

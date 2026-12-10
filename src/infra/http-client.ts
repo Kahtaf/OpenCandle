@@ -1,4 +1,10 @@
 import { currentAbortSignal } from "./abort-context.js";
+import {
+  currentRunThrottle,
+  DEFAULT_RATE_LIMIT_COOLDOWN_MS,
+  formatWaitSeconds,
+  reportToolStatus,
+} from "./throttle.js";
 
 export interface HttpClientOptions {
   timeoutMs?: number;
@@ -8,9 +14,11 @@ export interface HttpClientOptions {
   /** Wait before retrying a 429 that has no Retry-After. Defaults to the linear `retryDelayMs` backoff. */
   rateLimitDelayMs?: number;
   headers?: Record<string, string>;
+  /** The provider's name in rate-limit status lines and errors. Defaults to the URL's host. */
+  providerName?: string;
 }
 
-const DEFAULT_OPTIONS: Required<Omit<HttpClientOptions, "rateLimitDelayMs">> = {
+const DEFAULT_OPTIONS: Required<Omit<HttpClientOptions, "rateLimitDelayMs" | "providerName">> = {
   timeoutMs: 10_000,
   maxRetries: 2,
   retryDelayMs: 1_000,
@@ -27,6 +35,15 @@ export class HttpError extends Error {
   ) {
     super(`HTTP ${status} ${statusText}`);
     this.name = "HttpError";
+  }
+}
+
+/** A 429 this run gave up on without waiting: its throttle budget is spent, or the host is cooling down. */
+export class RateLimitedError extends HttpError {
+  constructor(providerName: string, detail: string, cause?: HttpError) {
+    super(429, "Too Many Requests", cause?.body ?? "", cause?.retryAfterMs);
+    this.message = `HTTP 429 Too Many Requests: ${providerName} ${detail}`;
+    this.name = "RateLimitedError";
   }
 }
 
@@ -59,6 +76,18 @@ async function httpRequest<T>(url: string, options: HttpRequestOptions): Promise
   const opts = { ...DEFAULT_OPTIONS, ...options };
   // A stopped run aborts its in-flight request and is never retried.
   const runSignal = currentAbortSignal();
+  // Within one run, 429 waits share a budget and a host that ended a call
+  // rate limited is skipped until its cooldown ends.
+  const throttle = currentRunThrottle();
+  const host = hostOf(url);
+  const providerName = opts.providerName ?? host;
+  const coolingMs = throttle?.cooldownRemainingMs(host) ?? 0;
+  if (coolingMs > 0) {
+    throw new RateLimitedError(
+      providerName,
+      `rate limit: skipped while it cools down for ${formatWaitSeconds(coolingMs)} after a 429`,
+    );
+  }
   let lastError: Error | undefined;
 
   for (let attempt = 0; attempt <= opts.maxRetries; attempt++) {
@@ -101,6 +130,19 @@ async function httpRequest<T>(url: string, options: HttpRequestOptions): Promise
             : throttled && opts.rateLimitDelayMs !== undefined
               ? opts.rateLimitDelayMs
               : opts.retryDelayMs * (attempt + 1);
+        if (throttled) {
+          if (throttle && !throttle.claimWait(retryDelayMs)) {
+            throttle.startCooldown(host, rateLimitCooldownMs(error, opts));
+            throw new RateLimitedError(
+              providerName,
+              "rate limit: this run's wait budget for rate limits is spent",
+              error,
+            );
+          }
+          reportToolStatus(
+            `${providerName} rate limit: retrying in ${formatWaitSeconds(retryDelayMs)}`,
+          );
+        }
       }
     } finally {
       clearTimeout(timeout);
@@ -111,7 +153,23 @@ async function httpRequest<T>(url: string, options: HttpRequestOptions): Promise
     }
   }
 
+  if (lastError instanceof HttpError && lastError.status === 429) {
+    throttle?.startCooldown(host, rateLimitCooldownMs(lastError, opts));
+  }
   throw lastError ?? new Error("HTTP request failed without an error");
+}
+
+/** How long a run skips a host after a call to it ends rate limited: Retry-After when sent. */
+function rateLimitCooldownMs(error: HttpError, opts: HttpClientOptions): number {
+  return error.retryAfterMs ?? opts.rateLimitDelayMs ?? DEFAULT_RATE_LIMIT_COOLDOWN_MS;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }
 
 function isRetryableError(error: unknown): boolean {

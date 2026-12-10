@@ -1,3 +1,8 @@
+import { formatWaitSeconds, reportToolStatus } from "./throttle.js";
+
+/** Shortest queue wait worth a status line on the waiting tool. */
+const QUEUE_STATUS_MIN_WAIT_MS = 2_000;
+
 interface BucketConfig {
   maxTokens: number;
   refillRate: number; // tokens per second
@@ -7,6 +12,9 @@ interface Bucket {
   tokens: number;
   lastRefill: number;
   config: BucketConfig;
+  label: string;
+  /** Calls currently waiting for a token, so a status line counts the calls ahead. */
+  waiting: number;
 }
 
 export const ALPHA_VANTAGE_RATE_LIMIT = {
@@ -17,11 +25,13 @@ export const ALPHA_VANTAGE_RATE_LIMIT = {
 export class RateLimiter {
   private buckets = new Map<string, Bucket>();
 
-  configure(provider: string, maxTokens: number, refillRate: number): void {
+  configure(provider: string, maxTokens: number, refillRate: number, label = provider): void {
     this.buckets.set(provider, {
       tokens: maxTokens,
       lastRefill: Date.now(),
       config: { maxTokens, refillRate },
+      label,
+      waiting: 0,
     });
   }
 
@@ -29,16 +39,32 @@ export class RateLimiter {
     const bucket = this.buckets.get(provider);
     if (!bucket) return; // No limit configured
 
-    while (true) {
-      this.refill(bucket);
+    let queued = false;
+    try {
+      while (true) {
+        this.refill(bucket);
 
-      if (bucket.tokens >= 1) {
-        bucket.tokens -= 1;
-        return;
+        if (bucket.tokens >= 1) {
+          bucket.tokens -= 1;
+          return;
+        }
+
+        const waitMs = ((1 - bucket.tokens) / bucket.config.refillRate) * 1000;
+        if (!queued) {
+          queued = true;
+          const queueWaitMs =
+            ((bucket.waiting + 1 - bucket.tokens) / bucket.config.refillRate) * 1000;
+          bucket.waiting += 1;
+          if (queueWaitMs >= QUEUE_STATUS_MIN_WAIT_MS) {
+            reportToolStatus(
+              `${bucket.label} rate limit: waiting ${formatWaitSeconds(queueWaitMs)} for a request slot`,
+            );
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.ceil(waitMs)));
       }
-
-      const waitMs = ((1 - bucket.tokens) / bucket.config.refillRate) * 1000;
-      await new Promise((resolve) => setTimeout(resolve, Math.ceil(waitMs)));
+    } finally {
+      if (queued) bucket.waiting -= 1;
     }
   }
 
@@ -55,11 +81,14 @@ export class RateLimiter {
 
 // Shared instance with default provider limits
 export const rateLimiter = new RateLimiter();
-rateLimiter.configure("yahoo", 5, 5); // 5 req/s
+rateLimiter.configure("yahoo", 5, 5, "Yahoo Finance"); // 5 req/s
 // Keyless CoinGecko allows "5 to 15 calls per minute" per IP
 // (support.coingecko.com/hc/en-us/articles/4538771776153). Sustain the floor;
 // a 6th call inside one minute can still get a 429, which the provider waits out.
-rateLimiter.configure("coingecko", 5, 5 / 60); // 5 burst, 5 req/min
+rateLimiter.configure("coingecko", 5, 5 / 60, "CoinGecko"); // 5 burst, 5 req/min
+// A demo key (COINGECKO_DEMO_API_KEY) allows a stable 100 calls/min
+// (coingecko.com/en/api/pricing). 10 burst + 90/min never passes 100 in a minute.
+rateLimiter.configure("coingecko_demo", 10, 90 / 60, "CoinGecko"); // 10 burst, 90 req/min
 rateLimiter.configure("feargreed", 1, 1);
 rateLimiter.configure(
   "alphavantage",

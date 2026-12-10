@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ALPHA_VANTAGE_RATE_LIMIT, RateLimiter } from "../../../src/infra/rate-limiter.js";
+import { runWithToolStatus } from "../../../src/infra/throttle.js";
 
 describe("RateLimiter", () => {
   it("allows requests within limit", async () => {
@@ -10,6 +11,34 @@ describe("RateLimiter", () => {
     await limiter.acquire("test");
     await limiter.acquire("test");
     await limiter.acquire("test");
+  });
+
+  it("tells each queued call how long its own wait is, counting the calls ahead of it (#373)", async () => {
+    vi.useFakeTimers();
+    try {
+      const limiter = new RateLimiter();
+      limiter.configure("slow", 1, 5 / 60, "Slow API"); // 1 token, one every 12s
+      await limiter.acquire("slow");
+      const statuses: string[] = [];
+
+      const queued = ["a", "b", "c"].map(() =>
+        runWithToolStatus(
+          (text) => statuses.push(text),
+          () => limiter.acquire("slow"),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(statuses).toEqual([
+        "Slow API rate limit: waiting 12s for a request slot",
+        "Slow API rate limit: waiting 24s for a request slot",
+        "Slow API rate limit: waiting 36s for a request slot",
+      ]);
+      await vi.advanceTimersByTimeAsync(36_000);
+      await Promise.all(queued);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("passes through unconfigured providers", async () => {
