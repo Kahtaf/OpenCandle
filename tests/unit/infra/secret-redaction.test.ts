@@ -134,6 +134,16 @@ describe("redactToolResult (tool output objects)", () => {
     expect(JSON.stringify(result.details)).toContain("request failed with key [REDACTED]");
   });
 
+  it("removes a configured key used as an object key", () => {
+    const details = { [KEY]: 1, nested: { [`token ${KEY}`]: "value" } };
+
+    const result = redactToolResult({ content: [], details }, [KEY]);
+
+    expect(Object.keys(result.details)).toEqual(["[REDACTED]", "nested"]);
+    expect(Object.keys(result.details.nested)).toEqual(["token [REDACTED]"]);
+    expect(leaks(result)).toBe(false);
+  });
+
   it("keeps Dates as they are", () => {
     const asOf = new Date("2026-12-08T21:00:00Z");
 
