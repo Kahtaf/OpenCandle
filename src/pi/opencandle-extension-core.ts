@@ -31,9 +31,11 @@ import { buildAssumptionsBlockFromRouter } from "../prompts/workflow-prompts.js"
 import {
   buildResolvedTurnContext,
   createPiAiRouterClient,
+  ROUTER_USAGE_KIND,
   resolveOptionsScreenerSlots,
   resolvePortfolioSlots,
   route as routeLlm,
+  SESSION_TITLE_USAGE_KIND,
 } from "../routing/index.js";
 import type { RouterInputContext, RouterLlmClient, RouterOutput } from "../routing/router-types.js";
 import type {
@@ -472,7 +474,8 @@ export default function openCandleExtension(
     const completion =
       options?.titleCompletion ??
       (() => {
-        const client = options?.routerLlmClient ?? resolveRouterLlmClient(ctx);
+        const client =
+          options?.routerLlmClient ?? resolveRouterLlmClient(ctx, SESSION_TITLE_USAGE_KIND);
         return client ? (prompt: string) => client.complete(prompt) : null;
       })();
     if (!completion) return;
@@ -1291,14 +1294,25 @@ export default function openCandleExtension(
 
   function resolveRouterLlmClient(
     ctx: Parameters<Parameters<ExtensionAPI["on"]>[1]>[1],
+    usageKind: string = ROUTER_USAGE_KIND,
   ): RouterLlmClient | null {
     // `ctx.model` is the currently selected pi-ai model. When unset (no auth
     // configured yet), we skip the router and the main agent runs with its
     // default unrouted flow for the turn.
-    const model = (ctx as { model?: unknown }).model;
+    const model = (ctx as { model?: unknown }).model as Model<Api> | undefined;
     if (!model) return null;
     const complete = options?.modelRuntime?.completeSimple.bind(options.modelRuntime);
-    return createPiAiRouterClient(model as Model<Api>, complete);
+    // Router calls are not agent messages, so record their usage for the
+    // session's totals (Pi's footer and getSessionStats count usage entries).
+    return createPiAiRouterClient(model, complete, {
+      onUsage: (usage) =>
+        pi.appendUsage({
+          kind: usageKind,
+          provider: model.provider,
+          model: model.id,
+          usage,
+        }),
+    });
   }
 
   // System prompt assembly — delegate to coordinator. When a fallback context

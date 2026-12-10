@@ -22,6 +22,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,6 +43,7 @@ import {
   validateCompletionReport,
 } from "../evals/completion-report.js";
 import { PRODUCT_EVAL_CASES } from "../evals/product/cases.js";
+import { parseUsageSidecar, type UsageSidecar, usageSidecarPath } from "../evals/usage.js";
 import {
   RELEASE_SEQUENCE,
   type ResolvedEvalCommand,
@@ -485,6 +487,50 @@ function readCompetitorMetadata(
   }
 }
 
+/** Far above a full sidecar (1000 entries per list); anything larger is not usage. */
+export const MAX_USAGE_SIDECAR_BYTES = 4 * 1024 * 1024;
+
+export type SuiteUsageRecord =
+  | ({ status: "measured" } & Omit<UsageSidecar, "version" | "suite">)
+  | { status: "not_measured" | "invalid"; reason: string };
+
+/**
+ * Read a suite's usage sidecar for the summary. Usage is descriptive only, so
+ * every outcome, including a missing or malformed file, is a record and never
+ * a release problem.
+ */
+export function readSuiteUsage(
+  suite: ReleaseSuiteId,
+  completionPath: string,
+  readTextFile: (path: string) => string,
+  fileSize: (path: string) => number = (path) => statSync(path).size,
+): SuiteUsageRecord {
+  const path = usageSidecarPath(completionPath);
+  let raw: string;
+  try {
+    // Checked before reading, so a runaway sidecar is never loaded whole.
+    if (fileSize(path) > MAX_USAGE_SIDECAR_BYTES) {
+      return {
+        status: "invalid",
+        reason: `usage sidecar is larger than ${MAX_USAGE_SIDECAR_BYTES} bytes`,
+      };
+    }
+    raw = readTextFile(path);
+  } catch {
+    return { status: "not_measured", reason: "no usage sidecar" };
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { status: "invalid", reason: "usage sidecar is not valid JSON" };
+  }
+  const read = parseUsageSidecar(value, suite);
+  if ("problem" in read) return { status: "invalid", reason: read.problem };
+  const { version: _version, suite: _suite, ...usage } = read.sidecar;
+  return { status: "measured", ...usage };
+}
+
 function sameCandidate(a: CandidateIdentity, b: CandidateIdentity): boolean {
   return (
     a.commit === b.commit &&
@@ -505,6 +551,7 @@ export async function runReleaseWithEvidence(
   const attempts: AttemptRecord[] = [];
   const optionalSkips: Array<{ suite: ReleaseSuiteId; id: string; reason: string }> = [];
   const suiteSettingsById: Record<string, Record<string, string>> = {};
+  const usageBySuite: Partial<Record<ReleaseSuiteId, SuiteUsageRecord>> = {};
   let competitorMetadata: CompetitorMetadataRead = { known: false, skips: [], problem: null };
   const suites: Record<
     string,
@@ -635,6 +682,7 @@ export async function runReleaseWithEvidence(
         };
         attempts.push(attempt);
         deps.appendText(attemptsPath, `${JSON.stringify(attempt)}\n`);
+        usageBySuite[suite] = readSuiteUsage(suite, request.completionPath, deps.readTextFile);
 
         if (!passed || read.report === undefined) {
           problems.push(...suiteProblems);
@@ -728,6 +776,13 @@ export async function runReleaseWithEvidence(
     // unknown; an array (possibly empty) means the runner reported it.
     competitors: competitorMetadata.known ? competitorMetadata.skips : null,
     competitorsKnown: competitorMetadata.known,
+    // Descriptive token usage and cost per suite; it never gates the release.
+    usage: Object.fromEntries(
+      RELEASE_SUITE_IDS.map((suite) => [
+        suite,
+        usageBySuite[suite] ?? { status: "not_measured", reason: "suite did not run" },
+      ]),
+    ),
   };
 
   if (succeeded) {
