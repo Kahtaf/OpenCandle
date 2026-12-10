@@ -92,6 +92,37 @@ describe("GUI WS hub", () => {
     expect(hub.getClientCount()).toBe(0);
   });
 
+  it("closes one client whose boot payload fails to build instead of throwing out of the upgrade (#407)", () => {
+    const client = createFakeClient();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onClientCountChanged = vi.fn();
+    const hub = createWsHub({
+      ...baseHubOptions(),
+      getSessionManager: () =>
+        ({
+          getSessionId: () => "session-1",
+          getSessionName: () => "Macro session",
+          getEntries: () => {
+            throw new Error("session file could not be read");
+          },
+        }) as unknown as SessionManager,
+      onClientCountChanged,
+      acceptWebSocketFn: () => client,
+    });
+
+    expect(() =>
+      hub.handleUpgrade(
+        { url: "/ws" } as IncomingMessage,
+        { destroy: vi.fn() } as unknown as Duplex,
+      ),
+    ).not.toThrow();
+
+    expect(client.close).toHaveBeenCalledOnce();
+    expect(hub.getClientCount()).toBe(0);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("event=ws_boot_failed"));
+    log.mockRestore();
+  });
+
   it("sends dispatch errors back to the client", async () => {
     const client = createFakeClient();
     const hub = createWsHub({

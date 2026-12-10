@@ -110,7 +110,18 @@ export function createWsHub({
       onClientCountChanged();
     });
     client.onMessage((message) => void handleClientMessage(client, message));
-    sendBoot(client);
+    // An error thrown out of the upgrade event exits the server, so a boot
+    // that fails closes this one client and leaves the others connected.
+    try {
+      sendBoot(client);
+    } catch (error) {
+      console.error(
+        `[opencandle-gui] event=ws_boot_failed error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      );
+      clients.delete(client);
+      client.close();
+      return;
+    }
     onClientCountChanged();
   }
 
