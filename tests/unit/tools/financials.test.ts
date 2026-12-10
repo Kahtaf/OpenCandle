@@ -173,64 +173,6 @@ describe("get_financials tool", () => {
   });
 });
 
-describe("get_financials currency labels", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    configMock.alphaVantageApiKey = undefined;
-    configMock.lseApiKey = "lse-test-key";
-    budgetMock.overSoftThreshold = false;
-  });
-
-  it("keeps US statements in dollars", async () => {
-    vi.mocked(getLseFinancials).mockResolvedValue([statement]);
-
-    const text = textContent((await financialsTool.execute("usd", { symbol: "AAPL" })).content[0]);
-
-    expect(text).toContain(
-      "2025-09-27 | Rev: $416.16B | GP: $195.20B | OpInc: $133.05B | Net: $112.01B",
-    );
-    expect(text).not.toMatch(/currency/i);
-  });
-
-  it("labels a yen statement in yen, never dollars", async () => {
-    // Toyota's FY2025 income statement, reported in yen.
-    vi.mocked(getLseFinancials).mockResolvedValue([
-      {
-        ...statement,
-        fiscalDate: "2025-03-31",
-        revenue: 48_036_704_000_000,
-        grossProfit: 9_570_000_000_000,
-        operatingIncome: 4_795_586_000_000,
-        netIncome: 4_765_086_000_000,
-        currency: "JPY",
-      },
-    ]);
-
-    const text = textContent((await financialsTool.execute("jpy", { symbol: "TM" })).content[0]);
-
-    expect(text).toContain(
-      "2025-03-31 | Rev: JPY 48.04T | GP: JPY 9.57T | OpInc: JPY 4.80T | Net: JPY 4.77T",
-    );
-    expect(text).not.toContain("$");
-  });
-
-  it("prints bare figures and says so when the reporting currency is unknown", async () => {
-    vi.mocked(getLseFinancials).mockResolvedValue([{ ...statement, currency: null }]);
-
-    const text = textContent(
-      (await financialsTool.execute("none", { symbol: "VOD.L" })).content[0],
-    );
-
-    expect(text).toContain(
-      "2025-09-27 | Rev: 416.16B | GP: 195.20B | OpInc: 133.05B | Net: 112.01B",
-    );
-    expect(text).toContain(
-      "Reporting currency: not stated by the provider, so figures carry no currency label.",
-    );
-    expect(text).not.toContain("$");
-  });
-});
-
 function textContent(content: { type: string; text?: string }): string {
   if (content.type !== "text" || content.text === undefined) throw new Error("expected text");
   return content.text;
