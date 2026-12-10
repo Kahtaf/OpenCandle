@@ -366,6 +366,13 @@ export function postProcessRouterOutput(
   } else if (!hasContextBackedRiskSlot) {
     delete normalizedSlots.risk_profile;
   }
+  // This request's horizon: a horizon update with a different value is the
+  // lasting one in a turn like "from now on 10 years, but this one 6 months".
+  const requestHorizon =
+    authoritativeTimeHorizon ??
+    (typeof output.slots.time_horizon?.value === "string"
+      ? output.slots.time_horizon.value
+      : output.entities.timeHorizon);
   const groundedSplit = splitStatedByUser(output.entities.stockBondSplit, text, inputContext);
   if (output.entities.stockBondSplit && !groundedSplit) {
     diagnostics.push({
@@ -380,7 +387,8 @@ export function postProcessRouterOutput(
       (update) =>
         (update.key !== "risk_profile" || extracted.riskProfile !== undefined) &&
         (update.key !== "time_horizon" ||
-          output.entities.timeHorizonAppliesTo === "future_requests") &&
+          output.entities.timeHorizonAppliesTo === "future_requests" ||
+          isOtherHorizon(update.value, requestHorizon)) &&
         (update.key !== "asset_scope" || output.entities.assetScopeAppliesTo === "future_requests"),
     ),
     entities: {
@@ -607,7 +615,7 @@ export function postProcessRouterOutput(
   // ("etf_only" for "etf_focused") drift saved preferences and slot
   // consumers onto private vocabularies; canonicalize before the echo
   // suppression below so restatements still match the profile.
-  next = canonicalizeAssetScopeVocabulary(withLastingPreferenceUpdates(next, output.entities));
+  next = canonicalizeAssetScopeVocabulary(next);
 
   // A preference update that restates the saved profile value is an echo,
   // not a change; writing it pollutes preference provenance (the
@@ -2156,36 +2164,20 @@ function knownAppliesTo(raw: unknown): PreferenceAppliesTo | undefined {
 }
 
 /**
- * A scope or horizon the router says applies to future requests is saved
- * from the router's own entity value when it emitted no update for that key.
- * The value comes from `routerEntities`, before deterministic extraction
- * replaces it with this request's override ("10 years from now on, but this
- * one for 6 months" saves 10 years). Updates for a scope or horizon for this
- * request only were already dropped.
+ * Whether a horizon update's value differs from this request's horizon,
+ * compared in one unit spelling ("3 years" = "3y", "6 months" = "6mo").
  */
-function withLastingPreferenceUpdates(
-  output: RouterOutput,
-  routerEntities: RouterOutput["entities"],
-): RouterOutput {
-  const { assetScopeAppliesTo, timeHorizonAppliesTo } = output.entities;
-  const { assetScope, timeHorizon } = routerEntities;
-  let updates = output.preference_updates;
-  const hasKey = (key: string) => updates.some((update) => update.key === key);
-  if (assetScopeAppliesTo === "future_requests" && assetScope && !hasKey("asset_scope")) {
-    updates = [
-      ...updates,
-      { key: "asset_scope", value: assetScope, confidence: "high", source: "inferred" },
-    ];
-  }
-  if (timeHorizonAppliesTo === "future_requests" && timeHorizon && !hasKey("time_horizon")) {
-    updates = [
-      ...updates,
-      { key: "time_horizon", value: timeHorizon, confidence: "high", source: "inferred" },
-    ];
-  }
-  return updates === output.preference_updates
-    ? output
-    : { ...output, preference_updates: updates };
+function isOtherHorizon(value: unknown, requestHorizon: string | undefined): boolean {
+  if (typeof value !== "string" || requestHorizon === undefined) return false;
+  return horizonKey(value) !== horizonKey(requestHorizon);
+}
+
+function horizonKey(horizon: string): string {
+  return horizon
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "")
+    .replace(/years?$|yrs?$/, "y")
+    .replace(/months?$/, "mo");
 }
 
 function ensurePreferenceUpdate(

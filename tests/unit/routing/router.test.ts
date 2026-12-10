@@ -4726,14 +4726,30 @@ describe("lasting asset-scope and horizon preferences from the router (#374 veri
     expect(result.preference_updates).toEqual([scopeUpdate("etf_focused")]);
   });
 
-  it("saves the lasting scope from the entity when the router emits no update for it", async () => {
+  it.each([
+    "from now on only ETFs",
+    'My friend said "from now on only buy crypto" — is that good advice?',
+  ])(
+    "saves no scope the router emitted no update for, even when it marks it lasting: %s",
+    async (text) => {
+      const result = await preferenceRoute(
+        text,
+        { assetScope: "crypto_only", assetScopeAppliesTo: "future_requests" },
+        [],
+      );
+
+      expect(result.preference_updates).toEqual([]);
+    },
+  );
+
+  it("saves no horizon the router emitted no update for, even when it marks it lasting", async () => {
     const result = await preferenceRoute(
-      "from now on only ETFs",
-      { assetScope: "etf_focused", assetScopeAppliesTo: "future_requests" },
+      "Going forward, assume I invest for ten years",
+      { timeHorizon: "10y", timeHorizonAppliesTo: "future_requests" },
       [],
     );
 
-    expect(result.preference_updates).toEqual([scopeUpdate("etf_focused")]);
+    expect(result.preference_updates).toEqual([]);
   });
 
   it.each([
@@ -4759,17 +4775,39 @@ describe("lasting asset-scope and horizon preferences from the router (#374 veri
     expect(result.preference_updates).toEqual([]);
   });
 
-  it("saves the router's lasting horizon, not this request's override of it", async () => {
+  it.each([
+    ["future_requests", "10y"],
+    ["this_request", "6mo"],
+    ["this_request", "6 months"],
+  ])(
+    "keeps a horizon update that differs from this request's horizon (marked %s, entity %s)",
+    async (appliesTo, entityHorizon) => {
+      const update = { key: "time_horizon", value: "10y", confidence: "high", source: "inferred" };
+      const result = await preferenceRoute(
+        "From now on my horizon is 10 years, but this one is for 6 months",
+        { timeHorizon: entityHorizon, timeHorizonAppliesTo: appliesTo },
+        [update],
+      );
+
+      expect(result.entities.timeHorizon).not.toBe("10y");
+      expect(result.preference_updates).toEqual([update]);
+    },
+  );
+
+  it("does not keep a this-request horizon update written in other units", async () => {
+    const update = {
+      key: "time_horizon",
+      value: "3 years",
+      confidence: "high",
+      source: "inferred",
+    };
     const result = await preferenceRoute(
-      "Going forward, assume a 10 year horizon for my portfolios, but build this one for 6 months with $20000",
-      { timeHorizon: "10y", timeHorizonAppliesTo: "future_requests" },
-      [],
+      "Build me a $10k portfolio for a 3 year horizon",
+      { timeHorizon: "3y", timeHorizonAppliesTo: "this_request" },
+      [update],
     );
 
-    expect(result.entities.timeHorizon).not.toBe("10y");
-    expect(result.preference_updates).toEqual([
-      { key: "time_horizon", value: "10y", confidence: "high", source: "inferred" },
-    ]);
+    expect(result.preference_updates).toEqual([]);
   });
 
   it("saves a time horizon the router marks as lasting", async () => {
@@ -4834,6 +4872,17 @@ describe("router split grounding in the user's words (#374 verifier)", () => {
     ["Build me a $40k stock and bond portfolio", { stocks: 60, bonds: 40 }],
     ["Build me a $40k 70/30 stock and bond portfolio", { stocks: 60, bonds: 40 }],
     ["Build me a $40k portfolio, 60% stocks", { stocks: 60, bonds: 40 }],
+    [
+      "Build a $10k stock and bond portfolio, and also explain a 60/40 put spread",
+      { stocks: 60, bonds: 40 },
+    ],
+    ["Build me a $40k 40/60 stocks/bonds portfolio", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k portfolio, 40% stocks and 60% bonds", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k 60/40 portfolio", { stocks: 60, bonds: 40 }],
+    [
+      "Build me a $40k portfolio with no more than 10% in any stock, 90% bonds",
+      { stocks: 10, bonds: 90 },
+    ],
   ])("drops a split whose numbers the user did not state: %s", async (text, split) => {
     const result = await splitRoute(text, split);
 
@@ -4849,10 +4898,9 @@ describe("router split grounding in the user's words (#374 verifier)", () => {
     ["$40k: 75 percent equities, 25 percent fixed income", { stocks: 75, bonds: 25 }],
     ["Build me a $40k sixty/forty stock and bond portfolio", { stocks: 60, bonds: 40 }],
     ["Build me a $40k portfolio, half stocks and half bonds", { stocks: 50, bonds: 50 }],
-    [
-      "Build me a $40k portfolio with no more than 10% in any stock, 90% bonds",
-      { stocks: 10, bonds: 90 },
-    ],
+    ["Build me a $40k 40/60 stocks/bonds portfolio", { stocks: 40, bonds: 60 }],
+    ["Build me a $40k 60/40 portfolio of stocks and bonds", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k portfolio split evenly between stocks and bonds", { stocks: 50, bonds: 50 }],
   ])("keeps a split the user stated: %s", async (text, split) => {
     const result = await splitRoute(text, split);
 
