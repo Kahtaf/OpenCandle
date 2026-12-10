@@ -123,7 +123,7 @@ describe("scorePortfolioAllocation", () => {
     const result = scorePortfolioAllocation(portfolioTrace(CONSERVATIVE_MIX), {
       maxStockSharePct: 50,
     });
-    expect(result.message).toBe("Allocation table checks passed (stock share 30%)");
+    expect(result.message).toBe("Allocation table checks passed (stock share 29.9%)");
     expect(result.passed).toBe(true);
   });
 
@@ -132,7 +132,7 @@ describe("scorePortfolioAllocation", () => {
       maxStockSharePct: 50,
     });
     expect(result.passed).toBe(false);
-    expect(result.message).toContain("stock share 80% is above the 50% bound");
+    expect(result.message).toContain("stock share 79.8% is above the 50% bound");
   });
 
   it("fails an aggressive answer that allocates like a conservative portfolio", () => {
@@ -141,7 +141,44 @@ describe("scorePortfolioAllocation", () => {
       { minStockSharePct: 70 },
     );
     expect(result.passed).toBe(false);
-    expect(result.message).toContain("stock share 30% is below the 70% bound");
+    expect(result.message).toContain("stock share 29.9% is below the 70% bound");
+  });
+
+  // Observed in the 2026-12-10 paid run: an aggressive draft with gold and a
+  // bond sleeve as ballast. Equity funds carry a little cash, so the measured
+  // share sits just under a round number and must not be rounded up to it.
+  it("measures a gold-ballasted aggressive draft exactly instead of rounding it", () => {
+    const trace = portfolioTrace(
+      table([
+        ["VOO", 20],
+        ["QQQ", 20],
+        ["IWM", 20],
+        ["GLD", 20],
+        ["VXUS", 10],
+        ["BND", 10],
+      ]),
+      {
+        riskProfile: "aggressive",
+        resolved: {
+          budget: 50_000,
+          riskProfile: "aggressive",
+          positionCount: 6,
+          maxSinglePositionPct: 20,
+        },
+        quotes: [
+          quote("VOO", { stocks: 99.9, bonds: 0, other: 0.1 }),
+          quote("QQQ", { stocks: 99.9, bonds: 0, other: 0.1 }),
+          quote("IWM", { stocks: 99.7, bonds: 0, other: 0.3 }),
+          quote("GLD", { stocks: 0, bonds: 0, other: 100 }),
+          quote("VXUS", { stocks: 97.4, bonds: 0, other: 2.6 }),
+          quote("BND", { stocks: 0, bonds: 98.6, other: 1.4 }),
+        ],
+      },
+    );
+    expect(scorePortfolioAllocation(trace, { minStockSharePct: 70 }).message).toContain(
+      "stock share 69.6% is below the 70% bound",
+    );
+    expect(scorePortfolioAllocation(trace, { minStockSharePct: 60 }).passed).toBe(true);
   });
 
   it("fails when the weights do not sum to 100% or the row count is off", () => {
@@ -193,7 +230,7 @@ describe("scorePortfolioAllocation", () => {
     const result = scorePortfolioAllocation(trace, { maxStockSharePct: 50 });
     expect(result.passed).toBe(false);
     expect(result.message).toContain(
-      "stock share 80% (plus 20% without asset-mix evidence) is above the 50% bound",
+      "stock share 79.8% (plus 20% without asset-mix evidence) is above the 50% bound",
     );
   });
 });

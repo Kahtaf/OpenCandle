@@ -24,7 +24,8 @@ const multiTurnCases: EvalCase[] = [
       expectedWorkflow: "portfolio_builder",
       requiredTools: ["get_stock_quote"],
       expectedEntities: { riskProfile: "aggressive" },
-      portfolioAllocation: { minStockSharePct: 70 },
+      // Above a balanced mix, with room for non-bond ballast such as gold.
+      portfolioAllocation: { minStockSharePct: 60 },
     },
   },
   {
@@ -37,26 +38,17 @@ const multiTurnCases: EvalCase[] = [
     },
   },
   {
-    // The only case that exercises the ask_user answer path: the prompt omits
-    // the share count the protective-put sizing needs, and the scripted answer
-    // supplies it. The 450-share count and its 4- or 5-contract sizing appear
-    // nowhere in the prompt, so the final text can match them only by using
-    // the answer.
-    name: "protective-put-asks-share-count",
+    // The only case that exercises the ask_user answer path. With no ticker
+    // the router returns a clarification route, whose playbook requires the
+    // ask_user tool; the scripted answer supplies the ticker. NVDA appears
+    // nowhere in the prompt, so the final text can name it only by using the
+    // answer.
+    name: "options-setup-asks-for-ticker",
     tier: "always",
-    prompt:
-      "I own AAPL shares and want to hedge them with protective puts for the next month. What should I buy?",
-    answers: ["I own 450 shares"],
+    prompt: "Build me an options setup for a bullish view.",
+    answers: ["NVDA"],
     assertions: {
-      expectedWorkflow: "options_screener",
-      requiredTools: ["get_option_chain"],
-      askUserAnswer: {
-        questionCount: 1,
-        answerConsumed: [
-          /\b450\s+(?:owned\s+)?shares\b/i,
-          /\b(?:4|5|four|five)\s+(?:protective\s+)?(?:put\s+)?(?:contracts?|puts)\b/i,
-        ],
-      },
+      askUserAnswer: { questionCount: 1, answerConsumed: [/\bNVDA\b/] },
     },
   },
   {

@@ -69,7 +69,7 @@ function fail(issues: string[]): LayerDetail {
 }
 
 function pct(value: number): string {
-  return `${Math.round(value)}%`;
+  return `${Number(value.toFixed(1))}%`;
 }
 
 /** The constraints the last dispatched portfolio_builder workflow resolved. */
