@@ -180,6 +180,28 @@ describe("onboarding carousel", () => {
     expect(providerOptions()).toHaveLength(0);
   });
 
+  it.each([
+    ["local", { requirement: "connect_auth", providers: LOCAL_PROVIDERS, availableModels: [] }],
+    [
+      "hosted",
+      {
+        requirement: "connect_auth",
+        providers: LOCAL_PROVIDERS,
+        availableModels: [],
+        hosted: true,
+      },
+    ],
+  ])("opens the %s first run on one title that is true everywhere", (_label, modelSetup) => {
+    // The hosted app runs in a browser, so the brand slide must not claim the
+    // research runs "on your machine" (#224). One neutral title serves both.
+    renderCard({ modelSetup });
+
+    const title = queryAll('[data-slot="carousel-item"][data-active="true"] h2')[0];
+    expect(title?.textContent).toBe("Open source market research");
+    expect(document.body.textContent).not.toMatch(/on your machine/i);
+    expect(document.body.textContent).not.toContain("\u2014");
+  });
+
   it("pages the explainers from side arrows and drops them on the setup step", () => {
     renderCard();
 
@@ -503,7 +525,7 @@ describe("onboarding carousel", () => {
     expect(buttonNamed("Back")).toBe(undefined);
     expect(visibleText()).not.toContain("Answers you can check");
     // The brand slide belongs to first run only; it must not leak in here.
-    expect(document.body.textContent).not.toContain("Market research, on your machine");
+    expect(document.body.textContent).not.toContain("Open source market research");
   });
 
   it("renders the setup step for every model-setup requirement", () => {

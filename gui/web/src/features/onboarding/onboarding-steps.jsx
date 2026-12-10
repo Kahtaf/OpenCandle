@@ -348,7 +348,7 @@ function LocalDeskBand() {
 export const ONBOARDING_INTRO_STEPS = [
   {
     id: "welcome",
-    title: "Market research, on your machine",
+    title: "Open source market research",
     body: "OpenCandle is a research agent for investors and market researchers. It reads live quotes, filings and macro data, then shows its working.",
     Visual: BrandPlate,
     // The brand moment is composed on one axis; the explainers that follow keep

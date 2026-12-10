@@ -222,7 +222,7 @@ try {
   // Check before the runtime boot settles: a later remount of the status pill
   // re-reads the registration and can hide a stray first-install offer.
   await assertNoUpdateOfferOnFirstInstall(page);
-  await waitForText(page, "Market research, on your machine", 120_000);
+  await waitForText(page, "Open source market research", 120_000);
   // Let the first WebContainer boot settle before checking PWA registration.
   // A newly opened page below proves service-worker control without replacing
   // the tab that owns the active WebContainer runtime.
@@ -253,7 +253,7 @@ try {
     await waitForText(page, "Audited provider relay", 30_000);
     await waitForText(page, "Policy v1", 30_000);
     await page.getByRole("button", { name: "New chat", exact: true }).click();
-    await waitForText(page, "Market research, on your machine", 30_000);
+    await waitForText(page, "Open source market research", 30_000);
   }
 
   // Return visit: leave the app and load it again in the same tab. The new

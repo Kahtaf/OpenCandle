@@ -100,7 +100,7 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     // form is its last step, and the provider is chosen before its key.
     const setupDialog = mocked.getByRole("dialog", { name: "Welcome to OpenCandle" });
     await expectVisible(setupDialog);
-    await expectVisible(mocked.getByText("Market research, on your machine"));
+    await expectVisible(mocked.getByText("Open source market research"));
 
     await setupDialog.getByRole("button", { name: "Skip" }).click();
     await expectVisible(setupDialog.getByRole("heading", { name: "Connect an AI model" }));
