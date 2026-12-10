@@ -370,11 +370,7 @@ export function ChatPanel({
       placeholder={placeholder}
       canSend={Boolean(draft.trim()) && !chatDisabled}
       canStop={canStopRun}
-      notice={
-        refusedSendSessionId === sessionId
-          ? "Not sent. Wait for the reply to finish, or stop it, then send."
-          : ""
-      }
+      notice={refusedSendSessionId === sessionId ? refusedSendNotice(modelSetup) : ""}
       onSubmit={() => submit()}
       onStop={stop}
       onOpenCatalog={() => onOpenCommandPalette?.("catalog")}
@@ -1179,4 +1175,17 @@ function thinkingForRun(liveState, run) {
       (thinking) => thinking.runId === run.id && thinking.sessionId === run.sessionId,
     )
   );
+}
+
+// A send during a run is refused, and the composer keeps it. When a stored
+// chat's model switch is still pending (issue #386), the run is the earlier
+// message waiting for that switch, not a reply.
+function refusedSendNotice(modelSetup) {
+  const pendingModel =
+    modelSetup?.pendingModel && modelSetup.pendingModel !== modelSetup.currentModel
+      ? modelSetup.pendingModel
+      : "";
+  if (!pendingModel) return "Not sent. Wait for the reply to finish, or stop it, then send.";
+  const modelId = pendingModel.split("/").slice(1).join("/") || pendingModel;
+  return `Not sent. Your last message is waiting for the switch to ${modelId}; send this after its reply, or stop it.`;
 }

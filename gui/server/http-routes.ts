@@ -460,6 +460,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowLocalCoordinatorRequest(req, res, options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, body)) return;
+      if (!(await waitForModelChanges(res, options, String(body.sessionId)))) return;
       const sessionManager = await resolveSessionManagerById(options, String(body.sessionId));
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -588,6 +589,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowTrustedGuiRequest(req, res, "Chat run API", options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, { ...body, sessionId: runSessionId }, false)) return;
+      if (!(await waitForModelChanges(res, options, runSessionId))) return;
       const sessionManager = await resolveSessionManagerById(options, runSessionId);
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -1625,6 +1627,23 @@ async function handleTrustedPreferencesMutation(
   } catch (error) {
     writeJson(res, { error: error instanceof Error ? error.message : String(error) }, 400);
   }
+}
+
+/**
+ * A message sent while the chat's model or reasoning change is still queued
+ * (issue #386) waits for it, and the chat is opened only after, so the run
+ * reads the picked model. When that change failed the message is not sent:
+ * answers 409 and returns false, and the browser keeps the text.
+ */
+async function waitForModelChanges(
+  res: ServerResponse,
+  options: GuiHttpRouteOptions,
+  sessionId: string,
+): Promise<boolean> {
+  const outcome = await options.modelSetupController.waitForStoredChanges?.(sessionId);
+  if (!outcome?.failure) return true;
+  writeJson(res, { error: outcome.failure, code: "model_change_failed" }, 409);
+  return false;
 }
 
 function optionalSessionId(body: Record<string, unknown>): string | undefined {

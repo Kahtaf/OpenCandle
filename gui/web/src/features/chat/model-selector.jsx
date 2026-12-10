@@ -25,10 +25,17 @@ export function ModelSelector({ modelSetup, sessionId = "", send, disabled, onMa
   const currentModel = modelSetup?.currentModel || "";
   const availableThinkingLevels = modelSetup?.availableThinkingLevels || [];
   const currentThinkingLevel = modelSetup?.currentThinkingLevel || "off";
-  const pendingModel =
+  const localPendingModel =
     pendingPick?.sessionId === sessionId && pendingPick.model !== currentModel
       ? pendingPick.model
       : "";
+  // After a reload or in another window there is no local pick; the server's
+  // snapshot still names the model a queued change is switching to.
+  const serverPendingModel =
+    modelSetup?.pendingModel && modelSetup.pendingModel !== currentModel
+      ? modelSetup.pendingModel
+      : "";
+  const pendingModel = localPendingModel || serverPendingModel;
   const triggerLabel = pendingModel
     ? formatModelLabel(pendingModel)
     : formatModelLabel(currentModel) ||

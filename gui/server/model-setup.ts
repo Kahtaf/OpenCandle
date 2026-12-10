@@ -77,6 +77,8 @@ interface ModelSetupSessionManager {
  */
 export interface SessionModelState {
   currentModel?: string;
+  /** The model a queued change is switching a stored chat to. */
+  pendingModel?: string;
   currentThinkingLevel?: ThinkingLevel;
   availableThinkingLevels?: ThinkingLevel[];
 }
@@ -94,6 +96,8 @@ export interface ModelSetupController {
   buildModelSetupStateForSession?(sessionManager: SessionManager): Promise<ModelSetupState>;
   buildCurrentSessionModelState?(): SessionModelState;
   buildSessionModelState?(sessionManager: SessionManager): Promise<SessionModelState>;
+  /** Resolves once a stored chat's queued model and thinking changes have settled. */
+  waitForStoredChanges?(sessionId: string): Promise<StoredChangesOutcome>;
   /** Saves a key (global) and selects its preferred model in the addressed session. */
   handleSaveModelApiKey(
     providerId: string,
@@ -131,6 +135,13 @@ export interface ModelSetupControllerOptions {
    * session's writer lock.
    */
   hasActiveRun?: (sessionId: string) => boolean;
+  /** A stored chat's queue of model or thinking changes gained or lost one. */
+  onStoredChangesChanged?: (sessionId: string) => void;
+}
+
+/** How a stored chat's queued changes ended: the last one's failure, if it failed. */
+export interface StoredChangesOutcome {
+  failure?: string;
 }
 
 /**
@@ -244,6 +255,7 @@ export function createModelSetupController({
   settingsManager,
   resolveSessionManager,
   hasActiveRun = () => false,
+  onStoredChangesChanged,
 }: ModelSetupControllerOptions): ModelSetupController {
   function ensureWriter(): void {
     if (role !== "writer") throw new Error("Read-only follower mode");
@@ -285,10 +297,12 @@ export function createModelSetupController({
     // nothing rather than another session's model.
     if (!settingsManager) return {};
     const selection = await storedSessionSelection(sessionManager);
+    const pendingModel = storedChangeQueues.get(sessionManager.getSessionId())?.model;
     return {
       currentModel: selection.model
         ? `${selection.model.provider}/${selection.model.id}`
         : undefined,
+      ...(pendingModel ? { pendingModel } : {}),
       currentThinkingLevel: selection.thinkingLevel,
       availableThinkingLevels: selection.availableThinkingLevels,
     };
@@ -310,30 +324,60 @@ export function createModelSetupController({
     );
   }
 
-  /** Opens a stored, non-current session for a model or thinking change. */
-  /** The tail of each stored chat's queue of transcript changes. */
-  const storedChangeQueues = new Map<string, Promise<unknown>>();
+  /**
+   * The last change queued for each stored chat: when it settles, every
+   * change queued before it has too. `model` is the model it switches to.
+   */
+  const storedChangeQueues = new Map<
+    string,
+    { settled: Promise<StoredChangesOutcome>; model?: string }
+  >();
 
   /**
    * Runs one stored chat's transcript changes one at a time, in the order the
    * user made them. Each change reads the chat after the one before it wrote,
    * so a pick made while an earlier one waits out a crashed process's lock
-   * lands after it instead of being refused (issue #386).
+   * lands after it instead of being refused (issue #386). `describe` names the
+   * change for a message the change's failure holds back.
    */
-  function queueStoredChange<T>(sessionId: string, change: () => Promise<T>): Promise<T> {
-    const previous = storedChangeQueues.get(sessionId) ?? Promise.resolve();
+  function queueStoredChange<T>(
+    sessionId: string,
+    describe: string,
+    change: () => Promise<T>,
+    model?: string,
+  ): Promise<T> {
+    const last = storedChangeQueues.get(sessionId);
+    const previous = last?.settled ?? Promise.resolve({});
     const result = previous.then(change, change);
-    const tail = result.then(
-      () => undefined,
-      () => undefined,
+    // A reasoning change queued after a pick still waits for that pick.
+    const pendingModel = model ?? last?.model;
+    const settled = result.then(
+      (): StoredChangesOutcome => ({}),
+      (error: unknown): StoredChangesOutcome => ({
+        failure: `Not sent: ${describe} did not apply. ${error instanceof Error ? error.message : String(error)}`,
+      }),
     );
-    storedChangeQueues.set(sessionId, tail);
-    void tail.then(() => {
-      if (storedChangeQueues.get(sessionId) === tail) storedChangeQueues.delete(sessionId);
+    const entry = { settled, ...(pendingModel ? { model: pendingModel } : {}) };
+    storedChangeQueues.set(sessionId, entry);
+    onStoredChangesChanged?.(sessionId);
+    void settled.then(() => {
+      if (storedChangeQueues.get(sessionId) !== entry) return;
+      storedChangeQueues.delete(sessionId);
+      onStoredChangesChanged?.(sessionId);
     });
     return result;
   }
 
+  /**
+   * Resolves once every change queued for a stored chat so far has settled,
+   * with the last one's failure. A message sent meanwhile waits for it, so it
+   * runs on the model the user picked, never on the one picked away from.
+   */
+  function waitForStoredChanges(sessionId: string): Promise<StoredChangesOutcome> {
+    return storedChangeQueues.get(sessionId)?.settled ?? Promise.resolve({});
+  }
+
+  /** Opens a stored, non-current session for a model or thinking change. */
   async function resolveStoredTarget(sessionId: string): Promise<SessionManager> {
     if (!resolveSessionManager || !settingsManager) {
       throw new Error("Session-addressed model changes are unavailable.");
@@ -559,24 +603,30 @@ export function createModelSetupController({
       throw new Error(`No API key for ${model.provider}/${model.id}`);
     }
     const storedSessionId = String(sessionId);
-    return queueStoredChange(storedSessionId, async () => {
-      const target = await resolveStoredTarget(storedSessionId);
-      const before = await storedSessionSelection(target);
-      // Mirror Pi's setModel: the new model's per-model level, then the saved
-      // default, then the session's level, clamped to what the model supports.
-      const nextLevel = clampThinkingLevel(
-        model,
-        settingsManager?.getModelThinkingLevel(model.provider, model.id) ??
-          settingsManager?.getDefaultThinkingLevel() ??
-          before.thinkingLevel,
-      );
-      await writeStoredTranscript(storedSessionId, target, () => {
-        target.appendModelChange(model.provider, model.id);
-        if (nextLevel !== before.thinkingLevel) target.appendThinkingLevelChange(nextLevel);
-        appendNote?.(target);
-      });
-      return { current: false, sessionManager: target };
-    });
+    const modelId = `${model.provider}/${model.id}`;
+    return queueStoredChange(
+      storedSessionId,
+      `the switch to ${modelId}`,
+      async () => {
+        const target = await resolveStoredTarget(storedSessionId);
+        const before = await storedSessionSelection(target);
+        // Mirror Pi's setModel: the new model's per-model level, then the saved
+        // default, then the session's level, clamped to what the model supports.
+        const nextLevel = clampThinkingLevel(
+          model,
+          settingsManager?.getModelThinkingLevel(model.provider, model.id) ??
+            settingsManager?.getDefaultThinkingLevel() ??
+            before.thinkingLevel,
+        );
+        await writeStoredTranscript(storedSessionId, target, () => {
+          target.appendModelChange(model.provider, model.id);
+          if (nextLevel !== before.thinkingLevel) target.appendThinkingLevelChange(nextLevel);
+          appendNote?.(target);
+        });
+        return { current: false, sessionManager: target };
+      },
+      modelId,
+    );
   }
 
   async function handleSetThinkingLevel(
@@ -598,7 +648,7 @@ export function createModelSetupController({
     }
 
     const storedSessionId = String(sessionId);
-    return queueStoredChange(storedSessionId, async () => {
+    return queueStoredChange(storedSessionId, `the reasoning change to ${level}`, async () => {
       const target = await resolveStoredTarget(storedSessionId);
       const selection = await storedSessionSelection(target);
       if (!selection.model || !selection.availableThinkingLevels.includes(level as ThinkingLevel)) {
@@ -618,6 +668,7 @@ export function createModelSetupController({
     buildModelSetupStateForSession,
     buildCurrentSessionModelState,
     buildSessionModelState,
+    waitForStoredChanges,
     handleSaveModelApiKey,
     handleSaveProviderApiKey,
     handleSelectModel,

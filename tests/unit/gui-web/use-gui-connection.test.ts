@@ -496,6 +496,20 @@ describe("useGuiConnection helpers", () => {
         availableModels: global.availableModels,
       });
       expect(resolveVisibleModelSetup(global, undefined)).toBe(global);
+      // A queued pick on a stored chat (issue #386) shows until it settles,
+      // and never carries over from another chat.
+      expect(
+        resolveVisibleModelSetup(global, {
+          currentModel: "google/gemini-2.5-flash",
+          pendingModel: "openai/gpt-6-luna",
+        }).pendingModel,
+      ).toBe("openai/gpt-6-luna");
+      expect(
+        resolveVisibleModelSetup(
+          { ...global, pendingModel: "openai/gpt-6-luna" },
+          { currentModel: "google/gemini-2.5-flash" },
+        ).pendingModel,
+      ).toBeUndefined();
       expect(resolveVisibleModelSetup(global, {})).toMatchObject({
         requirement: "select_model",
         currentModel: undefined,

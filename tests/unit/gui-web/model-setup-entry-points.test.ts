@@ -327,6 +327,38 @@ describe("composer model chip pending change", () => {
     expect(chipLabel()).toBe("gpt-5-mini");
   });
 
+  it("stops showing a pick as pending after a minute with no answer", () => {
+    vi.useFakeTimers();
+    try {
+      const send = vi.fn(() => true);
+      renderSelector({ send });
+      pick(send, "gpt-5.5");
+
+      act(() => {
+        vi.advanceTimersByTime(59_000);
+      });
+      expect(chipLabel()).toBe("Switching to gpt-5.5…");
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(chipLabel()).toBe("gpt-5-mini");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A reload during the wait starts with no local pick; the server's
+  // snapshot still names the model the chat is switching to.
+  it("shows the server's pending model after a reload", () => {
+    renderSelector({ modelSetup: { ...TWO_MODELS, pendingModel: "openai/gpt-5.5" } });
+    expect(chipLabel()).toBe("Switching to gpt-5.5…");
+
+    renderSelector({
+      modelSetup: { ...TWO_MODELS, currentModel: "openai/gpt-5.5", pendingModel: "openai/gpt-5.5" },
+    });
+    expect(chipLabel()).toBe("gpt-5.5");
+  });
+
   it("shows no pending pick on another chat", () => {
     const send = vi.fn(() => true);
     renderSelector({ send });
@@ -335,6 +367,47 @@ describe("composer model chip pending change", () => {
     renderSelector({ send, sessionId: "chat-b" });
 
     expect(chipLabel()).toBe("gpt-5-mini");
+  });
+});
+
+describe("a send while a stored chat's model switch is pending (#386)", () => {
+  function typeInComposer(text: string) {
+    const element = document.getElementById("chat-composer") as HTMLTextAreaElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    act(() => {
+      setValue?.call(element, text);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => {
+      element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    return element;
+  }
+
+  it("keeps a second message and says the first is waiting for the switch, not a reply", () => {
+    const startChatRun = vi.fn();
+    renderChatPanel({
+      sessionId: "s1",
+      runState: "connecting",
+      startChatRun,
+      modelSetup: {
+        ...READY_SETUP,
+        availableModels: [
+          ...READY_SETUP.availableModels,
+          { provider: "openai", id: "gpt-5.5", label: "openai/gpt-5.5" },
+        ],
+        pendingModel: "openai/gpt-5.5",
+      },
+    });
+
+    const composer = typeInComposer("And MSFT?");
+
+    expect(startChatRun).not.toHaveBeenCalled();
+    expect(composer.value).toBe("And MSFT?");
+    expect(document.body.textContent).toContain(
+      "Not sent. Your last message is waiting for the switch to gpt-5.5; send this after its reply, or stop it.",
+    );
+    expect(document.body.textContent).not.toContain("Wait for the reply to finish");
   });
 });
 
