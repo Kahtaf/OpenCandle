@@ -5,6 +5,7 @@ import { Type } from "@sinclair/typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invokeToolFromUi } from "../../../gui/shared/invoke-tool-from-ui.js";
 import { resetConfigCache } from "../../../src/config.js";
+import { leaksKey, thrownSecretForms } from "../../helpers/thrown-secret-forms.js";
 
 describe("invokeToolFromUi secret redaction", () => {
   // Fake key; "123456" is one of its 6-character runs.
@@ -55,6 +56,22 @@ describe("invokeToolFromUi secret redaction", () => {
     expect(JSON.stringify(outcome)).not.toContain("123456");
   });
 
+  it.each(thrownSecretForms(FAKE_FINNHUB_KEY).map((form) => [form.name, form] as const))(
+    "keeps a configured key out of the session when a UI-run tool throws %s",
+    async (_name, form) => {
+      const messages: Message[] = [];
+      const outcome = await invokeToolFromUi(
+        sessionRecording(messages),
+        fakeTool(form.execute),
+        {},
+      );
+
+      expect(outcome.isError).toBe(true);
+      expect(leaksKey(messages, FAKE_FINNHUB_KEY)).toBe(false);
+      expect(leaksKey(outcome, FAKE_FINNHUB_KEY)).toBe(false);
+    },
+  );
+
   it("keeps a configured key out of the session when a UI-run tool returns it", async () => {
     const messages: Message[] = [];
     await invokeToolFromUi(
@@ -66,6 +83,23 @@ describe("invokeToolFromUi secret redaction", () => {
       {},
     );
 
+    expect(JSON.stringify(messages)).not.toContain(FAKE_FINNHUB_KEY);
+  });
+
+  it("keeps a configured key out of the session and result when details hold an Error", async () => {
+    const messages: Message[] = [];
+    const outcome = await invokeToolFromUi(
+      sessionRecording(messages),
+      fakeTool(async () => ({
+        content: [{ type: "text", text: "ok" }],
+        details: { error: new Error(`Finnhub rejected key ${FAKE_FINNHUB_KEY}`) },
+      })),
+      {},
+    );
+
+    const error = (outcome.result.details as { error: { message?: unknown } }).error;
+    expect(String(error.message)).toContain("Finnhub rejected key [REDACTED]");
+    expect(JSON.stringify(messages)).toContain("Finnhub rejected key [REDACTED]");
     expect(JSON.stringify(messages)).not.toContain(FAKE_FINNHUB_KEY);
   });
 });

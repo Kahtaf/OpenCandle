@@ -37,11 +37,13 @@ npx tsx tests/harness/cli.ts trace --ipc /tmp/oc-test
 Use `runOpenCandleSession()` from `tests/harness/opencandle-runner.ts` when code needs to run OpenCandle and inspect trace data directly:
 
 ```typescript
-const { evalTrace, agentTrace } = await runOpenCandleSession({
+const { evalTrace, agentTrace, usage } = await runOpenCandleSession({
   prompt: "Build me a portfolio",
   scriptedAnswers: ["Growth", "Moderate", "10000"],
 });
 ```
+
+`scriptedAnswers` answer `ask_user` questions in order; a question past the last answer is cancelled. `usage.total` is the session's token usage and cost from Pi's `getSessionStats()`, which includes the router calls the extension records with `pi.appendUsage()`; `usage.router` is the router's share.
 
 ## CLI Reference
 

@@ -2,13 +2,14 @@ import YahooFinance from "yahoo-finance2";
 import type { OptionsResult as YahooFinance2OptionsResult } from "yahoo-finance2/modules/options";
 import { withCurrentAbortSignal } from "../infra/abort-context.js";
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
+import { quoteVenue } from "../infra/freshness.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { classifyMarketStatusAt } from "../infra/market-calendar.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
 import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
 import { computeGreeks } from "../tools/options/greeks.js";
 import type { CompanyOverview, FinancialStatement } from "../types/fundamentals.js";
-import type { AssetMix, OHLCV, StockQuote } from "../types/market.js";
+import type { AssetMix, HistorySeries, OHLCV, StockQuote } from "../types/market.js";
 import type {
   OptionContract,
   OptionsChain,
@@ -50,7 +51,7 @@ interface YahooChartResponse {
         adjclose?: Array<{ adjclose: number[] }>;
       };
     }>;
-    error?: { code: string; description: string };
+    error?: { code: string; description: string } | null;
   };
 }
 
@@ -191,16 +192,10 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     await rateLimiter.acquire("yahoo");
 
     const url = `${BASE_URL}/${encodeURIComponent(symbol)}?interval=1d&range=1d`;
-    const data = await httpGet<YahooChartResponse>(url, {
+    const result = await fetchYahooChart(symbol, url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
       maxRetryAfterMs: STALE_QUOTE_MAX_RETRY_AFTER_MS,
     });
-
-    if (data.chart.error) {
-      throw new Error(`Yahoo Finance: ${data.chart.error.description}`);
-    }
-
-    const result = data.chart.result[0];
     const meta = result.meta;
     const indicators = result.indicators.quote[0];
 
@@ -214,14 +209,20 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       decodeFloat32,
     );
     const metadata = [meta.regularMarketOpen, meta.regularMarketDayHigh, meta.regularMarketDayLow];
-    const ohlc = [candle, metadata].find(
-      ([open, high, low]) =>
-        [open, high, low].every(
-          (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
-        ) &&
-        high >= Math.max(open, price) &&
-        low <= Math.min(open, price),
-    );
+    const ohlc = [candle, metadata]
+      .find(
+        ([open, high, low]) =>
+          [open, high, low].every(
+            (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
+          ) &&
+          atLeastAsFloat32(high, Math.max(open, price)) &&
+          atLeastAsFloat32(Math.min(open, price), low),
+      )
+      // A float32 tie can decode the extreme a cent inside the price; the session
+      // traded at that price, so the price bounds the extreme.
+      ?.map((value, index) =>
+        index === 1 ? Math.max(value, price) : index === 2 ? Math.min(value, price) : value,
+      );
 
     const quote: StockQuote = {
       symbol: meta.symbol,
@@ -245,6 +246,7 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       week52Low: meta.fiftyTwoWeekLow ?? 0,
       timestamp: Date.now(),
       asOf: yahooMarketTimeToIso(meta.regularMarketTime),
+      ...yahooExchangeSession(meta),
       currency:
         typeof meta.currency === "string" && meta.currency.trim() !== ""
           ? meta.currency.trim().toUpperCase()
@@ -292,6 +294,73 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     if (stale) return stale.value;
     throw error;
   }
+}
+
+/** The listing exchange's timezone and today's regular session from chart metadata. */
+function yahooExchangeSession(
+  meta: Record<string, any>,
+): Pick<StockQuote, "exchangeTimezone" | "regularSession"> {
+  const timezone =
+    typeof meta.exchangeTimezoneName === "string" && meta.exchangeTimezoneName.trim() !== ""
+      ? meta.exchangeTimezoneName.trim()
+      : undefined;
+  if (!timezone) return {};
+  const regular = meta.currentTradingPeriod?.regular;
+  const start = yahooMarketTimeToIso(regular?.start);
+  const end = yahooMarketTimeToIso(regular?.end);
+  return {
+    exchangeTimezone: timezone,
+    ...(start && end && start < end ? { regularSession: { start, end } } : {}),
+  };
+}
+
+// Above 131072 a float32 step is wider than a cent, so a candle extreme that equals the
+// price can decode a cent short of it. Compare at the precision the candle carries.
+function atLeastAsFloat32(upper: number, lower: number): boolean {
+  return upper >= lower || Math.fround(upper) >= Math.fround(lower);
+}
+
+/**
+ * Fetch one chart result. Yahoo answers a delisted or no-data symbol with a
+ * `chart.error` body (HTTP 404, or 200): that rejects this symbol, so it is a
+ * `SymbolDataError`, not a provider failure that counts toward the circuit.
+ */
+async function fetchYahooChart(
+  symbol: string,
+  url: string,
+  options: Parameters<typeof httpGet>[1],
+): Promise<YahooChartResponse["chart"]["result"][number]> {
+  let data: YahooChartResponse;
+  try {
+    data = await httpGet<YahooChartResponse>(url, options);
+  } catch (error) {
+    const chartError =
+      error instanceof HttpError && error.status === 404 && chartErrorOf(error.body);
+    if (chartError) throw new SymbolDataError(symbol, "yahoo", chartError);
+    throw error;
+  }
+  const chartError = chartErrorOf(data);
+  if (chartError) throw new SymbolDataError(symbol, "yahoo", chartError);
+  const result = data?.chart?.result?.[0];
+  if (!result) throw new SymbolDataError(symbol, "yahoo", "no chart data returned");
+  return result;
+}
+
+function chartErrorOf(body: unknown): string | undefined {
+  let parsed = body;
+  if (typeof body === "string") {
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return undefined;
+    }
+  }
+  const error = (parsed as Partial<YahooChartResponse> | null)?.chart?.error;
+  if (!error || typeof error !== "object") return undefined;
+  const detail = [error.description, error.code].find(
+    (value) => typeof value === "string" && value.trim() !== "",
+  );
+  return detail?.trim() ?? "chart error";
 }
 
 // Chart indicator arrays carry float32 values: 100.49 arrives as 100.48999786376953,
@@ -467,7 +536,7 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
     ]);
 
     const statements = rows
-      .map((row) => yahooFundamentalsRowToStatement(row, currency))
+      .map((row) => yahooFundamentalsRowToStatement(row, currency.code))
       .filter((statement): statement is FinancialStatement => statement !== null)
       .sort((a, b) => b.fiscalDate.localeCompare(a.fiscalDate))
       .slice(0, 4);
@@ -476,7 +545,8 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
       throw new Error(`Yahoo Finance: no financial statements returned for ${normalizedSymbol}`);
     }
 
-    cache.set(cacheKey, statements, TTL.FUNDAMENTALS);
+    // A failed currency lookup is retried on the next call, not kept for a day.
+    if (!currency.lookupFailed) cache.set(cacheKey, statements, TTL.FUNDAMENTALS);
     return statements;
   } catch (error) {
     const stale = cache.getStale<FinancialStatement[]>(cacheKey, STALE_LIMIT.FUNDAMENTALS);
@@ -486,16 +556,18 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
 }
 
 /** Timeseries rows drop Yahoo's currency code; the quote's financialCurrency names it. */
-async function getYahooReportingCurrency(symbol: string): Promise<string | null> {
+async function getYahooReportingCurrency(
+  symbol: string,
+): Promise<{ code: string | null; lookupFailed: boolean }> {
   try {
     await rateLimiter.acquire("yahoo");
     const quote = (await withTimeout(
       getYahooFinance2Client().quote(symbol),
       EXTENDED_QUOTE_TIMEOUT_MS,
     )) as YahooFinance2Quote | null;
-    return parseReportingCurrency(quote?.financialCurrency);
+    return { code: parseReportingCurrency(quote?.financialCurrency), lookupFailed: false };
   } catch {
-    return null;
+    return { code: null, lookupFailed: true };
   }
 }
 
@@ -589,35 +661,47 @@ export async function getHistory(
   range: string = "6mo",
   interval: string = "1d",
 ): Promise<OHLCV[]> {
+  return (await getHistorySeries(symbol, range, interval)).bars;
+}
+
+type HistoryVenue = Pick<HistorySeries, "venue" | "currency">;
+
+/**
+ * History bars with the listing's exchange session and price currency. Each
+ * bar is dated in the exchange's own timezone: Yahoo stamps a daily bar at the
+ * session open, which for Sydney is 23:00 UTC the day before.
+ */
+export async function getHistorySeries(
+  symbol: string,
+  range: string = "6mo",
+  interval: string = "1d",
+): Promise<HistorySeries> {
   const cacheKey = `yahoo:history:${symbol}:${range}:${interval}`;
+  const venueKey = `yahoo:history-venue:${symbol}:${range}:${interval}`;
   const cached = cache.get<OHLCV[]>(cacheKey);
-  if (cached) return cached;
+  if (cached) return { bars: cached, ...(cache.get<HistoryVenue>(venueKey) ?? { venue: {} }) };
 
   try {
     await rateLimiter.acquire("yahoo");
 
     const url = `${BASE_URL}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
-    const data = await httpGet<YahooChartResponse>(url, {
+    const result = await fetchYahooChart(symbol, url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
     });
-
-    if (data.chart.error) {
-      throw new Error(`Yahoo Finance: ${data.chart.error.description}`);
-    }
-
-    const result = data.chart.result[0];
     const rawUnit = result.meta.currency?.trim();
     const unit = normalizeCurrencyUnit(rawUnit);
     if (rawUnit && !unit) {
       throw new SymbolDataError(symbol, "yahoo", `Unsupported quote currency unit: ${rawUnit}`);
     }
     const scale = unit?.scale ?? 1;
+    const session = yahooExchangeSession(result.meta);
+    const localDate = exchangeDateFormatter(session.exchangeTimezone);
     const timestamps = result.timestamp;
     const quotes = result.indicators.quote[0];
 
     const ohlcv: OHLCV[] = timestamps
       .map((ts, i) => ({
-        date: new Date(ts * 1000).toISOString().split("T")[0],
+        date: localDate?.(ts) ?? new Date(ts * 1000).toISOString().split("T")[0],
         timestamp: ts,
         open: quotes.open[i],
         high: quotes.high[i],
@@ -633,14 +717,47 @@ export async function getHistory(
         low: bar.low * scale,
         close: bar.close * scale,
       }));
+    const venue: HistoryVenue = {
+      // Without a usable timezone the bar dates are UTC dates, so the session is unknown.
+      venue: localDate ? quoteVenue(session) : quoteVenue({ currency: unit?.currency ?? null }),
+      ...(unit ? { currency: unit.currency } : {}),
+    };
 
     cache.set(cacheKey, ohlcv, TTL.HISTORY);
-    return ohlcv;
+    cache.set(venueKey, venue, TTL.HISTORY);
+    return { bars: ohlcv, ...venue };
   } catch (error) {
     const stale = cache.getStale<OHLCV[]>(cacheKey, STALE_LIMIT.HISTORY);
-    if (stale) return stale.value;
+    if (stale) {
+      const staleVenue = cache.getStale<HistoryVenue>(venueKey, STALE_LIMIT.HISTORY);
+      return { bars: stale.value, ...(staleVenue?.value ?? { venue: {} }) };
+    }
     throw error;
   }
+}
+
+/** Formats epoch seconds as a date in `timezone`; undefined when the timezone is unusable. */
+function exchangeDateFormatter(
+  timezone: string | undefined,
+): ((epochSeconds: number) => string) | undefined {
+  if (!timezone) return undefined;
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  } catch {
+    return undefined;
+  }
+  return (epochSeconds) => {
+    const parts = Object.fromEntries(
+      formatter.formatToParts(new Date(epochSeconds * 1000)).map((part) => [part.type, part.value]),
+    );
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
 }
 
 export async function getFundHoldings(symbol: string): Promise<FundHoldings> {

@@ -89,6 +89,37 @@ describe("degradedQuoteBadge", () => {
   });
 });
 
+describe("degradedQuoteBadge price time", () => {
+  it("says the price time is unknown when a provider reported no market time", () => {
+    expect(
+      degradedQuoteBadge(
+        [
+          {
+            status: "ok",
+            fetchedAt: "2026-06-12T14:59:00Z",
+            marketTime: "known",
+            dataAsOf: "2026-06-12T14:58:00Z",
+          },
+          { status: "ok", fetchedAt: "2026-06-12T14:59:00Z", marketTime: "unknown" },
+        ],
+        NOW,
+      ),
+    ).toBe("Price time unknown");
+  });
+
+  it("still leads with an unavailable quote over an unknown price time", () => {
+    expect(
+      degradedQuoteBadge(
+        [
+          { status: "unavailable" },
+          { status: "ok", fetchedAt: "2026-06-12T14:59:00Z", marketTime: "unknown" },
+        ],
+        NOW,
+      ),
+    ).toBe("Quotes unavailable");
+  });
+});
+
 describe("degradedQuoteBadge vocabulary", () => {
   it("uses the as-of date instead of a raw minute count for hours-old prior-day quotes", () => {
     // Regression: the badge printed "Quotes 1051m old" on a Wednesday morning.

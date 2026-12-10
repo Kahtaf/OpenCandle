@@ -39,6 +39,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fingerprintCandidate, REQUIRED_SUITE_IDS } from "./release-evidence.mjs";
 import { runVerify } from "./release-package.mjs";
+import { collectReleaseUsage, renderUsageMarkdown } from "./release-usage.mjs";
 import { loadGatePolicy } from "./test-gate.mjs";
 
 const VALIDATION_ROOT = "validation-output";
@@ -929,6 +930,8 @@ function collectEvals(root, candidate, now, windowMs, errors) {
     optionalSkips: collectOptionalSkips(latest.summary.optionalSkips, errors),
     competitors,
     competitorsKnown,
+    // Descriptive only: a missing or malformed usage record never blocks.
+    usage: collectReleaseUsage(latest.summary.usage),
     attempts,
     legacyRecords,
   };
@@ -1081,6 +1084,7 @@ export function buildReleaseSummary({
     "- Unmeasured: Node child-process and WebContainer coverage; release environment protection externally unverified.",
     "- Waiver: none implemented.",
     "",
+    ...renderUsageMarkdown(evals.usage),
   ].join("\n");
 
   return { ok: true, errors, summary, markdown };

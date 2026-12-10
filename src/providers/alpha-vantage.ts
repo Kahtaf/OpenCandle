@@ -1,7 +1,7 @@
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
-import { parseReportingCurrency } from "../portfolio/currency-unit.js";
+import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
 import type { CompanyOverview, EarningsData, FinancialStatement } from "../types/fundamentals.js";
 import type { OHLCV, StockQuote } from "../types/market.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
@@ -96,6 +96,8 @@ export async function getOverview(symbol: string, apiKey: string): Promise<Compa
       avgVolume: 0, // Alpha Vantage OVERVIEW does not expose average volume
       profitMargin: parseNullableNum(data.ProfitMargin),
       revenueGrowth: parseNullableNum(data.QuarterlyRevenueGrowthYOY),
+      // Minor units such as GBX stay as reported: the values are in that unit.
+      currency: normalizeCurrencyUnit(data.Currency?.trim())?.raw ?? null,
     };
 
     cache.set(cacheKey, result, TTL.FUNDAMENTALS);

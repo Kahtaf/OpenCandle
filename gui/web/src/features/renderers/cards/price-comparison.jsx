@@ -157,12 +157,20 @@ function formatFreshnessLine(freshness) {
       ? undefined
       : `~${Math.round(freshness.dataDelayMs / 60_000)}m delayed`;
   if (!freshness.providerDataAt && !freshness.providerDataDate) {
+    if (freshness.futureMarketTime) {
+      return "Price time unknown: the provider reported a market time in the future, so this may not be a live price.";
+    }
     const typicalDelay = delay ? ` (typically ${delay})` : "";
     return `Price time unknown: the provider reported no market time${typicalDelay}, so this may not be a live price.`;
   }
 
-  const asOf = freshness.providerDataDate ?? formatEtDateTime(new Date(freshness.providerDataAt));
-  return `As of ${asOf} ET (${delay ?? marketSessionLabel(freshness.marketSession)}).`;
+  // A market date outside New York is the listing's own date, not an ET date.
+  const asOf = freshness.providerDataDate
+    ? freshness.exchangeTimezone === undefined
+      ? `${freshness.providerDataDate} ET`
+      : freshness.providerDataDate
+    : `${formatEtDateTime(new Date(freshness.providerDataAt))} ET`;
+  return `As of ${asOf} (${delay ?? marketSessionLabel(freshness.marketSession)}).`;
 }
 
 function formatEtDate(date) {
@@ -190,6 +198,7 @@ function marketSessionLabel(session) {
   if (session === "closed_weekend") return "market closed — weekend";
   if (session === "closed_holiday") return "market closed — holiday";
   if (session === "closed_after_hours") return "market closed";
+  if (session === "always_open") return "24/7 market";
   return "market session unknown";
 }
 

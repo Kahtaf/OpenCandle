@@ -76,6 +76,16 @@ describe("hosted market data API", () => {
     });
   });
 
+  it("marks a quote with no market time as having an unknown price time", async () => {
+    const base = await getQuote("AAPL");
+    vi.mocked(getQuote).mockResolvedValueOnce({ ...base, asOf: undefined });
+
+    await expect(getHostedInstrumentQuoteSnapshot("aapl")).resolves.toMatchObject({
+      status: "ok",
+      marketTime: "unknown",
+    });
+  });
+
   it("rejects a zero current price even when Yahoo returns other populated fields", async () => {
     vi.mocked(getQuote).mockResolvedValueOnce({
       symbol: "AAPL",

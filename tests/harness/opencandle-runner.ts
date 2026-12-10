@@ -16,13 +16,16 @@ import type {
   CommitmentMode,
   StructuredCheckId,
 } from "../../src/routing/planning.js";
+import { ROUTER_USAGE_KIND } from "../../src/routing/router-llm-client.js";
 import type {
   ClassificationResult,
   ExtractedEntities,
   WorkflowType,
 } from "../../src/routing/types.js";
+import { extractQuoteStatusSummary, quoteSymbolKey } from "../../src/runtime/quote-freshness.js";
 import type { AskUserHandler } from "../../src/types/index.js";
 import type { EvalTrace, PlanningTelemetry, TraceToolCall } from "../evals/types.js";
+import { type SessionUsage, usageFromPiUsages, usageFromSessionStats } from "../evals/usage.js";
 import {
   buildMarketStatusEvidence,
   buildPortfolioExposureMapEvidence,
@@ -78,6 +81,8 @@ export interface RunOpenCandleSessionOptions {
 export interface RunOpenCandleSessionResult {
   agentTrace: AgentTrace;
   evalTrace: EvalTrace;
+  /** Token usage and cost of every model call the session recorded, router included. */
+  usage: SessionUsage;
 }
 
 export async function runOpenCandleSession(
@@ -178,6 +183,7 @@ export async function runOpenCandleSession(
     return {
       agentTrace,
       evalTrace: toEvalTrace(agentTrace),
+      usage: readSessionUsage(session),
     };
   } finally {
     collector?.dispose();
@@ -191,6 +197,27 @@ export async function runOpenCandleSession(
       process.env.OPENCANDLE_HOME = previousHome;
     }
   }
+}
+
+/**
+ * Session totals come from Pi's own stats, which also count the usage entries
+ * the extension records for router calls; those entries give the router share.
+ */
+function readSessionUsage(
+  session: Pick<
+    Awaited<ReturnType<typeof createOpenCandleSession>>["session"],
+    "getSessionStats" | "sessionManager"
+  >,
+): SessionUsage {
+  const routerUsages = session.sessionManager
+    .getEntries()
+    .flatMap((entry) =>
+      entry.type === "usage" && entry.kind === ROUTER_USAGE_KIND ? [entry.usage] : [],
+    );
+  return {
+    total: usageFromSessionStats(session.getSessionStats()),
+    router: usageFromPiUsages(routerUsages),
+  };
 }
 
 export function drainOpenCandleCustomEntries(
@@ -406,6 +433,11 @@ function planningTelemetryFromTrace(
   const routeContext = latestRouteContext(agentTrace);
   const planning = isRecord(routeContext?.planning) ? routeContext.planning : null;
   if (!planning) return undefined;
+  // In a multi-prompt run, planning is scored for the prompt that wrote the
+  // latest route context. Other prompts' tool calls are not its evidence,
+  // except earlier option chains it reuses for routed symbols it did not
+  // refetch, as the product's quote notice carries them.
+  const scoredPromptIndex = latestRouteContextEntry(agentTrace)?.promptIndex;
 
   const evidencePlanId = stringOrUndefined(planning.evidencePlanId);
   const taskFamily = stringOrUndefined(planning.taskFamily);
@@ -415,6 +447,7 @@ function planningTelemetryFromTrace(
   const symbols = isRecord(routeContext?.entities)
     ? (stringArrayOrUndefined(routeContext.entities.symbols) ?? [])
     : [];
+  const carried = carriedChainCallIndexes(toolCalls, scoredPromptIndex, symbols);
   const evidenceRecords = [
     ...plannedEvidenceRecords({
       prompt: agentTrace.prompt,
@@ -422,19 +455,23 @@ function planningTelemetryFromTrace(
       policyCardId: stringOrUndefined(planning.policyCardId),
       symbols,
     }),
-    ...toolCalls.map((toolCall, index) =>
-      captureEvidenceFromToolCall(
-        {
-          name: toolCall.name,
-          args: toolCall.args,
-          result: toolCall.result,
-          isError: toolCall.isError ?? false,
-        },
-        {
-          traceId: "eval-trace",
-          toolCallIndex: index,
-        },
-      ),
+    ...toolCalls.flatMap((toolCall, index) =>
+      isScoredPromptToolCall(toolCall, scoredPromptIndex) || carried.has(index)
+        ? [
+            captureEvidenceFromToolCall(
+              {
+                name: toolCall.name,
+                args: toolCall.args,
+                result: toolCall.result,
+                isError: toolCall.isError ?? false,
+              },
+              {
+                traceId: "eval-trace",
+                toolCallIndex: index,
+              },
+            ),
+          ]
+        : [],
     ),
   ];
 
@@ -730,11 +767,67 @@ function inferDisclosedCapabilityGapIdsForEval(
   return disclosed.length > 0 ? disclosed : undefined;
 }
 
-function latestRouteContext(agentTrace: AgentTrace): Record<string, unknown> | null {
-  const entry = [...(agentTrace.customEntries ?? [])]
+function latestRouteContextEntry(agentTrace: AgentTrace): CustomEntryTrace | undefined {
+  return [...(agentTrace.customEntries ?? [])]
     .reverse()
     .find((candidate) => candidate.customType === "opencandle-route-context");
+}
+
+function latestRouteContext(agentTrace: AgentTrace): Record<string, unknown> | null {
+  const entry = latestRouteContextEntry(agentTrace);
   return isRecord(entry?.data) ? entry.data : null;
+}
+
+/** Untagged traces (single-prompt runs) keep every tool call. */
+function isScoredPromptToolCall(toolCall: TraceToolCall, scoredPromptIndex?: number): boolean {
+  return (
+    scoredPromptIndex === undefined ||
+    toolCall.promptIndex === undefined ||
+    toolCall.promptIndex === scoredPromptIndex
+  );
+}
+
+/** Upper-cased underlying of an option-chain tool call, if it returned a quote status. */
+function chainCallSymbolKey(toolCall: TraceToolCall): string | undefined {
+  if (toolCall.isError) return undefined;
+  const status = extractQuoteStatusSummary(toolCall.result);
+  if (!status) return undefined;
+  const argSymbol = isRecord(toolCall.args) ? stringOrUndefined(toolCall.args.symbol) : undefined;
+  const symbol = status.symbol ?? argSymbol;
+  return symbol ? quoteSymbolKey(symbol) : undefined;
+}
+
+/**
+ * Indexes of earlier prompts' option-chain calls the scored prompt reuses: for
+ * each routed symbol it fetched no chain for, the chains from the latest
+ * earlier prompt that fetched one.
+ */
+function carriedChainCallIndexes(
+  toolCalls: readonly TraceToolCall[],
+  scoredPromptIndex: number | undefined,
+  routedSymbols: readonly string[],
+): Set<number> {
+  const carried = new Set<number>();
+  if (scoredPromptIndex === undefined) return carried;
+  const refetched = new Set(
+    toolCalls
+      .filter((call) => call.promptIndex === scoredPromptIndex)
+      .flatMap((call) => chainCallSymbolKey(call) ?? []),
+  );
+  const missing = new Set(routedSymbols.map(quoteSymbolKey).filter((key) => !refetched.has(key)));
+  const latestPrompt = new Map<string, number>();
+  for (const call of toolCalls) {
+    const key = chainCallSymbolKey(call);
+    const prompt = call.promptIndex;
+    if (key === undefined || prompt === undefined || prompt >= scoredPromptIndex) continue;
+    if (!missing.has(key)) continue;
+    latestPrompt.set(key, Math.max(prompt, latestPrompt.get(key) ?? prompt));
+  }
+  toolCalls.forEach((call, index) => {
+    const key = chainCallSymbolKey(call);
+    if (key !== undefined && latestPrompt.get(key) === call.promptIndex) carried.add(index);
+  });
+  return carried;
 }
 
 function plannedEvidenceRecords(options: {

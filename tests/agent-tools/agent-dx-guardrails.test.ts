@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { AUTOREVIEW_BASE_ARGS } from "../../scripts/review-pr.mjs";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -127,7 +128,10 @@ describe("agent developer guardrails", () => {
     // release:check run trips over it.
     expect(gates, "gates must typecheck the test scripts").toMatch(/\btest:scripts:typecheck\b/);
 
-    expect(packageJson.scripts["review:pr"]).toContain("npm run gates:full");
+    // review:pr runs its wrapper, which hands gates:full to autoreview's --parallel-tests.
+    expect(packageJson.scripts["review:pr"]).toBe("node scripts/review-pr.mjs");
+    const parallelTests = AUTOREVIEW_BASE_ARGS.indexOf("--parallel-tests");
+    expect(AUTOREVIEW_BASE_ARGS[parallelTests + 1]).toBe("npm run gates:full");
   });
 
   it("pins the delegation contract fields and standing clauses", () => {

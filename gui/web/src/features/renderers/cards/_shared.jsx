@@ -86,7 +86,9 @@ export function DeltaChip({ value, percent, prefix = "$", size = "md" }) {
   const tone = positive ? "text-success" : "text-destructive";
   const parts = [];
   if (Number.isFinite(value)) {
-    parts.push(`${prefix}${Math.abs(value).toFixed(2)}`);
+    const abs = Math.abs(value);
+    // A sub-cent move (pence on a London listing) would round to 0.00.
+    parts.push(`${prefix}${abs.toFixed(abs > 0 && abs < 0.01 ? 4 : 2)}`);
   }
   if (Number.isFinite(percent)) {
     parts.push(`${Math.abs(percent).toFixed(2)}%`);

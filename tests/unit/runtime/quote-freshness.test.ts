@@ -7,7 +7,11 @@ import {
   extractQuoteStatusSummary,
   findNonLiveQuoteEvidence,
 } from "../../../src/runtime/quote-freshness.js";
-import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../../../src/runtime/quote-notice.js";
+import {
+  OPTION_QUOTE_NOTICE_TYPE,
+  quoteNoticeForRun,
+  quoteNoticeForTurn,
+} from "../../../src/runtime/quote-notice.js";
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
 import holidayClosedFixture from "../../fixtures/yahoo/options-AAPL-holiday-closed.json";
 import regularFixture from "../../fixtures/yahoo/options-AAPL-regular.json";
@@ -104,6 +108,17 @@ function noticeEntry(id: string): SessionEntry {
   } as unknown as SessionEntry;
 }
 
+/** A chain result for `symbol`, fetched at `fetchedAt` (the tool stamps the real clock). */
+async function chainFetchedAt(fixture: unknown, symbol: string, fetchedAt: Date): Promise<unknown> {
+  const result = (await optionChainToolResult(fixture, symbol)) as {
+    content: unknown;
+    details: { symbol: string; freshness: { fetchedAt: string } };
+  };
+  result.details.symbol = symbol;
+  result.details.freshness.fetchedAt = fetchedAt.toISOString();
+  return result;
+}
+
 async function chainEvidence(fixture: unknown): Promise<EvidenceRecord[]> {
   return captureToolEvidence(chainEntries(await optionChainToolResult(fixture)));
 }
@@ -158,20 +173,53 @@ describe("options quote freshness evidence", () => {
 describe("non-live option quote notice", () => {
   it("states the session and that last-session prices are not executable", async () => {
     expect(buildNonLiveQuoteNotice(await chainEvidence(afterHoursFixture))).toBe(
-      "Options market is after hours. Option prices shown are from the last regular session and are not executable now.",
+      "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
   it("explains unquoted bid/ask on a closed market", async () => {
     expect(buildNonLiveQuoteNotice(await chainEvidence(zeroBidAsk(holidayClosedFixture)))).toBe(
-      "Options market is closed. Option bid/ask were not quoted, so recheck prices during regular trading.",
+      "Options market is closed. AAPL option bid/ask were not quoted, so recheck prices during regular trading.",
     );
   });
 
   it("flags live-session quotes served from a stale cache", async () => {
     expect(buildNonLiveQuoteNotice(withStaleCache(await chainEvidence(regularFixture)))).toBe(
-      "Option prices shown came from cached data after a provider error and are not live.",
+      "AAPL option prices shown came from cached data after a provider error and are not live.",
     );
+  });
+
+  it("names three or more non-live symbols as a list", async () => {
+    const evidence = captureToolEvidence([
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "NVDA", SATURDAY), "1"),
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "MSFT", SATURDAY), "2"),
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "AAPL", SATURDAY), "3"),
+    ]);
+    expect(buildNonLiveQuoteNotice(evidence)).toBe(
+      "Options market is after hours. AAPL, MSFT, and NVDA option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("names no symbol when any non-live chain's symbol is unknown, so none is left out", async () => {
+    const [named] = await chainEvidence(afterHoursFixture);
+    const value = named.value as { quoteStatus: Record<string, unknown> };
+    const { symbol: _dropped, ...status } = value.quoteStatus;
+    const unnamed = { ...named, value: { ...value, quoteStatus: status } };
+    expect(buildNonLiveQuoteNotice([named, unnamed])).toBe(
+      "Options market is after hours. Option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("reads the chain symbol from bare tool details", async () => {
+    const result = (await optionChainToolResult(afterHoursFixture)) as { details: unknown };
+    expect(extractQuoteStatusSummary(result.details)?.symbol).toBe("AAPL");
+  });
+
+  it("ignores a chain whose fetch failed", async () => {
+    const [record] = await chainEvidence(afterHoursFixture);
+    const failed = { ...record, value: { ...(record.value as object), outcome: "error" } };
+    expect(findNonLiveQuoteEvidence([failed])).toEqual([]);
+    expect(buildNonLiveQuoteNotice([failed])).toBeUndefined();
   });
 
   it("adds nothing for live evidence or when no chain was fetched", async () => {
@@ -233,7 +281,7 @@ describe("quoteNoticeForTurn", () => {
       assistantText("a2"),
     ];
     expect(quoteNoticeForTurn(entries, SATURDAY)).toBe(
-      "Options market is closed. Option prices shown are from the last regular session and are not executable now.",
+      "Options market is closed. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -247,7 +295,7 @@ describe("quoteNoticeForTurn", () => {
       assistantText("a2"),
     ];
     expect(quoteNoticeForTurn(entries, SATURDAY)).toBe(
-      "Options market is closed. Option prices shown are from the last regular session and are not executable now.",
+      "Options market is closed. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -262,7 +310,7 @@ describe("quoteNoticeForTurn", () => {
     ];
 
     expect(quoteNoticeForTurn(entries, new Date("2026-05-20T20:15:00.000Z"))).toBe(
-      "Options market is after hours. Option prices shown are from the last regular session and are not executable now.",
+      "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -278,7 +326,7 @@ describe("quoteNoticeForTurn", () => {
 
     // Thursday 08:00 ET: pre-market.
     expect(quoteNoticeForTurn(entries, new Date("2026-05-21T12:00:00.000Z"))).toBe(
-      "Options market has not opened yet. Option prices shown are from the last regular session and are not executable now.",
+      "Options market has not opened yet. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -308,7 +356,7 @@ describe("quoteNoticeForTurn", () => {
     };
     // Fetched Monday during the session, reused Tuesday during the session.
     expect(quoteNoticeForTurn(await fetchedAt("2026-05-18T15:00:00.000Z"), REGULAR_SESSION)).toBe(
-      "Option prices shown are from the last regular session and are not executable now.",
+      "AAPL option prices shown are from the last regular session and are not executable now.",
     );
     // Fetched earlier the same session: still live.
     expect(
@@ -327,5 +375,152 @@ describe("quoteNoticeForTurn", () => {
       assistantText("a2"),
     ];
     expect(quoteNoticeForTurn(entries, SATURDAY)).toBeUndefined();
+  });
+
+  it("carries an earlier non-live chain for a routed symbol this turn did not refetch", async () => {
+    // Follow-up about AAPL and MSFT: MSFT gets a fresh live chain, AAPL's
+    // after-hours chain from the first turn is reused without refetching.
+    const entries = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      noticeEntry("n1"),
+      routeEntry("r2", ["AAPL", "MSFT"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      ...chainEntries(await chainFetchedAt(regularFixture, "MSFT", REGULAR_SESSION), "2"),
+      assistantText("a2"),
+    ];
+    expect(quoteNoticeForTurn(entries, REGULAR_SESSION)).toBe(
+      "AAPL option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("does not carry an earlier chain for a symbol this turn refetched", async () => {
+    const entries = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      noticeEntry("n1"),
+      routeEntry("r2", ["AAPL"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      ...chainEntries(await chainFetchedAt(regularFixture, "AAPL", REGULAR_SESSION), "2"),
+      assistantText("a2"),
+    ];
+    expect(quoteNoticeForTurn(entries, REGULAR_SESSION)).toBeUndefined();
+  });
+
+  it("carries each routed symbol's latest chain even when they came from different turns", async () => {
+    // AAPL's non-live chain is two turns back; MSFT's live chain is one turn back.
+    const entries = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      noticeEntry("n1"),
+      routeEntry("r2", ["MSFT"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      ...chainEntries(await chainFetchedAt(regularFixture, "MSFT", REGULAR_SESSION), "2"),
+      assistantText("a2"),
+      routeEntry("r3", ["AAPL", "MSFT"]),
+      systemEntry("s3"),
+      userEntry("u3"),
+      assistantText("a3"),
+    ];
+    expect(quoteNoticeForTurn(entries, REGULAR_SESSION)).toBe(
+      "AAPL option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("names each non-live symbol when several chains are not live", async () => {
+    const entries = [
+      userEntry("u1"),
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "MSFT", SATURDAY), "1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture), "2"),
+    ];
+    expect(quoteNoticeForTurn(entries, SATURDAY)).toBe(
+      "Options market is after hours. AAPL and MSFT option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("matches a routed share-class symbol to an earlier chain recorded with the other separator", async () => {
+    const earlier = [
+      routeEntry("r1", ["BRK-B"]),
+      userEntry("u1"),
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "BRK-B", SATURDAY)),
+      noticeEntry("n1"),
+    ];
+    const followUp = (fetched: SessionEntry[]) => [
+      ...earlier,
+      routeEntry("r2", ["BRK.B"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      ...fetched,
+      assistantText("a2"),
+    ];
+    expect(quoteNoticeForTurn(followUp([]), SATURDAY)).toBe(
+      "Options market is closed. BRK-B option prices shown are from the last regular session and are not executable now.",
+    );
+    // Refetched as BRK.B: the earlier BRK-B chain is the same symbol and is not carried.
+    const live = await chainFetchedAt(regularFixture, "BRK.B", REGULAR_SESSION);
+    expect(quoteNoticeForTurn(followUp(chainEntries(live, "2")), REGULAR_SESSION)).toBeUndefined();
+  });
+});
+
+describe("quoteNoticeForRun", () => {
+  it("judges a session with no user message by every chain in it", async () => {
+    expect(quoteNoticeForTurn(chainEntries(await optionChainToolResult(afterHoursFixture)))).toBe(
+      "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("still carries a routed symbol's chain when the run's own chain names no symbol", async () => {
+    const before = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      routeEntry("r2", ["AAPL"]),
+    ];
+    const [live] = captureToolEvidence(
+      chainEntries(await chainFetchedAt(regularFixture, "AAPL", REGULAR_SESSION), "2"),
+    );
+    const value = live.value as { quoteStatus: Record<string, unknown> };
+    const { symbol: _dropped, ...status } = value.quoteStatus;
+    const unnamed = { ...live, value: { ...value, quoteStatus: status } };
+    // The live chain is not judged stale; the carried AAPL chain still is.
+    expect(quoteNoticeForRun(before, [unnamed], REGULAR_SESSION)).toBe(
+      "AAPL option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("carries an earlier chain for a routed symbol the workflow run did not fetch", async () => {
+    // Routed to MSFT and AAPL; the run fetched only a live MSFT chain.
+    const before = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      noticeEntry("n1"),
+      routeEntry("r2", ["MSFT", "AAPL"]),
+    ];
+    const runEvidence = captureToolEvidence(
+      chainEntries(await chainFetchedAt(regularFixture, "MSFT", REGULAR_SESSION), "2"),
+    );
+    expect(quoteNoticeForRun(before, runEvidence, REGULAR_SESSION)).toBe(
+      "AAPL option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("judges only the run's own chains when it fetched every routed symbol", async () => {
+    const before = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      routeEntry("r2", ["AAPL"]),
+    ];
+    const runEvidence = captureToolEvidence(
+      chainEntries(await chainFetchedAt(regularFixture, "AAPL", REGULAR_SESSION), "2"),
+    );
+    expect(quoteNoticeForRun(before, runEvidence, REGULAR_SESSION)).toBeUndefined();
   });
 });
