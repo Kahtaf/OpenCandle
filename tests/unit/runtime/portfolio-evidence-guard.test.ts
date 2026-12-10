@@ -684,6 +684,76 @@ describe("portfolio workflow absent-evidence guard", () => {
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
   });
 
+  it("completes with one crypto risk notice when the repair still omits the disclosure (#375)", async () => {
+    const table = `| Symbol | Allocation % | Role |
+| --- | --- | --- |
+| VOO | 40% | Core |
+| BND | 30% | Ballast |
+| BTC | 30% | Crypto |`;
+    const harness = startHarness(
+      (prompt) => {
+        switch (stageOf(prompt)) {
+          case "fetch":
+            return {
+              tools: [
+                { tool: "get_stock_quote", args: { symbol: "VOO" }, details: { price: 600 } },
+                { tool: "get_stock_quote", args: { symbol: "BND" }, details: { price: 70 } },
+                {
+                  tool: "get_crypto_price",
+                  args: { id: "bitcoin", symbol: "BTC" },
+                  details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+                },
+              ],
+              text: "Quoted candidates with real prices.",
+            };
+          case "risk":
+            return {
+              tools: [
+                { tool: "analyze_risk", args: { symbol: "VOO" }, details: { volatility: 0.2 } },
+                {
+                  tool: "get_crypto_history",
+                  args: { id: "bitcoin", symbol: "BTC" },
+                  details: {
+                    id: "bitcoin",
+                    symbol: "BTC",
+                    bars: [{ date: "2026-12-05", close: 48_000 }],
+                    maxDrawdown: {
+                      percent: 31.4,
+                      peak: { date: "2026-03-01", price: 70_000 },
+                      trough: { date: "2026-08-01", price: 48_000 },
+                    },
+                  },
+                },
+              ],
+              text: "Risk reviewed.",
+            };
+          default:
+            return { text: `Bottom line: funds plus bitcoin.\n\n${table}` };
+        }
+      },
+      { assetScope: "etfs_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(1);
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    expect(harness.pi.sendMessage).toHaveBeenCalledTimes(1);
+    expect(harness.pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customType: UNMET_REQUEST_NOTICE_TYPE,
+        content: [
+          {
+            type: "text",
+            text: "Crypto risk: cryptocurrency is 30% of this portfolio. In the fetched data, BTC fell 31.4% from its high on 2026-03-01 to 2026-08-01. The answer above does not state this risk; weigh it before investing.",
+          },
+        ],
+      }),
+      { triggerTurn: false },
+    );
+  });
+
   describe("when CoinGecko is down in a mixed stock and crypto run (#357)", () => {
     const tableWithSolPrice = (
       solPrice: string,

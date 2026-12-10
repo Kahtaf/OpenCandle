@@ -987,6 +987,42 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
     ).toEqual([expect.stringContaining("portfolio-level risk figure 15%")]);
   });
 
+  it("reports a crypto disclosure the repair still omits as a notice of the fetched facts", () => {
+    const validation = createPortfolioOutputValidation(fourPositions, "etfs_and_crypto");
+
+    expect(
+      validation.unmetRequest?.(fundsAndCoinsRun(), `Bottom line: funds and coins.\n\n${table}`),
+    ).toBe(
+      "Crypto risk: cryptocurrency is 40% of this portfolio. In the fetched data, BTC fell 31.4% from its high on 2026-03-01 to 2026-08-01; ETH fell 52.75% from its high on 2026-03-01 to 2026-08-01. The answer above does not state this risk; weigh it before investing.",
+    );
+    expect(
+      createPortfolioOutputValidation(twoPositions, "etfs_and_crypto").unmetRequest?.(
+        oneCoinRun("SOL"),
+        `Bottom line: mostly funds.\n\n${oneCoinTable}`,
+      ),
+    ).toBe(
+      "Crypto risk: cryptocurrency is 30% of this portfolio. Its drawdown and volatility could not be measured from the fetched data. The answer above does not state this risk; weigh it before investing.",
+    );
+  });
+
+  it("still fails a repaired answer whose only gaps are not notices", () => {
+    const validation = createPortfolioOutputValidation(fourPositions, "etfs_and_crypto");
+
+    expect(
+      validation.unmetRequest?.(
+        fundsAndCoinsRun(),
+        `Bottom line: funds and coins.\nCrypto is 40% of this portfolio; ETH fell 52.75% peak to trough.\n\n${table}`,
+      ),
+    ).toBeUndefined();
+
+    expect(
+      validation.unmetRequest?.(
+        fundsAndCoinsRun(),
+        `Bottom line: funds and coins.\n\n${table}\n\nPortfolio volatility is about 12%.`,
+      ),
+    ).toBeUndefined();
+  });
+
   it("tells the repair round how to fix a missing disclosure or an unsupported figure", () => {
     const prompt = buildPortfolioRepairPrompt(
       [

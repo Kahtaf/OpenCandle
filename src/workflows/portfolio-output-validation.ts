@@ -244,22 +244,34 @@ export function createPortfolioOutputValidation(
     validate: (rawText, context) => validatePortfolioOutput(rawText, constraints, context),
     repairPrompt: (errors) => buildPortfolioRepairPrompt(errors, constraints, assetScope),
     unmetRequest(context, rawText) {
-      if (!stockBondSplit) return undefined;
-      if (validatePortfolioOutput(rawText, withoutSplit, context).length > 0) return undefined;
-      const { positionCount, maxSinglePositionPct } = constraints;
+      // Only a missed split and a missing crypto disclosure become notices;
+      // any other error left after the repair fails the run.
+      const withoutSplitErrors = validatePortfolioOutput(rawText, withoutSplit, context);
+      if (withoutSplitErrors.some((error) => !error.startsWith(CRYPTO_DISCLOSURE_ERROR)))
+        return undefined;
       const evidence = [...context.priorEvidence, ...context.currentEvidence];
       const assetNames = fetchedAssetNames(evidence);
-      const shares = measureStockBondShares(
-        extractAllocationRows(rawText, assetNames),
-        assetMixes(evidence, assetNames),
-      );
-      // State whether the limits can hold the split, so the notice corrects
-      // an answer that wrongly calls the request impossible (or possible).
-      const capacity = `${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each`;
-      const feasibility = stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)
-        ? `, although ${capacity} can hold it.`
-        : `. ${capacity} cannot hold it when each position is all stocks or all bonds.`;
-      return `The requested ${formatStockBondSplit(stockBondSplit)} split was not met${feasibility} The allocation table holds about ${formatShare(shares.stocks, shares.unclassified)} stocks and ${formatShare(shares.bonds, shares.unclassified)} bonds${unclassifiedNote(shares)}, whatever the answer above says about the split. Check the stock and bond shares before investing.`;
+      const rows = extractAllocationRows(rawText, assetNames);
+      const notices: string[] = [];
+      const splitMissed =
+        stockBondSplit !== undefined &&
+        validatePortfolioOutput(rawText, constraints, context).length > withoutSplitErrors.length;
+      if (splitMissed) {
+        const { positionCount, maxSinglePositionPct } = constraints;
+        const shares = measureStockBondShares(rows, assetMixes(evidence, assetNames));
+        // State whether the limits can hold the split, so the notice corrects
+        // an answer that wrongly calls the request impossible (or possible).
+        const capacity = `${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each`;
+        const feasibility = stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)
+          ? `, although ${capacity} can hold it.`
+          : `. ${capacity} cannot hold it when each position is all stocks or all bonds.`;
+        notices.push(
+          `The requested ${formatStockBondSplit(stockBondSplit)} split was not met${feasibility} The allocation table holds about ${formatShare(shares.stocks, shares.unclassified)} stocks and ${formatShare(shares.bonds, shares.unclassified)} bonds${unclassifiedNote(shares)}, whatever the answer above says about the split. Check the stock and bond shares before investing.`,
+        );
+      }
+      const cryptoNotice = cryptoRiskNotice(rawText, rows, evidence, assetNames);
+      if (cryptoNotice) notices.push(cryptoNotice);
+      return notices.length > 0 ? notices.join(" ") : undefined;
     },
   };
 }
@@ -362,6 +374,42 @@ function cryptoRiskDisclosureError(
   evidence: EvidenceRecord[],
   assetNames: Map<string, string>,
 ): string | undefined {
+  const missing = missingCryptoDisclosure(rawText, rows, evidence, assetNames);
+  if (!missing) return undefined;
+  const downside =
+    missing.facts.length > 0
+      ? `its downside from the fetched data (${missing.facts.join("; ")})`
+      : "that its drawdown and volatility could not be measured from the fetched data";
+  return `${CRYPTO_DISCLOSURE_ERROR}: state in one paragraph before the table that cryptocurrency is ${formatNumber(missing.share)}% of the portfolio and ${downside}`;
+}
+
+/**
+ * The fixed notice for a crypto disclosure the repaired answer still omits,
+ * built from the same facts the check names, so the run can complete with
+ * the risk stated.
+ */
+function cryptoRiskNotice(
+  rawText: string,
+  rows: AllocationRow[],
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): string | undefined {
+  const missing = missingCryptoDisclosure(rawText, rows, evidence, assetNames);
+  if (!missing) return undefined;
+  const downside =
+    missing.facts.length > 0
+      ? `In the fetched data, ${missing.facts.join("; ")}.`
+      : "Its drawdown and volatility could not be measured from the fetched data.";
+  return `Crypto risk: cryptocurrency is ${formatNumber(missing.share)}% of this portfolio. ${downside} The answer above does not state this risk; weigh it before investing.`;
+}
+
+/** The crypto share and coin downside facts, when the table holds coins and no paragraph above it discloses them. */
+function missingCryptoDisclosure(
+  rawText: string,
+  rows: AllocationRow[],
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): { share: number; facts: string[] } | undefined {
   const coinHoldings = new Set<string | undefined>();
   for (const { value } of evidence) {
     if (!isPlainRecord(value) || !CRYPTO_TOOLS.has(String(value.tool))) continue;
@@ -404,13 +452,10 @@ function cryptoRiskDisclosureError(
       );
     });
   if (disclosed) return undefined;
-
-  const facts = coinStats.map(({ row, stats: rowStats }) => coinRiskFact(row.symbol, rowStats));
-  const downside =
-    facts.length > 0
-      ? `its downside from the fetched data (${facts.join("; ")})`
-      : "that its drawdown and volatility could not be measured from the fetched data";
-  return `${CRYPTO_DISCLOSURE_ERROR}: state in one paragraph before the table that cryptocurrency is ${formatNumber(share)}% of the portfolio and ${downside}`;
+  return {
+    share,
+    facts: coinStats.map(({ row, stats: rowStats }) => coinRiskFact(row.symbol, rowStats)),
+  };
 }
 
 function coinRiskFact(symbol: string, stats: RiskStats): string {

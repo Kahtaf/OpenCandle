@@ -1,3 +1,3 @@
 A portfolio request for funds and crypto ("ETFs and crypto", "index funds plus some bitcoin") now keeps both: candidates come from funds and coins, with stock quotes and risk metrics for the funds and crypto price and history for the coins, and the GUI portfolio form offers an "ETFs + Crypto" scope.
-A portfolio that holds crypto now states, above its allocation table, the crypto share of the portfolio and the coins' largest fetched drawdown, and get_crypto_history reports that drawdown.
-A portfolio answer no longer shows a portfolio-level volatility or drawdown figure that no risk tool returned.
+A portfolio that holds crypto now states, above its allocation table, the crypto share of the portfolio and the coins' largest fetched drawdown (or ends with a fixed crypto risk notice when the answer leaves it out), and get_crypto_history reports that drawdown.
+A portfolio answer no longer shows a portfolio-level volatility or drawdown figure unless it is that kind of figure a risk tool returned for a holding named with it.
