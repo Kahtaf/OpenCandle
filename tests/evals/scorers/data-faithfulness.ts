@@ -179,7 +179,7 @@ const ABBREVIATED_LARGE_NUMBER_PATTERN = new RegExp(
 );
 
 /** Percent in response text: optional sign (1) and unsigned digits (2). */
-const PERCENT_PATTERN = new RegExp(`(${SIGN_CHAR_CLASS})?(\\d+(?:\\.\\d+)?)%`, "g");
+const PERCENT_PATTERN = new RegExp(`(${SIGN_CHAR_CLASS})?(${NUMBER_DIGITS})%`, "g");
 
 /**
  * Financial metric patterns: "P/E of 28.5", "ratio of 1.2", "yield of 3.5".
@@ -319,7 +319,7 @@ export function extractFinancialNumbers(text: string): number[] {
   // trailing change noun ("a 2.47% decrease"). An explicit sign wins, using
   // the same minus-sign grammar as tool-result strings.
   for (const m of text.matchAll(PERCENT_PATTERN)) {
-    const magnitude = parseFloat(m[2]);
+    const magnitude = parseFloat(m[2].replace(/,/g, ""));
     const start = m.index ?? 0;
     const sign = m[1] ?? directionForPercent(text, start, start + m[0].length);
     numbers.push(MINUS_SIGN_CHARS.has(sign ?? "") ? -magnitude : magnitude);
@@ -347,7 +347,9 @@ export function extractFinancialNumbers(text: string): number[] {
   // Financial metric patterns: "P/E of 28.5", "market cap of 3.68T"
   for (const m of text.matchAll(FINANCIAL_METRIC_PATTERN)) {
     const [start, end] = m.indices?.[1] ?? [0, 0];
-    if (consumed.some(([from, to]) => start < to && from < end)) continue;
+    // Skip only a value another pattern read in full; a partial overlap means
+    // that pattern read a different number.
+    if (consumed.some(([from, to]) => from <= start && end <= to)) continue;
     numbers.push(parseMagnitude(m[1], m[2]));
   }
 
