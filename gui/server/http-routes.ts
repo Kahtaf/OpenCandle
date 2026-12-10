@@ -1053,7 +1053,12 @@ async function streamAcceptedSseChatRun({
   // token cancel above only reaches the extension input hook, which slash
   // commands such as `/analyze` never pass through.
   const cancelledDuringSetup = runHandle.cancelRequested;
-  if (!prompt.startsWith("/") && !runSessionManager.getSessionName()) {
+  // Name the chat after what the user typed. A workflow command such as
+  // `/analyze AAPL` counts: otherwise the name falls back to Pi's first
+  // message, the expanded internal workflow prompt.
+  const userFacingPrompt =
+    !prompt.startsWith("/") || shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels);
+  if (userFacingPrompt && !runSessionManager.getSessionName()) {
     runSessionManager.appendSessionInfo(prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt);
   }
   const beforeEntries = runSessionManager.getEntries();

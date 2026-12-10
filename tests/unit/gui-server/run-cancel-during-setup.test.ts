@@ -285,6 +285,43 @@ describe("chat-run Stop during setup", () => {
     await vi.waitFor(() => expect(runRegistry.has(newSessionId)).toBe(false));
   });
 
+  it.each([
+    ["an /analyze workflow", "/analyze AAPL", "/analyze AAPL"],
+    ["another slash command", "/help", undefined],
+  ])(
+    "names a new chat stopped during setup after what the user typed for %s",
+    async (_label, prompt, expectedName) => {
+      // An /analyze run used to skip the placeholder name, so the sidebar fell
+      // back to Pi's first message, the expanded internal workflow prompt, and
+      // kept it whenever the run was stopped before a model title (#224).
+      realManager = SessionManager.create(process.cwd(), sessionDir);
+      const newSessionId = realManager.getSessionId();
+      const actionId = `chat-setup-title-${prompt.length}`;
+      const entered = createDeferred<void>();
+      const release = createDeferred<void>();
+      lockGate.entered = () => entered.resolve();
+      lockGate.release = release.promise;
+
+      const runPromise = fetch(`${endpoint}/api/sessions/${newSessionId}/runs`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...trustedHeaders },
+        body: JSON.stringify({ actionId, prompt, sessionId: newSessionId }),
+      });
+      await entered.promise;
+      await fetch(`${endpoint}/api/sessions/${newSessionId}/run-cancel`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...trustedHeaders },
+        body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
+      });
+      release.resolve();
+      await (await runPromise).text();
+
+      expect(promptCalls).toEqual([]);
+      expect(realManager.getSessionName()).toBe(expectedName);
+      await vi.waitFor(() => expect(runRegistry.has(newSessionId)).toBe(false));
+    },
+  );
+
   it("never starts a run whose Stop overtook the run request", async () => {
     const actionId = "chat-stop-overtook-run";
     // Deterministic worst case: the Stop is fully handled before the run
