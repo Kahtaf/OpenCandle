@@ -785,6 +785,27 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
 
   it.each([
     [
+      "naming the coins by ticker",
+      `Bottom line: a balanced mix of funds and coins.\nBTC and ETH are 40% of this portfolio, and ETH fell 52.75% peak to trough in the fetched history.\n\n${table}`,
+    ],
+    [
+      "with the figure on the line after the share",
+      `Bottom line: a balanced mix of funds and coins.\nCrypto is 40% of this portfolio.\nIts riskiest coin, ETH, fell 52.75% peak to trough in the fetched history.\n\n${table}`,
+    ],
+  ])("accepts a crypto disclosure %s", (_case, text) => {
+    expect(validatePortfolioOutput(text, fourPositions, fundsAndCoinsRun())).toEqual([]);
+  });
+
+  it.each([
+    [
+      "with the share in words",
+      `Bottom line: funds and coins.\nCrypto is two fifths of this portfolio; ETH fell 52.75% peak to trough.\n\n${table}`,
+    ],
+    [
+      "in a paragraph apart from the figure",
+      `Bottom line: funds and coins.\nCrypto is 40% of this portfolio.\n\nETH fell 52.75% peak to trough.\n\n${table}`,
+    ],
+    [
       "below the table",
       `Bottom line: funds and coins.\n\n${table}\n\nCrypto risk: crypto is 40% of this portfolio and ETH fell 52.75% peak to trough.`,
     ],
@@ -838,6 +859,11 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
     "Expected max drawdown of 25% in a bad year.",
     "Portfolio volatility is estimated at 30%.",
     "Portfolio volatility is 6.1%.",
+    "Overall portfolio volatility is about 8%, anchored by VOO.",
+    "Overall portfolio drawdown could reach 18.2%, led by VOO.",
+    "This mix should see 12% volatility.",
+    "Total volatility: 12%",
+    "| Metric | Value |\n| --- | --- |\n| Portfolio volatility | 12% |",
   ])("rejects a portfolio-level risk figure no risk tool returned: %s", (summary) => {
     const errors = validatePortfolioOutput(
       `Bottom line: funds and coins.\nCrypto risk: crypto is 40% of this portfolio; ETH fell 52.75% peak to trough.\n\n${table}\n\n${summary}`,
@@ -847,7 +873,7 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
 
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("portfolio-level risk figure");
-    expect(errors[0]).toMatch(/\b(?:12|25|30|6\.1)%/);
+    expect(errors[0]).toMatch(/\b(?:12|25|30|6\.1|8|18\.2)%/);
   });
 
   it.each([
@@ -856,6 +882,7 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
     "Overall portfolio risk:\n- Invalidation: revisit if the portfolio drawdown exceeds 15%.",
     "Overall portfolio risk:\n- A portfolio-level volatility figure is not available from the tools.",
     "Overall, the largest drawdown the tools measured was 52.75%, for ETH.",
+    "Overall drawdown: VOO volatility is 18.2%.",
     "Overall drawdown exposure comes mostly from the 20% ETH position.",
     "Bond funds have far lower volatility than the coins in the 20% slots.",
     "Cryptocurrencies are 40% of the portfolio, with 1y drawdowns of -31.4% (Bitcoin) and -52.75% (Ethereum).",

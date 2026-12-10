@@ -295,8 +295,17 @@ function capturedRiskStats(value: unknown): RiskStats | undefined {
     : undefined;
 }
 
-function riskFigures(stats: RiskStats): number[] {
-  return [stats.volatilityPct, stats.maxDrawdownPct, stats.var95Pct, stats.annualizedReturnPct]
+type RiskKind = "volatility" | "drawdown" | "value_at_risk";
+
+/** A risk tool's figures of one kind; a return is never a risk figure. */
+function riskFigures(stats: RiskStats, kinds: readonly RiskKind[]): number[] {
+  const byKind: Record<RiskKind, number | undefined> = {
+    volatility: stats.volatilityPct,
+    drawdown: stats.maxDrawdownPct,
+    value_at_risk: stats.var95Pct,
+  };
+  return kinds
+    .map((kind) => byKind[kind])
     .filter((figure): figure is number => figure !== undefined)
     .map(Math.abs);
 }
@@ -315,10 +324,10 @@ const DOWNSIDE_TERM =
   /\b(?:drawdowns?|volatil\w*|fell|falls?|fall|declin\w*|drops?|dropped|peak[- ]to[- ]trough|los[es]|loss\w*)\b/i;
 
 /**
- * A table that holds cryptocurrency needs a prominent disclosure: one line
- * above the allocation table naming the crypto share of the portfolio and the
- * coins' downside, citing a drawdown or volatility figure a tool returned for
- * a coin when one did. The check reads the table and the captured evidence,
+ * A table that holds cryptocurrency needs a prominent disclosure: one
+ * paragraph above the allocation table naming crypto (or the table's own
+ * coins), the crypto share of the portfolio and the coins' downside, citing a
+ * drawdown or volatility figure a tool returned for a coin when one did. The check reads the table and the captured evidence,
  * so the error names the exact facts the repair must state.
  */
 function cryptoRiskDisclosureError(
@@ -342,15 +351,26 @@ function cryptoRiskDisclosureError(
     const rowStats = stats.get(row.holding);
     return rowStats ? [{ row, stats: rowStats }] : [];
   });
-  const coinFigures = coinStats.flatMap(({ stats: rowStats }) => riskFigures(rowStats));
+  const coinFigures = coinStats.flatMap(({ stats: rowStats }) =>
+    riskFigures(rowStats, ["volatility", "drawdown"]),
+  );
+  // The portfolio's own coins, by every name the table and the tools used.
+  const coinNames = [...assetNames]
+    .filter(([, holding]) => coinRows.some((row) => row.holding === holding))
+    .map(([name]) => name)
+    .concat(coinRows.map((row) => row.symbol.toLowerCase()));
+  const namesCrypto = (text: string) =>
+    CRYPTO_TERM.test(text) || coinNames.some((name) => namesWord(text, name));
 
   const tableStart = Math.min(...rows.map((row) => row.line));
   const disclosed = rawText
     .split("\n")
     .slice(0, tableStart)
-    .some((line) => {
-      if (!CRYPTO_TERM.test(line) || !DOWNSIDE_TERM.test(line)) return false;
-      const percents = statedPercents(line);
+    .join("\n")
+    .split(/\n\s*\n/)
+    .some((paragraph) => {
+      if (!namesCrypto(paragraph) || !DOWNSIDE_TERM.test(paragraph)) return false;
+      const percents = statedPercents(paragraph);
       if (!percents.some((percent) => near(percent, share, 0.5))) return false;
       return (
         coinFigures.length === 0 ||
@@ -364,7 +384,7 @@ function cryptoRiskDisclosureError(
     facts.length > 0
       ? `its downside from the fetched data (${facts.join("; ")})`
       : "that its drawdown and volatility could not be measured from the fetched data";
-  return `${CRYPTO_DISCLOSURE_ERROR}: state in one sentence before the table that cryptocurrency is ${formatNumber(share)}% of the portfolio and ${downside}`;
+  return `${CRYPTO_DISCLOSURE_ERROR}: state in one paragraph before the table that cryptocurrency is ${formatNumber(share)}% of the portfolio and ${downside}`;
 }
 
 function coinRiskFact(symbol: string, stats: RiskStats): string {
@@ -379,11 +399,14 @@ function coinRiskFact(symbol: string, stats: RiskStats): string {
   return parts.join(", ");
 }
 
-const RISK_FIGURE_TERM =
-  /\b(?:volatility|standard deviation|std\.?\s*dev\w*|drawdowns?|value at risk|VaR)\b/i;
+/** Risk terms and the kind of tool figure each one names. */
+const RISK_TERMS: ReadonlyArray<[RegExp, RiskKind]> = [
+  [/\b(?:volatility|standard deviation|std\.?\s*dev\w*)\b/gi, "volatility"],
+  [/\bdrawdowns?\b/gi, "drawdown"],
+  [/\bvalue at risk\b/gi, "value_at_risk"],
+  [/\bVaR\b/g, "value_at_risk"],
+];
 const PORTFOLIO_WIDE = /\b(?:portfolio|overall|blended|weighted|combined|aggregate)\b/i;
-const ESTIMATE_MARKER =
-  /~|≈|\b(?:estimated|estimate|expected|projected|approximate(?:ly)?|roughly|about|around)\b/i;
 const THRESHOLD_LEAD =
   /(?:\b(?:exceeds?|exceeding|above|below|beyond|more than|less than|over|under|if|limit|cap|threshold|trigger)\b|[<>])[^%]{0,20}$/i;
 
@@ -392,12 +415,33 @@ const ALLOCATION_TAIL =
   /^%\s+(?:(?:in|into|to)\b|(?:of\s+)?(?:(?:the|this|a|an|each)\s+)?(?:[\w.-]+\s+){0,2}?(?:positions?|allocations?|weights?|sleeves?|stakes?|shares?|slots?|holdings?|portfolio)\b)/i;
 
 /**
- * Portfolio-level volatility or drawdown figures in the answer. No tool
- * returns a portfolio-level figure, so a figure stated as the portfolio's or
- * as an estimate must be one a risk tool returned for a holding the same line
- * names; otherwise the model made it up. Thresholds ("if the drawdown exceeds
- * 15%") and allocation statements ("the 20% ETH position") are not claims
- * about measured risk.
+ * The kind of risk the percent at `index` states: the nearest risk term up to
+ * 40 characters before it or 25 after it, or undefined when none is near.
+ */
+function riskKindAt(line: string, index: number, length: number): RiskKind | undefined {
+  let nearest: { distance: number; kind: RiskKind } | undefined;
+  for (const [term, kind] of RISK_TERMS) {
+    for (const match of line.matchAll(term)) {
+      const start = match.index;
+      const end = start + match[0].length;
+      const distance = end <= index ? index - end : start - (index + length);
+      const limit = end <= index ? 40 : 25;
+      if (distance < 0 || distance > limit) continue;
+      if (!nearest || distance < nearest.distance) nearest = { distance, kind };
+    }
+  }
+  return nearest?.kind;
+}
+
+/**
+ * Volatility, drawdown or value-at-risk figures that are not a named
+ * holding's own. No tool returns a portfolio-level figure, so a risk figure on
+ * a line naming no holding, or one stated for the portfolio as a whole, must
+ * be the figure of the same kind a risk tool returned for a holding the same
+ * line names; otherwise the model made it up. A line naming a holding without
+ * a portfolio-wide word is that holding's figure. Allocation table rows,
+ * thresholds ("if the drawdown exceeds 15%") and allocation statements ("the
+ * 20% ETH position") are not claims about measured risk.
  */
 function unsupportedPortfolioRiskFigures(
   rawText: string,
@@ -407,57 +451,42 @@ function unsupportedPortfolioRiskFigures(
 ): string[] {
   const statsByHolding = riskStatsByHolding(evidence, assetNames);
   const allocations = rows.map((row) => row.percent);
+  const rowLines = new Set(rows.map((row) => row.line));
   const names = new Map<string, string>(assetNames);
   for (const row of rows) names.set(row.symbol.toLowerCase(), row.holding);
   const errors: string[] = [];
-  let heading = "";
-  for (const line of rawText.split("\n")) {
+  rawText.split("\n").forEach((line, lineIndex) => {
+    if (rowLines.has(lineIndex)) return;
     const trimmed = line.trim();
-    if (trimmed.startsWith("|")) continue;
-    if (isHeadingLine(trimmed)) heading = trimmed;
-    if (!RISK_FIGURE_TERM.test(trimmed)) continue;
-    const portfolioWide = PORTFOLIO_WIDE.test(trimmed);
     const namedHoldings = new Set(
       [...names].filter(([name]) => namesWord(trimmed, name)).map(([, holding]) => holding),
     );
-    if (namedHoldings.size > 0 && !portfolioWide) continue;
-    if (!portfolioWide && !PORTFOLIO_WIDE.test(heading) && !ESTIMATE_MARKER.test(trimmed)) continue;
-    const namedFigures = [...namedHoldings].flatMap((holding) => {
-      const stats = statsByHolding.get(holding);
-      return stats ? riskFigures(stats) : [];
-    });
+    if (namedHoldings.size > 0 && !PORTFOLIO_WIDE.test(trimmed)) return;
     for (const match of trimmed.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%/g)) {
       const index = match.index;
-      const before = trimmed.slice(Math.max(0, index - 40), index);
-      const after = trimmed.slice(index, index + match[0].length + 25);
-      if (!RISK_FIGURE_TERM.test(before) && !RISK_FIGURE_TERM.test(after)) continue;
-      if (THRESHOLD_LEAD.test(before)) continue;
+      const kind = riskKindAt(trimmed, index, match[0].length);
+      if (!kind) continue;
+      if (THRESHOLD_LEAD.test(trimmed.slice(Math.max(0, index - 40), index))) continue;
       const figure = Number(match[1]);
       const tail = trimmed.slice(index + match[1].length).trimStart();
       if (ALLOCATION_TAIL.test(tail) && allocations.some((share) => near(share, figure, 0.01)))
         continue;
+      const namedFigures = [...namedHoldings].flatMap((holding) => {
+        const stats = statsByHolding.get(holding);
+        return stats ? riskFigures(stats, [kind]) : [];
+      });
       if (namedFigures.some((toolFigure) => near(toolFigure, figure))) continue;
       errors.push(
-        `${PORTFOLIO_RISK_FIGURE_ERROR} ${formatNumber(figure)}% matches no risk tool result for a holding named on that line ("${trimmed}"); remove it, or state the per-holding volatility and drawdown the risk tools returned`,
+        `${PORTFOLIO_RISK_FIGURE_ERROR} ${formatNumber(figure)}% matches no ${kind.replace(/_/g, " ")} a risk tool returned for a holding named on that line ("${trimmed}"); remove it, or state the per-holding volatility and drawdown the risk tools returned`,
       );
     }
-  }
+  });
   return errors;
 }
 
 /** Whether `line` contains `word` with no letter or digit on either side. */
 function namesWord(line: string, word: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(word)}(?:$|[^a-z0-9])`, "i").test(line);
-}
-
-/** A markdown heading, a bold label line, or a short line ending in a colon. */
-function isHeadingLine(line: string): boolean {
-  return (
-    /^#{1,6}\s/.test(line) ||
-    /^\*\*[^*]+\*\*:?$/.test(line) ||
-    /^\*\*[^*]+:\*\*$/.test(line) ||
-    (line.length <= 60 && /:$/.test(line) && !/^[-*]\s/.test(line))
-  );
 }
 
 function escapeRegExp(value: string): string {

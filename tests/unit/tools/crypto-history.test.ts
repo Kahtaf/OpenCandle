@@ -1,7 +1,7 @@
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
-import { cryptoHistoryTool } from "../../../src/tools/market/crypto-history.js";
+import { candleDrawdown, cryptoHistoryTool } from "../../../src/tools/market/crypto-history.js";
 
 describe("get_crypto_history tool", () => {
   const originalFetch = globalThis.fetch;
@@ -69,6 +69,31 @@ describe("get_crypto_history tool", () => {
     expect(text).toContain(
       "Largest peak-to-trough decline in these candles: -29.17% (high 120.00 on 2026-01-02 to low 85.00 on 2026-01-04)",
     );
+  });
+
+  it("never pairs a candle's own high with its own low (#375)", () => {
+    const bar = (date: string, high: number, low: number) => ({
+      date,
+      open: low,
+      high,
+      low,
+      close: high,
+      volume: 0,
+    });
+    // Day 2 spans 200 down to 100 inside one candle; only day 3's low of 180
+    // falls after the 200 high, a 10% decline.
+    expect(
+      candleDrawdown([
+        bar("2026-01-01", 100, 95),
+        bar("2026-01-02", 200, 100),
+        bar("2026-01-03", 190, 180),
+      ]),
+    ).toEqual({
+      percent: 10,
+      peak: { date: "2026-01-02", price: 200 },
+      trough: { date: "2026-01-03", price: 180 },
+    });
+    expect(candleDrawdown([bar("2026-01-01", 200, 50)])).toBeUndefined();
   });
 
   it("labels its candles with the coin id and the symbol the caller shows", async () => {
