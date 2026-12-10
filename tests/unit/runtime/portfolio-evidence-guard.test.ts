@@ -918,7 +918,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
           {
             type: "text",
             text: expect.stringMatching(
-              /^The requested 60% stocks \/ 40% bonds split was not met\. The allocation table holds about 80% stocks and 20% bonds/,
+              /^The requested 60% stocks \/ 40% bonds split was not met, although \d+ positions capped at \d+% each can hold it\. The allocation table holds about 80% stocks and 20% bonds/,
             ),
           },
         ],

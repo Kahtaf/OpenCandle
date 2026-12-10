@@ -640,7 +640,7 @@ describe("validatePortfolioOutput", () => {
 | BND | 10% |`;
 
       expect(sixPositions.unmetRequest?.(issueRun, allEquity)).toBe(
-        "The requested 60% stocks / 40% bonds split was not met. The allocation table holds about 90% stocks and 10% bonds, whatever the answer above says about the split. Check the stock and bond shares before investing.",
+        "The requested 60% stocks / 40% bonds split was not met, although 6 positions capped at 20% each can hold it. The allocation table holds about 90% stocks and 10% bonds, whatever the answer above says about the split. Check the stock and bond shares before investing.",
       );
       expect(
         sixPositions.unmetRequest?.(issueRun, allEquity.replace("| BND | 10% |", "")),

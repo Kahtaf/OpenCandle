@@ -225,10 +225,13 @@ export function createPortfolioOutputValidation(
         extractAllocationRows(rawText, assetNames),
         assetMixes(evidence, assetNames),
       );
-      const cannotHold = stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)
-        ? ""
-        : ` ${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each cannot hold it when each position is all stocks or all bonds.`;
-      return `The requested ${formatStockBondSplit(stockBondSplit)} split was not met.${cannotHold} The allocation table holds about ${formatShare(shares.stocks, shares.unclassified)} stocks and ${formatShare(shares.bonds, shares.unclassified)} bonds${unclassifiedNote(shares)}, whatever the answer above says about the split. Check the stock and bond shares before investing.`;
+      // State whether the limits can hold the split, so the notice corrects
+      // an answer that wrongly calls the request impossible (or possible).
+      const capacity = `${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each`;
+      const feasibility = stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)
+        ? `, although ${capacity} can hold it.`
+        : `. ${capacity} cannot hold it when each position is all stocks or all bonds.`;
+      return `The requested ${formatStockBondSplit(stockBondSplit)} split was not met${feasibility} The allocation table holds about ${formatShare(shares.stocks, shares.unclassified)} stocks and ${formatShare(shares.bonds, shares.unclassified)} bonds${unclassifiedNote(shares)}, whatever the answer above says about the split. Check the stock and bond shares before investing.`;
     },
   };
 }
