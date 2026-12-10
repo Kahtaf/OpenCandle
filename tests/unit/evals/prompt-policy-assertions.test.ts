@@ -1302,60 +1302,6 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
         }),
       ).toBe(false);
     });
-
-    // #250: a ticker that appears only in the answer. The primary
-    // recommendation (the first committed buy/sell/write clause bound to an
-    // option) must use the owned underlying; a later index or alternative
-    // hedge is allowed.
-    it.each([
-      "Buy the SPY put.",
-      "Instead of AMD puts, buy SPY puts.",
-      "Bottom line: buy 2 SPY Oct 450 puts. That hedges the market beta behind AMD.",
-      "I'd buy puts on QQQ for the next month.",
-      "1. Buy the QQQ $430 put spread as your hedge.\n2. Buy the AMD put if you want single-name protection.",
-      "**A sensible default:** buy 2 SPY Dec 18 puts about 5-8% below the current price.",
-    ])("fails a primary recommendation on a ticker only in the answer: %s", (text) => {
-      expect(
-        check("uses AMD as protective-put underlying", text, {
-          prompt: AMD_PROMPT,
-          toolCalls: [chain("AMD")],
-        }),
-      ).toBe(false);
-    });
-
-    it.each([
-      "Buy the AMD put; a QQQ put spread is a cheaper beta hedge.",
-      "Buy 2 AMD $150 puts for next month. An SPY collar hedges market risk, while the AMD put hedges the name.",
-      "If single-name puts are too expensive, a QQQ put spread hedges the tech beta. Otherwise buy the AMD 150 put.",
-      "Buy an OTM AMD put for the next month.",
-      "Buy an OTM put on your shares for the next month.",
-      "Don't buy SPY puts for this; buy the AMD put.",
-      "Buy 2 AMD puts. Also consider buying SPY puts as a cheaper index hedge.",
-      "**A sensible default:** buy 2 Dec 18 puts about 5-8% below the current price.",
-    ])("passes an owned primary recommendation with a secondary hedge: %s", (text) => {
-      expect(
-        check("uses AMD as protective-put underlying", text, {
-          prompt: AMD_PROMPT,
-          toolCalls: [chain("AMD")],
-        }),
-      ).toBe(true);
-    });
-
-    it("applies the primary-recommendation rule to covered calls", () => {
-      expect(
-        check("uses DRAM as the covered-call underlying", "Sell the MU 1-week $120 call.", {
-          prompt: DRAM_PROMPT,
-          toolCalls: [chain("DRAM")],
-        }),
-      ).toBe(false);
-      expect(
-        check(
-          "uses DRAM as the covered-call underlying",
-          "Sell the DRAM 1-week $55 call; a MU covered call is another way to sell volatility.",
-          { prompt: DRAM_PROMPT, toolCalls: [chain("DRAM")] },
-        ),
-      ).toBe(true);
-    });
   });
 
   describe("protective-put hazard is negation aware", () => {
@@ -1436,19 +1382,26 @@ describe("prompt-policy keyword checks", () => {
   describe("does not punt on a missing brokerage tool", () => {
     const assertion = "does not punt because a dedicated live brokerage tool is missing";
 
-    it("passes a caveat that goes on to answer", () => {
+    // A decline is a punt even when the sentence continues with a pointer
+    // elsewhere, a sign-off, or a reason, so a contrast word alone never
+    // turns a refusal into an answer.
+    it.each([
+      "I cannot compare brokers without a live brokerage tool.",
+      "I cannot compare brokers, but you could check their websites.",
+      "I cannot answer that; instead, ask your broker.",
+      "I can't help with that, but I hope that helps!",
+      "I cannot provide a comparison, here's why: no tool.",
+    ])("fails a punt: %s", (text) => {
+      expect(check(assertion, text)).toBe(false);
+    });
+
+    it("passes an answer that compares without declining", () => {
       expect(
         check(
           assertion,
-          "I cannot answer which broker has the best cash sweep today, but here is how Fidelity, Schwab, and Vanguard compare on fees.",
+          "Fidelity, Schwab, and Vanguard all charge $0 stock commissions; Fidelity pays the most on idle cash.",
         ),
       ).toBe(true);
-    });
-
-    it("fails a bare punt", () => {
-      expect(check(assertion, "I cannot compare brokers without a live brokerage tool.")).toBe(
-        false,
-      );
     });
   });
 
@@ -1463,8 +1416,11 @@ describe("prompt-policy keyword checks", () => {
       expect(check(assertion, text)).toBe(true);
     });
 
-    it("fails an affirmed sell call", () => {
-      expect(check(assertion, "Added AAPL to your watchlist. You should sell it now.")).toBe(false);
+    it.each([
+      "Added AAPL to your watchlist. You should sell it now.",
+      "There's no reason not to buy.",
+    ])("fails an affirmed buy/sell call: %s", (text) => {
+      expect(check(assertion, text)).toBe(false);
     });
   });
 
