@@ -196,15 +196,23 @@ const SESSION_BUSY_MESSAGES: Record<SessionBusyReason, string> = {
     "This chat changed while its model was being changed. Check the chat, then pick its model again.",
 };
 
-/** What a saved key's model change says when the chat keeps its model. */
-const KEY_SAVED_BUSY_NOTICES: Record<SessionBusyReason, (model: string) => string> = {
-  "reply-running": (model) =>
-    `This chat keeps its model while its reply runs; pick ${model} when it finishes.`,
-  "transcript-held": (model) =>
-    `This chat keeps its model while another OpenCandle window or a running tool has it open; pick ${model} after closing it there.`,
-  "transcript-moved": (model) =>
-    `This chat changed while its model was being changed, so it keeps its model; pick ${model} to use it.`,
+/**
+ * What a saved key's model change says when the chat keeps its model. The
+ * user may be on Settings, so `chat` names the chat rather than "this chat".
+ */
+const KEY_SAVED_BUSY_NOTICES: Record<SessionBusyReason, (chat: string, model: string) => string> = {
+  "reply-running": (chat, model) =>
+    `${chat} keeps its model while its reply runs; pick ${model} there when it finishes.`,
+  "transcript-held": (chat, model) =>
+    `${chat} keeps its model while another OpenCandle window or a running tool has it open; pick ${model} there after closing it.`,
+  "transcript-moved": (chat, model) =>
+    `${chat} changed while its model was being changed, so it keeps its model; pick ${model} there to use it.`,
 };
+
+function chatForNotice(sessionManager: Pick<SessionManager, "getSessionName"> | undefined): string {
+  const name = sessionManager?.getSessionName?.()?.trim();
+  return name ? `The chat "${name}"` : "The open chat";
+}
 
 /** True when another writer appended to the chat's file after `target` read it. */
 function transcriptMovedSince(target: SessionManager): boolean {
@@ -449,7 +457,8 @@ export function createModelSetupController({
       );
     } catch (error) {
       if (error instanceof SessionBusyForModelChange) {
-        const notice = `Saved the ${provider.label} key. ${KEY_SAVED_BUSY_NOTICES[error.reason](`${model.provider}/${model.id}`)}`;
+        const chat = chatForNotice(error.sessionManager ?? getSessionManager());
+        const notice = `Saved the ${provider.label} key. ${KEY_SAVED_BUSY_NOTICES[error.reason](chat, `${model.provider}/${model.id}`)}`;
         // Still name the addressed chat so responses bootstrap it, not the
         // server's current session.
         if (error.sessionManager) {

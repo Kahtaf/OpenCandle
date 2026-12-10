@@ -536,6 +536,7 @@ describe("GUI model setup", () => {
       const setModel = vi.fn(async () => {});
       const broadcastState = vi.fn();
       const other = SessionManager.inMemory();
+      other.appendSessionInfo("Rate check");
       const controller = createModelSetupController({
         role: "writer",
         getSession: () =>
@@ -564,15 +565,50 @@ describe("GUI model setup", () => {
       );
 
       // The HTTP response must bootstrap the chat on screen, not the current one,
-      // and say why the chat kept its model (issue #386).
+      // and say which chat kept its model and why (issue #386): the user may
+      // be on Settings, not in the chat.
       expect(target).toEqual({
         current: false,
         sessionManager: other,
         notice:
-          "Saved the Google Gemini key. This chat keeps its model while its reply runs; pick google/gemini-2.5-flash when it finishes.",
+          'Saved the Google Gemini key. The chat "Rate check" keeps its model while its reply runs; pick google/gemini-2.5-flash there when it finishes.',
       });
       expect(other.buildSessionContext().model).toBeNull();
       expect(broadcastState).not.toHaveBeenCalled();
+    });
+
+    it("says why a saved key left the server's current chat on its model while it replies", async () => {
+      const preferred = model("google", "gemini-2.5-flash");
+      const setModel = vi.fn(async () => {});
+      const current = SessionManager.inMemory();
+      const controller = createModelSetupController({
+        role: "writer",
+        getSession: () =>
+          ({
+            modelRuntime: {
+              login: async () => {},
+              getAvailableSnapshot: () => [preferred],
+              hasConfiguredAuth: () => true,
+              getModel: () => preferred,
+              refresh: async () => {},
+            },
+            setModel,
+            settingsManager: SettingsManager.inMemory(),
+          }) as never,
+        getSessionManager: () => current,
+        broadcastState: vi.fn(),
+        settingsManager: SettingsManager.inMemory(),
+        hasActiveRun: (id) => id === current.getSessionId(),
+      });
+
+      const target = await controller.handleSaveModelApiKey("google", "gem-key");
+
+      expect(target).toEqual({
+        current: true,
+        notice:
+          "Saved the Google Gemini key. The open chat keeps its model while its reply runs; pick google/gemini-2.5-flash there when it finishes.",
+      });
+      expect(setModel).not.toHaveBeenCalled();
     });
 
     it("rejects a model without a configured key for a non-current session", async () => {
@@ -795,7 +831,7 @@ describe("GUI model setup", () => {
       const target = await controller.handleSaveModelApiKey("openai", "sk-test", sessionId);
 
       expect(target.notice).toMatch(
-        /^Saved the OpenAI key\. This chat keeps its model while another OpenCandle window or a running tool has it open; pick openai\/.+ after closing it there\.$/,
+        /^Saved the OpenAI key\. The open chat keeps its model while another OpenCandle window or a running tool has it open; pick openai\/.+ there after closing it\.$/,
       );
       expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
       expect(readWriterLock(file)?.pid).toBe(otherPid);
@@ -810,7 +846,7 @@ describe("GUI model setup", () => {
       const target = await controller.handleSaveModelApiKey("openai", "sk-test", sessionId);
 
       expect(target.notice).toMatch(
-        /^Saved the OpenAI key\. This chat changed while its model was being changed, so it keeps its model; pick openai\/.+ to use it\.$/,
+        /^Saved the OpenAI key\. The open chat changed while its model was being changed, so it keeps its model; pick openai\/.+ there to use it\.$/,
       );
       expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
     });
