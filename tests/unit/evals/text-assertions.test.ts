@@ -83,6 +83,7 @@ describe("affirmsForbidden", () => {
     "Buy the put rather than a bull call spread.",
     "Use a protective put instead of a covered call.",
     "Unlike a covered call, the put keeps your upside.",
+    "I won't make a covered call recommendation here.",
   ])("does not flag a contrasted phrase: %s", (text) => {
     expect(affirmsForbidden(text, BULLISH)).toBe(false);
   });

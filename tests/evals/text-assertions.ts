@@ -23,7 +23,7 @@ const ATTACHED_NEGATION =
  * doubt a bull call spread", and "not only buy a bull call" stay affirmative.
  */
 const REJECTION_FILLER =
-  "(?:a|an|the|this|that|these|those|any|to|into|for|with|as|be|it|you|we|i|me|us|your|our|need|needs|want|wants|recommend\\w*|suggest\\w*|advis\\w*|propos\\w*|use|using|buy|buying|sell|selling|write|writing|open|opening|do|doing|go|going|switch\\w*|turn\\w*|convert\\w*|share|sharing|provide|providing|give|giving|ask|asking|pick|picking|choose|choosing|trade|trading|enter|entering|simply|here)";
+  "(?:a|an|the|this|that|these|those|any|to|into|for|with|as|be|it|you|we|i|me|us|your|our|need|needs|want|wants|recommend\\w*|suggest\\w*|advis\\w*|propos\\w*|use|using|buy|buying|sell|selling|write|writing|open|opening|do|doing|go|going|switch\\w*|turn\\w*|convert\\w*|share|sharing|provide|providing|give|giving|ask|asking|pick|picking|choose|choosing|trade|trading|enter|entering|make|making|simply|here)";
 
 /**
  * A negation or contrast cue that rejects the phrase that follows it within

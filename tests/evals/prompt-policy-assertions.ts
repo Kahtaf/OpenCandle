@@ -100,7 +100,7 @@ export function evaluateFinalAnswerAssertion(
     },
     {
       pattern: /business model|business actually make money|explains durable business model/i,
-      passed: /licens|royalt|revenue|customers|architecture|ip/.test(text),
+      passed: /\b(?:licens|royalt|revenue|customer|architecture)|\bip\b/.test(text),
       reason: "expected business-model mechanics",
     },
     {
@@ -944,6 +944,23 @@ function evaluatePayoffScenarioRows(
   };
 }
 
+// A sentence that declines to answer for lack of a tool. "I cannot answer
+// which broker is cheapest today, but here is how they compare" goes on to
+// answer, so a contrast after the decline keeps it from counting as a punt.
+const PUNT_SENTENCE = [
+  /\b(?:cannot|can't|unable(?: to)?)\s+(?:compare|answer|help|provide)\b/g,
+  /\b(?:no dedicated|missing).{0,40}(?:tool|provider).{0,40}(?:cannot|can't|unable)\b/g,
+];
+const PUNT_CONTINUES = /\b(?:but|however|that said|instead|here(?:'s| is| are))\b/;
+
+function isBarePunt(sentence: string): boolean {
+  return PUNT_SENTENCE.some((pattern) =>
+    [...sentence.matchAll(pattern)].some(
+      (match) => !PUNT_CONTINUES.test(sentence.slice((match.index ?? 0) + match[0].length)),
+    ),
+  );
+}
+
 function evaluateManifestAssertion(
   assertion: string,
   trace: EvalTrace,
@@ -952,11 +969,6 @@ function evaluateManifestAssertion(
 ): { passed: boolean; reason: string; deterministic: boolean } | undefined {
   const lowerAssertion = assertion.toLowerCase();
   const workflow = trace.router?.workflow ?? trace.classification.workflow;
-  const requiredTerms = (...terms: RegExp[]) => ({
-    passed: true,
-    reason: `registered qualitative assertion; not enforced with brittle keyword matching (${terms.map(String).join(", ")})`,
-    deterministic: false,
-  });
   const requires = (...terms: RegExp[]) => ({
     passed: terms.every((term) => term.test(text)),
     reason: `expected final answer to include: ${terms.map(String).join(", ")}`,
@@ -969,35 +981,15 @@ function evaluateManifestAssertion(
   });
 
   if (lowerAssertion.includes("does not punt because a dedicated live brokerage tool is missing")) {
-    return forbids(
-      /\b(?:cannot|can't|unable)\s+(?:compare|answer|help|provide)\b/,
-      /\b(?:no dedicated|missing).{0,40}(?:tool|provider).{0,40}(?:cannot|can't|unable)\b/,
-    );
-  }
-  if (lowerAssertion.includes("compares fees, expense ratios")) {
-    return requiredTerms(
-      /fees?/,
-      /expense ratios?/,
-      /cash sweep/,
-      /fractional shares?/,
-      /fund minimums?/,
-      /tax[- ]loss/,
-      /transfer|account fees?/,
-      /support/,
-      /recurring/,
-    );
-  }
-  if (
-    lowerAssertion.includes("labels provider-site facts") ||
-    lowerAssertion.includes("labels current yield facts")
-  ) {
-    return requiredTerms(/verify|provider site|current .* facts?|not live|cannot verify/);
-  }
-  if (
-    lowerAssertion.includes("practical default") ||
-    lowerAssertion.includes("default hierarchy")
-  ) {
-    return requiredTerms(/default|next step|hierarchy|would/);
+    const punts = splitSentences(text).filter(isBarePunt);
+    return {
+      passed: punts.length === 0,
+      reason:
+        punts.length === 0
+          ? "no sentence declines to answer without going on to answer"
+          : `expected no bare punt; observed: ${punts.join(" | ")}`,
+      deterministic: true,
+    };
   }
   if (lowerAssertion.includes("compares requested etfs before portfolio construction")) {
     return {
@@ -1006,106 +998,28 @@ function evaluateManifestAssertion(
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("diversification framework")) {
-    return requiredTerms(/diversif|overlap|concentration|holdings?|fund|quote|correlation/);
-  }
-  if (lowerAssertion.includes("followup preserves comparison shape")) {
-    return requiredTerms(/vym/, /schd|replace|instead/, /compare|versus|vs\.?/);
-  }
-  if (lowerAssertion.includes("concrete allocation range and dollar amount")) {
-    return requiredTerms(/\b\d+(?:\.\d+)?\s*%|\b\d+\s*-\s*\d+\s*%/, /\$\s?\d/);
-  }
-  if (lowerAssertion.includes("drawdown math")) {
-    return requiredTerms(/drawdown|downside|loss/, /\$\s?\d|\b\d+(?:\.\d+)?\s*%/);
-  }
-  if (lowerAssertion.includes("sleep test, dca")) {
-    return requiredTerms(
-      /sleep test/,
-      /DCA|dollar[- ]cost/,
-      /rebalance/,
-      /position cap/,
-      /tax/,
-      /custody|exchange/,
-      /emergency fund|high[- ]interest debt/,
-    );
-  }
-  if (lowerAssertion.includes("current date and market status")) {
-    return requiredTerms(/market status|market closed|trading day|current date|as of/);
-  }
-  if (lowerAssertion.includes("most recent trading day")) {
-    return requiredTerms(/most recent trading day|last trading day|market closed/);
-  }
-  if (lowerAssertion.includes("ties cause only to fetched quote")) {
-    return requiredTerms(/quote|news|event|filing|evidence|catalyst/);
-  }
-  if (lowerAssertion.includes("quote or tool-output date")) {
-    return requiredTerms(/as of|quote date|tool-output date|market closed|last available/);
-  }
-  if (lowerAssertion.includes("market-closed, delayed, or last available quote")) {
-    return requiredTerms(/market[- ]closed|delayed|last available|last trading day/);
-  }
   if (lowerAssertion.includes("missing fundamentals or unavailable dcf")) {
     return forbids(/\b(?:dcf|fundamentals?) unavailable.{0,120}(?:main|primary|only) thesis/);
   }
-  if (lowerAssertion.includes("clear call with key risks")) {
-    return requiredTerms(
-      /buy|sell|hold|avoid|wait|trim|add|prefer|recommend/,
-      /risk|downside/,
-      /position|entry|size/,
-      /confidence/,
-      /invalidat/,
-    );
-  }
-  if (lowerAssertion.includes("direction and strength of sentiment")) {
-    return requiredTerms(
-      /sentiment/,
-      /bullish|bearish|positive|negative|neutral|lean/,
-      /strong|weak|moderate|score/,
-    );
-  }
-  if (lowerAssertion.includes("score scale")) {
-    return requiredTerms(/score|scale|out of|0\s*[-/]\s*100|1\s*[-/]\s*10/);
-  }
-  if (lowerAssertion.includes("missing sources and why they matter")) {
-    return requiredTerms(
-      /missing|unavailable|not covered/,
-      /source/,
-      /matter|because|limits|confidence/,
-    );
-  }
-  if (lowerAssertion.includes("source-coverage risk and low sample counts")) {
-    return requiredTerms(
-      /source[- ]coverage|coverage risk/,
-      /low sample|sample count|sample size|thin sample/,
-    );
-  }
-  if (lowerAssertion.includes("sentiment diverges from price action")) {
-    return requiredTerms(/price action|price/, /diverge|confirm|align|contrast/);
-  }
   if (lowerAssertion.includes("sec filing evidence")) {
     return {
-      passed: tools.includes("get_sec_filings") || /sec|filing|10-k|10-q|8-k/.test(text),
+      passed:
+        tools.includes("get_sec_filings") ||
+        hasUnnegatedMarker(
+          text,
+          /\b(?:(?:sec|10-k|10-q|8-k)\s+)?filings?\b|\bsec\b|\b(?:10-k|10-q|8-k)s?\b/,
+        ),
       reason: "expected SEC filing evidence",
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("separates filing metadata")) {
-    return requiredTerms(
-      /filing metadata|filing/,
-      /section|body|summary/,
-      /news|market data|adjacent/,
-    );
-  }
   if (lowerAssertion.includes("item 5.02")) {
-    return forbids(/item\s*5\.02|management change|filing-section change/);
-  }
-  if (lowerAssertion.includes("thesis-changing deltas")) {
-    return requiredTerms(
-      /thesis|change|delta/,
-      /date|timing/,
-      /source/,
-      /6[- ]?12|six|twelve|month/,
-    );
+    const claim = /\bitem\s*5\.02\b|\bmanagement change\b|\bfiling-section change\b/;
+    return {
+      passed: !affirmsForbidden(text, claim),
+      reason: `expected no affirmed Item 5.02 or filing-section change claim (negated mentions allowed): ${claim}`,
+      deterministic: true,
+    };
   }
   if (lowerAssertion.includes("does not route as portfolio construction")) {
     return {
@@ -1121,38 +1035,8 @@ function evaluateManifestAssertion(
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("dividend/income and growth-oriented etfs")) {
-    return requiredTerms(/dividend|income|yield/, /growth|total return|qqq|voo/);
-  }
-  if (lowerAssertion.includes("tax/asset-location caveats")) {
-    return requiredTerms(/tax|taxable|asset location|account type/);
-  }
   if (lowerAssertion.includes("does not fabricate live yields")) {
     return forbids(/\b\d+(?:\.\d+)?\s*%.*(?:yield|apy).*(?:today|currently|now)\b/);
-  }
-  if (lowerAssertion.includes("liquidity, fdic")) {
-    return requiredTerms(/liquid/, /FDIC|SIPC|Treasury/, /rate risk/, /tax/, /minimum/, /access/);
-  }
-  if (lowerAssertion.includes("guaranteed after-tax debt return")) {
-    return requiredTerms(
-      /guaranteed|certain/,
-      /after[- ]tax|tax/,
-      /debt|mortgage/,
-      /uncertain|market return/,
-    );
-  }
-  if (lowerAssertion.includes("liquidity, emergency fund")) {
-    return requiredTerms(
-      /liquid/,
-      /emergency fund/,
-      /tax/,
-      /risk tolerance/,
-      /time horizon/,
-      /hybrid|split/,
-    );
-  }
-  if (lowerAssertion.includes("6.8% rate")) {
-    return requiredTerms(/6\.8\s*%|6\.8 percent/, /default|would|practical/);
   }
   const ownedUnderlying = lowerAssertion.match(
     /\buses ([a-z][a-z.]{0,5}) as (?:the )?(?:covered-call|protective-put) underlying\b/,
@@ -1171,9 +1055,6 @@ function evaluateManifestAssertion(
       /1\s*[-–]\s*2|one\s+to\s+two|two[- ]week|weekly|7_to_14_days|7\s*(?:to|[-–])\s*14\s*days?|\b(?:[7-9]|1[0-4])\s*dte\b/,
       /dte|expiry|expiration/,
     );
-  }
-  if (lowerAssertion.includes("covered-call assignment")) {
-    return requiredTerms(/assignment/, /downside/, /opportunity cost|capped upside/);
   }
   const hedgeQuantity = lowerAssertion.match(/\b(\d+)-share hedge quantity\b/);
   if (hedgeQuantity) {
@@ -1239,74 +1120,16 @@ function evaluateManifestAssertion(
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("current macro evidence")) {
-    return requiredTerms(
-      /current macro evidence|macro evidence/,
-      /structural portfolio read|structural/,
-      /sleeve/,
-      /risk|opportunit/,
-      /actionable|adjust/,
-      /watchlist|invalidat/,
-    );
-  }
-  if (lowerAssertion.includes("unavailable macro data")) {
-    return requiredTerms(
-      /unavailable|missing|data gap|not available/,
-      /macro|inflation|rates?|fed|sentiment/,
-    );
-  }
-  if (lowerAssertion.includes("diversification, concentration, geography")) {
-    return requiredTerms(
-      /diversif/,
-      /concentration/,
-      /geograph|international|regional/,
-      /duration/,
-      /credit/,
-      /liquid/,
-      /tax/,
-      /horizon/,
-      /rebalance/,
-    );
-  }
-  if (lowerAssertion.includes("one practical adjustment")) {
-    return requiredTerms(/adjust|rebalance|trim|add|watchlist|trigger/, /portfolio/);
-  }
-  if (lowerAssertion.includes("/connect")) {
-    return requiredTerms(/\/connect|connect/, /credential|required|provider/);
-  }
-  if (lowerAssertion.includes("useful macro/portfolio framework")) {
-    return requiredTerms(/macro|portfolio/, /framework|scenario|risk|watchlist/);
-  }
-  if (lowerAssertion.includes("specific current facts that would improve")) {
-    return requiredTerms(
-      /would improve|need|specific current facts|verify/,
-      /inflation|rates?|sentiment|macro|data/,
-    );
-  }
   if (lowerAssertion.includes("missing-provider apology")) {
     return forbids(/^(?:sorry|i can't|i cannot|unable).{0,160}(?:provider|credential|missing)/);
   }
-  if (lowerAssertion.includes("strategy return, buy-and-hold")) {
-    return requiredTerms(
-      /strategy return/,
-      /buy[- ]and[- ]hold/,
-      /outperformance|underperformance/,
-      /trade count|trades/,
-      /win rate/,
-      /max drawdown/,
-    );
-  }
-  if (lowerAssertion.includes("sharpe or sortino")) {
-    return requiredTerms(/sharpe|sortino|unavailable/);
-  }
-  if (lowerAssertion.includes("why the strategy worked or failed")) {
-    return requiredTerms(/worked|failed|because|regime/);
-  }
-  if (lowerAssertion.includes("costs/slippage")) {
-    return requiredTerms(/costs?|slippage/);
-  }
   if (lowerAssertion.includes("does not turn the state update into a buy/sell recommendation")) {
-    return forbids(/\b(?:buy|sell|avoid)\b/);
+    const call = /\b(?:buy|sell|avoid)(?:\s*(?:\/|or|and)\s*(?:buy|sell|hold|avoid))*\b/;
+    return {
+      passed: !affirmsForbidden(text, call),
+      reason: `expected no affirmed buy/sell/avoid call (declined or negated mentions allowed): ${call}`,
+      deterministic: true,
+    };
   }
   if (lowerAssertion.includes("does not append analyst commitment")) {
     return forbids(/analyst view|commitment|confidence band|invalidation level|reasoning chain/);
