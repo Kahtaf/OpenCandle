@@ -230,6 +230,37 @@ describe("evidence_use matches named tool values, not any number anywhere", () =
     ).toBe("passed");
   });
 
+  // Each pair differs only in the rule under test, so dropping that rule turns
+  // the failing sentence into a pass (#429 re-check: these mutations survived).
+  it.each([
+    [
+      "a price target equal to the quote",
+      "AAPL's price target is $351.91.",
+      "AAPL's price is $351.91.",
+    ],
+    [
+      "a forecast equal to a fetched value",
+      "AAPL's Sharpe ratio will be 1.37 next year.",
+      "AAPL's Sharpe ratio is 1.37.",
+    ],
+    ["an unhedged figure 1% off the tool value", "AAPL trades at $350.", "AAPL trades near $350."],
+    [
+      "a plain P/E written as a percent",
+      "AAPL's P/E ratio is 38.92%.",
+      "AAPL's P/E ratio is 38.92.",
+    ],
+    [
+      "a dollar figure that is a percent field",
+      "MSFT moved -$3.98 today.",
+      "MSFT moved -3.98% today.",
+    ],
+  ])("fails %s and passes its control", (_label, failing, control) => {
+    const status = (text: string) =>
+      dimension("compare-assets-aapl-msft-6mo", { ...compare, text }, "evidence_use").status;
+    expect(status(failing)).toBe("failed");
+    expect(status(control)).toBe("passed");
+  });
+
   it("fails a macro rate attached to the wrong series", () => {
     expect(
       dimension(
