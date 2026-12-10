@@ -1,3 +1,4 @@
+import { quoteSymbolKey } from "../../src/runtime/quote-freshness.js";
 import { extractOptionChainSummary } from "../../src/runtime/tool-evidence-utils.js";
 import {
   isFetchedContract,
@@ -599,10 +600,15 @@ function eventRiskFrameworkConcepts(trace: EvalTrace): string[] {
 
 const OPTION_CHAIN_TOOL = "get_option_chain";
 
-// The owned underlying. When the options workflow recorded the recommended
-// contract (#250), the primary contract's underlying decides, and that contract
-// must be one the trace actually fetched. Without a record, or when the answer
-// recommends no specific contract, the text and chain checks below decide: an
+// The owned underlying. The options workflow records the contract every
+// protective-put and covered-call answer recommends, or fails the step (#250),
+// so for a trace of that workflow the record alone decides:
+// - a primary contract must be on the owned symbol and in a fetched chain;
+// - a recorded no-contract decision fails: it cannot name the wrong
+//   underlying, but these cases require a recommended contract;
+// - no record at all fails rather than falling back to the text.
+// Traces that never carry a record (another workflow answered, or an
+// answer-only trace with no workflow) keep the text and chain checks below: an
 // unnegated text mention, or structured evidence that the option chain was
 // fetched for that symbol, and no affirmative recommendation of an option on
 // another ticker from the request ("buy the NVDA put").
@@ -611,14 +617,29 @@ function usesOwnedUnderlying(
   trace: EvalTrace,
 ): { passed: boolean; reason: string; deterministic: boolean } {
   const upper = symbol.toUpperCase();
-  const primary = recordedPrimaryContract(trace);
+  const record = latestRecommendationRecord(trace);
+  if (record?.primary === null) {
+    return {
+      passed: false,
+      reason: `recorded no contract recommended${record.noContractReason ? ` (${record.noContractReason})` : ""}; this case requires a recommended contract on ${upper}`,
+      deterministic: true,
+    };
+  }
+  if (!record && (trace.router?.workflow ?? trace.classification.workflow) === OPTIONS_WORKFLOW) {
+    return {
+      passed: false,
+      reason: `the ${OPTIONS_WORKFLOW} answer left no recommended-contract record, so the underlying cannot be confirmed as ${upper}`,
+      deterministic: true,
+    };
+  }
+  const primary = record?.primary;
   if (primary) {
     const label = `${primary.underlying} ${primary.expiry} ${primary.strike} ${primary.type}`;
     const chains = trace.toolCalls
       .filter((call) => call.name === OPTION_CHAIN_TOOL)
       .flatMap((call) => extractOptionChainSummary(call.result) ?? []);
     const fetched = isFetchedContract(primary, chains);
-    const owned = primary.underlying.toUpperCase() === upper;
+    const owned = quoteSymbolKey(primary.underlying) === quoteSymbolKey(upper);
     return {
       passed: fetched && owned,
       reason: !fetched
@@ -655,19 +676,36 @@ function usesOwnedUnderlying(
   };
 }
 
-/** The primary contract of the latest recorded options recommendation, if any. */
-function recordedPrimaryContract(trace: EvalTrace): RecommendedOptionContract | undefined {
+const OPTIONS_WORKFLOW = "options_screener";
+
+/**
+ * The latest recorded options recommendation: its primary contract, or null
+ * for a recorded no-contract decision. Undefined when there is no record, or
+ * when the latest record's primary is malformed (treated as no record).
+ */
+function latestRecommendationRecord(
+  trace: EvalTrace,
+): { primary: RecommendedOptionContract | null; noContractReason?: string } | undefined {
   const entry = (trace.customEntries ?? [])
     .filter((candidate) => candidate.customType === OPTION_RECOMMENDATION_ENTRY)
     .at(-1);
-  const primary = (entry?.data as { primary?: unknown } | undefined)?.primary;
-  if (typeof primary !== "object" || primary === null) return undefined;
-  const { underlying, type, strike, expiry } = primary as Record<string, unknown>;
+  if (!entry) return undefined;
+  const data = entry.data as { primary?: unknown; noContractReason?: unknown } | undefined;
+  if (data?.primary === null) {
+    return {
+      primary: null,
+      ...(typeof data.noContractReason === "string"
+        ? { noContractReason: data.noContractReason }
+        : {}),
+    };
+  }
+  if (typeof data?.primary !== "object") return undefined;
+  const { underlying, type, strike, expiry } = data.primary as Record<string, unknown>;
   return typeof underlying === "string" &&
     (type === "put" || type === "call") &&
     typeof strike === "number" &&
     typeof expiry === "string"
-    ? { role: "primary", underlying, type, strike, expiry }
+    ? { primary: { role: "primary", underlying, type, strike, expiry } }
     : undefined;
 }
 

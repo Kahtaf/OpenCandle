@@ -1421,21 +1421,61 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
       ).toBe(true);
     });
 
-    it("falls back to the text and chain checks without a record or a recommended contract", () => {
-      for (const customEntries of [[], [recorded(null)]]) {
-        expect(
-          result("Buy the $150 put expiring December 18.", {
-            toolCalls: [fetchedChain("AMD", [150])],
-            customEntries,
-          }).passed,
-        ).toBe(true);
-        expect(
-          result("Buy the NVDA 150 put.", {
-            toolCalls: [fetchedChain("AMD", [150])],
-            customEntries,
-          }).passed,
-        ).toBe(false);
+    // The options workflow records every protective-put and covered-call
+    // answer or fails the step, so in that workflow a missing record is a
+    // failure, never a reason to fall back to the text.
+    it.each([
+      "Buy the SPY put to hedge your AMD shares.",
+      "Buy the SPY put.",
+      "Instead of AMD puts, buy SPY puts.",
+      "Buy the AMD put; a QQQ put spread is a cheaper beta hedge.",
+    ])("fails an options-workflow answer with no record: %s", (text) => {
+      const verdict = result(text, {
+        toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
+        customEntries: [],
+      });
+      expect(verdict.passed).toBe(false);
+      expect(verdict.deterministic).toBe(true);
+      expect(verdict.reason).toContain("no recommended-contract record");
+    });
+
+    it("fails a recorded no-contract decision, whatever the text says", () => {
+      // A record with no primary is a decision, not a missing record: it
+      // cannot name the wrong underlying, but it does not show the owned
+      // underlying was used either, and these cases require a contract.
+      for (const text of [
+        "For your AMD shares, buy the SPY 450 put expiring 2026-12-18. No contract recommended: quotes stale.",
+        "No contract recommended: no usable AMD quotes.",
+      ]) {
+        const verdict = result(text, {
+          toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
+          customEntries: [recorded(null)],
+        });
+        expect(verdict.passed).toBe(false);
+        expect(verdict.reason).toContain("recorded no contract");
       }
+    });
+
+    it("keeps the text and chain checks for answers outside the options workflow", () => {
+      const outside = (text: string) =>
+        evaluateFinalAnswerAssertion(assertion, {
+          ...trace(text),
+          prompt: AMD_PROMPT,
+          toolCalls: [fetchedChain("AMD", [150])],
+        }).passed;
+      expect(outside("Buy the $150 put expiring December 18.")).toBe(true);
+      expect(outside("Buy the NVDA 150 put.")).toBe(false);
+    });
+
+    it("matches a share-class owned symbol across dot and dash spellings", () => {
+      expect(
+        evaluateFinalAnswerAssertion("uses BRK.B as protective-put underlying", {
+          ...trace("Buy the BRK.B 450 put.", "options_screener"),
+          prompt: "I own 200 BRK.B shares; hedge them with a put.",
+          toolCalls: [fetchedChain("BRK-B", [450])],
+          customEntries: [recorded(contract("primary", "BRK.B", 450), [], "BRK.B")],
+        }).passed,
+      ).toBe(true);
     });
 
     it("applies the record to covered calls", () => {
