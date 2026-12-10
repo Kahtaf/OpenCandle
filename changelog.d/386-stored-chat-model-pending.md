@@ -1,0 +1,1 @@
+Changing a saved chat's model after a crash now shows the change as pending, applies a second pick after the first instead of refusing it, and saving a key on a busy chat says why its model stayed the same.
