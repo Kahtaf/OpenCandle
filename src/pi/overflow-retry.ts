@@ -12,22 +12,33 @@ import { isEmptyAssistantStop } from "./assistant-response-guard.js";
  * hides the empty reply from the model context and requests one more model
  * request. Pi decides what an overflow is; this only reacts to its event.
  * One retry per run: if the retry overflows again or comes back empty, the
- * run settles and the user sees the empty-reply failure with its Retry.
+ * run settles and the user sees the empty-reply failure with its Retry. The
+ * GUI shows that as a card; a terminal user gets one notice line instead of
+ * an unexplained empty reply.
  */
+export const OVERFLOW_RETRY_FAILED_NOTICE =
+  "The reply was empty after the chat overflowed the model's context, even after one retry. Send your question again, or start a new session with /new.";
+
 export function registerOverflowRetry(pi: ExtensionAPI): void {
   let compactedAfterOverflow = false;
   let retried = false;
+  let notified = false;
 
   pi.on("session_compact", async (event) => {
     if (event.reason === "overflow" && !event.willRetry) compactedAfterOverflow = true;
   });
 
   pi.on("agent_before_settle", async (event, ctx) => {
-    if (!compactedAfterOverflow) return;
+    const compacted = compactedAfterOverflow;
     compactedAfterOverflow = false;
-    if (retried || event.outcome !== "completed") return;
+    if ((!compacted && !retried) || event.outcome !== "completed") return;
     const reply = latestAssistantEntry(ctx.sessionManager.getBranch());
     if (!reply || !isEmptyAssistantStop(reply.message)) return;
+    if (retried) {
+      if (ctx.hasUI && !notified) ctx.ui.notify(OVERFLOW_RETRY_FAILED_NOTICE, "warning");
+      notified = true;
+      return;
+    }
     retried = true;
     const inContext = event.context.contextEntries.some(
       (entry) => entry.sourceEntry.id === reply.id && entry.messages.length > 0,
@@ -43,6 +54,7 @@ export function registerOverflowRetry(pi: ExtensionAPI): void {
   pi.on("agent_settled", async () => {
     compactedAfterOverflow = false;
     retried = false;
+    notified = false;
   });
 }
 
