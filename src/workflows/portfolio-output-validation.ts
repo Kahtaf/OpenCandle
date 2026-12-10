@@ -285,6 +285,7 @@ const RISK_EVIDENCE_CLASSES: Record<PortfolioUniverse, readonly RiskAssetClass[]
   fund_building_blocks: ["stock"],
   open: ["stock"],
   stocks_and_crypto: ["stock", "crypto"],
+  etfs_and_crypto: ["stock", "crypto"],
   crypto_only: ["crypto"],
 };
 

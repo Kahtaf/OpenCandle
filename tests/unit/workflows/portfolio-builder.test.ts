@@ -152,6 +152,16 @@ describe("buildPortfolioWorkflowDefinition", () => {
     expect(riskReview?.prompt).toContain("Do not send cryptocurrencies to stock-only");
   });
 
+  it("reviews ETF risk with the fund risk tools and coin risk with crypto history (#375)", () => {
+    const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope: "etfs_and_crypto" }));
+    const riskReview = def.steps.find((step) => step.stepType === "risk_review");
+
+    expect(riskReview?.prompt).toMatch(/ETF candidate[^.]*analyze_risk/);
+    expect(riskReview?.prompt).toContain("Use analyze_correlation only across the ETF positions");
+    expect(riskReview?.prompt).toContain("get_crypto_history");
+    expect(riskReview?.prompt).toContain("Do not send cryptocurrencies to stock-only");
+  });
+
   it("keeps a crypto-only portfolio on crypto tools through candidate and risk steps", () => {
     const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope: "crypto_only" }));
     const fetchCandidates = def.steps.find((step) => step.stepType === "fetch_candidates");

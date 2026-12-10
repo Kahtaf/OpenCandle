@@ -2389,6 +2389,11 @@ describe("buildRouterPrompt", () => {
     expect(prompt).toContain("workflow_dispatch");
   });
 
+  it("offers the router an ETFs-plus-crypto asset scope (#375)", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    expect(prompt).toContain('"etfs_and_crypto"');
+  });
+
   it("asks the router to preserve compare metrics such as macro hedge intent", () => {
     const prompt = buildRouterPrompt(BASE_INPUT);
     expect(prompt).toContain("compareMetrics");
@@ -4291,6 +4296,25 @@ describe("portfolio asset scope from the router classification", () => {
 
     expect(result.entities.assetScope).toBe("stocks_and_crypto");
   });
+
+  it("keeps the router's ETFs-plus-crypto scope (#375)", async () => {
+    const result = await portfolioRoute("Build me a $10k portfolio of ETFs and crypto", {
+      symbols: [],
+      budget: 10000,
+      assetScope: "etfs_and_crypto",
+    });
+
+    expect(result.entities.assetScope).toBe("etfs_and_crypto");
+  });
+
+  it.each(["Build me a $10k portfolio of ETFs and crypto", "Put $5k into crypto + ETFs"])(
+    "fills an ETFs-plus-crypto scope when the router names none: %s (#375)",
+    async (text) => {
+      const result = await portfolioRoute(text, { symbols: [], budget: 10000 });
+
+      expect(result.entities.assetScope).toBe("etfs_and_crypto");
+    },
+  );
 
   it("scopes a stock-only portfolio request to stocks", async () => {
     const result = await portfolioRoute("Build a $15k portfolio of MSFT, JNJ and KO", {

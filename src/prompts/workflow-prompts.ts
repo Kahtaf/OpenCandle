@@ -213,6 +213,11 @@ function portfolioCandidateSteps(s: PortfolioSlots): string {
    Label every candidate as stock or cryptocurrency. For cryptocurrency candidates, include the canonical CoinGecko id used by the crypto tools.
 2. For each stock candidate, use get_stock_quote for the current price and get_company_overview for fundamentals.
 3. For each cryptocurrency candidate, use get_crypto_price with its canonical CoinGecko id for the current price.`;
+    case "etfs_and_crypto":
+      return `1. Identify exactly ${n} candidates drawn only from exchange-traded funds and cryptocurrencies. Exclude individual stocks, mutual funds, and commodity spot products.
+   Label every candidate as ETF or cryptocurrency. For cryptocurrency candidates, include the canonical CoinGecko id used by the crypto tools.
+2. For each ETF candidate, use get_stock_quote for the current price. Do not require company fundamentals for ETF candidates.
+3. For each cryptocurrency candidate, use get_crypto_price with its canonical CoinGecko id for the current price.`;
     case "crypto_only":
       return `1. Identify exactly ${n} cryptocurrency candidates. Exclude stocks, ETFs, funds, and other non-crypto assets.
    For every candidate, include the canonical CoinGecko id used by the crypto tools.

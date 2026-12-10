@@ -6,6 +6,7 @@ export const ASSET_SCOPES = [
   "stocks_only",
   "stocks_and_etfs",
   "stocks_and_crypto",
+  "etfs_and_crypto",
   "crypto_only",
   "etf_focused",
   "fund_focused",
