@@ -8,13 +8,13 @@ import { defaultAlertProviderBudget } from "../../../src/market-state/alert-runn
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import { getQuotes } from "../../../src/providers/tradingview.js";
-import { getHistory, getQuote } from "../../../src/providers/yahoo-finance.js";
+import { getHistorySeries, getQuote } from "../../../src/providers/yahoo-finance.js";
 import { alertsTool } from "../../../src/tools/portfolio/alerts.js";
-import type { OHLCV, StockQuote } from "../../../src/types/market.js";
+import type { HistorySeries, OHLCV, StockQuote } from "../../../src/types/market.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
-  getHistory: vi.fn(),
+  getHistorySeries: vi.fn(),
 }));
 vi.mock("../../../src/providers/tradingview.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/providers/tradingview.js")>();
@@ -40,7 +40,7 @@ describe("alertsTool", () => {
     process.env.OPENCANDLE_HOME = openCandleHome;
     vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 180));
     vi.mocked(getQuotes).mockRejectedValue(new Error("TradingView unavailable in unit test"));
-    vi.mocked(getHistory).mockResolvedValue(
+    vi.mocked(getHistorySeries).mockResolvedValue(
       history([100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]),
     );
     vi.mocked(httpGet).mockResolvedValue({ quotes: [] });
@@ -434,14 +434,14 @@ describe("alertsTool", () => {
       threshold: 30,
       period: 14,
     });
-    vi.mocked(getHistory).mockResolvedValue(
+    vi.mocked(getHistorySeries).mockResolvedValue(
       history([100, 98, 96, 94, 92, 90, 88, 86, 84, 82, 80, 78, 76, 74, 72]),
     );
 
     const seeded = await alertsTool.execute("test", { action: "check" });
     expect(seeded.content[0].text).toContain("seeded");
 
-    vi.mocked(getHistory).mockResolvedValue(
+    vi.mocked(getHistorySeries).mockResolvedValue(
       history([72, 74, 73, 75, 74, 76, 75, 77, 76, 78, 77, 79, 78, 80, 60]),
     );
     const checked = await alertsTool.execute("test", { action: "check" });
@@ -609,13 +609,13 @@ describe("alertsTool", () => {
       timeframe: "1d",
     });
 
-    vi.mocked(getHistory).mockResolvedValue(
+    vi.mocked(getHistorySeries).mockResolvedValue(
       historyWithVolumes([100, 101, 102, 103, 104, 105], [100, 100, 100, 100, 100, 150]),
     );
     const seeded = await alertsTool.execute("test", { action: "check" });
     expect(seeded.content[0].text).toContain("seeded");
 
-    vi.mocked(getHistory).mockResolvedValue(
+    vi.mocked(getHistorySeries).mockResolvedValue(
       historyWithVolumes([100, 101, 102, 103, 104, 105], [100, 100, 100, 100, 100, 250]),
     );
     const triggered = await alertsTool.execute("test", { action: "check" });
@@ -737,19 +737,15 @@ function quote(symbol: string, price: number, overrides: Partial<StockQuote> = {
   };
 }
 
-function history(closes: number[]): OHLCV[] {
-  return closes.map((close, index) => ({
-    date: `2026-05-${String(index + 1).padStart(2, "0")}`,
-    open: close,
-    high: close,
-    low: close,
-    close,
-    volume: 1_000,
-  }));
+function history(closes: number[]): HistorySeries {
+  return historyWithVolumes(
+    closes,
+    closes.map(() => 1_000),
+  );
 }
 
-function historyWithVolumes(closes: number[], volumes: number[]): OHLCV[] {
-  return closes.map((close, index) => ({
+function historyWithVolumes(closes: number[], volumes: number[]): HistorySeries {
+  const bars: OHLCV[] = closes.map((close, index) => ({
     date: `2026-05-${String(index + 1).padStart(2, "0")}`,
     open: close,
     high: close,
@@ -757,4 +753,5 @@ function historyWithVolumes(closes: number[], volumes: number[]): OHLCV[] {
     close,
     volume: volumes[index] ?? 0,
   }));
+  return { bars, venue: { exchangeTimezone: "America/New_York" }, currency: "USD" };
 }

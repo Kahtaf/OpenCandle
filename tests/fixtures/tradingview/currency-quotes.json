@@ -1,0 +1,11 @@
+{
+  "totalCount": 1,
+  "fields": ["name", "close", "change", "change_abs", "volume", "exchange", "market", "description", "type", "typespecs", "currency"],
+  "symbols": [
+    {
+      "s": "LSE:VOD",
+      "f": ["VOD", 109.95, 0.3, 0.33, 4579167, "LSE", "uk", "Vodafone Group PLC", "stock", ["common"], "GBX"]
+    }
+  ],
+  "time": 1717000002
+}

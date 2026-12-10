@@ -22,7 +22,12 @@ export type MarketQuoteResult =
       marketCap: number;
       fetchedAt: string;
       dataAsOf?: string;
+      /** "unknown" when the provider reported no market time for the price. */
+      marketTime?: "known" | "unknown";
       marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
+      /** The listing exchange's timezone and regular session, as Yahoo reports them. */
+      exchangeTimezone?: string;
+      regularSession?: { start: string; end: string };
       extendedPrice?: number;
       extendedChange?: number;
       extendedChangePercent?: number;
@@ -145,6 +150,7 @@ export async function buildMarketQuoteSnapshot(
       currency: quote.currency,
       fetchedAt: quote.fetchedAt,
       dataAsOf: quote.dataAsOf,
+      marketTime: quote.marketTime,
       marketState: quote.marketState,
       extendedPrice: quote.extendedPrice,
       extendedChange: quote.extendedChange,
