@@ -100,7 +100,7 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
       ? "covered_call"
       : undefined;
   const recommendationContract = recommendationStrategy
-    ? `\n${buildOptionRecommendationContract()}\n`
+    ? `\n${buildOptionRecommendationContract()}`
     : "";
   const validations: PromptOutputValidation[] = [
     ...(recommendationStrategy
@@ -144,6 +144,7 @@ If some or all of the option chain fetches returned "⚠ Options chain unavailab
 ${coveredCallNoDataGuidance}
 ${coveredCallFallback}
 ${protectivePutFallback}${recommendationContract}
+
 Length constraints:
 - Max 1 sentence explaining the #1 pick.
 - Risk section: max 3 bullets.
