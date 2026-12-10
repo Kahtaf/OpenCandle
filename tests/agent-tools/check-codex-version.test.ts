@@ -10,8 +10,14 @@ import {
   MIN_CODEX_VERSION,
   parseCodexVersion,
   resolveCodexBinary,
+  reviewCodexEnv,
   reviewUsesCodex,
 } from "../../scripts/check-codex-version.mjs";
+import {
+  AUTOREVIEW_BASE_ARGS,
+  runAutoreviewCommand,
+  runReviewPr,
+} from "../../scripts/review-pr.mjs";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -208,6 +214,58 @@ describe("reviewUsesCodex", () => {
     }
   });
 
+  it("reads forwarded --engine the way autoreview does, last value winning", () => {
+    expect(reviewUsesCodex({}, ["--engine", "claude"])).toBe(false);
+    expect(reviewUsesCodex({}, ["--engine=droid"])).toBe(false);
+    expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--engine", "codex"])).toBe(true);
+    expect(reviewUsesCodex({}, ["--engine", "claude", "--engine", "codex"])).toBe(true);
+    expect(reviewUsesCodex({}, ["--mode", "local", "--engine", "copilot", "--dry-run"])).toBe(
+      false,
+    );
+  });
+
+  it("checks Codex when --panel adds it to the reviewer set", () => {
+    expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--panel"])).toBe(true);
+    expect(reviewUsesCodex({}, ["--engine", "droid", "--panel"])).toBe(true);
+  });
+
+  it("uses an explicit --reviewers list over --engine and --panel", () => {
+    expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--reviewers", "codex,claude"])).toBe(
+      true,
+    );
+    expect(reviewUsesCodex({}, ["--reviewers=claude:opus:high,droid"])).toBe(false);
+    expect(reviewUsesCodex({}, ["--panel", "--reviewers", "claude"])).toBe(false);
+    expect(reviewUsesCodex({}, ["--reviewers", "codex:gpt-5:high"])).toBe(true);
+    expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--reviewers", "all"])).toBe(true);
+  });
+
+  it("runs the check when a reviewer option is abbreviated, since autoreview accepts prefixes", () => {
+    expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--rev", "codex"])).toBe(true);
+    expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--pan"])).toBe(true);
+    expect(reviewUsesCodex({}, ["--eng", "claude"])).toBe(true);
+  });
+
+  it("probes the binary a forwarded --codex-bin names", () => {
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--codex-bin", "/opt/codex"]).CODEX_BIN).toBe(
+      "/opt/codex",
+    );
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--codex-bin=/opt/codex"]).CODEX_BIN).toBe(
+      "/opt/codex",
+    );
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, []).CODEX_BIN).toBe("old");
+  });
+
+  it("probes the binary an abbreviated --codex-bin names, as autoreview's argparse accepts it", () => {
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--codex", "/new/codex"]).CODEX_BIN).toBe(
+      "/new/codex",
+    );
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--codex-b=/new/codex"]).CODEX_BIN).toBe(
+      "/new/codex",
+    );
+    // `--co` also prefixes --commit and --copilot-bin, so autoreview rejects it.
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--co", "/new/codex"]).CODEX_BIN).toBe("old");
+  });
+
   it("skips the CLI check for a non-Codex engine even with no codex installed", () => {
     const env = { ...process.env, AUTOREVIEW_ENGINE: "claude", PATH: "", CODEX_BIN: "" };
     const result = spawnSync(
@@ -227,8 +285,128 @@ describe("review:pr preflight", () => {
     };
     const reviewScript = packageJson.scripts["review:pr"];
 
-    expect(reviewScript.startsWith("node scripts/check-codex-version.mjs && ")).toBe(true);
-    expect(reviewScript).toContain(".agents/skills/autoreview/scripts/autoreview");
+    // A wrapper, so args forwarded with `npm run review:pr -- ...` reach the preflight too.
+    expect(reviewScript).toBe("node scripts/review-pr.mjs");
+    expect(AUTOREVIEW_BASE_ARGS).toContain("codex=gpt-6.1-sol");
+  });
+
+  function fakeRun(checkOk: boolean) {
+    const calls = {
+      check: [] as NodeJS.ProcessEnv[],
+      autoreview: [] as string[][],
+      errors: [] as string[],
+    };
+    return {
+      calls,
+      deps: {
+        check: (env: NodeJS.ProcessEnv) => {
+          calls.check.push(env);
+          return checkOk ? { ok: true, message: null } : { ok: false, message: "codex too old" };
+        },
+        runAutoreview: (args: string[]) => {
+          calls.autoreview.push(args);
+          return 0;
+        },
+        logError: (message: string) => calls.errors.push(message),
+      },
+    };
+  }
+
+  it("passes forwarded args to autoreview after the fixed review args", () => {
+    const { calls, deps } = fakeRun(true);
+    expect(runReviewPr(["--panel"], {}, deps)).toBe(0);
+    expect(calls.autoreview).toEqual([[...AUTOREVIEW_BASE_ARGS, "--panel"]]);
+  });
+
+  it("skips the Codex check when the forwarded args choose another engine", () => {
+    const { calls, deps } = fakeRun(false);
+    expect(runReviewPr(["--engine", "claude"], {}, deps)).toBe(0);
+    expect(calls.check).toHaveLength(0);
+    expect(calls.autoreview).toHaveLength(1);
+  });
+
+  it("stops before autoreview when Codex runs and the check fails", () => {
+    const { calls, deps } = fakeRun(false);
+    expect(
+      runReviewPr(["--reviewers", "codex,claude"], { AUTOREVIEW_ENGINE: "claude" }, deps),
+    ).toBe(1);
+    expect(calls.errors).toEqual(["codex too old"]);
+    expect(calls.autoreview).toHaveLength(0);
+  });
+
+  it("decides the preflight from forwarded args end to end (autoreview --dry-run)", () => {
+    const root = makeTempDir();
+    const oldCodex = writeFakeCodex(join(root, "old"), "0.100.0");
+    const env = { ...process.env, CODEX_BIN: oldCodex };
+    delete env.AUTOREVIEW_ENGINE;
+    const run = (args: string[], extra: NodeJS.ProcessEnv = {}) =>
+      spawnSync(process.execPath, [resolve(repoRoot, "scripts/review-pr.mjs"), ...args], {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: { ...env, ...extra },
+      });
+
+    // A forwarded --mode overrides the fixed branch mode, which needs a clean worktree.
+    const claude = run(["--mode", "local", "--engine", "claude", "--dry-run"]);
+    expect(claude.status, claude.stderr).toBe(0);
+    expect(claude.stdout).toContain("engine: claude");
+
+    const panel = run(["--mode", "local", "--panel", "--dry-run"], { AUTOREVIEW_ENGINE: "claude" });
+    expect(panel.status).toBe(1);
+    expect(panel.stderr).toContain("Codex CLI 0.100.0 is older than");
+  }, 60_000);
+
+  it("probes an abbreviated --codex-bin end to end (autoreview --dry-run)", () => {
+    const root = makeTempDir();
+    const oldCodex = writeFakeCodex(join(root, "old"), "0.100.0");
+    const newCodex = writeFakeCodex(join(root, "new"), MIN_CODEX_VERSION);
+    const env = { ...process.env, CODEX_BIN: oldCodex };
+    delete env.AUTOREVIEW_ENGINE;
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve(repoRoot, "scripts/review-pr.mjs"),
+        "--mode",
+        "local",
+        "--codex",
+        newCodex,
+        "--dry-run",
+      ],
+      { cwd: repoRoot, encoding: "utf8", env },
+    );
+    expect(result.stderr).not.toContain("is older than");
+    expect(result.status, result.stderr).toBe(0);
+  }, 60_000);
+
+  it("exits with autoreview's own non-zero code when autoreview fails", () => {
+    // An invalid --mode makes autoreview's argparse exit 2 before any review.
+    const env = { ...process.env };
+    delete env.AUTOREVIEW_ENGINE;
+    const result = spawnSync(
+      process.execPath,
+      [resolve(repoRoot, "scripts/review-pr.mjs"), "--engine", "claude", "--mode", "bogus"],
+      { cwd: repoRoot, encoding: "utf8", env },
+    );
+    expect(result.stderr).toContain("invalid choice");
+    expect(result.status).toBe(2);
+  }, 60_000);
+
+  it("propagates the autoreview command's exact exit code", () => {
+    const root = makeTempDir();
+    const command = join(root, "autoreview");
+    writeFileSync(command, "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+    expect(runAutoreviewCommand(command, [])).toBe(7);
+    writeFileSync(command, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    expect(runAutoreviewCommand(command, [])).toBe(0);
+  });
+
+  it("exits non-zero when autoreview is killed by a signal", () => {
+    const root = makeTempDir();
+    const command = join(root, "autoreview");
+    writeFileSync(command, "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
+    const code = runAutoreviewCommand(command, []);
+    expect(code).not.toBe(0);
+    expect(typeof code).toBe("number");
   });
 
   it("keeps the minimum version in the shared constant", () => {
