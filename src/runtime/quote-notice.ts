@@ -12,11 +12,12 @@ export const OPTION_QUOTE_NOTICE_TYPE = "Option quote notice";
  * none is owed. Derived only from option-chain tool results, never from the
  * model's wording:
  *
- * - A turn that fetched option chains is judged by those chains.
- * - A follow-up that fetched none but is routed to a symbol whose chain an
- *   earlier turn fetched is judged by that earlier chain, revalidated against
- *   the current session: a chain that was live when fetched is not live once
- *   the regular session has ended.
+ * - Chains the turn fetched are judged as fetched.
+ * - For each symbol the turn is routed to but fetched no chain for, the latest
+ *   earlier chain for that symbol is carried forward, revalidated against the
+ *   current session: a chain that was live when fetched is not live once the
+ *   regular session has ended. A follow-up that refetches one symbol and
+ *   reuses another's earlier chain is judged by both.
  * - Nothing is owed once a notice already follows the latest user message, so
  *   retries, repeated settle boundaries, and reloads never duplicate it.
  */
@@ -28,12 +29,13 @@ export function quoteNoticeForTurn(
   const turn = entries.slice(start);
   if (turn.some(isQuoteNotice)) return undefined;
   const current = captureToolEvidence([...turn]).filter(hasQuoteStatus);
-  if (current.length > 0) return buildNonLiveQuoteNotice(current);
-  const symbols = routedSymbols(entries, start - 1);
-  if (symbols.size === 0) return undefined;
-  const carried = earlierChainEvidence(entries.slice(0, start), symbols);
-  if (carried.length === 0) return undefined;
-  return buildNonLiveQuoteNotice(revalidateForSession(carried, currentOptionsSession(now), now));
+  const fetched = fetchedChainSymbols(turn);
+  const missing = new Set(
+    [...routedSymbols(entries, start - 1)].filter((symbol) => !fetched.has(symbol)),
+  );
+  const carried = earlierChainEvidence(entries.slice(0, start), missing);
+  const evidence = [...current, ...revalidateForSession(carried, currentOptionsSession(now), now)];
+  return evidence.length > 0 ? buildNonLiveQuoteNotice(evidence) : undefined;
 }
 
 export function isQuoteNotice(entry: SessionEntry): boolean {
@@ -81,26 +83,56 @@ function routedSymbols(entries: readonly SessionEntry[], userIndex: number): Set
   return new Set();
 }
 
+/** Upper-cased symbol of a tool result, or undefined for any other entry. */
+function toolResultSymbol(entry: SessionEntry): string | undefined {
+  if (entry.type !== "message" || entry.message.role !== "toolResult") return undefined;
+  const symbol = asRecord((entry.message as { details?: unknown }).details).symbol;
+  return typeof symbol === "string" ? symbol.toUpperCase() : undefined;
+}
+
+function isToolResult(entry: SessionEntry): boolean {
+  return entry.type === "message" && entry.message.role === "toolResult";
+}
+
+/** Symbols whose option chain, with a quote status, was fetched in `turn`. */
+function fetchedChainSymbols(turn: readonly SessionEntry[]): Set<string> {
+  const symbols = new Set<string>();
+  for (const entry of turn) {
+    const symbol = toolResultSymbol(entry);
+    if (symbol === undefined || entry.type !== "message") continue;
+    const message = entry.message as { details?: unknown; content?: unknown };
+    if (extractQuoteStatusSummary(message.details ?? message.content) !== undefined) {
+      symbols.add(symbol);
+    }
+  }
+  return symbols;
+}
+
 /**
- * Evidence from the most recent earlier turn that fetched an option chain for
- * one of `symbols`, limited to those symbols' chains.
+ * For each of `symbols`, the chain evidence from the most recent earlier turn
+ * that fetched an option chain for that symbol. Symbols may resolve to
+ * different turns.
  */
 function earlierChainEvidence(
   earlier: readonly SessionEntry[],
   symbols: ReadonlySet<string>,
 ): EvidenceRecord[] {
-  for (let end = earlier.length; end > 0; ) {
+  const remaining = new Set(symbols);
+  const evidence: EvidenceRecord[] = [];
+  for (let end = earlier.length; end > 0 && remaining.size > 0; ) {
     const start = latestUserMessageIndex(earlier.slice(0, end)) + 1;
-    const turn = earlier.slice(start, end).filter((entry) => {
-      if (entry.type !== "message" || entry.message.role !== "toolResult") return true;
-      const symbol = asRecord((entry.message as { details?: unknown }).details).symbol;
-      return typeof symbol === "string" && symbols.has(symbol.toUpperCase());
-    });
-    const evidence = captureToolEvidence(turn).filter(hasQuoteStatus);
-    if (evidence.length > 0) return evidence;
+    const turn = earlier.slice(start, end);
+    for (const symbol of [...remaining]) {
+      const found = captureToolEvidence(
+        turn.filter((entry) => !isToolResult(entry) || toolResultSymbol(entry) === symbol),
+      ).filter(hasQuoteStatus);
+      if (found.length === 0) continue;
+      evidence.push(...found);
+      remaining.delete(symbol);
+    }
     end = start - 1;
   }
-  return [];
+  return evidence;
 }
 
 type OptionsSession = "pre_market" | "regular" | "after_hours" | "closed";

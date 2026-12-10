@@ -104,6 +104,17 @@ function noticeEntry(id: string): SessionEntry {
   } as unknown as SessionEntry;
 }
 
+/** A chain result for `symbol`, fetched at `fetchedAt` (the tool stamps the real clock). */
+async function chainFetchedAt(fixture: unknown, symbol: string, fetchedAt: Date): Promise<unknown> {
+  const result = (await optionChainToolResult(fixture, symbol)) as {
+    content: unknown;
+    details: { symbol: string; freshness: { fetchedAt: string } };
+  };
+  result.details.symbol = symbol;
+  result.details.freshness.fetchedAt = fetchedAt.toISOString();
+  return result;
+}
+
 async function chainEvidence(fixture: unknown): Promise<EvidenceRecord[]> {
   return captureToolEvidence(chainEntries(await optionChainToolResult(fixture)));
 }
@@ -327,5 +338,61 @@ describe("quoteNoticeForTurn", () => {
       assistantText("a2"),
     ];
     expect(quoteNoticeForTurn(entries, SATURDAY)).toBeUndefined();
+  });
+
+  it("carries an earlier non-live chain for a routed symbol this turn did not refetch", async () => {
+    // Follow-up about AAPL and MSFT: MSFT gets a fresh live chain, AAPL's
+    // after-hours chain from the first turn is reused without refetching.
+    const entries = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      noticeEntry("n1"),
+      routeEntry("r2", ["AAPL", "MSFT"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      ...chainEntries(await chainFetchedAt(regularFixture, "MSFT", REGULAR_SESSION), "2"),
+      assistantText("a2"),
+    ];
+    expect(quoteNoticeForTurn(entries, REGULAR_SESSION)).toBe(
+      "Option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("does not carry an earlier chain for a symbol this turn refetched", async () => {
+    const entries = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      noticeEntry("n1"),
+      routeEntry("r2", ["AAPL"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      ...chainEntries(await chainFetchedAt(regularFixture, "AAPL", REGULAR_SESSION), "2"),
+      assistantText("a2"),
+    ];
+    expect(quoteNoticeForTurn(entries, REGULAR_SESSION)).toBeUndefined();
+  });
+
+  it("carries each routed symbol's latest chain even when they came from different turns", async () => {
+    // AAPL's non-live chain is two turns back; MSFT's live chain is one turn back.
+    const entries = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      noticeEntry("n1"),
+      routeEntry("r2", ["MSFT"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      ...chainEntries(await chainFetchedAt(regularFixture, "MSFT", REGULAR_SESSION), "2"),
+      assistantText("a2"),
+      routeEntry("r3", ["AAPL", "MSFT"]),
+      systemEntry("s3"),
+      userEntry("u3"),
+      assistantText("a3"),
+    ];
+    expect(quoteNoticeForTurn(entries, REGULAR_SESSION)).toBe(
+      "Option prices shown are from the last regular session and are not executable now.",
+    );
   });
 });
