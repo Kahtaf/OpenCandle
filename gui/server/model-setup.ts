@@ -351,8 +351,10 @@ export function createModelSetupController({
     const result = previous.then(change, change);
     // A reasoning change queued after a pick still waits for that pick.
     const pendingModel = model ?? last?.model;
+    // A model pick that lands clears an earlier failure. A reasoning change
+    // does not: a message waiting behind a failed pick stays unsent.
     const settled = result.then(
-      (): StoredChangesOutcome => ({}),
+      (): StoredChangesOutcome | Promise<StoredChangesOutcome> => (model ? {} : previous),
       (error: unknown): StoredChangesOutcome => ({
         failure: `Not sent: ${describe} did not apply. ${error instanceof Error ? error.message : String(error)}`,
       }),
@@ -369,12 +371,21 @@ export function createModelSetupController({
   }
 
   /**
-   * Resolves once every change queued for a stored chat so far has settled,
-   * with the last one's failure. A message sent meanwhile waits for it, so it
-   * runs on the model the user picked, never on the one picked away from.
+   * Resolves once the chat's change queue is empty, with the outcome of its
+   * last change, including changes queued during the wait. A message sent
+   * meanwhile runs on the model the user picked last, never on one picked
+   * away from.
    */
-  function waitForStoredChanges(sessionId: string): Promise<StoredChangesOutcome> {
-    return storedChangeQueues.get(sessionId)?.settled ?? Promise.resolve({});
+  async function waitForStoredChanges(sessionId: string): Promise<StoredChangesOutcome> {
+    let outcome: StoredChangesOutcome = {};
+    let entry = storedChangeQueues.get(sessionId);
+    while (entry) {
+      outcome = await entry.settled;
+      const latest = storedChangeQueues.get(sessionId);
+      if (latest === entry) break;
+      entry = latest;
+    }
+    return outcome;
   }
 
   /** Opens a stored, non-current session for a model or thinking change. */
@@ -573,10 +584,18 @@ export function createModelSetupController({
   ): Promise<ModelSetupTarget> {
     ensureWriter();
     const session = getSession();
-    await session.modelRuntime.refresh();
-    const model = session.modelRuntime.getModel(provider, modelId);
-    if (!model) throw new Error(`Unknown model: ${provider}/${modelId}`);
-    const target = await applyModelToSession(model, sessionId);
+    const findModel = async () => {
+      await session.modelRuntime.refresh();
+      const model = session.modelRuntime.getModel(provider, modelId);
+      if (!model) throw new Error(`Unknown model: ${provider}/${modelId}`);
+      return model;
+    };
+    // A stored chat's pick joins its queue at once, before any await, so a
+    // message sent while an earlier pick waits also waits for this one.
+    if (!isCurrentSessionId(sessionId)) {
+      return queueStoredModelChange(String(sessionId), `${provider}/${modelId}`, findModel);
+    }
+    const target = await applyModelToSession(await findModel(), sessionId);
     if (target.current) await session.settingsManager.flush();
     return target;
   }
@@ -602,12 +621,32 @@ export function createModelSetupController({
     if (!session.modelRuntime.hasConfiguredAuth(model.provider)) {
       throw new Error(`No API key for ${model.provider}/${model.id}`);
     }
-    const storedSessionId = String(sessionId);
-    const modelId = `${model.provider}/${model.id}`;
+    return queueStoredModelChange(
+      String(sessionId),
+      `${model.provider}/${model.id}`,
+      async () => model,
+      appendNote,
+    );
+  }
+
+  /**
+   * Queues a stored chat's switch to the model `findModel` resolves to, as
+   * the queued change's first step.
+   */
+  function queueStoredModelChange(
+    storedSessionId: string,
+    modelId: string,
+    findModel: () => Promise<Model<Api>>,
+    appendNote?: (sessionManager: ModelSetupSessionManager) => void,
+  ): Promise<ModelSetupTarget> {
     return queueStoredChange(
       storedSessionId,
       `the switch to ${modelId}`,
       async () => {
+        const model = await findModel();
+        if (!getSession().modelRuntime.hasConfiguredAuth(model.provider)) {
+          throw new Error(`No API key for ${model.provider}/${model.id}`);
+        }
         const target = await resolveStoredTarget(storedSessionId);
         const before = await storedSessionSelection(target);
         // Mirror Pi's setModel: the new model's per-model level, then the saved

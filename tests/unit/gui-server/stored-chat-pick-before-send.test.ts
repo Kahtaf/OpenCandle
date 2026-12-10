@@ -264,6 +264,57 @@ describe("a message sent while a stored chat's model change is pending (#386)", 
     expect(JSON.stringify(chat.reopen().getEntries())).not.toContain("Answer to Next?");
   });
 
+  it("waits for a pick made after the message as well, and runs on that later pick", async () => {
+    const chat = storedChat();
+    const { pick, release } = await pendingPick(chat.id);
+
+    const run = send(chat.id, "pick-send-pick", "Next?");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // The user changes their mind while the first pick still waits.
+    const secondPick = controller.handleSelectModel("google", "gemini-2.5-pro", chat.id);
+    release();
+    await pick;
+    await secondPick;
+    const response = await run;
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("run.completed");
+    expect(runModels.at(-1)).toBe("gemini-2.5-pro");
+    const branch = chat.reopen().getBranch();
+    const laterPickIndex = branch.findIndex(
+      (entry) => entry.type === "model_change" && entry.modelId === "gemini-2.5-pro",
+    );
+    const answerIndex = branch.findIndex((entry) =>
+      JSON.stringify(entry).includes("Answer to Next?"),
+    );
+    expect(laterPickIndex).toBeGreaterThan(-1);
+    expect(answerIndex).toBeGreaterThan(laterPickIndex);
+  });
+
+  it("keeps a failed pick's refusal when a reasoning change queued after it succeeds", async () => {
+    const chat = storedChat();
+    const currentLevel = (await controller.buildSessionModelState?.(chat.reopen()))
+      ?.currentThinkingLevel;
+    expect(currentLevel).toBeTruthy();
+    const { pick, release } = await pendingPick(chat.id);
+    await acquireWriterLock(chat.file, "tui", { pid: process.ppid, ownerId: "live-other-2" });
+    // Re-selecting the level the chat already has needs no write, so it succeeds.
+    const reasoning = controller.handleSetThinkingLevel?.(String(currentLevel), chat.id);
+
+    const run = send(chat.id, "pick-fails-then-reasoning", "Next?");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    await expect(pick).rejects.toThrow("open in another OpenCandle window");
+    await reasoning;
+    const response = await run;
+
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.code).toBe("model_change_failed");
+    expect(body.error).toContain("Not sent: the switch to openai/gpt-5.5 did not apply.");
+    expect(JSON.stringify(chat.reopen().getEntries())).not.toContain("Next?");
+  });
+
   it("admits one of two messages sent during the pick and reports the other as busy", async () => {
     const chat = storedChat();
     const { pick, release } = await pendingPick(chat.id);
@@ -278,7 +329,8 @@ describe("a message sent while a stored chat's model change is pending (#386)", 
     const statuses = await Promise.all(
       [first, second].map(async (response) => (await response).status),
     );
-    expect(statuses).toEqual([200, 409]);
+    // Either message may win; exactly one runs.
+    expect([...statuses].sort()).toEqual([200, 409]);
   });
 });
 
