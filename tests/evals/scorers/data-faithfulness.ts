@@ -190,7 +190,7 @@ const PERCENT_PATTERN = new RegExp(`(${SIGN_CHAR_CLASS})?(\\d+(?:\\.\\d+)?)%`, "
  */
 const FINANCIAL_METRIC_PATTERN = new RegExp(
   `(?:P\\/E|EPS|P\\/B|P\\/S|PEG|yield|ratio|margin|return|drawdown|volatility|beta|alpha|sharpe|VaR|market\\s+cap)\\s+(?:of\\s+|is\\s+|at\\s+|:?\\s*)([+-]?${NUMBER_DIGITS})(${CURRENCY_MAGNITUDE})?`,
-  "gi",
+  "gid",
 );
 
 interface TableCell {
@@ -295,6 +295,14 @@ function currencyCellUnits(text: string): CurrencyCellUnit[] {
 export function extractFinancialNumbers(text: string): number[] {
   const numbers: number[] = [];
   const cellUnits = currencyCellUnits(text);
+  // Character spans already read as a currency amount, percent, or compact
+  // magnitude. A metric label in front of one ("return of 2.47% decrease")
+  // must not emit the same digits again without their sign or direction.
+  const consumed: Array<[number, number]> = [];
+  const consume = (m: RegExpMatchArray) => {
+    const start = m.index ?? 0;
+    consumed.push([start, start + m[0].length]);
+  };
 
   // Currency amounts: $185.50, -$2.50, $-2.50, +$3.25, $1,234.56, -$2.5B
   for (const m of text.matchAll(CURRENCY_PATTERN)) {
@@ -303,6 +311,7 @@ export function extractFinancialNumbers(text: string): number[] {
     const magnitude = m[4] === undefined ? (unit?.magnitude ?? 1) : 1;
     const num = parseSignedCurrency(m[1], m[2], m[3], m[4]) * magnitude;
     if (Number.isFinite(num)) numbers.push(num);
+    consume(m);
   }
 
   // Percentages: 28.5%, -0.5%, +12.3%, plus unsigned magnitudes whose direction
@@ -314,6 +323,7 @@ export function extractFinancialNumbers(text: string): number[] {
     const start = m.index ?? 0;
     const sign = m[1] ?? directionForPercent(text, start, start + m[0].length);
     numbers.push(MINUS_SIGN_CHARS.has(sign ?? "") ? -magnitude : magnitude);
+    consume(m);
   }
 
   // Multipliers: 15.3x
@@ -331,10 +341,13 @@ export function extractFinancialNumbers(text: string): number[] {
     const value = parseMagnitude(m[3], m[4]);
     const negative = m[2] !== undefined && MINUS_SIGN_CHARS.has(m[2]);
     numbers.push(negative ? -value : value);
+    consume(m);
   }
 
   // Financial metric patterns: "P/E of 28.5", "market cap of 3.68T"
   for (const m of text.matchAll(FINANCIAL_METRIC_PATTERN)) {
+    const [start, end] = m.indices?.[1] ?? [0, 0];
+    if (consumed.some(([from, to]) => start < to && from < end)) continue;
     numbers.push(parseMagnitude(m[1], m[2]));
   }
 

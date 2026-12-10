@@ -320,6 +320,20 @@ describe("extractFinancialNumbers", () => {
     expect(extractFinancialNumbers("2.47% declining")).toEqual([2.47]);
   });
 
+  it("does not re-emit a signed percent unsigned when a metric label precedes it", () => {
+    expect(extractFinancialNumbers("return of 2.47% decrease")).toEqual([-2.47]);
+    expect(extractFinancialNumbers("1-day return of 2.47% decrease")).toEqual([-2.47]);
+    expect(extractFinancialNumbers("return of −2.47%")).toEqual([-2.47]);
+    expect(extractFinancialNumbers("a decline of 2.47% and a return of 2.47%")).toEqual([
+      -2.47, 2.47,
+    ]);
+  });
+
+  it("does not re-emit a currency amount or compact magnitude through a metric label", () => {
+    expect(extractFinancialNumbers("drawdown of -3.68T")).toEqual([-3.68e12]);
+    expect(extractFinancialNumbers("margin of 12% and P/E of 28.5")).toEqual([12, 28.5]);
+  });
+
   it("signs a trailing change noun directly after the percent", () => {
     expect(extractFinancialNumbers("The stock had a 2.47% decrease")).toEqual([-2.47]);
     expect(extractFinancialNumbers("The stock had a 2.47% decline")).toEqual([-2.47]);
