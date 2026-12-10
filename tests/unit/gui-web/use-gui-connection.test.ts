@@ -407,6 +407,51 @@ describe("useGuiConnection helpers", () => {
       });
     });
 
+    // Issue #398: a chat whose model preview failed before this browser ever
+    // loaded it must not show the server's current chat's model, and must be
+    // loaded again when it is shown.
+    it("marks a never-loaded chat whose model is unavailable for a reload, with no model", () => {
+      const merged = mergeSessionSnapshotMap(
+        {},
+        { type: "session.snapshot", sessionId: "session-x", sessionModelUnavailable: true },
+      );
+      const global = {
+        requirement: "ready",
+        currentModel: "google/gemini-2.5-flash",
+        availableModels: [{ provider: "google", id: "gemini-2.5-flash" }],
+        providers: [],
+      };
+
+      expect(staleSessionModelToReload(merged["session-x"], "session-x")).toBe("session-x");
+      expect(
+        resolveVisibleModelSetup(global, merged["session-x"]?.sessionModel).currentModel,
+      ).toBeUndefined();
+
+      const reloaded = mergeSessionSnapshotMap(merged, {
+        type: "session.snapshot",
+        sessionId: "session-x",
+        sessionModel: { currentModel: "openai/gpt-6-luna" },
+      });
+      expect(reloaded["session-x"]?.sessionModel).toEqual({ currentModel: "openai/gpt-6-luna" });
+      expect(staleSessionModelToReload(reloaded["session-x"], "session-x")).toBe("");
+    });
+
+    it("keeps a known model's stale mark when a snapshot arrives without a model", () => {
+      const stale = markSessionModelsStale({
+        "session-a": { sessionId: "session-a", sessionModel: { currentModel: "google/x" } },
+      });
+      for (const payload of [
+        { type: "session.snapshot", sessionId: "session-a" },
+        { type: "session.snapshot", sessionId: "session-a", sessionModelUnavailable: true },
+      ]) {
+        const merged = mergeSessionSnapshotMap(stale, payload);
+        expect(merged["session-a"]).toMatchObject({
+          sessionModel: { currentModel: "google/x" },
+          sessionModelStale: true,
+        });
+      }
+    });
+
     it("shows the visible session's model over the server's current session", () => {
       const global = {
         requirement: "ready",

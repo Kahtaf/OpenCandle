@@ -372,6 +372,8 @@ describe("GUI WS hub", () => {
         type: "session.snapshot",
         sessionId: "session-2",
         activeRun: null,
+        // Tells a browser that never loaded the chat not to show another chat's model (#398).
+        sessionModelUnavailable: true,
       });
       // Without a model the browser keeps the one it already shows.
       expect(JSON.parse(JSON.stringify(client.messages[0]))).not.toHaveProperty("sessionModel");
