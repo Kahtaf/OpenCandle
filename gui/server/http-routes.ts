@@ -264,10 +264,12 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
           optionalSessionId(body),
         );
         options.wsHub.broadcastModelSetup();
+        const notice = target?.notice;
         if (target && !target.current && target.sessionManager) {
           options.wsHub.broadcastSessionSnapshot(target.sessionManager);
-          return target.sessionManager;
+          return { sessionManager: target.sessionManager, notice };
         }
+        return { notice };
       });
       return;
     }
@@ -458,6 +460,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowLocalCoordinatorRequest(req, res, options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, body)) return;
+      if (!(await waitForModelChanges(res, options, String(body.sessionId)))) return;
       const sessionManager = await resolveSessionManagerById(options, String(body.sessionId));
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -586,6 +589,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowTrustedGuiRequest(req, res, "Chat run API", options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, { ...body, sessionId: runSessionId }, false)) return;
+      if (!(await waitForModelChanges(res, options, runSessionId))) return;
       const sessionManager = await resolveSessionManagerById(options, runSessionId);
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -1630,6 +1634,23 @@ async function handleTrustedPreferencesMutation(
   }
 }
 
+/**
+ * A message sent while the chat's model or reasoning change is still queued
+ * (issue #386) waits for it, and the chat is opened only after, so the run
+ * reads the picked model. When that change failed the message is not sent:
+ * answers 409 and returns false, and the browser keeps the text.
+ */
+async function waitForModelChanges(
+  res: ServerResponse,
+  options: GuiHttpRouteOptions,
+  sessionId: string,
+): Promise<boolean> {
+  const outcome = await options.modelSetupController.waitForStoredChanges?.(sessionId);
+  if (!outcome?.failure) return true;
+  writeJson(res, { error: outcome.failure, code: "model_change_failed" }, 409);
+  return false;
+}
+
 function optionalSessionId(body: Record<string, unknown>): string | undefined {
   const sessionId = String(body.sessionId ?? "").trim();
   return sessionId || undefined;
@@ -1640,17 +1661,22 @@ async function handleTrustedGuiMutation(
   res: ServerResponse,
   options: GuiHttpRouteOptions,
   // An action that changed a non-current session returns it, so the response
-  // bootstraps that session instead of the server's current one.
-  action: (body: Record<string, unknown>) => Promise<SessionManager | undefined | void>,
+  // bootstraps that session instead of the server's current one. A `notice`
+  // rides along for the browser to show.
+  action: (
+    body: Record<string, unknown>,
+  ) => Promise<
+    SessionManager | { sessionManager?: SessionManager; notice?: string } | undefined | void
+  >,
 ): Promise<void> {
   try {
-    const targetSessionManager = await action(asRecord(await readJsonBody(req)));
-    writeJson(
-      res,
-      targetSessionManager
-        ? await buildSessionBootstrapPayload(options, targetSessionManager)
-        : await options.wsHub.buildBootstrapPayload(),
-    );
+    const result = await action(asRecord(await readJsonBody(req)));
+    const { sessionManager: targetSessionManager, notice } =
+      result && "notice" in result ? result : { sessionManager: result || undefined };
+    const payload = targetSessionManager
+      ? await buildSessionBootstrapPayload(options, targetSessionManager)
+      : await options.wsHub.buildBootstrapPayload();
+    writeJson(res, notice ? { ...payload, notice } : payload);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const coordinationError = message === "Read-only follower mode";

@@ -38,6 +38,10 @@ export function ChatComposer({
   onAddAttachment,
   onRemoveAttachment,
   onManageModelKeys,
+  onRefreshModel,
+  refreshModelBlocked = false,
+  foregroundSignal = 0,
+  sessionId = "",
 }) {
   const imageCount = pendingAttachments.filter((attachment) => attachment.kind === "image").length;
   const textareaRef = useRef(null);
@@ -134,9 +138,13 @@ export function ChatComposer({
           <div className="[&>div>button]:h-10 [&>div>button]:min-h-10 md:[&>div>button]:h-7 md:[&>div>button]:min-h-0">
             <ModelSelector
               modelSetup={modelSetup}
+              sessionId={sessionId}
               send={send}
               disabled={disabled}
               onManageKeys={onManageModelKeys}
+              onRefresh={onRefreshModel}
+              refreshBlocked={refreshModelBlocked}
+              foregroundSignal={foregroundSignal}
             />
           </div>
           {attachmentsEnabled ? (

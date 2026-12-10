@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -535,6 +536,7 @@ describe("GUI model setup", () => {
       const setModel = vi.fn(async () => {});
       const broadcastState = vi.fn();
       const other = SessionManager.inMemory();
+      other.appendSessionInfo("Rate check");
       const controller = createModelSetupController({
         role: "writer",
         getSession: () =>
@@ -562,10 +564,51 @@ describe("GUI model setup", () => {
         other.getSessionId(),
       );
 
-      // The HTTP response must bootstrap the chat on screen, not the current one.
-      expect(target).toEqual({ current: false, sessionManager: other });
+      // The HTTP response must bootstrap the chat on screen, not the current one,
+      // and say which chat kept its model and why (issue #386): the user may
+      // be on Settings, not in the chat.
+      expect(target).toEqual({
+        current: false,
+        sessionManager: other,
+        notice:
+          'Saved the Google Gemini key. The chat "Rate check" keeps its model while its reply runs; pick google/gemini-2.5-flash there when it finishes.',
+      });
       expect(other.buildSessionContext().model).toBeNull();
       expect(broadcastState).not.toHaveBeenCalled();
+    });
+
+    it("says why a saved key left the server's current chat on its model while it replies", async () => {
+      const preferred = model("google", "gemini-2.5-flash");
+      const setModel = vi.fn(async () => {});
+      const current = SessionManager.inMemory();
+      const controller = createModelSetupController({
+        role: "writer",
+        getSession: () =>
+          ({
+            modelRuntime: {
+              login: async () => {},
+              getAvailableSnapshot: () => [preferred],
+              hasConfiguredAuth: () => true,
+              getModel: () => preferred,
+              refresh: async () => {},
+            },
+            setModel,
+            settingsManager: SettingsManager.inMemory(),
+          }) as never,
+        getSessionManager: () => current,
+        broadcastState: vi.fn(),
+        settingsManager: SettingsManager.inMemory(),
+        hasActiveRun: (id) => id === current.getSessionId(),
+      });
+
+      const target = await controller.handleSaveModelApiKey("google", "gem-key");
+
+      expect(target).toEqual({
+        current: true,
+        notice:
+          "Saved the Google Gemini key. The open chat keeps its model while its reply runs; pick google/gemini-2.5-flash there when it finishes.",
+      });
+      expect(setModel).not.toHaveBeenCalled();
     });
 
     it("rejects a model without a configured key for a non-current session", async () => {
@@ -718,13 +761,114 @@ describe("GUI model setup", () => {
         SessionManager.open(file).appendCustomEntry("other-writer", { note: "appended" });
       };
 
-      await expect(controller.handleSelectModel("openai", "gpt-5.5", sessionId)).rejects.toThrow(
-        "Wait for this chat's reply to finish",
-      );
+      const change = controller.handleSelectModel("openai", "gpt-5.5", sessionId);
+      // No reply is running, so the message must not say one is (issue #386).
+      await expect(change).rejects.toThrow("This chat changed while its model was being changed");
+      await expect(change).rejects.not.toThrow("reply");
 
       const onDisk = reopen();
       expect(onDisk.buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
       expect(onDisk.getBranch()).toHaveLength(onDisk.getEntries().length);
+      expect(readWriterLock(file)).toBeNull();
+    });
+
+    it("writes the key-save note inside the chat's writer lock", async () => {
+      const { controller, file, sessionId, hooks } = await storedChatSetup();
+      const lockOwnersDuringNote: Array<number | undefined> = [];
+      hooks.onResolve = (opened) => {
+        const append = opened.appendCustomMessageEntry.bind(opened);
+        opened.appendCustomMessageEntry = (...args: Parameters<typeof append>) => {
+          lockOwnersDuringNote.push(readWriterLock(file)?.pid);
+          return append(...args);
+        };
+      };
+
+      await controller.handleSaveModelApiKey("openai", "sk-test", sessionId);
+
+      expect(lockOwnersDuringNote).toEqual([process.pid]);
+      expect(readWriterLock(file)).toBeNull();
+    });
+
+    // Issue #386: a crashed process leaves a lock that the first change waits
+    // out. A second pick in that wait is the user's latest choice: it waits its
+    // turn and wins, instead of being refused as if a reply were running.
+    it("applies a pick made while an earlier one waits out a crashed process's lock", async () => {
+      const { controller, file, sessionId, reopen } = await storedChatSetup();
+      const deadPid = spawnSync(process.execPath, ["-e", ""]).pid as number;
+      await acquireWriterLock(file, "gui", { pid: deadPid, ownerId: `${deadPid}:crashed` });
+      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      try {
+        const first = controller.handleSelectModel("openai", "gpt-5.5", sessionId);
+        const firstSettled = Promise.allSettled([first]);
+        // The user picks again while the first change is still waiting.
+        await vi.advanceTimersByTimeAsync(5_000);
+        const second = controller.handleSelectModel("google", "gemini-2.5-flash-lite", sessionId);
+        const settled = Promise.all([firstSettled, Promise.allSettled([second])]).then((all) =>
+          all.flat(),
+        );
+        for (let waited = 0; waited < 40_000; waited += 1_000) {
+          await vi.advanceTimersByTimeAsync(1_000);
+        }
+
+        expect((await settled).map((result) => result.status)).toEqual(["fulfilled", "fulfilled"]);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(reopen().buildSessionContext().model).toEqual({
+        provider: "google",
+        modelId: "gemini-2.5-flash-lite",
+      });
+      expect(readWriterLock(file)).toBeNull();
+    });
+
+    // Issue #386: a saved key that cannot change a held or moved chat's model
+    // says why, instead of leaving the chat's model unchanged with no message.
+    it("says why a saved key left a held chat's model alone", async () => {
+      const { controller, file, sessionId, reopen } = await storedChatSetup();
+      await acquireWriterLock(file, "tui", { pid: otherPid, ownerId: `${otherPid}:other` });
+
+      const target = await controller.handleSaveModelApiKey("openai", "sk-test", sessionId);
+
+      expect(target.notice).toMatch(
+        /^Saved the OpenAI key\. The open chat keeps its model while another OpenCandle window or a running tool has it open; pick openai\/.+ there after closing it\.$/,
+      );
+      expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
+      expect(readWriterLock(file)?.pid).toBe(otherPid);
+    });
+
+    it("says why a saved key left a chat that changed under it alone", async () => {
+      const { controller, file, sessionId, reopen, hooks } = await storedChatSetup();
+      hooks.onResolve = () => {
+        SessionManager.open(file).appendCustomEntry("other-writer", { note: "appended" });
+      };
+
+      const target = await controller.handleSaveModelApiKey("openai", "sk-test", sessionId);
+
+      expect(target.notice).toMatch(
+        /^Saved the OpenAI key\. The open chat changed while its model was being changed, so it keeps its model; pick openai\/.+ there to use it\.$/,
+      );
+      expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
+    });
+
+    it("still applies a queued pick after the change before it failed", async () => {
+      const { controller, file, sessionId, reopen, hooks } = await storedChatSetup();
+      let opens = 0;
+      hooks.onResolve = (opened) => {
+        opens += 1;
+        if (opens === 1) {
+          opened.appendModelChange = () => {
+            throw new Error("disk full");
+          };
+        }
+      };
+
+      const first = controller.handleSelectModel("openai", "gpt-5.5", sessionId);
+      const second = controller.handleSelectModel("google", "gemini-2.5-flash-lite", sessionId);
+
+      await expect(first).rejects.toThrow("disk full");
+      await expect(second).resolves.toMatchObject({ current: false });
+      expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash-lite");
       expect(readWriterLock(file)).toBeNull();
     });
 
