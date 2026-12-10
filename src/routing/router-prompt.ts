@@ -90,8 +90,9 @@ interface RouterOutput {
     maxPremium?: number;
     timeHorizon?: string;            // e.g. "6mo", "1y_plus", "short", "long"
     assetScope?: ${ASSET_SCOPES.map((scope) => `"${scope}"`).join(" | ")};  // set only when the user named the asset classes or the assets
-    positionCount?: number;          // explicit requested number of portfolio positions
+    positionCount?: number;          // requested number of portfolio positions, summed when given per class; not the number of asset classes named
     maxSinglePositionPct?: number;   // explicit per-position allocation cap as a percentage
+    stockBondSplit?: { stocks: number; bonds: number };  // stock and bond percentages of the portfolio this turn asks to build, summing to 100
     riskProfile?: string;            // "conservative" | "balanced" | "aggressive"
     direction?: "bullish" | "bearish";
     dteHint?: string;
@@ -128,6 +129,7 @@ const ROUTING_RULES = `Routing rules:
 - DO NOT invent a "direct_tool" route. Tool execution belongs to the main agent.
 - For covered call prompts, distinguish the owned underlying from catalyst tickers. Put the owned symbol first in symbols, set heldSymbol to the owned symbol, put event/context tickers in catalystSymbols, set workflow="options_screener", and preserve costBasis if stated.
 - For protective put prompts, treat the owned/held ticker as the option-chain underlying, set optionStrategy="protective_put", direction="bearish", and preserve shareQuantity if stated. This is a hedge on an existing long share position, not a bullish call screen.
+- Portfolio constraints: set stockBondSplit only for the portfolio this turn asks to build ("a 60/40 stock and bond portfolio", "70% stocks, 30% bonds"), or one carried from a prior turn about that same portfolio. Omit stockBondSplit when a ratio describes other holdings (an existing account the user mentions) or when a percentage is a per-position cap ("no more than 10% in any stock" sets maxSinglePositionPct). Naming asset classes ("a stock and bond portfolio") is not a positionCount.
 - Source attribution rules (per-slot source field):
   - source = "user": the value came from THIS turn's text.
   - source = "preference": the value came from profileSnapshot (not this turn).
@@ -137,6 +139,7 @@ const ROUTING_RULES = `Routing rules:
 - Preference updates:
   - Emit preference_updates ONLY for stable user-dispositions stated (or very strongly implied) in the current turn. E.g. "I'm aggressive" → risk_profile=aggressive, high.
   - Do NOT emit preference_updates that merely echo profileSnapshot.
+  - Emit asset_scope only for a lasting preference the user states ("I prefer…", "I only want…"). A request to build one portfolio from some asset classes scopes that portfolio; it is not a preference.
   - Only confidence="high" updates will be persisted; medium/low are logged but dropped.
 - You have NO tools. Do not request tool execution. Classify on text alone.`;
 
