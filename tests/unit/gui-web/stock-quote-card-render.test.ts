@@ -80,6 +80,19 @@ describe("StockQuoteCard", () => {
     expect(html).toContain("GBP 0.93");
   });
 
+  it("shows a sub-penny move instead of rounding it to zero", () => {
+    const html = renderQuote({ currency: "GBP" });
+
+    expect(html).toContain("GBP 0.0045 · 0.41%");
+    expect(html).not.toContain("GBP 0.00 ");
+  });
+
+  it("keeps two decimals for a move of a cent or more", () => {
+    const html = renderQuote({ currency: "GBP", change: -0.35, changePercent: -24.5 });
+
+    expect(html).toContain("GBP 0.35 · 24.50%");
+  });
+
   it("shows no currency symbol when the quote does not report one", () => {
     const html = renderQuote({ currency: null });
 

@@ -1,0 +1,1 @@
+When a DCF cannot compare intrinsic value with the price because the statement and quote currencies differ, the answer now ends with a fixed notice saying so and stating that any converted value, target or rating in the answer was not produced by OpenCandle's valuation tool and uses an unverified exchange rate.
