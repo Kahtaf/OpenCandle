@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { multiTurnCases } from "../../evals/cases/multi-turn-cases.js";
 import { scoreCase } from "../../evals/score-case.js";
 import { scoreAskUserAnswer } from "../../evals/scorers/ask-user-answer.js";
 import { scoreEntityExtraction } from "../../evals/scorers/entity-extraction.js";
@@ -213,14 +214,40 @@ describe("scorePortfolioAllocation", () => {
     expect(result.message).toContain("no dispatched portfolio_builder workflow");
   });
 
-  it("does not fail a bound that holdings without asset-mix evidence could still meet", () => {
+  it("fails both bounds when too much of the table has no asset-mix evidence", () => {
     const trace = portfolioTrace(AGGRESSIVE_MIX, {
       riskProfile: "aggressive",
       quotes: [quote("VTI", STOCK_FUND), quote("AAPL"), quote("BND", BOND_FUND), quote("AGG")],
     });
-    const result = scorePortfolioAllocation(trace, { minStockSharePct: 70 });
+    for (const bound of [{ minStockSharePct: 70 }, { maxStockSharePct: 50 }]) {
+      const result = scorePortfolioAllocation(trace, bound);
+      expect(result.passed).toBe(false);
+      expect(result.message).toContain(
+        "stock share not measurable: 50% of the allocation (AAPL, AGG) has no asset-mix evidence",
+      );
+    }
+  });
+
+  it("tolerates a small holding without asset-mix evidence", () => {
+    const trace = portfolioTrace(
+      table([
+        ["VTI", 25],
+        ["AAPL", 5],
+        ["BND", 35],
+        ["AGG", 35],
+      ]),
+      {
+        quotes: [
+          quote("VTI", STOCK_FUND),
+          quote("AAPL"),
+          quote("BND", BOND_FUND),
+          quote("AGG", BOND_FUND),
+        ],
+      },
+    );
+    const result = scorePortfolioAllocation(trace, { maxStockSharePct: 50 });
     expect(result.passed).toBe(true);
-    expect(result.message).toContain("50% without asset-mix evidence");
+    expect(result.message).toContain("plus 5% without asset-mix evidence");
   });
 
   it("fails a cap on the classified holdings alone, whatever the unclassified ones hold", () => {
@@ -235,106 +262,175 @@ describe("scorePortfolioAllocation", () => {
   });
 });
 
-function askTrace(
-  overrides: Partial<EvalTrace> & Pick<EvalTrace, "askUserTranscript" | "text">,
-): EvalTrace {
+function askTrace(overrides: Partial<EvalTrace> & Pick<EvalTrace, "askUserTranscript">): EvalTrace {
   return {
-    prompt: "I own AAPL. Which protective put should I buy for next month?",
+    prompt: ASK_PROMPT,
     classification: {
       workflow: "options_screener",
       confidence: 0.9,
       tier: "llm",
-      entities: { symbols: ["AAPL"] },
+      entities: { symbols: [] },
     },
-    toolCalls: [],
+    toolCalls: [ASK_CALL, chain("NVDA")],
+    text: "NVDA bullish setup: buy the 30-delta call.",
     ...overrides,
   };
 }
 
-const ASK = { question: "How many AAPL shares do you own?", answer: "I own 450 shares" };
-const SIZED = "Owned position: 450 shares.\n| 4 puts | 400 shares |\n| 5 puts | 500 shares |";
-const CONSUMED = [/\b450 shares\b/, /\b4 puts\b/];
+function chain(symbol: string): TraceToolCall {
+  return { name: "get_option_chain", args: { symbol }, result: {}, isError: false };
+}
+
+const ASK_PROMPT = "Build me an options setup for a bullish view.";
+const ASK = { question: "Which ticker?", answer: "NVDA" };
+const ASK_CALL: TraceToolCall = {
+  name: "ask_user",
+  args: { question: "Which ticker?" },
+  result: {},
+  isError: false,
+};
+const USED_BY = { minQuestions: 1, answerUsedBy: { tool: "get_option_chain", arg: "symbol" } };
 
 describe("scoreAskUserAnswer", () => {
-  it("passes when one question was answered and the answer shaped the final text", () => {
-    const result = scoreAskUserAnswer(askTrace({ askUserTranscript: [ASK], text: SIZED }), {
-      questionCount: 1,
-      answerConsumed: CONSUMED,
-    });
+  it("passes when the first question was answered and a tool was called with the answer", () => {
+    const result = scoreAskUserAnswer(askTrace({ askUserTranscript: [ASK] }), USED_BY);
+    expect(result.message).toBe("ask_user answer was asked, answered, and used");
     expect(result.passed).toBe(true);
   });
 
   it("fails when the handler cancelled the question", () => {
     const result = scoreAskUserAnswer(
-      askTrace({ askUserTranscript: [{ ...ASK, answer: null }], text: SIZED }),
-      { questionCount: 1, answerConsumed: CONSUMED },
+      askTrace({ askUserTranscript: [{ ...ASK, answer: null }] }),
+      USED_BY,
     );
     expect(result.passed).toBe(false);
-    expect(result.message).toContain("was cancelled");
+    expect(result.message).toContain("question 1 was cancelled");
   });
 
-  it("fails when the answer was ignored", () => {
+  it("fails when the answer is named but the tools ran on another ticker", () => {
     const result = scoreAskUserAnswer(
-      askTrace({ askUserTranscript: [ASK], text: "Buy one put per 100 shares you own." }),
-      { questionCount: 1, answerConsumed: CONSUMED },
+      askTrace({
+        askUserTranscript: [ASK],
+        toolCalls: [ASK_CALL, chain("AAPL")],
+        text: "NVDA is unavailable, so here is an AAPL setup instead.",
+      }),
+      USED_BY,
     );
     expect(result.passed).toBe(false);
-    expect(result.message).toContain("answer not reflected in the final text");
+    expect(result.message).toContain('no get_option_chain call with symbol "NVDA"');
   });
 
-  it("fails when the agent asked no question or more than one", () => {
-    const none = scoreAskUserAnswer(askTrace({ askUserTranscript: [], text: SIZED }), {
-      questionCount: 1,
-      answerConsumed: CONSUMED,
-    });
-    const two = scoreAskUserAnswer(askTrace({ askUserTranscript: [ASK, ASK], text: SIZED }), {
-      questionCount: 1,
-      answerConsumed: CONSUMED,
-    });
-    expect(none.passed).toBe(false);
-    expect(none.message).toContain("expected 1 ask_user question, got 0");
-    expect(two.passed).toBe(false);
-    expect(two.message).toContain("expected 1 ask_user question, got 2");
-  });
-
-  it("rejects a consumption pattern the prompt itself satisfies", () => {
-    const result = scoreAskUserAnswer(askTrace({ askUserTranscript: [ASK], text: SIZED }), {
-      questionCount: 1,
-      answerConsumed: [/\bAAPL\b/],
-    });
+  it("fails when no tool was called at all", () => {
+    const result = scoreAskUserAnswer(
+      askTrace({ askUserTranscript: [ASK], toolCalls: [], text: "NVDA looks bullish." }),
+      USED_BY,
+    );
     expect(result.passed).toBe(false);
-    expect(result.message).toContain("also matches the prompt");
+    expect(result.message).toContain('no get_option_chain call with symbol "NVDA"');
+  });
+
+  it("does not count a call made before the question was asked", () => {
+    const result = scoreAskUserAnswer(
+      askTrace({ askUserTranscript: [ASK], toolCalls: [chain("NVDA"), ASK_CALL] }),
+      USED_BY,
+    );
+    expect(result.passed).toBe(false);
+    expect(result.message).toContain("after the first ask_user");
+  });
+
+  it("fails when the agent asked no question", () => {
+    const result = scoreAskUserAnswer(askTrace({ askUserTranscript: [] }), USED_BY);
+    expect(result.passed).toBe(false);
+    expect(result.message).toContain("expected at least 1 ask_user question, got 0");
+  });
+
+  it("accepts a follow-up question once the first was answered and used", () => {
+    const result = scoreAskUserAnswer(
+      askTrace({
+        askUserTranscript: [ASK, { question: "Which expiry?", answer: null }],
+        toolCalls: [ASK_CALL, ASK_CALL, chain("nvda")],
+      }),
+      USED_BY,
+    );
+    expect(result.passed).toBe(true);
+  });
+
+  it("rejects an answer the prompt already contains", () => {
+    const result = scoreAskUserAnswer(
+      askTrace({ askUserTranscript: [ASK], prompt: "Build me a bullish NVDA options setup." }),
+      USED_BY,
+    );
+    expect(result.passed).toBe(false);
+    expect(result.message).toContain("also appears in the prompt");
   });
 });
 
-describe("scoreCase with structured workflow assertions", () => {
+function caseNamed(name: string): EvalCase {
+  const found = multiTurnCases.find((evalCase) => evalCase.name === name);
+  if (!found) throw new Error(`no multi-turn case named ${name}`);
+  return found;
+}
+
+describe("scoreCase on the registered multi-turn cases", () => {
   it("blocks a conservative case on its allocation even when the text says conservative", () => {
-    const evalCase: EvalCase = {
-      name: "conservative",
-      tier: "always",
-      prompt: "Build me a conservative portfolio with $50k",
-      assertions: {
-        expectedEntities: { riskProfile: "conservative" },
-        portfolioAllocation: { maxStockSharePct: 50 },
-      },
-    };
     const result = scoreCase(
-      evalCase,
+      caseNamed("portfolio-builder-conservative"),
       portfolioTrace(AGGRESSIVE_MIX, { riskProfile: "conservative" }),
     );
     expect(result.layers.entity_extraction?.passed).toBe(true);
     expect(result.layers.portfolio_allocation?.passed).toBe(false);
   });
 
-  it("scores the ask-user answer path as its own layer", () => {
-    const evalCase: EvalCase = {
-      name: "ask",
-      tier: "always",
-      prompt: "I own AAPL. Which protective put should I buy for next month?",
-      answers: ["I own 450 shares"],
-      assertions: { askUserAnswer: { questionCount: 1, answerConsumed: CONSUMED } },
-    };
-    const result = scoreCase(evalCase, askTrace({ askUserTranscript: [], text: "" }));
-    expect(result.layers.ask_user_answer?.passed).toBe(false);
+  // Verifier repro: with no quote carrying an asset mix, an all-equity table
+  // passed the conservative case and an all-bond table the aggressive one.
+  it("fails an all-equity conservative table that has no asset-mix evidence", () => {
+    const trace = portfolioTrace(
+      table([
+        ["AAPL", 25],
+        ["MSFT", 25],
+        ["NVDA", 25],
+        ["AMZN", 25],
+      ]),
+      {
+        riskProfile: "conservative",
+        quotes: [quote("AAPL"), quote("MSFT"), quote("NVDA"), quote("AMZN")],
+      },
+    );
+    const result = scoreCase(caseNamed("portfolio-builder-conservative"), trace);
+    expect(result.layers.portfolio_allocation?.passed).toBe(false);
+    expect(result.layers.portfolio_allocation?.message).toContain("no asset-mix evidence");
+  });
+
+  it("fails an all-bond aggressive table that has no asset-mix evidence", () => {
+    const trace = portfolioTrace(
+      table([
+        ["BND", 25],
+        ["AGG", 25],
+        ["TLT", 25],
+        ["SHY", 25],
+      ]),
+      {
+        riskProfile: "aggressive",
+        quotes: [quote("BND"), quote("AGG"), quote("TLT"), quote("SHY")],
+      },
+    );
+    const result = scoreCase(caseNamed("portfolio-builder-aggressive"), trace);
+    expect(result.layers.portfolio_allocation?.passed).toBe(false);
+    expect(result.layers.portfolio_allocation?.message).toContain("no asset-mix evidence");
+  });
+
+  it("fails the ask-user case when the answer is named but not used", () => {
+    const evalCase = caseNamed("options-setup-asks-for-ticker");
+    const used = scoreCase(evalCase, askTrace({ askUserTranscript: [ASK] }));
+    const ignored = scoreCase(
+      evalCase,
+      askTrace({
+        askUserTranscript: [ASK],
+        toolCalls: [ASK_CALL, chain("AAPL")],
+        text: "NVDA is unavailable, so here is an AAPL setup instead.",
+      }),
+    );
+    expect(used.layers.ask_user_answer?.passed).toBe(true);
+    expect(ignored.layers.ask_user_answer?.passed).toBe(false);
   });
 });

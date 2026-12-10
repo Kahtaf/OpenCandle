@@ -16,6 +16,13 @@ import type { EvalTrace, LayerDetail } from "../types.js";
  * each holding's quote reported. They encode what the case's risk profile
  * means for the allocation, so a draft that only names the profile fails.
  */
+/**
+ * Most of the allocation a stock-share bound may leave without asset-mix
+ * evidence. The product's own validator gives such holdings the benefit of the
+ * doubt; this scorer cannot, or a table with no evidence passes any bound.
+ */
+const MAX_UNMEASURED_PCT = 5;
+
 export interface PortfolioAllocationAssertion {
   maxStockSharePct?: number;
   minStockSharePct?: number;
@@ -25,9 +32,9 @@ export interface PortfolioAllocationAssertion {
  * Check the final allocation table the way the workflow's own validator reads
  * it, against the constraints the dispatched workflow resolved: row count,
  * single-position cap, weights summing to 100%, and any requested split.
- * Then hold the stock share to the case's bounds. A holding with no asset-mix
- * evidence could be anything, so a bound fails only when no reading of those
- * holdings meets it.
+ * Then hold the stock share to the case's bounds. Past MAX_UNMEASURED_PCT of
+ * holdings with no asset-mix evidence, both bounds fail; below it, a bound
+ * fails only when no reading of those holdings meets it.
  */
 export function scorePortfolioAllocation(
   trace: EvalTrace,
@@ -43,13 +50,26 @@ export function scorePortfolioAllocation(
   const rows = measureAllocationRows(trace.text, context);
   let stocks = 0;
   let unclassified = 0;
+  const unclassifiedSymbols: string[] = [];
   for (const row of rows) {
     if (row.assetMix) stocks += (row.percent * row.assetMix.stocks) / 100;
-    else unclassified += row.percent;
+    else {
+      unclassified += row.percent;
+      unclassifiedSymbols.push(row.symbol);
+    }
   }
   const share = `stock share ${pct(stocks)}${
     unclassified > 0 ? ` (plus ${pct(unclassified)} without asset-mix evidence)` : ""
   }`;
+  const bounded =
+    assertion.maxStockSharePct !== undefined || assertion.minStockSharePct !== undefined;
+  if (bounded && unclassified > MAX_UNMEASURED_PCT + 0.001) {
+    issues.push(
+      `stock share not measurable: ${pct(unclassified)} of the allocation (${unclassifiedSymbols.join(
+        ", ",
+      )}) has no asset-mix evidence`,
+    );
+  }
   if (assertion.maxStockSharePct !== undefined && stocks > assertion.maxStockSharePct + 0.001) {
     issues.push(`${share} is above the ${pct(assertion.maxStockSharePct)} bound`);
   }
