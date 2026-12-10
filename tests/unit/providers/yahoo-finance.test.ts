@@ -392,6 +392,25 @@ describe("yahoo-finance provider", () => {
       expect(statements.map((statement) => statement.currency)).toEqual([null]);
     });
 
+    it("retries the reporting currency on the next call instead of caching a failed lookup", async () => {
+      yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([row]);
+      yahooFinanceMock.quote.mockRejectedValueOnce(new Error("crumb rejected"));
+      yahooFinanceMock.quote.mockResolvedValueOnce({ financialCurrency: "EUR" });
+
+      expect((await getYahooFinancials("vod.l")).map((s) => s.currency)).toEqual([null]);
+      expect((await getYahooFinancials("vod.l")).map((s) => s.currency)).toEqual(["EUR"]);
+    });
+
+    it("caches statements whose quote states no reporting currency", async () => {
+      yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([row]);
+      yahooFinanceMock.quote.mockResolvedValue({ currency: "USD" });
+
+      await getYahooFinancials("vod.l");
+      await getYahooFinancials("vod.l");
+
+      expect(yahooFinanceMock.fundamentalsTimeSeries).toHaveBeenCalledTimes(1);
+    });
+
     it("accepts epoch-second dates from raw Yahoo fundamentals rows", async () => {
       yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([
         {
