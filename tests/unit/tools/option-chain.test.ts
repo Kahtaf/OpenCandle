@@ -466,6 +466,13 @@ describe("get_option_chain currency labels", () => {
     expect(result.details.currency).toBe("GBP");
   });
 
+  it("prints a yen chain in whole yen", async () => {
+    const { text } = await chainText(withUnit("JPY", "JPY"));
+
+    expect(text).toContain("Underlying: JPY 249");
+    expect(text).toMatch(/^\*JPY 200 \| JPY 47\/JPY 51 \| JPY 53 \|/m);
+  });
+
   it("prints an unknown currency code as its label instead of failing", async () => {
     const { result, text } = await chainText(withUnit("XAU", "XAU"));
 

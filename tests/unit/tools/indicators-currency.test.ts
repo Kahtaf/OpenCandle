@@ -58,7 +58,8 @@ describe("get_technical_indicators currency labels", () => {
   it("labels a yen listing's price levels in yen", async () => {
     const text = await run("7203.T", chartIn("JPY"));
 
-    expect(text).toContain(`Price: JPY ${lastClose.toFixed(2)}`);
+    expect(text).toContain(`Price: JPY ${lastClose.toFixed(0)}`);
+    expect(text).toMatch(/SMA\(20\): JPY \d+ \|/);
     expect(text).toMatch(/SMA\(20\): JPY \d/);
     expect(text).toMatch(/Bollinger Bands: Upper JPY \d/);
     expect(text).not.toContain("$");

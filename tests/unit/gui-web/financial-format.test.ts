@@ -3,6 +3,7 @@ import {
   formatChartPrice,
   formatCompactMoney,
   formatCompactNumber,
+  formatEps,
   formatMoney,
   formatPrice,
   formatQuantity,
@@ -14,7 +15,8 @@ describe("shared financial formatting", () => {
   it("formats prices with separators and the instrument currency", () => {
     expect(formatMoney(2160.8, "USD")).toBe("$2,160.80");
     expect(formatMoney(2160.8, "CAD")).toBe("CAD 2,160.80");
-    expect(formatMoney(2160.8, "JPY")).toBe("JPY 2,160.80");
+    expect(formatMoney(2160.8, "JPY")).toBe("JPY 2,161");
+    expect(formatMoney(71_300, "KRW")).toBe("KRW 71,300");
     expect(formatPrice(6321.45, null)).toBe("6,321.45");
     expect(formatPrice(420.5, "CAD")).toBe("CAD 420.50");
   });
@@ -48,6 +50,13 @@ describe("shared financial formatting", () => {
     expect(formatMoney(216.5, "GBp")).toBe("216.50");
     expect(formatCompactMoney(3_000_000_000, null)).toBe("3.00B");
     expect(formatSignedMoneyChange(-904, -17, null)).toBe("−904.00 (−17.0%)");
+  });
+
+  it("keeps EPS decimals only when the figure has them", () => {
+    expect(formatEps(245, "JPY")).toBe("JPY 245");
+    expect(formatEps(26.65, "JPY")).toBe("JPY 26.65");
+    expect(formatEps(7.5, "USD")).toBe("$7.50");
+    expect(formatEps(1.5, null)).toBe("1.50");
   });
 
   it("names dollars only for a plain US ticker", () => {

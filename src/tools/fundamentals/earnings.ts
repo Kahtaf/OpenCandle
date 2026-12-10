@@ -6,7 +6,7 @@ import { getEarnings } from "../../providers/alpha-vantage.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { EarningsData } from "../../types/fundamentals.js";
-import { formatMoney } from "../formatting.js";
+import { formatEps } from "../formatting.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, MSFT)" }),
@@ -53,7 +53,7 @@ export const earningsTool: AgentTool<
       const header = `${args.symbol.toUpperCase()} — Quarterly Earnings (last ${earnings.quarterly.length} quarters)`;
       const rows = earnings.quarterly.map((q) => {
         const sign = q.surprisePercent >= 0 ? "+" : "";
-        return `${q.date} | Reported: ${formatMoney(q.reportedEPS, currency)} | Est: ${formatMoney(q.estimatedEPS, currency)} | Surprise: ${sign}${q.surprisePercent.toFixed(1)}%`;
+        return `${q.date} | Reported: ${formatEps(q.reportedEPS, currency)} | Est: ${formatEps(q.estimatedEPS, currency)} | Surprise: ${sign}${q.surprisePercent.toFixed(1)}%`;
       });
       const currencyLines = currency
         ? []

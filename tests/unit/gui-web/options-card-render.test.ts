@@ -61,6 +61,20 @@ describe("OptionsChainCard currency", () => {
     expect(html).not.toContain("$");
   });
 
+  it("prints a yen chain without invented decimals", () => {
+    const html = render({
+      ...usdChain,
+      currency: "JPY",
+      underlyingPrice: 2450.5,
+      calls: [contract("call", 2500, 31.5)],
+      puts: [],
+    });
+
+    expect(html).toContain("JPY 2451");
+    expect(html).toContain("JPY 2500");
+    expect(html).not.toContain("JPY 2500.00");
+  });
+
   it("prints bare prices when the chain states no currency", () => {
     const html = render({ ...usdChain, currency: null });
 

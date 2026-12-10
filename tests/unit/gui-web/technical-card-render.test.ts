@@ -22,7 +22,7 @@ describe("TechnicalIndicatorsCard currency", () => {
 
   it("labels a yen price range in yen", () => {
     const html = render({ ...base, symbol: "7203.T", currency: "JPY" });
-    expect(html).toContain("JPY 100.00 – JPY 120.00");
+    expect(html).toContain("JPY 100 – JPY 120");
     expect(html).not.toContain("$");
   });
 

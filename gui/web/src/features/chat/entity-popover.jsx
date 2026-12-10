@@ -11,7 +11,7 @@ import {
 import { Select } from "../../components/ui/select.jsx";
 import { plainUsTickerCurrency } from "../../lib/financial-format.js";
 import { symbolPageHref } from "../../route-resolution.js";
-import { currencyPrefix } from "../renderers/cards/card-format.js";
+import { currencyPrefix, prefixDigits } from "../renderers/cards/card-format.js";
 import { normalizeWatchlistOptions } from "./watchlist-options.js";
 
 export function EntityPopover({
@@ -251,7 +251,7 @@ function hasSymbol(rows, symbol) {
 }
 
 function formatCurrency(value, unit) {
-  return typeof value === "number" ? `${unit}${value.toFixed(2)}` : "--";
+  return typeof value === "number" ? `${unit}${value.toFixed(prefixDigits(unit))}` : "--";
 }
 
 function formatRatio(value) {

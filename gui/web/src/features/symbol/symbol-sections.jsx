@@ -5,6 +5,7 @@ import { Skeleton } from "../../components/ui/skeleton.jsx";
 import {
   formatCompactMoney,
   formatCompactNumber,
+  formatEps,
   formatMoney,
   formatNumber,
   formatPercent,
@@ -452,7 +453,7 @@ export function KeyStats({ overview, currency = null }) {
     ["Market cap", overview.marketCap, (value) => formatCompactMoney(value, capCurrency)],
     ["Trailing P/E", overview.pe, formatDecimal],
     ["Forward P/E", overview.forwardPe, formatDecimal],
-    ["EPS", overview.eps, (value) => formatMoney(value, epsCurrency)],
+    ["EPS", overview.eps, (value) => formatEps(value, epsCurrency)],
     ["Dividend yield", overview.dividendYield, formatRatioPercent],
     ["Beta", overview.beta, formatDecimal],
     ["Average volume", overview.avgVolume, formatCompactNumber],

@@ -47,20 +47,46 @@ function signFor(value) {
   return value > 0 ? "+" : value < 0 ? MINUS : "";
 }
 
-/** A money amount in its currency; a bare amount when no currency is stated. */
-export function formatMoney(value, currency) {
-  if (!isFiniteNumber(value)) return DASH;
+/** A currency's minor-unit digits (USD 2, JPY 0, KWD 3); 2 when none is stated. */
+export function currencyDigits(currency) {
   const code = currencyCode(currency);
-  if (!code) return formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (!code) return 2;
+  return getFormatter({ style: "currency", currency: code }).resolvedOptions()
+    .maximumFractionDigits;
+}
+
+function formatMoneyWithDigits(value, currency, digits) {
+  const code = currencyCode(currency);
+  if (!code) {
+    return formatNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
   return normalizeSpacing(
     getFormatter({
       style: "currency",
       currency: code,
       currencyDisplay: code === "USD" ? "narrowSymbol" : "code",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
     }).format(value),
   );
+}
+
+/** A money amount in its currency's own digits; a bare amount when no currency is stated. */
+export function formatMoney(value, currency) {
+  if (!isFiniteNumber(value)) return DASH;
+  return formatMoneyWithDigits(value, currency, currencyDigits(currency));
+}
+
+/** Digits for a per-share figure: the currency's own, or two when the figure has a finer fraction. */
+export function epsDigits(value, digits) {
+  const scaled = value * 10 ** digits;
+  return Math.abs(scaled - Math.round(scaled)) < 1e-6 ? digits : Math.max(digits, 2);
+}
+
+/** EPS keeps two decimals when it has them, even in a currency with none (26.65 yen). */
+export function formatEps(value, currency) {
+  if (!isFiniteNumber(value)) return DASH;
+  return formatMoneyWithDigits(value, currency, epsDigits(value, currencyDigits(currency)));
 }
 
 export function formatPrice(value, currency) {

@@ -186,6 +186,26 @@ describe("EntityPopover", () => {
     expect(html).not.toMatch(/\$\d+\.\d{2}/);
   });
 
+  it("prints a yen quote without invented decimals", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(EntityPopover, {
+        open: true,
+        symbol: "7203.T",
+        marketState: baseMarketState,
+        sessionMarketFacts: {
+          "7203.T": { symbol: "7203.T", price: 3376.5, open: 3350, currency: "JPY" },
+        },
+        resolvedCandidate: { symbol: "7203.T" },
+        onAddToWatchlist: vi.fn(),
+        onAskAbout: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("JPY 3377");
+    expect(html).toContain("JPY 3350");
+    expect(html).not.toContain("JPY 3350.00");
+  });
+
   it("prints a suffixed listing's quote bare when no currency is stated", () => {
     const html = renderToStaticMarkup(
       React.createElement(EntityPopover, {

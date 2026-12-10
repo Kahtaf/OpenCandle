@@ -3,7 +3,7 @@
 import { Badge } from "../../../components/ui/badge.jsx";
 import { cn } from "../../../lib/utils.js";
 import { renderRichText } from "../../../rendering/text.js";
-import { stripOpenCandleTags } from "./card-format.js";
+import { prefixDigits, stripOpenCandleTags } from "./card-format.js";
 
 export function ToolCard({ children, isError, className }) {
   return (
@@ -88,7 +88,7 @@ export function DeltaChip({ value, percent, prefix = "$", size = "md" }) {
   if (Number.isFinite(value)) {
     const abs = Math.abs(value);
     // A sub-cent move (pence on a London listing) would round to 0.00.
-    parts.push(`${prefix}${abs.toFixed(abs > 0 && abs < 0.01 ? 4 : 2)}`);
+    parts.push(`${prefix}${abs.toFixed(abs > 0 && abs < 0.01 ? 4 : prefixDigits(prefix))}`);
   }
   if (Number.isFinite(percent)) {
     parts.push(`${Math.abs(percent).toFixed(2)}%`);

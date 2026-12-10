@@ -69,6 +69,12 @@ describe("FinancialsCard currency", () => {
     expect(html).toContain("JPY 48.04T");
     expect(html).toContain("JPY 365.94");
     expect(html).not.toContain("$");
+
+    const whole = render(FinancialsCard, "get_financials", [
+      { ...usdStatement, eps: 245, currency: "JPY" },
+    ]);
+    expect(whole).toContain("JPY 245<");
+    expect(whole).not.toContain("JPY 245.00");
   });
 
   it("shows bare figures and says the currency is unknown when the statement states none", () => {

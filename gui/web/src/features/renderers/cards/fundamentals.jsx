@@ -4,6 +4,7 @@ import {
   currencyPrefix,
   extractDetails,
   formatDateShort,
+  formatEps,
   formatLargeNumber,
   formatPercent,
   formatPrice,
@@ -127,10 +128,7 @@ export function FinancialsCard({ message, header, text }) {
           tone={latest.netIncome >= 0 ? "success" : "destructive"}
         />
         <MoneyTile label="Operating income" value={money(latest.operatingIncome)} />
-        <MoneyTile
-          label="EPS"
-          value={Number.isFinite(latest.eps) ? `${epsPrefix}${latest.eps.toFixed(2)}` : "—"}
-        />
+        <MoneyTile label="EPS" value={formatEps(latest.eps, epsPrefix)} />
         <MoneyTile label="Free cash flow" value={money(latest.freeCashFlow)} />
         <MoneyTile label="Operating cash flow" value={money(latest.operatingCashFlow)} />
         <MoneyTile label="Total assets" value={money(latest.totalAssets)} />
@@ -176,7 +174,7 @@ export function EarningsCard({ message, header, text }) {
   const latest = quarters[0];
   const symbol = d?.symbol;
   const prefix = currencyPrefix(d?.currency);
-  const eps = (value) => `${prefix}${value.toFixed(2)}`;
+  const eps = (value) => formatEps(value, prefix);
   return (
     <ToolCard>
       {header}
