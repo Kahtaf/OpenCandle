@@ -36,7 +36,11 @@ import type { ResolvedTurnContext } from "../routing/turn-context.js";
 import { dcfCurrencyDisclosure, latestDcfOutcomes } from "./dcf-currency-notice.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
-import { EVIDENCE_GAP_NOTICE_TYPE, withEvidenceGaps } from "./evidence-gap-notice.js";
+import {
+  EVIDENCE_GAP_NOTICE_TYPE,
+  UNMET_REQUEST_NOTICE_TYPE,
+  withEvidenceGaps,
+} from "./evidence-gap-notice.js";
 import { collectToolNumbers, extractNumericClaims } from "./numeric-claims.js";
 import type { WorkflowDefinition } from "./prompt-step.js";
 import {
@@ -669,6 +673,8 @@ export class SessionCoordinator {
     this.activeWorkflowRunRef = runRef;
     // Disclosures of evidence gaps that steps completed with, in step order.
     const evidenceGaps: string[] = [];
+    // Notices of user requests that steps completed without meeting.
+    const unmetRequests: string[] = [];
     // The DCF currency disclosure in evidenceGaps per symbol, from its latest DCF.
     const dcfGapBySymbol = new Map<string, string>();
 
@@ -816,6 +822,10 @@ export class SessionCoordinator {
                 validationErrors.length > 0
                   ? outputValidation.evidenceGap?.(repairedContext, rawText)
                   : undefined;
+              const unmetRequest =
+                validationErrors.length > 0 && !disclosure
+                  ? outputValidation.unmetRequest?.(repairedContext, rawText)
+                  : undefined;
               if (disclosure) {
                 this.appendWorkflowEvent(pi, "evidence_gap_disclosed", {
                   stepType: step.stepType,
@@ -823,6 +833,13 @@ export class SessionCoordinator {
                   disclosure,
                 });
                 evidenceGaps.push(disclosure);
+              } else if (unmetRequest) {
+                this.appendWorkflowEvent(pi, "unmet_request_disclosed", {
+                  stepType: step.stepType,
+                  errors: validationErrors,
+                  notice: unmetRequest,
+                });
+                unmetRequests.push(unmetRequest);
               } else if (validationErrors.length > 0) {
                 this.appendWorkflowEvent(pi, "output_validation_failed", {
                   stepType: step.stepType,
@@ -916,7 +933,13 @@ export class SessionCoordinator {
         },
       )
       .then((completedRun) =>
-        this.finishWorkflowRun(pi, runRef, completedRun, evidenceGaps, branchBeforeRun),
+        this.finishWorkflowRun(
+          pi,
+          runRef,
+          completedRun,
+          { evidenceGaps, unmetRequests },
+          branchBeforeRun,
+        ),
       )
       .finally(() => {
         if (this.activeWorkflowRunRef === runRef) {
@@ -967,9 +990,10 @@ export class SessionCoordinator {
     pi: ExtensionAPI,
     runRef: ActiveWorkflowRunRef,
     completedRun: WorkflowRun,
-    evidenceGaps: readonly string[],
+    notices: { evidenceGaps: readonly string[]; unmetRequests: readonly string[] },
     branchBeforeRun: readonly SessionEntry[],
   ): void {
+    const { evidenceGaps, unmetRequests } = notices;
     if (this.activeWorkflowRunRef !== runRef) return;
     const reason = runRef.interruptedReason;
     const validationFailure = this.outputValidationFailure;
@@ -999,6 +1023,19 @@ export class SessionCoordinator {
             content: [{ type: "text", text: evidenceGaps.join(" ") }],
             display: true,
             details: { reason: "evidence_gap" },
+          },
+          { triggerTurn: false },
+        );
+      }
+      // A run that completed without meeting a user request gets its own
+      // fixed notice, built from the measured table rather than the answer.
+      if (status === "completed" && !reason && unmetRequests.length > 0) {
+        pi.sendMessage(
+          {
+            customType: UNMET_REQUEST_NOTICE_TYPE,
+            content: [{ type: "text", text: unmetRequests.join(" ") }],
+            display: true,
+            details: { reason: "unmet_request" },
           },
           { triggerTurn: false },
         );

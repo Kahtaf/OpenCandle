@@ -615,11 +615,12 @@ describe("validatePortfolioOutput", () => {
 | SPY | 50% |
 | BND | 50% |`;
 
-      expect(twoPositions.evidenceGap?.(run, fullTable)).toMatch(
-        /^The requested 60% stocks \/ 40% bonds split was not met/,
+      expect(twoPositions.evidenceGap).toBeUndefined();
+      expect(twoPositions.unmetRequest?.(run, fullTable)).toBe(
+        "The requested 60% stocks / 40% bonds split was not met. 2 positions capped at 50% each cannot hold it when each position is all stocks or all bonds. The allocation table holds about 50% stocks and 49% bonds, whatever the answer above says about the split. Check the stock and bond shares before investing.",
       );
       expect(
-        twoPositions.evidenceGap?.(
+        twoPositions.unmetRequest?.(
           run,
           `| Symbol | Allocation % |
 |---|---|
@@ -639,12 +640,45 @@ describe("validatePortfolioOutput", () => {
 | AAPL | 10% |
 | BND | 10% |`;
 
-      expect(sixPositions.evidenceGap?.(issueRun, allEquity)).toBe(
-        "The requested 60% stocks / 40% bonds split was not met, so check the stock and bond shares in the table before investing.",
+      expect(sixPositions.unmetRequest?.(issueRun, allEquity)).toBe(
+        "The requested 60% stocks / 40% bonds split was not met, although 6 positions capped at 20% each can hold it. The allocation table holds about 90% stocks and 10% bonds, whatever the answer above says about the split. Check the stock and bond shares before investing.",
       );
       expect(
-        sixPositions.evidenceGap?.(issueRun, allEquity.replace("| BND | 10% |", "")),
+        sixPositions.unmetRequest?.(issueRun, allEquity.replace("| BND | 10% |", "")),
       ).toBeUndefined();
+    });
+
+    it("gives the share range when some holdings have no asset-class data (#374)", () => {
+      const validation = createPortfolioOutputValidation(
+        { positionCount: 2, maxSinglePositionPct: 100, stockBondSplit: { stocks: 60, bonds: 40 } },
+        "stocks_and_etfs",
+      );
+      const run = quotedRun({ SPY: STOCK_FUND, UNK: undefined });
+
+      expect(
+        validation.unmetRequest?.(
+          run,
+          `| Symbol | Allocation % |
+|---|---|
+| SPY | 90% |
+| UNK | 10% |`,
+        ),
+      ).toContain(
+        "holds about 90-100% stocks and 0-10% bonds (no asset-class data for UNK), whatever the answer above says",
+      );
+    });
+
+    it("tells the repair to report the shares the table holds when it cannot reach the split (#374)", () => {
+      expect(buildPortfolioRepairPrompt(["split missed"], sixty40, "stocks_and_etfs")).toContain(
+        "If the positions cannot reach that split, say so and state the stock and bond shares the table does hold instead of describing it as the requested split.",
+      );
+      expect(
+        buildPortfolioRepairPrompt(
+          ["sum missed"],
+          { positionCount: 6, maxSinglePositionPct: 20 },
+          "stocks_and_etfs",
+        ),
+      ).not.toContain("cannot reach that split");
     });
 
     it("measures each table row with the asset mix its quote reported", () => {

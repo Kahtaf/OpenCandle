@@ -41,12 +41,19 @@ export interface PromptOutputValidation {
   /**
    * Consulted only when the step still fails validation after its single
    * repair. Returns a user-facing disclosure when the captured evidence shows
-   * the missing evidence is a known provider gap the run may complete with,
-   * or when the repaired text misses only a request the step's own limits
-   * rule out; the step then completes and the run discloses the gap. Returns
-   * undefined to fail the step.
+   * the missing evidence is a known provider gap the run may complete with;
+   * the step then completes and the run discloses the gap. Returns undefined
+   * to fail the step, unless `unmetRequest` reports the failure.
    */
   evidenceGap?(context: PromptValidationContext, rawText: string): string | undefined;
+  /**
+   * Consulted after `evidenceGap` finds no gap. Returns a user-facing notice
+   * when the repaired text misses only a user request the run may complete
+   * without, such as a requested split the positions cannot hold; the step
+   * then completes and the run shows the notice. Returns undefined to fail
+   * the step.
+   */
+  unmetRequest?(context: PromptValidationContext, rawText: string): string | undefined;
   /**
    * A structured record of the output, built only once the step's output has
    * passed validation (never after a disclosed gap or a failure). The

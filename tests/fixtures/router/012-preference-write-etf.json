@@ -8,7 +8,8 @@
     "entities": {
       "symbols": [],
       "budget": 20000,
-      "assetScope": "etf_focused"
+      "assetScope": "etf_focused",
+      "assetScopeAppliesTo": "future_requests"
     },
     "slots": {
       "budget": {
