@@ -89,9 +89,33 @@ describe("yahoo-finance provider", () => {
       expect(quote.marketCap).toBe(0);
     });
 
-    it("rejects history in unsupported subunits as this symbol's data", async () => {
+    it.each([
+      ["ZAc", "ZAR"],
+      ["ILA", "ILS"],
+    ])("scales %s minor-unit quotes to %s", async (raw, currency) => {
+      const fixture = structuredClone(quoteFixture);
+      fixture.chart.result[0]!.meta.currency = raw;
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      yahooFinanceMock.quote.mockResolvedValue({});
+      const quote = await getQuote("ZA");
+      expect(quote).toMatchObject({ currency, rawCurrency: raw });
+      expect(quote.price).toBeCloseTo(1.7872);
+      expect(quote.change).toBeCloseTo((178.72 - 175.1) / 100);
+    });
+
+    it("keeps ZAc history in rand, like its quote", async () => {
       const fixture = structuredClone(historyFixture);
       fixture.chart.result[0]!.meta.currency = "ZAc";
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      const bars = await getHistory("ZA");
+      expect(bars[0]!.close).toBeCloseTo(
+        fixture.chart.result[0]!.indicators.quote[0]!.close[0]! / 100,
+      );
+    });
+
+    it("rejects history in unsupported subunits as this symbol's data", async () => {
+      const fixture = structuredClone(historyFixture);
+      fixture.chart.result[0]!.meta.currency = "XYc";
       globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
       await expect(getHistory("ZA")).rejects.toBeInstanceOf(SymbolDataError);
     });
@@ -108,7 +132,7 @@ describe("yahoo-finance provider", () => {
     });
     it("rejects unsupported subunits rather than labeling them as major units", async () => {
       const fixture = structuredClone(quoteFixture);
-      fixture.chart.result[0]!.meta.currency = "ZAc";
+      fixture.chart.result[0]!.meta.currency = "XYc";
       globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
       await expect(getQuote("ZA")).rejects.toBeInstanceOf(SymbolDataError);
     });
