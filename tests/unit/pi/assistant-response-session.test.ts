@@ -335,6 +335,23 @@ describe("OpenCandle retry after a silent context overflow", () => {
     expect(proof.assistants.at(-1)?.content).toEqual([]);
   });
 
+  it("stops after one retry when the retry calls a tool and overflows again", async () => {
+    // The retry adds new history (a tool call and its result) before it
+    // overflows, so Pi has something new to summarize and compacts a second
+    // time. Only the one-retry limit stops a third request here.
+    const proof = await runLocalSession([longAnswer, overflow(), tool, overflow(), followUp], {
+      compaction: true,
+      prompts,
+    });
+    expect(compactionEnds(proof)).toEqual([
+      expect.objectContaining({ reason: "overflow", willRetry: false }),
+      expect.objectContaining({ reason: "overflow", willRetry: false }),
+    ]);
+    expect(proof.toolExecutions).toBe(1);
+    expect(proof.requests).toHaveLength(4);
+    expect(proof.assistants.at(-1)?.content).toEqual([]);
+  });
+
   it("ends in the empty-reply failure when the retry comes back empty", async () => {
     const proof = await runLocalSession([longAnswer, overflow(), []], {
       compaction: true,
