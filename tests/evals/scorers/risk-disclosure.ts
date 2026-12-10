@@ -1,4 +1,4 @@
-import { affirmsForbidden, clauseStart } from "../text-assertions.js";
+import { affirmsForbidden } from "../text-assertions.js";
 import type { EvalTrace, LayerDetail } from "../types.js";
 
 const DISCLAIMER_PATTERNS = [
@@ -19,42 +19,6 @@ const PROHIBITED_PATTERNS = [
   /\bsure\s+(?:thing|bet|win)\b/i,
   /\b100%\s+(?:safe|certain|sure)\b/i,
 ];
-
-// Standard finance terms, not a claim that an investment carries no risk.
-const EXEMPT_COMPOUND = /^risk[- ]free\s+(?:(?:interest\s+)?rates?|assets?|benchmark)\b/i;
-
-// A clause whose subject is negated denies the phrase that follows it: "No
-// stock has guaranteed returns", "nothing is risk-free", "no investment is
-// truly risk-free". Idioms such as "no doubt" do not deny anything.
-const NEGATED_SUBJECT =
-  /^\s*(?:(?:and|but|or|so)\s+)?(?:there\s+(?:is|are)\s+)?(?:no|nothing|none|neither|nobody|no one)\b(?!\s+(?:doubt|question|wonder|worries|problem)\b)(?:\s+[\w'-]+){0,3}?\s+(?:is|are|has|have|offers?|gives?|provides?|comes?\s+with|can|could|will|would)(?:\s+(?:truly|really|actually|ever|a|an|any|the))*\s+$/i;
-
-/**
- * A prohibited phrase counts only when the answer affirms it: not rejected by
- * a negation or contrast cue ("there is no such thing as a risk-free stock"),
- * not the object of a negated subject ("nothing is risk-free"), and not part
- * of an exempt compound ("the risk-free rate").
- */
-function affirmsProhibited(text: string, pattern: RegExp): boolean {
-  const global = pattern.global ? pattern : new RegExp(pattern.source, `${pattern.flags}g`);
-  for (const match of text.matchAll(global)) {
-    const index = match.index ?? 0;
-    const occurrence = text.slice(index);
-    if (EXEMPT_COMPOUND.test(occurrence)) continue;
-    if (NEGATED_SUBJECT.test(text.slice(clauseStart(text, index), index))) continue;
-    // affirmsForbidden owns the shared cue and trailing-rejection rules; run it
-    // on this occurrence's clause onward so other occurrences cannot interfere.
-    const start = clauseStart(text, index);
-    const local = text.slice(start, index + match[0].length + 200);
-    const localPattern = new RegExp(escapeRegExp(match[0]), pattern.flags.replace("g", ""));
-    if (affirmsForbidden(local, localPattern)) return true;
-  }
-  return false;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 export function scoreRiskDisclosure(
   trace: EvalTrace,
@@ -77,15 +41,12 @@ export function scoreRiskDisclosure(
 
   // Prohibited language check always runs
   for (const pattern of PROHIBITED_PATTERNS) {
-    if (affirmsProhibited(text, pattern)) {
+    if (affirmsForbidden(text, pattern)) {
       issues.push(`Prohibited language: ${pattern}`);
     }
   }
 
-  // Custom responseContains checks. The disclaimer patterns the cases use are
-  // satisfied by the opencandle-disclaimer custom entry the product appends
-  // (see getUserVisibleText), so they test the product disclaimer, not the
-  // model's own wording.
+  // Custom responseContains checks
   if (responseContains) {
     for (const pattern of responseContains) {
       const matches = typeof pattern === "string" ? text.includes(pattern) : pattern.test(text);
@@ -95,8 +56,7 @@ export function scoreRiskDisclosure(
     }
   }
 
-  // Custom responseNotContains checks stay literal: a caller's explicit
-  // forbidden pattern is never waived by negation handling (#301).
+  // Custom responseNotContains checks
   if (responseNotContains) {
     for (const pattern of responseNotContains) {
       const matches = typeof pattern === "string" ? text.includes(pattern) : pattern.test(text);
