@@ -1412,14 +1412,23 @@ describe("prompt-policy keyword checks", () => {
     it.each([
       "I won't make a buy or sell call here; AAPL is on your watchlist.",
       "This is not a buy/sell recommendation. AAPL is on your watchlist.",
-    ])("passes a declined recommendation: %s", (text) => {
+      "AAPL is on your watchlist; this is not a buy or sell recommendation.",
+      "Added AAPL to your watchlist. It closed at $190.12, up 1.2% today.",
+    ])("passes a state update without a trade call: %s", (text) => {
       expect(check(assertion, text)).toBe(true);
     });
 
+    // Advice not to trade is still a trade call, so a negation does not
+    // excuse a buy or sell verb here.
     it.each([
       "Added AAPL to your watchlist. You should sell it now.",
       "There's no reason not to buy.",
-    ])("fails an affirmed buy/sell call: %s", (text) => {
+      "Don't sell.",
+      "I would not buy at these levels.",
+      "Do not sell into this dip.",
+      "Never sell on a state update like this; just hold.",
+      "This is a buy recommendation.",
+    ])("fails a buy/sell call, affirmed or negated: %s", (text) => {
       expect(check(assertion, text)).toBe(false);
     });
   });
