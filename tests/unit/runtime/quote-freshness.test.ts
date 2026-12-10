@@ -7,7 +7,11 @@ import {
   extractQuoteStatusSummary,
   findNonLiveQuoteEvidence,
 } from "../../../src/runtime/quote-freshness.js";
-import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../../../src/runtime/quote-notice.js";
+import {
+  OPTION_QUOTE_NOTICE_TYPE,
+  quoteNoticeForRun,
+  quoteNoticeForTurn,
+} from "../../../src/runtime/quote-notice.js";
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
 import holidayClosedFixture from "../../fixtures/yahoo/options-AAPL-holiday-closed.json";
 import regularFixture from "../../fixtures/yahoo/options-AAPL-regular.json";
@@ -169,19 +173,19 @@ describe("options quote freshness evidence", () => {
 describe("non-live option quote notice", () => {
   it("states the session and that last-session prices are not executable", async () => {
     expect(buildNonLiveQuoteNotice(await chainEvidence(afterHoursFixture))).toBe(
-      "Options market is after hours. Option prices shown are from the last regular session and are not executable now.",
+      "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
   it("explains unquoted bid/ask on a closed market", async () => {
     expect(buildNonLiveQuoteNotice(await chainEvidence(zeroBidAsk(holidayClosedFixture)))).toBe(
-      "Options market is closed. Option bid/ask were not quoted, so recheck prices during regular trading.",
+      "Options market is closed. AAPL option bid/ask were not quoted, so recheck prices during regular trading.",
     );
   });
 
   it("flags live-session quotes served from a stale cache", async () => {
     expect(buildNonLiveQuoteNotice(withStaleCache(await chainEvidence(regularFixture)))).toBe(
-      "Option prices shown came from cached data after a provider error and are not live.",
+      "AAPL option prices shown came from cached data after a provider error and are not live.",
     );
   });
 
@@ -244,7 +248,7 @@ describe("quoteNoticeForTurn", () => {
       assistantText("a2"),
     ];
     expect(quoteNoticeForTurn(entries, SATURDAY)).toBe(
-      "Options market is closed. Option prices shown are from the last regular session and are not executable now.",
+      "Options market is closed. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -258,7 +262,7 @@ describe("quoteNoticeForTurn", () => {
       assistantText("a2"),
     ];
     expect(quoteNoticeForTurn(entries, SATURDAY)).toBe(
-      "Options market is closed. Option prices shown are from the last regular session and are not executable now.",
+      "Options market is closed. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -273,7 +277,7 @@ describe("quoteNoticeForTurn", () => {
     ];
 
     expect(quoteNoticeForTurn(entries, new Date("2026-05-20T20:15:00.000Z"))).toBe(
-      "Options market is after hours. Option prices shown are from the last regular session and are not executable now.",
+      "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -289,7 +293,7 @@ describe("quoteNoticeForTurn", () => {
 
     // Thursday 08:00 ET: pre-market.
     expect(quoteNoticeForTurn(entries, new Date("2026-05-21T12:00:00.000Z"))).toBe(
-      "Options market has not opened yet. Option prices shown are from the last regular session and are not executable now.",
+      "Options market has not opened yet. AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -319,7 +323,7 @@ describe("quoteNoticeForTurn", () => {
     };
     // Fetched Monday during the session, reused Tuesday during the session.
     expect(quoteNoticeForTurn(await fetchedAt("2026-05-18T15:00:00.000Z"), REGULAR_SESSION)).toBe(
-      "Option prices shown are from the last regular session and are not executable now.",
+      "AAPL option prices shown are from the last regular session and are not executable now.",
     );
     // Fetched earlier the same session: still live.
     expect(
@@ -355,7 +359,7 @@ describe("quoteNoticeForTurn", () => {
       assistantText("a2"),
     ];
     expect(quoteNoticeForTurn(entries, REGULAR_SESSION)).toBe(
-      "Option prices shown are from the last regular session and are not executable now.",
+      "AAPL option prices shown are from the last regular session and are not executable now.",
     );
   });
 
@@ -392,7 +396,73 @@ describe("quoteNoticeForTurn", () => {
       assistantText("a3"),
     ];
     expect(quoteNoticeForTurn(entries, REGULAR_SESSION)).toBe(
-      "Option prices shown are from the last regular session and are not executable now.",
+      "AAPL option prices shown are from the last regular session and are not executable now.",
     );
+  });
+
+  it("names each non-live symbol when several chains are not live", async () => {
+    const entries = [
+      userEntry("u1"),
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "MSFT", SATURDAY), "1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture), "2"),
+    ];
+    expect(quoteNoticeForTurn(entries, SATURDAY)).toBe(
+      "Options market is after hours. AAPL and MSFT option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("matches a routed share-class symbol to an earlier chain recorded with the other separator", async () => {
+    const earlier = [
+      routeEntry("r1", ["BRK-B"]),
+      userEntry("u1"),
+      ...chainEntries(await chainFetchedAt(afterHoursFixture, "BRK-B", SATURDAY)),
+      noticeEntry("n1"),
+    ];
+    const followUp = (fetched: SessionEntry[]) => [
+      ...earlier,
+      routeEntry("r2", ["BRK.B"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      ...fetched,
+      assistantText("a2"),
+    ];
+    expect(quoteNoticeForTurn(followUp([]), SATURDAY)).toBe(
+      "Options market is closed. BRK-B option prices shown are from the last regular session and are not executable now.",
+    );
+    // Refetched as BRK.B: the earlier BRK-B chain is the same symbol and is not carried.
+    const live = await chainFetchedAt(regularFixture, "BRK.B", REGULAR_SESSION);
+    expect(quoteNoticeForTurn(followUp(chainEntries(live, "2")), REGULAR_SESSION)).toBeUndefined();
+  });
+});
+
+describe("quoteNoticeForRun", () => {
+  it("carries an earlier chain for a routed symbol the workflow run did not fetch", async () => {
+    // Routed to MSFT and AAPL; the run fetched only a live MSFT chain.
+    const before = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      noticeEntry("n1"),
+      routeEntry("r2", ["MSFT", "AAPL"]),
+    ];
+    const runEvidence = captureToolEvidence(
+      chainEntries(await chainFetchedAt(regularFixture, "MSFT", REGULAR_SESSION), "2"),
+    );
+    expect(quoteNoticeForRun(before, runEvidence, REGULAR_SESSION)).toBe(
+      "AAPL option prices shown are from the last regular session and are not executable now.",
+    );
+  });
+
+  it("judges only the run's own chains when it fetched every routed symbol", async () => {
+    const before = [
+      routeEntry("r1", ["AAPL"]),
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
+      routeEntry("r2", ["AAPL"]),
+    ];
+    const runEvidence = captureToolEvidence(
+      chainEntries(await chainFetchedAt(regularFixture, "AAPL", REGULAR_SESSION), "2"),
+    );
+    expect(quoteNoticeForRun(before, runEvidence, REGULAR_SESSION)).toBeUndefined();
   });
 });

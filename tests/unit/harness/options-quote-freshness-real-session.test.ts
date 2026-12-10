@@ -24,7 +24,7 @@ const UNDISCLOSED = `| Strike | Expiry | Premium | Delta |
 Bottom line: buy the $210 call for a $480 premium per contract. Max loss = premium. Verify with your broker before trading.`;
 
 const AFTER_HOURS_NOTICE =
-  "Options market is after hours. Option prices shown are from the last regular session and are not executable now.";
+  "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.";
 
 interface Scenario {
   name: string;
