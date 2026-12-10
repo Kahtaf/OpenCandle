@@ -354,7 +354,16 @@ try {
   let completedLiveTurn = false;
   if (live && apiKey) {
     stage = "model setup";
-    await page.getByRole("button", { name: "Skip" }).click();
+    // First run shows the onboarding deck, whose Skip leads to the key form.
+    // A return visit does not reopen it, so setup is reached the way a user
+    // reaches it then: the composer's model control opens Settings -> Model.
+    const skipOnboarding = page.getByRole("dialog").getByRole("button", { name: "Skip" });
+    const setupFromSettings = !(await skipOnboarding.isVisible().catch(() => false));
+    if (setupFromSettings) {
+      await openModelSettings(page, "No model connected");
+    } else {
+      await skipOnboarding.click();
+    }
     await page.getByRole("button", { name: /^OpenAI/ }).click();
     await page
       .getByRole("radio", { name: /Keep on this device/ })
@@ -364,7 +373,8 @@ try {
       .locator('[data-slot="provider-key-form"]')
       .getByRole("button", { name: "Save key" })
       .click();
-    await waitFor(
+    await waitForModel(
+      page,
       async () =>
         (await page.getByRole("textbox", { name: "OpenAI API key" }).count()) === 0 ||
         browserErrors.some((message) => message.includes("Hosted runtime boot failed")),
@@ -375,13 +385,16 @@ try {
       message.includes("Hosted runtime boot failed"),
     );
     if (bootFailure) throw new Error(bootFailure);
-    await waitForEnabled(page.getByRole("textbox", { name: "Message OpenCandle" }), 120_000);
+    if (setupFromSettings) await page.goBack();
+    const composer = page.getByRole("textbox", { name: "Message OpenCandle" });
+    await waitForModel(page, async () => composer.isEnabled().catch(() => false), 120_000, "enabled composer");
     if (openAiModel !== "gpt-6-luna") {
       await page.getByRole("button", { name: /gpt-6-luna/ }).click();
       await page
         .getByRole("menuitemradio", { name: new RegExp(openAiModel.replaceAll(".", "\\.")) })
         .click();
-      await waitFor(
+      await waitForModel(
+        page,
         async () => (await page.getByRole("button", { name: new RegExp(openAiModel.replaceAll(".", "\\.")) }).count()) > 0,
         120_000,
         `OpenAI Pi model selection: ${openAiModel}`,
@@ -418,19 +431,24 @@ try {
     const initialRows = await page.locator("[data-chat-row-id]").count();
     await page.getByRole("textbox", { name: "Message OpenCandle" }).fill(prompt);
     await page.getByRole("button", { name: "Send message" }).click();
-    await waitForCount(page.locator("[data-chat-row-id]"), initialRows + 2, 180_000);
+    // Every wait in a live model turn also watches for the "Model connection
+    // failed" panel, so a provider rejection fails at once with the provider's
+    // own message instead of timing out on the next expected text (#195).
+    await waitForModel(page, rowsAtLeast(page, initialRows + 2), 180_000, `at least ${initialRows + 2} rows`);
     if (relayE2e) {
-      await waitForText(page, "Stock quote", 180_000);
-      await waitForText(page, "Price history", 180_000);
-      await waitForText(page, "Options chain", 180_000);
-      await waitFor(
+      await waitForModelText(page, "Stock quote", 180_000);
+      await waitForModelText(page, "Price history", 180_000);
+      await waitForModelText(page, "Options chain", 180_000);
+      await waitForModel(
+        page,
         async () => (await page.locator("[data-chat-row-id]").last().innerText()).includes("AAPL"),
         180_000,
         "an AAPL quote-and-history assistant answer",
       );
     } else {
-      await waitForText(page, "event probabilities", 180_000);
-      await waitFor(
+      await waitForModelText(page, "event probabilities", 180_000);
+      await waitForModel(
+        page,
         async () => (await page.locator("[data-chat-row-id]").last().innerText()).includes("%"),
         180_000,
         "a probability-backed assistant answer",
@@ -443,18 +461,23 @@ try {
       stage = "Pi model provider switch";
       await page.getByRole("button", { name: new RegExp(openAiModel.replaceAll(".", "\\.")) }).click();
       await page.getByRole("menuitem", { name: /Manage model keys/ }).click();
-      await page.getByRole("dialog").getByRole("button", { name: /^Google Gemini/ }).click();
+      // Model keys are managed on Settings -> Model, not in a dialog.
+      const modelSection = page.locator('[data-slot="model-section"]');
+      await modelSection.waitFor({ state: "visible", timeout: 30_000 });
+      await modelSection.getByRole("button", { name: /^Google Gemini/ }).click();
       const googleKeyInput = page.getByRole("textbox", { name: "Google Gemini API key" });
       await googleKeyInput.fill(googleApiKey);
       await page
         .locator('[data-slot="provider-key-form"]')
         .getByRole("button", { name: "Save key" })
         .click();
-      await waitFor(
+      await waitForModel(
+        page,
         async () => (await page.getByText("gemini-2.5-flash", { exact: true }).count()) > 0,
         120_000,
         "Google Pi model selection",
       );
+      if ((await modelSection.count()) > 0) await page.goBack();
       if ((await page.locator('[role="dialog"][data-state="open"]').count()) > 0) {
         await page.getByRole("button", { name: "Close dialog" }).click();
         await waitFor(
@@ -478,7 +501,12 @@ try {
         .getByRole("textbox", { name: "Message OpenCandle" })
         .fill("In one sentence, explain what a stock ticker is. Do not use tools.");
       await page.getByRole("button", { name: "Send message" }).click();
-      await waitForCount(page.locator("[data-chat-row-id]"), rowsBeforeGoogle + 2, 180_000);
+      await waitForModel(
+        page,
+        rowsAtLeast(page, rowsBeforeGoogle + 2),
+        180_000,
+        `at least ${rowsBeforeGoogle + 2} rows`,
+      );
     }
 
     stage = "session reload";
@@ -572,8 +600,14 @@ try {
         .getByRole("textbox", { name: "Message OpenCandle" })
         .fill("Name the ticker in the attached portfolio. Answer with the ticker only. Do not use tools.");
       await page.getByRole("button", { name: "Send message" }).click();
-      await waitForCount(page.locator("[data-chat-row-id]"), rowsBeforeAttachment + 2, 180_000);
-      await waitFor(
+      await waitForModel(
+        page,
+        rowsAtLeast(page, rowsBeforeAttachment + 2),
+        180_000,
+        `at least ${rowsBeforeAttachment + 2} rows`,
+      );
+      await waitForModel(
+        page,
         async () => (await page.locator("[data-chat-row-id]").last().innerText()).includes("MSFT"),
         180_000,
         "an answer grounded in the attached portfolio",
@@ -1141,8 +1175,54 @@ async function waitForEnabled(locator, timeoutMs) {
   await waitFor(async () => locator.isEnabled().catch(() => false), timeoutMs, "enabled control");
 }
 
-async function waitForCount(locator, minimum, timeoutMs) {
-  await waitFor(async () => (await locator.count()) >= minimum, timeoutMs, `at least ${minimum} rows`);
+// Opens Settings -> Model through the composer's model control, the way a
+// user reaches key setup once the first-run onboarding has been seen.
+async function openModelSettings(page, triggerName) {
+  await page.getByRole("button", { name: triggerName }).click();
+  await page.getByRole("menuitem", { name: /Manage model keys/ }).click();
+  await page.locator('[data-slot="model-section"]').waitFor({ state: "visible", timeout: 30_000 });
+}
+
+// A provider error the app has already shown the user: the key-setup error
+// band, or the "Model connection failed" panel a failed turn leaves.
+async function modelFailure(page) {
+  const surfaces = [
+    ["Model setup failed", page.locator('[data-slot="model-setup-error"]')],
+    ["Model connection failed", page.locator('[data-slot="model-run-failed"]')],
+  ];
+  for (const [label, locator] of surfaces) {
+    if ((await locator.count()) === 0) continue;
+    const text = await locator.last().innerText({ timeout: 1_000 }).catch(() => "");
+    return `${label}: ${text.replace(/^Model connection failed\s*/, "").split("\n")[0].trim()}`;
+  }
+  return null;
+}
+
+// waitFor for a live model step: a provider error shown in the UI ends the
+// wait at once with that error rather than running out the timeout.
+async function waitForModel(page, check, timeoutMs, label) {
+  await waitFor(
+    async () => {
+      const failure = await modelFailure(page);
+      if (failure) throw new Error(`${failure} (while waiting for ${label})`);
+      return check();
+    },
+    timeoutMs,
+    label,
+  );
+}
+
+async function waitForModelText(page, text, timeoutMs) {
+  await waitForModel(
+    page,
+    async () => (await page.getByText(text, { exact: false }).count()) > 0,
+    timeoutMs,
+    `visible text: ${text}`,
+  );
+}
+
+function rowsAtLeast(page, minimum) {
+  return async () => (await page.locator("[data-chat-row-id]").count()) >= minimum;
 }
 
 async function waitFor(check, timeoutMs, label) {
