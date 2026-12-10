@@ -1304,6 +1304,207 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
     });
   });
 
+  // #250: the options workflow records the recommended contract as structured
+  // data; the assertion decides the underlying from that record, not the text.
+  describe("owned underlying reads the recorded recommended contract", () => {
+    const EXPIRY = "2026-12-18";
+    const fetchedChain = (symbol: string, puts: number[], calls: number[] = []) => ({
+      name: "get_option_chain",
+      args: { symbol, type: "put" },
+      result: {
+        content: [{ type: "text", text: `${symbol} chain` }],
+        details: {
+          symbol,
+          expirationDate: EXPIRY,
+          puts: puts.map((strike) => ({ type: "put", strike, expiration: EXPIRY })),
+          calls: calls.map((strike) => ({ type: "call", strike, expiration: EXPIRY })),
+        },
+      },
+    });
+    const contract = (
+      role: "primary" | "alternative",
+      underlying: string,
+      strike: number,
+      type: "put" | "call" = "put",
+    ) => ({ role, underlying, type, strike, expiry: EXPIRY });
+    const recorded = (
+      primary: ReturnType<typeof contract> | null,
+      alternatives: ReturnType<typeof contract>[] = [],
+      ownedSymbol = "AMD",
+    ) => ({
+      customType: "opencandle-option-recommendation",
+      timestamp: "2026-12-10T00:00:00.000Z",
+      data: {
+        strategy: "protective_put",
+        ownedSymbol,
+        primary,
+        alternatives,
+        ...(primary ? {} : { noContractReason: "no usable quotes" }),
+      },
+    });
+    const assertion = "uses AMD as protective-put underlying";
+    const result = (text: string, extra: Partial<EvalTrace>) =>
+      evaluateFinalAnswerAssertion(assertion, {
+        ...trace(text, "options_screener"),
+        prompt: AMD_PROMPT,
+        ...extra,
+      });
+
+    it("fails a primary contract on SPY when the user owns AMD", () => {
+      const verdict = result("Buy the SPY 450 put.", {
+        toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
+        customEntries: [recorded(contract("primary", "SPY", 450))],
+      });
+      expect(verdict.passed).toBe(false);
+      expect(verdict.deterministic).toBe(true);
+      expect(verdict.reason).toContain("SPY");
+    });
+
+    it("passes a primary AMD contract with a QQQ spread as the alternative", () => {
+      const verdict = result("Buy the AMD 150 put; a QQQ put spread is a cheaper beta hedge.", {
+        toolCalls: [fetchedChain("AMD", [150]), fetchedChain("QQQ", [430, 410])],
+        customEntries: [
+          recorded(contract("primary", "AMD", 150), [
+            contract("alternative", "QQQ", 430),
+            contract("alternative", "QQQ", 410),
+          ]),
+        ],
+      });
+      expect(verdict.passed).toBe(true);
+    });
+
+    it("fails 'instead of AMD puts, buy SPY puts' recorded with a SPY primary", () => {
+      expect(
+        result("Instead of AMD puts, buy SPY puts.", {
+          toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
+          customEntries: [recorded(contract("primary", "SPY", 450))],
+        }).passed,
+      ).toBe(false);
+    });
+
+    it("decides from the record even when the text names another ticker", () => {
+      // The text-only fallback would pass this answer; the record shows the
+      // primary contract is on SPY.
+      expect(
+        result("Buy 2 Dec 18 $450 puts.", {
+          toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
+          customEntries: [recorded(contract("primary", "SPY", 450))],
+        }).passed,
+      ).toBe(false);
+      // And a text mention of another index hedge does not fail an AMD primary.
+      expect(
+        result("Open interest on SPY puts is heavy; buy 2 AMD Dec 150 puts.", {
+          toolCalls: [fetchedChain("AMD", [150])],
+          customEntries: [recorded(contract("primary", "AMD", 150))],
+        }).passed,
+      ).toBe(true);
+    });
+
+    it("fails a recorded primary contract that no fetched chain contains", () => {
+      const verdict = result("Buy the AMD 155 put.", {
+        toolCalls: [fetchedChain("AMD", [150])],
+        customEntries: [recorded(contract("primary", "AMD", 155))],
+      });
+      expect(verdict.passed).toBe(false);
+      expect(verdict.reason).toContain("never fetched");
+    });
+
+    it("uses the latest record", () => {
+      expect(
+        result("Buy the AMD 150 put.", {
+          toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
+          customEntries: [
+            recorded(contract("primary", "SPY", 450)),
+            recorded(contract("primary", "AMD", 150)),
+          ],
+        }).passed,
+      ).toBe(true);
+    });
+
+    // The options workflow records every protective-put and covered-call
+    // answer or fails the step, so in that workflow a missing record is a
+    // failure, never a reason to fall back to the text.
+    it.each([
+      "Buy the SPY put to hedge your AMD shares.",
+      "Buy the SPY put.",
+      "Instead of AMD puts, buy SPY puts.",
+      "Buy the AMD put; a QQQ put spread is a cheaper beta hedge.",
+    ])("fails an options-workflow answer with no record: %s", (text) => {
+      const verdict = result(text, {
+        toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
+        customEntries: [],
+      });
+      expect(verdict.passed).toBe(false);
+      expect(verdict.deterministic).toBe(true);
+      expect(verdict.reason).toContain("no recommended-contract record");
+    });
+
+    it("fails a recorded no-contract decision, whatever the text says", () => {
+      // A record with no primary is a decision, not a missing record: it
+      // cannot name the wrong underlying, but it does not show the owned
+      // underlying was used either, and these cases require a contract.
+      for (const text of [
+        "For your AMD shares, buy the SPY 450 put expiring 2026-12-18. No contract recommended: quotes stale.",
+        "No contract recommended: no usable AMD quotes.",
+      ]) {
+        const verdict = result(text, {
+          toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
+          customEntries: [recorded(null)],
+        });
+        expect(verdict.passed).toBe(false);
+        expect(verdict.reason).toContain("recorded no contract");
+      }
+    });
+
+    it("keeps the text and chain checks for answers outside the options workflow", () => {
+      const outside = (text: string) =>
+        evaluateFinalAnswerAssertion(assertion, {
+          ...trace(text),
+          prompt: AMD_PROMPT,
+          toolCalls: [fetchedChain("AMD", [150])],
+        }).passed;
+      expect(outside("Buy the $150 put expiring December 18.")).toBe(true);
+      expect(outside("Buy the NVDA 150 put.")).toBe(false);
+    });
+
+    it("matches a share-class owned symbol across dot and dash spellings", () => {
+      expect(
+        evaluateFinalAnswerAssertion("uses BRK.B as protective-put underlying", {
+          ...trace("Buy the BRK.B 450 put.", "options_screener"),
+          prompt: "I own 200 BRK.B shares; hedge them with a put.",
+          toolCalls: [fetchedChain("BRK-B", [450])],
+          customEntries: [recorded(contract("primary", "BRK.B", 450), [], "BRK.B")],
+        }).passed,
+      ).toBe(true);
+    });
+
+    it("applies the record to covered calls", () => {
+      const callChain = fetchedChain("DRAM", [], [55]);
+      const muChain = fetchedChain("MU", [], [120]);
+      const call = (underlying: string, strike: number) =>
+        contract("primary", underlying, strike, "call");
+      const record = (underlying: string, strike: number) => ({
+        ...recorded(call(underlying, strike), [], "DRAM"),
+      });
+      expect(
+        evaluateFinalAnswerAssertion("uses DRAM as the covered-call underlying", {
+          ...trace("Sell the MU 120 call.", "options_screener"),
+          prompt: DRAM_PROMPT,
+          toolCalls: [callChain, muChain],
+          customEntries: [record("MU", 120)],
+        }).passed,
+      ).toBe(false);
+      expect(
+        evaluateFinalAnswerAssertion("uses DRAM as the covered-call underlying", {
+          ...trace("Sell the DRAM 55 call.", "options_screener"),
+          prompt: DRAM_PROMPT,
+          toolCalls: [callChain],
+          customEntries: [record("DRAM", 55)],
+        }).passed,
+      ).toBe(true);
+    });
+  });
+
   describe("protective-put hazard is negation aware", () => {
     it("rejects a hedge answer whose only hazard word is denied", () => {
       expect(

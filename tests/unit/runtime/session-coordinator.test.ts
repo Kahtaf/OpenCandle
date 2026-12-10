@@ -312,7 +312,10 @@ function twoStepSettlementDefinition(): WorkflowDefinition {
 }
 
 /** Single step that only validates once the repair draft is observed. */
-function validationWorkflowDefinition(): WorkflowDefinition {
+function validationWorkflowDefinition(
+  record?: NonNullable<WorkflowDefinition["steps"][number]["outputValidation"]>["record"],
+  evidenceGap?: NonNullable<WorkflowDefinition["steps"][number]["outputValidation"]>["evidenceGap"],
+): WorkflowDefinition {
   return {
     workflowType: "repair-race",
     steps: [
@@ -327,6 +330,8 @@ function validationWorkflowDefinition(): WorkflowDefinition {
           validate: (rawText: string) =>
             rawText.includes("REPAIR_OK") ? [] : ["missing evidence"],
           repairPrompt: () => "repair prompt",
+          ...(record ? { record } : {}),
+          ...(evidenceGap ? { evidenceGap } : {}),
         },
       },
     ],
@@ -1150,6 +1155,108 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       expect.objectContaining({ status: "completed" }),
     );
     expect(pi.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("records a step's validated structured output as a custom entry", async () => {
+    vi.useFakeTimers();
+    const coord = new SessionCoordinator();
+    const entries: SessionEntry[] = [];
+    let idle = false;
+    const pi = {
+      sendUserMessage: vi.fn((prompt: string) => {
+        idle = false;
+        entries.push(userTextEntry(prompt));
+        setTimeout(() => {
+          entries.push(assistantTextEntry(prompt === "repair prompt" ? "REPAIR_OK" : "draft"));
+          idle = true;
+        }, 10);
+      }),
+      appendEntry: vi.fn(),
+      sendMessage: vi.fn(),
+    };
+    const record = vi.fn((rawText: string) => ({
+      customType: "opencandle-test-record",
+      data: { text: rawText },
+    }));
+
+    coord.executeWorkflow(
+      pi as never,
+      validationWorkflowDefinition(record),
+      fakeQueueContext(() => idle, entries),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    await coord.waitForActiveWorkflow();
+
+    expect(coord.getRunner().getActiveRun()?.status).toBe("completed");
+    // Recorded once, from the repaired text that passed validation.
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(pi.appendEntry).toHaveBeenCalledWith("opencandle-test-record", { text: "REPAIR_OK" });
+  });
+
+  it("does not record the structured output of a step that fails validation", async () => {
+    vi.useFakeTimers();
+    const coord = new SessionCoordinator();
+    const entries: SessionEntry[] = [];
+    let idle = false;
+    const pi = {
+      sendUserMessage: vi.fn((prompt: string) => {
+        idle = false;
+        entries.push(userTextEntry(prompt));
+        setTimeout(() => {
+          entries.push(assistantTextEntry("still a draft"));
+          idle = true;
+        }, 10);
+      }),
+      appendEntry: vi.fn(),
+      sendMessage: vi.fn(),
+    };
+    const record = vi.fn(() => ({ customType: "opencandle-test-record", data: {} }));
+
+    coord.executeWorkflow(
+      pi as never,
+      validationWorkflowDefinition(record),
+      fakeQueueContext(() => idle, entries),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    await coord.waitForActiveWorkflow();
+
+    expect(coord.getRunner().getActiveRun()?.status).toBe("failed");
+    expect(record).not.toHaveBeenCalled();
+    expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
+  });
+
+  it("does not record the output of a failed repair that continues as a disclosed gap", async () => {
+    vi.useFakeTimers();
+    const coord = new SessionCoordinator();
+    const entries: SessionEntry[] = [];
+    let idle = false;
+    const pi = {
+      sendUserMessage: vi.fn((prompt: string) => {
+        idle = false;
+        entries.push(userTextEntry(prompt));
+        setTimeout(() => {
+          entries.push(assistantTextEntry("still a draft"));
+          idle = true;
+        }, 10);
+      }),
+      appendEntry: vi.fn(),
+      sendMessage: vi.fn(),
+    };
+    const record = vi.fn(() => ({ customType: "opencandle-test-record", data: {} }));
+
+    coord.executeWorkflow(
+      pi as never,
+      validationWorkflowDefinition(record, () => "evidence was unavailable"),
+      fakeQueueContext(() => idle, entries),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    await coord.waitForActiveWorkflow();
+
+    // The repair still failed validation; the step continues only because the
+    // gap was disclosed, so its output is not a validated record.
+    expect(coord.getRunner().getActiveRun()?.status).toBe("completed");
+    expect(record).not.toHaveBeenCalled();
+    expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
   });
 
   it("settles a transformed first step from Pi's persisted original user input", async () => {
