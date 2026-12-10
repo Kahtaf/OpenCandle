@@ -24,5 +24,5 @@ Follow AGENTS.md (TDD, CHANGELOG, `graphify update .`). Extend the existing mach
 
 - [ ] 4.1 `npm test`, `npx tsc --noEmit`, `npx biome ci .` green; React Doctor clean on changed GUI files.
 - [ ] 4.2 Live evidence: one `/analyze` and one fallback finance turn with receipts entries in the trace; GUI screenshot of a real bound answer.
-- [ ] 4.3 CHANGELOG `[Unreleased]` entries (binding pass; GUI receipts).
+- [ ] 4.3 `changelog.d/` entries (binding pass; GUI receipts).
 - [ ] 4.4 `graphify update .`; `npx openspec validate answer-receipts --strict`.

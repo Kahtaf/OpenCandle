@@ -14,12 +14,14 @@ permissions:
   contents: read
 
 jobs:
+  # Supported-runtime envelope: install, packed-install, and CLI-boot proof.
+  # Node 24 (the canonical proof runtime) runs the same proof in `package`.
   test:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["22.22.2", "24.x", "26.x"]
+        node-version: ["22.22.2", "26.x"]
 
     steps:
       - name: Checkout
@@ -34,28 +36,173 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Node 24 is the canonical proof runtime: one `gates:full` run covers
-      # check, unit/relay/agent-tool tests, site, browser integration, GUI
-      # release smoke, hosted PWA smoke, package contents, and coverage.
-      - name: Install Chromium for GUI browser gates
-        if: matrix.node-version == '24.x'
-        run: npx playwright-core install --with-deps chromium
+      - name: Packed install smoke
+        run: npm run test:packed-install
 
-      - name: Run full gate
-        if: matrix.node-version == '24.x'
-        run: npm run gates:full
+      - name: Verify packaged CLI boots
+        run: |
+          expected_version="$(node -p "require('./package.json').version")"
+          test "$(node dist/cli.js --version)" = "$expected_version"
+          node dist/cli.js --help > /dev/null
 
-      # Kept as an explicit canonical-runtime step: the shared `full` policy
-      # does not include the external public-doc link check, and this preserves
-      # the check CI ran before the shared gate runner existed.
-      - name: Check public docs external links
-        if: matrix.node-version == '24.x'
-        run: npm run docs:links:check
+  # Node 24 runs the `full` gate as parallel shards. The shard step lists live
+  # in `scripts/test-gate-policy.json` (`ci`); the gate runner refuses a split
+  # that drops a full-gate step. `test` and the GUI integration/journey suites
+  # run once, inside the coverage lanes (`ciCoveredBy`).
+  unit:
+    name: test (24.x) unit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
-      # Coverage is uploaded even when the gate above fails so the failure is
-      # diagnosable; a missing summary on the proof runtime is itself an error.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The agent-tools coverage-browser fixture launches real Chromium.
+      - name: Set up Chromium
+        uses: ./.github/actions/setup-chromium
+
+      # check, unit tests with Node+relay coverage, the coverage ratchet,
+      # relay tests, and agent-tool tests.
+      - name: Run unit shard
+        run: node scripts/test-gate.mjs ci:unit
+
+      # Uploaded even when the shard fails so the failure is diagnosable; the
+      # `coverage` job merges these raw lanes with the browser lane.
+      - name: Upload unit coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-unit
+          path: |
+            coverage/
+            validation-output/gates/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  browser:
+    name: test (24.x) browser
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set up Chromium
+        uses: ./.github/actions/setup-chromium
+
+      # One sourcemapped GUI build, then the GUI integration and journey
+      # suites with browser coverage.
+      - name: Run browser shard
+        run: node scripts/test-gate.mjs ci:browser
+
+      - name: Upload browser coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-browser
+          path: |
+            coverage/browser/
+            validation-output/gates/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    name: test (24.x) package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set up Chromium
+        uses: ./.github/actions/setup-chromium
+
+      # Docs site, GUI release smoke, hosted PWA smoke, package contents, and
+      # the external public-doc link check.
+      - name: Run package shard
+        run: node scripts/test-gate.mjs ci:package
+
+      - name: Upload gate report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gate-report-package
+          path: validation-output/gates/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Packed install smoke
+        run: npm run test:packed-install
+
+      - name: Verify packaged CLI boots
+        run: |
+          expected_version="$(node -p "require('./package.json').version")"
+          test "$(node dist/cli.js --version)" = "$expected_version"
+          node dist/cli.js --help > /dev/null
+
+  # Combined Node+relay+browser coverage report, built from the two lanes'
+  # raw maps. The hard Node+relay ratchet already ran in `unit`; this merge
+  # also fails if the browser lane would drop a Node hit.
+  coverage:
+    name: test (24.x) coverage
+    needs: [unit, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+
+      # The merge only needs the coverage libraries, not the app build.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download unit coverage
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-unit
+          path: .
+
+      - name: Download browser coverage
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-browser
+          path: .
+
+      - name: Merge coverage lanes
+        run: node scripts/test-gate.mjs ci:coverage
+
+      # A missing summary on the proof runtime is itself an error.
       - name: Upload coverage
-        if: always() && matrix.node-version == '24.x'
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: coverage
@@ -65,14 +212,3 @@ jobs:
             validation-output/gates/*.json
           if-no-files-found: error
           retention-days: 7
-
-      # Every supported runtime keeps the packed-install and CLI-boot proof, so
-      # a packaging regression is caught across the whole matrix.
-      - name: Packed install smoke
-        run: npm run test:packed-install
-
-      - name: Verify packaged CLI boots
-        run: |
-          expected_version="$(node -p "require('./package.json').version")"
-          test "$(node dist/cli.js --version)" = "$expected_version"
-          node dist/cli.js --help > /dev/null

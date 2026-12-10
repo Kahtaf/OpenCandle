@@ -729,12 +729,18 @@ def diff_signals(changed_paths: set[str], added_by_file: dict[str, list[str]]) -
         for path in changed_paths
         if (path.startswith("src/") or path.startswith("gui/")) and not is_test_path(path)
     ]
-    if product_paths and "CHANGELOG.md" not in changed_paths:
+    changelog_fragments = [
+        path
+        for path in changed_paths
+        if path.startswith("changelog.d/") and path.endswith(".md") and path.lower() != "changelog.d/readme.md"
+    ]
+    if product_paths and not changelog_fragments:
         add_signal(
             "changelog-missing",
             product_paths[:10],
-            "Product code changed without a CHANGELOG.md update. "
-            "Atomic features and bug fixes should update CHANGELOG.md under [Unreleased].",
+            "Product code changed without a changelog.d/ fragment. "
+            "Atomic features and bug fixes should add changelog.d/<issue-or-pr>-<slug>.md "
+            "instead of editing CHANGELOG.md; the release script folds fragments in.",
         )
 
     return signals
