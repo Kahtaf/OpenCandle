@@ -10,6 +10,7 @@ import {
   isAnalysisRequest,
   normalizeSymbol,
 } from "../analysts/orchestrator.js";
+import { RunThrottle, runWithRunThrottle } from "../infra/throttle.js";
 import type { InstrumentCandidate } from "../market-state/resolve.js";
 import { runProviderConnect } from "../onboarding/connect.js";
 import { resolveCredentialRequired } from "../onboarding/credential-interceptor.js";
@@ -48,6 +49,14 @@ import {
   DCF_CURRENCY_NOTICE_TYPE,
   dcfCurrencyNoticeForTurn,
 } from "../runtime/dcf-currency-notice.js";
+import { EVIDENCE_GAP_NOTICE_TYPE } from "../runtime/evidence-gap-notice.js";
+import {
+  PROVIDER_OUTCOMES_TYPE,
+  type ProviderOutcome,
+  providerGapNoticeForTurn,
+  providerOutcomeEntry,
+  runWithProviderOutcomeLog,
+} from "../runtime/provider-outcomes.js";
 import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../runtime/quote-notice.js";
 import { runWithProviderTracker } from "../runtime/run-context.js";
 import {
@@ -151,13 +160,37 @@ export default function openCandleExtension(
   // One terminal cancelled-turn entry per input turn, however many guards fire.
   let cancelledInputRecorded = false;
 
+  // Rate-limit waits and cooldowns are budgeted per run: per user prompt, or
+  // across every step prompt of an active workflow (its tracker's throttle).
+  let promptThrottle = new RunThrottle();
+  pi.on("agent_start", async () => {
+    promptThrottle = new RunThrottle();
+  });
+
   // Register tools. Each call runs in this session's workflow run scope, so
   // provider fallback bookkeeping never crosses into a concurrent session.
+  // Each call also logs its provider outcomes, and a call where a provider
+  // was rate limited or unavailable persists them for the turn's evidence-gap
+  // notice.
   for (const tool of options?.toolDefinitions ?? []) {
     pi.registerTool({
       ...tool,
-      execute: (...args) =>
-        runWithProviderTracker(coordinator.getActiveProviderTracker(), () => tool.execute(...args)),
+      execute: async (...args) => {
+        const outcomes: ProviderOutcome[] = [];
+        const tracker = coordinator.getActiveProviderTracker();
+        let result: unknown;
+        try {
+          result = await runWithProviderOutcomeLog(outcomes, () =>
+            runWithProviderTracker(tracker, () =>
+              runWithRunThrottle(tracker?.throttle ?? promptThrottle, () => tool.execute(...args)),
+            ),
+          );
+          return result as Awaited<ReturnType<typeof tool.execute>>;
+        } finally {
+          const entry = providerOutcomeEntry(args[0], tool.name, outcomes, result);
+          if (entry) pi.appendEntry(PROVIDER_OUTCOMES_TYPE, entry);
+        }
+      },
     });
   }
   registerAskUserTool(pi, options?.askUserHandler);
@@ -413,6 +446,21 @@ export default function openCandleExtension(
           content: [{ type: "text", text: dcfNotice }],
           display: true,
           details: { reason: "dcf_currency_refused" },
+        },
+        { triggerTurn: false },
+      );
+    }
+    // A tool call that ended with no data because a provider was rate limited
+    // or unavailable gets a fixed notice built from the recorded provider
+    // outcomes, never from the model's wording. Workflows send their own.
+    const gapNotice = providerGapNoticeForTurn(branch);
+    if (gapNotice) {
+      pi.sendMessage(
+        {
+          customType: EVIDENCE_GAP_NOTICE_TYPE,
+          content: [{ type: "text", text: gapNotice }],
+          display: true,
+          details: { reason: "provider_unavailable" },
         },
         { triggerTurn: false },
       );

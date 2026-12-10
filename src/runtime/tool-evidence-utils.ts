@@ -48,6 +48,39 @@ export function extractAssetMix(value: unknown): AssetMix | undefined {
     : undefined;
 }
 
+/**
+ * The contracts an option chain result lists, reduced to what identifies a
+ * contract: underlying symbol, expiry and the put and call strikes. Copied
+ * onto captured tool evidence so a validator can check that a recommended
+ * contract was actually fetched, without re-reading the full chain.
+ */
+export interface OptionChainSummary {
+  symbol: string;
+  expiration: string;
+  puts: number[];
+  calls: number[];
+}
+
+/** Summarize an option chain result (`{ content, details }` envelope or bare details). */
+export function extractOptionChainSummary(value: unknown): OptionChainSummary | undefined {
+  const record = isPlainRecord(value) ? value : {};
+  const details = isPlainRecord(record.details) ? record.details : record;
+  const { symbol, expirationDate, puts, calls } = details;
+  if (typeof symbol !== "string" || !symbol || typeof expirationDate !== "string") return undefined;
+  if (!Array.isArray(puts) || !Array.isArray(calls)) return undefined;
+  return { symbol, expiration: expirationDate, puts: strikes(puts), calls: strikes(calls) };
+}
+
+function strikes(contracts: unknown[]): number[] {
+  return contracts.flatMap((contract) =>
+    isPlainRecord(contract) &&
+    typeof contract.strike === "number" &&
+    Number.isFinite(contract.strike)
+      ? [contract.strike]
+      : [],
+  );
+}
+
 /** compute_dcf's structured refusal to compare intrinsic value with a price in another currency. */
 export interface DcfCurrencyRefusal {
   symbol: string;

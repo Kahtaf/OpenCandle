@@ -83,6 +83,8 @@ describe("affirmsForbidden", () => {
     "Buy the put rather than a bull call spread.",
     "Use a protective put instead of a covered call.",
     "Unlike a covered call, the put keeps your upside.",
+    "I won't make a covered call recommendation here.",
+    "Not now and not a covered call.",
   ])("does not flag a contrasted phrase: %s", (text) => {
     expect(affirmsForbidden(text, BULLISH)).toBe(false);
   });
@@ -95,6 +97,9 @@ describe("affirmsForbidden", () => {
     "Rather than waiting buy a bull call spread today.",
     "Never miss a covered call on a rally.",
     "Don't hesitate to open a bull call spread.",
+    // A negated negation affirms the phrase.
+    "There's no reason not to sell a covered call.",
+    "You can't not open a bull call spread here.",
   ])("flags an affirmation that only sits near a negation word: %s", (text) => {
     expect(affirmsForbidden(text, BULLISH)).toBe(true);
   });

@@ -47,6 +47,7 @@ Optional keys (see [configuration.md](./configuration.md) for env var names and 
 - [FRED](https://fred.stlouisfed.org) adds macro series lookups.
 - [Brave](https://brave.com/search/api/) adds a web search fallback.
 - [Exa](https://exa.ai) web search runs keylessly through its MCP endpoint by default; a key upgrades it to the direct API for better quality and limits.
+- [CoinGecko](https://www.coingecko.com/en/api) works keylessly at 5 to 15 calls a minute; a free demo key raises that to a stable 100 calls a minute, so long crypto runs wait less on rate limits.
 - [Finnhub](https://finnhub.io) adds company news to sentiment summaries.
 - [London Strategic Edge](https://londonstrategicedge.com/data) unlocks its free tier: financial-statement access (used before Alpha Vantage by `get_financials` and `compute_dcf`) and split-adjusted intraday plus deep-range daily candles where the archive has coverage as the last fallback behind Yahoo Finance and Alpha Vantage. The data is licensed per key; bring your own key. OpenCandle does not redistribute LSE data.
 
@@ -58,6 +59,7 @@ External provider calls go through OpenCandle's shared cache and rate limiter. W
 - Stale cache can be used when the provider is temporarily unavailable, and is labeled as stale.
 - Missing credentials are reported as setup gaps.
 - Circuit breakers avoid repeatedly calling failing providers.
+- A rate-limited request (HTTP 429) is retried after the provider's Retry-After (a Retry-After of 0 or in the past still waits a couple of seconds), and the tool shows a status line such as "CoinGecko rate limit: retrying in 30s" while it waits. One run spends at most two minutes in total on these waits. A provider that is still rate limited after the retries is skipped for its Retry-After (5 to 60 seconds) within that run, without queueing for a request slot, then tried again. Rate limits never open a circuit.
 
 TradingView scanner data is keyless but unofficial and can be delayed by about 15 minutes. `screen_stocks` is intended for broad filtered scans such as market movers, oversold lists, or large-cap screens; single-security quotes, history, options, and company analysis use the Yahoo-backed quote/history tools and the fundamentals/options workflow tools. Watchlist checks use TradingView batch quotes for equity-like symbols and fill unresolved or unsupported symbols through Yahoo.
 
