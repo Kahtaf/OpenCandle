@@ -1,8 +1,18 @@
 import { Type } from "@sinclair/typebox";
-import { buildFreshnessStamp, type FreshnessStamp, formatAsOfLine } from "../../infra/freshness.js";
+import {
+  buildFreshnessStamp,
+  type FreshnessStamp,
+  formatAsOfLine,
+  type QuoteVenue,
+  UNKNOWN_VENUE,
+} from "../../infra/freshness.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
-import { fetchHistoryWithFallback, HISTORY_INTERVALS, HISTORY_RANGES } from "./stock-history.js";
+import {
+  fetchHistorySeriesWithFallback,
+  HISTORY_INTERVALS,
+  HISTORY_RANGES,
+} from "./stock-history.js";
 
 type HistoryRange = (typeof HISTORY_RANGES)[number];
 type HistoryInterval = (typeof HISTORY_INTERVALS)[number];
@@ -60,17 +70,18 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
     const fetched = await Promise.all(
       symbols.map(async (symbol) => ({
         symbol,
-        result: await fetchHistoryWithFallback(symbol, args.range, interval, {
+        result: await fetchHistorySeriesWithFallback(symbol, args.range, interval, {
           splitAdjusted: true,
         }),
       })),
     );
     const available = fetched.flatMap(({ symbol, result }) =>
-      result.status === "ok" && result.data.length > 0
+      result.status === "ok" && result.data.bars.length > 0
         ? [
             {
               symbol,
-              bars: result.data,
+              bars: result.data.bars,
+              venue: result.data.venue,
               provider: result.provider,
               providerTimestamp: result.timestamp,
               cached: result.cached === true,
@@ -80,10 +91,10 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
         : [],
     );
     let unavailableSymbols = fetched.flatMap(({ symbol, result }) =>
-      result.status === "unavailable" || result.data.length === 0 ? [symbol] : [],
+      result.status === "unavailable" || result.data.bars.length === 0 ? [symbol] : [],
     );
     if (available.length < 2) {
-      const freshness = buildFreshnessStamp({});
+      const freshness = buildFreshnessStamp({ venue: UNKNOWN_VENUE });
       const unavailableText = unavailableSymbols.join(", ") || symbols.join(", ");
       return {
         content: [
@@ -159,6 +170,7 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
       cached: series.some((item) => item.cached),
       stale: staleSeries.length > 0,
       cachedAt: staleSeries.map((item) => item.providerTimestamp).sort()[0],
+      venue: sharedVenue(survivingAvailable.map((item) => item.venue)),
     });
     const rows = series.map(({ symbol, bars, indexed }) => {
       const first = bars[0]?.close ?? 0;
@@ -242,12 +254,24 @@ function alignmentKey(bar: OHLCV, interval: HistoryInterval): AlignmentKey | und
   return Number.isFinite(bar.timestamp) ? bar.timestamp : undefined;
 }
 
+/**
+ * One as-of line covers every series, so it can name a session only when all
+ * the listings share one exchange; otherwise the session is unknown.
+ */
+function sharedVenue(venues: QuoteVenue[]): QuoteVenue {
+  const [first] = venues;
+  const timezone = first?.exchangeTimezone;
+  return timezone && venues.every((venue) => venue.exchangeTimezone === timezone)
+    ? first
+    : UNKNOWN_VENUE;
+}
+
 function unavailableComparison(
   range: HistoryRange,
   interval: HistoryInterval,
   unavailableSymbols: string[],
 ) {
-  const freshness = buildFreshnessStamp({});
+  const freshness = buildFreshnessStamp({ venue: UNKNOWN_VENUE });
   return {
     content: [
       {

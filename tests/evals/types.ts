@@ -3,7 +3,11 @@ import type {
   CommitmentMode,
   StructuredCheckId,
 } from "../../src/routing/planning.js";
-import type { ClassificationResult, WorkflowType } from "../../src/routing/types.js";
+import type {
+  ClassificationResult,
+  ExtractedEntities,
+  WorkflowType,
+} from "../../src/routing/types.js";
 import type { PlanningEvidenceRecord } from "../harness/planning-evidence.js";
 import type { RetryEligibilityTrace, StructuredCheckResult } from "../harness/structured-checks.js";
 import type {
@@ -13,6 +17,8 @@ import type {
   WorkflowFailureSummary,
 } from "../harness/types.js";
 import type { SeededMarketStateFixture } from "./competitive-finance.js";
+import type { AskUserAnswerAssertion } from "./scorers/ask-user-answer.js";
+import type { PortfolioAllocationAssertion } from "./scorers/portfolio-allocation.js";
 import type { SavedMarketStateFidelityAssertion } from "./scorers/saved-market-state-fidelity.js";
 
 /** Shape of tool call data captured in a trace. */
@@ -83,6 +89,8 @@ export interface EvalCase {
   assertions: {
     // Layer 1: Workflow classification
     expectedWorkflow?: WorkflowType;
+    // Router-extracted entities (structured, so prompt echoes cannot satisfy it).
+    expectedEntities?: Partial<ExtractedEntities>;
     // Layer 2: Tool selection
     requiredTools?: string[];
     forbiddenTools?: string[];
@@ -97,6 +105,10 @@ export interface EvalCase {
     rubric?: string[];
     // Saved-state fidelity: trace context + final answer values.
     savedMarketStateFidelity?: SavedMarketStateFidelityAssertion;
+    // Final portfolio allocation table against the resolved workflow constraints.
+    portfolioAllocation?: PortfolioAllocationAssertion;
+    // ask_user answer path: asked, answered from `answers`, and used.
+    askUserAnswer?: AskUserAnswerAssertion;
   };
 }
 

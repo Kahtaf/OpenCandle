@@ -212,6 +212,27 @@ describe("get_stock_quote tool", () => {
     expect(text.text).toContain("52W Range: GBP 0.93 - GBP 1.32");
   });
 
+  it("labels a London quote by London's session, not New York's (#409)", async () => {
+    // 2026-12-08 14:00 ET: New York is open, London closed at 16:30 GMT.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-08T19:00:00.000Z"));
+    rateLimiter.configure("yahoo", 1000, 1000);
+    const chart = structuredClone(vodChartFixture);
+    chart.chart.result[0].meta.regularMarketTime = Date.parse("2026-12-08T16:30:00.000Z") / 1000;
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(chart)));
+    yahooFinanceMock.quote.mockResolvedValue({
+      ...vodV7QuoteFixture.quoteResponse.result[0],
+      marketState: "CLOSED",
+    });
+
+    const result = await stockQuoteTool.execute("call-vod-session", { symbol: "VOD.L" });
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(text.text).toContain("As of 2026-12-08 11:30 ET (market closed).");
+    expect(text.text).not.toContain("market open");
+  });
+
   it("says the currency is unreported instead of assuming dollars", async () => {
     rateLimiter.configure("yahoo", 1000, 1000);
     const response = structuredClone(quoteFixture) as { chart: { result: { meta: object }[] } };

@@ -4,6 +4,7 @@ import { captureToolEvidence } from "../../../src/runtime/prompt-step.js";
 import {
   buildPortfolioRepairPrompt,
   createPortfolioOutputValidation,
+  measureAllocationRows,
   validatePortfolioOutput,
 } from "../../../src/workflows/portfolio-output-validation.js";
 
@@ -649,6 +650,24 @@ describe("validatePortfolioOutput", () => {
       expect(
         sixPositions.evidenceGap?.(issueRun, allEquity.replace("| BND | 10% |", "")),
       ).toBeUndefined();
+    });
+
+    it("measures each table row with the asset mix its quote reported", () => {
+      const rows = measureAllocationRows(
+        `| Symbol | Allocation % | Role |
+|---|---|---|
+| **SPY** | 40% | Core |
+| bnd | 35% | Bonds |
+| GLD | 25% | Hedge |
+| Total | 100% | |`,
+        quotedRun({ SPY: STOCK_FUND, BND: BOND_FUND, GLD: undefined }),
+      );
+
+      expect(rows).toEqual([
+        { symbol: "SPY", percent: 40, assetMix: STOCK_FUND },
+        { symbol: "bnd", percent: 35, assetMix: BOND_FUND },
+        { symbol: "GLD", percent: 25 },
+      ]);
     });
 
     it("names the requested split in the repair prompt", () => {
