@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithAbortSignal } from "../../../src/infra/abort-context.js";
 import { HttpError, httpGet, httpPost } from "../../../src/infra/http-client.js";
 import {
+  DEFAULT_RATE_LIMIT_COOLDOWN_MS,
   MAX_RATE_LIMIT_COOLDOWN_MS,
   MIN_RATE_LIMIT_COOLDOWN_MS,
   MIN_RATE_LIMIT_RETRY_MS,
@@ -456,6 +457,27 @@ describe("Retry-After that asks for no wait (#373)", () => {
       expect(throttle.cooldownRemainingMs("api.example.com")).toBe(MIN_RATE_LIMIT_COOLDOWN_MS);
     });
   }
+
+  it(`skips the host for ${DEFAULT_RATE_LIMIT_COOLDOWN_MS}ms after a 429 with no Retry-After or provider delay`, async () => {
+    vi.useFakeTimers({ now: new Date("2026-07-15T20:00:00Z") });
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: { get: () => null },
+      text: () => Promise.resolve("Rate limited"),
+    });
+    const throttle = new RunThrottle();
+
+    const result = runWithRunThrottle(throttle, () =>
+      httpGet("https://api.example.com/limited", { maxRetries: 0 }).catch(
+        (error: unknown) => error,
+      ),
+    );
+    await expect(result).resolves.toMatchObject({ status: 429 });
+
+    expect(throttle.cooldownRemainingMs("api.example.com")).toBe(DEFAULT_RATE_LIMIT_COOLDOWN_MS);
+  });
 
   it("still caps an absurdly long Retry-After: the retry at its maximum, the cooldown at 60s", async () => {
     vi.useFakeTimers({ now: new Date("2026-07-15T20:00:00Z") });

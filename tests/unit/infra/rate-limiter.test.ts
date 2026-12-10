@@ -65,6 +65,19 @@ describe("RateLimiter", () => {
     }
   });
 
+  it("names the host when skipping a cooling-down host for an unconfigured bucket (#373)", async () => {
+    const throttle = new RunThrottle();
+    throttle.startCooldown("api.unlimited.example", 10_000);
+
+    await expect(
+      runWithRunThrottle(throttle, () =>
+        new RateLimiter().acquire("unconfigured", "https://api.unlimited.example/v1"),
+      ),
+    ).rejects.toThrow(
+      "HTTP 429 Too Many Requests: api.unlimited.example rate limit: skipped while it cools down",
+    );
+  });
+
   it("passes through unconfigured providers", async () => {
     const limiter = new RateLimiter();
     // Should not throw or block
