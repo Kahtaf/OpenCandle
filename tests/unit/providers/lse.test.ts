@@ -15,6 +15,7 @@ import candlesFixture from "../../fixtures/lse/candles-AAPL-1d.json";
 import balanceFixture from "../../fixtures/lse/financial-reports-AAPL-balance.json";
 import cashflowFixture from "../../fixtures/lse/financial-reports-AAPL-cashflow.json";
 import incomeFixture from "../../fixtures/lse/financial-reports-AAPL-income.json";
+import vodEurFixture from "../../fixtures/lse/financial-reports-VOD-eur.json";
 import { lseCsvResponse, withLseUsage } from "../../support/lse.js";
 
 vi.mock("../../../src/config.js", () => ({
@@ -328,6 +329,19 @@ describe("LSE provider", () => {
       currency: "USD",
     });
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("carries a non-USD reporting currency from the report rows", async () => {
+    stubLseFetch(vi.fn(async () => lseCsvResponse(vodEurFixture)));
+
+    const statements = await getLseFinancials("VOD.L");
+
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({
+      fiscalDate: "2025-03-31",
+      freeCashFlow: 9_310_000_000,
+      currency: "EUR",
+    });
   });
 
   it("rejects sparse financial reports instead of manufacturing zero-valued fields", async () => {

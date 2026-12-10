@@ -27,5 +27,28 @@
     "package:contents:check",
     "test:coverage",
     "release:package:prepare"
-  ]
+  ],
+  "ci": {
+    "unit": ["check", "coverage:node", "coverage:check", "relay:test", "test:agent-tools"],
+    "browser": ["coverage:browser:collect"],
+    "package": [
+      "test:site",
+      "test:gui:release-smoke",
+      "test:gui:hosted",
+      "package:contents:check",
+      "docs:links:check"
+    ],
+    "coverage": ["coverage:browser:report"]
+  },
+  "ciCoveredBy": {
+    "test": ["coverage:node"],
+    "test:gui:integration": ["coverage:browser:collect"],
+    "test:gui:journey": ["coverage:browser:collect"],
+    "test:coverage": [
+      "coverage:node",
+      "coverage:check",
+      "coverage:browser:collect",
+      "coverage:browser:report"
+    ]
+  }
 }

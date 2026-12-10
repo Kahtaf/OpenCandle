@@ -1,3 +1,4 @@
+import { localDateTimeParts } from "../infra/market-calendar.js";
 import { normalizeCurrencyUnit } from "./currency-unit.js";
 
 export interface FxLeg {
@@ -61,6 +62,10 @@ export function resolveFx(
         ? observations
         : [observations as FxLeg];
   const required = [source, target].filter((currency) => currency !== "USD");
+  const weekendClose = fxWeekendCloseAt(now);
+  // Yahoo FX states no market state; the FX calendar decides when its last close stands.
+  const closed = (leg: FxLeg) =>
+    leg.marketState === "CLOSED" || (leg.marketState === null && weekendClose !== null);
   const legs: FxLeg[] = [];
   for (const currency of required) {
     const leg = supplied.find((item) => item.source === currency);
@@ -78,16 +83,20 @@ export function resolveFx(
     if (leg.cacheStatus === "stale") return unavailable("stale_fx_cache");
     if (!Number.isFinite(leg.observedAt) || !Number.isFinite(leg.fetchedAt))
       return unavailable("missing_fx_timestamp");
-    const maxAge = leg.marketState === "CLOSED" ? 72 * 3600000 : 15 * 60000;
-    if (leg.observedAt - now > 60000 || now - leg.observedAt > maxAge)
+    const oldest =
+      leg.marketState === "CLOSED"
+        ? now - 72 * 3600000
+        : closed(leg) && weekendClose !== null
+          ? weekendClose - 15 * 60000
+          : now - 15 * 60000;
+    if (leg.observedAt - now > 60000 || leg.observedAt < oldest)
       return unavailable("stale_fx_observation");
     legs.push(leg);
   }
   if (legs.length === 2) {
     if (Math.abs(legs[0]!.observedAt - legs[1]!.observedAt) > 300000)
       return unavailable("inconsistent_fx_times");
-    if ((legs[0]!.marketState === "CLOSED") !== (legs[1]!.marketState === "CLOSED"))
-      return unavailable("inconsistent_fx_sessions");
+    if (closed(legs[0]!) !== closed(legs[1]!)) return unavailable("inconsistent_fx_sessions");
   }
   const usdRate = (currency: string) =>
     currency === "USD" ? 1 : legs.find((leg) => leg.source === currency)!.rate;
@@ -101,6 +110,28 @@ export function resolveFx(
     method: legs.length === 2 ? "usd_cross" : source === "USD" ? "inverse" : "direct",
     legs,
     observedAt: Math.min(...legs.map((leg) => leg.observedAt)),
-    lastSession: legs.every((leg) => leg.marketState === "CLOSED"),
+    lastSession: legs.every(closed),
   };
+}
+
+const FX_CLOSE_MINUTES = 17 * 60;
+
+/**
+ * FX trades from Sunday 17:00 to Friday 17:00 New York time. While it is shut,
+ * returns that Friday's close time; otherwise null.
+ */
+export function fxWeekendCloseAt(now: number): number | null {
+  const local = localDateTimeParts(new Date(now), "America/New_York");
+  const minute = local.minutesSinceMidnight;
+  let sinceClose: number;
+  if (local.weekday === "Fri" && minute >= FX_CLOSE_MINUTES) sinceClose = minute - FX_CLOSE_MINUTES;
+  else if (local.weekday === "Sat") sinceClose = 1440 - FX_CLOSE_MINUTES + minute;
+  else if (local.weekday === "Sun" && minute < FX_CLOSE_MINUTES)
+    sinceClose = 2 * 1440 - FX_CLOSE_MINUTES + minute;
+  else return null;
+  const close = Math.floor(now / 60000) * 60000 - sinceClose * 60000;
+  // A Sunday DST change shifts wall-clock minutes by an hour; re-anchor on Friday 17:00.
+  const drift =
+    FX_CLOSE_MINUTES - localDateTimeParts(new Date(close), "America/New_York").minutesSinceMidnight;
+  return close + drift * 60000;
 }

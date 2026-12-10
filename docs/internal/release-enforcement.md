@@ -34,14 +34,24 @@ commands ran and how they exited, not per-case counts); a root release summary
 can join it by `candidateCommit`. CI and publish upload these reports alongside
 `coverage/coverage-summary.json`.
 
-CI runs the full gate once on Node 24, and additionally keeps the external
-public-docs link check (`npm run docs:links:check`) as an explicit Node 24 step
-because the shared `full` policy does not include it. The packed-install smoke
-and packaged CLI-boot proof run on every supported runtime.
+CI runs the full gate on Node 24 as parallel shards (`node scripts/test-gate.mjs
+ci:<shard>`, one job each: `unit`, `browser`, `package`, `coverage`). The shard
+step lists are the policy's `ci` object. Each suite runs once there: `test` runs
+only inside `coverage:node`, and the GUI integration and journey suites only
+inside `coverage:browser:collect`, as declared in `ciCoveredBy`. Validation
+refuses a split that drops a `full` step, runs a step in two shards, reruns a
+covered step, or adds a step outside the `release` gate. The hard Node+relay
+coverage ratchet (`coverage:check`) runs in the `unit` shard; the `coverage`
+shard downloads the unit and browser raw lanes and builds the informational
+combined report and the `coverage` artifact. Each shard writes its own gate
+report (`gate: "ci:<shard>"`). The `package` shard also runs the external
+public-docs link check (`npm run docs:links:check`), which the shared `full`
+policy does not include. The packed-install smoke and packaged CLI-boot proof
+run on every supported runtime.
 
 ## Prepare the version PR
 
-Run `node scripts/release.mjs <major|minor|patch> [--dry-run]` in a clean version branch at the current `origin/main`. It checks that the tag is unused, bumps the version, moves the changelog notes into the version heading, restores `Unreleased`, and commits those three files. Merge that commit through the normal version PR. Dry run prints the proposed version without mutations.
+Run `node scripts/release.mjs <major|minor|patch> [--dry-run]` in a clean version branch at the current `origin/main`. It checks that the tag is unused, bumps the version, moves the `Unreleased` notes and every `changelog.d/` fragment into the version heading, restores `Unreleased`, deletes the folded fragments, and commits those changes. Merge that commit through the normal version PR. Dry run prints the proposed version without mutations.
 
 Use [the maintainer instructions](../../CONTRIBUTING.md#release-notes-and-changelog-discipline) to dispatch Publish. Local tests are available for diagnosis. The trusted workflow owns the release decision.
 

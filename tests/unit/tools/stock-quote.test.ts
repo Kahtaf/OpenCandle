@@ -14,6 +14,7 @@ import gldChartFixture from "../../fixtures/yahoo/GLD-quote.json";
 import gldTopHoldingsFixture from "../../fixtures/yahoo/GLD-top-holdings.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
+import delistedChartFixture from "../../fixtures/yahoo/TWTR-delisted-chart.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import vodV7QuoteFixture from "../../fixtures/yahoo/VOD.L-v7-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
@@ -517,6 +518,25 @@ describe("get_stock_quote tool", () => {
         const rejected = [await quoteText("BADA"), await quoteText("BADB")];
         expect(await quoteText("AAPL")).toContain("AAPL: $178.72");
         for (const text of rejected) expect(text).toContain("data unavailable or inconsistent");
+      });
+    });
+
+    it("keeps quoting after two delisted symbols (#412)", async () => {
+      const delisted = () =>
+        new Response(JSON.stringify(delistedChartFixture), {
+          status: 404,
+          statusText: "Not Found",
+        });
+      routeChart({
+        TWTR: delisted,
+        FRC: delisted,
+        AAPL: () => new Response(JSON.stringify(quoteFixture)),
+      });
+
+      await runWithProviderTracker(new ProviderTracker(), async () => {
+        const rejected = [await quoteText("TWTR"), await quoteText("FRC")];
+        expect(await quoteText("AAPL")).toContain("AAPL: $178.72");
+        for (const text of rejected) expect(text).toContain("symbol may be delisted");
       });
     });
 

@@ -57,6 +57,8 @@ export interface StartHarnessOptions {
   fixture?: StartFixtureServerOptions;
   /** Extra fixture model ids beside the default one. */
   extraModelIds?: string[];
+  /** Pi compaction settings for the child's agent dir. */
+  compaction?: { keepRecentTokens?: number; reserveTokens?: number };
 }
 
 /**
@@ -118,6 +120,7 @@ export async function startGuiJourneyHarness(
       agentDir,
       modelBaseUrl: modelServer.baseUrl,
       extraModelIds: options.extraModelIds,
+      compaction: options.compaction,
     });
 
     const port = await allocatePort();

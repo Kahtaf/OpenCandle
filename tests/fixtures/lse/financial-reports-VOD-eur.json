@@ -1,0 +1,32 @@
+[
+  {
+    "id": 900001,
+    "symbol": "VOD.L",
+    "report_type": "income",
+    "date": "2025-03-31",
+    "fiscal_year": "2025",
+    "period": "FY",
+    "reported_currency": "EUR",
+    "data": "{\"date\": \"2025-03-31\", \"period\": \"FY\", \"symbol\": \"VOD.L\", \"fiscalYear\": \"2025\", \"reportedCurrency\": \"EUR\", \"revenue\": 37448000000, \"grossProfit\": 12087000000, \"operatingIncome\": 3802000000, \"netIncome\": -4169000000, \"eps\": -0.16, \"weightedAverageShsOut\": 26270000000}"
+  },
+  {
+    "id": 900002,
+    "symbol": "VOD.L",
+    "report_type": "balance",
+    "date": "2025-03-31",
+    "fiscal_year": "2025",
+    "period": "FY",
+    "reported_currency": "EUR",
+    "data": "{\"date\": \"2025-03-31\", \"period\": \"FY\", \"symbol\": \"VOD.L\", \"fiscalYear\": \"2025\", \"reportedCurrency\": \"EUR\", \"totalAssets\": 129617000000, \"totalLiabilities\": 76432000000, \"totalEquity\": 53185000000, \"totalDebt\": 53206000000, \"cashAndCashEquivalents\": 9114000000}"
+  },
+  {
+    "id": 900003,
+    "symbol": "VOD.L",
+    "report_type": "cashflow",
+    "date": "2025-03-31",
+    "fiscal_year": "2025",
+    "period": "FY",
+    "reported_currency": "EUR",
+    "data": "{\"date\": \"2025-03-31\", \"period\": \"FY\", \"symbol\": \"VOD.L\", \"fiscalYear\": \"2025\", \"reportedCurrency\": \"EUR\", \"operatingCashFlow\": 15175000000, \"capitalExpenditure\": -5865000000, \"freeCashFlow\": 9310000000}"
+  }
+]

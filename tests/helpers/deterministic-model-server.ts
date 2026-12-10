@@ -44,6 +44,11 @@ export type ModelScriptedReply =
        * request while paused produces a socket-close acknowledgement.
        */
       pause?: Promise<void>;
+      /**
+       * Prompt tokens to report in the final chunk's usage. Above the model's
+       * context window with an empty text, this is a silent context overflow.
+       */
+      promptTokens?: number;
     }
   | {
       kind: "tool_call";
@@ -225,7 +230,19 @@ async function writeScriptedReply(res: ServerResponse, reply: ModelScriptedReply
         choices: [{ index: 0, delta: { content: second }, finish_reason: null }],
       });
     }
-    writeSse(res, { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+    writeSse(res, {
+      ...base,
+      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+      ...(reply.promptTokens === undefined
+        ? {}
+        : {
+            usage: {
+              prompt_tokens: reply.promptTokens,
+              completion_tokens: 0,
+              total_tokens: reply.promptTokens,
+            },
+          }),
+    });
     res.write("data: [DONE]\n\n");
     return;
   }
