@@ -115,6 +115,48 @@ describe("buildAlertSentenceRows", () => {
     expect(rows[1].detail).toBe("Armed · not checked yet");
   });
 
+  it("states a scope-wide price rule as a bare level, with no instrument to name a currency", () => {
+    const [row] = buildAlertSentenceRows(
+      [rule({ scopeType: "watchlist", instrumentId: null })],
+      [],
+      INSTRUMENTS,
+      NOW,
+    );
+
+    expect(row.symbol).toBe("Watchlist");
+    expect(row.sentence).toBe("Price crosses above 220.00");
+  });
+
+  it("states a suffixed listing saved without a currency as a bare level", () => {
+    const [row] = buildAlertSentenceRows(
+      [rule({ instrumentId: 5 })],
+      [],
+      [{ id: 5, symbol: "7203.T", name: "Toyota Motor" }],
+      NOW,
+    );
+
+    expect(row.sentence).toBe("Price crosses above 220.00");
+    expect(row.detail).toBe("Armed · last checked 4m ago · price 204.25 vs threshold 220.00");
+  });
+
+  it("states a rule missing its level as N/A rather than a placeholder", () => {
+    const [row] = buildAlertSentenceRows(
+      [
+        rule({
+          conditionType: "rsi_threshold",
+          conditionJson: { type: "rsi_threshold", direction: "below" },
+          lastObservedJson: null,
+        }),
+      ],
+      [],
+      INSTRUMENTS,
+      NOW,
+    );
+
+    expect(row.sentence).toContain("N/A");
+    expect(row.sentence).not.toContain("you set");
+  });
+
   it("falls back to the scope label when the instrument is unknown", () => {
     const [row] = buildAlertSentenceRows([rule({ instrumentId: 99 })], [], INSTRUMENTS, NOW);
     expect(row.symbol).toBe("Unknown");

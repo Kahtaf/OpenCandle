@@ -334,6 +334,18 @@ describe("market-state API helpers", () => {
     expect(getYahooCompanyOverview).toHaveBeenCalledWith("AAPL");
   });
 
+  it("states null currencies when the overview carries none", async () => {
+    vi.mocked(getYahooCompanyOverview).mockResolvedValue(
+      companyOverview("XYZ", { currency: undefined, epsCurrency: undefined }),
+    );
+
+    await expect(getInstrumentOverviewSnapshot("XYZ")).resolves.toMatchObject({
+      status: "ok",
+      currency: null,
+      epsCurrency: null,
+    });
+  });
+
   it("returns unavailable overview snapshots for empty and unknown symbols", async () => {
     vi.mocked(getYahooCompanyOverview).mockRejectedValue(new Error("no company overview"));
 
