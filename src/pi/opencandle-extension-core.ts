@@ -45,6 +45,9 @@ import type {
 import {
   DCF_CURRENCY_NOTICE_TYPE,
   dcfCurrencyNoticeForTurn,
+  dcfFxLookupBlockReason,
+  fxLookupField,
+  redactRefusedFxLookups,
 } from "../runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../runtime/quote-notice.js";
 import { runWithProviderTracker } from "../runtime/run-context.js";
@@ -367,6 +370,30 @@ export default function openCandleExtension(
       pi.appendEntry("opencandle-turn-gap", { annotation });
     }
     degradationAccumulator.reset();
+  });
+
+  // After a DCF refused a currency pair this turn, an exchange-rate lookup for
+  // that pair would only feed the self-converted valuation the refusal rules
+  // out. Block it, with the refusal as the reason the model sees.
+  pi.on("tool_call", async (event, ctx) => {
+    const field = fxLookupField(event.toolName);
+    if (!field) return;
+    const value = (event.input as Record<string, unknown> | undefined)?.[field];
+    if (typeof value !== "string") return;
+    const branch = ctx?.sessionManager?.getBranch?.();
+    if (!branch) return;
+    const reason = dcfFxLookupBlockReason(event.toolName, branch, value);
+    return reason ? { block: true, reason } : undefined;
+  });
+
+  // A lookup issued alongside the refusing DCF (a parallel batch) runs before
+  // the guard above can see the refusal. Keep its rate out of every later model
+  // call in the turn; the session itself keeps the original result.
+  pi.on("context", async (event) => {
+    const messages = redactRefusedFxLookups(
+      event.messages as unknown as Array<Record<string, unknown>>,
+    );
+    return messages ? { messages: messages as unknown as typeof event.messages } : undefined;
   });
 
   // Single-turn answers (agent tasks) built from non-live option chains get a

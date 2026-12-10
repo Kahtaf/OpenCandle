@@ -515,6 +515,82 @@ describe("opencandle extension", () => {
     it("sends nothing when the run did not complete", async () => {
       expect(await settle("aborted")).toEqual([]);
     });
+
+    async function callTool(toolName: string, input: Record<string, unknown>) {
+      const fake = createFakeApi();
+      openCandleExtension(fake.api);
+      const handlers = fake.handlers.get("tool_call") ?? [];
+      const results = [];
+      for (const handler of handlers) {
+        results.push(
+          await handler!(
+            { type: "tool_call", toolCallId: "c2", toolName, input },
+            { sessionManager: { getBranch: () => refusalBranch } },
+          ),
+        );
+      }
+      return results.find((result) => result !== undefined);
+    }
+
+    it("blocks a web search for the refused pair's exchange rate", async () => {
+      const result = await callTool("search_web", { query: "USD/JPY exchange rate today" });
+      expect(result).toMatchObject({
+        block: true,
+        reason: expect.stringContaining("compute_dcf for TM refused to compare"),
+      });
+    });
+
+    it("keeps a rate fetched alongside the refusing DCF out of the model context", async () => {
+      const fake = createFakeApi();
+      openCandleExtension(fake.api);
+      const handler = fake.handlers.get("context")?.[0];
+      expect(handler).toBeDefined();
+      const messages = [
+        { role: "user", content: "DCF on TM", timestamp: 1 },
+        {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "c1", name: "compute_dcf", arguments: { symbol: "TM" } },
+            {
+              type: "toolCall",
+              id: "c2",
+              name: "search_web",
+              arguments: { query: "USD JPY rate" },
+            },
+          ],
+        },
+        { ...refusalBranch[2]!.message, timestamp: 2 },
+        {
+          role: "toolResult",
+          toolCallId: "c2",
+          toolName: "search_web",
+          content: [{ type: "text", text: "USD/JPY 161.12" }],
+          isError: false,
+          timestamp: 3,
+        },
+      ];
+
+      const result = (await handler!({ type: "context", messages }, {})) as {
+        messages: Array<{ content: unknown }>;
+      };
+
+      expect(JSON.stringify(result.messages)).not.toContain("161.12");
+      expect(JSON.stringify(result.messages[3]!.content)).toContain(
+        "compute_dcf for TM refused to compare",
+      );
+    });
+
+    it.each(["JPY=X", "usdjpy=x"])("blocks a quote of the FX symbol %s", async (symbol) => {
+      expect(await callTool("get_stock_quote", { symbol })).toMatchObject({ block: true });
+    });
+
+    it("lets other searches and quotes run", async () => {
+      expect(
+        await callTool("search_web", { query: "Toyota analyst price target" }),
+      ).toBeUndefined();
+      expect(await callTool("get_stock_quote", { symbol: "TM" })).toBeUndefined();
+      expect(await callTool("get_stock_quote", { symbol: "EURUSD=X" })).toBeUndefined();
+    });
   });
 
   describe("non-live option quote notice at the settle boundary", () => {

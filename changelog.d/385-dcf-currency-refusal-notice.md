@@ -1,1 +1,1 @@
-When a DCF cannot compare intrinsic value with the price because the statement and quote currencies differ, the answer now ends with a fixed notice saying so, and the model is told not to give a converted value, price target or rating built on an exchange rate from another source.
+When a DCF cannot compare intrinsic value with the price because the statement and quote currencies differ, the answer ends with a fixed notice saying so, and a web or quote lookup of that exchange rate is kept out of the answer instead of becoming a self-converted value, target or rating.
