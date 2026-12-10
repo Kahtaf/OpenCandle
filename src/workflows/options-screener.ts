@@ -93,10 +93,16 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
     : "";
 
   // A held position (protective put or covered call) gets a validated record
-  // of the recommended contract, grounded in the fetched chains (#250).
+  // of the recommended contract, grounded in the fetched chains (#250). A
+  // catalyst alone does not show the user owns shares, so a catalyst-only call
+  // screen keeps main's prompt and no record.
+  const holdsShares =
+    s.optionStrategy === "covered_call" ||
+    s.costBasis !== undefined ||
+    s.shareQuantity !== undefined;
   const recommendationStrategy = isProtectivePutContext
     ? "protective_put"
-    : isCoveredCallContext
+    : isCoveredCallContext && holdsShares
       ? "covered_call"
       : undefined;
   const recommendationContract = recommendationStrategy

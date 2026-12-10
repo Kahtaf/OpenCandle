@@ -289,6 +289,31 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
       expect(errors.join(" ")).toContain("whole-contract sizing table");
     });
 
+    it.each([
+      [
+        "a cost basis",
+        makeResolution({ symbol: "DRAM", costBasis: 51, catalystSymbols: ["NVDA"] }),
+      ],
+      [
+        "a share count",
+        makeResolution({ symbol: "DRAM", shareQuantity: 300, catalystSymbols: ["NVDA"] }),
+      ],
+    ])("asks a covered call on shares held with %s for the record", (_name, resolution) => {
+      const step = buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[1];
+      expect(step.prompt).toContain(RECORD_HEADER);
+      expect(step.outputValidation?.record).toBeTypeOf("function");
+    });
+
+    it("leaves a catalyst-only call screen with no owned shares without the record", () => {
+      const step = buildOptionsScreenerWorkflowDefinition(
+        makeResolution({ symbol: "DRAM", catalystSymbols: ["NVDA"] }),
+        REQUEST,
+      ).steps[1];
+      expect(step.prompt).not.toContain(RECORD_HEADER);
+      expect(step.prompt).not.toContain("No contract recommended:");
+      expect(step.outputValidation).toBeUndefined();
+    });
+
     it("leaves a plain call screen without the record", () => {
       const step = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST).steps[1];
       expect(step.prompt).not.toContain(RECORD_HEADER);
