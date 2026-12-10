@@ -7,8 +7,17 @@ export interface CurrencyUnit {
 
 const majorCurrencies = new Set(Intl.supportedValuesOf("currency"));
 
+/** Yahoo minor units: pence, South African cents, and Israeli agorot. */
+const MINOR_UNITS = new Map([
+  ["GBp", "GBP"],
+  ["GBX", "GBP"],
+  ["ZAc", "ZAR"],
+  ["ILA", "ILS"],
+]);
+
 export function normalizeCurrencyUnit(raw: string | null | undefined): CurrencyUnit | null {
-  if (raw === "GBp" || raw === "GBX") return { raw, currency: "GBP", scale: 0.01 };
+  const major = raw ? MINOR_UNITS.get(raw) : undefined;
+  if (raw && major) return { raw, currency: major, scale: 0.01 };
   if (!raw || !majorCurrencies.has(raw)) return null;
   return { raw, currency: raw, scale: 1 };
 }

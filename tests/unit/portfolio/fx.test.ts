@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runWithAbortSignal } from "../../../src/infra/abort-context.js";
 import { cache } from "../../../src/infra/cache.js";
-import { resolveFx } from "../../../src/portfolio/fx.js";
+import { fxWeekendCloseAt, resolveFx } from "../../../src/portfolio/fx.js";
 import { createFxResolver } from "../../../src/providers/yahoo-fx.js";
 import fixture from "../../fixtures/yahoo/EURUSD-fx.json";
 import gbpFixture from "../../fixtures/yahoo/GBPUSD-fx.json";
@@ -298,4 +298,83 @@ it("acquires only two canonical legs for simultaneous three-currency requests", 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe("FX weekend close (Yahoo FX states no market state)", () => {
+  // Friday 2026-12-04 17:00 New York (EST) is 22:00 UTC; FX reopens Sunday 17:00.
+  const fridayClose = Date.UTC(2026, 11, 4, 22, 0);
+  const yahooLeg = { ...leg, marketState: null };
+  const at = (observedAt: number) => ({ ...yahooLeg, observedAt, fetchedAt: observedAt });
+
+  it("accepts the last Friday close on Saturday and labels it as the last session", () => {
+    const saturday = Date.UTC(2026, 11, 5, 12, 0);
+    expect(resolveFx("EUR", "USD", at(fridayClose - 2 * 60000), saturday)).toMatchObject({
+      status: "ok",
+      rate: 1.25,
+      lastSession: true,
+      observedAt: fridayClose - 2 * 60000,
+    });
+  });
+
+  it("accepts the last close until the Sunday reopen, including across a DST change", () => {
+    // Sunday 2026-11-01 is the US DST end: Friday's 17:00 EDT close is 21:00 UTC.
+    const edtClose = Date.UTC(2026, 9, 30, 21, 0);
+    expect(resolveFx("EUR", "USD", at(edtClose), Date.UTC(2026, 10, 1, 21, 59))).toMatchObject({
+      status: "ok",
+      lastSession: true,
+    });
+    expect(
+      resolveFx("EUR", "USD", at(edtClose - 16 * 60000), Date.UTC(2026, 10, 1, 12)).status,
+    ).toBe("unavailable");
+  });
+
+  it("refuses a rate older than the last close while the FX market is shut", () => {
+    const saturday = Date.UTC(2026, 11, 5, 12, 0);
+    expect(resolveFx("EUR", "USD", at(fridayClose - 16 * 60000), saturday)).toMatchObject({
+      status: "unavailable",
+      reason: "stale_fx_observation",
+    });
+  });
+
+  it.each([
+    ["Friday 16:59:59", Date.UTC(2026, 11, 4, 21, 59, 59), null],
+    ["Friday 17:00:00", Date.UTC(2026, 11, 4, 22, 0, 0), fridayClose],
+    ["Sunday 16:59:59", Date.UTC(2026, 11, 6, 21, 59, 59), fridayClose],
+    ["Sunday 17:00:00", Date.UTC(2026, 11, 6, 22, 0, 0), null],
+  ])("gives the weekend close at %s New York", (_label, now, close) => {
+    expect(fxWeekendCloseAt(now)).toBe(close);
+  });
+
+  it("switches to the last-close limit exactly at Friday 17:00 New York", () => {
+    // 20 minutes before the close: past the open-market 15-minute limit.
+    const observed = at(fridayClose - 20 * 60000);
+    expect(resolveFx("EUR", "USD", observed, fridayClose - 1000)).toMatchObject({
+      status: "unavailable",
+      reason: "stale_fx_observation",
+    });
+    const nearClose = at(fridayClose - 60000);
+    expect(resolveFx("EUR", "USD", nearClose, fridayClose - 1000)).toMatchObject({
+      status: "ok",
+      lastSession: false,
+    });
+    expect(resolveFx("EUR", "USD", nearClose, fridayClose)).toMatchObject({
+      status: "ok",
+      lastSession: true,
+    });
+  });
+
+  it("keeps the 15-minute limit while the FX market is open", () => {
+    const sundayReopen = Date.UTC(2026, 11, 6, 22, 0);
+    const wednesday = Date.UTC(2026, 11, 9, 12, 0);
+    expect(resolveFx("EUR", "USD", at(fridayClose), sundayReopen + 60000).status).toBe(
+      "unavailable",
+    );
+    expect(resolveFx("EUR", "USD", at(wednesday - 16 * 60000), wednesday).status).toBe(
+      "unavailable",
+    );
+    expect(resolveFx("EUR", "USD", at(wednesday - 60000), wednesday)).toMatchObject({
+      status: "ok",
+      lastSession: false,
+    });
+  });
 });

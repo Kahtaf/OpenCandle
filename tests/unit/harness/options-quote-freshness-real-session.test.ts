@@ -244,3 +244,134 @@ describe("real session non-live option quote notice", () => {
     },
   );
 });
+
+// An options question whose first answer is a silent context overflow: Pi
+// compacts, OpenCandle retries once, and the notice must follow the retried
+// answer rather than reach the model as the retry's last message.
+describe("real session option quote notice after an overflow retry", () => {
+  it("posts the answer first and the notice once, after it", { timeout: 30_000 }, async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: AFTER_HOURS_NOW });
+    const home = mkdtempSync(join(tmpdir(), "oc-quote-overflow-"));
+    vi.stubEnv("OPENCANDLE_HOME", home);
+    cache.clear();
+    clearCrumbCache();
+    rateLimiter.configure("yahoo", 5, 5);
+    const SETUP_ANSWER = "Diversification spreads risk across many holdings. ".repeat(40).trim();
+    const answerRequests: string[] = [];
+    let modelRequests = 0;
+    const server = await startDeterministicModelServer((request) => {
+      const flat = JSON.stringify(request.messages);
+      if (flat.includes("context summarization assistant")) {
+        return { kind: "text", text: "## Goal\nThe user asked about diversification." };
+      }
+      modelRequests += 1;
+      // 1: the earlier question, so compaction has a turn to summarize.
+      if (modelRequests === 1) return { kind: "text", text: SETUP_ANSWER, promptTokens: 500 };
+      if (modelRequests === 2) {
+        return {
+          kind: "tool_call",
+          id: "chain-1",
+          name: "get_option_chain",
+          arguments: { symbol: "AAPL" },
+        };
+      }
+      answerRequests.push(JSON.stringify(request.messages.at(-1)));
+      // 3: a silent overflow, an empty STOP over the 16384-token window.
+      if (modelRequests === 3) return { kind: "text", text: "", promptTokens: 20_000 };
+      return { kind: "text", text: UNDISCLOSED };
+    });
+    const guard = installDeterministicFetchGuard([{ prefix: server.baseUrl, passthrough: true }]);
+    const guardedFetch = globalThis.fetch;
+    globalThis.fetch = yahooOptionsFetch(afterHoursFixture, guardedFetch);
+    let created: Awaited<ReturnType<typeof createOpenCandleSessionCore>> | undefined;
+    try {
+      const { modelRuntime } = await createTestModelRuntime();
+      modelRuntime.registerProvider("quote-gate", {
+        api: "openai-completions",
+        baseUrl: server.baseUrl,
+        apiKey: "test-only",
+        models: [
+          {
+            id: "local",
+            name: "Local quote gate",
+            reasoning: false,
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 16384,
+            maxTokens: 2048,
+          },
+        ],
+      });
+      await modelRuntime.refresh({ allowNetwork: false });
+      const manager = SessionManager.inMemory();
+      created = await createOpenCandleSessionCore({
+        cwd: process.cwd(),
+        agentDir: join(home, "agent"),
+        modelRuntime,
+        sessionManager: manager,
+        settingsManager: SettingsManager.inMemory({
+          defaultProvider: "quote-gate",
+          defaultModel: "local",
+          retry: { enabled: false },
+          compaction: { enabled: true, keepRecentTokens: 200, reserveTokens: 128 },
+        }),
+        askUserHandler: async () => ({ answer: null, cancelled: true }),
+        toolDefinitions: getOpenCandleToolDefinitions(),
+        titleCompletion: async () => "Call screen",
+        routerLlmClient: {
+          complete: async () =>
+            JSON.stringify({
+              routeKind: "agent_task",
+              entities: { symbols: ["AAPL"] },
+              slots: {},
+              preference_updates: [],
+              missing_required: [],
+              tool_bundles: ["core_market", "options"],
+              diagnostics: [],
+              reasoning: "Quote an option.",
+            }),
+        },
+      });
+      const events: string[] = [];
+      created.session.subscribe((event) => {
+        if (event.type === "compaction_end") events.push(`${event.type}:${event.reason}`);
+      });
+      await created.session.prompt("Explain diversification first.");
+      await created.waitForSettled();
+      await created.session.prompt("Find me a bullish AAPL call about a month out.");
+      await created.waitForSettled();
+
+      expect(events).toEqual(["compaction_end:overflow"]);
+      expect(answerRequests).toHaveLength(2);
+      // The retry is not asked to answer the notice.
+      expect(answerRequests[1]).not.toContain("not executable now");
+      const all = manager.getEntries();
+      const notices = all.filter(
+        (entry) => entry.type === "custom_message" && entry.customType === OPTION_QUOTE_NOTICE_TYPE,
+      );
+      expect(notices).toHaveLength(1);
+      expect(JSON.stringify((notices[0] as { content: unknown }).content)).toContain(
+        AFTER_HOURS_NOTICE,
+      );
+      const answer = all.findLastIndex(
+        (entry) =>
+          entry.type === "message" &&
+          entry.message.role === "assistant" &&
+          JSON.stringify(entry.message.content).includes("Bottom line"),
+      );
+      expect(answer).toBeGreaterThan(-1);
+      expect(all.indexOf(notices[0])).toBeGreaterThan(answer);
+      expect(guard.unrecognizedUrls).toEqual([]);
+    } finally {
+      created?.session.dispose();
+      globalThis.fetch = guardedFetch;
+      guard.restore();
+      await server.stop();
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+      cache.clear();
+      clearCrumbCache();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
