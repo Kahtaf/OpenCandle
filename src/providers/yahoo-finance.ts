@@ -6,7 +6,11 @@ import { quoteVenue } from "../infra/freshness.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { classifyMarketStatusAt } from "../infra/market-calendar.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
-import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
+import {
+  type CurrencyUnit,
+  normalizeCurrencyUnit,
+  parseReportingCurrency,
+} from "../portfolio/currency-unit.js";
 import { computeGreeks } from "../tools/options/greeks.js";
 import type { CompanyOverview, FinancialStatement } from "../types/fundamentals.js";
 import type { AssetMix, HistorySeries, OHLCV, StockQuote } from "../types/market.js";
@@ -1305,8 +1309,13 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
 
   const result = data.optionChain.result[0];
   const quote = result.quote;
-  const underlyingPrice = quote.regularMarketPrice ?? 0;
   const opts = result.options[0];
+  const unit = resolveOptionsCurrencyUnit(result.underlyingSymbol, quote.currency, [
+    ...(opts?.calls ?? []),
+    ...(opts?.puts ?? []),
+  ]);
+  const scale = unit?.scale ?? 1;
+  const underlyingPrice = (quote.regularMarketPrice ?? 0) * scale;
   if (!opts && underlyingPrice === 0) {
     throw new InvalidSymbolError(result.underlyingSymbol, "yahoo");
   }
@@ -1317,7 +1326,7 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
   const timeYears = computeTimeToExpiry(expirationTs);
 
   const mapContract = (c: any, type: "call" | "put"): OptionContract => {
-    const strike = c.strike ?? c.strike?.raw ?? 0;
+    const strike = (c.strike ?? c.strike?.raw ?? 0) * scale;
     const iv = c.impliedVolatility ?? c.impliedVolatility?.raw ?? 0;
     const greeks = computeGreeks({
       type,
@@ -1332,9 +1341,9 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
       type,
       strike,
       expiration: expirationDate,
-      bid: c.bid ?? c.bid?.raw ?? 0,
-      ask: c.ask ?? c.ask?.raw ?? 0,
-      lastPrice: c.lastPrice ?? c.lastPrice?.raw ?? 0,
+      bid: (c.bid ?? c.bid?.raw ?? 0) * scale,
+      ask: (c.ask ?? c.ask?.raw ?? 0) * scale,
+      lastPrice: (c.lastPrice ?? c.lastPrice?.raw ?? 0) * scale,
       volume: c.volume ?? c.volume?.raw ?? 0,
       openInterest: c.openInterest ?? c.openInterest?.raw ?? 0,
       impliedVolatility: iv,
@@ -1356,6 +1365,7 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
   return {
     symbol: result.underlyingSymbol,
     underlyingPrice,
+    currency: unit?.currency ?? null,
     expirationDate,
     expirationDates: result.expirationDates.map(
       (ts) => new Date(ts * 1000).toISOString().split("T")[0],
@@ -1369,6 +1379,32 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
     fetchedAt: new Date().toISOString(),
     asOf: yahooMarketTimeToIso(quote.regularMarketTime),
   };
+}
+
+/**
+ * The chain's quote unit: the quote's currency, else the one currency every
+ * contract states. A minor unit such as GBp scales prices to the major currency.
+ */
+function resolveOptionsCurrencyUnit(
+  symbol: string,
+  quoteCurrency: unknown,
+  contracts: Array<{ currency?: unknown }>,
+): CurrencyUnit | null {
+  const contractUnits = new Set(
+    contracts
+      .map((c) => (typeof c.currency === "string" ? c.currency.trim() : ""))
+      .filter((raw) => raw !== ""),
+  );
+  const raw =
+    typeof quoteCurrency === "string" && quoteCurrency.trim() !== ""
+      ? quoteCurrency.trim()
+      : contractUnits.size === 1
+        ? [...contractUnits][0]
+        : null;
+  if (!raw) return null;
+  const unit = normalizeCurrencyUnit(raw);
+  if (!unit) throw new SymbolDataError(symbol, "yahoo", `Unsupported quote currency unit: ${raw}`);
+  return unit;
 }
 
 /**

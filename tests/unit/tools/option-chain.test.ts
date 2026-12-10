@@ -333,3 +333,64 @@ describe("get_option_chain tool", () => {
     expect(text).toContain("Latest contract trade: 2026-05-22 15:59 ET");
   });
 });
+
+describe("get_option_chain currency labels", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    cache.clear();
+    clearCrumbCache();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(REGULAR_SESSION);
+    rateLimiter.configure("yahoo", 5, 5);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function withUnit(quoteCurrency: string | null, contractCurrency: string | null) {
+    const fixture = structuredClone(optionsFixture) as any;
+    const result = fixture.optionChain.result[0];
+    result.quote.currency = quoteCurrency;
+    for (const contract of [...result.options[0].calls, ...result.options[0].puts]) {
+      contract.currency = contractCurrency;
+    }
+    return fixture as typeof optionsFixture;
+  }
+
+  it("keeps a US chain in dollars", async () => {
+    mockCrumbAndOptions();
+    const result = await optionChainTool.execute("usd", { symbol: "AAPL" });
+    const text = (result.content[0] as any).text as string;
+
+    expect(text).toContain("Underlying: $248.80");
+    expect(text).toMatch(/^\*\$200\.00 \| \$46\.75\/\$50\.65 \| \$53\.42 \|/m);
+    expect(result.details.currency).toBe("USD");
+  });
+
+  it("prints a pence-quoted chain in pounds, scaling price, strike and premium together", async () => {
+    mockCrumbAndOptions(withUnit("GBp", "GBp"));
+    const result = await optionChainTool.execute("gbp", { symbol: "AAPL" });
+    const text = (result.content[0] as any).text as string;
+
+    expect(text).toContain("Underlying: GBP 2.49");
+    expect(text).toMatch(/^\*GBP 2\.00 \| GBP 0\.47\/GBP 0\.51 \| GBP 0\.53 \|/m);
+    expect(text).not.toContain("$");
+    expect(result.details.currency).toBe("GBP");
+    expect(result.details.underlyingPrice).toBeCloseTo(2.488);
+  });
+
+  it("prints bare prices when Yahoo states no currency", async () => {
+    mockCrumbAndOptions(withUnit(null, null));
+    const result = await optionChainTool.execute("none", { symbol: "AAPL" });
+    const text = (result.content[0] as any).text as string;
+
+    expect(text).toContain("Underlying: 248.80");
+    expect(text).toContain("Currency: not stated by Yahoo, so prices carry no currency label.");
+    expect(text).not.toContain("$");
+    expect(result.details.currency).toBeNull();
+  });
+});
