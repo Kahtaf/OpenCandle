@@ -255,6 +255,17 @@ describe("reviewUsesCodex", () => {
     expect(reviewCodexEnv({ CODEX_BIN: "old" }, []).CODEX_BIN).toBe("old");
   });
 
+  it("probes the binary an abbreviated --codex-bin names, as autoreview's argparse accepts it", () => {
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--codex", "/new/codex"]).CODEX_BIN).toBe(
+      "/new/codex",
+    );
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--codex-b=/new/codex"]).CODEX_BIN).toBe(
+      "/new/codex",
+    );
+    // `--co` also prefixes --commit and --copilot-bin, so autoreview rejects it.
+    expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--co", "/new/codex"]).CODEX_BIN).toBe("old");
+  });
+
   it("skips the CLI check for a non-Codex engine even with no codex installed", () => {
     const env = { ...process.env, AUTOREVIEW_ENGINE: "claude", PATH: "", CODEX_BIN: "" };
     const result = spawnSync(
@@ -343,6 +354,28 @@ describe("review:pr preflight", () => {
     const panel = run(["--mode", "local", "--panel", "--dry-run"], { AUTOREVIEW_ENGINE: "claude" });
     expect(panel.status).toBe(1);
     expect(panel.stderr).toContain("Codex CLI 0.100.0 is older than");
+  }, 60_000);
+
+  it("probes an abbreviated --codex-bin end to end (autoreview --dry-run)", () => {
+    const root = makeTempDir();
+    const oldCodex = writeFakeCodex(join(root, "old"), "0.100.0");
+    const newCodex = writeFakeCodex(join(root, "new"), MIN_CODEX_VERSION);
+    const env = { ...process.env, CODEX_BIN: oldCodex };
+    delete env.AUTOREVIEW_ENGINE;
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve(repoRoot, "scripts/review-pr.mjs"),
+        "--mode",
+        "local",
+        "--codex",
+        newCodex,
+        "--dry-run",
+      ],
+      { cwd: repoRoot, encoding: "utf8", env },
+    );
+    expect(result.stderr).not.toContain("is older than");
+    expect(result.status, result.stderr).toBe(0);
   }, 60_000);
 
   it("exits with autoreview's own non-zero code when autoreview fails", () => {

@@ -5,7 +5,7 @@
 // Usage: node scripts/check-codex-version.mjs [min-version]
 
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, realpathSync } from "node:fs";
+import { accessSync, constants, readFileSync, realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -132,19 +132,56 @@ export function getCodexVersion({ runCommand = defaultRunCommand, env = process.
 
 const REVIEWER_OPTIONS = ["--engine", "--reviewers", "--panel"];
 
+const AUTOREVIEW_SCRIPT = fileURLToPath(
+  new URL("../.agents/skills/autoreview/scripts/autoreview", import.meta.url),
+);
+
+let autoreviewOptions;
+
+/** Long options autoreview's argparse parser defines, read from its source, plus `--help`. */
+function autoreviewLongOptions() {
+  if (!autoreviewOptions) {
+    let source = "";
+    try {
+      source = readFileSync(AUTOREVIEW_SCRIPT, "utf8");
+    } catch {
+      // No autoreview to run either; only exact option names resolve.
+    }
+    const defined = [...source.matchAll(/add_argument\(\s*"(--[\w-]+)"/g)].map((match) => match[1]);
+    autoreviewOptions = ["--help", ...defined];
+  }
+  return autoreviewOptions;
+}
+
+/**
+ * The autoreview option a forwarded `--name` means under argparse's
+ * `allow_abbrev`: the exact option, else the one option it uniquely prefixes.
+ * An unknown or ambiguous name is returned as given.
+ */
+function autoreviewOptionName(name) {
+  const options = autoreviewLongOptions();
+  if (options.includes(name)) return name;
+  const matches = options.filter((option) => option.startsWith(name));
+  return matches.length === 1 ? matches[0] : name;
+}
+
 /**
  * Last value of a forwarded `--name value` or `--name=value` option, or
  * undefined. Like argparse, a later occurrence overrides an earlier one.
+ * `resolveName` maps a forwarded option name to the option it means.
  */
-function lastOptionValue(args, name) {
+function lastOptionValue(args, name, resolveName = (option) => option) {
   let value;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    if (arg === name && index + 1 < args.length) {
+    if (!arg.startsWith("--")) continue;
+    const equals = arg.indexOf("=");
+    if (resolveName(equals === -1 ? arg : arg.slice(0, equals)) !== name) continue;
+    if (equals !== -1) {
+      value = arg.slice(equals + 1);
+    } else if (index + 1 < args.length) {
       value = args[index + 1];
       index += 1;
-    } else if (arg.startsWith(`${name}=`)) {
-      value = arg.slice(name.length + 1);
     }
   }
   return value;
@@ -184,11 +221,12 @@ export function reviewUsesCodex(env = process.env, args = []) {
 }
 
 /**
- * The environment to probe Codex with: a forwarded `--codex-bin` overrides
- * CODEX_BIN, as it does in autoreview.
+ * The environment to probe Codex with: a forwarded `--codex-bin`, or an
+ * abbreviation autoreview accepts such as `--codex`, overrides CODEX_BIN, as
+ * it does in autoreview.
  */
 export function reviewCodexEnv(env = process.env, args = []) {
-  const codexBin = lastOptionValue(args, "--codex-bin");
+  const codexBin = lastOptionValue(args, "--codex-bin", autoreviewOptionName);
   return codexBin === undefined ? env : { ...env, CODEX_BIN: codexBin };
 }
 
