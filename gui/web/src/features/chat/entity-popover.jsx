@@ -9,7 +9,9 @@ import {
   PopoverTrigger,
 } from "../../components/ui/popover.jsx";
 import { Select } from "../../components/ui/select.jsx";
+import { plainUsTickerCurrency } from "../../lib/financial-format.js";
 import { symbolPageHref } from "../../route-resolution.js";
+import { currencyPrefix } from "../renderers/cards/card-format.js";
 import { normalizeWatchlistOptions } from "./watchlist-options.js";
 
 export function EntityPopover({
@@ -50,6 +52,8 @@ export function EntityPopover({
   const quote =
     findSessionQuote(sessionMarketFacts, normalized) || findQuote(marketState, normalized);
   const name = quote?.name || findName(marketState, normalized) || resolvedCandidate?.name || "";
+  // Quotes saved before facts kept a currency keep $ only for a plain US ticker.
+  const unit = currencyPrefix(quote?.currency ?? plainUsTickerCurrency(normalized));
   const held = hasSymbol(marketState?.portfolio, normalized);
   const watched = hasSymbol(marketState?.watchlist, normalized);
   const canAdd = Boolean(resolvedCandidate?.symbol) && !resolving;
@@ -93,7 +97,7 @@ export function EntityPopover({
               <div className="rounded-md border border-border bg-secondary px-3 py-2">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-lg font-semibold text-foreground">
-                    {formatCurrency(quote.price ?? quote.currentPrice)}
+                    {formatCurrency(quote.price ?? quote.currentPrice, unit)}
                   </span>
                   {typeof quote.changePercent === "number" ? (
                     <span
@@ -108,12 +112,12 @@ export function EntityPopover({
                   ) : null}
                 </div>
                 <div className="mt-2 divide-y divide-border text-[11px]">
-                  <QuoteFact label="Open" value={formatCurrency(quote.open)} />
-                  <QuoteFact label="High" value={formatCurrency(quote.high)} />
-                  <QuoteFact label="Low" value={formatCurrency(quote.low)} />
+                  <QuoteFact label="Open" value={formatCurrency(quote.open, unit)} />
+                  <QuoteFact label="High" value={formatCurrency(quote.high, unit)} />
+                  <QuoteFact label="Low" value={formatCurrency(quote.low, unit)} />
                   <QuoteFact label="Volume" value={formatLargeNumber(quote.volume)} />
                   <QuoteFact label="P/E" value={formatRatio(quote.pe)} />
-                  <QuoteFact label="Mkt cap" value={formatMarketCap(quote.marketCap)} />
+                  <QuoteFact label="Mkt cap" value={formatMarketCap(quote.marketCap, unit)} />
                 </div>
               </div>
             ) : (
@@ -246,17 +250,17 @@ function hasSymbol(rows, symbol) {
   return (rows ?? []).some((row) => row?.symbol === symbol);
 }
 
-function formatCurrency(value) {
-  return typeof value === "number" ? `$${value.toFixed(2)}` : "--";
+function formatCurrency(value, unit) {
+  return typeof value === "number" ? `${unit}${value.toFixed(2)}` : "--";
 }
 
 function formatRatio(value) {
   return typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "--";
 }
 
-function formatMarketCap(value) {
+function formatMarketCap(value, unit) {
   return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? `$${formatLargeNumber(value)}`
+    ? `${unit}${formatLargeNumber(value)}`
     : "--";
 }
 

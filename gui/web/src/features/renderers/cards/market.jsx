@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import { plainUsTickerCurrency } from "../../../lib/financial-format.js";
 import { enrichStockQuoteDetails } from "../../chat/session-market-facts.js";
 import { DeltaChip, MoneyTile, PlainOutput, RangeBar, ToolCard } from "./_shared.jsx";
 import {
@@ -133,7 +134,18 @@ export function CryptoPriceCard({ message, header }) {
   );
 }
 
-export function HistoryCard({ message, header }) {
+/**
+ * The history's currency: the one its details state, USD for CoinGecko crypto,
+ * else $ only for a plain US ticker named in the tool's summary line.
+ */
+function historyCurrency(message, raw, text) {
+  if (raw && !Array.isArray(raw) && "currency" in raw) return raw.currency ?? null;
+  if (message?.toolName === "get_crypto_history") return "USD";
+  const symbol = raw?.symbol ?? String(text ?? "").match(/^(\S+) — \d+ bars/)?.[1];
+  return plainUsTickerCurrency(symbol);
+}
+
+export function HistoryCard({ message, header, text }) {
   const raw = extractDetails(message);
   const bars = Array.isArray(raw) ? raw : Array.isArray(raw?.bars) ? raw.bars : [];
   if (bars.length === 0) {
@@ -155,6 +167,7 @@ export function HistoryCard({ message, header }) {
   const volumeAvailable = raw?.volumeAvailable !== false;
   const caveats = Array.isArray(raw?.caveats) ? raw.caveats : [];
   const symbol = message?.details?.args?.symbol ?? raw?.symbol ?? "Price";
+  const unit = currencyPrefix(historyCurrency(message, raw, text));
   const chartBars = bars.map(({ volume, ...bar }) => ({
     ...bar,
     ...(volumeAvailable ? { volume } : {}),
@@ -165,9 +178,9 @@ export function HistoryCard({ message, header }) {
       {header}
       <div className="flex flex-wrap items-baseline gap-3">
         <span className="text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-          {formatPrice(last.close)}
+          {formatPrice(last.close, undefined, unit)}
         </span>
-        <DeltaChip value={change} percent={changePct} />
+        <DeltaChip value={change} percent={changePct} prefix={unit} />
         <span className="text-xs text-muted-foreground">over {bars.length} bars</span>
       </div>
       <div className="text-xs tabular-nums text-muted-foreground">
@@ -186,9 +199,9 @@ export function HistoryCard({ message, header }) {
         </Suspense>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Period high" value={formatPrice(high)} />
-        <MoneyTile label="Period low" value={formatPrice(low)} />
-        <MoneyTile label="First close" value={formatPrice(first.close)} />
+        <MoneyTile label="Period high" value={formatPrice(high, undefined, unit)} />
+        <MoneyTile label="Period low" value={formatPrice(low, undefined, unit)} />
+        <MoneyTile label="First close" value={formatPrice(first.close, undefined, unit)} />
         <MoneyTile
           label="Avg volume"
           value={volumeAvailable ? formatLargeNumber(avgVolume) : "Unavailable"}
@@ -246,6 +259,7 @@ export function CompareCard({ message, header, text }) {
           const symbol = row.symbol || row.ticker || row.name || row.id || `#${index + 1}`;
           const price = row.price ?? row.last ?? row.close;
           const rowKey = row.symbol || row.ticker || row.id || `${symbol}-${index}`;
+          const unit = currencyPrefix(row.currency ?? plainUsTickerCurrency(symbol));
           return (
             <div
               className="flex items-center justify-between rounded-md bg-secondary px-3 py-2.5"
@@ -253,9 +267,13 @@ export function CompareCard({ message, header, text }) {
             >
               <span className="font-mono text-sm font-medium text-foreground">{symbol}</span>
               <span className="tabular-nums text-sm font-medium text-foreground">
-                {formatPrice(price)}
+                {formatPrice(price, undefined, unit)}
               </span>
-              <DeltaChip value={row.change} percent={row.changePercent ?? row.changePct} />
+              <DeltaChip
+                value={row.change}
+                percent={row.changePercent ?? row.changePct}
+                prefix={unit}
+              />
             </div>
           );
         })}

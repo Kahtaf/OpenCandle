@@ -78,6 +78,20 @@ describe("session market facts", () => {
     expect(facts.SNDK.volume).toBe(11_320_000);
   });
 
+  it("keeps the quote's currency with its prices", () => {
+    const facts = collectSessionMarketFacts([
+      {
+        type: "tool_result",
+        message: {
+          toolName: "get_stock_quote",
+          details: { symbol: "VOD.L", price: 1.0995, currency: "GBP" },
+        },
+      },
+    ]);
+
+    expect(facts["VOD.L"].currency).toBe("GBP");
+  });
+
   it("prefers the latest non-empty fact for repeated symbols", () => {
     const facts = collectSessionMarketFacts([
       {
