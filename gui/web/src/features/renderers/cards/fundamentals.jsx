@@ -18,6 +18,7 @@ export function CompanyOverviewCard({ message, header }) {
         <PlainOutput text="Company overview unavailable." />
       </ToolCard>
     );
+  const prefix = currencyPrefix(d.currency);
   return (
     <ToolCard>
       {header}
@@ -43,7 +44,7 @@ export function CompanyOverviewCard({ message, header }) {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <MoneyTile
           label="Market cap"
-          value={d.marketCap > 0 ? `$${formatLargeNumber(d.marketCap)}` : "—"}
+          value={d.marketCap > 0 ? `${prefix}${formatLargeNumber(d.marketCap)}` : "—"}
         />
         <MoneyTile label="P/E" value={Number.isFinite(d.pe) && d.pe ? d.pe.toFixed(2) : "—"} />
         <MoneyTile
@@ -71,7 +72,8 @@ export function CompanyOverviewCard({ message, header }) {
         <div className="text-xs text-muted-foreground">
           52-week range{" "}
           <span className="tabular-nums text-foreground">
-            {formatPrice(d.week52Low)} – {formatPrice(d.week52High)}
+            {formatPrice(d.week52Low, undefined, prefix)} –{" "}
+            {formatPrice(d.week52High, undefined, prefix)}
           </span>
         </div>
       ) : null}
@@ -96,6 +98,9 @@ export function FinancialsCard({ message, header, text }) {
     ? ((latest.revenue - prior.revenue) / prior.revenue) * 100
     : null;
   const epsGrowth = prior?.eps ? ((latest.eps - prior.eps) / prior.eps) * 100 : null;
+  // Statement figures are in the reporting currency; none is shown when it is unknown.
+  const prefix = currencyPrefix(latest.currency);
+  const money = (n) => (Number.isFinite(n) ? `${prefix}${formatLargeNumber(n)}` : "—");
   return (
     <ToolCard>
       {header}
@@ -105,32 +110,29 @@ export function FinancialsCard({ message, header, text }) {
           {formatDateShort(latest.fiscalDate)}
         </div>
       </div>
+      {latest.currency ? null : (
+        <div className="text-xs text-muted-foreground">
+          Reporting currency not stated by the provider, so figures carry no currency label.
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Revenue" value={`$${formatLargeNumber(latest.revenue)}`} />
+        <MoneyTile label="Revenue" value={money(latest.revenue)} />
         <MoneyTile
           label="Net income"
-          value={`$${formatLargeNumber(latest.netIncome)}`}
+          value={money(latest.netIncome)}
           tone={latest.netIncome >= 0 ? "success" : "destructive"}
         />
-        <MoneyTile
-          label="Operating income"
-          value={`$${formatLargeNumber(latest.operatingIncome)}`}
-        />
+        <MoneyTile label="Operating income" value={money(latest.operatingIncome)} />
         <MoneyTile
           label="EPS"
-          value={Number.isFinite(latest.eps) ? `$${latest.eps.toFixed(2)}` : "—"}
+          value={Number.isFinite(latest.eps) ? `${prefix}${latest.eps.toFixed(2)}` : "—"}
         />
-        <MoneyTile label="Free cash flow" value={`$${formatLargeNumber(latest.freeCashFlow)}`} />
-        <MoneyTile
-          label="Operating cash flow"
-          value={`$${formatLargeNumber(latest.operatingCashFlow)}`}
-        />
-        <MoneyTile label="Total assets" value={`$${formatLargeNumber(latest.totalAssets)}`} />
+        <MoneyTile label="Free cash flow" value={money(latest.freeCashFlow)} />
+        <MoneyTile label="Operating cash flow" value={money(latest.operatingCashFlow)} />
+        <MoneyTile label="Total assets" value={money(latest.totalAssets)} />
         <MoneyTile
           label="Total debt"
-          value={
-            Number.isFinite(latest.totalDebt) ? `$${formatLargeNumber(latest.totalDebt)}` : "—"
-          }
+          value={Number.isFinite(latest.totalDebt) ? money(latest.totalDebt) : "—"}
         />
       </div>
       {revGrowth !== null || epsGrowth !== null ? (
@@ -180,18 +182,21 @@ export function EarningsCard({ message, header, text }) {
           {formatDateShort(latest.date)}
         </div>
       </div>
+      <div className="text-xs text-muted-foreground">
+        EPS currency not stated by the provider, so EPS carries no currency label.
+      </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <MoneyTile
           label="Reported EPS"
-          value={Number.isFinite(latest.reportedEPS) ? `$${latest.reportedEPS.toFixed(2)}` : "—"}
+          value={Number.isFinite(latest.reportedEPS) ? latest.reportedEPS.toFixed(2) : "—"}
         />
         <MoneyTile
           label="Estimated EPS"
-          value={Number.isFinite(latest.estimatedEPS) ? `$${latest.estimatedEPS.toFixed(2)}` : "—"}
+          value={Number.isFinite(latest.estimatedEPS) ? latest.estimatedEPS.toFixed(2) : "—"}
         />
         <MoneyTile
           label="Surprise"
-          value={Number.isFinite(latest.surprise) ? `$${latest.surprise.toFixed(2)}` : "—"}
+          value={Number.isFinite(latest.surprise) ? latest.surprise.toFixed(2) : "—"}
           tone={latest.surprise > 0 ? "success" : latest.surprise < 0 ? "destructive" : "default"}
         />
         <MoneyTile
@@ -221,10 +226,10 @@ export function EarningsCard({ message, header, text }) {
               >
                 <span className="text-xs text-muted-foreground">{formatDateShort(q.date)}</span>
                 <span className="text-xs tabular-nums text-foreground">
-                  EPS ${q.reportedEPS?.toFixed(2) ?? "—"}
+                  EPS {q.reportedEPS?.toFixed(2) ?? "—"}
                 </span>
                 <span className="text-xs tabular-nums text-muted-foreground">
-                  est ${q.estimatedEPS?.toFixed(2) ?? "—"}
+                  est {q.estimatedEPS?.toFixed(2) ?? "—"}
                 </span>
                 <DeltaChip percent={q.surprisePercent} prefix="" />
               </li>

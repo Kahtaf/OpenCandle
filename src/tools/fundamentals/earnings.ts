@@ -48,10 +48,13 @@ export const earningsTool: AgentTool<
       const header = `${args.symbol.toUpperCase()} — Quarterly Earnings (last ${earnings.quarterly.length} quarters)`;
       const rows = earnings.quarterly.map((q) => {
         const sign = q.surprisePercent >= 0 ? "+" : "";
-        return `${q.date} | Reported: $${q.reportedEPS.toFixed(2)} | Est: $${q.estimatedEPS.toFixed(2)} | Surprise: ${sign}${q.surprisePercent.toFixed(1)}%`;
+        return `${q.date} | Reported: ${q.reportedEPS.toFixed(2)} | Est: ${q.estimatedEPS.toFixed(2)} | Surprise: ${sign}${q.surprisePercent.toFixed(1)}%`;
       });
+      // Alpha Vantage earnings carry no currency; an ADR's EPS may be per ADR or per share.
+      const currencyLine =
+        "EPS currency: not stated by Alpha Vantage, so EPS figures carry no currency label.";
 
-      const text = [header, ...rows].join("\n");
+      const text = [header, currencyLine, ...rows].join("\n");
       return { content: [{ type: "text", text }], details: earnings };
     });
   },

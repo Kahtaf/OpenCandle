@@ -1,0 +1,135 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import {
+  CompanyOverviewCard,
+  EarningsCard,
+  FinancialsCard,
+} from "../../../gui/web/src/features/renderers/cards/fundamentals.jsx";
+
+const usdStatement = {
+  fiscalDate: "2025-09-27",
+  revenue: 416_161_000_000,
+  grossProfit: 195_201_000_000,
+  operatingIncome: 133_050_000_000,
+  netIncome: 112_010_000_000,
+  eps: 7.49,
+  totalAssets: 359_241_000_000,
+  totalLiabilities: 285_508_000_000,
+  totalEquity: 73_733_000_000,
+  operatingCashFlow: 111_482_000_000,
+  freeCashFlow: 98_767_000_000,
+  totalDebt: 112_377_000_000,
+  currency: "USD",
+};
+
+function render(Card: React.ComponentType<any>, toolName: string, details: unknown): string {
+  return renderToStaticMarkup(
+    React.createElement(Card, { message: { toolName, details }, header: null, text: "" }),
+  );
+}
+
+describe("FinancialsCard currency", () => {
+  it("keeps US statements in dollars", () => {
+    const html = render(FinancialsCard, "get_financials", [usdStatement]);
+
+    expect(html).toContain("$416.16B");
+    expect(html).toContain("$7.49");
+    expect(html).toContain("$112.38B");
+    expect(html).not.toMatch(/currency/i);
+  });
+
+  it("labels yen statements in yen", () => {
+    const html = render(FinancialsCard, "get_financials", [
+      { ...usdStatement, revenue: 48_036_704_000_000, eps: 365.94, currency: "JPY" },
+    ]);
+
+    expect(html).toContain("JPY 48.04T");
+    expect(html).toContain("JPY 365.94");
+    expect(html).not.toContain("$");
+  });
+
+  it("shows bare figures and says the currency is unknown when the statement states none", () => {
+    const html = render(FinancialsCard, "get_financials", [{ ...usdStatement, currency: null }]);
+
+    expect(html).toContain("416.16B");
+    expect(html).toContain("Reporting currency not stated");
+    expect(html).not.toContain("$");
+  });
+});
+
+describe("EarningsCard currency", () => {
+  it("shows EPS without a currency, because the earnings feed states none", () => {
+    const html = render(EarningsCard, "get_earnings", {
+      symbol: "TM",
+      quarterly: [
+        {
+          date: "2025-09-30",
+          reportedEPS: 4.97,
+          estimatedEPS: 4.62,
+          surprise: 0.35,
+          surprisePercent: 7.58,
+        },
+        {
+          date: "2025-06-30",
+          reportedEPS: 4.13,
+          estimatedEPS: 4.41,
+          surprise: -0.28,
+          surprisePercent: -6.35,
+        },
+      ],
+    });
+
+    expect(html).toContain("4.97");
+    expect(html).toContain("4.62");
+    expect(html).toContain("EPS currency not stated");
+    expect(html).not.toContain("$");
+  });
+});
+
+describe("CompanyOverviewCard currency", () => {
+  const overview = {
+    symbol: "RY.TRT",
+    name: "Royal Bank of Canada",
+    exchange: "TSX",
+    marketCap: 250_000_000_000,
+    pe: 15,
+    eps: 12.1,
+    week52Low: 128.5,
+    week52High: 180.25,
+    avgVolume: 4_000_000,
+  };
+
+  it("labels market cap and the 52-week range in the overview's currency", () => {
+    const html = render(CompanyOverviewCard, "get_company_overview", {
+      ...overview,
+      currency: "CAD",
+    });
+
+    expect(html).toContain("CAD 250.00B");
+    expect(html).toContain("CAD 128.50");
+    expect(html).toContain("CAD 180.25");
+    expect(html).not.toContain("$");
+  });
+
+  it("keeps US overviews in dollars", () => {
+    const html = render(CompanyOverviewCard, "get_company_overview", {
+      ...overview,
+      currency: "USD",
+    });
+
+    expect(html).toContain("$250.00B");
+    expect(html).toContain("$128.50");
+  });
+
+  it("shows bare values when the overview states no currency", () => {
+    const html = render(CompanyOverviewCard, "get_company_overview", {
+      ...overview,
+      currency: null,
+    });
+
+    expect(html).toContain("250.00B");
+    expect(html).toContain("128.50");
+    expect(html).not.toContain("$");
+  });
+});
