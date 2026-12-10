@@ -2391,10 +2391,12 @@ describe("buildRouterPrompt", () => {
 
   it("asks the router for the split of the portfolio being built, not of other holdings or caps (#374)", () => {
     const prompt = buildRouterPrompt(BASE_INPUT);
-    expect(prompt).toContain("stockBondSplit?: { stocks: number; bonds: number }");
-    expect(prompt).toMatch(/stockBondSplit[^\n]*portfolio this turn asks to build/);
-    expect(prompt).toMatch(/Omit stockBondSplit[^\n]*other holdings/);
-    expect(prompt).toMatch(/Omit stockBondSplit[^\n]*per-position cap/);
+    expect(prompt).toContain(
+      'stockBondSplit?: { stocks: number; bonds: number; describes: "requested_portfolio" | "existing_holdings" }',
+    );
+    expect(prompt).toMatch(/"requested_portfolio" only for[^\n]*portfolio this turn asks to build/);
+    expect(prompt).toMatch(/"existing_holdings" when the ratio describes[^\n]*already has/);
+    expect(prompt).toMatch(/caps each position[^\n]*maxSinglePositionPct, not a split/);
   });
 
   it("tells the router that naming asset classes is not a position count (#374)", () => {
@@ -4354,7 +4356,7 @@ describe("portfolio asset scope from the router classification", () => {
       symbols: [],
       budget: 50000,
       assetScope: "stocks_and_etfs",
-      stockBondSplit: { stocks: 60, bonds: 40 },
+      stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
     });
 
     expect(result.entities.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
@@ -4372,11 +4374,25 @@ describe("portfolio asset scope from the router classification", () => {
     },
   );
 
+  it("drops a split the router says describes holdings the user already has (#374)", async () => {
+    const result = await portfolioRoute(
+      "My 401k is 70/30 stocks and bonds, build me a $20k taxable portfolio",
+      {
+        symbols: [],
+        budget: 20000,
+        stockBondSplit: { stocks: 70, bonds: 30, describes: "existing_holdings" },
+      },
+    );
+
+    expect(result.entities.stockBondSplit).toBeUndefined();
+  });
+
   it.each([
-    [{ stocks: 70, bonds: 20 }],
-    [{ stocks: -10, bonds: 110 }],
-    [{ stocks: "60", bonds: "40" }],
-    [{ stocks: 60 }],
+    [{ stocks: 70, bonds: 20, describes: "requested_portfolio" }],
+    [{ stocks: -10, bonds: 110, describes: "requested_portfolio" }],
+    [{ stocks: "60", bonds: "40", describes: "requested_portfolio" }],
+    [{ stocks: 60, describes: "requested_portfolio" }],
+    [{ stocks: 60, bonds: 40 }],
     ["60/40"],
   ])("drops a router split that is not two shares summing to 100%%: %j (#374)", async (split) => {
     const result = await portfolioRoute("Build me a $50k 60/40 stock and bond portfolio", {
@@ -4398,7 +4414,7 @@ describe("portfolio asset scope from the router classification", () => {
         symbols: [],
         budget: 30000,
         positionCount: routerCount,
-        stockBondSplit: { stocks: 60, bonds: 40 },
+        stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
       });
 
       expect(result.entities.positionCount).toBe(routerCount);
@@ -4420,7 +4436,7 @@ describe("portfolio asset scope from the router classification", () => {
             symbols: [],
             budget: 50000,
             positionCount: 5,
-            stockBondSplit: { stocks: 60, bonds: 40 },
+            stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
           },
           slots: {
             position_count: { value: 5, source: "prior_context", confidence: "high" },
@@ -4450,7 +4466,7 @@ describe("portfolio asset scope from the router classification", () => {
             symbols: [],
             budget: 50000,
             positionCount: 2,
-            stockBondSplit: { stocks: 60, bonds: 40 },
+            stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
           },
           slots: {
             position_count: { value: 2, source: "prior_context", confidence: "high" },

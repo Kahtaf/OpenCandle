@@ -189,12 +189,14 @@ function routerPositionCount(
 }
 
 /**
- * A router split: the stock and bond shares of the portfolio being built, in
- * percent, summing to 100. Anything else is dropped rather than guessed at.
+ * A router split the router says describes the portfolio being built: stock
+ * and bond shares in percent, summing to 100. A ratio about holdings the user
+ * already has, or any malformed split, is dropped rather than guessed at.
  */
 function validStockBondSplit(raw: unknown): StockBondSplit | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const { stocks, bonds } = raw as Record<string, unknown>;
+  const { stocks, bonds, describes } = raw as Record<string, unknown>;
+  if (describes !== "requested_portfolio") return undefined;
   if (typeof stocks !== "number" || typeof bonds !== "number") return undefined;
   if (!Number.isFinite(stocks) || !Number.isFinite(bonds)) return undefined;
   if (stocks < 0 || bonds < 0 || Math.abs(stocks + bonds - 100) > 0.5) return undefined;
