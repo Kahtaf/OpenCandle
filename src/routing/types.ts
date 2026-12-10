@@ -12,7 +12,11 @@ export interface ExtractedEntities {
   budget?: number;
   maxPremium?: number;
   timeHorizon?: string;
+  /** Router only: whether the user gives the horizon for this request or for later ones too. */
+  timeHorizonAppliesTo?: PreferenceAppliesTo;
   assetScope?: string;
+  /** Router only: whether the user gives the asset scope for this request or for later ones too. */
+  assetScopeAppliesTo?: PreferenceAppliesTo;
   positionCount?: number;
   maxSinglePositionPct?: number;
   stockBondSplit?: StockBondSplit;
@@ -26,6 +30,12 @@ export interface ExtractedEntities {
   shareQuantity?: number;
   compareMetrics?: string[];
 }
+
+/**
+ * Which requests a stated scope or horizon is for: only the one asked for in
+ * this turn, or later requests too (a standing preference worth saving).
+ */
+export type PreferenceAppliesTo = "this_request" | "future_requests";
 
 /** A requested stock/bond split in whole percent of the portfolio; the two sum to 100. */
 export interface StockBondSplit {

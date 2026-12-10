@@ -25,9 +25,16 @@ import type {
   ToolBundleName,
 } from "./router-types.js";
 import { mapDteHintToTarget } from "./slot-resolver.js";
+import { isSplitStatedInText } from "./split-grounding.js";
 import { isStatefulTrackingRequest } from "./stateful-intent.js";
 import { disambiguateSymbols } from "./symbol-disambiguator.js";
-import type { ExtractedEntities, SlotSource, StockBondSplit, WorkflowType } from "./types.js";
+import type {
+  ExtractedEntities,
+  PreferenceAppliesTo,
+  SlotSource,
+  StockBondSplit,
+  WorkflowType,
+} from "./types.js";
 
 const VALID_WORKFLOWS: ReadonlyArray<Exclude<WorkflowType, "unclassified">> = [
   "portfolio_builder",
@@ -161,9 +168,55 @@ function parseJsonPayload(raw: string): unknown {
   try {
     return JSON.parse(stripped);
   } catch (err) {
+    // The schema is written as a TypeScript interface, and some models fill
+    // its optional fields with a bare `undefined`, which JSON lacks. Read
+    // those as null (absent) rather than losing the whole classification.
+    const repaired = bareUndefinedAsNull(stripped);
+    if (repaired !== stripped) {
+      try {
+        return JSON.parse(repaired);
+      } catch {
+        // Fall through to the original error.
+      }
+    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`router output was not valid JSON: ${msg}`);
   }
+}
+
+/** `undefined` written as a value outside any string, replaced with `null`. */
+function bareUndefinedAsNull(text: string): string {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (inString) {
+      out += char;
+      if (char === "\\") {
+        out += text[i + 1] ?? "";
+        i += 1;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      out += char;
+      continue;
+    }
+    if (
+      text.startsWith("undefined", i) &&
+      !/[\w$]/.test(text[i + 9] ?? "") &&
+      /[:,[]\s*$/.test(out)
+    ) {
+      out += "null";
+      i += 8;
+      continue;
+    }
+    out += char;
+  }
+  return out;
 }
 
 /**
@@ -216,6 +269,8 @@ function validateEntities(raw: unknown): ExtractedEntities {
   if (typeof e.costBasis === "number") out.costBasis = e.costBasis;
   if (typeof e.shareQuantity === "number") out.shareQuantity = e.shareQuantity;
   if (typeof e.timeHorizon === "string") out.timeHorizon = e.timeHorizon;
+  const timeHorizonAppliesTo = knownAppliesTo(e.timeHorizonAppliesTo);
+  if (timeHorizonAppliesTo) out.timeHorizonAppliesTo = timeHorizonAppliesTo;
   if (
     typeof e.positionCount === "number" &&
     Number.isInteger(e.positionCount) &&
@@ -234,6 +289,8 @@ function validateEntities(raw: unknown): ExtractedEntities {
   }
   const assetScope = knownAssetScope(e.assetScope);
   if (assetScope) out.assetScope = assetScope;
+  const assetScopeAppliesTo = knownAppliesTo(e.assetScopeAppliesTo);
+  if (assetScopeAppliesTo) out.assetScopeAppliesTo = assetScopeAppliesTo;
   const stockBondSplit = validStockBondSplit(e.stockBondSplit);
   if (stockBondSplit) out.stockBondSplit = stockBondSplit;
   if (typeof e.riskProfile === "string") out.riskProfile = e.riskProfile;
@@ -309,14 +366,22 @@ export function postProcessRouterOutput(
   } else if (!hasContextBackedRiskSlot) {
     delete normalizedSlots.risk_profile;
   }
+  const groundedSplit = splitStatedByUser(output.entities.stockBondSplit, text, inputContext);
+  if (output.entities.stockBondSplit && !groundedSplit) {
+    diagnostics.push({
+      code: "stock_bond_split_not_stated",
+      message: `dropped router split ${output.entities.stockBondSplit.stocks}/${output.entities.stockBondSplit.bonds}: the user's words do not state it`,
+    });
+  }
   let next: RouterOutput = {
     ...output,
     slots: normalizedSlots,
     preference_updates: output.preference_updates.filter(
       (update) =>
         (update.key !== "risk_profile" || extracted.riskProfile !== undefined) &&
-        (update.key !== "time_horizon" || isStableTimeHorizonPreference(text)) &&
-        (update.key !== "asset_scope" || isStatedAssetScopePreference(text)),
+        (update.key !== "time_horizon" ||
+          output.entities.timeHorizonAppliesTo === "future_requests") &&
+        (update.key !== "asset_scope" || output.entities.assetScopeAppliesTo === "future_requests"),
     ),
     entities: {
       ...output.entities,
@@ -338,8 +403,9 @@ export function postProcessRouterOutput(
         ) ?? extracted.positionCount,
       maxSinglePositionPct: output.entities.maxSinglePositionPct ?? extracted.maxSinglePositionPct,
       // Only the router can tell which portfolio a ratio describes ("my 401k
-      // is 70/30, build me…") or whether a percentage is a per-position cap.
-      stockBondSplit: output.entities.stockBondSplit,
+      // is 70/30, build me…") or whether a percentage is a per-position cap,
+      // and its split stands only when the user wrote those numbers.
+      stockBondSplit: groundedSplit,
       compareMetrics: mergeStringArrays(output.entities.compareMetrics, extracted.compareMetrics),
       direction: output.entities.direction ?? extracted.direction,
       optionStrategy: output.entities.optionStrategy ?? extracted.optionStrategy,
@@ -541,7 +607,7 @@ export function postProcessRouterOutput(
   // ("etf_only" for "etf_focused") drift saved preferences and slot
   // consumers onto private vocabularies; canonicalize before the echo
   // suppression below so restatements still match the profile.
-  next = canonicalizeAssetScopeVocabulary(next);
+  next = canonicalizeAssetScopeVocabulary(withLastingPreferenceUpdates(next));
 
   // A preference update that restates the saved profile value is an echo,
   // not a change; writing it pollutes preference provenance (the
@@ -2068,21 +2134,51 @@ function isConversationalRiskPreferenceUpdate(
 }
 
 /**
- * A lasting asset-scope preference is a first-person statement of what the
- * user prefers or usually holds ("I prefer ETFs", "I only want crypto", "I
- * mostly invest in index funds"). A one-off request ("build me a crypto-only
- * portfolio") scopes that portfolio and is not saved.
+ * The router's split, kept only when the user's words in this turn or an
+ * earlier user turn state its numbers. Assistant turns do not count: a ratio
+ * the assistant described is not one the user asked for.
  */
-function isStatedAssetScopePreference(text: string): boolean {
-  return /\bi\s+(?:(?:usually|typically|always|generally|mostly|mainly|really)\s+)?(?:prefer|like|love|only\s+(?:want|invest|buy|hold|own)|stick\s+(?:to|with))\b|\bi\s+(?:usually|typically|always|generally|mostly|mainly)\s+(?:invest|buy|hold|own|use)\b|\bmy\s+(?:usual\s+)?preference\b/i.test(
+function splitStatedByUser(
+  split: StockBondSplit | undefined,
+  text: string,
+  inputContext?: Pick<RouterInputContext, "priorTurns">,
+): StockBondSplit | undefined {
+  if (!split) return undefined;
+  const userTexts = [
     text,
-  );
+    ...(inputContext?.priorTurns ?? []).filter((turn) => turn.role === "user").map((t) => t.text),
+  ];
+  return isSplitStatedInText(split, userTexts) ? split : undefined;
 }
 
-function isStableTimeHorizonPreference(text: string): boolean {
-  return /\b(?:i\s+(?:prefer|usually|typically|always)|my\s+(?:usual\s+)?(?:investment\s+)?horizon|remember\s+(?:that\s+)?my\s+horizon)\b/i.test(
-    text,
-  );
+function knownAppliesTo(raw: unknown): PreferenceAppliesTo | undefined {
+  return raw === "this_request" || raw === "future_requests" ? raw : undefined;
+}
+
+/**
+ * A scope or horizon the router says applies to future requests is saved
+ * from its entity value when the router emitted no update for that key.
+ * Updates for a scope or horizon for this request only were already dropped.
+ */
+function withLastingPreferenceUpdates(output: RouterOutput): RouterOutput {
+  const { assetScope, assetScopeAppliesTo, timeHorizon, timeHorizonAppliesTo } = output.entities;
+  let updates = output.preference_updates;
+  const hasKey = (key: string) => updates.some((update) => update.key === key);
+  if (assetScopeAppliesTo === "future_requests" && assetScope && !hasKey("asset_scope")) {
+    updates = [
+      ...updates,
+      { key: "asset_scope", value: assetScope, confidence: "high", source: "inferred" },
+    ];
+  }
+  if (timeHorizonAppliesTo === "future_requests" && timeHorizon && !hasKey("time_horizon")) {
+    updates = [
+      ...updates,
+      { key: "time_horizon", value: timeHorizon, confidence: "high", source: "inferred" },
+    ];
+  }
+  return updates === output.preference_updates
+    ? output
+    : { ...output, preference_updates: updates };
 }
 
 function ensurePreferenceUpdate(

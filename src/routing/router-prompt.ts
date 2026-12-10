@@ -79,7 +79,7 @@ function renderRecentRuns(
     .join("\n");
 }
 
-const SCHEMA_SPEC = `You MUST respond with a SINGLE JSON object and nothing else (no markdown fences, no prose outside the JSON). The object MUST conform to this TypeScript interface exactly:
+const SCHEMA_SPEC = `You MUST respond with a SINGLE JSON object and nothing else (no markdown fences, no prose outside the JSON). The object MUST conform to this TypeScript interface exactly. Omit an optional field (marked "?") when you have no value for it; never write undefined, which is not valid JSON.
 
 interface RouterOutput {
   routeKind: "workflow_dispatch" | "agent_task" | "clarification" | "pass_through";
@@ -89,7 +89,9 @@ interface RouterOutput {
     budget?: number;                 // dollar amount if user stated one
     maxPremium?: number;
     timeHorizon?: string;            // e.g. "6mo", "1y_plus", "short", "long"
+    timeHorizonAppliesTo?: "this_request" | "future_requests";  // with timeHorizon: which requests the user says the horizon is for
     assetScope?: ${ASSET_SCOPES.map((scope) => `"${scope}"`).join(" | ")};  // set only when the user named the asset classes or the assets
+    assetScopeAppliesTo?: "this_request" | "future_requests";   // with assetScope: which requests the user says the scope is for
     positionCount?: number;          // requested number of portfolio positions, summed when given per class; not the number of asset classes named
     maxSinglePositionPct?: number;   // explicit per-position allocation cap as a percentage
     stockBondSplit?: { stocks: number; bonds: number; describes: "requested_portfolio" | "existing_holdings" };  // a stated stock/bond ratio, summing to 100, and which portfolio it describes
@@ -139,7 +141,9 @@ const ROUTING_RULES = `Routing rules:
 - Preference updates:
   - Emit preference_updates ONLY for stable user-dispositions stated (or very strongly implied) in the current turn. E.g. "I'm aggressive" → risk_profile=aggressive, high.
   - Do NOT emit preference_updates that merely echo profileSnapshot.
-  - Emit asset_scope only for a lasting preference the user states ("I prefer…", "I only want…"). A request to build one portfolio from some asset classes scopes that portfolio; it is not a preference.
+  - assetScopeAppliesTo / timeHorizonAppliesTo: "future_requests" only when the user's words extend the scope or horizon past this turn, as a standing rule or habit for what they ask later. Otherwise "this_request": a turn that asks for a portfolio, trade or answer now, or changes the one being discussed, scopes only that request. Saying they like or love an asset class does not extend it.
+  - Emit asset_scope only when assetScopeAppliesTo is "future_requests", with the assetScope value.
+  - Emit time_horizon only when timeHorizonAppliesTo is "future_requests", with the timeHorizon value.
   - Only confidence="high" updates will be persisted; medium/low are logged but dropped.
 - You have NO tools. Do not request tool execution. Classify on text alone.`;
 
