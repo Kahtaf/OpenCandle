@@ -1,0 +1,23 @@
+name: Set up Chromium
+description: >
+  Install Playwright's Chromium and its system packages. The browser download
+  is cached per playwright-core version; the system packages always install.
+runs:
+  using: composite
+  steps:
+    - name: Resolve playwright-core version
+      id: playwright
+      shell: bash
+      run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Playwright browsers
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+    # A cache hit skips only the download; `--with-deps` still installs the
+    # system libraries, and a missing or partial browser is downloaded again.
+    - name: Install Chromium for GUI browser gates
+      shell: bash
+      run: npx playwright-core install --with-deps chromium
