@@ -1,10 +1,12 @@
 import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
 import { withCredentialCheck } from "../../onboarding/tool-helpers.js";
+import { plainUsTickerCurrency } from "../../portfolio/currency-unit.js";
 import { getEarnings } from "../../providers/alpha-vantage.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { EarningsData } from "../../types/fundamentals.js";
+import { formatEps } from "../formatting.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, MSFT)" }),
@@ -12,7 +14,7 @@ const params = Type.Object({
 
 export const earningsTool: AgentTool<
   typeof params,
-  EarningsData | { credentialRequired: unknown } | null
+  (EarningsData & { currency: "USD" | null }) | { credentialRequired: unknown } | null
 > = {
   name: "get_earnings",
   label: "Earnings History",
@@ -37,7 +39,10 @@ export const earningsTool: AgentTool<
           details: null,
         };
       }
-      const earnings = result.data;
+      // Alpha Vantage earnings state no currency; an exchange-suffixed listing's
+      // EPS may be per share in its home currency or per ADR, so it stays bare.
+      const currency = plainUsTickerCurrency(args.symbol);
+      const earnings = { ...result.data, currency };
       if (earnings.quarterly.length === 0) {
         return {
           content: [{ type: "text", text: `No earnings data found for ${args.symbol}` }],
@@ -48,10 +53,13 @@ export const earningsTool: AgentTool<
       const header = `${args.symbol.toUpperCase()} — Quarterly Earnings (last ${earnings.quarterly.length} quarters)`;
       const rows = earnings.quarterly.map((q) => {
         const sign = q.surprisePercent >= 0 ? "+" : "";
-        return `${q.date} | Reported: $${q.reportedEPS.toFixed(2)} | Est: $${q.estimatedEPS.toFixed(2)} | Surprise: ${sign}${q.surprisePercent.toFixed(1)}%`;
+        return `${q.date} | Reported: ${formatEps(q.reportedEPS, currency)} | Est: ${formatEps(q.estimatedEPS, currency)} | Surprise: ${sign}${q.surprisePercent.toFixed(1)}%`;
       });
+      const currencyLines = currency
+        ? []
+        : ["EPS currency: not stated by Alpha Vantage, so EPS figures carry no currency label."];
 
-      const text = [header, ...rows].join("\n");
+      const text = [header, ...currencyLines, ...rows].join("\n");
       return { content: [{ type: "text", text }], details: earnings };
     });
   },

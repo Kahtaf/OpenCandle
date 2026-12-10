@@ -20,6 +20,7 @@ import { SelectField } from "../../components/ui/select-field.jsx";
 import { Sheet, SheetContent } from "../../components/ui/sheet.jsx";
 import { TOOL_INVOKE_TIMEOUT_MESSAGE } from "../../hooks/useGuiConnection.jsx";
 import { useMarketState } from "../../hooks/useMarketState.jsx";
+import { plainUsTickerCurrency } from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
 import { useRuntimeTransport } from "../../runtime/runtime-transport-context.js";
 import { getInstrumentQuote } from "../instruments/instrument-api.js";
@@ -1389,8 +1390,9 @@ export function AlertCreateForm({
   const fields = alertConditionFormFields(condition);
   const resolvedSymbol = selected;
   const currentPrice = quote?.status === "ok" ? quote.price : null;
+  const alertCurrency = quote?.currency ?? plainUsTickerCurrency(resolvedSymbol);
   const priceHint = PRICE_THRESHOLD_CONDITIONS.has(condition)
-    ? thresholdDistanceHint(currentPrice, threshold, quote?.currency)
+    ? thresholdDistanceHint(currentPrice, threshold, alertCurrency)
     : null;
   const previewSentence = alertPreviewSentence({
     condition,
@@ -1398,7 +1400,7 @@ export function AlertCreateForm({
     period,
     fastPeriod: fast_period,
     slowPeriod: slow_period,
-    currency: quote?.currency ?? null,
+    currency: alertCurrency,
   });
 
   useEffect(() => {

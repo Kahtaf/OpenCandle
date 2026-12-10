@@ -58,6 +58,7 @@ export function ConnectModelPanel({
     // discarded: correct on a deliberate Back, data loss on a stray swipe.
     <div
       data-slot="connect-model-panel"
+      data-requirement={modelSetup?.requirement || undefined}
       data-no-swipe
       className="grid gap-5 p-7 sm:gap-6 sm:p-8 [@media(min-height:880px)]:p-9"
     >

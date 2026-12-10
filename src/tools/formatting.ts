@@ -10,6 +10,22 @@ export function currencyPrefix(currency: string | null | undefined): string {
   return currency === "USD" ? "$" : `${currency} `;
 }
 
+/** A currency's minor-unit digits (USD 2, JPY 0, KWD 3); 2 when none is stated. */
+export function currencyDigits(currency: string | null | undefined): number {
+  if (!currency || !/^[A-Z]{3}$/.test(currency)) return 2;
+  // A currency-style format always resolves its digits; the lib type is just wider.
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions()
+    .maximumFractionDigits as number;
+}
+
 export function formatMoney(value: number, currency: string | null | undefined): string {
-  return `${currencyPrefix(currency)}${value.toFixed(2)}`;
+  return `${currencyPrefix(currency)}${value.toFixed(currencyDigits(currency))}`;
+}
+
+/** Per-share figures keep two decimals when they have them, even in a currency with none (26.65 yen). */
+export function formatEps(value: number, currency: string | null | undefined): string {
+  const digits = currencyDigits(currency);
+  const scaled = value * 10 ** digits;
+  const places = Math.abs(scaled - Math.round(scaled)) < 1e-6 ? digits : Math.max(digits, 2);
+  return `${currencyPrefix(currency)}${value.toFixed(places)}`;
 }

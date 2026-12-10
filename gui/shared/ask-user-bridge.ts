@@ -5,6 +5,8 @@ type AskUserResult = Awaited<ReturnType<AskUserHandler>>;
 
 export interface GuiAskUserPrompt extends AskUserParams {
   id: string;
+  /** The `ask_user` tool call that asked, when a tool asked. */
+  toolCallId?: string;
   sessionId: string;
   status: "pending" | "answered" | "cancelled";
   answer: string | null;
@@ -53,6 +55,7 @@ export function createAskUserBridge({
       const id = `ask-user-${Date.now()}-${nextId++}`;
       const prompt: GuiAskUserPrompt = {
         id,
+        ...(options?.toolCallId && { toolCallId: options.toolCallId }),
         sessionId: resolveSessionId(),
         question: params.question,
         questionType: params.questionType,

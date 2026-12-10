@@ -29,7 +29,12 @@ import {
   TableHeader,
   TableRow,
 } from "../../components/ui/table.jsx";
-import { formatCompactNumber, formatNumber, formatQuantity } from "../../lib/financial-format.js";
+import {
+  formatCompactNumber,
+  formatNumber,
+  formatQuantity,
+  plainUsTickerCurrency,
+} from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
 import { symbolPageHref } from "../../route-resolution.js";
 import { buildAlertSentenceRows } from "./alert-view-model.js";
@@ -348,7 +353,7 @@ function MobileQuoteList({
     <ul className="divide-y divide-border sm:hidden" aria-label="Watchlist quotes">
       {rows.map((item) => {
         const quote = quotesByItem.get(item.id);
-        const currency = quote?.currency ?? item.currency;
+        const currency = quote?.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol);
         return (
           <li key={item.id}>
             <button
@@ -484,12 +489,19 @@ function DesktopQuoteTable({
               <TableCell className="whitespace-nowrap px-2 py-2.5 text-right align-top tabular-nums sm:px-3">
                 {quote?.status === "ok" ? (
                   <div className="flex flex-col items-end">
-                    <span>{money(quote.price, quote.currency ?? item.currency)}</span>
+                    <span>
+                      {money(
+                        quote.price,
+                        quote.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol),
+                      )}
+                    </span>
                     <ExtendedHoursQuote
                       chip
                       showChange={false}
                       quote={quote}
-                      currency={quote.currency ?? item.currency}
+                      currency={
+                        quote.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol)
+                      }
                     />
                   </div>
                 ) : (
@@ -501,7 +513,7 @@ function DesktopQuoteTable({
                   value={quote?.status === "ok" ? quote.change : null}
                   percent={quote?.status === "ok" ? quote.changePercent : undefined}
                   percentDecimals={2}
-                  currency={quote?.currency ?? item.currency ?? "USD"}
+                  currency={quote?.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol)}
                 />
               </TableCell>
               <TableCell
@@ -659,7 +671,7 @@ function SymbolInspector({
       ),
     [state.alerts, state.alertEvents, state.instruments, item.instrumentId],
   );
-  const currency = quote?.currency ?? item.currency;
+  const currency = quote?.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol);
   const openSymbolPage = (event) => {
     if (!navigate) return;
     event.preventDefault();

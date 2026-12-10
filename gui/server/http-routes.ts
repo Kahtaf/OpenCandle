@@ -1069,7 +1069,12 @@ async function streamAcceptedSseChatRun({
   // token cancel above only reaches the extension input hook, which slash
   // commands such as `/analyze` never pass through.
   const cancelledDuringSetup = runHandle.cancelRequested;
-  if (!prompt.startsWith("/") && !runSessionManager.getSessionName()) {
+  // Name the chat after what the user typed. A workflow command such as
+  // `/analyze AAPL` counts: otherwise the name falls back to Pi's first
+  // message, the expanded internal workflow prompt.
+  const userFacingPrompt =
+    !prompt.startsWith("/") || shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels);
+  if (userFacingPrompt && !runSessionManager.getSessionName()) {
     runSessionManager.appendSessionInfo(prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt);
   }
   const beforeEntries = runSessionManager.getEntries();
@@ -1428,6 +1433,20 @@ export async function buildSessionBootstrapPayload(
   const sessionId = sessionManager.getSessionId();
   const entries = sessionManager.getEntries();
   const bootstrap = await options.wsHub.buildBootstrapPayload();
+  // The model and thinking level this session runs on, not the server's
+  // current session's (issue #217). A failed preview still loads the chat,
+  // flagged so the browser shows no other chat's model (issue #398).
+  const controller = options.modelSetupController;
+  let sessionModelUnavailable = false;
+  const unavailable = (error: unknown) => {
+    console.warn(`Could not read a session's model for its bootstrap: ${String(error)}`);
+    sessionModelUnavailable = true;
+    return undefined;
+  };
+  const sessionModelSetup = await controller
+    .buildModelSetupStateForSession?.(sessionManager)
+    .catch(unavailable);
+  const sessionModel = await controller.buildSessionModelState?.(sessionManager).catch(unavailable);
   return {
     role: roleForSessionBootstrap(options, sessionManager),
     sessionId,
@@ -1443,11 +1462,7 @@ export async function buildSessionBootstrapPayload(
       ownerKind: ownerKindForSessionBootstrap(options, sessionManager),
     },
     catalog: buildCatalog(),
-    // The model and thinking level this session runs on, not the server's
-    // current session's (issue #217).
-    modelSetup:
-      (await options.modelSetupController.buildModelSetupStateForSession?.(sessionManager)) ??
-      options.modelSetupController.buildCurrentModelSetupState(),
+    modelSetup: sessionModelSetup ?? controller.buildCurrentModelSetupState(),
     askUserPrompts: Array.isArray(bootstrap.askUserPrompts) ? bootstrap.askUserPrompts : [],
     sessions: await listDisplaySessions(options.cwd, options.sessionDir),
     snapshot: {
@@ -1456,7 +1471,7 @@ export async function buildSessionBootstrapPayload(
         ? { actionId: options.runRegistry.activeActionId(sessionId) }
         : null,
       state: projectDashboard(entries, sessionId, getSavedMarketStateSymbols()),
-      sessionModel: await options.modelSetupController.buildSessionModelState?.(sessionManager),
+      ...(sessionModelUnavailable ? { sessionModelUnavailable } : { sessionModel }),
       entries,
       events: sessionEntriesToChatEvents(entries, {
         sessionId,
@@ -1659,7 +1674,9 @@ function serveStaticAsset(
   const path = resolve(join(options.webDist, requested));
   if (!path.startsWith(options.webDist) || !existsSync(path)) {
     const fallback = resolve(join(options.webDist, "index.html"));
-    if (!extname(requested) && fallback.startsWith(options.webDist) && existsSync(fallback)) {
+    // A symbol route is a client route even when its ticker has a dot (TEVA.TA, BRK.B).
+    const clientRoute = !extname(requested) || /^\/symbol\/[^/]+$/.test(requested);
+    if (clientRoute && fallback.startsWith(options.webDist) && existsSync(fallback)) {
       res.writeHead(200, privateGuiHeaders("text/html; charset=utf-8", options));
       createReadStream(fallback).pipe(res);
       return;

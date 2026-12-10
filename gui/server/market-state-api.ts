@@ -433,6 +433,10 @@ export type InstrumentOverviewSnapshot =
       revenueGrowth: number | null;
       week52High: number;
       week52Low: number;
+      /** Major trading currency of market cap and the 52-week range; null when unstated. */
+      currency: string | null;
+      /** EPS currency; null when Yahoo's EPS currency cannot be told apart. */
+      epsCurrency: string | null;
       stale: boolean;
     }
   | { symbol: string; status: "unavailable"; reason: string };
@@ -516,6 +520,8 @@ async function loadInstrumentOverviewSnapshot(
     revenueGrowth: result.data.revenueGrowth,
     week52High: result.data.week52High,
     week52Low: result.data.week52Low,
+    currency: result.data.currency ?? null,
+    epsCurrency: result.data.epsCurrency ?? null,
     stale: result.stale === true,
   };
 }

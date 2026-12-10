@@ -1,3 +1,5 @@
+import { currencyDigits, epsDigits } from "../../../lib/financial-format.js";
+
 export function extractDetails(message) {
   return message?.details?.value ?? message?.details ?? {};
 }
@@ -14,8 +16,19 @@ export function formatLargeNumber(n) {
 
 export function formatPrice(n, decimals, prefix = "$") {
   if (!Number.isFinite(n)) return "—";
-  const places = typeof decimals === "number" ? decimals : n < 1 ? 4 : 2;
+  const places = typeof decimals === "number" ? decimals : n < 1 ? 4 : prefixDigits(prefix);
   return `${prefix}${n.toFixed(places)}`;
+}
+
+/** Minor-unit digits for the currency a prefix names ("$" 2, "JPY " 0); 2 when bare. */
+export function prefixDigits(prefix) {
+  return currencyDigits(prefix === "$" ? "USD" : String(prefix ?? "").trim());
+}
+
+/** A per-share figure after its prefix, with two decimals only when it has them in a zero-digit currency. */
+export function formatEps(n, prefix) {
+  if (!Number.isFinite(n)) return "—";
+  return `${prefix}${n.toFixed(epsDigits(n, prefixDigits(prefix)))}`;
 }
 
 /** "$" for USD, "GBP " for other ISO codes, nothing when the provider reported none. */

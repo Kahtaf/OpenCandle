@@ -1,0 +1,26 @@
+{
+  "symbol": "TM",
+  "annualEarnings": [
+    { "fiscalDateEnding": "2025-03-31", "reportedEPS": "26.65" }
+  ],
+  "quarterlyEarnings": [
+    {
+      "fiscalDateEnding": "2025-09-30",
+      "reportedDate": "2025-11-05",
+      "reportedEPS": "4.97",
+      "estimatedEPS": "4.62",
+      "surprise": "0.35",
+      "surprisePercentage": "7.5758",
+      "reportTime": "pre-market"
+    },
+    {
+      "fiscalDateEnding": "2025-06-30",
+      "reportedDate": "2025-08-07",
+      "reportedEPS": "4.13",
+      "estimatedEPS": "4.41",
+      "surprise": "-0.28",
+      "surprisePercentage": "-6.3492",
+      "reportTime": "pre-market"
+    }
+  ]
+}

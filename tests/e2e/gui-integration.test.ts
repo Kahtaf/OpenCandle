@@ -8,6 +8,7 @@ import {
 import {
   createExternalTrafficGuard,
   expectVisible,
+  finishBrowserCase,
   hasScrollableAncestor,
   isPointerTarget,
   resolveChromiumExecutable,
@@ -57,13 +58,13 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
   afterEach(async () => {
     // Stop coverage and close every page opened by the case, even when an
     // assertion threw, so raw captures are written before the page goes away.
+    // The traffic check runs even when coverage fails, so a leak is charged
+    // to this case and not the next one.
     const label = expect.getState().currentTestName ?? "gui-integration";
-    for (const page of coveragePages.splice(0)) {
-      if (page.isClosed()) continue;
-      await stopBrowserCoverage(page, label);
-      await page.close();
-    }
-    traffic?.assertClean();
+    await finishBrowserCase(coveragePages, label, {
+      stopCoverage: stopBrowserCoverage,
+      traffic,
+    });
   });
 
   async function newPage(options?: Parameters<Browser["newPage"]>[0]): Promise<Page> {
@@ -100,7 +101,7 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     // form is its last step, and the provider is chosen before its key.
     const setupDialog = mocked.getByRole("dialog", { name: "Welcome to OpenCandle" });
     await expectVisible(setupDialog);
-    await expectVisible(mocked.getByText("Market research, on your machine"));
+    await expectVisible(mocked.getByText("Open source market research"));
 
     await setupDialog.getByRole("button", { name: "Skip" }).click();
     await expectVisible(setupDialog.getByRole("heading", { name: "Connect an AI model" }));
