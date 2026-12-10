@@ -3,6 +3,7 @@ import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { buildTvSymbol, getQuotes, screenStocks } from "../../../src/providers/tradingview.js";
 import bareQuotesFixture from "../../fixtures/tradingview/bare-quotes.json";
+import currencyQuotesFixture from "../../fixtures/tradingview/currency-quotes.json";
 import qualifiedQuotesFixture from "../../fixtures/tradingview/qualified-quotes.json";
 import shuffledFieldsFixture from "../../fixtures/tradingview/screen-fields-shuffled.json";
 import screenResultsFixture from "../../fixtures/tradingview/screen-results.json";
@@ -132,6 +133,20 @@ describe("TradingView provider", () => {
       "AMEX:SPY",
       "NASDAQ:MSFT",
     ]);
+  });
+
+  it("requests and reports the scanner's quote currency unit", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(currencyQuotesFixture),
+    });
+
+    const [quote] = await getQuotes(["LSE:VOD"]);
+
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    expect(body.columns).toContain("currency");
+    // GBX is pence: the scanner's close is not in pounds.
+    expect(quote).toMatchObject({ price: 109.95, currency: "GBX" });
   });
 
   it("caches scanner results under a canonical body key", async () => {

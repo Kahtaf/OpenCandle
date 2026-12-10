@@ -70,17 +70,22 @@ export function guardModelRuntimeAssistantResponses(runtime: ModelRuntime): void
   guardedRuntimes.add(runtime);
 }
 
-function normalizeResponse(message: AssistantMessage, contextWindow: number): AssistantMessage {
-  if (
-    message.stopReason !== "stop" ||
-    message.errorMessage ||
-    isContextOverflow(message, contextWindow) ||
-    message.content.some(
+/** A completed reply with no visible text and no tool call. */
+export function isEmptyAssistantStop(message: AssistantMessage): boolean {
+  return (
+    message.stopReason === "stop" &&
+    !message.errorMessage &&
+    !message.content.some(
       (block) =>
         block.type === "toolCall" || (block.type === "text" && block.text.trim().length > 0),
     )
-  )
-    return message;
+  );
+}
+
+// A silent context overflow stays a plain stop so Pi compacts the session;
+// registerOverflowRetry then asks the question again once.
+function normalizeResponse(message: AssistantMessage, contextWindow: number): AssistantMessage {
+  if (!isEmptyAssistantStop(message) || isContextOverflow(message, contextWindow)) return message;
 
   return {
     ...message,

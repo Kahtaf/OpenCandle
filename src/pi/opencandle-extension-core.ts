@@ -31,9 +31,11 @@ import { buildAssumptionsBlockFromRouter } from "../prompts/workflow-prompts.js"
 import {
   buildResolvedTurnContext,
   createPiAiRouterClient,
+  ROUTER_USAGE_KIND,
   resolveOptionsScreenerSlots,
   resolvePortfolioSlots,
   route as routeLlm,
+  SESSION_TITLE_USAGE_KIND,
 } from "../routing/index.js";
 import type { RouterInputContext, RouterLlmClient, RouterOutput } from "../routing/router-types.js";
 import type {
@@ -42,6 +44,10 @@ import type {
   SlotResolution,
   SlotSource,
 } from "../routing/types.js";
+import {
+  DCF_CURRENCY_NOTICE_TYPE,
+  dcfCurrencyNoticeForTurn,
+} from "../runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../runtime/quote-notice.js";
 import { runWithProviderTracker } from "../runtime/run-context.js";
 import {
@@ -56,6 +62,7 @@ import {
   buildOptionsScreenerWorkflowDefinition,
   buildPortfolioWorkflowDefinition,
 } from "../workflows/index.js";
+import { registerOverflowRetry } from "./overflow-retry.js";
 import type { SessionCancellationState, SessionCancellationToken } from "./session-cancellation.js";
 
 export interface OpenCandleExtensionOptions {
@@ -372,22 +379,44 @@ export default function openCandleExtension(
   // follows the latest user message, so repeated boundaries never duplicate it.
   // sendMessage, like the workflow notices, so Pi emits it as a live message
   // event; a boundary draft entry would reach the GUI only after the run.
+  // The overflow retry registers first, so this handler sees its `continue`
+  // and waits for the retried answer: a notice sent now would reach the model
+  // as the retry's last message and show above the answer.
+  registerOverflowRetry(pi);
   pi.on("agent_before_settle", async (event, ctx) => {
-    if (event.outcome !== "completed") return;
+    if (event.outcome === "aborted" || event.continue) return;
     if (coordinator.getActiveWorkflowType() !== undefined) return;
     const branch = ctx?.sessionManager?.getBranch?.();
     if (!branch) return;
-    const notice = quoteNoticeForTurn(branch);
-    if (!notice) return;
-    pi.sendMessage(
-      {
-        customType: OPTION_QUOTE_NOTICE_TYPE,
-        content: [{ type: "text", text: notice }],
-        display: true,
-        details: { reason: "non_live_option_quotes" },
-      },
-      { triggerTurn: false },
-    );
+    const notice = event.outcome === "completed" ? quoteNoticeForTurn(branch) : undefined;
+    if (notice) {
+      pi.sendMessage(
+        {
+          customType: OPTION_QUOTE_NOTICE_TYPE,
+          content: [{ type: "text", text: notice }],
+          display: true,
+          details: { reason: "non_live_option_quotes" },
+        },
+        { triggerTurn: false },
+      );
+    }
+    // A DCF that refused to compare value and price across currencies gets a
+    // fixed notice from the tool's structured refusal whatever the model wrote,
+    // including a run that ended in an error after partial prose. It is the
+    // backstop that disowns any converted figure the model built from a rate it
+    // sourced itself.
+    const dcfNotice = dcfCurrencyNoticeForTurn(branch);
+    if (dcfNotice) {
+      pi.sendMessage(
+        {
+          customType: DCF_CURRENCY_NOTICE_TYPE,
+          content: [{ type: "text", text: dcfNotice }],
+          display: true,
+          details: { reason: "dcf_currency_refused" },
+        },
+        { triggerTurn: false },
+      );
+    }
   });
 
   // LLM session titles. After the first completed user↔assistant exchange,
@@ -445,7 +474,8 @@ export default function openCandleExtension(
     const completion =
       options?.titleCompletion ??
       (() => {
-        const client = options?.routerLlmClient ?? resolveRouterLlmClient(ctx);
+        const client =
+          options?.routerLlmClient ?? resolveRouterLlmClient(ctx, SESSION_TITLE_USAGE_KIND);
         return client ? (prompt: string) => client.complete(prompt) : null;
       })();
     if (!completion) return;
@@ -1264,14 +1294,25 @@ export default function openCandleExtension(
 
   function resolveRouterLlmClient(
     ctx: Parameters<Parameters<ExtensionAPI["on"]>[1]>[1],
+    usageKind: string = ROUTER_USAGE_KIND,
   ): RouterLlmClient | null {
     // `ctx.model` is the currently selected pi-ai model. When unset (no auth
     // configured yet), we skip the router and the main agent runs with its
     // default unrouted flow for the turn.
-    const model = (ctx as { model?: unknown }).model;
+    const model = (ctx as { model?: unknown }).model as Model<Api> | undefined;
     if (!model) return null;
     const complete = options?.modelRuntime?.completeSimple.bind(options.modelRuntime);
-    return createPiAiRouterClient(model as Model<Api>, complete);
+    // Router calls are not agent messages, so record their usage for the
+    // session's totals (Pi's footer and getSessionStats count usage entries).
+    return createPiAiRouterClient(model, complete, {
+      onUsage: (usage) =>
+        pi.appendUsage({
+          kind: usageKind,
+          provider: model.provider,
+          model: model.id,
+          usage,
+        }),
+    });
   }
 
   // System prompt assembly — delegate to coordinator. When a fallback context

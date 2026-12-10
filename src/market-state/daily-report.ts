@@ -1,4 +1,9 @@
-import { buildFreshnessStamp, type FreshnessStamp, formatAsOfLine } from "../infra/freshness.js";
+import {
+  buildFreshnessStamp,
+  type FreshnessStamp,
+  formatAsOfLine,
+  quoteVenue,
+} from "../infra/freshness.js";
 import { wrapProvider } from "../providers/wrap-provider.js";
 import { getQuote } from "../providers/yahoo-finance.js";
 import { formatMoney } from "../tools/formatting.js";
@@ -95,6 +100,7 @@ export async function generateDailyWatchlistReport(
         cached: result.cached,
         cachedAt: result.cached ? result.timestamp : undefined,
         assetClass: item.assetType === "crypto" ? "crypto" : "equity",
+        venue: quoteVenue(result.data),
       });
       return { item, quote: result.data, freshness };
     }),

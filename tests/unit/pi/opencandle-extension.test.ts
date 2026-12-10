@@ -18,6 +18,7 @@ import {
 } from "../../../src/pi/session-cancellation.js";
 import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
 import type { RouterLlmClient, RouterOutput } from "../../../src/routing/router-types.js";
+import { DCF_CURRENCY_NOTICE_TYPE } from "../../../src/runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE } from "../../../src/runtime/quote-notice.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
@@ -435,6 +436,118 @@ describe("opencandle extension", () => {
     expect(sent).toBeUndefined();
   });
 
+  describe("DCF currency notice at the settle boundary", () => {
+    const refusalBranch = [
+      {
+        type: "message",
+        id: "u1",
+        parentId: null,
+        timestamp: "2026-12-05T12:00:00.000Z",
+        message: { role: "user", content: "Run a DCF on TM" },
+      },
+      {
+        type: "message",
+        id: "a1",
+        parentId: "u1",
+        timestamp: "2026-12-05T12:00:01.000Z",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "c1", name: "compute_dcf", arguments: { symbol: "TM" } },
+          ],
+        },
+      },
+      {
+        type: "message",
+        id: "t1",
+        parentId: "a1",
+        timestamp: "2026-12-05T12:00:02.000Z",
+        message: {
+          role: "toolResult",
+          toolCallId: "c1",
+          toolName: "compute_dcf",
+          content: [{ type: "text", text: "**TM DCF Valuation**" }],
+          details: {
+            upside: null,
+            currencyRefusal: {
+              symbol: "TM",
+              statementCurrency: "JPY",
+              priceCurrency: "USD",
+              reason:
+                "London Strategic Edge statements report in JPY and the quote is in USD, and no current JPY→USD exchange rate was available",
+              code: "unsupported_currency",
+            },
+          },
+          isError: false,
+        },
+      },
+    ];
+
+    async function settle(outcome: string) {
+      const fake = createFakeApi();
+      openCandleExtension(fake.api);
+      // Every settle handler in registration order, as Pi runs them: the
+      // overflow retry registers ahead of the notice handler.
+      const event = { type: "agent_before_settle", outcome, entries: [], continue: false };
+      for (const handler of fake.handlers.get("agent_before_settle") ?? []) {
+        await handler(event, { sessionManager: { getBranch: () => refusalBranch } });
+      }
+      return (fake.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls.filter(
+        ([message]) => message?.customType === DCF_CURRENCY_NOTICE_TYPE,
+      );
+    }
+
+    it("sends a fixed notice built from the tool's currency refusal", async () => {
+      const sent = await settle("completed");
+      expect(sent).toHaveLength(1);
+      const [message, options] = sent[0];
+      expect(message).toMatchObject({
+        customType: DCF_CURRENCY_NOTICE_TYPE,
+        display: true,
+        details: { reason: "dcf_currency_refused" },
+      });
+      expect(message.content[0].text).toContain(
+        "OpenCandle's DCF for TM could not compare intrinsic value with the price",
+      );
+      expect(message.content[0].text).toContain(
+        "Any such figure in this answer was not produced by OpenCandle's valuation tool and uses an unverified exchange rate.",
+      );
+      expect(options).toEqual({ triggerTurn: false });
+    });
+
+    it("sends the notice even when the run ended in an error", async () => {
+      expect(await settle("error")).toHaveLength(1);
+    });
+
+    it("sends nothing when the user aborted the run", async () => {
+      expect(await settle("aborted")).toEqual([]);
+    });
+
+    async function callTool(toolName: string, input: Record<string, unknown>) {
+      const fake = createFakeApi();
+      openCandleExtension(fake.api);
+      const results = [];
+      for (const handler of fake.handlers.get("tool_call") ?? []) {
+        results.push(
+          await handler!(
+            { type: "tool_call", toolCallId: "c2", toolName, input },
+            { sessionManager: { getBranch: () => refusalBranch } },
+          ),
+        );
+      }
+      return results.find((result) => result !== undefined);
+    }
+
+    // The user may ask for the rate itself in the same turn; the notice, not a
+    // lookup block, keeps a converted DCF figure from passing as OpenCandle's.
+    it("lets exchange-rate lookups run after a refusal", async () => {
+      expect(
+        await callTool("search_web", { query: "USD/JPY exchange rate today" }),
+      ).toBeUndefined();
+      expect(await callTool("get_stock_quote", { symbol: "JPY=X" })).toBeUndefined();
+    });
+  });
+
   describe("non-live option quote notice at the settle boundary", () => {
     async function afterHoursBranch() {
       const result = (await optionChainToolResult(afterHoursFixture)) as {
@@ -476,19 +589,22 @@ describe("opencandle extension", () => {
       ];
     }
 
-    // Settles once and returns the option quote notices the handler sent.
-    async function settle(outcome: string, laterEntries: unknown[] = []) {
+    // Settles once, running every settle handler in order the way Pi does,
+    // and returns the option quote notices sent.
+    async function settle(outcome: string, laterEntries: unknown[] = [], continued = false) {
       const fake = createFakeApi();
       openCandleExtension(fake.api);
-      const handler = fake.handlers.get("agent_before_settle")?.[0];
-      expect(handler).toBeDefined();
+      const handlers = fake.handlers.get("agent_before_settle") ?? [];
+      expect(handlers.length).toBeGreaterThan(0);
       const branch = [...(await afterHoursBranch()), ...laterEntries];
-      const result = await handler!(
-        { type: "agent_before_settle", outcome, entries: [], continue: false },
-        { sessionManager: { getBranch: () => branch } },
-      );
-      // No boundary draft: the notice is persisted once, by sendMessage.
-      expect(result).toBeUndefined();
+      for (const handler of handlers) {
+        const result = await handler(
+          { type: "agent_before_settle", outcome, entries: [], continue: continued },
+          { sessionManager: { getBranch: () => branch } },
+        );
+        // No boundary draft: the notice is persisted once, by sendMessage.
+        expect(result).toBeUndefined();
+      }
       return (fake.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls.filter(
         ([message]) => message?.customType === OPTION_QUOTE_NOTICE_TYPE,
       );
@@ -518,6 +634,10 @@ describe("opencandle extension", () => {
 
     it("sends nothing when the run did not complete", async () => {
       expect(await settle("aborted")).toEqual([]);
+    });
+
+    it("waits when another handler continues the run", async () => {
+      expect(await settle("completed", [], true)).toEqual([]);
     });
   });
 

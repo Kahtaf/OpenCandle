@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { cryptoPriceTool } from "../../../src/tools/market/crypto-price.js";
 import type { CryptoPrice } from "../../../src/types/market.js";
 import priceFixture from "../../fixtures/coingecko/bitcoin.json";
@@ -45,6 +46,28 @@ describe("get_crypto_price tool", () => {
     expect(result.details.id).toBe("bitcoin");
     expect(result.details.price).toBe(69420.5);
     expect(result.details.freshness.providerDataAt).toBe("2026-07-03T18:50:00.000Z");
+  });
+
+  it("labels a fresh price as a 24/7 market, not an unknown session (#409)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Two minutes after the fixture's last_updated, on a Friday afternoon.
+    vi.setSystemTime(new Date("2026-07-03T18:52:00.000Z"));
+    // Refill the token bucket from the moved clock.
+    rateLimiter.configure("coingecko", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(priceFixture),
+    });
+
+    try {
+      const result = await cryptoPriceTool.execute("call-24-7", { id: "bitcoin" });
+      const text = (result.content[0] as { text: string }).text;
+
+      expect(text).toContain("As of 2026-07-03 14:50 ET (24/7 market).");
+      expect(text).not.toContain("market session unknown");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("discloses stale cached crypto prices", async () => {

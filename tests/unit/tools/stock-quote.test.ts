@@ -14,6 +14,7 @@ import gldChartFixture from "../../fixtures/yahoo/GLD-quote.json";
 import gldTopHoldingsFixture from "../../fixtures/yahoo/GLD-top-holdings.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
+import delistedChartFixture from "../../fixtures/yahoo/TWTR-delisted-chart.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import vodV7QuoteFixture from "../../fixtures/yahoo/VOD.L-v7-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
@@ -209,6 +210,27 @@ describe("get_stock_quote tool", () => {
     expect(text.text).toContain("VOD.L: GBP 1.08 (-0.41%)");
     expect(text.text).toContain("Market Cap: GBP 25.02B");
     expect(text.text).toContain("52W Range: GBP 0.93 - GBP 1.32");
+  });
+
+  it("labels a London quote by London's session, not New York's (#409)", async () => {
+    // 2026-12-08 14:00 ET: New York is open, London closed at 16:30 GMT.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-08T19:00:00.000Z"));
+    rateLimiter.configure("yahoo", 1000, 1000);
+    const chart = structuredClone(vodChartFixture);
+    chart.chart.result[0].meta.regularMarketTime = Date.parse("2026-12-08T16:30:00.000Z") / 1000;
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(chart)));
+    yahooFinanceMock.quote.mockResolvedValue({
+      ...vodV7QuoteFixture.quoteResponse.result[0],
+      marketState: "CLOSED",
+    });
+
+    const result = await stockQuoteTool.execute("call-vod-session", { symbol: "VOD.L" });
+    const text = result.content[0];
+    if (text.type !== "text") throw new Error("expected text content");
+
+    expect(text.text).toContain("As of 2026-12-08 11:30 ET (market closed).");
+    expect(text.text).not.toContain("market open");
   });
 
   it("says the currency is unreported instead of assuming dollars", async () => {
@@ -496,6 +518,25 @@ describe("get_stock_quote tool", () => {
         const rejected = [await quoteText("BADA"), await quoteText("BADB")];
         expect(await quoteText("AAPL")).toContain("AAPL: $178.72");
         for (const text of rejected) expect(text).toContain("data unavailable or inconsistent");
+      });
+    });
+
+    it("keeps quoting after two delisted symbols (#412)", async () => {
+      const delisted = () =>
+        new Response(JSON.stringify(delistedChartFixture), {
+          status: 404,
+          statusText: "Not Found",
+        });
+      routeChart({
+        TWTR: delisted,
+        FRC: delisted,
+        AAPL: () => new Response(JSON.stringify(quoteFixture)),
+      });
+
+      await runWithProviderTracker(new ProviderTracker(), async () => {
+        const rejected = [await quoteText("TWTR"), await quoteText("FRC")];
+        expect(await quoteText("AAPL")).toContain("AAPL: $178.72");
+        for (const text of rejected) expect(text).toContain("symbol may be delisted");
       });
     });
 
