@@ -327,6 +327,8 @@ describe("market-state API helpers", () => {
       revenueGrowth: 0.05,
       week52High: 260.1,
       week52Low: 164.08,
+      currency: "USD",
+      epsCurrency: "USD",
       stale: false,
     });
     expect(getYahooCompanyOverview).toHaveBeenCalledWith("AAPL");
@@ -921,6 +923,8 @@ function companyOverview(
     avgVolume: 55_000_000,
     profitMargin: 0.24,
     revenueGrowth: 0.05,
+    currency: "USD",
+    epsCurrency: "USD",
     ...overrides,
   };
 }

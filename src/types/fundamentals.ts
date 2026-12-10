@@ -18,6 +18,8 @@ export interface CompanyOverview {
   revenueGrowth: number | null;
   /** Currency unit of the money values (Alpha Vantage `Currency`); null or absent when unstated. */
   currency?: string | null;
+  /** EPS currency when the provider states it apart from `currency`; absent means EPS is in `currency`. */
+  epsCurrency?: string | null;
 }
 
 export interface EarningsData {

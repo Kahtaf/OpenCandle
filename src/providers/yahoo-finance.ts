@@ -73,6 +73,7 @@ interface YahooQuoteSummaryResult {
     longName?: string;
     exchangeName?: string;
     marketCap?: YahooNumber;
+    currency?: string;
   };
   assetProfile?: {
     longBusinessSummary?: string;
@@ -99,6 +100,7 @@ interface YahooQuoteSummaryResult {
     beta?: YahooNumber;
   };
   financialData?: {
+    financialCurrency?: string;
     profitMargins?: YahooNumber;
     revenueGrowth?: YahooNumber;
     totalRevenue?: YahooNumber;
@@ -154,6 +156,14 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
     }
 
     const profile = result.assetProfile ?? result.summaryProfile;
+    // Market cap arrives in the major trading currency; the 52-week range in the
+    // quoted unit (pence for GBp), so it scales to match.
+    const unit = normalizeCurrencyUnit(result.price.currency?.trim());
+    const scale = unit?.scale ?? 1;
+    const currency = unit?.currency ?? null;
+    // Yahoo's EPS follows the trading currency for some cross-currency listings
+    // and the reporting currency for others, so it is labelled only when they agree.
+    const reportingCurrency = parseReportingCurrency(result.financialData?.financialCurrency);
     const overview: CompanyOverview = {
       symbol: result.price.symbol.toUpperCase(),
       name: result.price.longName ?? result.price.shortName ?? result.price.symbol,
@@ -171,11 +181,13 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       beta:
         yahooNullableNumber(result.summaryDetail?.beta) ??
         yahooNullableNumber(result.defaultKeyStatistics?.beta),
-      week52High: yahooNumber(result.summaryDetail?.fiftyTwoWeekHigh) ?? 0,
-      week52Low: yahooNumber(result.summaryDetail?.fiftyTwoWeekLow) ?? 0,
+      week52High: (yahooNumber(result.summaryDetail?.fiftyTwoWeekHigh) ?? 0) * scale,
+      week52Low: (yahooNumber(result.summaryDetail?.fiftyTwoWeekLow) ?? 0) * scale,
       avgVolume: yahooNumber(result.summaryDetail?.averageVolume) ?? 0,
       profitMargin: yahooNullableNumber(result.financialData?.profitMargins),
       revenueGrowth: yahooNullableNumber(result.financialData?.revenueGrowth),
+      currency,
+      epsCurrency: currency !== null && reportingCurrency === currency ? currency : null,
     };
 
     cache.set(cacheKey, overview, TTL.FUNDAMENTALS);
