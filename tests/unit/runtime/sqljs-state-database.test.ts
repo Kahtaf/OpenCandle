@@ -108,6 +108,10 @@ describe("SqlJsStateDatabase", () => {
 
       expect(insert.run("first", true, undefined)).toEqual({ changes: 1, lastInsertRowid: 1 });
       expect(insert.run("second", false, "kept")).toEqual({ changes: 1, lastInsertRowid: 2 });
+      // Read before the UPDATE below overwrites row 1's note.
+      expect(
+        database.prepare("SELECT note, typeof(note) AS kind FROM binding WHERE id = ?").get(1),
+      ).toEqual({ note: null, kind: "null" });
 
       const named = database.prepare(
         "INSERT INTO binding (label, flag, note) VALUES ($label, $flag, $note)",
