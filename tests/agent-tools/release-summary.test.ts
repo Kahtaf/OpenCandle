@@ -34,6 +34,8 @@ const POLICY = {
   core: ["check"],
   full: ["check", "test"],
   release: ["check", "test", "test:gui:integration"],
+  ci: { unit: ["check", "test"] },
+  ciCoveredBy: {},
 };
 const POLICY_CONTENT = `${JSON.stringify(POLICY, null, 2)}\n`;
 const POLICY_DIGEST = `sha256:${createHash("sha256").update(POLICY_CONTENT).digest("hex")}`;

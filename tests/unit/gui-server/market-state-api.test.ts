@@ -264,6 +264,7 @@ describe("market-state API helpers", () => {
       marketCap: 9_876_543_210,
       fetchedAt: "2026-06-12T20:20:00.000Z",
       dataAsOf: "2026-06-12T20:00:00.000Z",
+      marketTime: "known",
       marketState: "POST",
       extendedPrice: 42.8,
       extendedChange: 0.43,
@@ -272,6 +273,36 @@ describe("market-state API helpers", () => {
       stale: false,
       currency: "USD",
     });
+  });
+
+  it("marks a watchlist quote with no market time so the page can say its time is unknown", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-06T14:00:00.000Z"));
+    const db = initDatabase(":memory:");
+    const service = new MarketStateService(db);
+    const item = service.addWatchlistItem({
+      instrument: {
+        symbol: "AAPL",
+        assetType: "equity",
+        name: "Apple Inc.",
+        exchange: "NMS",
+        currency: "USD",
+        provider: "yahoo",
+      },
+    });
+    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 200, { asOf: undefined }));
+
+    const snapshot = await buildMarketStateQuoteSnapshot(db);
+
+    expect(snapshot.watchlistQuotes).toEqual([
+      expect.objectContaining({
+        itemId: item.id,
+        status: "ok",
+        marketTime: "unknown",
+        dataAsOf: undefined,
+      }),
+    ]);
+    db.close();
   });
 
   it("returns a normalized Yahoo company overview snapshot", async () => {

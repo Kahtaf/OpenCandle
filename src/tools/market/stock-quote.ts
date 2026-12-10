@@ -1,6 +1,11 @@
 import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
-import { buildFreshnessStamp, type FreshnessStamp, formatAsOfLine } from "../../infra/freshness.js";
+import {
+  buildFreshnessStamp,
+  type FreshnessStamp,
+  formatAsOfLine,
+  quoteVenue,
+} from "../../infra/freshness.js";
 import { getGlobalQuote } from "../../providers/alpha-vantage.js";
 import { withFallback } from "../../providers/with-fallback.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
@@ -49,6 +54,7 @@ export const stockQuoteTool: AgentTool<
       cached: result.cached,
       stale: result.stale,
       cachedAt: result.cached || result.stale ? result.timestamp : undefined,
+      venue: quoteVenue(quote),
     });
     const sign = quote.changePercent >= 0 ? "+" : "";
     const providerName = result.provider === "alphavantage" ? "Alpha Vantage" : "Yahoo Finance";

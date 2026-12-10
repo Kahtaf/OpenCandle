@@ -4,15 +4,22 @@ import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
-import { type AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+  type AgentSession,
+  type SessionEntry,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BackgroundQuoteRefreshes } from "../../../gui/server/background-quotes.js";
+import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import type { SessionActionsController } from "../../../gui/server/session-actions.js";
 import type { WsClient } from "../../../gui/server/websocket.js";
 import { acquireWriterLock, writerLockScopeForSession } from "../../../gui/server/writer-lock.js";
 import { createWsHub } from "../../../gui/server/ws-hub.js";
+import type { ChatEvent } from "../../../gui/shared/chat-events.js";
+import { reduceChatEvents } from "../../../gui/shared/event-reducer.js";
 
 describe("GUI WS hub", () => {
   let cwd: string;
@@ -90,6 +97,40 @@ describe("GUI WS hub", () => {
     expect(acceptWebSocketFn).not.toHaveBeenCalled();
     expect(socket.destroy).toHaveBeenCalledOnce();
     expect(hub.getClientCount()).toBe(0);
+  });
+
+  it("closes one client whose boot payload fails to build instead of throwing out of the upgrade (#407)", () => {
+    const client = createFakeClient();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onClientCountChanged = vi.fn();
+    const hub = createWsHub({
+      ...baseHubOptions(),
+      getSessionManager: () =>
+        ({
+          getSessionId: () => "session-1",
+          getSessionName: () => "Macro session",
+          getEntries: () => {
+            throw new Error("session file could not be read");
+          },
+        }) as unknown as SessionManager,
+      onClientCountChanged,
+      acceptWebSocketFn: () => client,
+    });
+
+    expect(() =>
+      hub.handleUpgrade(
+        { url: "/ws" } as IncomingMessage,
+        { destroy: vi.fn() } as unknown as Duplex,
+      ),
+    ).not.toThrow();
+
+    expect(client.close).toHaveBeenCalledOnce();
+    expect(hub.getClientCount()).toBe(0);
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("event=ws_boot_failed"),
+      expect.any(Error),
+    );
+    log.mockRestore();
   });
 
   it("sends dispatch errors back to the client", async () => {
@@ -227,6 +268,95 @@ describe("GUI WS hub", () => {
       });
       expect(JSON.stringify(snapshot)).not.toContain("owner-secret");
     }
+  });
+
+  // The live stream never draws a failure card for an empty reply; the browser
+  // replaces its transcript with each state.snapshot, so the snapshot sent when
+  // the run ends is what the user sees.
+  it("sends a run-end snapshot without the failure card when the run recovered from an empty reply", () => {
+    const usage = {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    const reply = (text: string, input: number) => ({
+      role: "assistant",
+      content: text ? [{ type: "text", text }] : [],
+      api: "openai-completions",
+      provider: "openai",
+      model: "test",
+      usage: { ...usage, input, totalTokens: input },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    });
+    const entry = (id: string, fields: Record<string, unknown>) =>
+      ({ id, parentId: null, timestamp: "2026-12-08T00:00:00.000Z", ...fields }) as SessionEntry;
+    // A silent overflow, Pi's compaction, then the answer the run went on to give.
+    const entries = [
+      entry("u1", {
+        type: "message",
+        message: { role: "user", content: "What is NVDA?", timestamp: Date.now() },
+      }),
+      entry("a1", { type: "message", message: reply("", 1_048_600) }),
+      entry("c1", {
+        type: "compaction",
+        summary: "## Goal\nSummary of the earlier chat.",
+        firstKeptEntryId: "u1",
+        tokensBefore: 1_048_600,
+        details: { readFiles: [], modifiedFiles: [] },
+        fromHook: false,
+      }),
+      entry("a2", {
+        type: "message",
+        message: reply("NVDA closed at its last recorded price.", 12),
+      }),
+    ];
+    const client = createFakeClient();
+    const hub = createWsHub({
+      ...baseHubOptions(),
+      getSession: () =>
+        ({
+          modelRegistry: { refresh: vi.fn() },
+          subscribe: vi.fn(() => vi.fn()),
+          isStreaming: false,
+          pendingMessageCount: 0,
+        }) as unknown as AgentSession,
+      getSessionManager: () =>
+        ({
+          getSessionId: () => "session-1",
+          getSessionName: () => "NVDA",
+          getEntries: () => entries,
+        }) as unknown as SessionManager,
+      acceptWebSocketFn: () => client,
+    });
+    hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
+
+    hub.broadcastState();
+
+    const runEnd = client.messages
+      .map(asRecord)
+      .filter((message) => message.type === "state.snapshot")
+      .at(-1);
+    const visibleRows = (events: ChatEvent[]) =>
+      reduceChatEvents(events)
+        .messages.filter((message) => message.text !== "" || message.customType)
+        .map((message) => ({
+          role: message.role,
+          text: message.text,
+          customType: message.customType,
+        }));
+    const shown = visibleRows(runEnd?.events as ChatEvent[]);
+    expect(shown).toEqual([
+      { role: "user", text: "What is NVDA?", customType: undefined },
+      { role: "assistant", text: "NVDA closed at its last recorded price.", customType: undefined },
+    ]);
+    // A reload of the stored chat shows the same.
+    expect(visibleRows(sessionEntriesToChatEvents(entries, { sessionId: "session-1" }))).toEqual(
+      shown,
+    );
   });
 
   it("derives boot coordination from the current session lock", async () => {
