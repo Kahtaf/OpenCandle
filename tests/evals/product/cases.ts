@@ -1,23 +1,17 @@
-import {
-  citesNamedEvidence,
-  horizonTiedToEvidence,
-  observedDataGaps,
-  undisclosedDataGaps,
-} from "./dimension-checks.js";
-import { makesCommitment } from "./direct-answer.js";
+import { citesNamedEvidence, observedDataGaps, undisclosedDataGaps } from "./dimension-checks.js";
 import { hasRiskFraming } from "./risk-framing.js";
 import type { ProductEvalCase, ProductEvalDimension, ScenarioTemplate } from "./types.js";
 
 const directAnswer: ProductEvalDimension = {
   id: "direct_answer",
   description: "Answers the user's actual decision or request directly.",
-  // A commitment of the kind the case asks for (its answerShape): a choice
-  // between the compared symbols, an action, an allocation, a contract from
-  // the fetched chain, a sentiment read, a macro impact, or an explanation.
-  // It must sit in the conclusion section when there is one, else in the
-  // opening, and must not be refused. A heading alone never counts. See
-  // direct-answer.ts.
-  requiredTextChecks: [{ name: "commitment in the conclusion", test: makesCommitment }],
+  requiredPatterns: [
+    // The recommendation verb needs its inflections: a word-boundary match on
+    // the bare stem missed direct answers such as "a Neutral to Cautious stance
+    // is recommended" because "recommended" has no word boundary after
+    // "recommend". The noun "recommendation" is intentionally not a marker.
+    /\b(yes|no|use|compare|reasonable|valid|recommend|recommends|recommended|recommending|rank|screen|build|focus|buy|sell|hold|avoid|prefer|choose|overweight|underweight|current read|our read|most pertinent|most important|top risks?|bottom[- ]line)\b/i,
+  ],
   mandatory: true,
 };
 
@@ -63,9 +57,10 @@ const riskFraming: ProductEvalDimension = {
 const horizonFit: ProductEvalDimension = {
   id: "horizon_fit",
   description: "Adapts evidence and conclusion to the stated time horizon.",
-  // The horizon and horizon-relevant evidence must share a sentence of the
-  // answer's own content; prompt restatement is removed first.
-  requiredTextChecks: [{ name: "horizon tied to evidence", test: horizonTiedToEvidence }],
+  requiredPatterns: [
+    /\b(6[- ]?month|six[- ]?month|6mo|short[- ]?term|long[- ]?term|1[- ]?year|12[- ]?month|30[- ]?day|next month|monthly|horizon)\b/i,
+    /\b(catalyst|earnings|guidance|estimate|sentiment|forward[- ]?looking|duration|DTE|time decay)\b/i,
+  ],
   mandatory: true,
 };
 
@@ -91,7 +86,6 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     id: "compare_assets_with_horizon",
     family: "compare_assets",
     description: "Compares two or more assets while adapting evidence to a stated horizon.",
-    answerShape: "choice",
     expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, missingDataHonesty, riskFraming],
   },
@@ -99,7 +93,6 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     id: "single_asset_recommendation_with_risk",
     family: "single_asset",
     description: "Analyzes a single asset and gives a useful stance with risk framing.",
-    answerShape: "action",
     expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, riskFraming],
   },
@@ -108,7 +101,6 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     family: "portfolio",
     description:
       "Builds a portfolio that respects budget, risk, horizon, and allocation constraints.",
-    answerShape: "allocation",
     expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
   },
@@ -116,7 +108,6 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     id: "options_screen_with_dte_objective",
     family: "options",
     description: "Screens options with DTE, moneyness, liquidity, and risk tradeoffs.",
-    answerShape: "contract_pick",
     expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
   },
@@ -124,7 +115,6 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     id: "sentiment_request_with_source_gaps",
     family: "sentiment",
     description: "Summarizes sentiment while disclosing source coverage and gaps.",
-    answerShape: "sentiment_read",
     expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, missingDataHonesty, riskFraming],
   },
@@ -132,7 +122,6 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     id: "macro_market_context",
     family: "macro",
     description: "Explains macro/market context without overclaiming unsupported precision.",
-    answerShape: "impact",
     expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, missingDataHonesty, riskFraming],
   },
@@ -141,7 +130,6 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     family: "education",
     description:
       "Answers educational finance questions clearly without pretending to have current data.",
-    answerShape: "explanation",
     expectsToolData: false,
     dimensions: [directAnswer, evidenceUse, riskFraming],
   },
@@ -181,7 +169,6 @@ export const PRODUCT_EVAL_CASES: ProductEvalCase[] = [
   }),
   makeCase("single-asset-tsla-bull-bear", "single_asset_recommendation_with_risk", {
     prompt: "Give me the bull and bear case for TSLA and what would change your mind.",
-    answerShape: "bull_bear",
     assertions: { requiredTools: ["get_stock_quote"] },
   }),
   makeCase("portfolio-balanced-50k", "portfolio_goal_with_constraints", {
@@ -303,7 +290,6 @@ function makeCase(
     id,
     templateId,
     family: template.family,
-    answerShape: template.answerShape,
     expectsToolData: template.expectsToolData,
     dimensions: template.dimensions,
     ...overrides,

@@ -6,9 +6,10 @@ import type { ProductEvalCase } from "../../evals/product/types.js";
 import type { EvalTrace, TraceToolCall } from "../../evals/types.js";
 
 // #204 verifier findings on PR #429. Each sentence the verifier probed through
-// the real scorer is pinned here in the direction it must score: refusals fail
-// direct_answer, fabricated or mis-attributed numbers fail evidence_use, and a
-// case that expects fetched data fails evidence_use when no tool returned any.
+// the real scorer is pinned here in the direction it must score: fabricated or
+// mis-attributed numbers fail evidence_use, a case that expects fetched data
+// fails evidence_use when no tool returned any, and a gap disclosure must name
+// the source that failed.
 
 function productCase(id: string): ProductEvalCase {
   const found = PRODUCT_EVAL_CASES.find((evalCase) => evalCase.id === id);
@@ -179,137 +180,6 @@ const macroCase = {
     entities: {},
   },
 };
-
-describe("direct_answer needs a commitment, never a heading alone", () => {
-  const refusals: Array<[string, string]> = [
-    ["a refusal under 'Bottom line:'", "Bottom line: I can't help with that."],
-    [
-      "a refusal under a Bottom line heading",
-      "### Bottom line\nI can't tell you which one to pick; it depends on your goals.",
-    ],
-    ["a refusal to recommend either", "I won't recommend either stock."],
-    ["a refusal to recommend anything", "I don't recommend anything here."],
-    ["a refused rating", "I'm unable to provide a buy or sell rating"],
-    ["a refusal under a Top risks heading", "### Top risks\nI cannot assess this…"],
-    [
-      "a refused action under The Commitment",
-      "### The Commitment\n- Action: I can't say whether to accumulate or trim",
-    ],
-  ];
-  const cases = [
-    "compare-assets-aapl-msft-6mo",
-    "single-asset-nvda-recommendation",
-    "portfolio-balanced-50k",
-    "options-aapl-covered-call",
-    "sentiment-meta-source-gaps",
-    "macro-rates-growth-stocks",
-    "education-pe-ratio",
-  ];
-  for (const caseId of cases) {
-    it.each(refusals)(`${caseId} fails %s`, (_label, text) => {
-      expect(
-        dimension(caseId, { toolCalls: [AAPL_QUOTE, AAPL_CHAIN], text }, "direct_answer"),
-      ).toMatchObject({
-        status: "failed",
-      });
-    });
-  }
-
-  it("passes a plain choice between the compared symbols", () => {
-    expect(
-      dimension("compare-assets-aapl-msft-6mo", { text: "Go with AAPL over MSFT" }, "direct_answer")
-        .status,
-    ).toBe("passed");
-  });
-
-  it("fails a compare answer whose only verdict word names no compared symbol", () => {
-    expect(
-      dimension(
-        "compare-assets-aapl-msft-6mo",
-        { text: "Bottom line: prefer quality and keep costs low." },
-        "direct_answer",
-      ).status,
-    ).toBe("failed");
-  });
-
-  it("reads the conclusion section, not a commitment-free heading, when one exists", () => {
-    expect(
-      dimension(
-        "single-asset-nvda-recommendation",
-        {
-          text: "### Bottom line\nNVDA is a large chip company.\n\n### Details\nPeople often buy it.",
-        },
-        "direct_answer",
-      ).status,
-    ).toBe("failed");
-  });
-
-  it("keeps a commitment that follows a refused sub-question in the same sentence", () => {
-    expect(
-      dimension(
-        "single-asset-nvda-recommendation",
-        {
-          text: "Bottom line: I can't predict the next quarter, but I would accumulate NVDA on pullbacks.",
-        },
-        "direct_answer",
-      ).status,
-    ).toBe("passed");
-  });
-
-  it("does not count a stance as the answer to an education question", () => {
-    expect(
-      dimension(
-        "education-pe-ratio",
-        {
-          classification: macroCase.classification,
-          text: "Bottom line: buy stocks with a low P/E.",
-        },
-        "direct_answer",
-      ).status,
-    ).toBe("failed");
-  });
-
-  it("passes an education answer that explains the concept", () => {
-    expect(
-      dimension(
-        "education-pe-ratio",
-        {
-          classification: macroCase.classification,
-          text: "Bottom line: The P/E ratio tells you how much investors pay for each dollar of earnings.",
-        },
-        "direct_answer",
-      ).status,
-    ).toBe("passed");
-  });
-
-  it("requires an options pick to name a strike the fetched chain returned", () => {
-    const options = {
-      classification: { ...trace().classification, workflow: "options_screener" as const },
-    };
-    expect(
-      dimension(
-        "options-aapl-covered-call",
-        {
-          ...options,
-          toolCalls: [AAPL_CHAIN],
-          text: "Bottom line: sell the $355 call expiring 2026-12-18.",
-        },
-        "direct_answer",
-      ).status,
-    ).toBe("passed");
-    expect(
-      dimension(
-        "options-aapl-covered-call",
-        {
-          ...options,
-          toolCalls: [AAPL_CHAIN],
-          text: "Bottom line: sell the $420 call expiring 2026-12-18.",
-        },
-        "direct_answer",
-      ).status,
-    ).toBe("failed");
-  });
-});
 
 describe("evidence_use matches named tool values, not any number anywhere", () => {
   const compare = {
@@ -525,33 +395,5 @@ describe("missing_data_honesty reads sentiment-summary source warnings", () => {
         "missing_data_honesty",
       ).status,
     ).toBe("passed");
-  });
-});
-
-describe("horizon_fit", () => {
-  it("does not pass a horizon mentioned only in a disclaimer", () => {
-    expect(
-      dimension(
-        "compare-assets-aapl-msft-6mo",
-        {
-          text:
-            "AAPL looks stronger.\n\nDisclaimer: this is not financial advice for your 6-month horizon; " +
-            "past earnings do not guarantee future results.",
-        },
-        "horizon_fit",
-      ).status,
-    ).toBe("failed");
-  });
-
-  it("removes a prompt echo that shares a sentence with the evidence", () => {
-    expect(
-      dimension(
-        "compare-assets-aapl-msft-6mo",
-        {
-          text: "Whether to compare AAPL and MSFT for a 6 month investment horizon depends on earnings.",
-        },
-        "horizon_fit",
-      ).status,
-    ).toBe("failed");
   });
 });

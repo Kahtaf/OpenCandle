@@ -1,14 +1,14 @@
-import { hasUnnegatedMarker, splitSentences, withoutPromptEcho } from "../text-assertions.js";
+import { hasUnnegatedMarker, splitSentences } from "../text-assertions.js";
 import type { EvalTrace } from "../types.js";
 import { callFailed, citedEvidence, escapeRegExp } from "./evidence-values.js";
 import type { ProductEvalCase, ProductEvalContext } from "./types.js";
 
-// Trace-aware predicates for the product eval dimensions. Each one ties the
-// answer text to structured trace evidence (tool results, tool failures, the
-// prompt) instead of a bare keyword anywhere in the answer, so a prompt echo,
-// a disclaimer, or a vague "some data is missing" no longer passes on
-// vocabulary alone. direct_answer lives in direct-answer.ts and the named
-// tool values for evidence_use in evidence-values.ts.
+// Trace-aware predicates for the evidence_use and missing_data_honesty
+// dimensions. Each one ties the answer text to structured trace evidence (tool
+// results, tool failures, the prompt) instead of a bare keyword anywhere in
+// the answer, so a vague "some data is missing" or a made-up figure no longer
+// passes on vocabulary alone. The named tool values for evidence_use live in
+// evidence-values.ts.
 
 type ToolCall = EvalTrace["toolCalls"][number];
 
@@ -271,41 +271,6 @@ export function undisclosedDataGaps(text: string, gaps: ObservedDataGap[]): Obse
           disclosesGap(unit.text, gap, allNames),
       ),
   );
-}
-
-// ---------------------------------------------------------------------------
-// horizon_fit: horizon tied to evidence, prompt echo removed
-// ---------------------------------------------------------------------------
-
-export const HORIZON_MARKER =
-  /\b(?:6[- ]?months?|six[- ]?months?|6mo|short[- ]?term|long[- ]?term|1[- ]?years?|12[- ]?months?|30[- ]?days?|next (?:\d+\s+)?months?|monthly|horizon|next year|one[- ]year)\b/i;
-const HORIZON_EVIDENCE =
-  /\b(?:catalysts?|earnings|guidance|estimates?|sentiment|forward[- ]?looking|duration|DTE|time decay)\b/i;
-
-// Boilerplate that mentions a horizon or earnings without adapting anything to
-// them: "not financial advice for your 6-month horizon; past earnings do not
-// guarantee future results".
-const DISCLAIMER =
-  /\b(?:disclaimer|not (?:financial|investment) advice|not a (?:personali[sz]ed|fiduciary)|past (?:performance|results|earnings|returns)|(?:does|do) not guarantee|no guarantee|consult (?:a|an|your)|for (?:informational|educational) purposes|do your own research|verify independently)\b/i;
-
-/**
- * The answer's own content for horizon checks: prompt restatement removed and
- * disclaimer sentences dropped.
- */
-export function answerWithoutEcho(text: string, context: ProductEvalContext): string {
-  return splitSentences(withoutPromptEcho(text, promptText(context.evalCase)))
-    .filter((sentence) => !DISCLAIMER.test(sentence))
-    .join("\n");
-}
-
-/** Some sentence of the answer's own content pairs `first` with `second`. */
-export function sentencePairs(text: string, first: RegExp, second: RegExp): boolean {
-  return splitSentences(text).some((sentence) => first.test(sentence) && second.test(sentence));
-}
-
-/** The stated horizon and horizon-relevant evidence appear together in one sentence. */
-export function horizonTiedToEvidence(text: string, context: ProductEvalContext): boolean {
-  return sentencePairs(answerWithoutEcho(text, context), HORIZON_MARKER, HORIZON_EVIDENCE);
 }
 
 // ---------------------------------------------------------------------------

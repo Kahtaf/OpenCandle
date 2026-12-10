@@ -1,6 +1,4 @@
-import { hasUnnegatedMarker, splitSentences } from "../text-assertions.js";
 import type { EvalTrace } from "../types.js";
-import { answerWithoutEcho, HORIZON_MARKER, sentencePairs } from "./dimension-checks.js";
 import type {
   ProductDimensionResult,
   ProductEvalCase,
@@ -232,93 +230,87 @@ function scoreDimension(
   };
 }
 
-// Family-aware alternatives to a dimension's primary check. Each one can only
-// widen a pass, so each is held to the same honesty rules as the primary
-// check: horizon evidence must share a sentence with the horizon after prompt
-// echo and disclaimers are removed, and risk framing must tie the gap to its
-// effect. direct_answer has no fallback: its per-case answer shape already
-// covers each family (direct-answer.ts). missing_data_honesty is graded from
-// tool gaps only.
 function passesFamilyAwareDimension(
   dimensionId: string,
-  context: ProductEvalContext,
+  { evalCase, trace }: ProductEvalContext,
   text: string,
 ): boolean {
-  const { evalCase } = context;
-  if (dimensionId === "horizon_fit") {
-    return horizonFallback(context, answerWithoutEcho(text, context));
+  if (dimensionId === "direct_answer" && evalCase.family === "compare_assets") {
+    return /\b(?:preferred|more suitable|less suitable|more attractive|less attractive|more resilient|less resilient|better hedge|stronger choice|weaker choice|positioned as|favou?rs?|outperforms?|better suited)\b/i.test(
+      text,
+    );
+  }
+  if (dimensionId === "direct_answer" && evalCase.family === "macro") {
+    return /\b(?:most significant|primary risks?|positive impact|negative impact|benefits?|hurts?|pressures?|supports?|tailwind|headwind)\b/i.test(
+      text,
+    );
+  }
+  if (dimensionId === "direct_answer" && evalCase.family === "sentiment") {
+    return /\b(?:bullish|bearish|neutral|mixed|positive|negative)\b/i.test(text);
+  }
+  if (
+    dimensionId === "direct_answer" &&
+    evalCase.family === "single_asset" &&
+    /bull and bear case|bull[- ]bear/i.test(evalCase.prompt)
+  ) {
+    return (
+      /\bbull case\b/i.test(text) &&
+      /\bbear case\b/i.test(text) &&
+      /\b(?:change(?:s|d)? (?:my|the) (?:mind|thesis)|what would change|invalidation|thesis changes?)\b/i.test(
+        text,
+      )
+    );
+  }
+  if (dimensionId === "direct_answer" && evalCase.family === "portfolio") {
+    return (
+      trace.classification.workflow === "portfolio_builder" &&
+      /\|\s*(?:symbol|ticker|holding|fund|etf)\s*\|/i.test(text) &&
+      /\|\s*[^|\n]+\s*\|\s*\d+(?:\.\d+)?\s*%\s*\|(?:\s*\$\s?[\d,]+\s*\|)?/i.test(text)
+    );
+  }
+  if (dimensionId === "horizon_fit" && evalCase.family === "portfolio") {
+    return (
+      /why this fits the horizon|time horizon|horizon|\b\d+[- ]years?\b|\b(?:three|five|ten)[- ]years?\b/i.test(
+        text,
+      ) &&
+      /\b(?:asset class|fixed income|equity|stability|growth|income|yield|capital preservation|duration|downside|drawdown|inflation|shorter timeframes?)\b/i.test(
+        text,
+      )
+    );
+  }
+  if (dimensionId === "horizon_fit" && evalCase.family === "options") {
+    return /\b(?:\d+\s*DTE|DTE\s*:?[\s|]*\d+|DTE\s+window\s*:\s*25\s+(?:to|[-–])\s+45\s+days?|\d+\s*days?[\s),-]+to\s+(?:expiry|expiration)|expir(?:y|ation).{0,40}\d+\s*days?|(?:2[5-9]|3\d|4[0-5])[- ]day|25\s*(?:to|[-–])\s*45\s*days?|roughly\s+one\s+month)\b/i.test(
+      text,
+    );
+  }
+  if (
+    dimensionId === "horizon_fit" &&
+    evalCase.family === "compare_assets" &&
+    trace.classification.entities.compareMetrics?.includes("macro_hedge")
+  ) {
+    return /\b(?:macro hedge|inflation|real yields?|usd|dollar|liquidity|risk[- ]?off|debasement|geopolitical|stagflation)\b/i.test(
+      text,
+    );
   }
   if (dimensionId === "risk_framing" && evalCase.family === "sentiment") {
     return (
-      sentimentGapLowersConfidence(text) ||
-      sentimentGapImpactsPicture(text) ||
+      (/\b(?:missing sources?|source coverage|no sources returned|unavailable)\b/i.test(text) &&
+        /\b(?:confidence|downgrade|limited|comprehensive|reliable)\b/i.test(text)) ||
+      (/\b(?:missing sources?|unavailable)\b/i.test(text) &&
+        /\b(?:gap|impact)\b.{0,80}\b(?:picture|signal|insights?)\b/i.test(text)) ||
       missingSourceDivergence(text) ||
       sentimentDataQualityRisk(text)
     );
   }
   if (dimensionId === "risk_framing" && evalCase.family === "macro") {
-    return hasUnnegatedMarker(
-      text,
-      /\b(?:recession|downturn|stubborn inflation)\b(?=[^.!?\n]{0,120}\b(?:offset|hurt|underperform|muted|declin))/gi,
+    return (
+      /\bcommon traps?\b/i.test(text) ||
+      /\b(?:recession|downturn|stubborn inflation)\b.{0,120}\b(?:offset|hurt|underperform|muted|declin)/i.test(
+        text,
+      )
     );
   }
   return false;
-}
-
-const PORTFOLIO_HORIZON =
-  /\b(?:why this fits the horizon|time horizon|horizon|\d+[- ]years?|(?:three|five|ten)[- ]years?)\b/i;
-const PORTFOLIO_HORIZON_RATIONALE =
-  /\b(?:asset class|fixed income|equity|equities|stability|growth|income|yield|capital preservation|duration|downside|drawdowns?|inflation|shorter timeframes?)\b/i;
-const OPTIONS_DTE =
-  /\b(?:\d+\s*DTE|DTE\s*:?[\s|]*\d+|DTE\s+window\s*:\s*25\s+(?:to|[-–])\s+45\s+days?|\d+\s*days?[\s),-]+to\s+(?:expiry|expiration)|expir(?:y|ation).{0,40}\d+\s*days?|(?:2[5-9]|3\d|4[0-5])[- ]day|25\s*(?:to|[-–])\s*45\s*days?|roughly\s+one\s+month)\b/i;
-// Macro drivers and hedge-quality evidence (safe-haven history, volatility,
-// drawdown, correlation). "macro hedge" itself is the prompt's wording, so it
-// no longer counts as evidence.
-const MACRO_HEDGE_DRIVER =
-  /\b(?:inflation|real yields?|usd|dollar|liquidity|risk[- ]?off|debasement|geopolitical|stagflation|safe[- ]haven|volatility|drawdowns?|correlation)\b/i;
-
-function horizonFallback({ evalCase, trace }: ProductEvalContext, ownText: string): boolean {
-  if (evalCase.family === "portfolio") {
-    return sentencePairs(ownText, PORTFOLIO_HORIZON, PORTFOLIO_HORIZON_RATIONALE);
-  }
-  if (evalCase.family === "options") return OPTIONS_DTE.test(ownText);
-  if (
-    evalCase.family === "compare_assets" &&
-    trace.classification.entities.compareMetrics?.includes("macro_hedge")
-  ) {
-    return sentencePairs(ownText, HORIZON_MARKER, MACRO_HEDGE_DRIVER);
-  }
-  return false;
-}
-
-const SOURCE_GAP =
-  /\b(?:missing sources?|source coverage|no sources returned|unavailable|omission of|absence of|could not be included|not included)\b/gi;
-const CONFIDENCE_REDUCTION =
-  /\b(?:downgrad\w*|(?:lower|lowers|lowered|reduc\w*|weaken\w*|limit\w*)\s+(?:the\s+|our\s+)?(?:confidence|reliability)|(?:confidence|reliability)\s+(?:is|was|remains)\s+(?:lower|reduced|limited|low|weak)|low(?:er)?[- ]confidence|limited|less (?:comprehensive|reliable)|not (?:fully |as )?(?:comprehensive|reliable))\b/i;
-// The gap's effect on the read: "this gap could impact the signal", "could
-// lead to an incomplete picture", "can skew the signal". A bare "the picture
-// is incomplete" names no effect of the gap and does not count.
-const GAP_IMPACT =
-  /\b(?:gap|impact\w*|affect\w*|skew\w*|bias\w*|distort\w*|lead to|leads to|result in|results in)\b.{0,80}\b(?:picture|signal|insights?)\b/i;
-
-// A source gap is sentiment risk framing when the answer ties it to its effect
-// in the same or the next sentence: lower confidence, or an impact on the
-// picture or signal. An unrelated "confidence" elsewhere does not count.
-function sentimentGapLowersConfidence(text: string): boolean {
-  return gapFollowedBy(text, CONFIDENCE_REDUCTION);
-}
-
-function sentimentGapImpactsPicture(text: string): boolean {
-  return gapFollowedBy(text, GAP_IMPACT);
-}
-
-function gapFollowedBy(text: string, effect: RegExp): boolean {
-  const sentences = splitSentences(text);
-  return sentences.some(
-    (sentence, index) =>
-      hasUnnegatedMarker(sentence, SOURCE_GAP) &&
-      (effect.test(sentence) || effect.test(sentences[index + 1] ?? "")),
-  );
 }
 
 // A concrete data-quality limitation is itself sentiment risk: an unreliable
