@@ -1,0 +1,1 @@
+Macro rate answers now state the rates and yields they fetched with their dates, options explainers always include a Main risks section, and when a data provider such as CoinGecko is rate limited or unavailable the answer ends with a notice saying which provider returned no data.

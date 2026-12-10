@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithAbortSignal } from "../../../src/infra/abort-context.js";
 import { HttpError, httpGet, httpPost } from "../../../src/infra/http-client.js";
+import {
+  DEFAULT_RATE_LIMIT_COOLDOWN_MS,
+  MAX_RATE_LIMIT_COOLDOWN_MS,
+  MIN_RATE_LIMIT_COOLDOWN_MS,
+  MIN_RATE_LIMIT_RETRY_MS,
+  RunThrottle,
+  runWithRunThrottle,
+} from "../../../src/infra/throttle.js";
 
 describe("httpGet", () => {
   const originalFetch = globalThis.fetch;
@@ -386,5 +394,107 @@ describe("httpPost", () => {
       ).rejects.toThrow(/aborted/i);
       expect(fetch).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("Retry-After that asks for no wait (#373)", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function throttledWith(retryAfter: string) {
+    return {
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: {
+        get: (name: string) => (name.toLowerCase() === "retry-after" ? retryAfter : null),
+      },
+      text: () => Promise.resolve("Rate limited"),
+    };
+  }
+
+  const NO_WAIT_FORMS = [
+    ["zero seconds", () => "0"],
+    ["negative seconds", () => "-5"],
+    ["a date in the past", () => new Date(Date.now() - 60_000).toUTCString()],
+  ] as const;
+
+  for (const [form, retryAfter] of NO_WAIT_FORMS) {
+    it(`backs off at least ${MIN_RATE_LIMIT_RETRY_MS}ms between retries for ${form}`, async () => {
+      vi.useFakeTimers({ now: new Date("2026-07-15T20:00:00Z") });
+      globalThis.fetch = vi.fn().mockResolvedValue(throttledWith(retryAfter()));
+
+      const result = httpGet("https://api.example.com/limited", { maxRetries: 2 }).catch(
+        (error: unknown) => error,
+      );
+
+      await vi.advanceTimersByTimeAsync(MIN_RATE_LIMIT_RETRY_MS - 1);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(MIN_RATE_LIMIT_RETRY_MS);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      await expect(result).resolves.toMatchObject({ status: 429 });
+    });
+
+    it(`skips the host for at least ${MIN_RATE_LIMIT_COOLDOWN_MS}ms in a run for ${form}`, async () => {
+      vi.useFakeTimers({ now: new Date("2026-07-15T20:00:00Z") });
+      globalThis.fetch = vi.fn().mockResolvedValue(throttledWith(retryAfter()));
+      const throttle = new RunThrottle();
+
+      const result = runWithRunThrottle(throttle, () =>
+        httpGet("https://api.example.com/limited", { maxRetries: 0 }).catch(
+          (error: unknown) => error,
+        ),
+      );
+      await expect(result).resolves.toMatchObject({ status: 429 });
+
+      expect(throttle.cooldownRemainingMs("api.example.com")).toBe(MIN_RATE_LIMIT_COOLDOWN_MS);
+    });
+  }
+
+  it(`skips the host for ${DEFAULT_RATE_LIMIT_COOLDOWN_MS}ms after a 429 with no Retry-After or provider delay`, async () => {
+    vi.useFakeTimers({ now: new Date("2026-07-15T20:00:00Z") });
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: { get: () => null },
+      text: () => Promise.resolve("Rate limited"),
+    });
+    const throttle = new RunThrottle();
+
+    const result = runWithRunThrottle(throttle, () =>
+      httpGet("https://api.example.com/limited", { maxRetries: 0 }).catch(
+        (error: unknown) => error,
+      ),
+    );
+    await expect(result).resolves.toMatchObject({ status: 429 });
+
+    expect(throttle.cooldownRemainingMs("api.example.com")).toBe(DEFAULT_RATE_LIMIT_COOLDOWN_MS);
+  });
+
+  it("still caps an absurdly long Retry-After: the retry at its maximum, the cooldown at 60s", async () => {
+    vi.useFakeTimers({ now: new Date("2026-07-15T20:00:00Z") });
+    globalThis.fetch = vi.fn().mockResolvedValue(throttledWith("999999999999"));
+    const throttle = new RunThrottle();
+
+    const result = runWithRunThrottle(throttle, () =>
+      httpGet("https://api.example.com/limited", { maxRetries: 1, maxRetryAfterMs: 5_000 }).catch(
+        (error: unknown) => error,
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toMatchObject({ status: 429 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    expect(throttle.cooldownRemainingMs("api.example.com")).toBe(MAX_RATE_LIMIT_COOLDOWN_MS);
   });
 });
