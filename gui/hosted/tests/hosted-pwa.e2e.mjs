@@ -10,6 +10,7 @@ import {
   classifyHostedRequest,
   HOSTED_GUARD_PROBE_URL,
 } from "./hosted-deterministic-network.mjs";
+import { waitFor, waitForModel, waitForModelText } from "./model-waits.mjs";
 
 // The hosted smoke has two explicit lanes:
 //   - default `test:browser`: deterministic, credential-free. Public provider
@@ -1183,56 +1184,13 @@ async function openModelSettings(page, triggerName) {
   await page.locator('[data-slot="model-section"]').waitFor({ state: "visible", timeout: 30_000 });
 }
 
-// A provider error the app has already shown the user: the key-setup error
-// band, or the "Model connection failed" panel a failed turn leaves.
-async function modelFailure(page) {
-  const surfaces = [
-    ["Model setup failed", page.locator('[data-slot="model-setup-error"]')],
-    ["Model connection failed", page.locator('[data-slot="model-run-failed"]')],
-  ];
-  for (const [label, locator] of surfaces) {
-    if ((await locator.count()) === 0) continue;
-    const text = await locator.last().innerText({ timeout: 1_000 }).catch(() => "");
-    return `${label}: ${text.replace(/^Model connection failed\s*/, "").split("\n")[0].trim()}`;
-  }
-  return null;
-}
 
-// waitFor for a live model step: a provider error shown in the UI ends the
-// wait at once with that error rather than running out the timeout.
-async function waitForModel(page, check, timeoutMs, label) {
-  await waitFor(
-    async () => {
-      const failure = await modelFailure(page);
-      if (failure) throw new Error(`${failure} (while waiting for ${label})`);
-      return check();
-    },
-    timeoutMs,
-    label,
-  );
-}
 
-async function waitForModelText(page, text, timeoutMs) {
-  await waitForModel(
-    page,
-    async () => (await page.getByText(text, { exact: false }).count()) > 0,
-    timeoutMs,
-    `visible text: ${text}`,
-  );
-}
 
 function rowsAtLeast(page, minimum) {
   return async () => (await page.locator("[data-chat-row-id]").count()) >= minimum;
 }
 
-async function waitFor(check, timeoutMs, label) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Timed out waiting for ${label}`);
-}
 
 async function waitForServer(url, timeoutMs) {
   await waitFor(async () => {
