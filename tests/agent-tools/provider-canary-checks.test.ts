@@ -727,11 +727,14 @@ describe("provider canary retry, skip and exit policy", () => {
     const originalFetch = globalThis.fetch;
     beforeEach(() => cache.clear());
     afterEach(() => {
+      vi.useRealTimers();
       globalThis.fetch = originalFetch;
       cache.clear();
     });
 
     it("exits non-zero even though another provider passed", async () => {
+      // The HTTP client waits at least 2s between 429 retries: run those waits on fake time.
+      vi.useFakeTimers();
       globalThis.fetch = vi.fn(async () => ({
         ok: false,
         status: 429,
@@ -740,7 +743,7 @@ describe("provider canary retry, skip and exit policy", () => {
         headers: new Headers({ "retry-after": "0" }),
       })) as unknown as typeof fetch;
 
-      const results = await runProviderChecks(
+      const run = runProviderChecks(
         [
           ...["AAPL", "MSFT", "RY.TO"].map((symbol) => ({
             ...yahoo,
@@ -751,6 +754,12 @@ describe("provider canary retry, skip and exit policy", () => {
         ],
         { sleep: noSleep },
       );
+      let settled = false;
+      void run.finally(() => {
+        settled = true;
+      });
+      while (!settled) await vi.advanceTimersByTimeAsync(1_000);
+      const results = await run;
 
       expect(results.map((result) => result.status)).toEqual([
         "skipped",
