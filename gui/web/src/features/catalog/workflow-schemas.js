@@ -87,6 +87,7 @@ const WORKFLOW_SCHEMAS = {
           { value: "stocks", label: "Stocks" },
           { value: "stocks_etfs", label: "Stocks + ETFs" },
           { value: "stocks_crypto", label: "Stocks + Crypto" },
+          { value: "etfs_crypto", label: "ETFs + Crypto" },
         ],
       },
       {
@@ -293,6 +294,7 @@ const WORKFLOW_SCHEMAS = {
 function describeScope(scope) {
   if (scope === "stocks_etfs") return "stocks and ETFs";
   if (scope === "stocks_crypto") return "stocks and crypto";
+  if (scope === "etfs_crypto") return "ETFs and crypto";
   return "stocks only";
 }
 

@@ -152,14 +152,46 @@ describe("buildPortfolioWorkflowDefinition", () => {
     expect(riskReview?.prompt).toContain("Do not send cryptocurrencies to stock-only");
   });
 
-  it("reviews ETF risk with the fund risk tools and coin risk with crypto history (#375)", () => {
+  it("reviews fund risk with analyze_risk and coin risk with crypto history (#375)", () => {
     const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope: "etfs_and_crypto" }));
     const riskReview = def.steps.find((step) => step.stepType === "risk_review");
 
-    expect(riskReview?.prompt).toMatch(/ETF candidate[^.]*analyze_risk/);
-    expect(riskReview?.prompt).toContain("Use analyze_correlation only across the ETF positions");
+    expect(riskReview?.prompt).toMatch(/fund candidate[^.]*analyze_risk/);
+    expect(riskReview?.prompt).toContain("Use analyze_correlation only across the fund positions");
     expect(riskReview?.prompt).toContain("get_crypto_history");
     expect(riskReview?.prompt).toContain("Do not send cryptocurrencies to stock-only");
+  });
+
+  it.each(["etfs_and_crypto", "stocks_and_crypto", "crypto_only"])(
+    "asks the %s synthesis for a crypto risk disclosure above the table (#375)",
+    (assetScope) => {
+      const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope }));
+      const synthesize = def.steps.find((step) => step.stepType === "synthesize");
+
+      expect(synthesize?.prompt).toMatch(
+        /above the allocation table[^\n]*crypto share of the portfolio[^\n]*drawdown or volatility the tools returned/,
+      );
+    },
+  );
+
+  it.each(["stocks_and_etfs", "diversified_etf_building_blocks", "stocks_only"])(
+    "asks the %s synthesis for no crypto disclosure",
+    (assetScope) => {
+      const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope }));
+      const synthesize = def.steps.find((step) => step.stepType === "synthesize");
+
+      expect(synthesize?.prompt).not.toMatch(/crypto share of the portfolio/);
+    },
+  );
+
+  it("asks the synthesis for risk figures the tools returned, not a portfolio-level estimate (#375)", () => {
+    const def = buildPortfolioWorkflowDefinition(makeResolution());
+    const synthesize = def.steps.find((step) => step.stepType === "synthesize");
+
+    expect(synthesize?.prompt).not.toContain("estimated volatility");
+    expect(synthesize?.prompt).toMatch(
+      /volatility and drawdown the risk tools returned for the holdings[^\n]*no portfolio-level figure/,
+    );
   });
 
   it("keeps a crypto-only portfolio on crypto tools through candidate and risk steps", () => {

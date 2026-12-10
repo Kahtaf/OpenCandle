@@ -51,6 +51,7 @@ import type { StateDatabase } from "./state-database.js";
 import {
   extractAssetIdentity,
   extractAssetMix,
+  extractRiskStats,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -1239,6 +1240,7 @@ function toolEvidenceRecord(input: {
   const quoteStatus = extractQuoteStatusSummary(input.result);
   const asset = extractAssetIdentity(input.result);
   const assetMix = extractAssetMix(input.result);
+  const riskStats = extractRiskStats(input.result);
   return {
     label: `tool:${input.tool}`,
     value: {
@@ -1249,6 +1251,7 @@ function toolEvidenceRecord(input: {
       ...(quoteStatus ? { quoteStatus } : {}),
       ...(asset ? { asset } : {}),
       ...(assetMix ? { assetMix } : {}),
+      ...(riskStats ? { riskStats } : {}),
       resultDigest: {
         preview: truncateToolValue(serializedResult, 500),
         totalLength: serializedResult.length,

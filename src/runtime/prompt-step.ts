@@ -6,6 +6,7 @@ import { extractQuoteStatusSummary } from "./quote-freshness.js";
 import {
   extractAssetIdentity,
   extractAssetMix,
+  extractRiskStats,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -145,6 +146,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
     const quoteStatus = extractQuoteStatusSummary(resultValue);
     const asset = extractAssetIdentity(resultValue);
     const assetMix = extractAssetMix(resultValue);
+    const riskStats = extractRiskStats(resultValue);
     const serializedResult = serializeToolValue(resultValue);
     evidence.push({
       label: `tool:${tool}`,
@@ -160,6 +162,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
         ...(quoteStatus ? { quoteStatus } : {}),
         ...(asset ? { asset } : {}),
         ...(assetMix ? { assetMix } : {}),
+        ...(riskStats ? { riskStats } : {}),
         resultDigest: {
           preview: truncateToolValue(serializedResult, 500),
           totalLength: serializedResult.length,

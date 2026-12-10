@@ -9,6 +9,11 @@ import {
 
 const constraints = { positionCount: 3, maxSinglePositionPct: 40 };
 
+/** The crypto risk line a table holding coins needs above it (#375). */
+function cryptoNote(share: number): string {
+  return `Crypto risk: crypto is ${share}% of this portfolio, and its drawdown could not be measured from the fetched data.\n\n`;
+}
+
 /** Evidence captured from completed tool calls, as the workflow runtime sees it. */
 function fetchedEvidence(calls: Array<{ tool: string; args: unknown; details: unknown }>) {
   const entries = calls.flatMap((call, index) => [
@@ -139,7 +144,7 @@ describe("validatePortfolioOutput", () => {
   it("counts crypto rows written as the provider ids this run fetched", () => {
     expect(
       validatePortfolioOutput(
-        `| Symbol | Allocation % |
+        `${cryptoNote(40)}| Symbol | Allocation % |
 | --- | ---: |
 | AAPL | 30% |
 | MSFT | 30% |
@@ -154,7 +159,7 @@ describe("validatePortfolioOutput", () => {
   it("does not count a lowercase word the run never fetched as a position", () => {
     expect(
       validatePortfolioOutput(
-        `| Symbol | Allocation % |
+        `${cryptoNote(20)}| Symbol | Allocation % |
 | --- | ---: |
 | AAPL | 30% |
 | MSFT | 30% |
@@ -179,7 +184,7 @@ describe("validatePortfolioOutput", () => {
     const tickers = Array.from({ length: 120 }, (_, index) => `T${index}`);
     expect(
       validatePortfolioOutput(
-        `| Symbol | Allocation % |
+        `${cryptoNote(40)}| Symbol | Allocation % |
 | --- | ---: |
 | AAPL | 30% |
 | MSFT | 30% |
@@ -200,7 +205,7 @@ describe("validatePortfolioOutput", () => {
   it("treats a crypto ticker and its fetched provider id as the same holding", () => {
     expect(
       validatePortfolioOutput(
-        `| Symbol | Allocation % |
+        `${cryptoNote(40)}| Symbol | Allocation % |
 | --- | ---: |
 | AAPL | 30% |
 | MSFT | 30% |
@@ -298,7 +303,7 @@ describe("validatePortfolioOutput", () => {
     it("accepts prices from a quote or history under any name the run fetched", () => {
       expect(
         validatePortfolioOutput(
-          `| Symbol | Allocation % | Current Price | Estimated Shares |
+          `${cryptoNote(40)}| Symbol | Allocation % | Current Price | Estimated Shares |
 | --- | ---: | ---: | ---: |
 | AAPL | 30% | $200.00 | 15 |
 | MSFT | 30% | $450.00 | 6 |
@@ -332,7 +337,7 @@ describe("validatePortfolioOutput", () => {
       };
       expect(
         validatePortfolioOutput(
-          `| Symbol | Allocation | Amount | Price | Est. shares |
+          `${cryptoNote(30)}| Symbol | Allocation | Amount | Price | Est. shares |
 |---|---|---|---|---|
 | AAPL | 40% | $8,000 | $200 | 40 |
 | MSFT | 30% | $6,000 | $450 | 13 |
@@ -369,7 +374,7 @@ describe("validatePortfolioOutput", () => {
     it("matches a coin written as its USD pair to the coin the run priced", () => {
       expect(
         validatePortfolioOutput(
-          `| Symbol | Allocation | Price | Est. shares |
+          `${cryptoNote(30)}| Symbol | Allocation | Price | Est. shares |
 |---|---|---|---|
 | AAPL | 40% | $200 | 40 |
 | MSFT | 30% | $450 | 13 |
@@ -665,5 +670,191 @@ describe("validatePortfolioOutput", () => {
     expect(prompt).toContain("no position above 15%");
     expect(prompt).toContain("arithmetically sum to 100%");
     expect(prompt).toContain("Do not make new tool calls");
+  });
+});
+
+describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
+  const fourPositions = { positionCount: 4, maxSinglePositionPct: 30 };
+  const coinHistory = (id: string, symbol: string, percent: number) => ({
+    tool: "get_crypto_history",
+    args: { id, symbol, days: 365 },
+    details: {
+      id,
+      symbol,
+      bars: [{ date: "2026-12-05", close: 1 }],
+      maxDrawdown: {
+        percent,
+        peak: { date: "2026-03-01", price: 2 },
+        trough: { date: "2026-08-01", price: 1 },
+      },
+      volumeAvailable: false,
+    },
+  });
+  const fundRisk = (symbol: string, volatility: number, drawdown: number) => ({
+    tool: "analyze_risk",
+    args: { symbol },
+    details: {
+      symbol,
+      annualizedReturn: 0.08,
+      annualizedVolatility: volatility,
+      sharpeRatio: 0.5,
+      maxDrawdown: drawdown,
+      var95: 0.02,
+      periodsPerYear: 252,
+      provider: "yahoo",
+      caveats: [],
+    },
+  });
+  function fundsAndCoinsRun() {
+    return {
+      stepType: "synthesize",
+      currentEvidence: [],
+      priorEvidence: fetchedEvidence([
+        {
+          tool: "get_stock_quote",
+          args: { symbol: "VOO" },
+          details: { symbol: "VOO", price: 600 },
+        },
+        { tool: "get_stock_quote", args: { symbol: "BND" }, details: { symbol: "BND", price: 70 } },
+        {
+          tool: "get_crypto_price",
+          args: { id: "bitcoin", symbol: "BTC" },
+          details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+        },
+        {
+          tool: "get_crypto_price",
+          args: { id: "ethereum", symbol: "ETH" },
+          details: { id: "ethereum", symbol: "eth", price: 1_450 },
+        },
+        fundRisk("VOO", 0.182, 0.19),
+        fundRisk("BND", 0.061, 0.08),
+        coinHistory("bitcoin", "BTC", 31.4),
+        coinHistory("ethereum", "ETH", 52.75),
+      ]),
+    };
+  }
+  const table = `| Symbol | Allocation % |
+| --- | ---: |
+| VOO | 30% |
+| BND | 30% |
+| BTC | 20% |
+| ETH | 20% |`;
+
+  it("requires a crypto risk disclosure above the table, naming the facts to state", () => {
+    const errors = validatePortfolioOutput(
+      `Bottom line: a balanced mix of funds and coins.\n\n${table}`,
+      fourPositions,
+      fundsAndCoinsRun(),
+    );
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("crypto risk disclosure");
+    expect(errors[0]).toContain("cryptocurrency is 40% of the portfolio");
+    expect(errors[0]).toContain("BTC fell 31.4% from its high on 2026-03-01 to 2026-08-01");
+    expect(errors[0]).toContain("ETH fell 52.75%");
+  });
+
+  it("accepts a disclosure above the table with the crypto share and a fetched drawdown", () => {
+    expect(
+      validatePortfolioOutput(
+        `Bottom line: a balanced mix of funds and coins.\n**Crypto risk:** crypto is 40% of this portfolio, and ETH fell about 53% peak to trough in the fetched history, so this sleeve can lose half its value.\n\n${table}`,
+        fourPositions,
+        fundsAndCoinsRun(),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      "below the table",
+      `Bottom line: funds and coins.\n\n${table}\n\nCrypto risk: crypto is 40% of this portfolio and ETH fell 52.75% peak to trough.`,
+    ],
+    [
+      "without the crypto share",
+      `Bottom line: funds and coins.\nCrypto risk: ETH fell 52.75% peak to trough.\n\n${table}`,
+    ],
+    [
+      "without a fetched drawdown or volatility figure",
+      `Bottom line: funds and coins.\nCrypto risk: crypto is 40% of this portfolio and is very volatile.\n\n${table}`,
+    ],
+  ])("rejects a crypto disclosure %s", (_case, text) => {
+    expect(validatePortfolioOutput(text, fourPositions, fundsAndCoinsRun())).toEqual([
+      expect.stringContaining("crypto risk disclosure"),
+    ]);
+  });
+
+  it("applies to a stocks-and-crypto portfolio too", () => {
+    const errors = validatePortfolioOutput(
+      `| Symbol | Allocation % |
+| --- | ---: |
+| AAPL | 30% |
+| MSFT | 30% |
+| bitcoin | 20% |
+| ethereum | 20% |`,
+      fourPositions,
+      mixedRun(),
+    );
+
+    expect(errors).toEqual([expect.stringContaining("cryptocurrency is 40% of the portfolio")]);
+  });
+
+  it("asks for no crypto disclosure when the table holds no coins", () => {
+    const run = fundsAndCoinsRun();
+    expect(
+      validatePortfolioOutput(
+        `| Symbol | Allocation % |
+| --- | ---: |
+| VOO | 50% |
+| BND | 50% |`,
+        { positionCount: 2, maxSinglePositionPct: 50 },
+        run,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "Risk summary:\n- Estimated volatility is ~12% annualized.",
+    "Overall portfolio risk:\n- Volatility: about 12%.",
+    "The blended portfolio volatility is roughly 12%.",
+    "Expected max drawdown of 25% in a bad year.",
+  ])("rejects a portfolio-level risk figure no risk tool returned: %s", (summary) => {
+    const errors = validatePortfolioOutput(
+      `Bottom line: funds and coins.\nCrypto risk: crypto is 40% of this portfolio; ETH fell 52.75% peak to trough.\n\n${table}\n\n${summary}`,
+      fourPositions,
+      fundsAndCoinsRun(),
+    );
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("portfolio-level risk figure");
+    expect(errors[0]).toMatch(/1?2%|25%/);
+  });
+
+  it.each([
+    "Overall portfolio risk:\n- VOO volatility is 18.2% and BND's is 6.1%, per the risk tool.",
+    "Overall portfolio risk:\n- The largest risk is ETH, which fell 52.75% peak to trough.",
+    "Overall portfolio risk:\n- Invalidation: revisit if the portfolio drawdown exceeds 15%.",
+    "Overall portfolio risk:\n- A portfolio-level volatility figure is not available from the tools.",
+  ])("accepts risk lines that cite tool figures or state thresholds: %s", (summary) => {
+    expect(
+      validatePortfolioOutput(
+        `Bottom line: funds and coins.\nCrypto risk: crypto is 40% of this portfolio; ETH fell 52.75% peak to trough.\n\n${table}\n\n${summary}`,
+        fourPositions,
+        fundsAndCoinsRun(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("tells the repair round how to fix a missing disclosure or an unsupported figure", () => {
+    const prompt = buildPortfolioRepairPrompt(
+      [
+        "crypto risk disclosure missing",
+        "portfolio-level risk figure 12% matches no risk tool result",
+      ],
+      fourPositions,
+      "etfs_and_crypto",
+    );
+
+    expect(prompt).toContain("crypto risk disclosure missing");
+    expect(prompt).toMatch(/remove any portfolio-level volatility or drawdown figure/i);
   });
 });

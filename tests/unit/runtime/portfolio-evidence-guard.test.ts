@@ -592,7 +592,9 @@ describe("portfolio workflow absent-evidence guard", () => {
             };
           default:
             return {
-              text: `| Symbol | Allocation % | Role |
+              text: `Crypto risk: crypto is 40% of this portfolio, and its drawdown could not be measured from the fetched data.
+
+| Symbol | Allocation % | Role |
 | --- | --- | --- |
 | AAPL | 30% | Core |
 | MSFT | 30% | Core |
@@ -608,6 +610,74 @@ describe("portfolio workflow absent-evidence guard", () => {
     await harness.coord.waitForActiveWorkflow();
 
     expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(0);
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+  });
+
+  it("repairs an ETFs-and-crypto answer that omits the crypto risk disclosure and the tool drawdown (#375)", async () => {
+    const table = `| Symbol | Allocation % | Role |
+| --- | --- | --- |
+| VOO | 40% | Core |
+| BND | 30% | Ballast |
+| BTC | 30% | Crypto |`;
+    const harness = startHarness(
+      (prompt) => {
+        switch (stageOf(prompt)) {
+          case "fetch":
+            return {
+              tools: [
+                { tool: "get_stock_quote", args: { symbol: "VOO" }, details: { price: 600 } },
+                { tool: "get_stock_quote", args: { symbol: "BND" }, details: { price: 70 } },
+                {
+                  tool: "get_crypto_price",
+                  args: { id: "bitcoin", symbol: "BTC" },
+                  details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+                },
+              ],
+              text: "Quoted candidates with real prices.",
+            };
+          case "risk":
+            return {
+              tools: [
+                { tool: "analyze_risk", args: { symbol: "VOO" }, details: { volatility: 0.2 } },
+                { tool: "analyze_correlation", args: { symbols: ["VOO", "BND"] }, details: {} },
+                {
+                  tool: "get_crypto_history",
+                  args: { id: "bitcoin", symbol: "BTC" },
+                  details: {
+                    id: "bitcoin",
+                    symbol: "BTC",
+                    bars: [{ date: "2026-12-05", close: 48_000 }],
+                    maxDrawdown: {
+                      percent: 31.4,
+                      peak: { date: "2026-03-01", price: 70_000 },
+                      trough: { date: "2026-08-01", price: 48_000 },
+                    },
+                  },
+                },
+              ],
+              text: "Risk reviewed.",
+            };
+          case "synthesize":
+            return {
+              text: `Bottom line: funds plus bitcoin.\n\n${table}\n\nPortfolio volatility: ~12%.`,
+            };
+          default:
+            return {
+              text: `Bottom line: funds plus bitcoin.\nCrypto risk: crypto is 30% of this portfolio, and BTC fell 31.4% from its high in the fetched history.\n\n${table}`,
+            };
+        }
+      },
+      { assetScope: "etfs_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    const repairs = promptsMatching(harness.sentPrompts, "failed deterministic validation");
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]).toContain("cryptocurrency is 30% of the portfolio");
+    expect(repairs[0]).toContain("BTC fell 31.4% from its high on 2026-03-01 to 2026-08-01");
+    expect(repairs[0]).toContain("portfolio-level risk figure 12%");
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
   });
 
@@ -691,7 +761,9 @@ describe("portfolio workflow absent-evidence guard", () => {
                 text: "Risk reviewed.",
               };
             default:
-              return { text: tableWithSolPrice("unavailable", "n/a") };
+              return {
+                text: `Crypto risk: crypto is 20% of this portfolio, and its drawdown could not be measured from the fetched data.\n\n${tableWithSolPrice("unavailable", "n/a")}`,
+              };
           }
         },
         { assetScope: "stocks_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },

@@ -13,6 +13,28 @@ export const ASSET_SCOPES = [
   "index_focused",
 ] as const;
 
+/** The kinds of instruments each asset scope holds, as the router is told. */
+const ASSET_SCOPE_INSTRUMENTS: Record<(typeof ASSET_SCOPES)[number], string> = {
+  stocks_only: "individual company stocks only; no funds of any kind and no cryptocurrency",
+  stocks_and_etfs:
+    "individual stocks together with funds (ETFs, index funds, mutual funds); no cryptocurrency",
+  stocks_and_crypto: "individual stocks together with cryptocurrencies; no funds",
+  etfs_and_crypto:
+    "funds of any kind (ETFs, index funds, mutual funds) together with cryptocurrencies; no individual stocks",
+  crypto_only: "cryptocurrencies (coins and tokens) only",
+  etf_focused: "exchange-traded funds only; no individual stocks and no cryptocurrency",
+  fund_focused:
+    "funds generally, including mutual funds; no individual stocks and no cryptocurrency",
+  index_focused:
+    "index funds or index-tracking ETFs only; no individual stocks and no cryptocurrency",
+};
+
+function renderAssetScopes(): string {
+  return ASSET_SCOPES.map((scope) => `  - "${scope}": ${ASSET_SCOPE_INSTRUMENTS[scope]}`).join(
+    "\n",
+  );
+}
+
 /**
  * Privacy note — priorTurns rendering:
  * Conversational text rendered into the router prompt via `priorTurns` is NOT
@@ -127,6 +149,8 @@ const ROUTING_RULES = `Routing rules:
 - Choose routeKind = "clarification" when required slots are missing (e.g. options workflow needs a symbol, portfolio needs a budget). List specific slot names in missing_required. The main agent will use ask_user to collect them.
 - Choose routeKind = "pass_through" when the request is outside OpenCandle's finance task surface.
 - DO NOT invent a "direct_tool" route. Tool execution belongs to the main agent.
+- Asset scopes: choose assetScope from the kinds of instruments the user asks for, not the words used. A named coin is a cryptocurrency; an index fund or mutual fund is a fund.
+${renderAssetScopes()}
 - For covered call prompts, distinguish the owned underlying from catalyst tickers. Put the owned symbol first in symbols, set heldSymbol to the owned symbol, put event/context tickers in catalystSymbols, set workflow="options_screener", and preserve costBasis if stated.
 - For protective put prompts, treat the owned/held ticker as the option-chain underlying, set optionStrategy="protective_put", direction="bearish", and preserve shareQuantity if stated. This is a hedge on an existing long share position, not a bullish call screen.
 - Source attribution rules (per-slot source field):

@@ -7,7 +7,7 @@ import {
   TOOL_BUNDLE_TOOLS,
 } from "../../../src/routing/index.js";
 import { route, validateRouterOutput } from "../../../src/routing/router.js";
-import { buildRouterPrompt } from "../../../src/routing/router-prompt.js";
+import { ASSET_SCOPES, buildRouterPrompt } from "../../../src/routing/router-prompt.js";
 import type {
   RouterInputContext,
   RouterLlmClient,
@@ -2392,6 +2392,20 @@ describe("buildRouterPrompt", () => {
   it("offers the router an ETFs-plus-crypto asset scope (#375)", () => {
     const prompt = buildRouterPrompt(BASE_INPUT);
     expect(prompt).toContain('"etfs_and_crypto"');
+  });
+
+  it("describes the instruments each asset scope holds, not just its name (#375)", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    for (const scope of ASSET_SCOPES) {
+      expect(prompt).toMatch(new RegExp(`^  - "${scope}": \\S`, "m"));
+    }
+    expect(prompt).toMatch(
+      /"etfs_and_crypto": funds of any kind \(ETFs, index funds, mutual funds\) together with cryptocurrencies; no individual stocks/,
+    );
+    expect(prompt).toMatch(
+      /"stocks_and_crypto": individual stocks together with cryptocurrencies; no funds/,
+    );
+    expect(prompt).toMatch(/from the kinds of instruments the user asks for, not the words used/);
   });
 
   it("asks the router to preserve compare metrics such as macro hedge intent", () => {

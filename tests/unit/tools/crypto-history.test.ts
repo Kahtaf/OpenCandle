@@ -40,6 +40,37 @@ describe("get_crypto_history tool", () => {
     expect(result.details.caveats.join(" ")).toMatch(/volume is unavailable/);
   });
 
+  it("reports the largest peak-to-trough decline of the fetched candles (#375)", async () => {
+    const day = 86_400_000;
+    const start = Date.UTC(2026, 0, 1);
+    // [time, open, high, low, close]: the high of 120 on day 2 falls to a low of 85 on day 4.
+    const rows = [
+      [start, 100, 110, 95, 105],
+      [start + day, 105, 120, 100, 118],
+      [start + 2 * day, 118, 119, 90, 95],
+      [start + 3 * day, 95, 100, 85, 99],
+    ];
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(rows) });
+
+    const result = await cryptoHistoryTool.execute("call-1", {
+      id: "bitcoin",
+      symbol: "BTC",
+      days: 7,
+    });
+    const text = result.content[0].text;
+
+    expect(result.details).toMatchObject({
+      maxDrawdown: {
+        percent: 29.17,
+        peak: { date: "2026-01-02", price: 120 },
+        trough: { date: "2026-01-04", price: 85 },
+      },
+    });
+    expect(text).toContain(
+      "Largest peak-to-trough decline in these candles: -29.17% (high 120.00 on 2026-01-02 to low 85.00 on 2026-01-04)",
+    );
+  });
+
   it("labels its candles with the coin id and the symbol the caller shows", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,

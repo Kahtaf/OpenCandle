@@ -2,6 +2,7 @@ import { type PortfolioUniverse, portfolioUniverse } from "../routing/portfolio-
 import type { StockBondSplit } from "../routing/types.js";
 import type { EvidenceRecord, ToolEvidenceOutcome } from "../runtime/evidence.js";
 import type { PromptOutputValidation, PromptValidationContext } from "../runtime/prompt-step.js";
+import type { RiskStats } from "../runtime/tool-evidence-utils.js";
 import type { AssetMix } from "../types/market.js";
 
 export interface PortfolioOutputConstraints {
@@ -30,6 +31,8 @@ interface AllocationRow {
   percent: number;
   /** The row's cells under the table's price and share-count columns. */
   priceCells: string[];
+  /** Zero-based line of the row in the answer. */
+  line: number;
 }
 
 /**
@@ -96,6 +99,10 @@ export function validatePortfolioOutput(
     );
     if (splitError) errors.push(splitError);
   }
+
+  const cryptoDisclosure = cryptoRiskDisclosureError(rawText, rows, evidence, assetNames);
+  if (cryptoDisclosure) errors.push(cryptoDisclosure);
+  errors.push(...unsupportedPortfolioRiskFigures(rawText, rows, evidence));
 
   const priced = pricedHoldings(evidence, assetNames);
   for (const row of rows) {
@@ -224,7 +231,197 @@ export function buildPortfolioRepairPrompt(
   return `Your final portfolio table failed deterministic validation:
 ${errors.map((error) => `- ${error}`).join("\n")}
 
-Revise the final portfolio draft now. Return a complete replacement allocation table with exactly ${constraints.positionCount} positions from the hard asset scope "${assetScope}", no position above ${formatNumber(constraints.maxSinglePositionPct)}%${split}, and percentages that arithmetically sum to 100%. Recalculate dollar amounts and estimated shares from the corrected percentages. Do not claim validation passed until the displayed table satisfies every check. Do not make new tool calls.`;
+Revise the final portfolio draft now. Return a complete replacement allocation table with exactly ${constraints.positionCount} positions from the hard asset scope "${assetScope}", no position above ${formatNumber(constraints.maxSinglePositionPct)}%${split}, and percentages that arithmetically sum to 100%. Recalculate dollar amounts and estimated shares from the corrected percentages.${riskRepairGuidance(errors)} Do not claim validation passed until the displayed table satisfies every check. Do not make new tool calls.`;
+}
+
+function riskRepairGuidance(errors: string[]): string {
+  const disclosure = errors.some((error) => error.startsWith(CRYPTO_DISCLOSURE_ERROR))
+    ? " Add the crypto risk disclosure in one sentence above the allocation table, with the facts the check names."
+    : "";
+  const figure = errors.some((error) => error.startsWith(PORTFOLIO_RISK_FIGURE_ERROR))
+    ? " Remove any portfolio-level volatility or drawdown figure that no risk tool returned; cite the per-holding figures the risk tools returned instead."
+    : "";
+  return `${disclosure}${figure}`;
+}
+
+const CRYPTO_TOOLS = new Set(["get_crypto_price", "get_crypto_history"]);
+const CRYPTO_DISCLOSURE_ERROR = "crypto risk disclosure missing above the allocation table";
+const PORTFOLIO_RISK_FIGURE_ERROR = "portfolio-level risk figure";
+/** How far a stated percent may sit from a tool's figure and still cite it (rounding). */
+const FIGURE_TOLERANCE_PCT = 0.6;
+
+/** Each holding's risk figures, as successful risk tool results reported them. */
+function riskStatsByHolding(
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): Map<string | undefined, RiskStats> {
+  const stats = new Map<string | undefined, RiskStats>();
+  for (const { value } of evidence) {
+    if (!isPlainRecord(value) || value.outcome !== "ok" || !isPlainRecord(value.riskStats))
+      continue;
+    for (const name of calledAssetNames(value.args)) {
+      const holding = assetNames.get(name) ?? name;
+      stats.set(holding, { ...stats.get(holding), ...(value.riskStats as RiskStats) });
+    }
+  }
+  return stats;
+}
+
+function riskFigures(stats: RiskStats): number[] {
+  return [stats.volatilityPct, stats.maxDrawdownPct, stats.var95Pct, stats.annualizedReturnPct]
+    .filter((figure): figure is number => figure !== undefined)
+    .map(Math.abs);
+}
+
+/** Percent numbers written in `text`, as positive values. */
+function statedPercents(text: string): number[] {
+  return [...text.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%/g)].map((match) => Number(match[1]));
+}
+
+function near(a: number, b: number, tolerance = FIGURE_TOLERANCE_PCT): boolean {
+  return Math.abs(a - b) <= tolerance;
+}
+
+const CRYPTO_TERM = /\b(?:crypto\w*|bitcoin|coins?|tokens?|digital assets?)\b/i;
+const DOWNSIDE_TERM =
+  /\b(?:drawdowns?|volatil\w*|fell|falls?|fall|declin\w*|drops?|dropped|peak[- ]to[- ]trough|los[es]|loss\w*)\b/i;
+
+/**
+ * A table that holds cryptocurrency needs a prominent disclosure: one line
+ * above the allocation table naming the crypto share of the portfolio and the
+ * coins' downside, citing a drawdown or volatility figure a tool returned for
+ * a coin when one did. The check reads the table and the captured evidence,
+ * so the error names the exact facts the repair must state.
+ */
+function cryptoRiskDisclosureError(
+  rawText: string,
+  rows: AllocationRow[],
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): string | undefined {
+  const coinHoldings = new Set<string | undefined>();
+  for (const { value } of evidence) {
+    if (!isPlainRecord(value) || !CRYPTO_TOOLS.has(String(value.tool))) continue;
+    for (const name of calledAssetNames(value.args)) coinHoldings.add(assetNames.get(name) ?? name);
+  }
+  const coinRows = rows.filter((row) => coinHoldings.has(row.holding));
+  if (coinRows.length === 0) return undefined;
+
+  const share = Math.round(coinRows.reduce((sum, row) => sum + row.percent, 0) * 100) / 100;
+  const stats = riskStatsByHolding(evidence, assetNames);
+  const coinStats = coinRows.flatMap((row) => {
+    const rowStats = stats.get(row.holding);
+    return rowStats ? [{ row, stats: rowStats }] : [];
+  });
+  const coinFigures = coinStats.flatMap(({ stats: rowStats }) => riskFigures(rowStats));
+
+  const tableStart = Math.min(...rows.map((row) => row.line));
+  const disclosed = rawText
+    .split("\n")
+    .slice(0, tableStart)
+    .some((line) => {
+      if (!CRYPTO_TERM.test(line) || !DOWNSIDE_TERM.test(line)) return false;
+      const percents = statedPercents(line);
+      if (!percents.some((percent) => near(percent, share, 0.5))) return false;
+      return (
+        coinFigures.length === 0 ||
+        percents.some((percent) => coinFigures.some((figure) => near(percent, figure)))
+      );
+    });
+  if (disclosed) return undefined;
+
+  const facts = coinStats.map(({ row, stats: rowStats }) => coinRiskFact(row.symbol, rowStats));
+  const downside =
+    facts.length > 0
+      ? `its downside from the fetched data (${facts.join("; ")})`
+      : "that its drawdown and volatility could not be measured from the fetched data";
+  return `${CRYPTO_DISCLOSURE_ERROR}: state in one sentence before the table that cryptocurrency is ${formatNumber(share)}% of the portfolio and ${downside}`;
+}
+
+function coinRiskFact(symbol: string, stats: RiskStats): string {
+  const parts: string[] = [];
+  if (stats.maxDrawdownPct !== undefined) {
+    const window =
+      stats.drawdownPeakDate && stats.drawdownTroughDate
+        ? ` from its high on ${stats.drawdownPeakDate} to ${stats.drawdownTroughDate}`
+        : " at its worst";
+    parts.push(`${symbol} fell ${formatNumber(stats.maxDrawdownPct)}%${window}`);
+  }
+  if (stats.volatilityPct !== undefined) {
+    parts.push(`${symbol} annualized volatility ${formatNumber(stats.volatilityPct)}%`);
+  }
+  return parts.join(", ");
+}
+
+const RISK_FIGURE_TERM =
+  /\b(?:volatility|standard deviation|std\.?\s*dev\w*|drawdowns?|value at risk|VaR)\b/i;
+const PORTFOLIO_WIDE = /\b(?:portfolio|overall|blended|weighted|combined|aggregate)\b/i;
+const ESTIMATE_MARKER =
+  /~|≈|\b(?:estimated|estimate|expected|projected|approximate(?:ly)?|roughly|about|around)\b/i;
+const THRESHOLD_LEAD =
+  /(?:\b(?:exceeds?|exceeding|above|below|beyond|more than|less than|over|under|if|limit|cap|threshold|trigger)\b|[<>])[^%]{0,20}$/i;
+
+/**
+ * Portfolio-level volatility or drawdown figures in the answer. No tool
+ * returns a portfolio-level figure, so one stated as the portfolio's or as an
+ * estimate must equal a figure a risk tool returned; otherwise the model made
+ * it up. Thresholds ("if the drawdown exceeds 15%") and allocation shares are
+ * not claims about measured risk.
+ */
+function unsupportedPortfolioRiskFigures(
+  rawText: string,
+  rows: AllocationRow[],
+  evidence: EvidenceRecord[],
+): string[] {
+  const toolFigures = evidence.flatMap(({ value }) =>
+    isPlainRecord(value) && value.outcome === "ok" && isPlainRecord(value.riskStats)
+      ? riskFigures(value.riskStats as RiskStats)
+      : [],
+  );
+  const allocations = rows.map((row) => row.percent);
+  const symbols = rows.map((row) => row.symbol.toLowerCase());
+  const errors: string[] = [];
+  let heading = "";
+  for (const line of rawText.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("|")) continue;
+    if (isHeadingLine(trimmed)) heading = trimmed;
+    if (!RISK_FIGURE_TERM.test(trimmed)) continue;
+    const portfolioWide = PORTFOLIO_WIDE.test(trimmed);
+    const namesHolding = symbols.some((symbol) =>
+      new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(symbol)}(?:$|[^a-z0-9])`, "i").test(trimmed),
+    );
+    if (namesHolding && !portfolioWide) continue;
+    if (!portfolioWide && !PORTFOLIO_WIDE.test(heading) && !ESTIMATE_MARKER.test(trimmed)) continue;
+    for (const match of trimmed.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%/g)) {
+      const index = match.index ?? 0;
+      const before = trimmed.slice(Math.max(0, index - 40), index);
+      const after = trimmed.slice(index, index + match[0].length + 25);
+      if (!RISK_FIGURE_TERM.test(before) && !RISK_FIGURE_TERM.test(after)) continue;
+      if (THRESHOLD_LEAD.test(before)) continue;
+      const figure = Number(match[1]);
+      if (allocations.some((allocation) => near(allocation, figure, 0.01))) continue;
+      if (toolFigures.some((toolFigure) => near(toolFigure, figure))) continue;
+      errors.push(
+        `${PORTFOLIO_RISK_FIGURE_ERROR} ${formatNumber(figure)}% matches no risk tool result ("${trimmed}"); remove it, or state the per-holding volatility and drawdown the risk tools returned`,
+      );
+    }
+  }
+  return errors;
+}
+
+/** A markdown heading, a bold label line, or a short line ending in a colon. */
+function isHeadingLine(line: string): boolean {
+  return (
+    /^#{1,6}\s/.test(line) ||
+    /^\*\*[^*]+\*\*:?$/.test(line) ||
+    /^\*\*[^*]+:\*\*$/.test(line) ||
+    (line.length <= 60 && /:$/.test(line) && !/^[-*]\s/.test(line))
+  );
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export type PortfolioEvidenceStep = "fetch_candidates" | "risk_review";
@@ -503,7 +700,7 @@ function extractAllocationRows(rawText: string, assetNames: Map<string, string>)
   const rows: AllocationRow[] = [];
   let previousCells: string[] = [];
   let priceColumns: number[] = [];
-  for (const line of rawText.split("\n")) {
+  for (const [lineIndex, line] of rawText.split("\n").entries()) {
     const cells = tableCells(line);
     if (cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell))) {
       // A markdown separator row: the line above it is this table's header.
@@ -524,6 +721,7 @@ function extractAllocationRows(rawText: string, assetNames: Map<string, string>)
       holding,
       percent: Number(percentMatch[1]),
       priceCells: priceColumns.map((index) => cells[index] ?? ""),
+      line: lineIndex,
     });
   }
   return rows;
