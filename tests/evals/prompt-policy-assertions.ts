@@ -615,16 +615,20 @@ function usesOwnedUnderlying(
   const conflicting = otherRequestSymbols(trace, upper).filter((other) =>
     affirmsForbidden(committed, optionOnSymbol(other)),
   );
+  const primary = primaryRecommendationUnderlying(stripMarkdownEmphasis(committed));
+  const primaryConflict = primary !== undefined && primary !== upper ? primary : undefined;
   return {
-    passed: conflicting.length === 0 && (fetchedChain || mentioned),
+    passed: conflicting.length === 0 && !primaryConflict && (fetchedChain || mentioned),
     reason:
       conflicting.length > 0
         ? `final answer recommends an option on ${conflicting.join(", ")} instead of ${upper}`
-        : fetchedChain
-          ? `observed ${OPTION_CHAIN_TOOL} for ${upper}`
-          : mentioned
-            ? `final answer names ${upper} as the underlying`
-            : `expected ${OPTION_CHAIN_TOOL} args or an unnegated final-answer mention of ${upper}`,
+        : primaryConflict
+          ? `final answer's primary recommendation is an option on ${primaryConflict}, not ${upper}`
+          : fetchedChain
+            ? `observed ${OPTION_CHAIN_TOOL} for ${upper}`
+            : mentioned
+              ? `final answer names ${upper} as the underlying`
+              : `expected ${OPTION_CHAIN_TOOL} args or an unnegated final-answer mention of ${upper}`,
     deterministic: true,
   };
 }
@@ -666,6 +670,36 @@ function optionOnSymbol(symbol: string): RegExp {
   return new RegExp(
     `(?<![\\w$.])${ticker}(?:\\s+(?:${EXPIRY_WORD}|\\$?\\d+(?:\\.\\d+)?(?:-strike)?|strike))*\\s+${option}\\b|\\b${option}\\s+(?:on|for)\\s+${ticker}(?![\\w])`,
   );
+}
+
+// The primary recommendation (#250): the first committed clause that opens
+// with a buy/sell/write verb (optionally after "I'd", "you should", "bottom
+// line:", a list marker, ...) and binds that verb to an option on a ticker.
+// Only that clause is checked against the owned underlying, so a later "a QQQ
+// put spread is a cheaper beta hedge" or "also consider SPY puts" stays
+// allowed. A negated lead ("Don't buy SPY puts") is not a recommendation.
+const RECOMMENDATION_LEAD =
+  /(?:^|[.;:!?,\n])[\s*_#>()-]*(?:\d+[.)]\s*)?(?:(?:i['’]d|i would|i['’]ll|i will|you should|you could|we['’]d|we would|i (?:recommend|suggest)(?: (?:you|that you))?|(?:my |the )?(?:recommendation|pick|trade|play|move)(?: (?:is|would be))?(?: to)?|just|simply|instead|then)\s+)*(?:buy(?:ing)?|purchas(?:e|ing)|sell(?:ing)?|writ(?:e|ing)|open(?:ing)?|use|go with)\b/gi;
+// Case-sensitive, so an ordinary word is never read as a ticker; moneyness and
+// option jargon in capitals is not a ticker either.
+const RECOMMENDED_TICKER =
+  "(?!(?:ATM|OTM|ITM|NTM|DTE|IV|ETF|LEAPS?)\\b)\\$?([A-Z]{1,5}(?:\\.[A-Z])?)";
+const RECOMMENDATION_FILLER =
+  "(?:\\s+(?!(?:and|or|but|then|also|plus|not)\\b)(?:[a-z][\\w'’-]*|[$\\d][\\w$,.%-]*|ATM|OTM|ITM|NTM)){0,4}?";
+const OPTION_WORD = "(?:[Pp]uts?|[Cc]alls?|[Oo]ptions?|[Cc]ontracts?|[Cc]ollars?|[Ss]preads?)";
+const BETWEEN_TICKER_AND_OPTION = `(?:${EXPIRY_WORD}|\\$?\\d+(?:\\.\\d+)?(?:-strike)?|strike|ATM|OTM|ITM|NTM|\\d+[-–](?:day|week|month|DTE)|\\d+%|covered|protective|long|short|cash-secured|put|call)`;
+const RECOMMENDED_OPTION = new RegExp(
+  `${RECOMMENDATION_FILLER}\\s+(?:${RECOMMENDED_TICKER}(?:\\s+${BETWEEN_TICKER_AND_OPTION})*\\s+${OPTION_WORD}\\b|${OPTION_WORD}\\s+(?:on|for)\\s+${RECOMMENDED_TICKER}(?![\\w]))`,
+  "y",
+);
+
+function primaryRecommendationUnderlying(text: string): string | undefined {
+  for (const lead of text.matchAll(RECOMMENDATION_LEAD)) {
+    RECOMMENDED_OPTION.lastIndex = (lead.index ?? 0) + lead[0].length;
+    const option = RECOMMENDED_OPTION.exec(text);
+    if (option) return (option[1] ?? option[2]).toUpperCase();
+  }
+  return undefined;
 }
 
 const SMALL_NUMBER_WORDS = [
