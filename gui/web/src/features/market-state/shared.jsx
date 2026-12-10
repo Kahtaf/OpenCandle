@@ -227,7 +227,7 @@ export function SignedPercent({ value, decimals = 2, className }) {
   );
 }
 
-export function SignedMoney({ value, percent, currency = "USD", percentDecimals = 1, className }) {
+export function SignedMoney({ value, percent, currency, percentDecimals = 1, className }) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return <span className="text-muted-foreground">—</span>;
   }
@@ -249,7 +249,7 @@ export function SignedMoney({ value, percent, currency = "USD", percentDecimals 
 
 export function ExtendedHoursQuote({
   quote,
-  currency = "USD",
+  currency,
   chip = false,
   showChange = true,
   className,
@@ -450,11 +450,11 @@ export function RowActionButton({ action, disabled }) {
   );
 }
 
-export function money(value, currency = "USD") {
+export function money(value, currency) {
   return formatMoney(value, currency);
 }
 
-export function moneyOrDash(value, currency = "USD") {
+export function moneyOrDash(value, currency) {
   return typeof value === "number" ? money(value, currency) : "—";
 }
 

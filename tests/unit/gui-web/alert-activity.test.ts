@@ -117,8 +117,12 @@ describe("buildActivityRows", () => {
 
 describe("alertPreviewSentence", () => {
   it("previews the rule with the same words the saved rule row uses", () => {
+    expect(
+      alertPreviewSentence({ condition: "create_price_above", threshold: "220", currency: "USD" }),
+    ).toBe("Price crosses above $220.00");
+    // No currency stated: a bare level, not a guessed $.
     expect(alertPreviewSentence({ condition: "create_price_above", threshold: "220" })).toBe(
-      "Price crosses above $220.00",
+      "Price crosses above 220.00",
     );
     expect(alertPreviewSentence({ condition: "create_price_below", threshold: "" })).toBe(
       "Price drops below a price you set",

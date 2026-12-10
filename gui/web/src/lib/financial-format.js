@@ -16,11 +16,27 @@ function isFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function normalizedCurrency(currency) {
-  const code = String(currency || "USD")
-    .trim()
-    .toUpperCase();
-  return /^[A-Z]{3}$/.test(code) ? code : "USD";
+/**
+ * An ISO currency code, or null when the data stated none. Case matters:
+ * Yahoo's GBp is pence, so it is not upper-cased into pounds.
+ */
+function currencyCode(currency) {
+  const code = typeof currency === "string" ? currency.trim() : "";
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
+/** A plain US ticker, including hyphenated share classes such as BRK-B. */
+const PLAIN_US_TICKER = /^[A-Z]{1,5}(?:-[A-Z]{1,2})?$/;
+
+/**
+ * "USD" for a plain US ticker, null for anything else. Only for labels whose
+ * data states no currency: a US listing is quoted in dollars, while a symbol
+ * with an exchange suffix stays unlabelled rather than guessed.
+ */
+export function plainUsTickerCurrency(symbol) {
+  return typeof symbol === "string" && PLAIN_US_TICKER.test(symbol.trim().toUpperCase())
+    ? "USD"
+    : null;
 }
 
 function normalizeSpacing(value) {
@@ -31,9 +47,11 @@ function signFor(value) {
   return value > 0 ? "+" : value < 0 ? MINUS : "";
 }
 
-export function formatMoney(value, currency = "USD") {
+/** A money amount in its currency; a bare amount when no currency is stated. */
+export function formatMoney(value, currency) {
   if (!isFiniteNumber(value)) return DASH;
-  const code = normalizedCurrency(currency);
+  const code = currencyCode(currency);
+  if (!code) return formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return normalizeSpacing(
     getFormatter({
       style: "currency",
@@ -52,14 +70,18 @@ export function formatPrice(value, currency) {
     : formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function formatCompactMoney(value, currency = "USD") {
+export function formatCompactMoney(value, currency) {
   if (!isFiniteNumber(value)) return DASH;
-  const code = normalizedCurrency(currency);
+  const code = currencyCode(currency);
   return normalizeSpacing(
     getFormatter({
-      style: "currency",
-      currency: code,
-      currencyDisplay: code === "USD" ? "narrowSymbol" : "code",
+      ...(code
+        ? {
+            style: "currency",
+            currency: code,
+            currencyDisplay: code === "USD" ? "narrowSymbol" : "code",
+          }
+        : {}),
       notation: "compact",
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
@@ -95,12 +117,12 @@ export function formatPercent(value, options = {}) {
   })}%`;
 }
 
-export function formatSignedMoney(value, currency = "USD") {
+export function formatSignedMoney(value, currency) {
   if (!isFiniteNumber(value)) return DASH;
   return `${signFor(value)}${formatMoney(Math.abs(value), currency)}`;
 }
 
-export function formatSignedMoneyChange(value, percent, currency = "USD") {
+export function formatSignedMoneyChange(value, percent, currency) {
   if (!isFiniteNumber(value) || !isFiniteNumber(percent)) return DASH;
   return `${formatSignedMoney(value, currency)} (${formatPercent(percent, {
     decimals: 1,
