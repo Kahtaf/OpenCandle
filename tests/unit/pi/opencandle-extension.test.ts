@@ -486,11 +486,12 @@ describe("opencandle extension", () => {
     async function settle(outcome: string) {
       const fake = createFakeApi();
       openCandleExtension(fake.api);
-      const handler = fake.handlers.get("agent_before_settle")?.[0];
-      await handler!(
-        { type: "agent_before_settle", outcome, entries: [], continue: false },
-        { sessionManager: { getBranch: () => refusalBranch } },
-      );
+      // Every settle handler in registration order, as Pi runs them: the
+      // overflow retry registers ahead of the notice handler.
+      const event = { type: "agent_before_settle", outcome, entries: [], continue: false };
+      for (const handler of fake.handlers.get("agent_before_settle") ?? []) {
+        await handler(event, { sessionManager: { getBranch: () => refusalBranch } });
+      }
       return (fake.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls.filter(
         ([message]) => message?.customType === DCF_CURRENCY_NOTICE_TYPE,
       );
@@ -588,19 +589,22 @@ describe("opencandle extension", () => {
       ];
     }
 
-    // Settles once and returns the option quote notices the handler sent.
-    async function settle(outcome: string, laterEntries: unknown[] = []) {
+    // Settles once, running every settle handler in order the way Pi does,
+    // and returns the option quote notices sent.
+    async function settle(outcome: string, laterEntries: unknown[] = [], continued = false) {
       const fake = createFakeApi();
       openCandleExtension(fake.api);
-      const handler = fake.handlers.get("agent_before_settle")?.[0];
-      expect(handler).toBeDefined();
+      const handlers = fake.handlers.get("agent_before_settle") ?? [];
+      expect(handlers.length).toBeGreaterThan(0);
       const branch = [...(await afterHoursBranch()), ...laterEntries];
-      const result = await handler!(
-        { type: "agent_before_settle", outcome, entries: [], continue: false },
-        { sessionManager: { getBranch: () => branch } },
-      );
-      // No boundary draft: the notice is persisted once, by sendMessage.
-      expect(result).toBeUndefined();
+      for (const handler of handlers) {
+        const result = await handler(
+          { type: "agent_before_settle", outcome, entries: [], continue: continued },
+          { sessionManager: { getBranch: () => branch } },
+        );
+        // No boundary draft: the notice is persisted once, by sendMessage.
+        expect(result).toBeUndefined();
+      }
       return (fake.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls.filter(
         ([message]) => message?.customType === OPTION_QUOTE_NOTICE_TYPE,
       );
@@ -630,6 +634,10 @@ describe("opencandle extension", () => {
 
     it("sends nothing when the run did not complete", async () => {
       expect(await settle("aborted")).toEqual([]);
+    });
+
+    it("waits when another handler continues the run", async () => {
+      expect(await settle("completed", [], true)).toEqual([]);
     });
   });
 

@@ -60,6 +60,7 @@ import {
   buildOptionsScreenerWorkflowDefinition,
   buildPortfolioWorkflowDefinition,
 } from "../workflows/index.js";
+import { registerOverflowRetry } from "./overflow-retry.js";
 import type { SessionCancellationState, SessionCancellationToken } from "./session-cancellation.js";
 
 export interface OpenCandleExtensionOptions {
@@ -376,8 +377,12 @@ export default function openCandleExtension(
   // follows the latest user message, so repeated boundaries never duplicate it.
   // sendMessage, like the workflow notices, so Pi emits it as a live message
   // event; a boundary draft entry would reach the GUI only after the run.
+  // The overflow retry registers first, so this handler sees its `continue`
+  // and waits for the retried answer: a notice sent now would reach the model
+  // as the retry's last message and show above the answer.
+  registerOverflowRetry(pi);
   pi.on("agent_before_settle", async (event, ctx) => {
-    if (event.outcome === "aborted") return;
+    if (event.outcome === "aborted" || event.continue) return;
     if (coordinator.getActiveWorkflowType() !== undefined) return;
     const branch = ctx?.sessionManager?.getBranch?.();
     if (!branch) return;
