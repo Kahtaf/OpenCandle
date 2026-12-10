@@ -29,4 +29,4 @@ Follow AGENTS.md (TDD, CHANGELOG, `graphify update .`). HARD GATE: no router pro
 ## 5. Follow-through
 
 - [ ] 5.1 Add a one-line note to `openspec/changes/forget-command/proposal.md` listing the router-visible saved-state block as a fifth suppression surface for when I4 is scheduled (note only; no implementation).
-- [ ] 5.2 `npm test`, `npx tsc --noEmit`, `npx biome ci .` green; CHANGELOG `[Unreleased]` entries; `graphify update .`; `npx openspec validate saved-state-personalization --strict`.
+- [ ] 5.2 `npm test`, `npx tsc --noEmit`, `npx biome ci .` green; `changelog.d/` entries; `graphify update .`; `npx openspec validate saved-state-personalization --strict`.

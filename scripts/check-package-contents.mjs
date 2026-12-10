@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const deniedDirectorySegments = new Set([
   ".agents",
+  "changelog.d",
   ".claude",
   ".codex",
   "design-inspo",

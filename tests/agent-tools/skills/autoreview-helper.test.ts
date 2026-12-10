@@ -642,7 +642,10 @@ print("ok")
     expect(result.stdout.trim()).toBe("ok");
   });
 
-  function setupSignalRepo(base: string, opts: { suppressed: boolean }): void {
+  function setupSignalRepo(
+    base: string,
+    opts: { suppressed: boolean; changelogPath?: string },
+  ): void {
     git(base, "init", "--quiet");
     git(base, "checkout", "--quiet", "-B", "main");
     git(base, "config", "user.name", "Autoreview Test");
@@ -693,27 +696,31 @@ print("ok")
         join(base, "tests", "unit", "prompts", "policy.test.ts"),
         "// prompt coverage\n",
       );
-      writeFileSync(join(base, "CHANGELOG.md"), "## [Unreleased]\n- fixture change\n");
+      const changelogPath = opts.changelogPath ?? "changelog.d/77-fixture-change.md";
+      mkdirSync(join(base, "changelog.d"), { recursive: true });
+      writeFileSync(join(base, changelogPath), "Fixture change.\n");
       files.push(
         "tests/unit/memory/sqlite.test.ts",
         "tests/unit/prompts/policy.test.ts",
-        "CHANGELOG.md",
+        changelogPath,
       );
     }
     git(base, "add", ...files);
     git(base, "commit", "--quiet", "-m", "feature change");
   }
 
-  function signalFakeCodex(base: string, expectation: "present" | "absent"): string {
+  function signalFakeCodex(base: string, expectation: "present" | "absent" | "any"): string {
     const fakeCodex = join(base, "fake-codex.js");
     const check =
-      expectation === "present"
-        ? `const ids = ["gui-server-trust-boundary", "direct-fetch-bypass", "sqlite-migration", "prompt-routing-fixtures", "changelog-missing"];
+      expectation === "any"
+        ? ""
+        : expectation === "present"
+          ? `const ids = ["gui-server-trust-boundary", "direct-fetch-bypass", "sqlite-migration", "prompt-routing-fixtures", "changelog-missing"];
 if (!stdin.includes("# Diff Signals")) throw new Error("diff signals block missing");
 for (const id of ids) {
   if (!stdin.includes(id)) throw new Error("missing signal: " + id);
 }`
-        : `if (stdin.includes("# Diff Signals")) throw new Error("diff signals block should be absent");`;
+          : `if (stdin.includes("# Diff Signals")) throw new Error("diff signals block should be absent");`;
     writeFileSync(
       fakeCodex,
       `#!/usr/bin/env node
@@ -783,6 +790,40 @@ fs.writeFileSync(outputPath, JSON.stringify(report));
     expect(result.status).toBe(0);
     expect(result.stdout).not.toContain("pre-check signals");
   });
+
+  it.each(["CHANGELOG.md", "changelog.d/README.md"])(
+    "still flags product changes whose only changelog edit is %s",
+    (changelogPath) => {
+      dir = mkdtempSync(join(tmpdir(), "autoreview-signals-changelog-"));
+      setupSignalRepo(dir, { suppressed: true, changelogPath });
+      const fakeCodex = signalFakeCodex(dir, "any");
+
+      const jsonPath = join(dir, "review.json");
+      const result = spawnSync(
+        helperPath,
+        [
+          "--mode",
+          "commit",
+          "--commit",
+          "HEAD",
+          "--codex-bin",
+          fakeCodex,
+          "--no-web-search",
+          "--json-output",
+          jsonPath,
+        ],
+        { cwd: dir, encoding: "utf8" },
+      );
+
+      expect(result.stderr).not.toContain("engine failed");
+      expect(result.status).toBe(0);
+      const json = JSON.parse(readFileSync(jsonPath, "utf8"));
+      expect(json.signals.map((signal: { id: string }) => signal.id)).toEqual([
+        "changelog-missing",
+      ]);
+      expect(json.signals[0].message).toContain("changelog.d/");
+    },
+  );
 
   it("disables diff signals with --diff-signals off", () => {
     dir = mkdtempSync(join(tmpdir(), "autoreview-signals-off-"));
