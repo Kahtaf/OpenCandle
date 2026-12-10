@@ -167,6 +167,69 @@ describe("sessionEntriesToChatEvents", () => {
     ]);
   });
 
+  // Only a reply with visible text, a tool call or an image answers the turn.
+  const emptyReplyCard = {
+    role: "assistant",
+    customType: "opencandle-model-run-failed",
+    text: "Model response ended without visible text or tool calls.",
+  };
+  const emptyReplyThen = (stopReason: "length" | "aborted") =>
+    sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        messageEntry("a1", silentOverflowReply()),
+        compactionEntry("c1", "u1"),
+        messageEntry("a2", { ...assistantMessage(""), content: [], stopReason } as Message),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+  it("keeps the failure card when an empty length reply follows the empty one", () => {
+    expect(transcriptOf(emptyReplyThen("length")).filter((row) => row.text !== "")).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      emptyReplyCard,
+    ]);
+  });
+
+  it("keeps the failure card, not only Run stopped, when an aborted reply follows", () => {
+    expect(transcriptOf(emptyReplyThen("aborted"))).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      emptyReplyCard,
+      {
+        role: "assistant",
+        customType: "opencandle-run-cancelled",
+        text: "Run stopped before it produced an answer.",
+      },
+    ]);
+  });
+
+  it("shows only the answer after OpenCandle retried a silent overflow", () => {
+    // Shape the overflow retry writes: Pi's compaction, then a context edit
+    // that hides the empty reply from the model, then the retried answer.
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        messageEntry("a1", silentOverflowReply()),
+        compactionEntry("c1", "u1"),
+        {
+          type: "context_edit",
+          id: "e1",
+          parentId: "c1",
+          timestamp: new Date().toISOString(),
+          targetId: "a1",
+          replacement: null,
+        } as SessionEntry,
+        messageEntry("a2", assistantMessage("NVDA closed at its last recorded price.")),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    expect(transcriptOf(events)).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      { role: "assistant", customType: undefined, text: "NVDA closed at its last recorded price." },
+    ]);
+  });
+
   it("deduplicates only the assistant failure paired with an explicit failure card", () => {
     const failedAssistant = (): Message =>
       ({
