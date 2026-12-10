@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { MemoryStorage } from "../../../src/memory/storage.js";
-import type { SqlJsStateDatabase } from "../../../src/runtime/sqljs-state-database.js";
 import { createSqlJsStateDatabase } from "../../../src/runtime/sqljs-state-database-node.js";
 
 describe("SqlJsStateDatabase", () => {
@@ -99,8 +98,40 @@ describe("SqlJsStateDatabase", () => {
     }
   });
 
-  it("is structurally assignable as the hosted state adapter", async () => {
-    const database: SqlJsStateDatabase = await createSqlJsStateDatabase();
-    database.close();
+  it("binds statement parameters and reports writes the way better-sqlite3 callers expect", async () => {
+    const database = await createSqlJsStateDatabase();
+    try {
+      database.exec(
+        "CREATE TABLE binding (id INTEGER PRIMARY KEY, label TEXT, flag INTEGER, note TEXT)",
+      );
+      const insert = database.prepare("INSERT INTO binding (label, flag, note) VALUES (?, ?, ?)");
+
+      expect(insert.run("first", true, undefined)).toEqual({ changes: 1, lastInsertRowid: 1 });
+      expect(insert.run("second", false, "kept")).toEqual({ changes: 1, lastInsertRowid: 2 });
+
+      const named = database.prepare(
+        "INSERT INTO binding (label, flag, note) VALUES ($label, $flag, $note)",
+      );
+      expect(named.run({ label: "third", flag: true, note: null })).toEqual({
+        changes: 1,
+        lastInsertRowid: 3,
+      });
+
+      expect(database.prepare("UPDATE binding SET note = ? WHERE flag = ?").run("seen", 1)).toEqual(
+        { changes: 2, lastInsertRowid: 3 },
+      );
+
+      expect(database.prepare("SELECT label, flag, note FROM binding ORDER BY id").all()).toEqual([
+        { label: "first", flag: 1, note: "seen" },
+        { label: "second", flag: 0, note: "kept" },
+        { label: "third", flag: 1, note: "seen" },
+      ]);
+      expect(database.prepare("SELECT label FROM binding WHERE id = ?").get(99)).toBeUndefined();
+      expect(() => database.prepare("SELECT ?").get({ nested: { value: 1 } })).toThrow(
+        "Unsupported SQLite bind parameter: object",
+      );
+    } finally {
+      database.close();
+    }
   });
 });
