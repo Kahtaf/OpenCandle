@@ -32,6 +32,7 @@ const OUTPUT_PRICE = 10;
 const ROUTER_TOKENS = { prompt_tokens: 1_000, completion_tokens: 200 };
 const TOOL_CALL_TOKENS = { prompt_tokens: 3_000, completion_tokens: 50 };
 const ANSWER_TOKENS = { prompt_tokens: 3_500, completion_tokens: 120 };
+const TITLE_TOKENS = { prompt_tokens: 300, completion_tokens: 9 };
 
 const ROUTER_RESPONSE = {
   routeKind: "agent_task",
@@ -54,8 +55,11 @@ function reply(request: ModelChatRequest): ModelScriptedReply {
   if (serialized.includes("routing agent")) {
     return { kind: "text", text: JSON.stringify(ROUTER_RESPONSE), usage: ROUTER_TOKENS };
   }
-  // The session title call reports no usage, so it cannot blur the totals.
-  if (serialized.includes("Write a 4-8 word title")) return { kind: "text", text: "AAPL quote" };
+  // The session title call runs through the router client too; its usage
+  // counts toward the session but is not router usage.
+  if (serialized.includes("Write a 4-8 word title")) {
+    return { kind: "text", text: "AAPL quote", usage: TITLE_TOKENS };
+  }
   if (request.messages.some((message) => message.role === "tool")) {
     return { kind: "text", text: "AAPL is trading at $189.42.", usage: ANSWER_TOKENS };
   }
@@ -130,7 +134,7 @@ describe("runOpenCandleSession usage", () => {
       timeoutMs: 30_000,
     });
 
-    const calls = [ROUTER_TOKENS, TOOL_CALL_TOKENS, ANSWER_TOKENS];
+    const calls = [ROUTER_TOKENS, TITLE_TOKENS, TOOL_CALL_TOKENS, ANSWER_TOKENS];
     const input = calls.reduce((sum, call) => sum + call.prompt_tokens, 0);
     const output = calls.reduce((sum, call) => sum + call.completion_tokens, 0);
     expect(result.usage.total).toEqual({

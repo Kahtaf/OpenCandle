@@ -122,6 +122,13 @@ function suiteRow(suite, record) {
   }
   const { total, router, cases } = record;
   const measured = cases.filter((entry) => entry.usage.measured).length;
+  // A sidecar can exist with nothing measured (every case threw); its zero
+  // counts are not a reading, so they are never shown as tokens or $0.
+  if (!total.measured) {
+    return `| ${suite} | ${cell(
+      `not measured: no case recorded usage (${measured}/${cases.length} cases)`,
+    )} |${` ${DASH} |`.repeat(7)}`;
+  }
   return [
     suite,
     `measured (${measured}/${cases.length} cases)`,
@@ -131,7 +138,7 @@ function suiteRow(suite, record) {
     tokens(total.cacheWrite),
     tokens(total.totalTokens),
     dollars(total.costUsd),
-    router ? dollars(router.costUsd) : DASH,
+    routerCost(router),
   ]
     .map(cell)
     .reduce((line, value) => `${line} ${value} |`, "|");
@@ -139,9 +146,13 @@ function suiteRow(suite, record) {
 
 function caseRow(label, entry) {
   if (!entry.usage.measured) return `| ${cell(label)} | not measured | ${DASH} | ${DASH} |`;
-  return `| ${cell(label)} | ${tokens(entry.usage.totalTokens)} | ${dollars(entry.usage.costUsd)} | ${
-    entry.router ? dollars(entry.router.costUsd) : DASH
-  } |`;
+  return `| ${cell(label)} | ${tokens(entry.usage.totalTokens)} | ${dollars(entry.usage.costUsd)} | ${routerCost(
+    entry.router,
+  )} |`;
+}
+
+function routerCost(router) {
+  return router?.measured ? dollars(router.costUsd) : DASH;
 }
 
 /** Markdown lines for the release summary's "Usage and cost" section. */

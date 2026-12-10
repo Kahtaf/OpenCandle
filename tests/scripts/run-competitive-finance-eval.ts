@@ -84,11 +84,8 @@ import {
 } from "../evals/prompt-policy-assertions.js";
 import type { EvalTrace } from "../evals/types.js";
 import {
-  buildUsageSidecar,
-  NOT_MEASURED,
+  buildCompetitiveUsageSidecar,
   type SessionUsage,
-  type UsageSidecarEntry,
-  usageFromPiUsages,
   writeUsageSidecar,
 } from "../evals/usage.js";
 import { runOpenCandleSession } from "../harness/opencandle-runner.js";
@@ -214,10 +211,11 @@ const openCandleUsage = new Map<string, SessionUsage>();
 const runnerCallUsage = new Map<string, Usage[]>();
 const cliCompetitors = new Map<string, string>();
 
-function openCandleUsageEntries(promptIds: readonly string[]): UsageSidecarEntry[] {
-  return promptIds.map((id) => {
-    const usage = openCandleUsage.get(id);
-    return { id, usage: usage?.total ?? NOT_MEASURED, router: usage?.router };
+function competitiveUsageSidecar(promptIds: readonly string[]) {
+  return buildCompetitiveUsageSidecar(promptIds, {
+    openCandle: openCandleUsage,
+    runnerCalls: runnerCallUsage,
+    cliCompetitors,
   });
 }
 
@@ -249,10 +247,7 @@ if (process.env.OPENCANDLE_COMPETITIVE_ASSERTIONS_ONLY === "1") {
   );
   if (completionPath) console.log(`Completion report: ${completionPath}`);
   const usagePath = writeUsageSidecar(
-    buildUsageSidecar(
-      "competitive:frozen",
-      openCandleUsageEntries(frozenPanel.map((prompt) => prompt.id)),
-    ),
+    competitiveUsageSidecar(frozenPanel.map((prompt) => prompt.id)),
   );
   if (usagePath) console.log(`Usage sidecar: ${usagePath}`);
   process.exit(completionCases.every((testCase) => testCase.status === "passed") ? 0 : 1);
@@ -512,20 +507,7 @@ if (frozenPanel) {
   if (completionPath) {
     console.log(`Completion report: ${completionPath}`);
     const usagePath = writeUsageSidecar(
-      buildUsageSidecar(
-        "competitive:frozen",
-        openCandleUsageEntries(prompts.slice(0, promptCount).map((prompt) => prompt.id)),
-        {
-          other: [...runnerCallUsage].map(([id, usages]) => ({
-            id,
-            usage: usageFromPiUsages(usages),
-          })),
-          notMeasured: [...cliCompetitors].map(([id, provider]) => ({
-            id: `competitor:${id}`,
-            reason: `${provider} CLI does not report token usage`,
-          })),
-        },
-      ),
+      competitiveUsageSidecar(prompts.slice(0, promptCount).map((prompt) => prompt.id)),
     );
     if (usagePath) console.log(`Usage sidecar: ${usagePath}`);
     const metadataPath = writeCompetitorSkipMetadata(

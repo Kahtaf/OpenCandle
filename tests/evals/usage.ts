@@ -1,5 +1,6 @@
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
 import { COMPLETION_REPORT_PATH_ENV } from "./completion-report.js";
 
@@ -39,11 +40,15 @@ export const NOT_MEASURED: EvalUsage = Object.freeze({
   costUsd: 0,
 });
 
-/** From Pi's `AgentSession.getSessionStats()`. */
+/**
+ * From Pi's `AgentSession.getSessionStats()`. A session that recorded no
+ * tokens and no cost made no model call that reported usage: not measured.
+ */
 export function usageFromSessionStats(stats: {
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
   cost: number;
 }): EvalUsage {
+  if (stats.tokens.total <= 0 && stats.cost <= 0) return NOT_MEASURED;
   return {
     measured: true,
     inputTokens: stats.tokens.input,
@@ -84,6 +89,15 @@ export function sumUsage(records: readonly EvalUsage[]): EvalUsage {
     total.costUsd += record.costUsd;
   }
   return total;
+}
+
+/**
+ * A suite whose every call is a router call (router-live): its usage is its
+ * router usage, measured only when a router response reported some.
+ */
+export function routerCallsEntry(id: string, usages: readonly Usage[]): UsageSidecarEntry {
+  const usage = usageFromPiUsages(usages);
+  return { id, usage, router: usage };
 }
 
 export const USAGE_SIDECAR_VERSION = 1;
@@ -266,4 +280,113 @@ function isBoundedString(value: unknown, max: number): value is string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** What the competitive runner recorded while it ran. */
+export interface CompetitiveUsageRecord {
+  /** OpenCandle's session usage per prompt id. */
+  openCandle: ReadonlyMap<string, SessionUsage>;
+  /** The runner's own model calls by purpose (prompt generation, judge, API competitors). */
+  runnerCalls: ReadonlyMap<string, readonly Usage[]>;
+  /** Competitors that ran as CLIs, by id, with the provider label. */
+  cliCompetitors: ReadonlyMap<string, string>;
+}
+
+/** The competitive suite's sidecar: one case per prompt, in panel order. */
+export function buildCompetitiveUsageSidecar(
+  promptIds: readonly string[],
+  record: CompetitiveUsageRecord,
+): UsageSidecar {
+  return buildUsageSidecar(
+    "competitive:frozen",
+    promptIds.map((id) => {
+      const usage = record.openCandle.get(id);
+      return {
+        id,
+        usage: usage?.total ?? NOT_MEASURED,
+        ...(usage ? { router: usage.router } : {}),
+      };
+    }),
+    {
+      other: [...record.runnerCalls].map(([id, usages]) => ({
+        id,
+        usage: usageFromPiUsages(usages),
+      })),
+      notMeasured: [...record.cliCompetitors].map(([id, provider]) => ({
+        id: `competitor:${id}`,
+        reason: `${provider} CLI does not report token usage`,
+      })),
+    },
+  );
+}
+
+/**
+ * The `cases` suite runs each eval file in its own Vitest worker, so each
+ * file writes its entries to a fragment and the evals project's global
+ * teardown merges them into the one sidecar.
+ */
+function usageFragmentDir(env: NodeJS.ProcessEnv): string | null {
+  const completionPath = env[COMPLETION_REPORT_PATH_ENV]?.trim();
+  return completionPath ? `${usageSidecarPath(completionPath)}.parts` : null;
+}
+
+/** Write one eval file's case usage as a fragment; logged, never thrown. */
+export function writeUsageFragment(
+  entries: readonly UsageSidecarEntry[],
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const dir = usageFragmentDir(env);
+  if (!dir) return null;
+  const path = join(dir, `${process.pid}-${randomUUID()}.json`);
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${path}.tmp`, JSON.stringify(entries), "utf-8");
+    renameSync(`${path}.tmp`, path);
+    return path;
+  } catch (error) {
+    console.warn(`usage fragment not written: ${errorMessage(error)}`);
+    return null;
+  }
+}
+
+/** Remove fragments a previous run left behind. */
+export function clearUsageFragments(env: NodeJS.ProcessEnv = process.env): void {
+  const dir = usageFragmentDir(env);
+  if (dir) rmSync(dir, { recursive: true, force: true });
+}
+
+/**
+ * Merge every fragment into the suite's sidecar and remove them. A fragment
+ * that cannot be read is skipped with a warning; usage never fails a run.
+ */
+export function mergeUsageFragments(
+  suite: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const dir = usageFragmentDir(env);
+  if (!dir) return null;
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((name) => name.endsWith(".json"));
+  } catch {
+    // No eval file ran a case (a listing pass): there is no usage to write.
+    return null;
+  }
+  const entries: UsageSidecarEntry[] = [];
+  for (const name of names.sort()) {
+    try {
+      const parsed = parseEntries(JSON.parse(readFileSync(join(dir, name), "utf-8")));
+      if (!parsed) throw new Error("malformed entries");
+      entries.push(...parsed);
+    } catch (error) {
+      console.warn(`usage fragment ${name} skipped: ${errorMessage(error)}`);
+    }
+  }
+  const path = writeUsageSidecar(buildUsageSidecar(suite, entries), env);
+  rmSync(dir, { recursive: true, force: true });
+  return path;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

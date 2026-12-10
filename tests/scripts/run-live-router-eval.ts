@@ -33,8 +33,8 @@ import {
 import { stripNonContract } from "../evals/router-live-contract.js";
 import {
   buildUsageSidecar,
+  routerCallsEntry,
   type UsageSidecarEntry,
-  usageFromPiUsages,
   writeUsageSidecar,
 } from "../evals/usage.js";
 
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
         client,
       );
     } catch (err) {
-      usageEntries.push(routerUsageEntry(name, fixtureUsages));
+      usageEntries.push(routerCallsEntry(name, fixtureUsages));
       const reason = err instanceof Error ? err.message : String(err);
       failures.push({
         name,
@@ -147,7 +147,7 @@ async function main(): Promise<void> {
     }
     const elapsed = Date.now() - start;
     latencies.push(elapsed);
-    usageEntries.push(routerUsageEntry(name, fixtureUsages));
+    usageEntries.push(routerCallsEntry(name, fixtureUsages));
 
     const contract = {
       slotKeys: Object.keys(data.expectedRouterOutput.slots ?? {}),
@@ -199,12 +199,6 @@ async function main(): Promise<void> {
   if (passRate < 1.0) {
     process.exitCode = 1;
   }
-}
-
-/** Every router-live call is a router call, so the case's usage is its router usage. */
-function routerUsageEntry(id: string, usages: readonly Usage[]): UsageSidecarEntry {
-  const usage = { ...usageFromPiUsages(usages), measured: true };
-  return { id, usage, router: usage };
 }
 
 function truncateReason(reason: string): string {

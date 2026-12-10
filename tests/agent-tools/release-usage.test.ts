@@ -90,6 +90,31 @@ describe("collectReleaseUsage", () => {
     expect(collectReleaseUsage("nope").product.status).toBe("not_measured");
   });
 
+  it("rejects a negative count anywhere in a suite's usage", () => {
+    const negative = { ...usage(1, 1, 0.1), outputTokens: -5 };
+    const collected = collectReleaseUsage({
+      ...RAW,
+      product: { ...RAW.product, total: negative },
+      "router-live": {
+        ...RAW["router-live"],
+        cases: [{ id: "001.json", usage: usage(1, 1, 0.1), router: { ...negative } }],
+      },
+      "competitive:frozen": {
+        ...RAW["competitive:frozen"],
+        other: [{ id: "judge", usage: negative }],
+      },
+    });
+    expect(collected.product).toEqual({ status: "invalid", reason: "malformed usage record" });
+    expect(collected["router-live"]).toEqual({
+      status: "invalid",
+      reason: "malformed usage record",
+    });
+    expect(collected["competitive:frozen"]).toEqual({
+      status: "invalid",
+      reason: "malformed usage record",
+    });
+  });
+
   it("does not carry fields or reasons it does not know", () => {
     const collected = collectReleaseUsage({
       ...RAW,
@@ -123,6 +148,48 @@ describe("renderUsageMarkdown", () => {
       "- competitor:claude: not measured (acpx/claude CLI does not report token usage)",
     );
     expect(markdown).not.toContain("### router-live per case");
+  });
+
+  // Every product case threw: the sidecar exists but recorded no usage.
+  it("shows a suite that recorded no usage as not measured, never as zero cost", () => {
+    const markdown = renderUsageMarkdown(
+      collectReleaseUsage({
+        ...RAW,
+        product: {
+          status: "measured",
+          cases: [
+            { id: "threw-1", usage: NOT_MEASURED },
+            { id: "threw-2", usage: NOT_MEASURED },
+          ],
+          other: [],
+          notMeasured: [],
+          total: NOT_MEASURED,
+          router: NOT_MEASURED,
+        },
+      }),
+    ).join("\n");
+    expect(markdown).toContain(
+      "| product | not measured: no case recorded usage (0/2 cases) | – | – | – | – | – | – | – |",
+    );
+    expect(markdown).not.toContain("$0.0000");
+    expect(markdown).toContain("| threw-1 | not measured | – | – |");
+  });
+
+  it("shows an unmeasured router share as a dash, not $0", () => {
+    const markdown = renderUsageMarkdown(
+      collectReleaseUsage({
+        ...RAW,
+        product: {
+          ...RAW.product,
+          cases: [{ id: "quote-check", usage: usage(12_000, 800, 0.0123), router: NOT_MEASURED }],
+          router: NOT_MEASURED,
+        },
+      }),
+    ).join("\n");
+    expect(markdown).toContain(
+      "| product | measured (1/1 cases) | 12,000 | 800 | 0 | 0 | 12,800 | $0.0123 | – |",
+    );
+    expect(markdown).toContain("| quote-check | 12,800 | $0.0123 | – |");
   });
 
   it("escapes table-breaking characters in case ids", () => {

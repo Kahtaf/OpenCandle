@@ -215,7 +215,7 @@ function readSessionUsage(
     );
   return {
     total: usageFromSessionStats(session.getSessionStats()),
-    router: { ...usageFromPiUsages(routerUsages), measured: true },
+    router: usageFromPiUsages(routerUsages),
   };
 }
 

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,10 +13,12 @@ import {
   DEFAULT_OPTIONAL_CASE_IDS,
   type ExpectedCaseIds,
   listVitestCaseIds,
+  MAX_USAGE_SIDECAR_BYTES,
   normalizeExpectedCaseIds,
   type ReleaseEvidenceDeps,
   type ReleaseSuiteExecution,
   type ReleaseSuiteRequest,
+  readSuiteUsage,
   releaseArgumentProblem,
   runReleaseWithEvidence,
 } from "../../scripts/release-eval-evidence.js";
@@ -837,6 +839,22 @@ describe("release eval usage (descriptive only)", () => {
     expect(outcome.exitCode).toBe(1);
     const summary = JSON.parse(readFileSync(outcome.summaryPath, "utf-8"));
     expect(summary.usage.product.status).toBe("measured");
+  });
+
+  it("reports an oversized usage sidecar as invalid without reading it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-usage-oversize-"));
+    const completionPath = join(dir, "product.completion.json");
+    writeFileSync(join(dir, "product.usage.json"), " ".repeat(MAX_USAGE_SIDECAR_BYTES + 1));
+    const readTextFile = vi.fn((path: string) => readFileSync(path, "utf-8"));
+    try {
+      expect(readSuiteUsage("product", completionPath, readTextFile)).toEqual({
+        status: "invalid",
+        reason: `usage sidecar is larger than ${MAX_USAGE_SIDECAR_BYTES} bytes`,
+      });
+      expect(readTextFile).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

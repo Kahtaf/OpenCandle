@@ -22,6 +22,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -486,6 +487,9 @@ function readCompetitorMetadata(
   }
 }
 
+/** Far above a full sidecar (1000 entries per list); anything larger is not usage. */
+export const MAX_USAGE_SIDECAR_BYTES = 4 * 1024 * 1024;
+
 export type SuiteUsageRecord =
   | ({ status: "measured" } & Omit<UsageSidecar, "version" | "suite">)
   | { status: "not_measured" | "invalid"; reason: string };
@@ -499,10 +503,19 @@ export function readSuiteUsage(
   suite: ReleaseSuiteId,
   completionPath: string,
   readTextFile: (path: string) => string,
+  fileSize: (path: string) => number = (path) => statSync(path).size,
 ): SuiteUsageRecord {
+  const path = usageSidecarPath(completionPath);
   let raw: string;
   try {
-    raw = readTextFile(usageSidecarPath(completionPath));
+    // Checked before reading, so a runaway sidecar is never loaded whole.
+    if (fileSize(path) > MAX_USAGE_SIDECAR_BYTES) {
+      return {
+        status: "invalid",
+        reason: `usage sidecar is larger than ${MAX_USAGE_SIDECAR_BYTES} bytes`,
+      };
+    }
+    raw = readTextFile(path);
   } catch {
     return { status: "not_measured", reason: "no usage sidecar" };
   }
