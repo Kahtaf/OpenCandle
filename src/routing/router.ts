@@ -607,7 +607,7 @@ export function postProcessRouterOutput(
   // ("etf_only" for "etf_focused") drift saved preferences and slot
   // consumers onto private vocabularies; canonicalize before the echo
   // suppression below so restatements still match the profile.
-  next = canonicalizeAssetScopeVocabulary(withLastingPreferenceUpdates(next));
+  next = canonicalizeAssetScopeVocabulary(withLastingPreferenceUpdates(next, output.entities));
 
   // A preference update that restates the saved profile value is an echo,
   // not a change; writing it pollutes preference provenance (the
@@ -2157,11 +2157,18 @@ function knownAppliesTo(raw: unknown): PreferenceAppliesTo | undefined {
 
 /**
  * A scope or horizon the router says applies to future requests is saved
- * from its entity value when the router emitted no update for that key.
- * Updates for a scope or horizon for this request only were already dropped.
+ * from the router's own entity value when it emitted no update for that key.
+ * The value comes from `routerEntities`, before deterministic extraction
+ * replaces it with this request's override ("10 years from now on, but this
+ * one for 6 months" saves 10 years). Updates for a scope or horizon for this
+ * request only were already dropped.
  */
-function withLastingPreferenceUpdates(output: RouterOutput): RouterOutput {
-  const { assetScope, assetScopeAppliesTo, timeHorizon, timeHorizonAppliesTo } = output.entities;
+function withLastingPreferenceUpdates(
+  output: RouterOutput,
+  routerEntities: RouterOutput["entities"],
+): RouterOutput {
+  const { assetScopeAppliesTo, timeHorizonAppliesTo } = output.entities;
+  const { assetScope, timeHorizon } = routerEntities;
   let updates = output.preference_updates;
   const hasKey = (key: string) => updates.some((update) => update.key === key);
   if (assetScopeAppliesTo === "future_requests" && assetScope && !hasKey("asset_scope")) {

@@ -4759,6 +4759,19 @@ describe("lasting asset-scope and horizon preferences from the router (#374 veri
     expect(result.preference_updates).toEqual([]);
   });
 
+  it("saves the router's lasting horizon, not this request's override of it", async () => {
+    const result = await preferenceRoute(
+      "Going forward, assume a 10 year horizon for my portfolios, but build this one for 6 months with $20000",
+      { timeHorizon: "10y", timeHorizonAppliesTo: "future_requests" },
+      [],
+    );
+
+    expect(result.entities.timeHorizon).not.toBe("10y");
+    expect(result.preference_updates).toEqual([
+      { key: "time_horizon", value: "10y", confidence: "high", source: "inferred" },
+    ]);
+  });
+
   it("saves a time horizon the router marks as lasting", async () => {
     const update = { key: "time_horizon", value: "10y", confidence: "high", source: "inferred" };
     const result = await preferenceRoute(
