@@ -3,6 +3,7 @@ import { runWithStaleMetadata } from "../infra/cache.js";
 import { HttpError } from "../infra/http-client.js";
 import { redactSecretText } from "../infra/secret-redaction.js";
 import type { ProviderResult } from "../runtime/evidence.js";
+import { recordProviderOutcome } from "../runtime/provider-outcomes.js";
 import { getProviderTracker } from "../runtime/run-context.js";
 import { InvalidSymbolError, SymbolDataError } from "./errors.js";
 import { ExternalToolError, ExternalToolNotInstalled } from "./external-tool-error.js";
@@ -24,6 +25,11 @@ import { ProviderCredentialError } from "./provider-credential-error.js";
  *
  * After a successful provider call, propagates stale cache metadata recorded
  * in the current provider call's async scope.
+ *
+ * Each call records its outcome for the executing tool call (see
+ * `runtime/provider-outcomes.ts`): ok, rate limited, or unavailable. A symbol
+ * the provider rejected or a missing local setup is not an outage and
+ * records nothing.
  */
 export async function wrapProvider<T>(
   providerId: string,
@@ -32,6 +38,11 @@ export async function wrapProvider<T>(
   const tracker = getProviderTracker();
 
   if (tracker?.isCircuitOpen(providerId)) {
+    recordProviderOutcome({
+      provider: providerId,
+      status: "unavailable",
+      reason: "provider_circuit_open",
+    });
     return {
       status: "unavailable",
       reason: "provider_circuit_open",
@@ -42,6 +53,7 @@ export async function wrapProvider<T>(
   try {
     const { value: data, cache } = await runWithStaleMetadata(fn);
     const timestamp = cache ? new Date(cache.cachedAt).toISOString() : new Date().toISOString();
+    recordProviderOutcome({ provider: providerId, status: "ok" });
     return {
       status: "ok",
       data,
@@ -80,14 +92,17 @@ export async function wrapProvider<T>(
     // throttling us, not down. Report it, but keep the circuit closed so the
     // run's later calls still reach the provider.
     if (error instanceof HttpError && error.status === 429) {
+      const reason = `rate limited: ${redactSecretText(error.message)}`;
+      recordProviderOutcome({ provider: providerId, status: "rate_limited", reason });
       return {
         status: "unavailable",
-        reason: `rate limited: ${redactSecretText(error.message)}`,
+        reason,
         provider: providerId,
       };
     }
     tracker?.recordFailure(providerId);
     const reason = error instanceof Error ? redactSecretText(error.message) : "unknown_error";
+    recordProviderOutcome({ provider: providerId, status: "unavailable", reason });
     return {
       status: "unavailable",
       reason,

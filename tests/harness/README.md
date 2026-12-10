@@ -153,6 +153,7 @@ Currently-emitted `customType`s:
 | `opencandle-validation`            | Synthesis-output validation result against tool evidence.               |
 | `opencandle-workflow-event`        | Workflow lifecycle event (e.g. validation passed/failed).               |
 | `opencandle-analyst-step`          | Parsed (or parse-failed) structured analyst/debate step output.          |
+| `opencandle-provider-outcomes`     | Provider outcomes of a tool call in which a provider failed.             |
 
 The capture is wildcard (`opencandle-*`), so new extension-authored entries of
 `type: "custom"` appear in `customEntries` automatically without harness edits.

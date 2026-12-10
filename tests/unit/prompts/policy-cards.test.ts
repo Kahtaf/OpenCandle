@@ -108,6 +108,22 @@ describe("policy cards", () => {
     ).toBe("");
   });
 
+  it("requires a risks section for every options education answer, not only strategies", () => {
+    const options = getPolicyCard("concept_options_education").content;
+    expect(options).toContain(
+      "Every options education answer, including single-concept explainers of Greeks, pricing, or mechanics, needs a section headed Main risks",
+    );
+  });
+
+  it("gives forward-looking macro answers a place for the fetched values", () => {
+    const macro = getPolicyCard("macro_allocation_review").content;
+    expect(macro).toContain("Bottom line, Current backdrop, Scenario split");
+    expect(macro).toContain(
+      "state each fetched value that bears on the question with its observation date",
+    );
+    expect(macro).toContain("never list a fetched series only as something to watch");
+  });
+
   it("covers judged education gaps in targeted concept subtype cards", () => {
     const inflation = getPolicyCard("concept_inflation_cash_education").content;
     const options = getPolicyCard("concept_options_education").content;
