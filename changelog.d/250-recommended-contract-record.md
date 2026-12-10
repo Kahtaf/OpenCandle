@@ -1,0 +1,1 @@
+Protective-put and covered-call answers now end with a short recommended-contract table that is checked against the option chains OpenCandle actually fetched, so a contract it never looked up is corrected before you see it.

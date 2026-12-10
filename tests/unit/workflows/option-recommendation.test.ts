@@ -1,0 +1,192 @@
+import { describe, expect, it } from "vitest";
+import type { EvidenceRecord } from "../../../src/runtime/evidence.js";
+import type { PromptValidationContext } from "../../../src/runtime/prompt-step.js";
+import {
+  createOptionRecommendationValidation,
+  OPTION_RECOMMENDATION_ENTRY,
+  parseOptionRecommendation,
+} from "../../../src/workflows/option-recommendation.js";
+
+const EXPIRY = "2026-12-18";
+
+function chainEvidence(
+  symbol: string,
+  puts: number[],
+  calls: number[] = [],
+  outcome: "ok" | "error" | "unavailable" = "ok",
+): EvidenceRecord {
+  return {
+    label: "tool:get_option_chain",
+    value: {
+      tool: "get_option_chain",
+      outcome,
+      optionChain: { symbol, expiration: EXPIRY, puts, calls },
+    },
+    provenance: { source: "computed" },
+  };
+}
+
+function context(current: EvidenceRecord[], prior: EvidenceRecord[] = []): PromptValidationContext {
+  return { stepType: "rank_and_present", currentEvidence: current, priorEvidence: prior };
+}
+
+function table(...rows: string[]): string {
+  return [
+    "Recommended contract:",
+    "| Role | Underlying | Type | Strike | Expiry |",
+    "| --- | --- | --- | --- | --- |",
+    ...rows,
+  ].join("\n");
+}
+
+const putValidation = createOptionRecommendationValidation({
+  strategy: "protective_put",
+  ownedSymbol: "XYZ",
+});
+
+describe("parseOptionRecommendation", () => {
+  it("reads the primary and alternative contracts from the record table", () => {
+    const parsed = parseOptionRecommendation(
+      `Ranked puts above.\n\n${table(
+        "| Primary | XYZ | put | $95.00 | 2026-12-18 |",
+        "| Alternative | IDX | Put | 430 | 2026-12-18 |",
+      )}`,
+    );
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.contracts).toEqual([
+      { role: "primary", underlying: "XYZ", type: "put", strike: 95, expiry: EXPIRY },
+      { role: "alternative", underlying: "IDX", type: "put", strike: 430, expiry: EXPIRY },
+    ]);
+  });
+
+  it("reads an explicit no-contract statement", () => {
+    const parsed = parseOptionRecommendation(
+      "No contract recommended: every fetched quote had zero bid and ask.",
+    );
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.contracts).toEqual([]);
+    expect(parsed.noContractReason).toBe("every fetched quote had zero bid and ask.");
+  });
+
+  it.each([
+    ["no record at all", "Buy the 95 put."],
+    [
+      "two primaries",
+      table(
+        "| Primary | XYZ | put | 95 | 2026-12-18 |",
+        "| Primary | XYZ | put | 100 | 2026-12-18 |",
+      ),
+    ],
+    ["no primary", table("| Alternative | XYZ | put | 95 | 2026-12-18 |")],
+    ["an unknown role", table("| Best | XYZ | put | 95 | 2026-12-18 |")],
+    ["a non-option type", table("| Primary | XYZ | straddle | 95 | 2026-12-18 |")],
+    ["a moneyness label for a strike", table("| Primary | XYZ | put | ATM | 2026-12-18 |")],
+    ["a non-ISO expiry", table("| Primary | XYZ | put | 95 | Dec 18 |")],
+    ["a sentence for an underlying", table("| Primary | your shares | put | 95 | 2026-12-18 |")],
+    ["an empty table", table()],
+    [
+      "both a table and a no-contract statement",
+      `${table("| Primary | XYZ | put | 95 | 2026-12-18 |")}\nNo contract recommended: none.`,
+    ],
+    [
+      "two record tables",
+      `${table("| Primary | XYZ | put | 95 | 2026-12-18 |")}\n\n${table("| Primary | XYZ | put | 100 | 2026-12-18 |")}`,
+    ],
+  ])("rejects %s", (_name, text) => {
+    expect(parseOptionRecommendation(text).errors.length).toBeGreaterThan(0);
+  });
+});
+
+describe("option recommendation validation", () => {
+  it("accepts a primary contract found in a fetched chain", () => {
+    const text = table("| Primary | XYZ | put | 95 | 2026-12-18 |");
+    expect(putValidation.validate(text, context([chainEvidence("XYZ", [95, 100])]))).toEqual([]);
+  });
+
+  it("grounds against chains fetched in earlier steps too", () => {
+    const text = table(
+      "| Primary | XYZ | put | 95 | 2026-12-18 |",
+      "| Alternative | IDX | put | 430 | 2026-12-18 |",
+    );
+    expect(
+      putValidation.validate(
+        text,
+        context([chainEvidence("IDX", [430])], [chainEvidence("XYZ", [95])]),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["a strike the chain does not list", "| Primary | XYZ | put | 97 | 2026-12-18 |"],
+    ["an expiry that was not fetched", "| Primary | XYZ | put | 95 | 2026-12-24 |"],
+    ["an underlying whose chain was not fetched", "| Primary | IDX | put | 95 | 2026-12-18 |"],
+    ["a call strike that only exists as a put", "| Primary | XYZ | call | 95 | 2026-12-18 |"],
+  ])("rejects %s", (_name, row) => {
+    const errors = putValidation.validate(table(row), context([chainEvidence("XYZ", [95])]));
+    expect(errors.join(" ")).toContain("not in any option chain fetched");
+  });
+
+  it("rejects an ungrounded alternative contract", () => {
+    const text = table(
+      "| Primary | XYZ | put | 95 | 2026-12-18 |",
+      "| Alternative | IDX | put | 430 | 2026-12-18 |",
+    );
+    expect(putValidation.validate(text, context([chainEvidence("XYZ", [95])]))).not.toEqual([]);
+  });
+
+  it("does not ground against a failed chain fetch", () => {
+    const text = table("| Primary | XYZ | put | 95 | 2026-12-18 |");
+    expect(
+      putValidation.validate(text, context([chainEvidence("XYZ", [95], [], "error")])),
+    ).not.toEqual([]);
+    expect(putValidation.validate(text)).not.toEqual([]);
+  });
+
+  it("accepts a no-contract statement without any fetched chain", () => {
+    expect(putValidation.validate("No contract recommended: the chain was unavailable.")).toEqual(
+      [],
+    );
+  });
+
+  it("records the validated primary and alternatives without judging the underlying", () => {
+    const text = table(
+      "| Primary | IDX | put | 430 | 2026-12-18 |",
+      "| Alternative | XYZ | put | 95 | 2026-12-18 |",
+    );
+    const ctx = context([chainEvidence("XYZ", [95]), chainEvidence("IDX", [430])]);
+    expect(putValidation.validate(text, ctx)).toEqual([]);
+    expect(putValidation.record?.(text, ctx)).toEqual({
+      customType: OPTION_RECOMMENDATION_ENTRY,
+      data: {
+        strategy: "protective_put",
+        ownedSymbol: "XYZ",
+        primary: { role: "primary", underlying: "IDX", type: "put", strike: 430, expiry: EXPIRY },
+        alternatives: [
+          { role: "alternative", underlying: "XYZ", type: "put", strike: 95, expiry: EXPIRY },
+        ],
+      },
+    });
+  });
+
+  it("records a no-contract answer with its reason", () => {
+    const text = "No contract recommended: no usable quotes.";
+    expect(putValidation.record?.(text, context([]))).toEqual({
+      customType: OPTION_RECOMMENDATION_ENTRY,
+      data: {
+        strategy: "protective_put",
+        ownedSymbol: "XYZ",
+        primary: null,
+        alternatives: [],
+        noContractReason: "no usable quotes.",
+      },
+    });
+  });
+
+  it("asks the repair to fix the record from fetched contracts only", () => {
+    const repair = putValidation.repairPrompt(["Recommended contract XYZ put 97 is missing"]);
+    expect(repair).toContain("Recommended contract XYZ put 97 is missing");
+    expect(repair).toContain("| Role | Underlying | Type | Strike | Expiry |");
+    expect(repair).toContain("No contract recommended:");
+    expect(repair).toContain("Do not make new tool calls");
+  });
+});

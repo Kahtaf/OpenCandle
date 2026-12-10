@@ -46,7 +46,9 @@ function validate(text: string, shares = 375) {
     validation,
     "protective-put synthesis must enforce owned versus covered quantities",
   ).toBeDefined();
-  return validation?.validate(text) ?? [];
+  // The contract record (#250) is validated separately; state that no contract
+  // is recommended so these cases check only the sizing contract.
+  return validation?.validate(`${text}\nNo contract recommended: sizing fixture.`) ?? [];
 }
 
 describe("protective-put workflow financial contract", () => {
@@ -180,7 +182,12 @@ ${unavailable}`;
       expect(step.prompt).toContain("75 shares");
       expect(step.prompt).toContain("25 shares");
     }
-    expect(workflow(375, "covered_call").steps[1].outputValidation).toBeUndefined();
+    // A covered call checks only the contract record, never put sizing.
+    expect(
+      workflow(375, "covered_call").steps[1].outputValidation?.validate(
+        "No contract recommended: no quotes.",
+      ),
+    ).toEqual([]);
   });
 });
 

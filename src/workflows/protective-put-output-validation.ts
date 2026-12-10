@@ -100,7 +100,7 @@ Stock P/L = ${ownedShares} owned shares × (price at expiry − stock mark). Put
 Do not state dollar profit/loss for a price scenario in prose or other tables; describe the floor as a price (strike, strike minus premium), not as a dollar gain or loss.`;
 }
 
-interface MarkdownTable {
+export interface MarkdownTable {
   headers: string[];
   rows: Array<{ line: number; cells: string[] }>;
 }
@@ -114,7 +114,7 @@ function cells(line: string): string[] {
     .map((cell) => cell.trim().replace(/\*\*|__/g, ""));
 }
 /** Consecutive pipe lines form one table: a lower-cased header row, then body rows. */
-function markdownTables(lines: string[]): MarkdownTable[] {
+export function markdownTables(lines: string[]): MarkdownTable[] {
   const tables: MarkdownTable[] = [];
   for (let index = 0; index < lines.length; index += 1) {
     if (!lines[index].includes("|")) continue;
