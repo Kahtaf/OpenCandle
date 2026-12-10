@@ -1,5 +1,6 @@
 import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { parseSessionEntries } from "./session-entries.js";
 
 export interface DashboardState {
   knownSymbols: string[];
@@ -69,7 +70,7 @@ export function projectDashboard(
   let pendingAttachmentCount: number | undefined;
   let pendingAttachmentUserSeen = false;
 
-  for (const entry of entries) {
+  for (const entry of parseSessionEntries(entries)) {
     if (entry.type === "message") {
       projectMessage(state, entry.message as Message, entry.timestamp, sessionId);
       const message = entry.message as Message;

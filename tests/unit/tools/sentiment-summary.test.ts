@@ -453,13 +453,12 @@ describe("get_sentiment_summary tool", () => {
         provider: "exa",
       },
     } as any);
-    // The ticker extractor does not take suffixed symbols, so XYZ serves the London chart.
-    await quoteFromYahooCharts({ XYZ: vodChartFixture });
+    await quoteFromYahooCharts({ "VOD.L": vodChartFixture });
 
-    const result = await sentimentSummaryTool.execute("call-price-gbp", { query: "XYZ" });
+    const result = await sentimentSummaryTool.execute("call-price-gbp", { query: "VOD.L" });
     const text = result.content[0].text;
 
-    expect(mockedGetQuote).toHaveBeenCalledWith("XYZ");
+    expect(mockedGetQuote).toHaveBeenCalledWith("VOD.L");
     expect(text).toContain("VOD.L: GBP 1.08 (-0.41%)");
     expect(text).not.toContain("$1.08");
   });

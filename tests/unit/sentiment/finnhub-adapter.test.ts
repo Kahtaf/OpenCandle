@@ -103,6 +103,15 @@ describe("FinnhubAdapter", () => {
       expect(result).toContain("MSFT");
     });
 
+    it("keeps an exchange suffix on a listing symbol", async () => {
+      const { extractTickersFromQuery } = await import(
+        "../../../src/sentiment/adapters/finnhub.js"
+      );
+      expect(extractTickersFromQuery("sentiment on VOD.L today")).toEqual(["VOD.L"]);
+      expect(extractTickersFromQuery("Is BRK-B bullish?")).toEqual(["BRK-B"]);
+      expect(extractTickersFromQuery("VOD.L vs AAPL.")).toEqual(["VOD.L", "AAPL"]);
+    });
+
     it("caps at 3 tickers", async () => {
       const { extractTickersFromQuery } = await import(
         "../../../src/sentiment/adapters/finnhub.js"

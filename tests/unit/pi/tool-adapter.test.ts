@@ -8,6 +8,7 @@ import {
   READ_ONLY_TOOL_NAMES,
 } from "../../../src/pi/tool-adapter.js";
 import { getAllTools } from "../../../src/tools/index.js";
+import { leaksKey, thrownSecretForms } from "../../helpers/thrown-secret-forms.js";
 
 describe("tool adapter", () => {
   it("maps an OpenCandle tool to a Pi tool with the same public shape", async () => {
@@ -339,6 +340,22 @@ describe("tool output secret redaction", () => {
     expect((error as Error).message).not.toContain("TESTDEMOKEY");
   });
 
+  it.each(thrownSecretForms(FAKE_FINNHUB_KEY).map((form) => [form.name, form] as const))(
+    "strips a configured key from %s",
+    async (_name, form) => {
+      const thrown = await toolReturning(form.execute)
+        .execute("call-8", {}, undefined, undefined, {} as never)
+        .then(
+          () => undefined,
+          (reason: unknown) => reason,
+        );
+
+      expect(thrown).toBeDefined();
+      expect(leaksKey(thrown, FAKE_FINNHUB_KEY)).toBe(false);
+      form.check(thrown);
+    },
+  );
+
   it("strips a configured key from tool content and details", async () => {
     const tool = toolReturning(() =>
       Promise.resolve({
@@ -366,7 +383,51 @@ describe("tool output secret redaction", () => {
     expect(result).toEqual(output);
   });
 
-  it("keeps class instances in details as they are", async () => {
+  it("strips a configured key from partial results a tool streams through onUpdate", async () => {
+    const tool = agentToolToPiTool({
+      name: "fake_tool",
+      label: "Fake Tool",
+      description: "A fake tool for redaction tests",
+      parameters: Type.Object({}),
+      execute: (async (
+        _id: string,
+        _params: unknown,
+        _signal: unknown,
+        onUpdate?: (partial: unknown) => void,
+      ) => {
+        onUpdate?.({
+          content: [{ type: "text", text: `partial from key ${FAKE_FINNHUB_KEY}` }],
+          details: { progress: `token=${FAKE_FINNHUB_KEY}` },
+        });
+        return { content: [{ type: "text", text: "done" }], details: {} };
+      }) as never,
+    });
+    const updates: unknown[] = [];
+
+    await tool.execute("call-6", {}, undefined, (partial) => updates.push(partial), {} as never);
+
+    expect(updates).toHaveLength(1);
+    expect(JSON.stringify(updates)).toContain("partial from key [REDACTED]");
+    expect(JSON.stringify(updates)).not.toContain(FAKE_FINNHUB_KEY);
+  });
+
+  it("strips a configured key from an Error returned in details", async () => {
+    const tool = toolReturning(() =>
+      Promise.resolve({
+        content: [{ type: "text", text: "ok" }],
+        details: { error: new Error(`Finnhub rejected key ${FAKE_FINNHUB_KEY}`) },
+      }),
+    );
+
+    const result = await tool.execute("call-7", {}, undefined, undefined, {} as never);
+    const error = (result.details as { error: { message?: unknown } }).error;
+
+    expect(String(error.message)).toContain("Finnhub rejected key");
+    expect(String(error.message)).not.toContain("ZZTESTKEY");
+    expect(JSON.stringify(result)).not.toContain("ZZTESTKEY");
+  });
+
+  it("keeps Dates in details as they are", async () => {
     const asOf = new Date("2026-12-08T21:00:00Z");
     const tool = toolReturning(() =>
       Promise.resolve({ content: [{ type: "text", text: "ok" }], details: { asOf } }),

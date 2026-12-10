@@ -1,7 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "@sinclair/typebox";
 import { runWithAbortSignal } from "../infra/abort-context.js";
-import { redactToolExecution } from "../infra/secret-redaction.js";
+import { redactToolExecute } from "../infra/secret-redaction.js";
 import { runWithToolStatus, type ToolStatusReporter } from "../infra/throttle.js";
 import type { AgentTool } from "../types/agent-tool.js";
 
@@ -72,7 +72,7 @@ export function agentToolToPiTool<TParams extends TSchema, TDetails>(
     parameters: tool.parameters,
     // Everything a tool returns or throws reaches the model, the Pi session
     // file and the GUI from here, so no configured provider key passes.
-    execute: (...args) => redactToolExecution(execute(...args)),
+    execute: redactToolExecute(execute),
   };
 }
 
