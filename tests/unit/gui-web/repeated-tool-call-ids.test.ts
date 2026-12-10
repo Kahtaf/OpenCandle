@@ -104,6 +104,18 @@ describe("tool cards when a provider repeats tool-call ids", () => {
     expect(reloadIds).toEqual(liveIds);
   });
 
+  it("skips a card id that a provider already used as a raw id", () => {
+    // A raw id can look like a numbered one; the next free number is used.
+    const turns = [
+      turnEntries(1, [{ id: "call#2", symbol: "AAPL" }]),
+      turnEntries(2, [{ id: "call", symbol: "MSFT" }]),
+      turnEntries(3, [{ id: "call", symbol: "NVDA" }]),
+    ];
+    const ids = stepIds(sessionEntriesToChatEvents(turns.flat(), { sessionId: "s1" }), []);
+
+    expect(ids).toEqual(["call#2", "call", "call#3"]);
+  });
+
   // Pi runs tools in parallel by default: it emits tool_execution_end in
   // completion order, then the tool-result messages in call order.
   it("never swaps the outputs of same-id calls that finish in reverse order", () => {

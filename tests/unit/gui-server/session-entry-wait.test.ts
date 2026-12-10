@@ -425,6 +425,20 @@ describe("findUnresolvedToolCalls", () => {
     expect(findUnresolvedToolCalls([reply, result("t1"), result("t2")])).toEqual([]);
   });
 
+  it("ignores a tool call part with no string id", () => {
+    const reply = messageEntry("a1", {
+      role: "assistant",
+      content: [
+        { type: "toolCall", name: "get_stock_quote", arguments: { symbol: "AAPL" } },
+        { type: "toolCall", id: 7, name: "get_stock_quote", arguments: { symbol: "MSFT" } },
+        { type: "toolCall", id: "call_1", name: "get_stock_quote", arguments: { symbol: "NVDA" } },
+      ],
+      stopReason: "toolUse",
+    });
+
+    expect(findUnresolvedToolCalls([reply])).toEqual([{ id: "call_1", name: "get_stock_quote" }]);
+  });
+
   // Pi never executes the tool calls of an assistant reply that ended in an
   // abort or error (a Stop while the model was streaming a tool call), so no
   // result will ever arrive for them. Waiting on them stalls a stopped run.
