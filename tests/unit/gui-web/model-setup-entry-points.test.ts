@@ -216,6 +216,24 @@ describe("composer model chip key management", () => {
     expect(document.body.querySelector('[role="dialog"]')).toBe(null);
   });
 
+  it("says the model is unavailable, not unconnected, when a chat's model cannot be read", () => {
+    act(() => {
+      root.render(
+        React.createElement(ModelSelector, {
+          modelSetup: {
+            ...READY_SETUP,
+            requirement: "unknown",
+            currentModel: undefined,
+            currentModelUnavailable: true,
+          },
+          send: vi.fn(),
+        }),
+      );
+    });
+
+    expect(buttonNamed("Model unavailable")).toBeTruthy();
+  });
+
   it("threads the chat panel's model-setup entry point down to the chip", () => {
     const onOpenModelSetup = vi.fn();
     renderChatPanel({ onOpenModelSetup });

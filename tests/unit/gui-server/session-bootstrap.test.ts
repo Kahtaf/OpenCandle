@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildChatRunActionEnvelope,
   buildSessionBootstrapPayload,
@@ -104,6 +104,52 @@ describe("session-addressed GUI bootstrap", () => {
     } finally {
       await rm(cwd, { recursive: true, force: true });
       await rm(sessionDir, { recursive: true, force: true });
+    }
+  });
+
+  // Issue #398: a chat whose model preview throws must still load, and must
+  // say its model is unknown rather than show the server's current chat's.
+  it("still loads a chat whose model preview fails and flags its model as unavailable", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-bootstrap-preview-"));
+    const sessionDir = join(cwd, "sessions");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const requested = SessionManager.create(cwd, sessionDir);
+      requested.appendMessage({ role: "user", content: "Load me anyway" });
+      const other = SessionManager.create(cwd, sessionDir);
+      const payload = await buildSessionBootstrapPayload(
+        {
+          cwd,
+          sessionDir,
+          role: "writer",
+          getSessionManager: () => other,
+          wsHub: wsHubWithPrompts(),
+          modelSetupController: {
+            buildCurrentModelSetupState: () => ({
+              requirement: "ready",
+              currentModel: "current/chat-model",
+              providers: [],
+              availableModels: [],
+            }),
+            buildModelSetupStateForSession: async () => {
+              throw new Error("preview failed");
+            },
+            buildSessionModelState: async () => {
+              throw new Error("preview failed");
+            },
+          },
+        },
+        requested,
+      );
+
+      expect(payload.sessionId).toBe(requested.getSessionId());
+      expect(payload.snapshot).toMatchObject({ sessionModelUnavailable: true });
+      expect(payload.snapshot).not.toHaveProperty("sessionModel");
+      expect(JSON.stringify(payload.snapshot)).toContain("Load me anyway");
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("preview failed"));
+    } finally {
+      warn.mockRestore();
+      await rm(cwd, { recursive: true, force: true });
     }
   });
 

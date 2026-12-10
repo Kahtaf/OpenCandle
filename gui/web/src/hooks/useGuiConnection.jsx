@@ -151,6 +151,8 @@ export function sessionSnapshotFromPayload(payload) {
   if (!sessionId) return null;
   const dashboard = asRecord(snapshot.state);
   const sessionModel = snapshot.sessionModel ?? record.sessionModel;
+  const sessionModelUnavailable =
+    snapshot.sessionModelUnavailable === true || record.sessionModelUnavailable === true;
   return {
     sessionId,
     entries: Array.isArray(snapshot.entries) ? snapshot.entries : [],
@@ -158,18 +160,33 @@ export function sessionSnapshotFromPayload(payload) {
     ...(Object.hasOwn(snapshot, "activeRun") ? { activeRun: snapshot.activeRun } : {}),
     dashboard: Object.keys(dashboard).length > 0 ? dashboard : EMPTY_DASHBOARD,
     ...(sessionModel && typeof sessionModel === "object" ? { sessionModel } : {}),
+    ...(sessionModelUnavailable ? { sessionModelUnavailable } : {}),
   };
 }
 
 export function mergeSessionSnapshotMap(current, payload) {
-  const snapshot = sessionSnapshotFromPayload(payload);
-  if (!snapshot) return current;
-  // A payload without the session's model keeps the one already known.
-  const previousModel = current[snapshot.sessionId]?.sessionModel;
-  const next =
-    snapshot.sessionModel || !previousModel
-      ? snapshot
-      : { ...snapshot, sessionModel: previousModel };
+  const { sessionModelUnavailable, ...snapshot } = sessionSnapshotFromPayload(payload) || {};
+  if (!snapshot.sessionId) return current;
+  if (snapshot.sessionModel) return { ...current, [snapshot.sessionId]: snapshot };
+  // A payload without the session's model keeps the one already known, and
+  // whether it went stale.
+  const previous = current[snapshot.sessionId];
+  if (previous?.sessionModel) {
+    return {
+      ...current,
+      [snapshot.sessionId]: {
+        ...snapshot,
+        sessionModel: previous.sessionModel,
+        ...(previous.sessionModelStale ? { sessionModelStale: true } : {}),
+      },
+    };
+  }
+  // The server could not read the model of a chat this browser never loaded:
+  // mark it unknown rather than show the server's current chat's, and load
+  // the chat again when it is shown (issue #398).
+  const next = sessionModelUnavailable
+    ? { ...snapshot, sessionModel: { unavailable: true }, sessionModelStale: true }
+    : snapshot;
   return { ...current, [snapshot.sessionId]: next };
 }
 

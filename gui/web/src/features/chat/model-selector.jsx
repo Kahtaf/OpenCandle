@@ -16,7 +16,9 @@ export function ModelSelector({ modelSetup, send, disabled, onManageKeys }) {
   const currentModel = modelSetup?.currentModel || "";
   const availableThinkingLevels = modelSetup?.availableThinkingLevels || [];
   const currentThinkingLevel = modelSetup?.currentThinkingLevel || "off";
-  const triggerLabel = formatModelLabel(currentModel) || "No model connected";
+  const triggerLabel =
+    formatModelLabel(currentModel) ||
+    (modelSetup?.currentModelUnavailable ? "Model unavailable" : "No model connected");
 
   const onSelect = (model) => {
     send?.("model.setup.select_model", { provider: model.provider, modelId: model.id });
