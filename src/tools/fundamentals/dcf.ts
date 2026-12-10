@@ -551,7 +551,7 @@ function describeFx(fx: OkFx): string {
   const when =
     fx.observedAt === null
       ? ""
-      : `, ${fx.lastSession ? "last session" : "observed"} ${new Date(fx.observedAt).toISOString()}`;
+      : `, ${fx.lastSession ? "last close" : "observed"} ${new Date(fx.observedAt).toISOString()}`;
   return `1 ${fx.source} = ${fx.rate.toFixed(4)} ${fx.target} from Yahoo Finance ${symbols}${when}`;
 }
 

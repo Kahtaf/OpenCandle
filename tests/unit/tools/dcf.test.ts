@@ -237,6 +237,8 @@ interface FetchState {
   avReportedCurrency?: string | null;
   /** Yahoo FX chart responses keyed by symbol; a missing symbol answers 404. */
   fx: Record<string, typeof eurUsdFixture>;
+  /** Yahoo FX observation time in seconds; defaults to now. Real Yahoo FX meta has no market state. */
+  fxObservedAt?: number;
   calls: string[];
 }
 
@@ -274,7 +276,9 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
     const fixture = state.fx[decodeURIComponent(chartSymbol)];
     if (!fixture) return Promise.resolve(jsonResponse({}, 404));
     const fresh = structuredClone(fixture);
-    fresh.chart.result[0]!.meta.regularMarketTime = Math.floor(Date.now() / 1000);
+    const meta = fresh.chart.result[0]!.meta as { regularMarketTime: number; marketState?: string };
+    meta.regularMarketTime = state.fxObservedAt ?? Math.floor(Date.now() / 1000);
+    if (state.fxObservedAt !== undefined) delete meta.marketState;
     return Promise.resolve(jsonResponse(fresh));
   }
 
@@ -619,6 +623,32 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       expect(details.upside).toBeCloseTo((converted - 1.08) / 1.08, 10);
       expect(details.marginOfSafety).toBeCloseTo((converted - 1.08) / converted, 10);
       expect(details.fx).toMatchObject({ source: "EUR", target: "GBP", rate: 0.625 });
+      expect(Math.abs(details.fx.observedAt - Date.now())).toBeLessThan(60_000);
+      expect(text).toContain(`, observed ${new Date(details.fx.observedAt).toISOString()})`);
+    });
+
+    it("converts at the last FX close over the weekend and labels the close time", async () => {
+      // Saturday 2026-12-05 12:00 UTC; FX last closed Friday 17:00 New York (22:00 UTC).
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 5, 12, 0), toFake: ["Date"] });
+      // Token buckets refill from Date.now(); restart them on the faked clock.
+      for (const provider of ["yahoo", "alphavantage", "lse"])
+        rateLimiter.configure(provider, 1000, 1000);
+      try {
+        state.lse = "fail";
+        state.avReportedCurrency = "EUR";
+        state.quote = "london";
+        state.fx = { "EURUSD=X": eurUsdFixture, "GBPUSD=X": gbpUsdFixture };
+        state.fxObservedAt = Date.UTC(2026, 11, 4, 21, 58) / 1000;
+
+        const result = await dcfTool.execute("t", { symbol: "VOD.L" });
+        const text = textContent(result);
+
+        expect(text).toContain(", last close 2026-12-04T21:58:00.000Z)");
+        expect(text).toMatch(/Upside\/Downside: [+-]\d+\.\d%/);
+        expect(toolDetails(result).fx).toMatchObject({ rate: 0.625, lastSession: true });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("refuses the upside when Yahoo statements report in EUR for a GBP quote", async () => {
