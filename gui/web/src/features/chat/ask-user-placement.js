@@ -4,23 +4,26 @@
 // questions for the life of the process, so without an anchor every card
 // rendered below the whole transcript.
 //
-// A question is paired with an `ask_user` step by its text, first come first
-// served in transcript order, which keeps repeated questions on their own
-// turns. A card with no step in the transcript yet (a question that is still
-// streaming in) stays at the end, where the live turn is.
+// A question is paired with the `ask_user` step whose tool call asked it
+// (`prompt.toolCallId`), never by its text: after a server restart the
+// transcript still holds earlier calls with the same question, but no record
+// of their cards. A card whose call is not in the transcript yet (still
+// streaming in), or that no tool call asked, stays at the end, where the live
+// turn is.
 export function placeAskUserPrompts(rows, prompts) {
+  const byCall = new Map();
+  for (const prompt of prompts) {
+    if (typeof prompt?.toolCallId !== "string" || !prompt.toolCallId) continue;
+    byCall.set(prompt.toolCallId, [...(byCall.get(prompt.toolCallId) || []), prompt]);
+  }
   const anchored = new Map();
   const claimed = new Set();
   for (const row of rows) {
     if (row?.type !== "tool_run") continue;
     for (const step of row.steps || []) {
-      if (step?.name !== "ask_user") continue;
-      const question = normalizeQuestion(step.args?.question);
-      if (!question) continue;
-      const prompt = prompts.find(
-        (candidate) =>
-          !claimed.has(candidate.id) && normalizeQuestion(candidate.question) === question,
-      );
+      if (step?.name !== "ask_user" || typeof step.id !== "string") continue;
+      const candidates = byCall.get(stepCallId(step.id)) || [];
+      const prompt = candidates.find((candidate) => !claimed.has(candidate.id));
       if (!prompt) continue;
       claimed.add(prompt.id);
       const forRow = anchored.get(row.id) || [];
@@ -31,6 +34,7 @@ export function placeAskUserPrompts(rows, prompts) {
   return { anchored, trailing: prompts.filter((prompt) => !claimed.has(prompt.id)) };
 }
 
-function normalizeQuestion(value) {
-  return typeof value === "string" ? value.trim() : "";
+// The chat reducer suffixes a repeated tool-call id with `#<seq>`.
+function stepCallId(id) {
+  return id.replace(/#\d+$/, "");
 }

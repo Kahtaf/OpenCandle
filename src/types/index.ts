@@ -28,5 +28,6 @@ export type AskUserHandler = (
     placeholder?: string;
     reason?: string;
   },
-  options?: { signal?: AbortSignal },
+  /** `toolCallId`: the `ask_user` call asking, so a GUI can place the card with its turn. */
+  options?: { signal?: AbortSignal; toolCallId?: string },
 ) => Promise<{ answer: string | null; cancelled: boolean }>;

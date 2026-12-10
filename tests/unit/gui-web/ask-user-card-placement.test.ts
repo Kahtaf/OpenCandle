@@ -48,9 +48,10 @@ afterEach(() => {
 
 const QUESTION = "What is your investment budget for this portfolio?";
 
-function cancelledPrompt(id = "ask-user-1", question = QUESTION) {
+function cancelledPrompt(id = "ask-user-1", question = QUESTION, toolCallId = "ask-1") {
   return {
     id,
+    toolCallId,
     sessionId: "s1",
     question,
     questionType: "select",
@@ -169,7 +170,7 @@ describe("ask_user question card placement", () => {
   it("gives a repeated question's cards to their own turns in order", () => {
     renderTranscript(
       [...stoppedQuestionTurn(1), ...answeredQuoteTurn(), ...stoppedQuestionTurn(2)],
-      [cancelledPrompt("ask-user-1"), cancelledPrompt("ask-user-2")],
+      [cancelledPrompt("ask-user-1"), cancelledPrompt("ask-user-2", QUESTION, "ask-2")],
     );
 
     const first = positionOf("The question was cancelled.");
@@ -181,7 +182,7 @@ describe("ask_user question card placement", () => {
 
   it("still shows a question whose turn is not in the transcript yet at the end", () => {
     const pending = {
-      ...cancelledPrompt("ask-user-new", "Which account is this for?"),
+      ...cancelledPrompt("ask-user-new", "Which account is this for?", "ask-new"),
       status: "pending",
     };
     renderTranscript(answeredQuoteTurn(), [pending]);
@@ -191,6 +192,56 @@ describe("ask_user question card placement", () => {
     );
   });
 });
+
+describe("ask_user question cards after a GUI server restart", () => {
+  // A restarted server keeps no record of earlier questions, but the resumed
+  // transcript still holds their ask_user calls. A new question with the same
+  // text must not be claimed by the first historical call.
+
+  it("puts a repeated question's open card with the turn that is asking it", () => {
+    renderTranscript(
+      [...stoppedQuestionTurn(1), ...answeredQuoteTurn(), ...openQuestionTurn(2)],
+      [{ ...cancelledPrompt("ask-user-1", QUESTION, "ask-2"), status: "pending" }],
+    );
+
+    const card = positionOf("Under $10,000");
+    expect(card).toBeGreaterThan(positionOf("Apple last traded near its prior close."));
+  });
+
+  it("keeps a repeated question at the end until its own call reaches the transcript", () => {
+    renderTranscript(
+      [...stoppedQuestionTurn(1), ...answeredQuoteTurn()],
+      [{ ...cancelledPrompt("ask-user-1", QUESTION, "ask-2"), status: "pending" }],
+    );
+
+    const card = positionOf("Under $10,000");
+    expect(card).toBeGreaterThan(positionOf("Apple last traded near its prior close."));
+  });
+});
+
+function openQuestionTurn(turn: number, question = QUESTION): SessionEntry[] {
+  return [
+    entry(`u${turn}`, {
+      role: "user",
+      content: [{ type: "text", text: "Rebalance my portfolio" }],
+      timestamp: 1,
+    }),
+    entry(
+      `a${turn}`,
+      assistant(
+        [
+          {
+            type: "toolCall",
+            id: `ask-${turn}`,
+            name: "ask_user",
+            arguments: { question, questionType: "select" },
+          },
+        ],
+        "toolUse",
+      ),
+    ),
+  ];
+}
 
 function entry(id: string, message: Message): SessionEntry {
   return {
