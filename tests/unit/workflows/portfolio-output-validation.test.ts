@@ -834,6 +834,9 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
     "Overall portfolio risk:\n- The largest risk is ETH, which fell 52.75% peak to trough.",
     "Overall portfolio risk:\n- Invalidation: revisit if the portfolio drawdown exceeds 15%.",
     "Overall portfolio risk:\n- A portfolio-level volatility figure is not available from the tools.",
+    "Overall, the largest drawdown the tools measured was 52.75%, for ETH.",
+    "Overall drawdown exposure comes mostly from the 20% ETH position.",
+    "Bond funds have far lower volatility than the coins in the 20% slots.",
   ])("accepts risk lines that cite tool figures or state thresholds: %s", (summary) => {
     expect(
       validatePortfolioOutput(
@@ -842,6 +845,53 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
         fundsAndCoinsRun(),
       ),
     ).toEqual([]);
+  });
+
+  function oneCoinRun(riskSymbol: string) {
+    return {
+      stepType: "synthesize",
+      currentEvidence: [],
+      priorEvidence: fetchedEvidence([
+        {
+          tool: "get_stock_quote",
+          args: { symbol: "VOO" },
+          details: { symbol: "VOO", price: 600 },
+        },
+        {
+          tool: "get_crypto_price",
+          args: { id: "bitcoin", symbol: "BTC" },
+          details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+        },
+        fundRisk(riskSymbol, 0.55, 0.6),
+      ]),
+    };
+  }
+  const oneCoinTable = `| Symbol | Allocation % |
+| --- | ---: |
+| VOO | 70% |
+| BTC | 30% |`;
+  const twoPositions = { positionCount: 2, maxSinglePositionPct: 70 };
+
+  it("names the volatility and drawdown a risk tool returned for a coin", () => {
+    expect(
+      validatePortfolioOutput(
+        `Bottom line: mostly funds.\n\n${oneCoinTable}`,
+        twoPositions,
+        oneCoinRun("BTC"),
+      ),
+    ).toEqual([
+      expect.stringContaining("BTC fell 60% at its worst, BTC annualized volatility 55%"),
+    ]);
+  });
+
+  it("gives a coin none of the risk figures measured for an asset no price tool fetched", () => {
+    expect(
+      validatePortfolioOutput(
+        `Bottom line: mostly funds.\n\n${oneCoinTable}`,
+        twoPositions,
+        oneCoinRun("SOL"),
+      ),
+    ).toEqual([expect.stringContaining("could not be measured from the fetched data")]);
   });
 
   it("tells the repair round how to fix a missing disclosure or an unsupported figure", () => {

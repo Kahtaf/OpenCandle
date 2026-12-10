@@ -257,14 +257,21 @@ function riskStatsByHolding(
 ): Map<string | undefined, RiskStats> {
   const stats = new Map<string | undefined, RiskStats>();
   for (const { value } of evidence) {
-    if (!isPlainRecord(value) || value.outcome !== "ok" || !isPlainRecord(value.riskStats))
-      continue;
-    for (const name of calledAssetNames(value.args)) {
+    const recorded = capturedRiskStats(value);
+    if (!recorded) continue;
+    for (const name of calledAssetNames((value as Record<string, unknown>).args)) {
       const holding = assetNames.get(name) ?? name;
-      stats.set(holding, { ...stats.get(holding), ...(value.riskStats as RiskStats) });
+      stats.set(holding, { ...stats.get(holding), ...recorded });
     }
   }
   return stats;
+}
+
+/** The risk figures evidence capture stored for a successful risk tool call. */
+function capturedRiskStats(value: unknown): RiskStats | undefined {
+  return isPlainRecord(value) && value.outcome === "ok" && isPlainRecord(value.riskStats)
+    ? (value.riskStats as unknown as RiskStats)
+    : undefined;
 }
 
 function riskFigures(stats: RiskStats): number[] {
@@ -302,7 +309,8 @@ function cryptoRiskDisclosureError(
   const coinHoldings = new Set<string | undefined>();
   for (const { value } of evidence) {
     if (!isPlainRecord(value) || !CRYPTO_TOOLS.has(String(value.tool))) continue;
-    for (const name of calledAssetNames(value.args)) coinHoldings.add(assetNames.get(name) ?? name);
+    // fetchedAssetNames holds every name a crypto tool was called with.
+    for (const name of calledAssetNames(value.args)) coinHoldings.add(assetNames.get(name));
   }
   const coinRows = rows.filter((row) => coinHoldings.has(row.holding));
   if (coinRows.length === 0) return undefined;
@@ -339,14 +347,11 @@ function cryptoRiskDisclosureError(
 }
 
 function coinRiskFact(symbol: string, stats: RiskStats): string {
-  const parts: string[] = [];
-  if (stats.maxDrawdownPct !== undefined) {
-    const window =
-      stats.drawdownPeakDate && stats.drawdownTroughDate
-        ? ` from its high on ${stats.drawdownPeakDate} to ${stats.drawdownTroughDate}`
-        : " at its worst";
-    parts.push(`${symbol} fell ${formatNumber(stats.maxDrawdownPct)}%${window}`);
-  }
+  const window =
+    stats.drawdownPeakDate && stats.drawdownTroughDate
+      ? ` from its high on ${stats.drawdownPeakDate} to ${stats.drawdownTroughDate}`
+      : " at its worst";
+  const parts = [`${symbol} fell ${formatNumber(stats.maxDrawdownPct)}%${window}`];
   if (stats.volatilityPct !== undefined) {
     parts.push(`${symbol} annualized volatility ${formatNumber(stats.volatilityPct)}%`);
   }
@@ -373,11 +378,10 @@ function unsupportedPortfolioRiskFigures(
   rows: AllocationRow[],
   evidence: EvidenceRecord[],
 ): string[] {
-  const toolFigures = evidence.flatMap(({ value }) =>
-    isPlainRecord(value) && value.outcome === "ok" && isPlainRecord(value.riskStats)
-      ? riskFigures(value.riskStats as RiskStats)
-      : [],
-  );
+  const toolFigures = evidence.flatMap(({ value }) => {
+    const recorded = capturedRiskStats(value);
+    return recorded ? riskFigures(recorded) : [];
+  });
   const allocations = rows.map((row) => row.percent);
   const symbols = rows.map((row) => row.symbol.toLowerCase());
   const errors: string[] = [];
@@ -394,7 +398,7 @@ function unsupportedPortfolioRiskFigures(
     if (namesHolding && !portfolioWide) continue;
     if (!portfolioWide && !PORTFOLIO_WIDE.test(heading) && !ESTIMATE_MARKER.test(trimmed)) continue;
     for (const match of trimmed.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%/g)) {
-      const index = match.index ?? 0;
+      const index = match.index;
       const before = trimmed.slice(Math.max(0, index - 40), index);
       const after = trimmed.slice(index, index + match[0].length + 25);
       if (!RISK_FIGURE_TERM.test(before) && !RISK_FIGURE_TERM.test(after)) continue;

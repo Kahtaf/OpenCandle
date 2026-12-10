@@ -51,7 +51,8 @@ export function extractAssetMix(value: unknown): AssetMix | undefined {
 /** Risk figures a tool result reported, in percent (two decimals). */
 export interface RiskStats {
   volatilityPct?: number;
-  maxDrawdownPct?: number;
+  /** Every risk result reports a drawdown. */
+  maxDrawdownPct: number;
   var95Pct?: number;
   annualizedReturnPct?: number;
   /** Dates bounding a drawdown measured on price candles. */
