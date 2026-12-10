@@ -11,7 +11,7 @@ import {
   route,
   validateRouterOutput,
 } from "../../../src/routing/router.js";
-import { buildRouterPrompt } from "../../../src/routing/router-prompt.js";
+import { ASSET_SCOPES, buildRouterPrompt } from "../../../src/routing/router-prompt.js";
 import type {
   RouterInputContext,
   RouterLlmClient,
@@ -2397,6 +2397,26 @@ describe("buildRouterPrompt", () => {
     expect(prompt).toContain("workflow_dispatch");
   });
 
+  it("offers the router an ETFs-plus-crypto asset scope (#375)", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    expect(prompt).toContain('"etfs_and_crypto"');
+  });
+
+  it("describes the instruments each asset scope holds, not just its name (#375)", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    for (const scope of ASSET_SCOPES) {
+      expect(prompt).toMatch(new RegExp(`^  - "${scope}": \\S`, "m"));
+    }
+    expect(prompt).toMatch(
+      /"etfs_and_crypto": funds of any kind \(ETFs, index funds, mutual funds\) together with cryptocurrencies; no individual stocks/,
+    );
+    expect(prompt).toMatch(
+      /"stocks_and_crypto": individual stocks together with cryptocurrencies; no funds/,
+    );
+    expect(prompt).toMatch(/from the kinds of instruments the user asks for, not the words used/);
+    expect(prompt).toMatch(/a stock or bond ETF is a fund, not an individual stock/);
+  });
+
   it("asks the router for the split of the portfolio being built, not of other holdings or caps (#374)", () => {
     const prompt = buildRouterPrompt(BASE_INPUT);
     expect(prompt).toContain(
@@ -4319,6 +4339,25 @@ describe("portfolio asset scope from the router classification", () => {
 
     expect(result.entities.assetScope).toBe("stocks_and_crypto");
   });
+
+  it("keeps the router's ETFs-plus-crypto scope (#375)", async () => {
+    const result = await portfolioRoute("Build me a $10k portfolio of ETFs and crypto", {
+      symbols: [],
+      budget: 10000,
+      assetScope: "etfs_and_crypto",
+    });
+
+    expect(result.entities.assetScope).toBe("etfs_and_crypto");
+  });
+
+  it.each(["Build me a $10k portfolio of ETFs and crypto", "Put $5k into crypto + ETFs"])(
+    "fills an ETFs-plus-crypto scope when the router names none: %s (#375)",
+    async (text) => {
+      const result = await portfolioRoute(text, { symbols: [], budget: 10000 });
+
+      expect(result.entities.assetScope).toBe("etfs_and_crypto");
+    },
+  );
 
   it("scopes a stock-only portfolio request to stocks", async () => {
     const result = await portfolioRoute("Build a $15k portfolio of MSFT, JNJ and KO", {

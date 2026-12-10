@@ -582,6 +582,12 @@ function extractAssetScope(input: string): string | undefined {
   if (/\bstocks?\s*(?:\+|and)\s*crypto(?:currencies)?\b/.test(lower)) {
     return "stocks_and_crypto";
   }
+  if (
+    /\betfs?\s*(?:\+|and)\s*crypto(?:currencies)?\b/.test(lower) ||
+    /\bcrypto(?:currencies)?\s*(?:\+|and)\s*etfs?\b/.test(lower)
+  ) {
+    return "etfs_and_crypto";
+  }
   if (/\bstocks?\s+only\b/.test(lower)) return "stocks_only";
   if (/\b(?:u\.?s\.?\s+stocks?|individual\s+stocks?)\b/.test(lower)) return "stocks_only";
   if (/\betfs?\b/.test(lower)) return "etf_focused";

@@ -8,6 +8,7 @@ import {
   extractAssetMix,
   extractDcfCurrencyRefusal,
   extractOptionChainSummary,
+  extractRiskStats,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -216,6 +217,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
     const quoteStatus = extractQuoteStatusSummary(resultValue);
     const asset = extractAssetIdentity(resultValue);
     const assetMix = extractAssetMix(resultValue);
+    const riskStats = extractRiskStats(resultValue);
     const optionChain =
       tool === "get_option_chain" ? extractOptionChainSummary(resultValue) : undefined;
     const dcfCurrencyRefusal =
@@ -235,6 +237,7 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
         ...(quoteStatus ? { quoteStatus } : {}),
         ...(asset ? { asset } : {}),
         ...(assetMix ? { assetMix } : {}),
+        ...(riskStats ? { riskStats } : {}),
         ...(optionChain ? { optionChain } : {}),
         ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
         resultDigest: {

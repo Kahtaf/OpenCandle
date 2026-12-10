@@ -135,6 +135,26 @@ describe("createPortfolioEvidenceValidation", () => {
     expect(errors).toEqual([]);
   });
 
+  it("requires ETF and coin risk evidence for an ETFs-plus-crypto portfolio (#375)", () => {
+    const validation = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "etfs_and_crypto",
+    });
+
+    expect(
+      validation.validate(
+        "Risk reviewed.",
+        context([toolEvidence("analyze_risk", "ok")], [toolEvidence("get_crypto_price", "ok")]),
+      ),
+    ).toEqual([expect.stringMatching(/no usable risk.*cryptocurrency positions/i)]);
+    expect(
+      validation.validate(
+        "Risk reviewed.",
+        context([toolEvidence("analyze_risk", "ok"), toolEvidence("get_crypto_history", "ok")]),
+      ),
+    ).toEqual([]);
+  });
+
   it("does not let crypto history fetched in an earlier step satisfy risk_review for a mixed scope", () => {
     const validation = createPortfolioEvidenceValidation({
       step: "risk_review",
