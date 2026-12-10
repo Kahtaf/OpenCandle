@@ -70,7 +70,7 @@ export const optionChainTool: AgentTool<
     const lines: string[] = [
       `**${chain.symbol} Options Chain** — Expiry: ${chain.expirationDate}`,
       `Underlying: ${formatMoney(chain.underlyingPrice, currency)}`,
-      ...(currency ? [] : ["Currency: not stated by Yahoo, so prices carry no currency label."]),
+      ...(currency ? [] : [currencyNote(chain.statedCurrencies ?? [])]),
       `Quote status: ${status.marketSession} / ${status.bidAskState}`,
       `Session source: ${formatSessionSource(status)}`,
       ...(status.latestContractTradeAt
@@ -165,6 +165,17 @@ function formatSessionSource(status: OptionsQuoteStatus): string {
 function formatEasternTime(iso: string): string {
   const parts = localDateTimeParts(new Date(iso), "America/New_York");
   return `${parts.date} ${parts.time}`;
+}
+
+/** Why an unlabelled chain is bare: Yahoo stated nothing, several units, or one it does not recognise. */
+function currencyNote(stated: string[]): string {
+  if (stated.length === 0)
+    return "Currency: not stated by Yahoo, so prices carry no currency label.";
+  const which =
+    stated.length > 1
+      ? `mixed currencies (${stated.join(", ")})`
+      : `an unrecognised unit (${stated[0]})`;
+  return `Currency: Yahoo states ${which}, so prices carry no currency label.`;
 }
 
 function formatContract(c: OptionContract, currency: string | null): string {

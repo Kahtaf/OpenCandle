@@ -393,4 +393,94 @@ describe("get_option_chain currency labels", () => {
     expect(text).not.toContain("$");
     expect(result.details.currency).toBeNull();
   });
+
+  /** Per-side contract units, with the quote price restated in the quote's unit. */
+  function withUnits(opts: {
+    quote: string | null;
+    quotePrice?: number;
+    calls: string | null;
+    puts: string | null;
+  }) {
+    const fixture = withUnit(opts.quote, null) as any;
+    const result = fixture.optionChain.result[0];
+    if (opts.quotePrice !== undefined) result.quote.regularMarketPrice = opts.quotePrice;
+    for (const contract of result.options[0].calls) contract.currency = opts.calls;
+    for (const contract of result.options[0].puts) contract.currency = opts.puts;
+    return fixture as typeof optionsFixture;
+  }
+
+  async function chainText(fixture: typeof optionsFixture) {
+    mockCrumbAndOptions(fixture);
+    const result = await optionChainTool.execute("units", { symbol: "AAPL" });
+    return { result, text: (result.content[0] as any).text as string };
+  }
+
+  it("scales pence contracts to a pound quote so strikes, premiums and Greeks agree", async () => {
+    const usd = await chainText(withUnit("USD", "USD"));
+    clearCrumbCache();
+    cache.clear();
+    const { result, text } = await chainText(
+      withUnits({ quote: "GBP", quotePrice: 2.488, calls: "GBp", puts: "GBp" }),
+    );
+
+    expect(text).toContain("Underlying: GBP 2.49");
+    expect(text).toMatch(/^\*GBP 2\.00 \| GBP 0\.47\/GBP 0\.51 \| GBP 0\.53 \|/m);
+    expect(text).not.toMatch(/currency/i);
+    expect(result.details.currency).toBe("GBP");
+    expect(result.details.calls[0].strike).toBeCloseTo(usd.result.details.calls[0].strike / 100);
+    expect(result.details.calls[0].greeks.delta).toBeCloseTo(
+      usd.result.details.calls[0].greeks.delta,
+    );
+  });
+
+  it("labels with neither currency when the quote and contracts state different ones", async () => {
+    const { result, text } = await chainText(
+      withUnits({ quote: "USD", calls: "EUR", puts: "EUR" }),
+    );
+
+    expect(text).toContain("Underlying: 248.80");
+    expect(text).toMatch(/^\*200\.00 \| 46\.75\/50\.65 \| 53\.42 \|/m);
+    expect(text).toContain(
+      "Currency: Yahoo states mixed currencies (USD, EUR), so prices carry no currency label.",
+    );
+    expect(text).not.toContain("$");
+    expect(text).not.toContain("EUR 2");
+    expect(result.details.currency).toBeNull();
+  });
+
+  it("labels with no currency when the contracts disagree with each other", async () => {
+    const { result, text } = await chainText(withUnits({ quote: null, calls: "GBp", puts: "EUR" }));
+
+    expect(text).toContain(
+      "Currency: Yahoo states mixed currencies (GBp, EUR), so prices carry no currency label.",
+    );
+    expect(text).not.toMatch(/GBP |EUR \d|\$/);
+    expect(result.details.currency).toBeNull();
+  });
+
+  it("falls back to the contracts' one unit when the quote states none", async () => {
+    const { result, text } = await chainText(withUnits({ quote: null, calls: "GBp", puts: "GBp" }));
+
+    expect(text).toContain("Underlying: GBP 2.49");
+    expect(text).toMatch(/^\*GBP 2\.00 \| GBP 0\.47\/GBP 0\.51 \| GBP 0\.53 \|/m);
+    expect(result.details.currency).toBe("GBP");
+  });
+
+  it("prints an unknown currency code as its label instead of failing", async () => {
+    const { result, text } = await chainText(withUnit("XAU", "XAU"));
+
+    expect(text).toContain("Underlying: XAU 248.80");
+    expect(text).toMatch(/^\*XAU 200\.00 \| XAU 46\.75\/XAU 50\.65 \| XAU 53\.42 \|/m);
+    expect(result.details.currency).toBe("XAU");
+  });
+
+  it("prints bare prices for a unit that is not a currency code", async () => {
+    const { result, text } = await chainText(withUnit("gold", "gold"));
+
+    expect(text).toContain("Underlying: 248.80");
+    expect(text).toContain(
+      "Currency: Yahoo states an unrecognised unit (gold), so prices carry no currency label.",
+    );
+    expect(result.details.currency).toBeNull();
+  });
 });

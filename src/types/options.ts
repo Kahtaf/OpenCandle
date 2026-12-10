@@ -65,8 +65,10 @@ export interface OptionsQuoteStatus {
 export interface OptionsChain {
   symbol: string;
   underlyingPrice: number;
-  /** Major ISO currency of every price in the chain; null when Yahoo states none. */
+  /** Major ISO currency of every price in the chain; null when Yahoo states none or several. */
   currency: string | null;
+  /** The units Yahoo stated when they do not resolve to one currency (e.g. USD and EUR). */
+  statedCurrencies?: string[];
   expirationDate: string;
   expirationDates: string[];
   calls: OptionContract[];
