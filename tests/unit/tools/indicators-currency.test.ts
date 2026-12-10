@@ -72,8 +72,16 @@ describe("get_technical_indicators currency labels", () => {
     expect(text).not.toContain("$");
   });
 
-  it("prints bare price levels with a note when the history states no currency", async () => {
-    const text = await run("XYZ", chartIn(null));
+  it("keeps a plain US ticker in dollars when the history states no currency", async () => {
+    const text = await run("AAPL", chartIn(null));
+
+    expect(text).toContain(`Price: $${lastClose.toFixed(2)}`);
+    expect(text).toMatch(/SMA\(20\): \$\d+\.\d{2}/);
+    expect(text).not.toMatch(/currency/i);
+  });
+
+  it("prints bare price levels with a note when a suffixed listing's history states no currency", async () => {
+    const text = await run("SAP.DE", chartIn(null));
 
     expect(text).toContain(`Price: ${lastClose.toFixed(2)}`);
     expect(text).toContain(

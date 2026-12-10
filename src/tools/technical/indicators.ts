@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { plainUsTickerCurrency } from "../../portfolio/currency-unit.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getHistorySeries } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
@@ -63,7 +64,8 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
       };
     }
     const bars = result.data.bars;
-    const currency = result.data.currency ?? null;
+    // A plain US ticker trades in dollars when the history omits its currency.
+    const currency = result.data.currency ?? plainUsTickerCurrency(symbol);
     const level = (value: number | undefined) =>
       value === undefined ? "N/A" : formatMoney(value, currency);
     const closes = bars.map((b) => b.close);
