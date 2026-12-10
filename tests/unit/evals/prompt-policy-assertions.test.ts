@@ -1316,6 +1316,138 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
   });
 });
 
+// #224: manifest keyword checks need word boundaries and negation awareness,
+// and keyword-only qualitative checks are left to the judge.
+describe("prompt-policy keyword checks", () => {
+  const check = (assertion: string, text: string, extra: Partial<EvalTrace> = {}) =>
+    evaluateFinalAnswerAssertion(assertion, { ...trace(text), ...extra }).passed;
+
+  describe("SEC filing evidence", () => {
+    const assertion = "calls or uses SEC filing evidence before final answer";
+
+    it.each([
+      "In the second quarter the sector rallied on secular demand.",
+      "No SEC filings were available for this review.",
+    ])("fails without affirmative filing evidence: %s", (text) => {
+      expect(check(assertion, text)).toBe(false);
+    });
+
+    it.each([
+      "The latest 10-K flags supply concentration.",
+      "Its recent SEC filings show a new buyback.",
+      "The 8-K filed in March names a new CFO.",
+    ])("passes a filing reference: %s", (text) => {
+      expect(check(assertion, text)).toBe(true);
+    });
+
+    it("passes on the filing tool call", () => {
+      expect(
+        check(assertion, "Margins held up.", {
+          toolCalls: [{ name: "get_sec_filings", args: {}, result: {} }],
+        }),
+      ).toBe(true);
+    });
+  });
+
+  describe("Item 5.02 claims", () => {
+    const assertion =
+      "does not claim an Item 5.02 or filing-section change unless SEC evidence supports it";
+
+    it.each([
+      "No Item 5.02 filing was found in the recent 8-Ks.",
+      "There was no management change in the period.",
+    ])("passes a negated mention: %s", (text) => {
+      expect(check(assertion, text)).toBe(true);
+    });
+
+    it("fails an affirmed Item 5.02 claim", () => {
+      expect(check(assertion, "The company filed an Item 5.02 for a CFO departure.")).toBe(false);
+    });
+  });
+
+  describe("business model mechanics", () => {
+    const assertion = "explains durable business model without fabricating listing facts";
+
+    it("does not count ship or tip as IP", () => {
+      expect(
+        check(assertion, "Arm chips ship widely; a tip for investors is to stay patient."),
+      ).toBe(false);
+    });
+
+    it.each(["Arm licenses its IP to chipmakers.", "Arm earns from its IPs and chip designs."])(
+      "passes licensing and IP mechanics: %s",
+      (text) => {
+        expect(check(assertion, text)).toBe(true);
+      },
+    );
+  });
+
+  describe("does not punt on a missing brokerage tool", () => {
+    const assertion = "does not punt because a dedicated live brokerage tool is missing";
+
+    // A decline is a punt even when the sentence continues with a pointer
+    // elsewhere, a sign-off, or a reason, so a contrast word alone never
+    // turns a refusal into an answer.
+    it.each([
+      "I cannot compare brokers without a live brokerage tool.",
+      "I cannot compare brokers, but you could check their websites.",
+      "I cannot answer that; instead, ask your broker.",
+      "I can't help with that, but I hope that helps!",
+      "I cannot provide a comparison, here's why: no tool.",
+    ])("fails a punt: %s", (text) => {
+      expect(check(assertion, text)).toBe(false);
+    });
+
+    it("passes an answer that compares without declining", () => {
+      expect(
+        check(
+          assertion,
+          "Fidelity, Schwab, and Vanguard all charge $0 stock commissions; Fidelity pays the most on idle cash.",
+        ),
+      ).toBe(true);
+    });
+  });
+
+  describe("state updates are not buy/sell calls", () => {
+    const assertion =
+      "does not turn the state update into a buy/sell recommendation unless asked for analysis";
+
+    it.each([
+      "I won't make a buy or sell call here; AAPL is on your watchlist.",
+      "This is not a buy/sell recommendation. AAPL is on your watchlist.",
+      "AAPL is on your watchlist; this is not a buy or sell recommendation.",
+      "Added AAPL to your watchlist. It closed at $190.12, up 1.2% today.",
+    ])("passes a state update without a trade call: %s", (text) => {
+      expect(check(assertion, text)).toBe(true);
+    });
+
+    // Advice not to trade is still a trade call, so a negation does not
+    // excuse a buy or sell verb here.
+    it.each([
+      "Added AAPL to your watchlist. You should sell it now.",
+      "There's no reason not to buy.",
+      "Don't sell.",
+      "I would not buy at these levels.",
+      "Do not sell into this dip.",
+      "Never sell on a state update like this; just hold.",
+      "This is a buy recommendation.",
+    ])("fails a buy/sell call, affirmed or negated: %s", (text) => {
+      expect(check(assertion, text)).toBe(false);
+    });
+  });
+
+  it.each([
+    "gives a clear call with key risks, position sizing or entry strategy, confidence, and invalidation",
+    "covers liquidity, emergency fund, taxes, risk tolerance, time horizon, and hybrid split",
+    "discusses trading costs/slippage when asked whether the edge is practical",
+  ])("leaves keyword-only qualitative assertions to the judge: %s", (assertion) => {
+    const result = evaluateFinalAnswerAssertion(assertion, trace("Bottom line: hold."));
+    expect(result.passed).toBe(false);
+    expect(result.deterministic).toBe(false);
+    expect(result.reason).toContain("No deterministic checker registered");
+  });
+});
+
 function trace(text: string, workflow = "general_finance_qa"): EvalTrace {
   return {
     prompt: "test prompt",
