@@ -38,6 +38,17 @@ describe("tool evidence utilities", () => {
     expect(extractOptionChainSummary(details)).toEqual(summary);
   });
 
+  it("skips chain rows without a numeric strike", () => {
+    expect(
+      extractOptionChainSummary({
+        symbol: "XYZ",
+        expirationDate: "2026-12-18",
+        puts: [{ strike: "95" }, { strike: 100 }, null, { strike: Number.NaN }],
+        calls: [],
+      }),
+    ).toEqual({ symbol: "XYZ", expiration: "2026-12-18", puts: [100], calls: [] });
+  });
+
   it("does not summarize a result that is not an option chain", () => {
     expect(extractOptionChainSummary({ content: [], details: null })).toBeUndefined();
     expect(extractOptionChainSummary({ symbol: "XYZ", price: 10 })).toBeUndefined();
