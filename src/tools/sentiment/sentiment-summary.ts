@@ -1,7 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
-import { buildFreshnessStamp, formatAsOfLine } from "../../infra/freshness.js";
+import { buildFreshnessStamp, formatAsOfLine, quoteVenue } from "../../infra/freshness.js";
 import { hasCredential } from "../../onboarding/providers.js";
 import { buildSoftDegradedTag } from "../../onboarding/tool-tags.js";
 import { finnhubDateRange, getCompanyNews } from "../../providers/finnhub.js";
@@ -313,7 +313,9 @@ async function buildPriceContext(
       sentimentDirection === "neutral" || direction === "flat" || sentimentDirection === direction
         ? "roughly aligns with price action"
         : "diverges from price action";
-    const asOfLine = formatAsOfLine(buildFreshnessStamp({ asOf: quote.asOf }));
+    const asOfLine = formatAsOfLine(
+      buildFreshnessStamp({ asOf: quote.asOf, venue: quoteVenue(quote) }),
+    );
     return `Price context: ${quote.symbol}: ${formatMoney(quote.price, quote.currency)} (${sign}${quote.changePercent.toFixed(2)}%). ${asOfLine} The ${sentimentDirection} sentiment signal ${relationship}.`;
   } catch {
     return null;

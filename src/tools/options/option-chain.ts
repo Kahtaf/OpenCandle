@@ -1,5 +1,10 @@
 import { Type } from "@sinclair/typebox";
-import { buildFreshnessStamp, type FreshnessStamp, formatAsOfLine } from "../../infra/freshness.js";
+import {
+  buildFreshnessStamp,
+  type FreshnessStamp,
+  formatAsOfLine,
+  US_LISTING,
+} from "../../infra/freshness.js";
 import { localDateTimeParts } from "../../infra/market-calendar.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getOptionsChain } from "../../providers/yahoo-finance.js";
@@ -53,6 +58,8 @@ export const optionChainTool: AgentTool<
       cached: result.cached,
       stale: result.stale,
       cachedAt: result.cached || result.stale ? result.timestamp : undefined,
+      // Yahoo option chains are US-listed options on the New York session.
+      venue: US_LISTING,
     });
 
     const status = chain.quoteStatus;

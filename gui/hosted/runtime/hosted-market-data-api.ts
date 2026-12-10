@@ -1,5 +1,5 @@
 import type { MarketQuoteSnapshotDependencies } from "../../shared/market-quote-snapshot.js";
-import { buildFreshnessStamp } from "../../../src/infra/freshness.js";
+import { buildFreshnessStamp, quoteVenue } from "../../../src/infra/freshness.js";
 import { isZeroFilledQuote, searchYahooInstruments } from "../../../src/market-state/resolve.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
 import { getQuote, getYahooCompanyOverview } from "../../../src/providers/yahoo-finance.js";
@@ -155,6 +155,7 @@ async function fetchHostedQuoteSnapshot(symbol: string) {
     cached: result.cached,
     stale: result.stale,
     cachedAt: result.timestamp,
+    venue: quoteVenue(result.data),
   });
   if (freshness.isStaleForSession) {
     return { status: "unavailable" as const, reason: "provider returned stale market data", dataAsOf: result.data.asOf, fetchedAt: result.timestamp };
@@ -173,7 +174,10 @@ async function fetchHostedQuoteSnapshot(symbol: string) {
     marketCap: result.data.marketCap,
     fetchedAt: result.timestamp,
     dataAsOf: freshness.providerDataAt,
+    marketTime: freshness.marketTime,
     marketState: result.data.marketState,
+    exchangeTimezone: result.data.exchangeTimezone,
+    regularSession: result.data.regularSession,
     extendedPrice: result.data.extendedPrice,
     extendedChange: result.data.extendedChange,
     extendedChangePercent: result.data.extendedChangePercent,

@@ -107,6 +107,27 @@ export function validatePortfolioOutput(
   return errors;
 }
 
+export interface MeasuredAllocationRow {
+  symbol: string;
+  percent: number;
+  /** Absent when no successful tool result reported this holding's asset mix. */
+  assetMix?: AssetMix;
+}
+
+/** The draft's allocation rows, read the way the validator reads them, with each holding's mix. */
+export function measureAllocationRows(
+  rawText: string,
+  context?: PromptValidationContext,
+): MeasuredAllocationRow[] {
+  const evidence = [...(context?.priorEvidence ?? []), ...(context?.currentEvidence ?? [])];
+  const assetNames = fetchedAssetNames(evidence);
+  const mixes = assetMixes(evidence, assetNames);
+  return extractAllocationRows(rawText, assetNames).map((row) => {
+    const assetMix = mixes.get(row.holding);
+    return { symbol: row.symbol, percent: row.percent, ...(assetMix ? { assetMix } : {}) };
+  });
+}
+
 interface StockBondShares {
   stocks: number;
   bonds: number;
