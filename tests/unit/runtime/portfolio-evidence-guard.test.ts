@@ -2,7 +2,10 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PortfolioSlots, SlotResolution } from "../../../src/routing/types.js";
 import type { EvidenceRecord } from "../../../src/runtime/evidence.js";
-import { EVIDENCE_GAP_NOTICE_TYPE } from "../../../src/runtime/evidence-gap-notice.js";
+import {
+  EVIDENCE_GAP_NOTICE_TYPE,
+  UNMET_REQUEST_NOTICE_TYPE,
+} from "../../../src/runtime/evidence-gap-notice.js";
 import type {
   PromptOutputValidation,
   PromptValidationContext,
@@ -892,7 +895,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
     expect(harness.pi.sendMessage).not.toHaveBeenCalled();
   });
 
-  it("states that a split the repair still missed was not met instead of failing the run", async () => {
+  it("labels a split the repair still missed as an unmet request, not an evidence gap", async () => {
     const draft = table([
       ["SPY", 40],
       ["QQQ", 40],
@@ -910,15 +913,22 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
     expect(harness.pi.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        customType: EVIDENCE_GAP_NOTICE_TYPE,
+        customType: UNMET_REQUEST_NOTICE_TYPE,
         content: [
           {
             type: "text",
-            text: expect.stringMatching(/^The requested 60% stocks \/ 40% bonds split was not met/),
+            text: expect.stringMatching(
+              /^The requested 60% stocks \/ 40% bonds split was not met\. The allocation table holds about 80% stocks and 20% bonds/,
+            ),
           },
         ],
+        details: { reason: "unmet_request" },
       }),
       { triggerTurn: false },
+    );
+    expect(harness.pi.sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
+      expect.anything(),
     );
   });
 
@@ -938,7 +948,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
 
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("failed");
     expect(harness.pi.sendMessage).not.toHaveBeenCalledWith(
-      expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
+      expect.objectContaining({ customType: UNMET_REQUEST_NOTICE_TYPE }),
       expect.anything(),
     );
   });
@@ -959,7 +969,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
     expect(harness.pi.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
-        customType: EVIDENCE_GAP_NOTICE_TYPE,
+        customType: UNMET_REQUEST_NOTICE_TYPE,
         content: [
           {
             type: "text",

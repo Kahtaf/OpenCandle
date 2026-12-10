@@ -90,8 +90,7 @@ export function validatePortfolioOutput(
 
   if (constraints.stockBondSplit) {
     const splitError = stockBondSplitError(
-      rows,
-      assetMixes(evidence, assetNames),
+      measureStockBondShares(rows, assetMixes(evidence, assetNames)),
       constraints.stockBondSplit,
     );
     if (splitError) errors.push(splitError);
@@ -108,31 +107,52 @@ export function validatePortfolioOutput(
   return errors;
 }
 
-/**
- * The draft's stock and bond shares, measured from each holding's asset mix,
- * against the requested split. A holding with no asset-mix evidence could be
- * anything, so the draft fails only when no reading of those holdings fits:
- * their points may fill the stock shortfall or the bond shortfall, not both.
- */
-function stockBondSplitError(
+interface StockBondShares {
+  stocks: number;
+  bonds: number;
+  /** Percent held in rows with no asset-mix evidence; it could be either class. */
+  unclassified: number;
+  unclassifiedSymbols: string[];
+}
+
+/** The draft's stock and bond shares, measured from each holding's asset mix. */
+function measureStockBondShares(
   rows: AllocationRow[],
   mixes: Map<string | undefined, AssetMix>,
-  split: StockBondSplit,
-): string | undefined {
-  let stocks = 0;
-  let bonds = 0;
-  let unclassified = 0;
-  const unclassifiedSymbols: string[] = [];
+): StockBondShares {
+  const shares: StockBondShares = { stocks: 0, bonds: 0, unclassified: 0, unclassifiedSymbols: [] };
   for (const row of rows) {
     const mix = mixes.get(row.holding);
     if (!mix) {
-      unclassified += row.percent;
-      unclassifiedSymbols.push(row.symbol);
+      shares.unclassified += row.percent;
+      shares.unclassifiedSymbols.push(row.symbol);
       continue;
     }
-    stocks += (row.percent * mix.stocks) / 100;
-    bonds += (row.percent * mix.bonds) / 100;
+    shares.stocks += (row.percent * mix.stocks) / 100;
+    shares.bonds += (row.percent * mix.bonds) / 100;
   }
+  return shares;
+}
+
+/** "80% stocks", or "60-80% stocks" when unclassified holdings could add to it. */
+function formatShare(low: number, unclassified: number): string {
+  return unclassified > 0
+    ? `${Math.round(low)}-${Math.round(low + unclassified)}%`
+    : `${Math.round(low)}%`;
+}
+
+function unclassifiedNote({ unclassified, unclassifiedSymbols }: StockBondShares): string {
+  return unclassified > 0 ? ` (no asset-class data for ${unclassifiedSymbols.join(", ")})` : "";
+}
+
+/**
+ * The draft's stock and bond shares against the requested split. A holding
+ * with no asset-mix evidence could be anything, so the draft fails only when
+ * no reading of those holdings fits: their points may fill the stock
+ * shortfall or the bond shortfall, not both.
+ */
+function stockBondSplitError(shares: StockBondShares, split: StockBondSplit): string | undefined {
+  const { stocks, bonds, unclassified } = shares;
   const tolerance = STOCK_BOND_SPLIT_TOLERANCE_PCT;
   const shortfall =
     Math.max(0, split.stocks - tolerance - stocks) + Math.max(0, split.bonds - tolerance - bonds);
@@ -143,14 +163,7 @@ function stockBondSplitError(
   ) {
     return undefined;
   }
-
-  const share = (low: number) =>
-    unclassified > 0
-      ? `${Math.round(low)}-${Math.round(low + unclassified)}%`
-      : `${Math.round(low)}%`;
-  const gap =
-    unclassified > 0 ? ` (no asset-class data for ${unclassifiedSymbols.join(", ")})` : "";
-  return `stock/bond split is ${share(stocks)} stocks / ${share(bonds)} bonds${gap}; requested ${formatStockBondSplit(split)} within ${STOCK_BOND_SPLIT_TOLERANCE_PCT} points`;
+  return `stock/bond split is ${formatShare(stocks, unclassified)} stocks / ${formatShare(bonds, unclassified)} bonds${unclassifiedNote(shares)}; requested ${formatStockBondSplit(split)} within ${STOCK_BOND_SPLIT_TOLERANCE_PCT} points`;
 }
 
 /** Each fetched holding's asset mix, as a successful tool result reported it. */
@@ -187,10 +200,12 @@ function stockBondSplitFits(split: StockBondSplit, positionCount: number, cap: n
 
 /**
  * The final-table check for the synthesize step. A split the repaired table
- * still misses is disclosed instead of failing the run, once that table meets
- * every other constraint: the request may contradict itself or the positions
- * and cap may not hold the split, and a table with a plain notice serves the
- * user better than no answer.
+ * still misses is reported as an unmet request instead of failing the run,
+ * once that table meets every other constraint: the request may contradict
+ * itself or the positions and cap may not hold the split, and a table with a
+ * plain notice serves the user better than no answer. The notice states the
+ * shares the table holds, so it corrects an answer that still calls the
+ * portfolio the requested split.
  */
 export function createPortfolioOutputValidation(
   constraints: PortfolioOutputConstraints,
@@ -200,15 +215,20 @@ export function createPortfolioOutputValidation(
   return {
     validate: (rawText, context) => validatePortfolioOutput(rawText, constraints, context),
     repairPrompt: (errors) => buildPortfolioRepairPrompt(errors, constraints, assetScope),
-    evidenceGap(context, rawText) {
+    unmetRequest(context, rawText) {
       if (!stockBondSplit) return undefined;
       if (validatePortfolioOutput(rawText, withoutSplit, context).length > 0) return undefined;
       const { positionCount, maxSinglePositionPct } = constraints;
-      const unmet = `The requested ${formatStockBondSplit(stockBondSplit)} split was not met`;
-      if (stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)) {
-        return `${unmet}, so check the stock and bond shares in the table before investing.`;
-      }
-      return `${unmet}. ${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each cannot hold it when each position is all stocks or all bonds, so check the stock and bond shares in the table before investing.`;
+      const evidence = [...context.priorEvidence, ...context.currentEvidence];
+      const assetNames = fetchedAssetNames(evidence);
+      const shares = measureStockBondShares(
+        extractAllocationRows(rawText, assetNames),
+        assetMixes(evidence, assetNames),
+      );
+      const cannotHold = stockBondSplitFits(stockBondSplit, positionCount, maxSinglePositionPct)
+        ? ""
+        : ` ${positionCount} positions capped at ${formatNumber(maxSinglePositionPct)}% each cannot hold it when each position is all stocks or all bonds.`;
+      return `The requested ${formatStockBondSplit(stockBondSplit)} split was not met.${cannotHold} The allocation table holds about ${formatShare(shares.stocks, shares.unclassified)} stocks and ${formatShare(shares.bonds, shares.unclassified)} bonds${unclassifiedNote(shares)}, whatever the answer above says about the split. Check the stock and bond shares before investing.`;
     },
   };
 }
@@ -221,10 +241,13 @@ export function buildPortfolioRepairPrompt(
   const split = constraints.stockBondSplit
     ? `, ${stockBondSplitConstraint(constraints.stockBondSplit)}`
     : "";
+  const unreachableSplit = constraints.stockBondSplit
+    ? " If the positions cannot reach that split, say so and state the stock and bond shares the table does hold instead of describing it as the requested split."
+    : "";
   return `Your final portfolio table failed deterministic validation:
 ${errors.map((error) => `- ${error}`).join("\n")}
 
-Revise the final portfolio draft now. Return a complete replacement allocation table with exactly ${constraints.positionCount} positions from the hard asset scope "${assetScope}", no position above ${formatNumber(constraints.maxSinglePositionPct)}%${split}, and percentages that arithmetically sum to 100%. Recalculate dollar amounts and estimated shares from the corrected percentages. Do not claim validation passed until the displayed table satisfies every check. Do not make new tool calls.`;
+Revise the final portfolio draft now. Return a complete replacement allocation table with exactly ${constraints.positionCount} positions from the hard asset scope "${assetScope}", no position above ${formatNumber(constraints.maxSinglePositionPct)}%${split}, and percentages that arithmetically sum to 100%. Recalculate dollar amounts and estimated shares from the corrected percentages. Do not claim validation passed until the displayed table satisfies every check.${unreachableSplit} Do not make new tool calls.`;
 }
 
 export type PortfolioEvidenceStep = "fetch_candidates" | "risk_review";
