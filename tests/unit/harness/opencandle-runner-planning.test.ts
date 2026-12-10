@@ -827,3 +827,73 @@ describe("OpenCandle harness option quote freshness checks", () => {
     expect(chainRecord?.gaps).toEqual([]);
   });
 });
+
+describe("OpenCandle harness planning evidence in a multi-prompt run", () => {
+  const undisclosed =
+    "Bottom line: buy the $210 call for $4.80 per share ($480 per contract). " +
+    "Main risk: the premium can be lost. Source: Yahoo options chain. IV rank is not available. Verify with your broker before trading.";
+
+  /** Two prompts: the earlier one's tool calls must not be scored against the later answer. */
+  function twoPromptTrace(earlier: ToolCallTrace, later: ToolCallTrace[]): AgentTrace {
+    const base = planningTrace({
+      prompt: "Which AAPL call should I buy for next month?",
+      taskFamily: "options_strategy",
+      commitmentMode: "decision",
+      answerContractId: "options_strategy",
+      evidencePlanId: "placeholder_options_strategy",
+      structuredCheckIds: [
+        "required_evidence_present",
+        "freshness_disclosed",
+        "data_gap_disclosed",
+      ],
+      toolCalls: [{ ...earlier, promptIndex: 0 }, ...later.map((c) => ({ ...c, promptIndex: 1 }))],
+      finalText: undisclosed,
+    });
+    const route = base.customEntries?.[0];
+    return {
+      ...base,
+      customEntries: route
+        ? [
+            { ...route, promptIndex: 0 },
+            { ...route, timestamp: "2026-05-24T00:05:00.000Z", promptIndex: 1 },
+          ]
+        : [],
+    };
+  }
+
+  it("does not score an earlier prompt's stale chain against the later prompt's answer", async () => {
+    const stale = await optionChainToolResult(afterHoursFixture);
+    const live = await optionChainToolResult(regularFixture);
+    const call = (result: unknown): ToolCallTrace => ({
+      name: "get_option_chain",
+      args: { symbol: "AAPL" },
+      result,
+      isError: false,
+      durationMs: 5,
+    });
+    const trace = toEvalTrace(twoPromptTrace(call(stale), [call(live)]));
+
+    expect(failureIds(trace)).not.toContain("data_gap_disclosed");
+    const chainGaps = trace.planning?.evidenceRecords
+      .filter((record) => record.source.toolName === "get_option_chain")
+      .flatMap((record) => record.gaps);
+    expect(chainGaps).toEqual([]);
+  });
+
+  it("does not carry an earlier prompt's provider gap into the later prompt's evidence", async () => {
+    const live = await optionChainToolResult(regularFixture);
+    const trace = toEvalTrace(
+      twoPromptTrace(alphaVantageCredentialError, [
+        { name: "get_option_chain", args: { symbol: "AAPL" }, result: live, durationMs: 5 },
+      ]),
+    );
+
+    const tools = trace.planning?.evidenceRecords.map((record) => record.source.toolName);
+    expect(tools).not.toContain("get_fundamentals");
+    // The full tool-call list on the trace is unchanged.
+    expect(trace.toolCalls.map((call) => call.name)).toEqual([
+      "get_fundamentals",
+      "get_option_chain",
+    ]);
+  });
+});

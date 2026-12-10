@@ -406,6 +406,9 @@ function planningTelemetryFromTrace(
   const routeContext = latestRouteContext(agentTrace);
   const planning = isRecord(routeContext?.planning) ? routeContext.planning : null;
   if (!planning) return undefined;
+  // In a multi-prompt run, planning is scored for the prompt that wrote the
+  // latest route context; tool calls from other prompts are not its evidence.
+  const scoredPromptIndex = latestRouteContextEntry(agentTrace)?.promptIndex;
 
   const evidencePlanId = stringOrUndefined(planning.evidencePlanId);
   const taskFamily = stringOrUndefined(planning.taskFamily);
@@ -422,19 +425,23 @@ function planningTelemetryFromTrace(
       policyCardId: stringOrUndefined(planning.policyCardId),
       symbols,
     }),
-    ...toolCalls.map((toolCall, index) =>
-      captureEvidenceFromToolCall(
-        {
-          name: toolCall.name,
-          args: toolCall.args,
-          result: toolCall.result,
-          isError: toolCall.isError ?? false,
-        },
-        {
-          traceId: "eval-trace",
-          toolCallIndex: index,
-        },
-      ),
+    ...toolCalls.flatMap((toolCall, index) =>
+      isScoredPromptToolCall(toolCall, scoredPromptIndex)
+        ? [
+            captureEvidenceFromToolCall(
+              {
+                name: toolCall.name,
+                args: toolCall.args,
+                result: toolCall.result,
+                isError: toolCall.isError ?? false,
+              },
+              {
+                traceId: "eval-trace",
+                toolCallIndex: index,
+              },
+            ),
+          ]
+        : [],
     ),
   ];
 
@@ -730,11 +737,24 @@ function inferDisclosedCapabilityGapIdsForEval(
   return disclosed.length > 0 ? disclosed : undefined;
 }
 
-function latestRouteContext(agentTrace: AgentTrace): Record<string, unknown> | null {
-  const entry = [...(agentTrace.customEntries ?? [])]
+function latestRouteContextEntry(agentTrace: AgentTrace): CustomEntryTrace | undefined {
+  return [...(agentTrace.customEntries ?? [])]
     .reverse()
     .find((candidate) => candidate.customType === "opencandle-route-context");
+}
+
+function latestRouteContext(agentTrace: AgentTrace): Record<string, unknown> | null {
+  const entry = latestRouteContextEntry(agentTrace);
   return isRecord(entry?.data) ? entry.data : null;
+}
+
+/** Untagged traces (single-prompt runs) keep every tool call. */
+function isScoredPromptToolCall(toolCall: TraceToolCall, scoredPromptIndex?: number): boolean {
+  return (
+    scoredPromptIndex === undefined ||
+    toolCall.promptIndex === undefined ||
+    toolCall.promptIndex === scoredPromptIndex
+  );
 }
 
 function plannedEvidenceRecords(options: {
