@@ -123,6 +123,9 @@ export function AppShell() {
     pathnameRef.current = pathname;
   }, [pathname]);
   const homeSessionCreationRef = useRef(null);
+  // The New chat click still being created and routed to. A send made
+  // meanwhile belongs to that new chat, not the chat still on screen.
+  const newChatCreationRef = useRef(null);
   const freshRunPendingRef = useRef(false);
   // True for the whole lifetime of an in-flight createFreshHomeSession()
   // call. shouldPrepareFreshHomeSession() flips back to false as soon as the
@@ -411,6 +414,17 @@ export function AppShell() {
   // and let the server proxy to the current coordinator when one is available.
   const startRoutedChatRun = useCallback(
     async (prompt, options = {}) => {
+      const pendingNewChat = newChatCreationRef.current;
+      if (pendingNewChat) {
+        const newChatId = await pendingNewChat;
+        // The failed creation already showed why; the composer keeps the text.
+        if (!newChatId) return NOT_STARTED;
+        return chatRun.startChatRun(prompt, {
+          ...options,
+          sessionId: newChatId,
+          baseEventCount: 0,
+        });
+      }
       const target = chatRunSessionTarget({
         pathname,
         supportsSessionActions: gui.supportsSessionActions,
@@ -504,16 +518,23 @@ export function AppShell() {
   );
 
   const newSession = useCallback(() => {
-    void (async () => {
+    const creation = (async () => {
       const sessionId = await gui.newSession();
-      if (!sessionId) return;
+      if (!sessionId) return "";
       setSidebarCollapsed(false);
-      void navigate({
+      await navigate({
         to: "/sessions/$sessionId",
         params: { sessionId },
         search: (current) => ({ ...current, drawer: undefined }),
       });
+      return sessionId;
     })();
+    newChatCreationRef.current = creation;
+    void creation
+      .catch(() => "")
+      .finally(() => {
+        if (newChatCreationRef.current === creation) newChatCreationRef.current = null;
+      });
   }, [gui, navigate]);
 
   const openSession = useCallback(
