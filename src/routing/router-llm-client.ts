@@ -32,7 +32,17 @@ export function createPiAiRouterClient(
 ): RouterLlmClient {
   const completeAndReport: PiModelCompletion = async (...args) => {
     const response = await complete(...args);
-    if (response.usage) hooks.onUsage?.(response.usage);
+    if (response.usage) {
+      // Recording usage is bookkeeping; a failure there (a stale extension
+      // context) must not throw away a good router response.
+      try {
+        hooks.onUsage?.(response.usage);
+      } catch (error) {
+        console.warn(
+          `router usage not recorded: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     return response;
   };
   return {

@@ -86,6 +86,35 @@ describe("createPiAiRouterClient", () => {
     ]);
   });
 
+  // A stale extension context makes Pi's appendUsage throw; the router's
+  // answer is still good and must reach the caller.
+  it("keeps the router's answer when recording its usage throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = createPiAiRouterClient(
+      {} as any,
+      vi.fn(async () => ({
+        stopReason: "stop",
+        content: [{ type: "text", text: '{"routeKind":"pass_through"}' }],
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      })) as any,
+      {
+        onUsage: () => {
+          throw new Error("extension context is stale");
+        },
+      },
+    );
+    await expect(client.complete("route this")).resolves.toBe('{"routeKind":"pass_through"}');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("extension context is stale"));
+    warn.mockRestore();
+  });
+
   it("does not report usage for a response without it, or for a failed request", async () => {
     const onUsage = vi.fn();
     const noUsage = createPiAiRouterClient(
