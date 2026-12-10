@@ -18,5 +18,5 @@ Follow AGENTS.md (TDD, CHANGELOG, `graphify update .`). The renderer is determin
 
 - [ ] 3.1 `npm test`, `npx tsc --noEmit`, `npx biome ci .` green; React Doctor clean on changed GUI files.
 - [ ] 3.2 Live evidence: run `analyze NVDA` in the GUI, export, open the file from disk with network disabled; screenshot the rendered artifact + the export flow at 1440x960; excerpts in the PR.
-- [ ] 3.3 CHANGELOG `[Unreleased]` entry.
+- [ ] 3.3 `changelog.d/` entry.
 - [ ] 3.4 `graphify update .`; `npx openspec validate shareable-answer-artifact --strict`.
