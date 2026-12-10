@@ -410,7 +410,7 @@ describe("useGuiConnection helpers", () => {
     // Issue #398: a chat whose model preview failed before this browser ever
     // loaded it must not show the server's current chat's model, and must be
     // loaded again when it is shown.
-    it("marks a never-loaded chat whose model is unavailable for a reload, with no model", () => {
+    it("marks a never-loaded chat whose model is unavailable for a reload, as unknown", () => {
       const merged = mergeSessionSnapshotMap(
         {},
         { type: "session.snapshot", sessionId: "session-x", sessionModelUnavailable: true },
@@ -423,9 +423,13 @@ describe("useGuiConnection helpers", () => {
       };
 
       expect(staleSessionModelToReload(merged["session-x"], "session-x")).toBe("session-x");
-      expect(
-        resolveVisibleModelSetup(global, merged["session-x"]?.sessionModel).currentModel,
-      ).toBeUndefined();
+      // Unknown, not missing: "unknown" never opens model setup over the chat.
+      expect(resolveVisibleModelSetup(global, merged["session-x"]?.sessionModel)).toMatchObject({
+        requirement: "unknown",
+        currentModel: undefined,
+        currentModelUnavailable: true,
+        availableModels: global.availableModels,
+      });
 
       const reloaded = mergeSessionSnapshotMap(merged, {
         type: "session.snapshot",

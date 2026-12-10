@@ -182,10 +182,10 @@ export function mergeSessionSnapshotMap(current, payload) {
     };
   }
   // The server could not read the model of a chat this browser never loaded:
-  // show no model rather than the server's current chat's, and load the chat
-  // again when it is shown (issue #398).
+  // mark it unknown rather than show the server's current chat's, and load
+  // the chat again when it is shown (issue #398).
   const next = sessionModelUnavailable
-    ? { ...snapshot, sessionModel: {}, sessionModelStale: true }
+    ? { ...snapshot, sessionModel: { unavailable: true }, sessionModelStale: true }
     : snapshot;
   return { ...current, [snapshot.sessionId]: next };
 }
