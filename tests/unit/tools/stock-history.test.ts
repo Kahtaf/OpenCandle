@@ -3,7 +3,11 @@ import { Cache } from "../../../src/infra/cache.js";
 import { getDailyHistory } from "../../../src/providers/alpha-vantage.js";
 import { getLseCandles } from "../../../src/providers/lse.js";
 import { getHistorySeries } from "../../../src/providers/yahoo-finance.js";
-import { historyRangeToStart, stockHistoryTool } from "../../../src/tools/market/stock-history.js";
+import {
+  fetchHistorySeriesWithFallback,
+  historyRangeToStart,
+  stockHistoryTool,
+} from "../../../src/tools/market/stock-history.js";
 import candlesFixture from "../../fixtures/lse/candles-AAPL-1d.json";
 
 const configMock = vi.hoisted(() => ({
@@ -259,5 +263,42 @@ describe("historyRangeToStart", () => {
     ["max", undefined],
   ] as const)("starts the %s LSE window at %s", (range, start) => {
     expect(historyRangeToStart(range, now)).toBe(start);
+  });
+});
+
+describe("fallback history venue", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    configMock.alphaVantageApiKey = undefined;
+    configMock.lseApiKey = "lse-test-key";
+    budgetMock.overSoftThreshold = false;
+    vi.mocked(getHistorySeries).mockRejectedValue(new Error("Yahoo unavailable"));
+    vi.mocked(getLseCandles).mockResolvedValue(candlesFixture);
+  });
+
+  async function venueOf(symbol: string) {
+    const result = await fetchHistorySeriesWithFallback(symbol, "5d", "1d");
+    if (result.status !== "ok") throw new Error(`expected ok, got ${result.status}`);
+    return result.data.venue;
+  }
+
+  it.each([
+    ["VOD.L", "Europe/London"],
+    ["bp.uk", "Europe/London"],
+    ["SHOP.TO", "America/Toronto"],
+    ["AAPL", "America/New_York"],
+    ["BRK-B", "America/New_York"],
+  ])("labels London Strategic Edge bars for %s with the %s session", async (symbol, timezone) => {
+    expect(await venueOf(symbol)).toEqual({ exchangeTimezone: timezone });
+  });
+
+  it("gives Alpha Vantage bars the listing's venue, and none when the suffix is unknown", async () => {
+    configMock.alphaVantageApiKey = "av-test-key";
+    vi.mocked(getDailyHistory).mockResolvedValue([
+      { date: "2026-12-08", open: 1, high: 1, low: 1, close: 1, volume: 1 },
+    ]);
+
+    expect(await venueOf("AAPL")).toEqual({ exchangeTimezone: "America/New_York" });
+    expect(await venueOf("7203.T")).toEqual({});
   });
 });

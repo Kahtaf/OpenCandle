@@ -45,6 +45,19 @@ export function hasIntradayHistoryFallback(interval: (typeof HISTORY_INTERVALS)[
   return !DAILY_INTERVALS.has(interval) && lseFallbackEligible(interval);
 }
 
+/**
+ * The venue a ticker's own exchange suffix names, for providers that report no
+ * exchange. An unrecognised suffix is an unknown venue, never New York.
+ */
+function venueFromSymbol(symbol: string): QuoteVenue {
+  const upper = symbol.toUpperCase();
+  if (/\.(?:L|UK)$/.test(upper)) return { exchangeTimezone: "Europe/London" };
+  if (upper.endsWith(".TO")) return { exchangeTimezone: "America/Toronto" };
+  // A dot suffix may be a share class (BRK.B) or an exchange (7203.T): unknown.
+  if (/^[A-Z0-9]+(?:-[A-Z])?$/.test(upper)) return US_LISTING;
+  return UNKNOWN_VENUE;
+}
+
 async function credentialAsFailure<T>(label: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -151,19 +164,19 @@ async function fetchHistoryChain<T>(
   if (DAILY_INTERVALS.has(interval) && apiKey) {
     entries.push({
       provider: "alphavantage",
-      // Alpha Vantage reports no exchange, so the listing's session is unknown.
+      // Alpha Vantage reports no exchange: the ticker's suffix names the venue.
       fn: async () =>
         fromBars(
           await credentialAsFailure("Alpha Vantage", () => getDailyHistory(symbol, apiKey, range)),
-          UNKNOWN_VENUE,
+          venueFromSymbol(symbol),
         ),
     });
   }
   if (lseTimeframe !== undefined && lseFallbackEligible(interval)) {
-    // London Strategic Edge serves US equities on the New York session.
+    // London Strategic Edge serves US, London and Toronto listings by suffix.
     entries.push({
       provider: "lse",
-      fn: async () => fromBars(await getLseHistory(lseTimeframe), US_LISTING),
+      fn: async () => fromBars(await getLseHistory(lseTimeframe), venueFromSymbol(symbol)),
     });
   }
   const usable = options.splitAdjusted
