@@ -38,6 +38,7 @@ export function ChatComposer({
   onAddAttachment,
   onRemoveAttachment,
   onManageModelKeys,
+  sessionId = "",
 }) {
   const imageCount = pendingAttachments.filter((attachment) => attachment.kind === "image").length;
   const textareaRef = useRef(null);
@@ -134,6 +135,7 @@ export function ChatComposer({
           <div className="[&>div>button]:h-10 [&>div>button]:min-h-10 md:[&>div>button]:h-7 md:[&>div>button]:min-h-0">
             <ModelSelector
               modelSetup={modelSetup}
+              sessionId={sessionId}
               send={send}
               disabled={disabled}
               onManageKeys={onManageModelKeys}

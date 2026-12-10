@@ -503,7 +503,7 @@
         "gui/web/src/features/symbol/symbol-view-model.js": [141, 142, 35, 35, 156, 168, 174, 180],
         "gui/web/src/features/symbol/use-symbol-data.js": [68, 68, 20, 20, 49, 66, 71, 71],
         "gui/web/src/hooks/use-waiting-service-worker.js": [27, 27, 10, 10, 16, 17, 30, 30],
-        "gui/web/src/hooks/useChatRun.jsx": [165, 177, 34, 38, 141, 166, 184, 201],
+        "gui/web/src/hooks/useChatRun.jsx": [175, 187, 33, 37, 151, 170, 195, 211],
         "gui/web/src/hooks/useGuiConnection.jsx": [272, 383, 56, 80, 251, 400, 296, 436],
         "gui/web/src/hooks/useInstrumentHistory.jsx": [19, 19, 4, 4, 6, 8, 19, 19],
         "gui/web/src/hooks/useMarketIndices.jsx": [65, 65, 19, 19, 27, 32, 74, 77],

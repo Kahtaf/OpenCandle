@@ -1,8 +1,13 @@
-import { Check, ChevronDown, Plus } from "lucide-react";
-import { useState } from "react";
+import { Check, ChevronDown, Loader2, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button.jsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover.jsx";
+import { subscribeSessionActionErrors } from "../../lib/session-action-errors.js";
+import { createSessionActionId } from "../../lib/session-action-id.js";
 import { cn } from "../../lib/utils.js";
+
+// A change that never reports back stops showing as pending after this long.
+const PENDING_PICK_TIMEOUT_MS = 60_000;
 
 const PROVIDER_LABEL = {
   google: "Google",
@@ -10,16 +15,50 @@ const PROVIDER_LABEL = {
   anthropic: "Anthropic",
 };
 
-export function ModelSelector({ modelSetup, send, disabled, onManageKeys }) {
+export function ModelSelector({ modelSetup, sessionId = "", send, disabled, onManageKeys }) {
   const [open, setOpen] = useState(false);
+  // The last pick sent for a chat, until the chat's model becomes it or the
+  // server refuses it. A stored chat's change can wait out a crashed
+  // process's lock first (issue #386).
+  const [pendingPick, setPendingPick] = useState(null);
   const availableModels = modelSetup?.availableModels || [];
   const currentModel = modelSetup?.currentModel || "";
   const availableThinkingLevels = modelSetup?.availableThinkingLevels || [];
   const currentThinkingLevel = modelSetup?.currentThinkingLevel || "off";
-  const triggerLabel = formatModelLabel(currentModel) || "No model connected";
+  const pendingModel =
+    pendingPick?.sessionId === sessionId && pendingPick.model !== currentModel
+      ? pendingPick.model
+      : "";
+  const triggerLabel = pendingModel
+    ? formatModelLabel(pendingModel)
+    : formatModelLabel(currentModel) || "No model connected";
+  const pendingLabel = pendingModel ? `Switching to ${formatModelLabel(pendingModel)}…` : "";
+
+  useEffect(() => {
+    if (!pendingPick) return undefined;
+    if (pendingPick.sessionId === sessionId && pendingPick.model === currentModel) {
+      setPendingPick(null);
+      return undefined;
+    }
+    const unsubscribe = subscribeSessionActionErrors((actionId) => {
+      if (actionId === pendingPick.actionId) setPendingPick(null);
+    });
+    const timeout = setTimeout(() => setPendingPick(null), PENDING_PICK_TIMEOUT_MS);
+    return () => {
+      unsubscribe();
+      clearTimeout(timeout);
+    };
+  }, [pendingPick, sessionId, currentModel]);
 
   const onSelect = (model) => {
-    send?.("model.setup.select_model", { provider: model.provider, modelId: model.id });
+    const value = `${model.provider}/${model.id}`;
+    const actionId = createSessionActionId("model-setup-select-model");
+    const sent = send?.("model.setup.select_model", {
+      provider: model.provider,
+      modelId: model.id,
+      actionId,
+    });
+    if (sent) setPendingPick(value === currentModel ? null : { sessionId, model: value, actionId });
     setOpen(false);
   };
 
@@ -39,7 +78,13 @@ export function ModelSelector({ modelSetup, send, disabled, onManageKeys }) {
             disabled={disabled}
             suffixIcon={ChevronDown}
             className="gap-1.5"
+            aria-busy={pendingModel ? true : undefined}
+            aria-label={pendingLabel || undefined}
+            title={pendingLabel || undefined}
           >
+            {pendingModel ? (
+              <Loader2 className="h-3 w-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+            ) : null}
             <span className="truncate max-w-[160px]">{triggerLabel}</span>
           </Button>
         </PopoverTrigger>

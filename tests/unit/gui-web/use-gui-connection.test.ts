@@ -23,6 +23,7 @@ import {
   settlePendingToolInvoke,
   shouldReconnectOnForeground,
   TOOL_INVOKE_TIMEOUT_MESSAGE,
+  toastModelSetupNotice,
 } from "../../../gui/web/src/hooks/useGuiConnection.jsx";
 import { subscribeSessionActionErrors } from "../../../gui/web/src/lib/session-action-errors.js";
 import {
@@ -52,6 +53,18 @@ describe("useGuiConnection helpers", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  // Issue #386: a key saved on a busy chat says why the chat kept its model,
+  // from a socket frame or the HTTP fallback's bootstrap alike.
+  it("toasts a model setup notice from a socket frame or a bootstrap", () => {
+    const setToast = vi.fn();
+    toastModelSetupNotice({ type: "model.setup.notice", notice: "Kept its model." }, setToast);
+    toastModelSetupNotice({ sessionId: "session-1", notice: "Kept it again." }, setToast);
+    toastModelSetupNotice({ sessionId: "session-1" }, setToast);
+    toastModelSetupNotice({ notice: "" }, setToast);
+
+    expect(setToast.mock.calls).toEqual([["Kept its model."], ["Kept it again."]]);
   });
 
   it("renders the in-flight key save's failure inline and clears it", () => {

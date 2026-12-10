@@ -85,6 +85,12 @@ export function applySocketErrorFrame(
     : pendingModelKeySaveActionId;
 }
 
+/** Shows the server's note on a model setup change, from a socket frame or a bootstrap. */
+export function toastModelSetupNotice(payload, setToast) {
+  const notice = typeof payload?.notice === "string" ? payload.notice.trim() : "";
+  if (notice) setToast(notice);
+}
+
 export function buildHttpFallbackMessageRequest(type, payload = {}) {
   switch (type) {
     case "model.setup.refresh":
@@ -595,6 +601,8 @@ export function useGuiConnection() {
                   },
                 ),
               );
+            } else if (message.type === "model.setup.notice") {
+              toastModelSetupNotice(message, setToast);
             } else if (message.type === "sessions") {
               startTransition(() => setSessions(message.sessions));
             } else if (message.type === "state.snapshot") {
@@ -742,8 +750,10 @@ export function useGuiConnection() {
       try {
         const data = await transport.postCommand(request.path, request.body);
         applyBootstrap(data);
+        toastModelSetupNotice(data, setToast);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        notifySessionActionError(request.actionId);
         // Same rule as the socket path: inline in setup, or a toast, not both.
         if (request.type === "model.setup.save_api_key") setModelSetupError(message);
         else setToast(message, { destructive: true });
@@ -761,7 +771,7 @@ export function useGuiConnection() {
           setToast("GUI connection is not open.", { destructive: true });
           return false;
         }
-        void sendHttpFallbackMessage({ ...request, type });
+        void sendHttpFallbackMessage({ ...request, type, actionId: payload.actionId });
         return true;
       }
       try {

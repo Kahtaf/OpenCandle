@@ -387,6 +387,7 @@ export function ChatPanel({
       onAddAttachment={addAttachment}
       onRemoveAttachment={removeAttachment}
       onManageModelKeys={onOpenModelSetup}
+      sessionId={sessionId}
     />
   );
 
