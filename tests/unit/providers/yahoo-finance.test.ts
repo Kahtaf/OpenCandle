@@ -2,11 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { InvalidSymbolError, SymbolDataError } from "../../../src/providers/errors.js";
-import { getHistory, getQuote, getYahooFinancials } from "../../../src/providers/yahoo-finance.js";
+import {
+  getHistory,
+  getHistorySeries,
+  getQuote,
+  getYahooFinancials,
+} from "../../../src/providers/yahoo-finance.js";
 import type { StockQuote } from "../../../src/types/market.js";
 import historyFixture from "../../fixtures/yahoo/AAPL-history.json";
 import postMarketQuoteFixture from "../../fixtures/yahoo/AAPL-post-market-quote.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import bhpHistoryFixture from "../../fixtures/yahoo/BHP.AX-history.json";
 import bilQuoteFixture from "../../fixtures/yahoo/BIL-quote.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
@@ -385,6 +391,58 @@ describe("yahoo-finance provider", () => {
       expect(bars[0].open).toBe(171.0);
       expect(bars[0].close).toBe(172.28);
       expect(bars[3].close).toBe(178.72);
+    });
+
+    it("dates each bar by the exchange's own calendar, not by its UTC timestamp", async () => {
+      // Yahoo stamps a Sydney session at its 10:00 AEDT open: 23:00 UTC the day before.
+      globalThis.fetch = vi.fn().mockResolvedValue(Response.json(bhpHistoryFixture));
+
+      const bars = await getHistory("BHP.AX", "5d", "1d");
+
+      expect(bars.map((bar) => bar.date)).toEqual([
+        "2026-12-04",
+        "2026-12-07",
+        "2026-12-08",
+        "2026-12-09",
+        "2026-12-10",
+      ]);
+      expect(bars.at(-1)?.timestamp).toBe(1796857200);
+    });
+
+    it("reports the listing's exchange session and currency with the bars", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(Response.json(bhpHistoryFixture));
+
+      const series = await getHistorySeries("BHP.AX", "5d", "1d");
+
+      expect(series.bars).toHaveLength(5);
+      expect(series.currency).toBe("AUD");
+      expect(series.venue).toEqual({
+        exchangeTimezone: "Australia/Sydney",
+        regularSession: { start: "2026-12-09T23:00:00.000Z", end: "2026-12-10T05:12:00.000Z" },
+      });
+    });
+
+    it("keeps UTC dates and reports an unknown session when Yahoo gives no exchange timezone", async () => {
+      const chart = structuredClone(bhpHistoryFixture) as {
+        chart: { result: Array<{ meta: Record<string, unknown> }> };
+      };
+      delete chart.chart.result[0].meta.exchangeTimezoneName;
+      globalThis.fetch = vi.fn().mockResolvedValue(Response.json(chart));
+
+      const series = await getHistorySeries("BHP.AX", "5d", "1d");
+
+      expect(series.bars.at(-1)?.date).toBe("2026-12-09");
+      expect(series.venue).toEqual({});
+    });
+
+    it("serves the venue from cache along with cached bars", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(Response.json(bhpHistoryFixture));
+
+      await getHistory("BHP.AX", "5d", "1d");
+      const series = await getHistorySeries("BHP.AX", "5d", "1d");
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(series.venue.exchangeTimezone).toBe("Australia/Sydney");
     });
 
     it("caches history results", async () => {

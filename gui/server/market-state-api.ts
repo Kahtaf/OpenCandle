@@ -542,6 +542,8 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
       dataAsOf?: string;
       marketTime?: "known" | "unknown";
       marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
+      exchangeTimezone?: string;
+      regularSession?: { start: string; end: string };
       extendedPrice?: number;
       extendedChange?: number;
       extendedChangePercent?: number;
@@ -594,6 +596,8 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
     dataAsOf: freshness.providerDataAt,
     marketTime: freshness.marketTime,
     marketState: result.data.marketState,
+    exchangeTimezone: result.data.exchangeTimezone,
+    regularSession: result.data.regularSession,
     extendedPrice: result.data.extendedPrice,
     extendedChange: result.data.extendedChange,
     extendedChangePercent: result.data.extendedChangePercent,

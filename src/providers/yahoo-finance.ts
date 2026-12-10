@@ -2,13 +2,14 @@ import YahooFinance from "yahoo-finance2";
 import type { OptionsResult as YahooFinance2OptionsResult } from "yahoo-finance2/modules/options";
 import { withCurrentAbortSignal } from "../infra/abort-context.js";
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
+import { quoteVenue } from "../infra/freshness.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { classifyMarketStatusAt } from "../infra/market-calendar.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
 import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
 import { computeGreeks } from "../tools/options/greeks.js";
 import type { CompanyOverview, FinancialStatement } from "../types/fundamentals.js";
-import type { AssetMix, OHLCV, StockQuote } from "../types/market.js";
+import type { AssetMix, HistorySeries, OHLCV, StockQuote } from "../types/market.js";
 import type {
   OptionContract,
   OptionsChain,
@@ -608,9 +609,25 @@ export async function getHistory(
   range: string = "6mo",
   interval: string = "1d",
 ): Promise<OHLCV[]> {
+  return (await getHistorySeries(symbol, range, interval)).bars;
+}
+
+type HistoryVenue = Pick<HistorySeries, "venue" | "currency">;
+
+/**
+ * History bars with the listing's exchange session and price currency. Each
+ * bar is dated in the exchange's own timezone: Yahoo stamps a daily bar at the
+ * session open, which for Sydney is 23:00 UTC the day before.
+ */
+export async function getHistorySeries(
+  symbol: string,
+  range: string = "6mo",
+  interval: string = "1d",
+): Promise<HistorySeries> {
   const cacheKey = `yahoo:history:${symbol}:${range}:${interval}`;
+  const venueKey = `yahoo:history-venue:${symbol}:${range}:${interval}`;
   const cached = cache.get<OHLCV[]>(cacheKey);
-  if (cached) return cached;
+  if (cached) return { bars: cached, ...(cache.get<HistoryVenue>(venueKey) ?? { venue: {} }) };
 
   try {
     await rateLimiter.acquire("yahoo");
@@ -631,12 +648,14 @@ export async function getHistory(
       throw new SymbolDataError(symbol, "yahoo", `Unsupported quote currency unit: ${rawUnit}`);
     }
     const scale = unit?.scale ?? 1;
+    const session = yahooExchangeSession(result.meta);
+    const localDate = exchangeDateFormatter(session.exchangeTimezone);
     const timestamps = result.timestamp;
     const quotes = result.indicators.quote[0];
 
     const ohlcv: OHLCV[] = timestamps
       .map((ts, i) => ({
-        date: new Date(ts * 1000).toISOString().split("T")[0],
+        date: localDate?.(ts) ?? new Date(ts * 1000).toISOString().split("T")[0],
         timestamp: ts,
         open: quotes.open[i],
         high: quotes.high[i],
@@ -652,14 +671,47 @@ export async function getHistory(
         low: bar.low * scale,
         close: bar.close * scale,
       }));
+    const venue: HistoryVenue = {
+      // Without a usable timezone the bar dates are UTC dates, so the session is unknown.
+      venue: localDate ? quoteVenue(session) : quoteVenue({ currency: unit?.currency ?? null }),
+      ...(unit ? { currency: unit.currency } : {}),
+    };
 
     cache.set(cacheKey, ohlcv, TTL.HISTORY);
-    return ohlcv;
+    cache.set(venueKey, venue, TTL.HISTORY);
+    return { bars: ohlcv, ...venue };
   } catch (error) {
     const stale = cache.getStale<OHLCV[]>(cacheKey, STALE_LIMIT.HISTORY);
-    if (stale) return stale.value;
+    if (stale) {
+      const staleVenue = cache.getStale<HistoryVenue>(venueKey, STALE_LIMIT.HISTORY);
+      return { bars: stale.value, ...(staleVenue?.value ?? { venue: {} }) };
+    }
     throw error;
   }
+}
+
+/** Formats epoch seconds as a date in `timezone`; undefined when the timezone is unusable. */
+function exchangeDateFormatter(
+  timezone: string | undefined,
+): ((epochSeconds: number) => string) | undefined {
+  if (!timezone) return undefined;
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  } catch {
+    return undefined;
+  }
+  return (epochSeconds) => {
+    const parts = Object.fromEntries(
+      formatter.formatToParts(new Date(epochSeconds * 1000)).map((part) => [part.type, part.value]),
+    );
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
 }
 
 export async function getFundHoldings(symbol: string): Promise<FundHoldings> {

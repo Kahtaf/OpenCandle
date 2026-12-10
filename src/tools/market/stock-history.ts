@@ -1,16 +1,23 @@
 import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
-import { buildFreshnessStamp, type FreshnessStamp, formatAsOfLine } from "../../infra/freshness.js";
+import {
+  buildFreshnessStamp,
+  type FreshnessStamp,
+  formatAsOfLine,
+  type QuoteVenue,
+  UNKNOWN_VENUE,
+  US_LISTING,
+} from "../../infra/freshness.js";
 import { isOverSoftThreshold } from "../../infra/lse-byte-budget.js";
 import { getDailyHistory } from "../../providers/alpha-vantage.js";
 import { getLseCandles, type LseTimeframe, toLseTimeframe } from "../../providers/lse.js";
 import { ProviderCredentialError } from "../../providers/provider-credential-error.js";
 import { withFallback } from "../../providers/with-fallback.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
-import { getHistory } from "../../providers/yahoo-finance.js";
+import { getHistory, getHistorySeries } from "../../providers/yahoo-finance.js";
 import type { ProviderResult, ProviderResultOk } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
-import type { OHLCV } from "../../types/market.js";
+import type { HistorySeries, OHLCV } from "../../types/market.js";
 
 const DAILY_INTERVALS = new Set(["1d", "1wk", "1mo"]);
 export const HISTORY_RANGES = [
@@ -76,6 +83,41 @@ export async function fetchHistoryWithFallback(
   interval: (typeof HISTORY_INTERVALS)[number],
   options: HistoryFetchOptions = {},
 ): Promise<ProviderResult<OHLCV[]>> {
+  return fetchHistoryChain(
+    symbol,
+    range,
+    interval,
+    options,
+    () => getHistory(symbol, range, interval),
+    (bars) => bars,
+  );
+}
+
+/** History with the listing's exchange session, for judging how fresh it is. */
+export async function fetchHistorySeriesWithFallback(
+  symbol: string,
+  range: (typeof HISTORY_RANGES)[number],
+  interval: (typeof HISTORY_INTERVALS)[number],
+  options: HistoryFetchOptions = {},
+): Promise<ProviderResult<HistorySeries>> {
+  return fetchHistoryChain(
+    symbol,
+    range,
+    interval,
+    options,
+    () => getHistorySeries(symbol, range, interval),
+    (bars, venue) => ({ bars, venue }),
+  );
+}
+
+async function fetchHistoryChain<T>(
+  symbol: string,
+  range: (typeof HISTORY_RANGES)[number],
+  interval: (typeof HISTORY_INTERVALS)[number],
+  options: HistoryFetchOptions,
+  yahoo: () => Promise<T>,
+  fromBars: (bars: OHLCV[], venue: QuoteVenue) => T,
+): Promise<ProviderResult<T>> {
   const apiKey = getConfig().alphaVantageApiKey;
   const lseTimeframe = toLseTimeframe(interval);
   const getLseHistory = async (timeframe: LseTimeframe): Promise<OHLCV[]> => {
@@ -103,17 +145,26 @@ export async function fetchHistoryWithFallback(
     });
   };
 
-  const entries: { provider: HistoryProvider; fn: () => Promise<OHLCV[]> }[] = [
-    { provider: "yahoo", fn: () => getHistory(symbol, range, interval) },
+  const entries: { provider: HistoryProvider; fn: () => Promise<T> }[] = [
+    { provider: "yahoo", fn: yahoo },
   ];
   if (DAILY_INTERVALS.has(interval) && apiKey) {
     entries.push({
       provider: "alphavantage",
-      fn: () => credentialAsFailure("Alpha Vantage", () => getDailyHistory(symbol, apiKey, range)),
+      // Alpha Vantage reports no exchange, so the listing's session is unknown.
+      fn: async () =>
+        fromBars(
+          await credentialAsFailure("Alpha Vantage", () => getDailyHistory(symbol, apiKey, range)),
+          UNKNOWN_VENUE,
+        ),
     });
   }
   if (lseTimeframe !== undefined && lseFallbackEligible(interval)) {
-    entries.push({ provider: "lse", fn: () => getLseHistory(lseTimeframe) });
+    // London Strategic Edge serves US equities on the New York session.
+    entries.push({
+      provider: "lse",
+      fn: async () => fromBars(await getLseHistory(lseTimeframe), US_LISTING),
+    });
   }
   const usable = options.splitAdjusted
     ? entries.filter((entry) => HISTORY_SOURCES[entry.provider].splitAdjusted)
@@ -217,7 +268,8 @@ export const stockHistoryTool: AgentTool<typeof params, OHLCV[] | StaleStockHist
     const symbol = args.symbol.toUpperCase();
     const range = args.range ?? "6mo";
     const interval = args.interval ?? "1d";
-    const result = await fetchHistoryWithFallback(symbol, range, interval);
+    const fetched = await fetchHistorySeriesWithFallback(symbol, range, interval);
+    const result = fetched.status === "ok" ? { ...fetched, data: fetched.data.bars } : fetched;
 
     if (result.status === "unavailable") {
       const intradayNote =
@@ -240,6 +292,7 @@ export const stockHistoryTool: AgentTool<typeof params, OHLCV[] | StaleStockHist
       stale: result.stale,
       cached: result.cached,
       cachedAt: result.stale ? result.timestamp : undefined,
+      venue: fetched.status === "ok" ? fetched.data.venue : UNKNOWN_VENUE,
     });
 
     const summary = [

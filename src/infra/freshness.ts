@@ -12,6 +12,11 @@ interface FreshnessFields {
   marketSession: MarketSession;
   dataDelayMs?: number;
   isStaleForSession: boolean;
+  /**
+   * Set for a listing outside New York: its exchange timezone, or null when
+   * that is unknown. A market date is then the listing's own date, not ET's.
+   */
+  exchangeTimezone?: string | null;
 }
 
 /** The provider reported when its price was set. */
@@ -21,9 +26,13 @@ interface KnownMarketTimeStamp extends FreshnessFields {
   providerDataDate?: string;
 }
 
-/** The provider reported no market time, so the price's age is unknown. */
+/**
+ * The price's age is unknown: the provider reported no market time, or one in
+ * the future (`futureMarketTime`), which cannot be the time of a real trade.
+ */
 interface UnknownMarketTimeStamp extends FreshnessFields {
   marketTime: "unknown";
+  futureMarketTime?: true;
   providerDataAt?: never;
   providerDataDate?: never;
 }
@@ -31,11 +40,14 @@ interface UnknownMarketTimeStamp extends FreshnessFields {
 export type FreshnessStamp = KnownMarketTimeStamp | UnknownMarketTimeStamp;
 
 const NEW_YORK = "America/New_York";
+/** Clock skew allowed before a market time counts as in the future. */
+const FUTURE_TOLERANCE_MS = 60_000;
 
 /**
- * The listing exchange's own session data, as the provider reported it. With no
- * venue, or a New York one, the US calendar applies. A venue with no timezone
- * is a listing outside New York whose session data is unknown.
+ * The listing exchange's own session data, as the provider reported it. A New
+ * York timezone applies the US calendar. A venue with no timezone is a listing
+ * outside New York whose session data is unknown: New York hours never stand
+ * in for it.
  */
 export interface QuoteVenue {
   /** IANA timezone of the listing exchange, e.g. Europe/London. */
@@ -46,18 +58,34 @@ export interface QuoteVenue {
   marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
 }
 
-/** The venue a quote reports for itself; undefined when it reports no exchange timezone. */
+/** A New York listing: the US calendar applies. */
+export const US_LISTING: QuoteVenue = Object.freeze({ exchangeTimezone: NEW_YORK });
+
+/** A listing whose exchange and session are unknown. */
+export const UNKNOWN_VENUE: QuoteVenue = Object.freeze({});
+
+/**
+ * The venue a quote reports for itself. With no exchange timezone, a quote in a
+ * currency other than dollars is a listing of unknown session; a dollar quote,
+ * or one with no currency, keeps the US calendar.
+ */
 export function quoteVenue(quote: {
   exchangeTimezone?: string;
   regularSession?: { start: string; end: string };
   marketState?: QuoteVenue["marketState"];
-}): QuoteVenue | undefined {
-  if (!quote.exchangeTimezone) return undefined;
-  return {
-    exchangeTimezone: quote.exchangeTimezone,
-    regularSession: quote.regularSession,
-    marketState: quote.marketState,
-  };
+  currency?: string | null;
+}): QuoteVenue {
+  if (quote.exchangeTimezone) {
+    return {
+      exchangeTimezone: quote.exchangeTimezone,
+      regularSession: quote.regularSession,
+      marketState: quote.marketState,
+    };
+  }
+  if (quote.currency && quote.currency.toUpperCase() !== "USD") {
+    return quote.marketState ? { marketState: quote.marketState } : UNKNOWN_VENUE;
+  }
+  return US_LISTING;
 }
 
 interface VenueSession {
@@ -66,28 +94,43 @@ interface VenueSession {
   tradingToday: boolean;
 }
 
-export function buildFreshnessStamp(input: {
+interface FreshnessInputBase {
   asOf?: string | number | Date;
   cached?: boolean;
   stale?: boolean;
   cachedAt?: string;
   dataDelayMs?: number;
   now?: Date;
-  assetClass?: "equity" | "crypto";
-  venue?: QuoteVenue;
-}): FreshnessStamp {
+}
+
+/**
+ * An equity's session is its listing exchange's, so every equity stamp names
+ * its venue: `US_LISTING`, the quote's own (`quoteVenue`), or `UNKNOWN_VENUE`.
+ * Crypto trades around the clock, so any venue is ignored.
+ */
+export type FreshnessInput =
+  | (FreshnessInputBase & { assetClass?: "equity"; venue: QuoteVenue })
+  | (FreshnessInputBase & { assetClass: "crypto"; venue?: QuoteVenue });
+
+export function buildFreshnessStamp(input: FreshnessInput): FreshnessStamp {
   const now = input.now ?? new Date();
-  const parsedAsOf = normalizeAsOf(input.asOf);
   const cacheStatus = input.stale ? "stale" : input.cached ? "cached" : "live";
   const cachedAt = input.cachedAt ? normalizeDate(input.cachedAt)?.toISOString() : undefined;
-  const timezone = input.venue?.exchangeTimezone;
+  // An untyped caller with no venue gets an unknown session, never New York's.
+  const equityVenue = input.assetClass === "crypto" ? undefined : (input.venue ?? UNKNOWN_VENUE);
+  const outsideNewYork =
+    equityVenue && equityVenue.exchangeTimezone !== NEW_YORK ? equityVenue : undefined;
+  const timezone = outsideNewYork ? (outsideNewYork.exchangeTimezone ?? null) : undefined;
   // Without the venue's timezone its local dates are unknown; UTC stands in for
   // date arithmetic only, never for session hours.
-  const venueTimezone = input.venue ? (timezone ?? "UTC") : undefined;
-  const venue =
-    input.assetClass !== "crypto" && input.venue && venueTimezone && timezone !== NEW_YORK
-      ? classifyVenueSession(now, venueTimezone, input.venue, cacheStatus)
-      : undefined;
+  const localTimezone = timezone === undefined ? NEW_YORK : (timezone ?? "UTC");
+  const rawAsOf = normalizeAsOf(input.asOf);
+  const futureMarketTime =
+    rawAsOf !== undefined && isFutureMarketTime(rawAsOf, now, localTimezone, timezone === null);
+  const parsedAsOf = futureMarketTime ? undefined : rawAsOf;
+  const venue = outsideNewYork
+    ? classifyVenueSession(now, localTimezone, outsideNewYork, cacheStatus)
+    : undefined;
   const fields: FreshnessFields = {
     fetchedAt: now.toISOString(),
     cacheStatus,
@@ -100,11 +143,18 @@ export function buildFreshnessStamp(input: {
     isStaleForSession:
       input.assetClass === "crypto"
         ? isCryptoStale(parsedAsOf?.date, cachedAt, now, cacheStatus)
-        : venue && venueTimezone
-          ? isVenueStale(parsedAsOf, cacheStatus, now, venueTimezone, venue)
+        : venue
+          ? isVenueStale(parsedAsOf, cacheStatus, now, localTimezone, venue)
           : isEquityStale(parsedAsOf, cacheStatus, now),
+    ...(timezone === undefined ? {} : { exchangeTimezone: timezone }),
   };
-  if (!parsedAsOf) return { ...fields, marketTime: "unknown" };
+  if (!parsedAsOf) {
+    return {
+      ...fields,
+      marketTime: "unknown",
+      ...(futureMarketTime ? { futureMarketTime: true as const } : {}),
+    };
+  }
   return {
     ...fields,
     marketTime: "known",
@@ -133,12 +183,43 @@ export function formatAsOfLine(stamp: FreshnessStamp): string {
       ? undefined
       : `~${Math.round(stamp.dataDelayMs / 60_000)}m delayed`;
   if (stamp.marketTime === "unknown") {
+    if (stamp.futureMarketTime) {
+      return "Price time unknown: the provider reported a market time in the future, so this may not be a live price.";
+    }
     const typicalDelay = delay ? ` (typically ${delay})` : "";
     return `Price time unknown: the provider reported no market time${typicalDelay}, so this may not be a live price.`;
   }
 
-  const asOf = stamp.providerDataDate ?? formatEtDateTime(new Date(stamp.providerDataAt));
-  return `As of ${asOf} ET (${delay ?? marketSessionLabel(stamp.marketSession)}).`;
+  // A market date outside New York is the listing's own date, not an ET date.
+  const asOf = stamp.providerDataDate
+    ? stamp.exchangeTimezone === undefined
+      ? `${stamp.providerDataDate} ET`
+      : stamp.providerDataDate
+    : `${formatEtDateTime(new Date(stamp.providerDataAt))} ET`;
+  return `As of ${asOf} (${delay ?? marketSessionLabel(stamp.marketSession)}).`;
+}
+
+/**
+ * A market time later than now cannot be when a real trade happened. A market
+ * date is in the future once it passes the listing's own date; with that
+ * date unknown, one day past UTC is allowed, since UTC+14 is a day ahead.
+ */
+function isFutureMarketTime(
+  asOf: { date: Date; dateOnly?: string },
+  now: Date,
+  timezone: string,
+  timezoneUnknown: boolean,
+): boolean {
+  if (!asOf.dateOnly) return asOf.date.getTime() > now.getTime() + FUTURE_TOLERANCE_MS;
+  const today = localDateTimeParts(now, timezone).date;
+  const latest = timezoneUnknown ? nextDay(today) : today;
+  return asOf.dateOnly > latest;
+}
+
+function nextDay(localDate: string): string {
+  const cursor = new Date(`${localDate}T00:00:00.000Z`);
+  cursor.setUTCDate(cursor.getUTCDate() + 1);
+  return cursor.toISOString().slice(0, 10);
 }
 
 function normalizeAsOf(

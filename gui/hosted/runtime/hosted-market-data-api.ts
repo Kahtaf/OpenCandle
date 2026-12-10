@@ -176,6 +176,8 @@ async function fetchHostedQuoteSnapshot(symbol: string) {
     dataAsOf: freshness.providerDataAt,
     marketTime: freshness.marketTime,
     marketState: result.data.marketState,
+    exchangeTimezone: result.data.exchangeTimezone,
+    regularSession: result.data.regularSession,
     extendedPrice: result.data.extendedPrice,
     extendedChange: result.data.extendedChange,
     extendedChangePercent: result.data.extendedChangePercent,

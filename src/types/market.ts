@@ -50,6 +50,22 @@ export interface OHLCV {
   volume: number;
 }
 
+/** Price history with the listing exchange's session, as the provider reported it. */
+export interface HistorySeries {
+  bars: OHLCV[];
+  /**
+   * The listing's exchange (a `QuoteVenue`): a timezone means each bar is dated
+   * in that exchange's calendar; none means the session is unknown.
+   */
+  venue: {
+    exchangeTimezone?: string;
+    regularSession?: { start: string; end: string };
+    marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
+  };
+  /** ISO code of the bars' price unit, after any minor-unit rescaling. */
+  currency?: string;
+}
+
 export interface CryptoPrice {
   id: string;
   symbol: string;

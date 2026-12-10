@@ -25,6 +25,9 @@ export type MarketQuoteResult =
       /** "unknown" when the provider reported no market time for the price. */
       marketTime?: "known" | "unknown";
       marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
+      /** The listing exchange's timezone and regular session, as Yahoo reports them. */
+      exchangeTimezone?: string;
+      regularSession?: { start: string; end: string };
       extendedPrice?: number;
       extendedChange?: number;
       extendedChangePercent?: number;

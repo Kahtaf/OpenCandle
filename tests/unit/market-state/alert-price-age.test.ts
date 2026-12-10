@@ -16,6 +16,7 @@ import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
 import tradingViewFixture from "../../fixtures/tradingview/qualified-quotes.json";
 import aaplChart from "../../fixtures/yahoo/AAPL-quote.json";
+import bhpHistory from "../../fixtures/yahoo/BHP.AX-history.json";
 import vodChart from "../../fixtures/yahoo/VOD.L-quote.json";
 
 const yahooFinanceMock = vi.hoisted(() => ({ quote: vi.fn() }));
@@ -261,7 +262,11 @@ describe("alert messages state the age of the triggering price", () => {
     const providers = {
       getTradingViewQuotes: vi.fn(),
       getYahooQuote: vi.fn(),
-      getHistory: vi.fn(async () => bars()),
+      getHistory: vi.fn(async () => ({
+        bars: bars(),
+        venue: { exchangeTimezone: "Europe/London" },
+        currency: "GBP",
+      })),
     };
     await runAlertChecks(service, {
       triggerType: "heartbeat",
@@ -281,7 +286,134 @@ describe("alert messages state the age of the triggering price", () => {
     expect(result.triggered).toBe(1);
     const [event] = service.listAlertEvents();
     expect(event.message).toBe(
-      "VOD.L fast SMA crossed above slow SMA at +GBP 0.10. As of 2026-12-08 ET (market session unknown).",
+      "VOD.L fast SMA crossed above slow SMA at +GBP 0.10. As of 2026-12-08 (market session unknown).",
+    );
+  });
+
+  it("dates a Sydney bar by Sydney's session date, though Yahoo stamps it the UTC day before", async () => {
+    const instrument = service.upsertInstrumentRecord({
+      symbol: "BHP.AX",
+      assetType: "equity",
+      name: "BHP Group",
+      exchange: "ASX",
+      currency: "AUD",
+      provider: "yahoo",
+    });
+    service.createAlertRule({
+      scopeType: "instrument",
+      instrumentId: instrument.id,
+      conditionType: "sma_cross",
+      conditionVersion: ALERT_CONDITION_VERSION,
+      condition: smaCross(1, 2, "above"),
+      timeframe: "1d",
+      cooldownSeconds: 0,
+    });
+    const seeded = structuredClone(bhpHistory);
+    // Seed with the last close below the one before it, so the check crosses.
+    seeded.chart.result[0].indicators.quote[0].close[4] = 57;
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(seeded)));
+    await runAt("2026-12-10T05:30:00.000Z");
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(bhpHistory)));
+
+    // 17:00 in Sydney on Thursday 2026-12-10, after the close.
+    const result = await runAt("2026-12-10T06:00:00.000Z");
+
+    expect(result.triggered).toBe(1);
+    const [event] = service.listAlertEvents();
+    expect(event.message).toBe(
+      "BHP.AX fast SMA crossed above slow SMA at +AUD 0.47. As of 2026-12-10 (market closed).",
+    );
+  });
+
+  it("gives no date for a history bar whose exchange timezone is unknown", async () => {
+    const instrument = service.upsertInstrumentRecord({
+      symbol: "BHP.AX",
+      assetType: "equity",
+      name: "BHP Group",
+      exchange: "ASX",
+      currency: "AUD",
+      provider: "yahoo",
+    });
+    service.createAlertRule({
+      scopeType: "instrument",
+      instrumentId: instrument.id,
+      conditionType: "sma_cross",
+      conditionVersion: ALERT_CONDITION_VERSION,
+      condition: smaCross(1, 2, "above"),
+      timeframe: "1d",
+      cooldownSeconds: 0,
+    });
+    const withoutTimezone = (lastClose: number) => {
+      const chart = structuredClone(bhpHistory) as { chart: { result: any[] } };
+      delete chart.chart.result[0].meta.exchangeTimezoneName;
+      chart.chart.result[0].indicators.quote[0].close[4] = lastClose;
+      return chart;
+    };
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(withoutTimezone(57))));
+    await runAt("2026-12-10T05:30:00.000Z");
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(withoutTimezone(58.735))));
+
+    await runAt("2026-12-10T06:00:00.000Z");
+
+    const [event] = service.listAlertEvents();
+    expect(event.message).toBe(
+      "BHP.AX fast SMA crossed above slow SMA at +AUD 0.47. Price time unknown: the provider reported no market time, so this may not be a live price.",
+    );
+  });
+
+  it("uses the history's own currency and session for an instrument saved without a currency", async () => {
+    const instrument = service.upsertInstrumentRecord({
+      symbol: "AAPL",
+      assetType: "equity",
+      name: "Apple",
+      exchange: null,
+      currency: null,
+      provider: "yahoo",
+    });
+    service.createAlertRule({
+      scopeType: "instrument",
+      instrumentId: instrument.id,
+      conditionType: "sma_cross",
+      conditionVersion: ALERT_CONDITION_VERSION,
+      condition: smaCross(1, 2, "above"),
+      timeframe: "1d",
+      cooldownSeconds: 0,
+    });
+    let closes = [101, 100];
+    const providers = {
+      getTradingViewQuotes: vi.fn(),
+      getYahooQuote: vi.fn(),
+      getHistory: vi.fn(async () => ({
+        bars: closes.map((close, index) => ({
+          date: `2026-12-0${index + 7}`,
+          open: close,
+          high: close,
+          low: close,
+          close,
+          volume: 1_000,
+        })),
+        venue: { exchangeTimezone: "America/New_York" },
+        currency: "USD",
+      })),
+    };
+    await runAlertChecks(service, {
+      triggerType: "heartbeat",
+      now: SEED_AT,
+      providers,
+      providerBudget: budget,
+    });
+    closes = [100, 102];
+
+    await runAlertChecks(service, {
+      triggerType: "heartbeat",
+      now: CHECK_AT,
+      providers,
+      providerBudget: budget,
+    });
+
+    const [event] = service.listAlertEvents();
+    expect(event.message).toBe(
+      "AAPL fast SMA crossed above slow SMA at +$1.00. As of 2026-12-08 ET (market open).",
     );
   });
 });

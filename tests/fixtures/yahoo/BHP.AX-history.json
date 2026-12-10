@@ -1,0 +1,131 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "AUD",
+          "symbol": "BHP.AX",
+          "exchangeName": "ASX",
+          "isCMEFuture": false,
+          "fullExchangeName": "ASX",
+          "instrumentType": "EQUITY",
+          "firstTradeDate": 570409200,
+          "regularMarketTime": 1796879520,
+          "hasPrePostMarketData": false,
+          "gmtoffset": 39600,
+          "timezone": "AEDT",
+          "exchangeTimezoneName": "Australia/Sydney",
+          "regularMarketPrice": 58.735,
+          "regularMarketChangePercent": 1.618,
+          "fulldayPrice": 58.735,
+          "fulldayChange": 0.935,
+          "fulldayChangePercent": 1.618,
+          "fiftyTwoWeekHigh": 68.77,
+          "fiftyTwoWeekLow": 43.96,
+          "regularMarketDayHigh": 59.23,
+          "regularMarketDayLow": 58.23,
+          "regularMarketVolume": 2948354,
+          "longName": "BHP Group Limited",
+          "shortName": "BHP GROUP FPO [BHP]",
+          "chartPreviousClose": 57.41,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "AEDT",
+              "start": 1796846400,
+              "end": 1796857200,
+              "gmtoffset": 39600
+            },
+            "regular": {
+              "timezone": "AEDT",
+              "start": 1796857200,
+              "end": 1796879520,
+              "gmtoffset": 39600
+            },
+            "post": {
+              "timezone": "AEDT",
+              "start": 1796879520,
+              "end": 1796879520,
+              "gmtoffset": 39600
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "5d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1796338800,
+          1796598000,
+          1796684400,
+          1796770800,
+          1796857200
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "close": [
+                57.09000015258789,
+                57.849998474121094,
+                58.099998474121094,
+                57.79999923706055,
+                58.73500061035156
+              ],
+              "open": [
+                57.97999954223633,
+                57.849998474121094,
+                57.560001373291016,
+                58.06999969482422,
+                58.5
+              ],
+              "high": [
+                58.06999969482422,
+                58.41999816894531,
+                58.540000915527344,
+                58.40999984741211,
+                59.22999954223633
+              ],
+              "volume": [
+                10343860,
+                7664819,
+                7518832,
+                7976570,
+                2948354
+              ],
+              "low": [
+                56.81999969482422,
+                57.720001220703125,
+                57.40999984741211,
+                57.400001525878906,
+                58.22999954223633
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                57.09000015258789,
+                57.849998474121094,
+                58.099998474121094,
+                57.79999923706055,
+                58.73500061035156
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

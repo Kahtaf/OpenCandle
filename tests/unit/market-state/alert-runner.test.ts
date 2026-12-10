@@ -17,6 +17,7 @@ import {
 } from "../../../src/market-state/alert-runner.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
+import type { HistorySeries, OHLCV } from "../../../src/types/market.js";
 
 describe("alert runner", () => {
   let db: Database.Database;
@@ -759,14 +760,16 @@ describe("alert runner", () => {
       getTradingViewQuotes: vi.fn(),
       getYahooQuote: vi.fn(),
       getHistory: vi.fn(async () =>
-        closes.map((close, index) => ({
-          date: `2026-06-0${index + 1}`,
-          open: close,
-          high: close,
-          low: close,
-          close,
-          volume: 1_000,
-        })),
+        usSeries(
+          closes.map((close, index) => ({
+            date: `2026-06-0${index + 1}`,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 1_000,
+          })),
+        ),
       ),
     };
 
@@ -780,7 +783,7 @@ describe("alert runner", () => {
     const triggered = await runAlertChecks(service, {
       ownerId: "runner-1",
       triggerType: "heartbeat",
-      now: "2026-06-02T12:00:00.000Z",
+      now: "2026-06-03T12:00:00.000Z",
       providers,
     });
 
@@ -818,14 +821,16 @@ describe("alert runner", () => {
       getTradingViewQuotes: vi.fn(),
       getYahooQuote: vi.fn(),
       getHistory: vi.fn(async () =>
-        closes.map((close, index) => ({
-          date: `2026-06-0${index + 1}`,
-          open: close,
-          high: close,
-          low: close,
-          close,
-          volume: 1_000,
-        })),
+        usSeries(
+          closes.map((close, index) => ({
+            date: `2026-06-0${index + 1}`,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 1_000,
+          })),
+        ),
       ),
     };
 
@@ -874,14 +879,16 @@ describe("alert runner", () => {
       getTradingViewQuotes: vi.fn(),
       getYahooQuote: vi.fn(),
       getHistory: vi.fn(async () =>
-        closes.map((close, index) => ({
-          date: `2026-06-0${index + 1}`,
-          open: close,
-          high: close,
-          low: close,
-          close,
-          volume: 1_000,
-        })),
+        usSeries(
+          closes.map((close, index) => ({
+            date: `2026-06-0${index + 1}`,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 1_000,
+          })),
+        ),
       ),
     };
 
@@ -893,7 +900,7 @@ describe("alert runner", () => {
     closes = [99, 101, 103];
     const triggered = await runAlertChecks(service, {
       triggerType: "manual",
-      now: "2026-06-02T12:00:00.000Z",
+      now: "2026-06-03T12:00:00.000Z",
       providers,
     });
 
@@ -933,10 +940,12 @@ describe("alert runner", () => {
     const providers: AlertRunnerProviders = {
       getTradingViewQuotes: vi.fn(),
       getYahooQuote: vi.fn(),
-      getHistory: vi.fn(async () => [
-        { date: "2026-06-01", open: 100, high: 100, low: 100, close: 100, volume: 1_000 },
-        { date: "2026-06-02", open: 80, high: 80, low: 80, close: 80, volume: 1_000 },
-      ]),
+      getHistory: vi.fn(async () =>
+        usSeries([
+          { date: "2026-06-01", open: 100, high: 100, low: 100, close: 100, volume: 1_000 },
+          { date: "2026-06-02", open: 80, high: 80, low: 80, close: 80, volume: 1_000 },
+        ]),
+      ),
     };
 
     await runAlertChecks(service, {
@@ -984,11 +993,13 @@ describe("alert runner", () => {
     const providers: AlertRunnerProviders = {
       getTradingViewQuotes: vi.fn(),
       getYahooQuote: vi.fn(),
-      getHistory: vi.fn(async () => [
-        { date: "2026-06-01", open: 100, high: 100, low: 100, close: 100, volume: 100 },
-        { date: "2026-06-02", open: 99, high: 99, low: 99, close: 99, volume: 100 },
-        { date: "2026-06-03", open: 98, high: 98, low: 98, close: 98, volume: 300 },
-      ]),
+      getHistory: vi.fn(async () =>
+        usSeries([
+          { date: "2026-06-01", open: 100, high: 100, low: 100, close: 100, volume: 100 },
+          { date: "2026-06-02", open: 99, high: 99, low: 99, close: 99, volume: 100 },
+          { date: "2026-06-03", open: 98, high: 98, low: 98, close: 98, volume: 300 },
+        ]),
+      ),
     };
 
     await runAlertChecks(service, {
@@ -1117,3 +1128,7 @@ describe("alert runner", () => {
     expect(service.listNotificationEvents()).toHaveLength(1);
   });
 });
+
+function usSeries(bars: OHLCV[]): HistorySeries {
+  return { bars, venue: { exchangeTimezone: "America/New_York" }, currency: "USD" };
+}
