@@ -63,12 +63,29 @@ export function redactSecretValues(text: string, secrets = configuredSecrets()):
 }
 
 /**
- * Redacts what a tool execution returns or throws. Every path that hands tool
- * output to the model, a Pi session file or the GUI goes through this.
+ * Wraps a tool's `execute` so that what it returns, throws or streams through
+ * `onUpdate` is redacted. Every path that hands tool output to the model, a Pi
+ * session file or the GUI goes through this.
  */
-export async function redactToolExecution<T extends { content: unknown[]; details: unknown }>(
-  execution: Promise<T>,
-): Promise<T> {
+export function redactToolExecute<P, S, U, R extends ToolOutput, Rest extends unknown[]>(
+  execute: (toolCallId: string, params: P, signal: S, onUpdate: U, ...rest: Rest) => Promise<R>,
+): (toolCallId: string, params: P, signal: S, onUpdate: U, ...rest: Rest) => Promise<R> {
+  return (toolCallId, params, signal, onUpdate, ...rest) =>
+    redactToolExecution(execute(toolCallId, params, signal, redactUpdates(onUpdate), ...rest));
+}
+
+interface ToolOutput {
+  content: unknown[];
+  details: unknown;
+}
+
+function redactUpdates<U>(onUpdate: U): U {
+  if (typeof onUpdate !== "function") return onUpdate;
+  return ((partial: unknown) => onUpdate(redactToolResult(partial))) as U;
+}
+
+/** Redacts what a tool execution returns or throws. */
+async function redactToolExecution<T extends ToolOutput>(execution: Promise<T>): Promise<T> {
   let result: T;
   try {
     result = await execution;
@@ -83,17 +100,50 @@ export async function redactToolExecution<T extends { content: unknown[]; detail
     }
     throw error;
   }
-  return redactStrings(result) as T;
+  return redactToolResult(result);
 }
 
-/** Copies plain objects and arrays, redacting every string inside them. */
-function redactStrings(value: unknown): unknown {
-  if (typeof value === "string") return redactSecretValues(value);
-  if (Array.isArray(value)) return value.map(redactStrings);
-  if (value === null || typeof value !== "object") return value;
-  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+/**
+ * Copies a tool result with every string inside it redacted. Objects that are
+ * not plain become the data JSON would keep of them, so no key passes through
+ * because of its type: an Error keeps its name and message, a Map becomes its
+ * entries, a Set its members, and anything else its `toJSON()` value or own
+ * enumerable fields. Dates hold no text and stay as they are.
+ */
+export function redactToolResult<T>(result: T, secrets = configuredSecrets()): T {
+  return redactValue(result, secrets, new Set()) as T;
+}
+
+function redactValue(value: unknown, secrets: string[], ancestors: Set<object>): unknown {
+  if (typeof value === "string") return redactSecretValues(value, secrets);
+  if (value === null || typeof value !== "object" || value instanceof Date) return value;
+  if (ancestors.has(value)) return "[Circular]";
+  ancestors.add(value);
+  try {
+    const redact = (item: unknown) => redactValue(item, secrets, ancestors);
+    if (Array.isArray(value)) return value.map(redact);
+    if (value instanceof Map)
+      return Array.from(value, ([key, item]) => [redact(key), redact(item)]);
+    if (value instanceof Set) return Array.from(value, redact);
+    if (value instanceof Error) {
+      return {
+        ...redactFields(value, redact),
+        name: redactSecretText(value.name, secrets),
+        message: redactSecretText(value.message, secrets),
+        ...(value.cause === undefined ? {} : { cause: redact(value.cause) }),
+      };
+    }
+    const toJSON = (value as { toJSON?: unknown }).toJSON;
+    if (typeof toJSON === "function") return redact(toJSON.call(value));
+    return redactFields(value, redact);
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+function redactFields(value: object, redact: (item: unknown) => unknown): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [key, redactStrings(entry)]),
+    Object.entries(value).map(([key, item]) => [redact(key) as string, redact(item)]),
   );
 }
 

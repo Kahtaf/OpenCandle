@@ -68,4 +68,21 @@ describe("invokeToolFromUi secret redaction", () => {
 
     expect(JSON.stringify(messages)).not.toContain(FAKE_FINNHUB_KEY);
   });
+
+  it("keeps a configured key out of the session and result when details hold an Error", async () => {
+    const messages: Message[] = [];
+    const outcome = await invokeToolFromUi(
+      sessionRecording(messages),
+      fakeTool(async () => ({
+        content: [{ type: "text", text: "ok" }],
+        details: { error: new Error(`Finnhub rejected key ${FAKE_FINNHUB_KEY}`) },
+      })),
+      {},
+    );
+
+    const error = (outcome.result.details as { error: { message?: unknown } }).error;
+    expect(String(error.message)).toContain("Finnhub rejected key [REDACTED]");
+    expect(JSON.stringify(messages)).toContain("Finnhub rejected key [REDACTED]");
+    expect(JSON.stringify(messages)).not.toContain(FAKE_FINNHUB_KEY);
+  });
 });

@@ -309,7 +309,51 @@ describe("tool output secret redaction", () => {
     expect(result).toEqual(output);
   });
 
-  it("keeps class instances in details as they are", async () => {
+  it("strips a configured key from partial results a tool streams through onUpdate", async () => {
+    const tool = agentToolToPiTool({
+      name: "fake_tool",
+      label: "Fake Tool",
+      description: "A fake tool for redaction tests",
+      parameters: Type.Object({}),
+      execute: (async (
+        _id: string,
+        _params: unknown,
+        _signal: unknown,
+        onUpdate?: (partial: unknown) => void,
+      ) => {
+        onUpdate?.({
+          content: [{ type: "text", text: `partial from key ${FAKE_FINNHUB_KEY}` }],
+          details: { progress: `token=${FAKE_FINNHUB_KEY}` },
+        });
+        return { content: [{ type: "text", text: "done" }], details: {} };
+      }) as never,
+    });
+    const updates: unknown[] = [];
+
+    await tool.execute("call-6", {}, undefined, (partial) => updates.push(partial), {} as never);
+
+    expect(updates).toHaveLength(1);
+    expect(JSON.stringify(updates)).toContain("partial from key [REDACTED]");
+    expect(JSON.stringify(updates)).not.toContain(FAKE_FINNHUB_KEY);
+  });
+
+  it("strips a configured key from an Error returned in details", async () => {
+    const tool = toolReturning(() =>
+      Promise.resolve({
+        content: [{ type: "text", text: "ok" }],
+        details: { error: new Error(`Finnhub rejected key ${FAKE_FINNHUB_KEY}`) },
+      }),
+    );
+
+    const result = await tool.execute("call-7", {}, undefined, undefined, {} as never);
+    const error = (result.details as { error: { message?: unknown } }).error;
+
+    expect(String(error.message)).toContain("Finnhub rejected key");
+    expect(String(error.message)).not.toContain("ZZTESTKEY");
+    expect(JSON.stringify(result)).not.toContain("ZZTESTKEY");
+  });
+
+  it("keeps Dates in details as they are", async () => {
     const asOf = new Date("2026-12-08T21:00:00Z");
     const tool = toolReturning(() =>
       Promise.resolve({ content: [{ type: "text", text: "ok" }], details: { asOf } }),
