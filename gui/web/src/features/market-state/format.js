@@ -82,6 +82,11 @@ export function degradedQuoteBadge(quotes = [], nowMs = Date.now()) {
     }
   }
 
+  // A provider that reports no market time leaves the price's age unknown.
+  if (quotes.some((quote) => quote?.status === "ok" && quote.marketTime === "unknown")) {
+    return "Price time unknown";
+  }
+
   if (quotes.some((quote) => hasExtendedQuote(quote))) return null;
   const dataAsOfMs = parsedQuoteTimes(quotes, "dataAsOf");
   if (dataAsOfMs.length === 0) return null;

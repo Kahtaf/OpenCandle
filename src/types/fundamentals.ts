@@ -16,6 +16,8 @@ export interface CompanyOverview {
   avgVolume: number;
   profitMargin: number | null;
   revenueGrowth: number | null;
+  /** Currency unit of the money values (Alpha Vantage `Currency`); null or absent when unstated. */
+  currency?: string | null;
 }
 
 export interface EarningsData {

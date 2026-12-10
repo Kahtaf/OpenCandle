@@ -42,6 +42,56 @@ describe("projectDashboard", () => {
     expect(state.watchlist[0].quote).toMatchObject({ price: 215.2, changePercent: 1.75 });
   });
 
+  it("skips malformed saved message lines and still projects the lines around them", () => {
+    const line = (message: unknown) =>
+      ({
+        type: "message",
+        id: "malformed",
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        ...(message === undefined ? {} : { message }),
+      }) as unknown as SessionEntry;
+    const toolResult = (toolName: string, content: unknown) =>
+      line({
+        role: "toolResult",
+        toolCallId: "call-bad",
+        toolName,
+        details: { symbol: "BAD", price: 1 },
+        isError: false,
+        timestamp: Date.now(),
+        ...(content === undefined ? {} : { content }),
+      });
+
+    const state = projectDashboard([
+      toolResult("get_stock_quote", undefined),
+      toolResult("get_option_chain", undefined),
+      toolResult("get_stock_quote", "oops"),
+      toolResult("get_financials", 42),
+      line(undefined),
+      line(null),
+      line({
+        role: "toolResult",
+        toolCallId: "call-parts",
+        toolName: "get_financials",
+        content: [null, 7, { type: "text", text: 3 }, { type: "text", text: "⚠ unavailable" }],
+        isError: false,
+        timestamp: Date.now(),
+      }),
+      messageEntry({
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "get_stock_quote",
+        content: [{ type: "text", text: "NVDA quote" }],
+        details: { symbol: "NVDA", price: 100 },
+        isError: false,
+        timestamp: Date.now(),
+      }),
+    ]);
+
+    expect(state.watchlist.map((row) => row.symbol)).toEqual(["NVDA"]);
+    expect(state.dataQuality.softGaps.map((gap) => gap.provider)).toEqual(["alpha_vantage"]);
+  });
+
   it("projects background quote refreshes without requiring chat transcript entries", () => {
     const state = projectDashboard([
       customEntry("opencandle-quote-refresh", {

@@ -1,8 +1,16 @@
+import {
+  buildFreshnessStamp,
+  formatAsOfLine,
+  type QuoteVenue,
+  quoteVenue,
+} from "../infra/freshness.js";
+import { normalizeCurrencyUnit } from "../portfolio/currency-unit.js";
 import { canUseTradingViewQuote, getQuotes } from "../providers/tradingview.js";
 import { wrapProvider } from "../providers/wrap-provider.js";
-import { getHistory, getQuote } from "../providers/yahoo-finance.js";
+import { getHistorySeries, getQuote } from "../providers/yahoo-finance.js";
+import { currencyPrefix, formatMoney } from "../tools/formatting.js";
 import { computeRSI, computeSMA } from "../tools/technical/indicators.js";
-import type { OHLCV } from "../types/market.js";
+import type { HistorySeries } from "../types/market.js";
 import { ALERT_CONDITION_VERSION } from "./alert-conditions.js";
 import { isZeroFilledQuote } from "./resolve.js";
 import type { AlertRuleRecord, InstrumentRecord, MarketStateService } from "./service.js";
@@ -13,7 +21,12 @@ export interface AlertQuoteObservation {
   observationDetails?: Record<string, number>;
   sourceProvider: string;
   observedAt: string;
+  /** When the provider set the price (market time); null when it reported none. */
   providerDataAt?: string | null;
+  /** ISO code of the unit a price value is in (GBX for pence); null when unknown. */
+  currency?: string | null;
+  /** The listing exchange's session; undefined judges the price by its currency (see `quoteVenue`). */
+  venue?: QuoteVenue;
   cacheStatus: "live" | "cached" | "stale";
   dataDelayMs?: number | null;
   caveat?: string;
@@ -22,7 +35,7 @@ export interface AlertQuoteObservation {
 export interface AlertRunnerProviders {
   getTradingViewQuotes(symbols: string[]): Promise<AlertQuoteObservation[]>;
   getYahooQuote(symbol: string): Promise<AlertQuoteObservation>;
-  getHistory(symbol: string, range: string, interval: string): Promise<OHLCV[]>;
+  getHistory(symbol: string, range: string, interval: string): Promise<HistorySeries>;
 }
 
 export interface AlertRunnerOptions {
@@ -124,7 +137,9 @@ export const defaultAlertRunnerProviders: AlertRunnerProviders = {
       value: quote.price,
       sourceProvider: "tradingview",
       observedAt: result.timestamp,
+      // The TradingView scanner reports no market time.
       providerDataAt: null,
+      currency: tradingViewCurrency(quote.currency),
       cacheStatus: result.stale ? "stale" : "live",
       dataDelayMs: 15 * 60_000,
       caveat: quote.dataCaveat,
@@ -140,12 +155,15 @@ export const defaultAlertRunnerProviders: AlertRunnerProviders = {
       value: result.data.price,
       sourceProvider: "yahoo",
       observedAt: result.timestamp,
-      providerDataAt: new Date(result.data.timestamp).toISOString(),
-      cacheStatus: "live",
+      // `asOf` is the market time; `timestamp` is only when OpenCandle fetched it.
+      providerDataAt: result.data.asOf ?? null,
+      currency: result.data.currency ?? null,
+      venue: quoteVenue(result.data),
+      cacheStatus: result.cached ? "cached" : "live",
     };
   },
   async getHistory(symbol, range, interval) {
-    const result = await wrapProvider("yahoo", () => getHistory(symbol, range, interval));
+    const result = await wrapProvider("yahoo", () => getHistorySeries(symbol, range, interval));
     if (result.status === "unavailable") throw new Error(result.reason);
     if (result.stale) throw new Error("provider returned stale market data");
     return result.data;
@@ -168,7 +186,7 @@ export async function runAlertChecks(
 ): Promise<AlertRunnerResult> {
   const now = options.now ?? new Date().toISOString();
   const providerBudget = options.providerBudget ?? defaultAlertProviderBudget;
-  const historyCache = new Map<string, Promise<OHLCV[]>>();
+  const historyCache = new Map<string, Promise<HistorySeries>>();
   const run = service.startAlertCheckRun({
     ownerId: options.ownerId,
     triggerType: options.triggerType,
@@ -253,6 +271,18 @@ export async function runAlertChecks(
         previous != null &&
         crosses(item.rule, previous, observation.value) &&
         outsideCooldown(item.rule, now);
+      const freshness = buildFreshnessStamp({
+        asOf: observation.providerDataAt ?? undefined,
+        cached: observation.cacheStatus === "cached",
+        stale: observation.cacheStatus === "stale",
+        cachedAt: observation.cacheStatus === "live" ? undefined : observation.observedAt,
+        dataDelayMs: observation.dataDelayMs ?? undefined,
+        now: new Date(now),
+        assetClass: item.instrument.assetType === "crypto" ? "crypto" : "equity",
+        venue: observation.venue ?? quoteVenue({ currency: observation.currency }),
+      });
+      // An alert fires on a stale price or one of unknown age, and says so.
+      const message = `${alertTriggerMessage(item.instrument.symbol, item.rule, observation)}. ${formatAsOfLine(freshness)}`;
       const observed = {
         value: observation.value,
         field: observationField(item.rule),
@@ -260,6 +290,7 @@ export async function runAlertChecks(
         at: now,
         observedAt: now,
         providerDataAt: observation.providerDataAt ?? null,
+        currency: observation.currency ?? null,
         sourceProvider: observation.sourceProvider,
         cacheStatus: observation.cacheStatus,
         dataDelayMs: observation.dataDelayMs ?? null,
@@ -275,7 +306,7 @@ export async function runAlertChecks(
           ? {
               instrumentId: item.instrument.id,
               title: `${item.instrument.symbol} alert triggered`,
-              message: alertTriggerMessage(item.instrument.symbol, item.rule, observation.value),
+              message,
               triggeredAt: now,
               observedAt: now,
               providerDataAt: observation.providerDataAt ?? null,
@@ -292,7 +323,7 @@ export async function runAlertChecks(
       if (result.triggered) {
         triggered++;
         lines.push(
-          `TRIGGERED: ${item.instrument.symbol} — ${alertTriggerMessage(item.instrument.symbol, item.rule, observation.value)}${observationSourceSuffix(observation)}`,
+          `TRIGGERED: ${item.instrument.symbol} — ${message}${observationSourceSuffix(observation)}`,
         );
       } else {
         lines.push(
@@ -447,14 +478,14 @@ async function loadHistoricalObservation(
   item: RunnableRule,
   providers: AlertRunnerProviders,
   providerBudget: AlertProviderBudget,
-  historyCache: Map<string, Promise<OHLCV[]>>,
+  historyCache: Map<string, Promise<HistorySeries>>,
   now: string,
 ): Promise<AlertQuoteObservation | null> {
   try {
     if (item.rule.conditionType === "price_crosses_sma") {
       const condition = item.rule.conditionJson as { period?: unknown };
       const period = typeof condition.period === "number" ? condition.period : 50;
-      const bars = await loadHistory(
+      const series = await loadHistory(
         item.instrument.symbol,
         "1y",
         "1d",
@@ -463,22 +494,20 @@ async function loadHistoricalObservation(
         historyCache,
         now,
       );
+      const { bars } = series;
       const closes = bars.map((bar) => bar.close);
       const sma = computeSMA(closes, period);
       const latestClose = closes.at(-1);
       const latestSma = sma.at(-1);
       if (latestClose == null || latestSma == null) return null;
-      return historicalObservation(
-        item.instrument.symbol,
-        latestClose - latestSma,
-        bars.at(-1)?.date ?? null,
-        now,
-        { price: latestClose, sma: latestSma },
-      );
+      return historicalObservation(item.instrument, series, latestClose - latestSma, now, {
+        price: latestClose,
+        sma: latestSma,
+      });
     }
 
     if (item.rule.conditionType === "percent_move") {
-      const bars = await loadHistory(
+      const series = await loadHistory(
         item.instrument.symbol,
         "5d",
         "1d",
@@ -487,23 +516,19 @@ async function loadHistoricalObservation(
         historyCache,
         now,
       );
+      const { bars } = series;
       const latest = bars.at(-1);
       const prior = bars.at(-2);
       if (latest == null || prior == null || prior.close === 0) return null;
       const move = (latest.close / prior.close - 1) * 100;
-      return historicalObservation(
-        item.instrument.symbol,
-        roundObservation(move),
-        latest.date,
-        now,
-      );
+      return historicalObservation(item.instrument, series, roundObservation(move), now);
     }
 
     if (item.rule.conditionType === "sma_cross") {
       const condition = item.rule.conditionJson as { fast_period?: unknown; slow_period?: unknown };
       const fastPeriod = typeof condition.fast_period === "number" ? condition.fast_period : 50;
       const slowPeriod = typeof condition.slow_period === "number" ? condition.slow_period : 200;
-      const bars = await loadHistory(
+      const series = await loadHistory(
         item.instrument.symbol,
         "2y",
         "1d",
@@ -512,23 +537,21 @@ async function loadHistoricalObservation(
         historyCache,
         now,
       );
+      const { bars } = series;
       const closes = bars.map((bar) => bar.close);
       const fast = computeSMA(closes, fastPeriod).at(-1);
       const slow = computeSMA(closes, slowPeriod).at(-1);
       if (fast == null || slow == null) return null;
-      return historicalObservation(
-        item.instrument.symbol,
-        roundObservation(fast - slow),
-        bars.at(-1)?.date ?? null,
-        now,
-        { fast_sma: fast, slow_sma: slow },
-      );
+      return historicalObservation(item.instrument, series, roundObservation(fast - slow), now, {
+        fast_sma: fast,
+        slow_sma: slow,
+      });
     }
 
     if (item.rule.conditionType === "rsi_threshold") {
       const condition = item.rule.conditionJson as { period?: unknown };
       const period = typeof condition.period === "number" ? condition.period : 14;
-      const bars = await loadHistory(
+      const series = await loadHistory(
         item.instrument.symbol,
         "6mo",
         "1d",
@@ -537,24 +560,20 @@ async function loadHistoricalObservation(
         historyCache,
         now,
       );
+      const { bars } = series;
       const rsi = computeRSI(
         bars.map((bar) => bar.close),
         period,
       );
       const latestRsi = rsi.at(-1);
       if (latestRsi == null) return null;
-      return historicalObservation(
-        item.instrument.symbol,
-        latestRsi,
-        bars.at(-1)?.date ?? null,
-        now,
-      );
+      return historicalObservation(item.instrument, series, latestRsi, now);
     }
 
     if (item.rule.conditionType === "volume_spike") {
       const condition = item.rule.conditionJson as { lookback_period?: unknown };
       const period = typeof condition.lookback_period === "number" ? condition.lookback_period : 20;
-      const bars = await loadHistory(
+      const series = await loadHistory(
         item.instrument.symbol,
         "6mo",
         "1d",
@@ -563,17 +582,13 @@ async function loadHistoricalObservation(
         historyCache,
         now,
       );
+      const { bars } = series;
       const latest = bars.at(-1);
       const prior = bars.slice(Math.max(0, bars.length - 1 - period), bars.length - 1);
       if (latest == null || prior.length < period) return null;
       const averageVolume = prior.reduce((sum, bar) => sum + bar.volume, 0) / prior.length;
       if (averageVolume <= 0) return null;
-      return historicalObservation(
-        item.instrument.symbol,
-        latest.volume / averageVolume,
-        latest.date,
-        now,
-      );
+      return historicalObservation(item.instrument, series, latest.volume / averageVolume, now);
     }
   } catch {
     return null;
@@ -587,9 +602,9 @@ function loadHistory(
   interval: string,
   providers: AlertRunnerProviders,
   providerBudget: AlertProviderBudget,
-  historyCache: Map<string, Promise<OHLCV[]>>,
+  historyCache: Map<string, Promise<HistorySeries>>,
   now: string,
-): Promise<OHLCV[]> {
+): Promise<HistorySeries> {
   const budgetReason = providerBudget.unavailableReason("yahoo", now);
   if (budgetReason) return Promise.reject(new Error(budgetReason));
   const key = `${symbol}:${range}:${interval}`;
@@ -597,9 +612,9 @@ function loadHistory(
   if (cached) return cached;
   const promise = providers
     .getHistory(symbol, range, interval)
-    .then((bars) => {
+    .then((series) => {
       providerBudget.recordSuccess("yahoo");
-      return bars;
+      return series;
     })
     .catch((error) => {
       const reason = error instanceof Error ? error.message : "Yahoo history unavailable";
@@ -627,21 +642,37 @@ function isProviderWideFailure(reason: string): boolean {
 }
 
 function historicalObservation(
-  symbol: string,
+  instrument: InstrumentRecord,
+  series: HistorySeries,
   value: number,
-  providerDataAt: string | null,
   now: string,
   observationDetails?: Record<string, number>,
 ): AlertQuoteObservation {
+  // Each bar is dated in its exchange's timezone; without that timezone its
+  // date may be a day off, so the price time is unknown rather than wrong.
+  const providerDataAt = series.venue.exchangeTimezone ? (series.bars.at(-1)?.date ?? null) : null;
   return {
-    symbol,
+    symbol: instrument.symbol,
     value,
     observationDetails,
     sourceProvider: "yahoo",
     observedAt: now,
     providerDataAt,
+    // Yahoo history is scaled to the major unit, so pence bars are in pounds.
+    currency:
+      normalizeCurrencyUnit(instrument.currency)?.currency ??
+      normalizeCurrencyUnit(series.currency)?.currency ??
+      null,
+    venue: series.venue,
     cacheStatus: "live",
   };
+}
+
+function tradingViewCurrency(raw: string | undefined): string | null {
+  const unit = normalizeCurrencyUnit(raw);
+  if (!unit) return null;
+  // The scanner does not rescale minor units: a GBX close is in pence.
+  return unit.scale === 1 ? unit.currency : unit.raw.toUpperCase();
 }
 
 function observationField(rule: AlertRuleRecord): string {
@@ -686,7 +717,12 @@ function observationSourceSuffix(observation: {
   return ` [${observation.sourceProvider}${delay}]`;
 }
 
-function alertTriggerMessage(symbol: string, rule: AlertRuleRecord, value: number): string {
+function alertTriggerMessage(
+  symbol: string,
+  rule: AlertRuleRecord,
+  observation: Pick<AlertQuoteObservation, "value" | "currency">,
+): string {
+  const { value, currency } = observation;
   if (rule.conditionType === "rsi_threshold") {
     const direction = (rule.conditionJson as { direction?: unknown }).direction;
     const directionText = direction === "above" ? "above" : "below";
@@ -696,7 +732,7 @@ function alertTriggerMessage(symbol: string, rule: AlertRuleRecord, value: numbe
     return `${symbol} volume spike at ${value.toFixed(2)}x average volume`;
   }
   if (rule.conditionType === "price_crosses_sma") {
-    return `${symbol} price/SMA spread at ${formatSignedCurrency(value)}`;
+    return `${symbol} price/SMA spread at ${formatSignedCurrency(value, currency)}`;
   }
   if (rule.conditionType === "percent_move") {
     const direction =
@@ -706,13 +742,13 @@ function alertTriggerMessage(symbol: string, rule: AlertRuleRecord, value: numbe
   if (rule.conditionType === "sma_cross") {
     const direction =
       (rule.conditionJson as { direction?: unknown }).direction === "below" ? "below" : "above";
-    return `${symbol} fast SMA crossed ${direction} slow SMA at ${formatSignedCurrency(value)}`;
+    return `${symbol} fast SMA crossed ${direction} slow SMA at ${formatSignedCurrency(value, currency)}`;
   }
-  return `${symbol} ${rule.conditionType} at $${value.toFixed(2)}`;
+  return `${symbol} ${rule.conditionType} at ${formatMoney(value, currency)}`;
 }
 
-function formatSignedCurrency(value: number): string {
-  return `${value >= 0 ? "+" : "-"}$${Math.abs(value).toFixed(2)}`;
+function formatSignedCurrency(value: number, currency: string | null | undefined): string {
+  return `${value >= 0 ? "+" : "-"}${currencyPrefix(currency)}${Math.abs(value).toFixed(2)}`;
 }
 
 function roundObservation(value: number): number {
