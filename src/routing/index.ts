@@ -30,7 +30,11 @@ export {
   WORKFLOW_CAPABILITY_MANIFEST,
 } from "./route-manifest.js";
 export { route, validateRouterOutput } from "./router.js";
-export { createPiAiRouterClient } from "./router-llm-client.js";
+export {
+  createPiAiRouterClient,
+  ROUTER_USAGE_KIND,
+  SESSION_TITLE_USAGE_KIND,
+} from "./router-llm-client.js";
 export { buildRouterPrompt } from "./router-prompt.js";
 export type {
   RouterConfidence,

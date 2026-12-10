@@ -1,5 +1,9 @@
-import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import type { RouterLlmClient } from "./router-types.js";
+
+/** Pi usage-entry kinds for calls made through this client, which run outside the agent's messages. */
+export const ROUTER_USAGE_KIND = "router";
+export const SESSION_TITLE_USAGE_KIND = "session_title";
 
 export type PiModelCompletion = typeof import("@earendil-works/pi-ai/compat").completeSimple;
 type CompleteSimpleResponse = Awaited<ReturnType<PiModelCompletion>>;
@@ -16,11 +20,31 @@ const defaultPiModelCompletion: PiModelCompletion = async (...args) => {
  *
  * Zero tools are passed — the router operates on text alone. Temperature
  * is pinned low for structured-output stability.
+ *
+ * Router calls run outside the agent's own messages, so their usage is not in
+ * the session's totals; `onUsage` receives each response's usage so the
+ * caller can record it.
  */
 export function createPiAiRouterClient(
   model: Model<"anthropic-messages"> | Model<Api>,
   complete: PiModelCompletion = defaultPiModelCompletion,
+  hooks: { onUsage?: (usage: Usage) => void } = {},
 ): RouterLlmClient {
+  const completeAndReport: PiModelCompletion = async (...args) => {
+    const response = await complete(...args);
+    if (response.usage) {
+      // Recording usage is bookkeeping; a failure there (a stale extension
+      // context) must not throw away a good router response.
+      try {
+        hooks.onUsage?.(response.usage);
+      } catch (error) {
+        console.warn(
+          `router usage not recorded: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    return response;
+  };
   return {
     async complete(prompt: string, signal?: AbortSignal): Promise<string> {
       // Never open a request for an already-aborted run.
@@ -44,18 +68,18 @@ export function createPiAiRouterClient(
       };
       let response: CompleteSimpleResponse;
       try {
-        response = await complete(model, request, options);
+        response = await completeAndReport(model, request, options);
       } catch (error) {
         if (!isUnsupportedTemperatureError(error)) throw error;
         // Do not open the temperature retry for a run the user already stopped.
         signal?.throwIfAborted?.();
         const { temperature: _temperature, ...retryOptions } = options;
-        response = await complete(model, request, retryOptions);
+        response = await completeAndReport(model, request, retryOptions);
       }
       if (response.stopReason === "error" && isUnsupportedTemperatureError(response.errorMessage)) {
         signal?.throwIfAborted?.();
         const { temperature: _temperature, ...retryOptions } = options;
-        response = await complete(model, request, retryOptions);
+        response = await completeAndReport(model, request, retryOptions);
       }
 
       if (response.stopReason === "error" || response.stopReason === "aborted") {
