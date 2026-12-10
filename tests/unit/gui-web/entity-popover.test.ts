@@ -160,6 +160,69 @@ describe("EntityPopover", () => {
     expect(html).not.toContain("bg-card/70");
   });
 
+  it("labels a session quote in the currency it states", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(EntityPopover, {
+        open: true,
+        symbol: "VOD.L",
+        marketState: baseMarketState,
+        sessionMarketFacts: {
+          "VOD.L": {
+            symbol: "VOD.L",
+            price: 1.0995,
+            open: 1.08,
+            marketCap: 25_476_155_392,
+            currency: "GBP",
+          },
+        },
+        resolvedCandidate: { symbol: "VOD.L" },
+        onAddToWatchlist: vi.fn(),
+        onAskAbout: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("GBP 1.10");
+    expect(html).toContain("GBP 25.48B");
+    expect(html).not.toMatch(/\$\d+\.\d{2}/);
+  });
+
+  it("prints a yen quote without invented decimals", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(EntityPopover, {
+        open: true,
+        symbol: "7203.T",
+        marketState: baseMarketState,
+        sessionMarketFacts: {
+          "7203.T": { symbol: "7203.T", price: 3376.5, open: 3350, currency: "JPY" },
+        },
+        resolvedCandidate: { symbol: "7203.T" },
+        onAddToWatchlist: vi.fn(),
+        onAskAbout: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("JPY 3377");
+    expect(html).toContain("JPY 3350");
+    expect(html).not.toContain("JPY 3350.00");
+  });
+
+  it("prints a suffixed listing's quote bare when no currency is stated", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(EntityPopover, {
+        open: true,
+        symbol: "7203.T",
+        marketState: baseMarketState,
+        sessionMarketFacts: { "7203.T": { symbol: "7203.T", price: 3376 } },
+        resolvedCandidate: { symbol: "7203.T" },
+        onAddToWatchlist: vi.fn(),
+        onAskAbout: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("3376.00");
+    expect(html).not.toMatch(/\$\d+\.\d{2}/);
+  });
+
   it("omits the company-name line when quote and saved state have no name", () => {
     const html = renderToStaticMarkup(
       React.createElement(EntityPopover, {

@@ -588,6 +588,34 @@ describe("symbol page", () => {
     expect(html).not.toContain("$3.00B");
   });
 
+  it("labels EPS in the currency Yahoo reports it in, not the quote's", () => {
+    const usd = renderToStaticMarkup(
+      React.createElement(KeyStats, {
+        currency: "USD",
+        overview: { status: "ok", eps: 7.1, currency: "USD", epsCurrency: "USD" },
+      }),
+    );
+    expect(usd).toContain("$7.10");
+
+    // TEVA.TA trades in shekels and reports in dollars: the quote's currency
+    // says nothing about which one Yahoo's EPS is in.
+    const crossCurrency = renderToStaticMarkup(
+      React.createElement(KeyStats, {
+        currency: "ILS",
+        overview: {
+          status: "ok",
+          marketCap: 148_420_362_240,
+          eps: 1.33,
+          currency: "ILS",
+          epsCurrency: null,
+        },
+      }),
+    );
+    expect(crossCurrency).toContain("ILS 148.42B");
+    expect(crossCurrency).toContain(">1.33<");
+    expect(crossCurrency).not.toContain("ILS 1.33");
+  });
+
   it("renders the about card from the company profile and omits it without one", () => {
     const html = renderToStaticMarkup(
       React.createElement(AboutCard, {

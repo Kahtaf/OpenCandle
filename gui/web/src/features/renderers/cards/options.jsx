@@ -1,5 +1,11 @@
 import { MoneyTile, PlainOutput, StackBar, ToolCard } from "./_shared.jsx";
-import { extractDetails, formatDateShort, formatLargeNumber, formatPrice } from "./card-format.js";
+import {
+  currencyPrefix,
+  extractDetails,
+  formatDateShort,
+  formatLargeNumber,
+  formatPrice,
+} from "./card-format.js";
 
 export function OptionsChainCard({ message, header, text }) {
   const d = extractDetails(message);
@@ -23,6 +29,7 @@ export function OptionsChainCard({ message, header, text }) {
   const avgIV = allIVs.length ? allIVs.reduce((a, b) => a + b, 0) / allIVs.length : null;
   const otmCalls = calls.filter((c) => !c.inTheMoney).slice(0, 4);
   const otmPuts = puts.filter((c) => !c.inTheMoney).slice(0, 4);
+  const prefix = currencyPrefix(d.currency);
 
   return (
     <ToolCard>
@@ -31,7 +38,7 @@ export function OptionsChainCard({ message, header, text }) {
         <div className="flex flex-wrap items-baseline gap-3">
           <span className="font-mono text-base font-medium text-foreground">{d.symbol}</span>
           <span className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatPrice(d.underlyingPrice)}
+            {formatPrice(d.underlyingPrice, undefined, prefix)}
           </span>
           <span className="text-xs text-muted-foreground">underlying</span>
         </div>
@@ -63,15 +70,19 @@ export function OptionsChainCard({ message, header, text }) {
       </div>
       {otmCalls.length > 0 || otmPuts.length > 0 ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {otmCalls.length > 0 ? <ContractList title="OTM calls" rows={otmCalls} /> : null}
-          {otmPuts.length > 0 ? <ContractList title="OTM puts" rows={otmPuts} /> : null}
+          {otmCalls.length > 0 ? (
+            <ContractList title="OTM calls" rows={otmCalls} prefix={prefix} />
+          ) : null}
+          {otmPuts.length > 0 ? (
+            <ContractList title="OTM puts" rows={otmPuts} prefix={prefix} />
+          ) : null}
         </div>
       ) : null}
     </ToolCard>
   );
 }
 
-function ContractList({ title, rows }) {
+function ContractList({ title, rows, prefix }) {
   return (
     <div className="rounded-md border border-border">
       <div className="border-b border-border px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -83,8 +94,10 @@ function ContractList({ title, rows }) {
             key={c.contractSymbol}
             className="grid grid-cols-3 items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0 text-xs tabular-nums"
           >
-            <span className="text-foreground">{formatPrice(c.strike)}</span>
-            <span className="text-muted-foreground">last {formatPrice(c.lastPrice)}</span>
+            <span className="text-foreground">{formatPrice(c.strike, undefined, prefix)}</span>
+            <span className="text-muted-foreground">
+              last {formatPrice(c.lastPrice, undefined, prefix)}
+            </span>
             <span className="text-right text-muted-foreground">
               IV{" "}
               {Number.isFinite(c.impliedVolatility)

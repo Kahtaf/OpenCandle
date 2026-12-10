@@ -1,0 +1,47 @@
+{
+  "quoteSummary": {
+    "result": [
+      {
+        "price": {
+          "symbol": "AAPL",
+          "longName": "Apple Inc.",
+          "exchangeName": "NasdaqGS",
+          "currency": "USD",
+          "marketCap": {
+            "raw": 5119251841024,
+            "fmt": "5119251841024"
+          }
+        },
+        "summaryDetail": {
+          "currency": "USD",
+          "trailingPE": {
+            "raw": 38.92486,
+            "fmt": "38.92486"
+          },
+          "fiftyTwoWeekHigh": {
+            "raw": 360.83,
+            "fmt": "360.83"
+          },
+          "fiftyTwoWeekLow": {
+            "raw": 243.42,
+            "fmt": "243.42"
+          },
+          "averageVolume": {
+            "raw": 1500000,
+            "fmt": "1500000"
+          }
+        },
+        "defaultKeyStatistics": {
+          "trailingEps": {
+            "raw": 9.05,
+            "fmt": "9.05"
+          }
+        },
+        "financialData": {
+          "financialCurrency": "USD"
+        }
+      }
+    ],
+    "error": null
+  }
+}

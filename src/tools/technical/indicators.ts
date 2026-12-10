@@ -1,8 +1,10 @@
 import { Type } from "@sinclair/typebox";
+import { plainUsTickerCurrency } from "../../portfolio/currency-unit.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
-import { getHistory } from "../../providers/yahoo-finance.js";
+import { getHistorySeries } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
+import { formatMoney } from "../formatting.js";
 
 // --- Volume-based indicators ---
 
@@ -49,7 +51,7 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
   async execute(_toolCallId, args) {
     const symbol = args.symbol.toUpperCase();
     const range = args.range ?? "1y";
-    const result = await wrapProvider("yahoo", () => getHistory(symbol, range, "1d"));
+    const result = await wrapProvider("yahoo", () => getHistorySeries(symbol, range, "1d"));
     if (result.status === "unavailable") {
       return {
         content: [
@@ -61,7 +63,11 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
         details: null,
       };
     }
-    const bars = result.data;
+    const bars = result.data.bars;
+    // A plain US ticker trades in dollars when the history omits its currency.
+    const currency = result.data.currency ?? plainUsTickerCurrency(symbol);
+    const level = (value: number | undefined) =>
+      value === undefined ? "N/A" : formatMoney(value, currency);
     const closes = bars.map((b) => b.close);
 
     if (closes.length < 26) {
@@ -98,13 +104,16 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
 
     const lines = [
       `**${symbol} Technical Analysis** (${bars[0].date} to ${bars[bars.length - 1].date})`,
-      `Price: $${latest.toFixed(2)}`,
+      `Price: ${level(latest)}`,
+      ...(currency
+        ? []
+        : ["Currency: not stated by the price history, so price levels carry no currency label."]),
       ``,
-      `SMA(20): $${sma20[sma20.length - 1]?.toFixed(2) ?? "N/A"} | SMA(50): $${sma50[sma50.length - 1]?.toFixed(2) ?? "N/A"}`,
+      `SMA(20): ${level(sma20[sma20.length - 1])} | SMA(50): ${level(sma50[sma50.length - 1])}`,
       `RSI(14): ${latestRsi?.toFixed(1) ?? "N/A"} ${rsiSignal(latestRsi)}`,
       `MACD: ${latestMacd?.macd.toFixed(2) ?? "N/A"} | Signal: ${latestMacd?.signal.toFixed(2) ?? "N/A"} | Histogram: ${latestMacd?.histogram.toFixed(2) ?? "N/A"}`,
-      `Bollinger Bands: Upper $${latestBB?.upper.toFixed(2) ?? "N/A"} | Mid $${latestBB?.middle.toFixed(2) ?? "N/A"} | Lower $${latestBB?.lower.toFixed(2) ?? "N/A"}`,
-      `OBV Trend: ${obvTrend} | VWAP (cumulative): $${latestVwap?.toFixed(2) ?? "N/A"}`,
+      `Bollinger Bands: Upper ${level(latestBB?.upper)} | Mid ${level(latestBB?.middle)} | Lower ${level(latestBB?.lower)}`,
+      `OBV Trend: ${obvTrend} | VWAP (cumulative): ${level(latestVwap)}`,
       ``,
       trendSummary(latest, sma20, sma50, latestRsi, latestMacd, obvTrend, latestVwap),
     ];
@@ -114,6 +123,7 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
       details: {
         symbol,
         range,
+        currency,
         prices: closes,
         dates: bars.map((b) => b.date),
         sma20,

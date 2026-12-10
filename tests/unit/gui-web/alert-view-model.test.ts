@@ -37,11 +37,11 @@ describe("alert view model", () => {
 
     expect(rows).toEqual([
       expect.objectContaining({
-        rule: "price_crosses_above $250",
+        rule: "price_crosses_above 250",
         scope: "Instrument #42",
         mode: "Manual",
         lastChecked: "2026-05-31 12:00:00Z",
-        lastObserved: "price $251.25 · above $250.00, waiting for next upward cross",
+        lastObserved: "price 251.25 · above 250.00, waiting for next upward cross",
         latestEvent: "2026-05-31 12:00:00Z triggered: AAPL price crossed above $250",
         status: "triggered",
         enabled: true,
