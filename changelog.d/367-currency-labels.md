@@ -1,0 +1,1 @@
+Financial statements, option chains, technical indicators, and the GUI's overview, financials, options, history, technical, symbol, watchlist, alert, and chat cards now label prices in the currency the data reports (for example JPY for Toyota's statements) and print bare figures instead of a guessed $ when no currency is stated, while US listings keep $.
