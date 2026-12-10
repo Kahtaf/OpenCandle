@@ -437,3 +437,14 @@ describe("non-US exchange sessions", () => {
     expect(stamp.marketSession).toBe("open");
   });
 });
+
+describe("New Year's Day on a Saturday", () => {
+  it("is not observed on the Friday before: NYSE traded on 2021-12-31", () => {
+    expect(marketHolidayName("2021-12-31")).toBeUndefined();
+    expect(classifyMarketStatusAt(new Date("2021-12-31T15:00:00.000Z"))).toBe("open");
+  });
+
+  it("is still observed on the Monday after a Sunday", () => {
+    expect(marketHolidayName("2023-01-02")).toBe("New Year's Day observed");
+  });
+});

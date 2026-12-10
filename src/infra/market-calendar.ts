@@ -118,8 +118,10 @@ export function isWeekendOrKnownHoliday(key: string): boolean {
 }
 
 function marketHolidaysForYear(year: number): Array<{ date: string; name: string }> {
+  // NYSE does not close the Friday before a Saturday New Year's Day (2021-12-31 traded).
+  const newYear = observedFixedHoliday(year, 1, 1, "New Year's Day");
   return [
-    observedFixedHoliday(year, 1, 1, "New Year's Day"),
+    ...(newYear.date.startsWith(`${year}-`) ? [newYear] : []),
     nthWeekdayHoliday(year, 1, 1, 3, "Martin Luther King Jr. Day"),
     nthWeekdayHoliday(year, 2, 1, 3, "Washington's Birthday"),
     { date: dateKey(addDays(easterDate(year), -2)), name: "Good Friday" },
