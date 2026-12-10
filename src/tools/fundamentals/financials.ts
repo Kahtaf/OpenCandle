@@ -9,7 +9,7 @@ import { wrapProvider } from "../../providers/wrap-provider.js";
 import type { ProviderResult } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { FinancialStatement } from "../../types/fundamentals.js";
-import { currencyPrefix } from "../formatting.js";
+import { formatLargeMoney } from "../formatting.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, MSFT)" }),
@@ -52,7 +52,7 @@ export const financialsTool: AgentTool<
 
       const header = `${symbol} — Annual Income Statement (${statements.length} years)`;
       const rows = statements.map((s) => {
-        const money = (n: number) => `${currencyPrefix(s.currency)}${fmt(n)}`;
+        const money = (n: number) => formatLargeMoney(n, s.currency);
         return `${s.fiscalDate} | Rev: ${money(s.revenue)} | GP: ${money(s.grossProfit)} | OpInc: ${money(s.operatingIncome)} | Net: ${money(s.netIncome)}`;
       });
       const sourceLine = source ? [`Source: ${source}`] : [];
@@ -140,10 +140,3 @@ export const financialsTool: AgentTool<
     });
   },
 };
-
-function fmt(n: number): string {
-  if (n >= 1e12) return `${(n / 1e12).toFixed(2)}T`;
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
-  return n.toLocaleString();
-}

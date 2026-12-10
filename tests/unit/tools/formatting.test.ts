@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatEps, formatLargeNumber, formatMoney } from "../../../src/tools/formatting.js";
+import {
+  formatEps,
+  formatLargeMoney,
+  formatLargeNumber,
+  formatMoney,
+} from "../../../src/tools/formatting.js";
 
 describe("tool output formatting", () => {
   it("formats large financial values with stable magnitude suffixes", () => {
@@ -7,6 +12,19 @@ describe("tool output formatting", () => {
     expect(formatLargeNumber(2_500_000_000)).toBe("2.50B");
     expect(formatLargeNumber(3_750_000_000_000)).toBe("3.75T");
     expect(formatLargeNumber(1_234)).toBe((1_234).toLocaleString());
+  });
+
+  it("scales a negative value like a positive one", () => {
+    expect(formatLargeNumber(-4_169_000_000)).toBe("-4.17B");
+    expect(formatLargeNumber(-1_250_000)).toBe("-1.25M");
+    expect(formatLargeNumber(-3_750_000_000_000)).toBe("-3.75T");
+  });
+
+  it("puts a loss's minus sign before the currency label", () => {
+    expect(formatLargeMoney(-4_169_000_000, "USD")).toBe("-$4.17B");
+    expect(formatLargeMoney(-2_500_000, "EUR")).toBe("-EUR 2.50M");
+    expect(formatLargeMoney(112_010_000_000, "USD")).toBe("$112.01B");
+    expect(formatLargeMoney(-4_169_000_000, null)).toBe("-4.17B");
   });
 
   it("labels money in the given currency and never assumes dollars", () => {

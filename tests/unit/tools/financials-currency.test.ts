@@ -65,7 +65,7 @@ describe("get_financials currency labels from LSE report rows", () => {
     const text = await financialsText("VOD.L");
 
     expect(text).toContain(
-      "2025-03-31 | Rev: EUR 37.45B | GP: EUR 12.09B | OpInc: EUR 3.80B | Net: EUR -",
+      "2025-03-31 | Rev: EUR 37.45B | GP: EUR 12.09B | OpInc: EUR 3.80B | Net: -EUR 4.17B",
     );
     expect(text).not.toContain("$");
   });

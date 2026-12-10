@@ -1,8 +1,15 @@
 export function formatLargeNumber(value: number): string {
+  if (value < 0) return `-${formatLargeNumber(-value)}`;
   if (value >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
   if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
   if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
   return value.toLocaleString();
+}
+
+/** A large money figure with magnitude suffix; a loss reads -$4.17B, not $-4.17B. */
+export function formatLargeMoney(value: number, currency: string | null | undefined): string {
+  const sign = value < 0 ? "-" : "";
+  return `${sign}${currencyPrefix(currency)}${formatLargeNumber(Math.abs(value))}`;
 }
 
 export function currencyPrefix(currency: string | null | undefined): string {

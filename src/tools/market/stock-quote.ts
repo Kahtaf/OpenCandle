@@ -12,7 +12,7 @@ import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getFundAssetMix, getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { AssetMix, StockQuote } from "../../types/market.js";
-import { currencyPrefix, formatLargeNumber, formatMoney } from "../formatting.js";
+import { formatLargeMoney, formatMoney } from "../formatting.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, MSFT, TSLA)" }),
@@ -66,7 +66,7 @@ export const stockQuoteTool: AgentTool<
         : "N/A";
     const marketCapStr =
       quote.marketCap > 0
-        ? `${currencyPrefix(quote.currency)}${formatLargeNumber(quote.marketCap)}`
+        ? formatLargeMoney(quote.marketCap, quote.currency)
         : `unavailable from ${providerName}`;
 
     const text = [
