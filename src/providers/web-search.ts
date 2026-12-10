@@ -209,7 +209,7 @@ export async function braveSearch(
   if (cached) return cached;
 
   try {
-    await rateLimiter.acquire("brave_search");
+    await rateLimiter.acquire("brave_search", BRAVE_BASE);
 
     const endpoint = opts.category === "news" ? "news/search" : "web/search";
     const freshness = mapBraveFreshness(opts.freshness);

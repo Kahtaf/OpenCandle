@@ -1,5 +1,6 @@
+import { getConfig } from "../config.js";
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
-import { httpGet } from "../infra/http-client.js";
+import { type HttpClientOptions, HttpError, httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
 import type { CryptoPrice, OHLCV } from "../types/market.js";
 
@@ -15,7 +16,53 @@ const COINGECKO_HTTP_OPTIONS = {
   maxRetries: 2,
   maxRetryAfterMs: 30_000,
   rateLimitDelayMs: 30_000,
-};
+  providerName: "CoinGecko",
+} satisfies HttpClientOptions;
+
+/**
+ * The keyless API allows 5 to 15 calls/min per IP. An optional demo key
+ * (COINGECKO_DEMO_API_KEY) is sent as `x-cg-demo-api-key` on the same base URL
+ * and allows 100 calls/min, so it gets its own rate-limit bucket.
+ */
+function coingeckoRequest(): {
+  bucket: string;
+  options: HttpClientOptions;
+  usesDemoKey: boolean;
+} {
+  const demoApiKey = getConfig().coingeckoDemoApiKey?.trim();
+  if (!demoApiKey) {
+    return { bucket: "coingecko", options: COINGECKO_HTTP_OPTIONS, usesDemoKey: false };
+  }
+  return {
+    bucket: "coingecko_demo",
+    usesDemoKey: true,
+    options: {
+      ...COINGECKO_HTTP_OPTIONS,
+      headers: { ...COINGECKO_HTTP_OPTIONS.headers, "x-cg-demo-api-key": demoApiKey },
+    },
+  };
+}
+
+/** CoinGecko's GET, saying so when it rejects the configured demo key. */
+async function coingeckoGet<T>(url: string): Promise<T> {
+  const request = coingeckoRequest();
+  await rateLimiter.acquire(request.bucket, url);
+  try {
+    return await httpGet<T>(url, request.options);
+  } catch (error) {
+    if (
+      request.usesDemoKey &&
+      error instanceof HttpError &&
+      (error.status === 401 || error.status === 403)
+    ) {
+      // Never the key itself, nor the response body, which may echo it.
+      const rejected = new HttpError(error.status, error.statusText, "");
+      rejected.message = `${error.message}: CoinGecko rejected the configured demo API key (COINGECKO_DEMO_API_KEY)`;
+      throw rejected;
+    }
+    throw error;
+  }
+}
 
 interface CoinGeckoDetailResponse {
   id: string;
@@ -43,10 +90,8 @@ export async function getCryptoPrice(id: string): Promise<CryptoPrice> {
   if (cached) return cached;
 
   try {
-    await rateLimiter.acquire("coingecko");
-
     const url = `${BASE_URL}/coins/${encodeURIComponent(id)}?localization=false&tickers=false&community_data=false&developer_data=false`;
-    const data = await httpGet<CoinGeckoDetailResponse>(url, COINGECKO_HTTP_OPTIONS);
+    const data = await coingeckoGet<CoinGeckoDetailResponse>(url);
 
     const md = data.market_data;
     const result: CryptoPrice = {
@@ -83,10 +128,8 @@ export async function getCryptoHistory(id: string, days: number = 180): Promise<
   if (cached) return cached;
 
   try {
-    await rateLimiter.acquire("coingecko");
-
     const url = `${BASE_URL}/coins/${encodeURIComponent(id)}/ohlc?vs_currency=usd&days=${days}`;
-    const data = await httpGet<number[][]>(url, COINGECKO_HTTP_OPTIONS);
+    const data = await coingeckoGet<number[][]>(url);
 
     if (!Array.isArray(data)) throw new Error("Invalid CoinGecko OHLC response");
     let previousTimestamp = 0;
