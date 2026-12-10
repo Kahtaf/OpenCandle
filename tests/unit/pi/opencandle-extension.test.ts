@@ -18,6 +18,7 @@ import {
 } from "../../../src/pi/session-cancellation.js";
 import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
 import type { RouterLlmClient, RouterOutput } from "../../../src/routing/router-types.js";
+import { DCF_CURRENCY_NOTICE_TYPE } from "../../../src/runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE } from "../../../src/runtime/quote-notice.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
@@ -433,6 +434,117 @@ describe("opencandle extension", () => {
       (c) => c[0]?.customType === "opencandle-disclaimer",
     );
     expect(sent).toBeUndefined();
+  });
+
+  describe("DCF currency notice at the settle boundary", () => {
+    const refusalBranch = [
+      {
+        type: "message",
+        id: "u1",
+        parentId: null,
+        timestamp: "2026-12-05T12:00:00.000Z",
+        message: { role: "user", content: "Run a DCF on TM" },
+      },
+      {
+        type: "message",
+        id: "a1",
+        parentId: "u1",
+        timestamp: "2026-12-05T12:00:01.000Z",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "toolCall", id: "c1", name: "compute_dcf", arguments: { symbol: "TM" } },
+          ],
+        },
+      },
+      {
+        type: "message",
+        id: "t1",
+        parentId: "a1",
+        timestamp: "2026-12-05T12:00:02.000Z",
+        message: {
+          role: "toolResult",
+          toolCallId: "c1",
+          toolName: "compute_dcf",
+          content: [{ type: "text", text: "**TM DCF Valuation**" }],
+          details: {
+            upside: null,
+            currencyRefusal: {
+              symbol: "TM",
+              statementCurrency: "JPY",
+              priceCurrency: "USD",
+              reason:
+                "London Strategic Edge statements report in JPY and the quote is in USD, and no current JPY→USD exchange rate was available",
+              code: "unsupported_currency",
+            },
+          },
+          isError: false,
+        },
+      },
+    ];
+
+    async function settle(outcome: string) {
+      const fake = createFakeApi();
+      openCandleExtension(fake.api);
+      const handler = fake.handlers.get("agent_before_settle")?.[0];
+      await handler!(
+        { type: "agent_before_settle", outcome, entries: [], continue: false },
+        { sessionManager: { getBranch: () => refusalBranch } },
+      );
+      return (fake.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls.filter(
+        ([message]) => message?.customType === DCF_CURRENCY_NOTICE_TYPE,
+      );
+    }
+
+    it("sends a fixed notice built from the tool's currency refusal", async () => {
+      const sent = await settle("completed");
+      expect(sent).toHaveLength(1);
+      const [message, options] = sent[0];
+      expect(message).toMatchObject({
+        customType: DCF_CURRENCY_NOTICE_TYPE,
+        display: true,
+        details: { reason: "dcf_currency_refused" },
+      });
+      expect(message.content[0].text).toContain(
+        "OpenCandle's DCF for TM could not compare intrinsic value with the price",
+      );
+      expect(message.content[0].text).toContain(
+        "Any such figure in this answer was not produced by OpenCandle's valuation tool and uses an unverified exchange rate.",
+      );
+      expect(options).toEqual({ triggerTurn: false });
+    });
+
+    it("sends the notice even when the run ended in an error", async () => {
+      expect(await settle("error")).toHaveLength(1);
+    });
+
+    it("sends nothing when the user aborted the run", async () => {
+      expect(await settle("aborted")).toEqual([]);
+    });
+
+    async function callTool(toolName: string, input: Record<string, unknown>) {
+      const fake = createFakeApi();
+      openCandleExtension(fake.api);
+      const results = [];
+      for (const handler of fake.handlers.get("tool_call") ?? []) {
+        results.push(
+          await handler!(
+            { type: "tool_call", toolCallId: "c2", toolName, input },
+            { sessionManager: { getBranch: () => refusalBranch } },
+          ),
+        );
+      }
+      return results.find((result) => result !== undefined);
+    }
+
+    // The user may ask for the rate itself in the same turn; the notice, not a
+    // lookup block, keeps a converted DCF figure from passing as OpenCandle's.
+    it("lets exchange-rate lookups run after a refusal", async () => {
+      expect(
+        await callTool("search_web", { query: "USD/JPY exchange rate today" }),
+      ).toBeUndefined();
+      expect(await callTool("get_stock_quote", { symbol: "JPY=X" })).toBeUndefined();
+    });
   });
 
   describe("non-live option quote notice at the settle boundary", () => {
