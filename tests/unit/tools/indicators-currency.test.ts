@@ -1,32 +1,36 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
-import { getHistorySeries } from "../../../src/providers/yahoo-finance.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { technicalIndicatorsTool } from "../../../src/tools/technical/indicators.js";
-import type { HistorySeries, OHLCV } from "../../../src/types/market.js";
+import aaplHistory from "../../fixtures/yahoo/AAPL-history-5y.json";
 
-vi.mock("../../../src/providers/yahoo-finance.js", () => ({
-  getHistorySeries: vi.fn(),
-}));
+type ChartFixture = {
+  chart: {
+    result: Array<{
+      meta: Record<string, unknown>;
+      indicators: { quote: Array<{ close: Array<number | null> }> };
+    }>;
+  };
+};
 
-function bars(count: number): OHLCV[] {
-  return Array.from({ length: count }, (_, i) => {
-    const close = 100 + i * 0.5;
-    return {
-      date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
-      open: close - 0.25,
-      high: close + 1,
-      low: close - 1,
-      close,
-      volume: 1_000_000 + i,
-    };
-  });
+// The real AAPL chart response, restated in another listing's quote unit. The
+// tool sees it only through mocked fetch and the real Yahoo provider, so the
+// test fails if the provider drops the currency or stops rescaling pence.
+function chartIn(currency: string | null): ChartFixture {
+  const chart = structuredClone(aaplHistory) as ChartFixture;
+  if (currency === null) delete chart.chart.result[0].meta.currency;
+  else chart.chart.result[0].meta.currency = currency;
+  return chart;
 }
 
-function series(currency: string | undefined): HistorySeries {
-  return { bars: bars(60), venue: {}, ...(currency ? { currency } : {}) };
-}
+const lastClose = (aaplHistory as ChartFixture).chart.result[0].indicators.quote[0].close
+  .filter((close): close is number => typeof close === "number")
+  .at(-1) as number;
 
-async function run(symbol: string) {
+const originalFetch = globalThis.fetch;
+
+async function run(symbol: string, chart: ChartFixture) {
+  globalThis.fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json(chart)));
   const result = await technicalIndicatorsTool.execute(symbol, { symbol });
   return result.content[0]?.type === "text" ? result.content[0].text : "";
 }
@@ -34,34 +38,44 @@ async function run(symbol: string) {
 describe("get_technical_indicators currency labels", () => {
   beforeEach(() => {
     cache.clear();
-    vi.mocked(getHistorySeries).mockReset();
+    rateLimiter.configure("yahoo", 1000, 1000);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
   });
 
   it("keeps a US listing's price levels in dollars", async () => {
-    vi.mocked(getHistorySeries).mockResolvedValue(series("USD"));
-    const text = await run("AAPL");
+    const text = await run("AAPL", chartIn("USD"));
 
-    expect(text).toContain("Price: $129.50");
+    expect(text).toContain(`Price: $${lastClose.toFixed(2)}`);
     expect(text).toMatch(/SMA\(20\): \$\d+\.\d{2} \| SMA\(50\): \$\d+\.\d{2}/);
     expect(text).toMatch(/Bollinger Bands: Upper \$\d/);
     expect(text).toMatch(/VWAP \(cumulative\): \$\d/);
   });
 
   it("labels a yen listing's price levels in yen", async () => {
-    vi.mocked(getHistorySeries).mockResolvedValue(series("JPY"));
-    const text = await run("7203.T");
+    const text = await run("7203.T", chartIn("JPY"));
 
-    expect(text).toContain("Price: JPY 129.50");
+    expect(text).toContain(`Price: JPY ${lastClose.toFixed(2)}`);
     expect(text).toMatch(/SMA\(20\): JPY \d/);
     expect(text).toMatch(/Bollinger Bands: Upper JPY \d/);
     expect(text).not.toContain("$");
   });
 
-  it("prints bare price levels with a note when the history states no currency", async () => {
-    vi.mocked(getHistorySeries).mockResolvedValue(series(undefined));
-    const text = await run("XYZ");
+  it("prints a pence-quoted listing's levels in pounds, scaled from pence", async () => {
+    const text = await run("VOD.L", chartIn("GBp"));
 
-    expect(text).toContain("Price: 129.50");
+    expect(text).toContain(`Price: GBP ${(lastClose / 100).toFixed(2)}`);
+    expect(text).toMatch(/SMA\(20\): GBP \d/);
+    expect(text).not.toContain("$");
+  });
+
+  it("prints bare price levels with a note when the history states no currency", async () => {
+    const text = await run("XYZ", chartIn(null));
+
+    expect(text).toContain(`Price: ${lastClose.toFixed(2)}`);
     expect(text).toContain(
       "Currency: not stated by the price history, so price levels carry no currency label.",
     );

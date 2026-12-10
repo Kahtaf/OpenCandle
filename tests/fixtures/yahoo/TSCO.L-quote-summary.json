@@ -1,0 +1,47 @@
+{
+  "quoteSummary": {
+    "result": [
+      {
+        "price": {
+          "symbol": "TSCO.L",
+          "longName": "Tesco PLC",
+          "exchangeName": "LSE",
+          "currency": "GBp",
+          "marketCap": {
+            "raw": 33606250496,
+            "fmt": "33606250496"
+          }
+        },
+        "summaryDetail": {
+          "currency": "GBp",
+          "trailingPE": {
+            "raw": 18.119999,
+            "fmt": "18.119999"
+          },
+          "fiftyTwoWeekHigh": {
+            "raw": 560.2,
+            "fmt": "560.2"
+          },
+          "fiftyTwoWeekLow": {
+            "raw": 411.7,
+            "fmt": "411.7"
+          },
+          "averageVolume": {
+            "raw": 1500000,
+            "fmt": "1500000"
+          }
+        },
+        "defaultKeyStatistics": {
+          "trailingEps": {
+            "raw": 0.3,
+            "fmt": "0.3"
+          }
+        },
+        "financialData": {
+          "financialCurrency": "GBP"
+        }
+      }
+    ],
+    "error": null
+  }
+}
