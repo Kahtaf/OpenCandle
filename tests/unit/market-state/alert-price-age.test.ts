@@ -281,7 +281,7 @@ describe("alert messages state the age of the triggering price", () => {
     expect(result.triggered).toBe(1);
     const [event] = service.listAlertEvents();
     expect(event.message).toBe(
-      "VOD.L fast SMA crossed above slow SMA at +GBP 0.10. As of 2026-12-08 ET (market open).",
+      "VOD.L fast SMA crossed above slow SMA at +GBP 0.10. As of 2026-12-08 ET (market session unknown).",
     );
   });
 });

@@ -245,6 +245,7 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       week52Low: meta.fiftyTwoWeekLow ?? 0,
       timestamp: Date.now(),
       asOf: yahooMarketTimeToIso(meta.regularMarketTime),
+      ...yahooExchangeSession(meta),
       currency:
         typeof meta.currency === "string" && meta.currency.trim() !== ""
           ? meta.currency.trim().toUpperCase()
@@ -292,6 +293,24 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     if (stale) return stale.value;
     throw error;
   }
+}
+
+/** The listing exchange's timezone and today's regular session from chart metadata. */
+function yahooExchangeSession(
+  meta: Record<string, any>,
+): Pick<StockQuote, "exchangeTimezone" | "regularSession"> {
+  const timezone =
+    typeof meta.exchangeTimezoneName === "string" && meta.exchangeTimezoneName.trim() !== ""
+      ? meta.exchangeTimezoneName.trim()
+      : undefined;
+  if (!timezone) return {};
+  const regular = meta.currentTradingPeriod?.regular;
+  const start = yahooMarketTimeToIso(regular?.start);
+  const end = yahooMarketTimeToIso(regular?.end);
+  return {
+    exchangeTimezone: timezone,
+    ...(start && end && start < end ? { regularSession: { start, end } } : {}),
+  };
 }
 
 // Chart indicator arrays carry float32 values: 100.49 arrives as 100.48999786376953,

@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { buildFreshnessStamp } from "../../src/infra/freshness.js";
+import { buildFreshnessStamp, quoteVenue } from "../../src/infra/freshness.js";
 import { isZeroFilledQuote, searchYahooInstruments } from "../../src/market-state/resolve.js";
 import { MarketStateService } from "../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../src/memory/sqlite.js";
@@ -568,6 +568,7 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
     cached: result.cached,
     stale: result.stale,
     cachedAt: result.timestamp,
+    venue: quoteVenue(result.data),
   });
   if (freshness.isStaleForSession) {
     return {

@@ -11,6 +11,7 @@ import bilQuoteFixture from "../../fixtures/yahoo/BIL-quote.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import sgovQuoteFixture from "../../fixtures/yahoo/SGOV-quote.json";
+import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
 import intradayHistoryFixture from "../../fixtures/yahoo-finance/chart-1d-5m.json";
@@ -180,6 +181,33 @@ describe("yahoo-finance provider", () => {
       expect(quote.asOf).toBe("2024-03-22T20:00:00.000Z");
       expect(quote.timestamp).toBeGreaterThanOrEqual(before);
       expect(quote.timestamp).toBeLessThanOrEqual(after);
+    });
+
+    it("carries the listing exchange's timezone and regular session from the chart", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(vodChartFixture),
+      });
+
+      const quote = await getQuote("VOD.L");
+
+      expect(quote.exchangeTimezone).toBe("Europe/London");
+      expect(quote.regularSession).toEqual({
+        start: "2026-12-08T08:00:00.000Z",
+        end: "2026-12-08T16:30:00.000Z",
+      });
+    });
+
+    it("leaves the exchange session out when the chart does not report one", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(quoteFixture),
+      });
+
+      const quote = await getQuote("AAPL");
+
+      expect(quote.exchangeTimezone).toBeUndefined();
+      expect(quote.regularSession).toBeUndefined();
     });
 
     it("enriches a regular quote with Yahoo post-market data", async () => {

@@ -1,4 +1,9 @@
-import { buildFreshnessStamp, formatAsOfLine } from "../infra/freshness.js";
+import {
+  buildFreshnessStamp,
+  formatAsOfLine,
+  type QuoteVenue,
+  quoteVenue,
+} from "../infra/freshness.js";
 import { normalizeCurrencyUnit } from "../portfolio/currency-unit.js";
 import { canUseTradingViewQuote, getQuotes } from "../providers/tradingview.js";
 import { wrapProvider } from "../providers/wrap-provider.js";
@@ -20,6 +25,8 @@ export interface AlertQuoteObservation {
   providerDataAt?: string | null;
   /** ISO code of the unit a price value is in (GBX for pence); null when unknown. */
   currency?: string | null;
+  /** The listing exchange's session; undefined judges the price by the US calendar. */
+  venue?: QuoteVenue;
   cacheStatus: "live" | "cached" | "stale";
   dataDelayMs?: number | null;
   caveat?: string;
@@ -151,6 +158,7 @@ export const defaultAlertRunnerProviders: AlertRunnerProviders = {
       // `asOf` is the market time; `timestamp` is only when OpenCandle fetched it.
       providerDataAt: result.data.asOf ?? null,
       currency: result.data.currency ?? null,
+      venue: quoteVenue(result.data),
       cacheStatus: result.cached ? "cached" : "live",
     };
   },
@@ -271,6 +279,7 @@ export async function runAlertChecks(
         dataDelayMs: observation.dataDelayMs ?? undefined,
         now: new Date(now),
         assetClass: item.instrument.assetType === "crypto" ? "crypto" : "equity",
+        venue: observation.venue,
       });
       // An alert fires on a stale price or one of unknown age, and says so.
       const message = `${alertTriggerMessage(item.instrument.symbol, item.rule, observation)}. ${formatAsOfLine(freshness)}`;
@@ -654,6 +663,9 @@ function historicalObservation(
     providerDataAt,
     // Yahoo history is scaled to the major unit, so pence bars are in pounds.
     currency: normalizeCurrencyUnit(instrument.currency)?.currency ?? null,
+    // Daily bars carry no exchange session. Only a dollar listing keeps the US
+    // calendar; any other is a listing whose session is unknown.
+    venue: normalizeCurrencyUnit(instrument.currency)?.currency === "USD" ? undefined : {},
     cacheStatus: "live",
   };
 }

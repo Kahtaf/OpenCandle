@@ -3,6 +3,7 @@ import { buildFreshnessStamp, formatAsOfLine } from "../../../src/infra/freshnes
 import {
   classifyMarketStatusAt,
   lastTradingDay,
+  marketEarlyCloseName,
   marketHolidayName,
 } from "../../../src/infra/market-calendar.js";
 
@@ -106,7 +107,7 @@ describe("buildFreshnessStamp", () => {
       now: new Date("2026-07-03T19:05:00.000Z"),
     });
 
-    expect(fresh.marketSession).toBe("unknown");
+    expect(fresh.marketSession).toBe("always_open");
     expect(fresh.isStaleForSession).toBe(false);
     expect(stale.isStaleForSession).toBe(true);
   });
@@ -185,7 +186,7 @@ describe("formatAsOfLine", () => {
     );
   });
 
-  it("labels a fresh crypto quote by its market time with no equity session", () => {
+  it("labels a fresh crypto quote as a 24/7 market, not by an equity session", () => {
     expect(
       formatAsOfLine(
         buildFreshnessStamp({
@@ -194,7 +195,7 @@ describe("formatAsOfLine", () => {
           now: new Date("2026-07-03T19:00:00.000Z"),
         }),
       ),
-    ).toBe("As of 2026-07-03 14:55 ET (market session unknown).");
+    ).toBe("As of 2026-07-03 14:55 ET (24/7 market).");
   });
 
   it("names the holiday when an earlier session's quote is read on a market holiday", () => {
@@ -268,5 +269,171 @@ describe("formatAsOfLine", () => {
     ).toMatchInlineSnapshot(
       `"Using cached data from 2026-07-03 14:10 ET (provider unavailable). This is not a live quote."`,
     );
+  });
+});
+
+describe("US early closes", () => {
+  it("knows the NYSE half days", () => {
+    expect(marketEarlyCloseName("2026-11-27")).toBe("Day after Thanksgiving");
+    expect(marketEarlyCloseName("2026-12-24")).toBe("Christmas Eve");
+    expect(marketEarlyCloseName("2025-07-03")).toBe("Independence Day eve");
+    // July 3, 2026 is the observed Independence Day holiday, not a half day.
+    expect(marketEarlyCloseName("2026-07-03")).toBeUndefined();
+    expect(marketHolidayName("2026-07-03")).toBe("Independence Day observed");
+    // December 24, 2027 is the observed Christmas holiday.
+    expect(marketEarlyCloseName("2027-12-24")).toBeUndefined();
+    expect(marketEarlyCloseName("2026-12-23")).toBeUndefined();
+  });
+
+  it("closes the market at 13:00 ET on Black Friday", () => {
+    // 2026-11-27 12:30 and 14:00 ET.
+    expect(classifyMarketStatusAt(new Date("2026-11-27T17:30:00.000Z"))).toBe("open");
+    expect(classifyMarketStatusAt(new Date("2026-11-27T19:00:00.000Z"))).toBe("closed_after_hours");
+  });
+
+  it("does not call the market open after the Christmas Eve half day", () => {
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-24T18:00:00.000Z",
+      now: new Date("2026-12-24T19:00:00.000Z"),
+    });
+
+    expect(stamp.marketSession).toBe("closed_after_hours");
+    expect(stamp.isStaleForSession).toBe(false);
+    expect(formatAsOfLine(stamp)).toBe("As of 2026-12-24 13:00 ET (market closed).");
+  });
+});
+
+describe("crypto session", () => {
+  it("reports crypto as an always-open market", () => {
+    const stamp = buildFreshnessStamp({
+      assetClass: "crypto",
+      asOf: "2026-12-05T14:58:00.000Z",
+      now: new Date("2026-12-05T15:00:00.000Z"),
+    });
+
+    expect(stamp.marketSession).toBe("always_open");
+    expect(formatAsOfLine(stamp)).toBe("As of 2026-12-05 09:58 ET (24/7 market).");
+  });
+});
+
+describe("non-US exchange sessions", () => {
+  // London's regular session on Tuesday 2026-12-08: 08:00-16:30 GMT.
+  const londonTuesday = {
+    exchangeTimezone: "Europe/London",
+    regularSession: { start: "2026-12-08T08:00:00.000Z", end: "2026-12-08T16:30:00.000Z" },
+  };
+
+  it("does not call London open at 14:00 ET, after London has closed", () => {
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-08T16:30:00.000Z",
+      now: new Date("2026-12-08T19:00:00.000Z"),
+      venue: { ...londonTuesday, marketState: "CLOSED" },
+    });
+
+    expect(stamp.marketSession).toBe("closed_after_hours");
+    expect(stamp.isStaleForSession).toBe(false);
+    expect(formatAsOfLine(stamp)).toBe("As of 2026-12-08 11:30 ET (market closed).");
+  });
+
+  it("flags Friday's London close as stale at 08:00 ET Monday, while London trades", () => {
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-04T16:30:00.000Z",
+      now: new Date("2026-12-07T13:00:00.000Z"),
+      venue: {
+        exchangeTimezone: "Europe/London",
+        regularSession: { start: "2026-12-07T08:00:00.000Z", end: "2026-12-07T16:30:00.000Z" },
+        marketState: "REGULAR",
+      },
+    });
+
+    expect(stamp.marketSession).toBe("open");
+    expect(stamp.isStaleForSession).toBe(true);
+    expect(formatAsOfLine(stamp)).toBe(
+      "Last available price as of 2026-12-04. This is not a live quote.",
+    );
+  });
+
+  it("calls London open from its own session, though New York is still pre-market", () => {
+    // 2026-12-08 09:00 ET is 14:00 in London.
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-08T13:59:00.000Z",
+      now: new Date("2026-12-08T14:00:00.000Z"),
+      venue: londonTuesday,
+    });
+
+    expect(stamp.marketSession).toBe("open");
+    expect(formatAsOfLine(stamp)).toBe("As of 2026-12-08 08:59 ET (market open).");
+  });
+
+  it("says before the London open from its own session", () => {
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-07T16:30:00.000Z",
+      now: new Date("2026-12-08T07:00:00.000Z"),
+      venue: londonTuesday,
+    });
+
+    expect(stamp.marketSession).toBe("pre_market");
+    expect(stamp.isStaleForSession).toBe(false);
+  });
+
+  it("uses the provider's market state when the reported session is for another day", () => {
+    // Saturday 2026-12-05; the provider still reports Friday's session.
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-04T16:30:00.000Z",
+      now: new Date("2026-12-05T15:00:00.000Z"),
+      venue: {
+        exchangeTimezone: "Europe/London",
+        regularSession: { start: "2026-12-04T08:00:00.000Z", end: "2026-12-04T16:30:00.000Z" },
+        marketState: "CLOSED",
+      },
+    });
+
+    expect(stamp.marketSession).toBe("closed_after_hours");
+    expect(stamp.isStaleForSession).toBe(false);
+  });
+
+  it("trusts a provider CLOSED state over a session window it reports for today", () => {
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-07T16:30:00.000Z",
+      now: new Date("2026-12-08T12:00:00.000Z"),
+      venue: { ...londonTuesday, marketState: "CLOSED" },
+    });
+
+    expect(stamp.marketSession).toBe("closed_after_hours");
+  });
+
+  it("ignores the market state of a stale cache", () => {
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-04T16:30:00.000Z",
+      stale: true,
+      cachedAt: "2026-12-04T16:31:00.000Z",
+      now: new Date("2026-12-07T13:00:00.000Z"),
+      venue: { exchangeTimezone: "Europe/London", marketState: "REGULAR" },
+    });
+
+    expect(stamp.marketSession).toBe("unknown");
+  });
+
+  it("says the session is unknown, never open, with no session data of its own", () => {
+    // 2026-12-08 10:00 ET: New York is open, but this listing trades in Tokyo.
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-08T06:00:00.000Z",
+      now: new Date("2026-12-08T15:00:00.000Z"),
+      venue: { exchangeTimezone: "Asia/Tokyo" },
+    });
+
+    expect(stamp.marketSession).toBe("unknown");
+    expect(stamp.isStaleForSession).toBe(false);
+    expect(formatAsOfLine(stamp)).toBe("As of 2026-12-08 01:00 ET (market session unknown).");
+  });
+
+  it("keeps the New York calendar for a New York listing", () => {
+    const stamp = buildFreshnessStamp({
+      asOf: "2026-12-08T14:59:00.000Z",
+      now: new Date("2026-12-08T15:00:00.000Z"),
+      venue: { exchangeTimezone: "America/New_York" },
+    });
+
+    expect(stamp.marketSession).toBe("open");
   });
 });

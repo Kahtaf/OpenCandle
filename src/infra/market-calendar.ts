@@ -1,4 +1,6 @@
 export type MarketSession =
+  /** A market that trades around the clock, such as crypto. */
+  | "always_open"
   | "closed_weekend"
   | "closed_holiday"
   | "pre_market"
@@ -36,16 +38,31 @@ export function marketHolidayName(key: string): string | undefined {
   return undefined;
 }
 
+const REGULAR_CLOSE_MINUTES = 16 * 60;
+const EARLY_CLOSE_MINUTES = 13 * 60;
+
+/** The NYSE half day on `key`, if any: the regular session ends at 13:00 ET. */
+export function marketEarlyCloseName(key: string): string | undefined {
+  const year = dateFromKey(key).getUTCFullYear();
+  return marketEarlyClosesForYear(year).find((entry) => entry.date === key)?.name;
+}
+
+/** Minutes after ET midnight when the regular session on `key` ends. */
+export function regularCloseMinutes(key: string): number {
+  return marketEarlyCloseName(key) === undefined ? REGULAR_CLOSE_MINUTES : EARLY_CLOSE_MINUTES;
+}
+
 export function classifyMarketStatus(
   local: LocalDateTimeParts,
   isWeekend: boolean,
   isMarketHoliday: boolean,
   temporalReferences: string[],
-): Exclude<MarketSession, "unknown"> {
+  closeMinutes: number = REGULAR_CLOSE_MINUTES,
+): Exclude<MarketSession, "unknown" | "always_open"> {
   if (isWeekend) return "closed_weekend";
   if (isMarketHoliday) return "closed_holiday";
   if (local.minutesSinceMidnight < 9 * 60 + 30) return "pre_market";
-  if (local.minutesSinceMidnight < 16 * 60) return "open";
+  if (local.minutesSinceMidnight < closeMinutes) return "open";
   if (temporalReferences.includes("after_close")) return "after_close";
   return "closed_after_hours";
 }
@@ -57,6 +74,7 @@ export function classifyMarketStatusAt(now: Date): MarketSession {
     local.weekday === "Sat" || local.weekday === "Sun",
     marketHolidayName(local.date) !== undefined,
     [],
+    regularCloseMinutes(local.date),
   );
 }
 
@@ -112,6 +130,17 @@ function marketHolidaysForYear(year: number): Array<{ date: string; name: string
     nthWeekdayHoliday(year, 11, 4, 4, "Thanksgiving Day"),
     observedFixedHoliday(year, 12, 25, "Christmas Day"),
   ];
+}
+
+function marketEarlyClosesForYear(year: number): Array<{ date: string; name: string }> {
+  const thanksgiving = nthWeekdayHoliday(year, 11, 4, 4, "Thanksgiving Day");
+  const candidates = [
+    { date: dateKey(new Date(Date.UTC(year, 6, 3))), name: "Independence Day eve" },
+    { date: dateKey(addDays(dateFromKey(thanksgiving.date), 1)), name: "Day after Thanksgiving" },
+    { date: dateKey(new Date(Date.UTC(year, 11, 24))), name: "Christmas Eve" },
+  ];
+  // July 3 and December 24 are half days only when they are trading days.
+  return candidates.filter((entry) => !isWeekendOrKnownHoliday(entry.date));
 }
 
 function observedFixedHoliday(

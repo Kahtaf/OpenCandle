@@ -190,6 +190,7 @@ function marketSessionLabel(session) {
   if (session === "closed_weekend") return "market closed — weekend";
   if (session === "closed_holiday") return "market closed — holiday";
   if (session === "closed_after_hours") return "market closed";
+  if (session === "always_open") return "24/7 market";
   return "market session unknown";
 }
 

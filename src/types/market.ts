@@ -19,6 +19,10 @@ export interface StockQuote {
   /** Original provider price unit, before major-unit normalization. */
   rawCurrency?: string | null;
   marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
+  /** IANA timezone of the listing exchange, as the provider reported it. */
+  exchangeTimezone?: string;
+  /** The listing exchange's regular session for its current trading day. */
+  regularSession?: { start: string; end: string };
   extendedPrice?: number;
   extendedChange?: number;
   extendedChangePercent?: number;
