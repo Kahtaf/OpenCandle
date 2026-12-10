@@ -16,6 +16,7 @@ import {
 const policyPath = fileURLToPath(new URL("../../scripts/test-gate-policy.json", import.meta.url));
 const testGatePath = fileURLToPath(new URL("../../scripts/test-gate.mjs", import.meta.url));
 const npmCommandPath = fileURLToPath(new URL("../../scripts/npm-command.mjs", import.meta.url));
+const packageJsonPath = fileURLToPath(new URL("../../package.json", import.meta.url));
 
 const tempRoots: string[] = [];
 
@@ -44,11 +45,44 @@ const EXPECTED_RELEASE = [
   "release:package:prepare",
 ];
 
+// CI splits the full gate into parallel shards. Each suite runs once there:
+// `test` and the two GUI browser suites run only inside the coverage lanes, so
+// they are listed in `ciCoveredBy` instead of in a shard.
+const EXPECTED_CI = {
+  unit: ["check", "coverage:node", "coverage:check", "relay:test", "test:agent-tools"],
+  browser: ["coverage:browser:collect"],
+  package: [
+    "test:site",
+    "test:gui:release-smoke",
+    "test:gui:hosted",
+    "package:contents:check",
+    "docs:links:check",
+  ],
+  coverage: ["coverage:browser:report"],
+};
+const EXPECTED_CI_COVERED_BY = {
+  test: ["coverage:node"],
+  "test:gui:integration": ["coverage:browser:collect"],
+  "test:gui:journey": ["coverage:browser:collect"],
+  "test:coverage": [
+    "coverage:node",
+    "coverage:check",
+    "coverage:browser:collect",
+    "coverage:browser:report",
+  ],
+};
+
+function cloneCi(): Record<string, string[]> {
+  return Object.fromEntries(Object.entries(EXPECTED_CI).map(([k, v]) => [k, [...v]]));
+}
+
 function makePolicy(overrides: Record<string, unknown> = {}) {
   return {
     core: [...EXPECTED_CORE],
     full: [...EXPECTED_FULL],
     release: [...EXPECTED_RELEASE],
+    ci: cloneCi(),
+    ciCoveredBy: structuredClone(EXPECTED_CI_COVERED_BY),
     ...overrides,
   };
 }
@@ -79,6 +113,80 @@ describe("test-gate policy", () => {
     expect(() =>
       validateGatePolicy(makePolicy({ release: EXPECTED_RELEASE.filter((s) => s !== "check") })),
     ).toThrow(/full/i);
+  });
+
+  it("ships the exact CI shard split and its covered-by map", () => {
+    const policy = loadGatePolicy(policyPath);
+
+    expect(policy.ci).toEqual(EXPECTED_CI);
+    expect(policy.ciCoveredBy).toEqual(EXPECTED_CI_COVERED_BY);
+    expect(resolveGateSteps("ci:unit", policy)).toEqual(EXPECTED_CI.unit);
+    expect(() => resolveGateSteps("ci:nope", policy)).toThrow(/unknown gate/i);
+  });
+
+  it("refuses a CI split that drops a full-gate step", () => {
+    const ci = cloneCi();
+    ci.package = ci.package.filter((step) => step !== "test:site");
+    expect(() => validateGatePolicy(makePolicy({ ci }))).toThrow(/test:site/);
+
+    // A covered-by entry only counts when every replacement runs in a shard.
+    const noReport = cloneCi();
+    noReport.coverage = ["docs:links:check"];
+    noReport.package = noReport.package.filter((step) => step !== "docs:links:check");
+    expect(() => validateGatePolicy(makePolicy({ ci: noReport }))).toThrow(/test:coverage/);
+
+    // Dropping the covered-by entry for a suite that no shard runs is a loss too.
+    const { test: _test, ...withoutTest } = EXPECTED_CI_COVERED_BY;
+    expect(() => validateGatePolicy(makePolicy({ ciCoveredBy: withoutTest }))).toThrow(/"test"/);
+  });
+
+  it("refuses a CI split that runs a suite twice or adds an unrelated step", () => {
+    const twice = cloneCi();
+    twice.package = [...twice.package, "relay:test"];
+    expect(() => validateGatePolicy(makePolicy({ ci: twice }))).toThrow(/more than one/i);
+
+    // A step that is also covered by a coverage lane must not run on its own.
+    const rerun = cloneCi();
+    rerun.unit = [...rerun.unit, "test"];
+    expect(() => validateGatePolicy(makePolicy({ ci: rerun }))).toThrow(/covered by/i);
+
+    const stray = cloneCi();
+    stray.unit = [...stray.unit, "test:e2e:providers"];
+    expect(() => validateGatePolicy(makePolicy({ ci: stray }))).toThrow(/test:e2e:providers/);
+
+    expect(() =>
+      validateGatePolicy(makePolicy({ ciCoveredBy: { "not-a-full-step": ["check"] } })),
+    ).toThrow(/not-a-full-step/);
+    expect(() => validateGatePolicy(makePolicy({ ci: {} }))).toThrow(/ci/i);
+    expect(() => validateGatePolicy(makePolicy({ ci: { unit: [] } }))).toThrow(/empty/i);
+  });
+
+  it("only claims coverage that the package scripts actually provide", () => {
+    const pkg = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    const script = (name: string) => {
+      const body = pkg.scripts[name];
+      expect(body, `package script ${name}`).toBeTypeOf("string");
+      return body;
+    };
+
+    // `test` is the unit project; coverage:node runs the same project with coverage.
+    expect(script("test")).toBe("vitest run --project unit");
+    expect(script("coverage:node")).toMatch(/^vitest run --project unit --coverage && /);
+    // Both GUI browser suites run, unfiltered, inside the browser coverage lane.
+    expect(script("test:gui:integration")).toMatch(/vitest run --project gui-integration$/);
+    expect(script("test:gui:journey")).toMatch(/vitest run --project gui-journey$/);
+    expect(script("coverage:browser:collect")).toContain(
+      "OPENCANDLE_GUI_INTEGRATION=1 vitest run --project gui-integration --project gui-journey &&",
+    );
+    // The local coverage gate is exactly the CI lanes chained, in order.
+    expect(script("test:coverage")).toBe(
+      "npm run coverage:node && npm run coverage:check && npm run coverage:browser",
+    );
+    expect(script("coverage:browser")).toBe(
+      "npm run coverage:browser:collect && npm run coverage:browser:report",
+    );
   });
 
   it("rejects an empty or unknown gate", () => {
@@ -212,7 +320,7 @@ describe("handleGateResult", () => {
 describe("policy file", () => {
   it("is valid JSON with only the supported gate keys", () => {
     const raw = JSON.parse(readFileSync(policyPath, "utf8")) as Record<string, unknown>;
-    expect(Object.keys(raw).sort()).toEqual(["core", "full", "release"]);
+    expect(Object.keys(raw).sort()).toEqual(["ci", "ciCoveredBy", "core", "full", "release"]);
   });
 });
 
@@ -232,7 +340,13 @@ describe("test-gate CLI report", () => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts }));
     writeFileSync(
       join(dir, "test-gate-policy.json"),
-      JSON.stringify({ core: ["check"], full: ["check"], release: ["check"] }),
+      JSON.stringify({
+        core: ["check"],
+        full: ["check"],
+        release: ["check"],
+        ci: { unit: ["check"] },
+        ciCoveredBy: {},
+      }),
     );
     writeFileSync(join(dir, "test-gate.mjs"), readFileSync(testGatePath, "utf8"));
     writeFileSync(join(dir, "npm-command.mjs"), readFileSync(npmCommandPath, "utf8"));
@@ -281,6 +395,22 @@ describe("test-gate CLI report", () => {
     expect(report.platform).toBe(`${process.platform}-${process.arch}`);
     expect(report.startedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(report.finishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("names a CI shard receipt after its shard", () => {
+    const dir = setupCliRepo({ check: 'node -e "process.exit(0)"' });
+
+    const result = spawnSync(process.execPath, [join(dir, "test-gate.mjs"), "ci:unit"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+
+    expect(result.status).toBe(0);
+    const report = readOnlyReport(dir);
+    expect(report).toMatchObject({ gate: "ci:unit", overall: "passed", failedStep: null });
+    expect(report.steps).toEqual([
+      { step: "check", status: 0, signal: null, durationMs: expect.any(Number) },
+    ]);
   });
 
   it("rejects a run whose HEAD changes mid-gate even when every step passes", () => {

@@ -22,7 +22,7 @@ headBefore/After/Changed, policyDigest, per-step status/signal/duration, failedS
 **Local browser prerequisite.** The `tests/agent-tools/coverage-browser` fixture launches real
 Chromium and the GUI integration/journey/release-smoke lanes drive one. Install it once before gate
 commands with `npx playwright-core install chromium` (Linux adds `--with-deps`).
-`npm run bootstrap:agent` does **not** install a browser; CI's canonical Node 24 job does.
+`npm run bootstrap:agent` does **not** install a browser; CI's Node 24 gate shards do.
 
 ## 2. Test contract
 
@@ -56,7 +56,10 @@ not produced by the code or mock under test.
 - **Browser lane (mandatory in `test:coverage`):** `npm run coverage:browser` builds the GUI once
   with source maps and runs both `gui-integration` and `gui-journey` against those same built assets
   with `OPENCANDLE_BROWSER_COVERAGE=1`, then remaps with `scripts/coverage-browser.mjs`; it is
-  actually measured under `coverage/browser/`. Relay is also actually measured.
+  actually measured under `coverage/browser/`. Relay is also actually measured. It is two scripts:
+  `coverage:browser:collect` (build, run, remap) and `coverage:browser:report` (combined map and
+  report). CI runs them in separate jobs; the hard ratchet only reads the Node+relay summary, so it
+  is not split.
 - **Browser and combined coverage are reported separately.** The combined raw map (under
   `coverage/merged/`) sums hits by source location; browser ratios are **informational only** and are
   not ratio-compared with the Node+relay baseline, because V8→Istanbul maps differ across lanes
@@ -124,7 +127,7 @@ See `docs/internal/test-audit-core-ledger.md`.
 - Browser and combined raw coverage are reported separately (browser ratios informational), not
   ratio-compared with the Node+relay baseline; branch semantics differ across V8 instrumentation.
 - Chromium is a local prerequisite for the agent-tools coverage-browser fixture and GUI lanes;
-  `bootstrap:agent` does not install it. CI's canonical Node 24 job installs Chromium.
+  `bootstrap:agent` does not install it. CI's Node 24 gate shards install Chromium.
 - Node child-process and WebContainer coverage are unavailable to the in-process run.
 - Required-reviewer protection is external and must be confirmed in repository settings.
 - Nothing here claims the integrated `gates:full` or a live `npm run eval -- release` has passed.
