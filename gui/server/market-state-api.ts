@@ -372,6 +372,7 @@ export async function getInstrumentQuoteSnapshot(symbol: string): Promise<
       marketCap: number;
       fetchedAt: string;
       dataAsOf?: string;
+      marketTime?: "known" | "unknown";
       marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
       extendedPrice?: number;
       extendedChange?: number;
@@ -401,6 +402,7 @@ export async function getInstrumentQuoteSnapshot(symbol: string): Promise<
     marketCap: quote.marketCap,
     fetchedAt: quote.fetchedAt,
     dataAsOf: quote.dataAsOf,
+    marketTime: quote.marketTime,
     marketState: quote.marketState,
     extendedPrice: quote.extendedPrice,
     extendedChange: quote.extendedChange,
@@ -538,6 +540,7 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
       marketCap: number;
       fetchedAt: string;
       dataAsOf?: string;
+      marketTime?: "known" | "unknown";
       marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
       extendedPrice?: number;
       extendedChange?: number;
@@ -588,6 +591,7 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
     marketCap: result.data.marketCap,
     fetchedAt: result.timestamp,
     dataAsOf: freshness.providerDataAt,
+    marketTime: freshness.marketTime,
     marketState: result.data.marketState,
     extendedPrice: result.data.extendedPrice,
     extendedChange: result.data.extendedChange,

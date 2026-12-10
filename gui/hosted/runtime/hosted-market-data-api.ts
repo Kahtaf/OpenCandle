@@ -173,6 +173,7 @@ async function fetchHostedQuoteSnapshot(symbol: string) {
     marketCap: result.data.marketCap,
     fetchedAt: result.timestamp,
     dataAsOf: freshness.providerDataAt,
+    marketTime: freshness.marketTime,
     marketState: result.data.marketState,
     extendedPrice: result.data.extendedPrice,
     extendedChange: result.data.extendedChange,
