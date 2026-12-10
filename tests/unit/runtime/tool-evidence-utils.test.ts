@@ -55,6 +55,13 @@ describe("tool evidence utilities", () => {
     expect(
       extractOptionChainSummary({ symbol: "XYZ", expirationDate: "2026-12-18", puts: "none" }),
     ).toBeUndefined();
+    expect(extractOptionChainSummary("**XYZ chain**")).toBeUndefined();
+    expect(extractOptionChainSummary(null)).toBeUndefined();
+    const chain = { symbol: "XYZ", expirationDate: "2026-12-18", puts: [], calls: [] };
+    expect(extractOptionChainSummary({ ...chain, symbol: "" })).toBeUndefined();
+    expect(extractOptionChainSummary({ ...chain, symbol: 7 })).toBeUndefined();
+    expect(extractOptionChainSummary({ ...chain, expirationDate: 20261218 })).toBeUndefined();
+    expect(extractOptionChainSummary({ ...chain, calls: undefined })).toBeUndefined();
   });
 });
 
