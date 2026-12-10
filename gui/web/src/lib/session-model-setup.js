@@ -6,6 +6,18 @@
  */
 export function resolveVisibleModelSetup(modelSetup, sessionModel) {
   if (!sessionModel || typeof sessionModel !== "object") return modelSetup;
+  // The server could not read this session's model (issue #398). It is
+  // unknown, not missing: show no other session's model, and do not open
+  // model setup as if no model were connected.
+  if (sessionModel.unavailable === true) {
+    return {
+      ...modelSetup,
+      requirement: "unknown",
+      currentModel: undefined,
+      currentModelUnavailable: true,
+      availableThinkingLevels: [],
+    };
+  }
   const availableModels = modelSetup?.availableModels || [];
   return {
     ...modelSetup,

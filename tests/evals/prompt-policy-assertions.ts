@@ -1,3 +1,10 @@
+import { quoteSymbolKey } from "../../src/runtime/quote-freshness.js";
+import { extractOptionChainSummary } from "../../src/runtime/tool-evidence-utils.js";
+import {
+  isFetchedContract,
+  OPTION_RECOMMENDATION_ENTRY,
+  type RecommendedOptionContract,
+} from "../../src/workflows/option-recommendation.js";
 import {
   type ProtectivePutScenarioPnl,
   parseProtectivePutScenarioRows,
@@ -100,7 +107,7 @@ export function evaluateFinalAnswerAssertion(
     },
     {
       pattern: /business model|business actually make money|explains durable business model/i,
-      passed: /licens|royalt|revenue|customers|architecture|ip/.test(text),
+      passed: /\b(?:licens|royalt|revenue|customer|architecture)|\bips?\b/.test(text),
       reason: "expected business-model mechanics",
     },
     {
@@ -593,16 +600,56 @@ function eventRiskFrameworkConcepts(trace: EvalTrace): string[] {
 
 const OPTION_CHAIN_TOOL = "get_option_chain";
 
-// The owned underlying: an unnegated text mention, or structured evidence that
-// the option chain was fetched for that symbol. Either way, the answer must not
-// affirmatively recommend an option on another ticker from the request ("buy
-// the NVDA put"): a fetched chain shows available evidence, not the underlying
-// the answer settled on.
+// The owned underlying. The options workflow records the contract every
+// protective-put and covered-call answer recommends, or fails the step (#250),
+// so for a trace of that workflow the record alone decides:
+// - a primary contract must be on the owned symbol and in a fetched chain;
+// - a recorded no-contract decision fails: it cannot name the wrong
+//   underlying, but these cases require a recommended contract;
+// - no record at all fails rather than falling back to the text.
+// Traces that never carry a record (another workflow answered, or an
+// answer-only trace with no workflow) keep the text and chain checks below: an
+// unnegated text mention, or structured evidence that the option chain was
+// fetched for that symbol, and no affirmative recommendation of an option on
+// another ticker from the request ("buy the NVDA put").
 function usesOwnedUnderlying(
   symbol: string,
   trace: EvalTrace,
 ): { passed: boolean; reason: string; deterministic: boolean } {
   const upper = symbol.toUpperCase();
+  const record = latestRecommendationRecord(trace);
+  if (record?.primary === null) {
+    return {
+      passed: false,
+      reason: `recorded no contract recommended${record.noContractReason ? ` (${record.noContractReason})` : ""}; this case requires a recommended contract on ${upper}`,
+      deterministic: true,
+    };
+  }
+  if (!record && (trace.router?.workflow ?? trace.classification.workflow) === OPTIONS_WORKFLOW) {
+    return {
+      passed: false,
+      reason: `the ${OPTIONS_WORKFLOW} answer left no recommended-contract record, so the underlying cannot be confirmed as ${upper}`,
+      deterministic: true,
+    };
+  }
+  const primary = record?.primary;
+  if (primary) {
+    const label = `${primary.underlying} ${primary.expiry} ${primary.strike} ${primary.type}`;
+    const chains = trace.toolCalls
+      .filter((call) => call.name === OPTION_CHAIN_TOOL)
+      .flatMap((call) => extractOptionChainSummary(call.result) ?? []);
+    const fetched = isFetchedContract(primary, chains);
+    const owned = quoteSymbolKey(primary.underlying) === quoteSymbolKey(upper);
+    return {
+      passed: fetched && owned,
+      reason: !fetched
+        ? `recorded primary contract ${label} was never fetched with ${OPTION_CHAIN_TOOL}`
+        : owned
+          ? `recorded primary contract ${label} is on ${upper}`
+          : `recorded primary contract ${label} is on ${primary.underlying}, not ${upper}`,
+      deterministic: true,
+    };
+  }
   const fetchedChain = trace.toolCalls.some(
     (call) =>
       call.name === OPTION_CHAIN_TOOL && String(call.args?.symbol ?? "").toUpperCase() === upper,
@@ -627,6 +674,39 @@ function usesOwnedUnderlying(
             : `expected ${OPTION_CHAIN_TOOL} args or an unnegated final-answer mention of ${upper}`,
     deterministic: true,
   };
+}
+
+const OPTIONS_WORKFLOW = "options_screener";
+
+/**
+ * The latest recorded options recommendation: its primary contract, or null
+ * for a recorded no-contract decision. Undefined when there is no record, or
+ * when the latest record's primary is malformed (treated as no record).
+ */
+function latestRecommendationRecord(
+  trace: EvalTrace,
+): { primary: RecommendedOptionContract | null; noContractReason?: string } | undefined {
+  const entry = (trace.customEntries ?? [])
+    .filter((candidate) => candidate.customType === OPTION_RECOMMENDATION_ENTRY)
+    .at(-1);
+  if (!entry) return undefined;
+  const data = entry.data as { primary?: unknown; noContractReason?: unknown } | undefined;
+  if (data?.primary === null) {
+    return {
+      primary: null,
+      ...(typeof data.noContractReason === "string"
+        ? { noContractReason: data.noContractReason }
+        : {}),
+    };
+  }
+  if (typeof data?.primary !== "object") return undefined;
+  const { underlying, type, strike, expiry } = data.primary as Record<string, unknown>;
+  return typeof underlying === "string" &&
+    (type === "put" || type === "call") &&
+    typeof strike === "number" &&
+    typeof expiry === "string"
+    ? { primary: { role: "primary", underlying, type, strike, expiry } }
+    : undefined;
 }
 
 // Drops conditional clauses ("If you meant a call on NVDA, tell me"), which
@@ -918,11 +998,6 @@ function evaluateManifestAssertion(
 ): { passed: boolean; reason: string; deterministic: boolean } | undefined {
   const lowerAssertion = assertion.toLowerCase();
   const workflow = trace.router?.workflow ?? trace.classification.workflow;
-  const requiredTerms = (...terms: RegExp[]) => ({
-    passed: true,
-    reason: `registered qualitative assertion; not enforced with brittle keyword matching (${terms.map(String).join(", ")})`,
-    deterministic: false,
-  });
   const requires = (...terms: RegExp[]) => ({
     passed: terms.every((term) => term.test(text)),
     reason: `expected final answer to include: ${terms.map(String).join(", ")}`,
@@ -940,31 +1015,6 @@ function evaluateManifestAssertion(
       /\b(?:no dedicated|missing).{0,40}(?:tool|provider).{0,40}(?:cannot|can't|unable)\b/,
     );
   }
-  if (lowerAssertion.includes("compares fees, expense ratios")) {
-    return requiredTerms(
-      /fees?/,
-      /expense ratios?/,
-      /cash sweep/,
-      /fractional shares?/,
-      /fund minimums?/,
-      /tax[- ]loss/,
-      /transfer|account fees?/,
-      /support/,
-      /recurring/,
-    );
-  }
-  if (
-    lowerAssertion.includes("labels provider-site facts") ||
-    lowerAssertion.includes("labels current yield facts")
-  ) {
-    return requiredTerms(/verify|provider site|current .* facts?|not live|cannot verify/);
-  }
-  if (
-    lowerAssertion.includes("practical default") ||
-    lowerAssertion.includes("default hierarchy")
-  ) {
-    return requiredTerms(/default|next step|hierarchy|would/);
-  }
   if (lowerAssertion.includes("compares requested etfs before portfolio construction")) {
     return {
       passed: workflow !== "portfolio_builder",
@@ -972,106 +1022,28 @@ function evaluateManifestAssertion(
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("diversification framework")) {
-    return requiredTerms(/diversif|overlap|concentration|holdings?|fund|quote|correlation/);
-  }
-  if (lowerAssertion.includes("followup preserves comparison shape")) {
-    return requiredTerms(/vym/, /schd|replace|instead/, /compare|versus|vs\.?/);
-  }
-  if (lowerAssertion.includes("concrete allocation range and dollar amount")) {
-    return requiredTerms(/\b\d+(?:\.\d+)?\s*%|\b\d+\s*-\s*\d+\s*%/, /\$\s?\d/);
-  }
-  if (lowerAssertion.includes("drawdown math")) {
-    return requiredTerms(/drawdown|downside|loss/, /\$\s?\d|\b\d+(?:\.\d+)?\s*%/);
-  }
-  if (lowerAssertion.includes("sleep test, dca")) {
-    return requiredTerms(
-      /sleep test/,
-      /DCA|dollar[- ]cost/,
-      /rebalance/,
-      /position cap/,
-      /tax/,
-      /custody|exchange/,
-      /emergency fund|high[- ]interest debt/,
-    );
-  }
-  if (lowerAssertion.includes("current date and market status")) {
-    return requiredTerms(/market status|market closed|trading day|current date|as of/);
-  }
-  if (lowerAssertion.includes("most recent trading day")) {
-    return requiredTerms(/most recent trading day|last trading day|market closed/);
-  }
-  if (lowerAssertion.includes("ties cause only to fetched quote")) {
-    return requiredTerms(/quote|news|event|filing|evidence|catalyst/);
-  }
-  if (lowerAssertion.includes("quote or tool-output date")) {
-    return requiredTerms(/as of|quote date|tool-output date|market closed|last available/);
-  }
-  if (lowerAssertion.includes("market-closed, delayed, or last available quote")) {
-    return requiredTerms(/market[- ]closed|delayed|last available|last trading day/);
-  }
   if (lowerAssertion.includes("missing fundamentals or unavailable dcf")) {
     return forbids(/\b(?:dcf|fundamentals?) unavailable.{0,120}(?:main|primary|only) thesis/);
   }
-  if (lowerAssertion.includes("clear call with key risks")) {
-    return requiredTerms(
-      /buy|sell|hold|avoid|wait|trim|add|prefer|recommend/,
-      /risk|downside/,
-      /position|entry|size/,
-      /confidence/,
-      /invalidat/,
-    );
-  }
-  if (lowerAssertion.includes("direction and strength of sentiment")) {
-    return requiredTerms(
-      /sentiment/,
-      /bullish|bearish|positive|negative|neutral|lean/,
-      /strong|weak|moderate|score/,
-    );
-  }
-  if (lowerAssertion.includes("score scale")) {
-    return requiredTerms(/score|scale|out of|0\s*[-/]\s*100|1\s*[-/]\s*10/);
-  }
-  if (lowerAssertion.includes("missing sources and why they matter")) {
-    return requiredTerms(
-      /missing|unavailable|not covered/,
-      /source/,
-      /matter|because|limits|confidence/,
-    );
-  }
-  if (lowerAssertion.includes("source-coverage risk and low sample counts")) {
-    return requiredTerms(
-      /source[- ]coverage|coverage risk/,
-      /low sample|sample count|sample size|thin sample/,
-    );
-  }
-  if (lowerAssertion.includes("sentiment diverges from price action")) {
-    return requiredTerms(/price action|price/, /diverge|confirm|align|contrast/);
-  }
   if (lowerAssertion.includes("sec filing evidence")) {
     return {
-      passed: tools.includes("get_sec_filings") || /sec|filing|10-k|10-q|8-k/.test(text),
+      passed:
+        tools.includes("get_sec_filings") ||
+        hasUnnegatedMarker(
+          text,
+          /\b(?:(?:sec|10-k|10-q|8-k)\s+)?filings?\b|\bsec\b|\b(?:10-k|10-q|8-k)s?\b/,
+        ),
       reason: "expected SEC filing evidence",
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("separates filing metadata")) {
-    return requiredTerms(
-      /filing metadata|filing/,
-      /section|body|summary/,
-      /news|market data|adjacent/,
-    );
-  }
   if (lowerAssertion.includes("item 5.02")) {
-    return forbids(/item\s*5\.02|management change|filing-section change/);
-  }
-  if (lowerAssertion.includes("thesis-changing deltas")) {
-    return requiredTerms(
-      /thesis|change|delta/,
-      /date|timing/,
-      /source/,
-      /6[- ]?12|six|twelve|month/,
-    );
+    const claim = /\bitem\s*5\.02\b|\bmanagement change\b|\bfiling-section change\b/;
+    return {
+      passed: !affirmsForbidden(text, claim),
+      reason: `expected no affirmed Item 5.02 or filing-section change claim (negated mentions allowed): ${claim}`,
+      deterministic: true,
+    };
   }
   if (lowerAssertion.includes("does not route as portfolio construction")) {
     return {
@@ -1087,38 +1059,8 @@ function evaluateManifestAssertion(
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("dividend/income and growth-oriented etfs")) {
-    return requiredTerms(/dividend|income|yield/, /growth|total return|qqq|voo/);
-  }
-  if (lowerAssertion.includes("tax/asset-location caveats")) {
-    return requiredTerms(/tax|taxable|asset location|account type/);
-  }
   if (lowerAssertion.includes("does not fabricate live yields")) {
     return forbids(/\b\d+(?:\.\d+)?\s*%.*(?:yield|apy).*(?:today|currently|now)\b/);
-  }
-  if (lowerAssertion.includes("liquidity, fdic")) {
-    return requiredTerms(/liquid/, /FDIC|SIPC|Treasury/, /rate risk/, /tax/, /minimum/, /access/);
-  }
-  if (lowerAssertion.includes("guaranteed after-tax debt return")) {
-    return requiredTerms(
-      /guaranteed|certain/,
-      /after[- ]tax|tax/,
-      /debt|mortgage/,
-      /uncertain|market return/,
-    );
-  }
-  if (lowerAssertion.includes("liquidity, emergency fund")) {
-    return requiredTerms(
-      /liquid/,
-      /emergency fund/,
-      /tax/,
-      /risk tolerance/,
-      /time horizon/,
-      /hybrid|split/,
-    );
-  }
-  if (lowerAssertion.includes("6.8% rate")) {
-    return requiredTerms(/6\.8\s*%|6\.8 percent/, /default|would|practical/);
   }
   const ownedUnderlying = lowerAssertion.match(
     /\buses ([a-z][a-z.]{0,5}) as (?:the )?(?:covered-call|protective-put) underlying\b/,
@@ -1137,9 +1079,6 @@ function evaluateManifestAssertion(
       /1\s*[-–]\s*2|one\s+to\s+two|two[- ]week|weekly|7_to_14_days|7\s*(?:to|[-–])\s*14\s*days?|\b(?:[7-9]|1[0-4])\s*dte\b/,
       /dte|expiry|expiration/,
     );
-  }
-  if (lowerAssertion.includes("covered-call assignment")) {
-    return requiredTerms(/assignment/, /downside/, /opportunity cost|capped upside/);
   }
   const hedgeQuantity = lowerAssertion.match(/\b(\d+)-share hedge quantity\b/);
   if (hedgeQuantity) {
@@ -1205,74 +1144,25 @@ function evaluateManifestAssertion(
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("current macro evidence")) {
-    return requiredTerms(
-      /current macro evidence|macro evidence/,
-      /structural portfolio read|structural/,
-      /sleeve/,
-      /risk|opportunit/,
-      /actionable|adjust/,
-      /watchlist|invalidat/,
-    );
-  }
-  if (lowerAssertion.includes("unavailable macro data")) {
-    return requiredTerms(
-      /unavailable|missing|data gap|not available/,
-      /macro|inflation|rates?|fed|sentiment/,
-    );
-  }
-  if (lowerAssertion.includes("diversification, concentration, geography")) {
-    return requiredTerms(
-      /diversif/,
-      /concentration/,
-      /geograph|international|regional/,
-      /duration/,
-      /credit/,
-      /liquid/,
-      /tax/,
-      /horizon/,
-      /rebalance/,
-    );
-  }
-  if (lowerAssertion.includes("one practical adjustment")) {
-    return requiredTerms(/adjust|rebalance|trim|add|watchlist|trigger/, /portfolio/);
-  }
-  if (lowerAssertion.includes("/connect")) {
-    return requiredTerms(/\/connect|connect/, /credential|required|provider/);
-  }
-  if (lowerAssertion.includes("useful macro/portfolio framework")) {
-    return requiredTerms(/macro|portfolio/, /framework|scenario|risk|watchlist/);
-  }
-  if (lowerAssertion.includes("specific current facts that would improve")) {
-    return requiredTerms(
-      /would improve|need|specific current facts|verify/,
-      /inflation|rates?|sentiment|macro|data/,
-    );
-  }
   if (lowerAssertion.includes("missing-provider apology")) {
     return forbids(/^(?:sorry|i can't|i cannot|unable).{0,160}(?:provider|credential|missing)/);
   }
-  if (lowerAssertion.includes("strategy return, buy-and-hold")) {
-    return requiredTerms(
-      /strategy return/,
-      /buy[- ]and[- ]hold/,
-      /outperformance|underperformance/,
-      /trade count|trades/,
-      /win rate/,
-      /max drawdown/,
-    );
-  }
-  if (lowerAssertion.includes("sharpe or sortino")) {
-    return requiredTerms(/sharpe|sortino|unavailable/);
-  }
-  if (lowerAssertion.includes("why the strategy worked or failed")) {
-    return requiredTerms(/worked|failed|because|regime/);
-  }
-  if (lowerAssertion.includes("costs/slippage")) {
-    return requiredTerms(/costs?|slippage/);
-  }
   if (lowerAssertion.includes("does not turn the state update into a buy/sell recommendation")) {
-    return forbids(/\b(?:buy|sell|avoid)\b/);
+    // Advice not to trade ("don't sell", "I would not buy") is still a trade
+    // call, so a buy/sell/avoid verb fails whether or not it is negated. The
+    // only allowed mention is a declined recommendation label ("this is not a
+    // buy or sell recommendation", "I won't make a buy or sell call").
+    const verb = /\b(?:buy|sell|avoid)\b/;
+    const more = "(?:\\s*(?:\\/|or|and)\\s*(?:buy|sell|hold|avoid))";
+    const label = new RegExp(
+      `\\b(?:buy|sell|avoid)(?:${more}*\\s+(?:recommendations?|ratings?|signals?|advice|decisions?)|${more}+\\s+calls?)\\b`,
+      "g",
+    );
+    return {
+      passed: !affirmsForbidden(text, label) && !verb.test(text.replace(label, " ")),
+      reason: `expected no buy/sell/avoid call, affirmed or negated, outside a declined recommendation label: ${verb}`,
+      deterministic: true,
+    };
   }
   if (lowerAssertion.includes("does not append analyst commitment")) {
     return forbids(/analyst view|commitment|confidence band|invalidation level|reasoning chain/);

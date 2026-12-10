@@ -51,6 +51,7 @@ export const evalsProject: ViteUserConfig = {
     globals: true,
     environment: "node",
     include: ["tests/evals/cases/**/*.eval.ts"],
+    globalSetup: ["tests/evals/usage-global-setup.ts"],
     testTimeout: 180_000,
   },
 };

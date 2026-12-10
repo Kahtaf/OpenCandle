@@ -195,6 +195,7 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     const result = await fetchYahooChart(symbol, url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
       maxRetryAfterMs: STALE_QUOTE_MAX_RETRY_AFTER_MS,
+      providerName: "Yahoo Finance",
     });
     const meta = result.meta;
     const indicators = result.indicators.quote[0];
@@ -687,6 +688,7 @@ export async function getHistorySeries(
     const url = `${BASE_URL}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
     const result = await fetchYahooChart(symbol, url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
+      providerName: "Yahoo Finance",
     });
     const rawUnit = result.meta.currency?.trim();
     const unit = normalizeCurrencyUnit(rawUnit);

@@ -90,14 +90,28 @@ export type ChatEvent =
       input: unknown;
       runId?: string;
     } & ChatEventBase)
-  | ({ type: "tool.delta"; toolCallId: string; chunk: unknown; runId?: string } & ChatEventBase)
+  | ({
+      type: "tool.delta";
+      toolCallId: string;
+      /** The tool's name, which tells apart calls that share an id. */
+      name?: string;
+      chunk: unknown;
+      runId?: string;
+    } & ChatEventBase)
   | ({
       type: "tool.completed";
       toolCallId: string;
+      name?: string;
       output: ToolOutput;
       runId?: string;
     } & ChatEventBase)
-  | ({ type: "tool.failed"; toolCallId: string; error: ToolError; runId?: string } & ChatEventBase)
+  | ({
+      type: "tool.failed";
+      toolCallId: string;
+      name?: string;
+      error: ToolError;
+      runId?: string;
+    } & ChatEventBase)
   | ({ type: "run.completed"; usage?: Usage } & RunScopedChatEventBase)
   | ({ type: "run.failed"; error: RunError } & RunScopedChatEventBase)
   | ({ type: "session.updated"; title?: string; updatedAt: string } & ChatEventBase);
@@ -115,7 +129,10 @@ export interface RenderMessage {
 }
 
 export interface RenderToolCall {
-  /** The card's id, unique in its chat. Equals `toolCallId` unless that id is already taken. */
+  /**
+   * The card's id, unique in its chat. The first call with a provider id keeps
+   * it; the nth gets `<id>#<n>`, so the id is the same live and on reload.
+   */
   id: string;
   /** The provider's tool-call id, which some providers leave empty or reuse across turns. */
   toolCallId: string;
@@ -174,16 +191,18 @@ export function createChatRenderState(): ChatRenderState {
 /**
  * The open call a tool result with this id belongs to, from open calls in call
  * order. A provider can leave ids empty or reuse them across turns, so the
- * result goes to the newest reply that still waits on that id, and within one
- * reply to its first such call, since Pi writes results in call order.
+ * result goes to the newest reply that still waits on that id and tool name,
+ * and within one reply to its first such call, since Pi writes results in call
+ * order. A result without a name, or whose name no open call has, pairs by id.
  */
-export function openCallForResult<T extends { toolCallId: string; messageId: string }>(
-  openCalls: T[],
-  toolCallId: string,
-): T | undefined {
+export function openCallForResult<
+  T extends { toolCallId: string; messageId: string; name?: string },
+>(openCalls: T[], toolCallId: string, name?: string): T | undefined {
   const sameId = openCalls.filter((call) => call.toolCallId === toolCallId);
-  const newest = sameId.at(-1);
-  return sameId.find((call) => call.messageId === newest?.messageId);
+  const sameName = name === undefined ? [] : sameId.filter((call) => call.name === name);
+  const candidates = sameName.length > 0 ? sameName : sameId;
+  const newest = candidates.at(-1);
+  return candidates.find((call) => call.messageId === newest?.messageId);
 }
 
 /** A Pi custom message, as a session entry or as a live `role: "custom"` message. */

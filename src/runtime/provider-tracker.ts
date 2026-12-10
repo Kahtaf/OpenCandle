@@ -1,3 +1,4 @@
+import { RunThrottle } from "../infra/throttle.js";
 import type { ProviderResult } from "./evidence.js";
 
 /**
@@ -6,6 +7,8 @@ import type { ProviderResult } from "./evidence.js";
  */
 export class ProviderTracker {
   private readonly failures = new Map<string, number>();
+  /** The run's rate-limit wait budget and cooldowns, shared by every step of the workflow. */
+  throttle = new RunThrottle();
 
   constructor(private readonly maxFailures: number = 2) {}
 
@@ -36,5 +39,6 @@ export class ProviderTracker {
   /** Reset all tracked failures. */
   resetAll(): void {
     this.failures.clear();
+    this.throttle = new RunThrottle();
   }
 }

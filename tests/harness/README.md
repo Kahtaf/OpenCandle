@@ -37,11 +37,13 @@ npx tsx tests/harness/cli.ts trace --ipc /tmp/oc-test
 Use `runOpenCandleSession()` from `tests/harness/opencandle-runner.ts` when code needs to run OpenCandle and inspect trace data directly:
 
 ```typescript
-const { evalTrace, agentTrace } = await runOpenCandleSession({
+const { evalTrace, agentTrace, usage } = await runOpenCandleSession({
   prompt: "Build me a portfolio",
   scriptedAnswers: ["Growth", "Moderate", "10000"],
 });
 ```
+
+`scriptedAnswers` answer `ask_user` questions in order; a question past the last answer is cancelled. `usage.total` is the session's token usage and cost from Pi's `getSessionStats()`, which includes the router calls the extension records with `pi.appendUsage()`; `usage.router` is the router's share.
 
 ## CLI Reference
 
@@ -151,6 +153,7 @@ Currently-emitted `customType`s:
 | `opencandle-validation`            | Synthesis-output validation result against tool evidence.               |
 | `opencandle-workflow-event`        | Workflow lifecycle event (e.g. validation passed/failed).               |
 | `opencandle-analyst-step`          | Parsed (or parse-failed) structured analyst/debate step output.          |
+| `opencandle-provider-outcomes`     | Provider outcomes of a tool call in which a provider failed.             |
 
 The capture is wildcard (`opencandle-*`), so new extension-authored entries of
 `type: "custom"` appear in `customEntries` automatically without harness edits.

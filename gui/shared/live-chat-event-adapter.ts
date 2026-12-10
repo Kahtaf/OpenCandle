@@ -43,6 +43,13 @@ export function createLiveChatEventAdapter(
   let currentAssistantMessageId: string | undefined;
   let lastAssistantMessageId: string | undefined;
   const completedMessageIds = new Set<string>();
+  // The latest reply's tool calls, as `id\u0000name` keys. Two calls that share
+  // both are told apart only by call order.
+  let replyCallKeys: string[] = [];
+  const sharesIdAndName = (toolCallId: string, toolName: string) => {
+    const key = toolCallKey(toolCallId, toolName);
+    return replyCallKeys.filter((candidate) => candidate === key).length > 1;
+  };
 
   const emit = (event: Omit<ChatEvent, "seq" | "sessionId">) => {
     const eventSeq = options.sequence ? options.sequence.next() : seq++;
@@ -68,6 +75,9 @@ export function createLiveChatEventAdapter(
     const messageId = ensureAssistantMessage();
     if (completedMessageIds.has(messageId)) return;
     completedMessageIds.add(messageId);
+    replyCallKeys = message.content.flatMap((part) =>
+      part.type === "toolCall" ? [toolCallKey(part.id, part.name)] : [],
+    );
     emit({
       type: "message.completed",
       runId: options.runId,
@@ -75,6 +85,30 @@ export function createLiveChatEventAdapter(
       content: contentToChatContent(message.content),
     });
     currentAssistantMessageId = undefined;
+  };
+
+  const emitToolResult = (
+    toolCallId: string,
+    name: string,
+    result: { content?: unknown; details?: unknown },
+    isError: boolean,
+  ) => {
+    const output = normalizeToolOutput({
+      content: result.content,
+      details: result.details,
+      isError,
+    });
+    if (isError) {
+      emit({
+        type: "tool.failed",
+        runId: options.runId,
+        toolCallId,
+        name,
+        error: { message: messageText(output.content), details: output.details },
+      });
+      return;
+    }
+    emit({ type: "tool.completed", runId: options.runId, toolCallId, name, output });
   };
 
   return {
@@ -157,6 +191,15 @@ export function createLiveChatEventAdapter(
         case "message_end": {
           const message = event.message;
           if (message.role === "assistant") completeAssistantMessage(message);
+          // Pi emits tool results in call order once their tools end. Calls
+          // that share an id and name finish in any order, so their cards
+          // complete from these results instead.
+          if (
+            message.role === "toolResult" &&
+            sharesIdAndName(message.toolCallId, message.toolName)
+          ) {
+            emitToolResult(message.toolCallId, message.toolName, message, message.isError);
+          }
           // Run notices: Pi appends a custom_message entry and emits it here.
           if (message.role === "custom") {
             emit(customMessageEvent(message, `${options.runId}-custom-${++customCount}`));
@@ -178,47 +221,30 @@ export function createLiveChatEventAdapter(
         }
 
         case "tool_execution_update":
+          if (sharesIdAndName(event.toolCallId, event.toolName)) return;
           emit({
             type: "tool.delta",
             runId: options.runId,
             toolCallId: event.toolCallId,
+            name: event.toolName,
             chunk: event.partialResult,
           });
           return;
 
-        case "tool_execution_end": {
-          const result = asRecord(event.result);
-          const output = normalizeToolOutput({
-            content: result.content,
-            details: result.details,
-            isError: event.isError,
-          });
-          if (event.isError) {
-            emit({
-              type: "tool.failed",
-              runId: options.runId,
-              toolCallId: event.toolCallId,
-              error: {
-                message: messageText(output.content),
-                details: output.details,
-              },
-            });
-          } else {
-            emit({
-              type: "tool.completed",
-              runId: options.runId,
-              toolCallId: event.toolCallId,
-              output,
-            });
-          }
+        case "tool_execution_end":
+          if (sharesIdAndName(event.toolCallId, event.toolName)) return;
+          emitToolResult(event.toolCallId, event.toolName, asRecord(event.result), event.isError);
           return;
-        }
       }
     },
     nextSeq() {
       return options.sequence ? options.sequence.peek() : seq;
     },
   };
+}
+
+function toolCallKey(toolCallId: string, toolName: string): string {
+  return `${toolCallId}\u0000${toolName}`;
 }
 
 function contentToChatContent(content: AssistantMessage["content"]): MessageContent[] {

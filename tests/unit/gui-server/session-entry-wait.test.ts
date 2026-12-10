@@ -394,6 +394,51 @@ describe("findUnresolvedToolCalls", () => {
     ]);
   });
 
+  // Pi's openai-completions adapter gives a call the server left unnamed the
+  // id "", and a provider can repeat an id within one reply. Each result
+  // settles exactly one call with its id.
+  it.each(["", "call_0"])("settles calls with the repeated id %j one result at a time", (id) => {
+    const reply = messageEntry("a1", {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id, name: "get_stock_quote", arguments: { symbol: "AAPL" } },
+        { type: "toolCall", id, name: "get_stock_quote", arguments: { symbol: "MSFT" } },
+      ],
+      stopReason: "toolUse",
+    });
+    const result = (entryId: string) =>
+      messageEntry(entryId, {
+        role: "toolResult",
+        toolCallId: id,
+        toolName: "get_stock_quote",
+        content: [{ type: "text", text: "quote" }],
+        isError: false,
+      });
+
+    expect(findUnresolvedToolCalls([reply])).toEqual([
+      { id, name: "get_stock_quote" },
+      { id, name: "get_stock_quote" },
+    ]);
+    expect(findUnresolvedToolCalls([reply, result("t1")])).toEqual([
+      { id, name: "get_stock_quote" },
+    ]);
+    expect(findUnresolvedToolCalls([reply, result("t1"), result("t2")])).toEqual([]);
+  });
+
+  it("ignores a tool call part with no string id", () => {
+    const reply = messageEntry("a1", {
+      role: "assistant",
+      content: [
+        { type: "toolCall", name: "get_stock_quote", arguments: { symbol: "AAPL" } },
+        { type: "toolCall", id: 7, name: "get_stock_quote", arguments: { symbol: "MSFT" } },
+        { type: "toolCall", id: "call_1", name: "get_stock_quote", arguments: { symbol: "NVDA" } },
+      ],
+      stopReason: "toolUse",
+    });
+
+    expect(findUnresolvedToolCalls([reply])).toEqual([{ id: "call_1", name: "get_stock_quote" }]);
+  });
+
   // Pi never executes the tool calls of an assistant reply that ended in an
   // abort or error (a Stop while the model was streaming a tool call), so no
   // result will ever arrive for them. Waiting on them stalls a stopped run.

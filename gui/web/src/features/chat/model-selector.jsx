@@ -31,7 +31,8 @@ export function ModelSelector({ modelSetup, sessionId = "", send, disabled, onMa
       : "";
   const triggerLabel = pendingModel
     ? formatModelLabel(pendingModel)
-    : formatModelLabel(currentModel) || "No model connected";
+    : formatModelLabel(currentModel) ||
+      (modelSetup?.currentModelUnavailable ? "Model unavailable" : "No model connected");
   const pendingLabel = pendingModel ? `Switching to ${formatModelLabel(pendingModel)}…` : "";
 
   useEffect(() => {
