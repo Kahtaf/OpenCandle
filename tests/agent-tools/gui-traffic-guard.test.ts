@@ -1,6 +1,6 @@
 import type { Page, Route } from "playwright-core";
 import { describe, expect, it } from "vitest";
-import { createExternalTrafficGuard } from "../support/gui/browser-helpers.js";
+import { createExternalTrafficGuard, finishBrowserCase } from "../support/gui/browser-helpers.js";
 
 // User contract: the gui-integration lane fails the one case that leaked an
 // external request, and names it. The guard is created once per file and
@@ -71,5 +71,70 @@ describe("external traffic guard", () => {
     expect(message).toContain("case two");
     expect(message).toContain("https://second.example.com/b");
     expect(message).not.toContain("first.example.com");
+  });
+});
+
+describe("finishing a browser case", () => {
+  function casePage(name: string, closed: string[]) {
+    let isClosed = false;
+    return {
+      name,
+      isClosed: () => isClosed,
+      close: async () => {
+        isClosed = true;
+        closed.push(name);
+      },
+    } as unknown as Page & { name: string };
+  }
+
+  it("names the leaking case even when stopping coverage throws, and closes every page", async () => {
+    const guard = createExternalTrafficGuard("http://127.0.0.1:4000");
+    const closed: string[] = [];
+    const first = casePage("first", closed);
+    const second = casePage("second", closed);
+    const leaking = fakePage();
+    await guard.guard(leaking.page);
+    await leaking.request("https://leak.example.com/track");
+
+    const stopCoverage = async (page: Page) => {
+      if ((page as Page & { name: string }).name === "first")
+        throw new Error("coverage write failed");
+    };
+    const pages = [first, second];
+    const failure = await finishBrowserCase(pages, "leaking case", {
+      stopCoverage,
+      traffic: guard,
+    }).then(
+      () => undefined,
+      (error: Error) => error.message,
+    );
+
+    expect(failure).toContain("Unexpected external browser traffic in leaking case");
+    expect(failure).toContain("https://leak.example.com/track");
+    expect(failure).toContain("coverage write failed");
+    expect(closed).toEqual(["first", "second"]);
+    expect(pages).toEqual([]);
+    // The leak was charged to this case, so the next case starts clean.
+    expect(() => guard.assertClean("next case")).not.toThrow();
+  });
+
+  it("passes a clean case and skips pages that are already closed", async () => {
+    const guard = createExternalTrafficGuard("http://127.0.0.1:4000");
+    const closed: string[] = [];
+    const open = casePage("open", closed);
+    const done = casePage("done", closed);
+    await done.close();
+    const stopped: string[] = [];
+
+    await expect(
+      finishBrowserCase([open, done], "clean case", {
+        stopCoverage: async (page, label) => {
+          stopped.push(`${(page as Page & { name: string }).name}:${label}`);
+        },
+        traffic: guard,
+      }),
+    ).resolves.toBeUndefined();
+    expect(stopped).toEqual(["open:clean case"]);
+    expect(closed).toEqual(["done", "open"]);
   });
 });

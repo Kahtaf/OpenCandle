@@ -221,3 +221,44 @@ export function createExternalTrafficGuard(baseUrl: string) {
     },
   };
 }
+
+/**
+ * End one browser case: stop coverage and close every page it opened, then
+ * check its external traffic. The traffic check always runs, so a coverage
+ * error never hides a leak or lets it be charged to the next case; every
+ * error is reported together.
+ */
+export async function finishBrowserCase(
+  pages: Page[],
+  label: string,
+  options: {
+    stopCoverage: (page: Page, label: string) => Promise<unknown>;
+    traffic?: { assertClean(label: string): void };
+  },
+): Promise<void> {
+  const errors: unknown[] = [];
+  for (const page of pages.splice(0)) {
+    if (page.isClosed()) continue;
+    try {
+      await options.stopCoverage(page, label);
+    } catch (error) {
+      errors.push(error);
+    }
+    try {
+      await page.close();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  try {
+    options.traffic?.assertClean(label);
+  } catch (error) {
+    errors.push(error);
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new Error(
+      errors.map((error) => (error instanceof Error ? error.message : String(error))).join("\n"),
+    );
+  }
+}
