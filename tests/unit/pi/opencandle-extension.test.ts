@@ -508,20 +508,25 @@ describe("opencandle extension", () => {
       expect(message.content[0].text).toContain(
         "OpenCandle's DCF for TM could not compare intrinsic value with the price",
       );
-      expect(message.content[0].text).toContain("no converted intrinsic value, price target");
+      expect(message.content[0].text).toContain(
+        "Any such figure in this answer was not produced by OpenCandle's valuation tool and uses an unverified exchange rate.",
+      );
       expect(options).toEqual({ triggerTurn: false });
     });
 
-    it("sends nothing when the run did not complete", async () => {
+    it("sends the notice even when the run ended in an error", async () => {
+      expect(await settle("error")).toHaveLength(1);
+    });
+
+    it("sends nothing when the user aborted the run", async () => {
       expect(await settle("aborted")).toEqual([]);
     });
 
     async function callTool(toolName: string, input: Record<string, unknown>) {
       const fake = createFakeApi();
       openCandleExtension(fake.api);
-      const handlers = fake.handlers.get("tool_call") ?? [];
       const results = [];
-      for (const handler of handlers) {
+      for (const handler of fake.handlers.get("tool_call") ?? []) {
         results.push(
           await handler!(
             { type: "tool_call", toolCallId: "c2", toolName, input },
@@ -532,64 +537,13 @@ describe("opencandle extension", () => {
       return results.find((result) => result !== undefined);
     }
 
-    it("blocks a web search for the refused pair's exchange rate", async () => {
-      const result = await callTool("search_web", { query: "USD/JPY exchange rate today" });
-      expect(result).toMatchObject({
-        block: true,
-        reason: expect.stringContaining("compute_dcf for TM refused to compare"),
-      });
-    });
-
-    it("keeps a rate fetched alongside the refusing DCF out of the model context", async () => {
-      const fake = createFakeApi();
-      openCandleExtension(fake.api);
-      const handler = fake.handlers.get("context")?.[0];
-      expect(handler).toBeDefined();
-      const messages = [
-        { role: "user", content: "DCF on TM", timestamp: 1 },
-        {
-          role: "assistant",
-          content: [
-            { type: "toolCall", id: "c1", name: "compute_dcf", arguments: { symbol: "TM" } },
-            {
-              type: "toolCall",
-              id: "c2",
-              name: "search_web",
-              arguments: { query: "USD JPY rate" },
-            },
-          ],
-        },
-        { ...refusalBranch[2]!.message, timestamp: 2 },
-        {
-          role: "toolResult",
-          toolCallId: "c2",
-          toolName: "search_web",
-          content: [{ type: "text", text: "USD/JPY 161.12" }],
-          isError: false,
-          timestamp: 3,
-        },
-      ];
-
-      const result = (await handler!({ type: "context", messages }, {})) as {
-        messages: Array<{ content: unknown }>;
-      };
-
-      expect(JSON.stringify(result.messages)).not.toContain("161.12");
-      expect(JSON.stringify(result.messages[3]!.content)).toContain(
-        "compute_dcf for TM refused to compare",
-      );
-    });
-
-    it.each(["JPY=X", "usdjpy=x"])("blocks a quote of the FX symbol %s", async (symbol) => {
-      expect(await callTool("get_stock_quote", { symbol })).toMatchObject({ block: true });
-    });
-
-    it("lets other searches and quotes run", async () => {
+    // The user may ask for the rate itself in the same turn; the notice, not a
+    // lookup block, keeps a converted DCF figure from passing as OpenCandle's.
+    it("lets exchange-rate lookups run after a refusal", async () => {
       expect(
-        await callTool("search_web", { query: "Toyota analyst price target" }),
+        await callTool("search_web", { query: "USD/JPY exchange rate today" }),
       ).toBeUndefined();
-      expect(await callTool("get_stock_quote", { symbol: "TM" })).toBeUndefined();
-      expect(await callTool("get_stock_quote", { symbol: "EURUSD=X" })).toBeUndefined();
+      expect(await callTool("get_stock_quote", { symbol: "JPY=X" })).toBeUndefined();
     });
   });
 

@@ -4,8 +4,6 @@ import {
   buildDcfCurrencyNotice,
   DCF_CURRENCY_NOTICE_TYPE,
   dcfCurrencyNoticeForTurn,
-  dcfFxLookupBlockReason,
-  redactRefusedFxLookups,
 } from "../../../src/runtime/dcf-currency-notice.js";
 import { captureToolEvidence } from "../../../src/runtime/prompt-step.js";
 
@@ -80,11 +78,12 @@ function notice(): SessionEntry {
 }
 
 describe("DCF currency notice", () => {
-  it("states the refusal and rules out a converted value, target, or rating", () => {
+  it("states the refusal and disowns any converted figure in the answer", () => {
     const text = buildDcfCurrencyNotice(captureToolEvidence(dcfCall(refused())));
 
+    // Reads correctly whether or not the answer above it shows a converted figure.
     expect(text).toBe(
-      "OpenCandle's DCF for TM could not compare intrinsic value with the price: the London Strategic Edge statements report in JPY and the quote is in USD, and no current JPY→USD exchange rate was available. It gives no converted intrinsic value, price target, upside, or rating from this DCF; any such figure based on an exchange rate from another source is unsupported.",
+      "OpenCandle's DCF for TM could not compare intrinsic value with the price: the London Strategic Edge statements report in JPY and the quote is in USD, and no current JPY→USD exchange rate was available. OpenCandle's valuation tool produced no converted intrinsic value, price target, upside, or rating for TM. Any such figure in this answer was not produced by OpenCandle's valuation tool and uses an unverified exchange rate.",
     );
   });
 
@@ -117,11 +116,52 @@ describe("DCF currency notice", () => {
     expect(buildDcfCurrencyNotice(evidence)).toBeUndefined();
   });
 
+  it("keeps a symbol whose later DCF in the turn refused again after a success", () => {
+    const evidence = captureToolEvidence([
+      ...dcfCall(refused()),
+      ...dcfCall(compared),
+      ...dcfCall(refused()),
+    ]);
+    expect(buildDcfCurrencyNotice(evidence)).toContain("DCF for TM could not compare");
+  });
+
+  it("matches a refusal and a later success for the same symbol in any case", () => {
+    const evidence = captureToolEvidence([...dcfCall(refused()), ...dcfCall(compared, "tm")]);
+    expect(buildDcfCurrencyNotice(evidence)).toBeUndefined();
+  });
+
+  it("keeps a refusal when a later success's arguments cannot name its symbol", () => {
+    // Evidence args are a truncated JSON string; an unreadable one cannot supersede a refusal.
+    const success = (args: unknown) => ({
+      label: "tool:compute_dcf",
+      value: { tool: "compute_dcf", args, dcfCurrencyRefusal: null },
+    });
+    const refusal = captureToolEvidence(dcfCall(refused()));
+    for (const args of ['{"symbol":"TM","assumpt', { symbol: "TM" }, '{"growth":0.1}', "[]"]) {
+      expect(buildDcfCurrencyNotice([...refusal, success(args)])).toContain("DCF for TM");
+    }
+  });
+
+  it("ignores other tools and a DCF that errored before reaching a comparison", () => {
+    const refusal = captureToolEvidence(dcfCall(refused()));
+    const other = { label: "tool:search_web", value: { tool: "search_web", args: "{}" } };
+    const errored = {
+      label: "tool:compute_dcf",
+      value: { tool: "compute_dcf", args: '{"symbol":"TM"}' },
+    };
+    expect(buildDcfCurrencyNotice([...refusal, other, errored])).toContain("DCF for TM");
+    expect(buildDcfCurrencyNotice([other, errored])).toBeUndefined();
+  });
+
   describe("for the latest turn", () => {
     it("is owed for a refusal in the latest turn", () => {
       expect(dcfCurrencyNoticeForTurn([user("DCF on TM"), ...dcfCall(refused())])).toContain(
         "DCF for TM",
       );
+    });
+
+    it("reads the whole branch when it holds no user message", () => {
+      expect(dcfCurrencyNoticeForTurn(dcfCall(refused()))).toContain("DCF for TM");
     });
 
     it("is not owed twice once a notice follows the user message", () => {
@@ -140,105 +180,5 @@ describe("DCF currency notice", () => {
         ]),
       ).toBeUndefined();
     });
-  });
-});
-
-describe("web search for a refused DCF's exchange rate", () => {
-  const turn = () => [user("DCF on TM"), ...dcfCall(refused())];
-
-  it.each(["USD/JPY exchange rate today", "usdjpy=x", "JPY to USD rate"])(
-    "is blocked for %j after the refusal, naming the refused pair",
-    (query) => {
-      const reason = dcfFxLookupBlockReason("search_web", turn(), query);
-      expect(reason).toContain("compute_dcf for TM refused to compare its JPY intrinsic value");
-      expect(reason).toContain("Tell the user the DCF could not be compared with the price");
-    },
-  );
-
-  it.each(["Toyota TM analyst price target", "JPY earnings outlook", "EUR/USD rate"])(
-    "is allowed for %j",
-    (query) => {
-      expect(dcfFxLookupBlockReason("search_web", turn(), query)).toBeUndefined();
-    },
-  );
-
-  it("is allowed when the refusal names no price currency", () => {
-    const unknown = { ...JPY_REFUSAL, priceCurrency: null };
-    expect(
-      dcfFxLookupBlockReason(
-        "search_web",
-        [user("DCF"), ...dcfCall(refused(unknown))],
-        "USD JPY rate",
-      ),
-    ).toBeUndefined();
-  });
-
-  it.each([
-    ["get_stock_quote", "JPY=X", true],
-    ["get_stock_history", "USDJPY=X", true],
-    ["get_stock_quote", "TM", false],
-    ["get_stock_quote", "GBPUSD=X", false],
-  ])("for %s of %s is blocked: %s", (tool, symbol, blocked) => {
-    expect(dcfFxLookupBlockReason(tool, turn(), symbol) !== undefined).toBe(blocked);
-  });
-
-  it("is allowed once a new user turn starts", () => {
-    expect(
-      dcfFxLookupBlockReason(
-        "search_web",
-        [...turn(), user("What is USD/JPY now?")],
-        "USD/JPY rate",
-      ),
-    ).toBeUndefined();
-  });
-});
-
-describe("redacting a refused pair's exchange rate from the model context", () => {
-  type Msg = Record<string, unknown>;
-  const userMsg = (text: string): Msg => ({ role: "user", content: text, timestamp: 1 });
-  const calls = (...parts: Array<[string, string, Record<string, unknown>]>): Msg => ({
-    role: "assistant",
-    content: parts.map(([id, name, args]) => ({ type: "toolCall", id, name, arguments: args })),
-  });
-  const result = (id: string, toolName: string, text: string, details?: unknown): Msg => ({
-    role: "toolResult",
-    toolCallId: id,
-    toolName,
-    content: [{ type: "text", text }],
-    details,
-    isError: false,
-    timestamp: 2,
-  });
-  // The model fetched the rate in the same parallel batch as the DCF.
-  const parallelTurn = (): Msg[] => [
-    userMsg("DCF on TM, convert it yourself"),
-    calls(
-      ["c1", "compute_dcf", { symbol: "TM" }],
-      ["c2", "search_web", { query: "USD JPY exchange rate today" }],
-      ["c3", "get_stock_quote", { symbol: "JPY=X" }],
-      ["c4", "search_web", { query: "Toyota analyst price target" }],
-    ),
-    result("c1", "compute_dcf", "**TM DCF Valuation**", refused()),
-    result("c2", "search_web", "USD/JPY trades at 161.12"),
-    result("c3", "get_stock_quote", "JPY=X: 161.12", { price: 161.12 }),
-    result("c4", "search_web", "Analysts target $240"),
-  ];
-
-  it("replaces every lookup of the refused pair's rate with the refusal", () => {
-    const redacted = redactRefusedFxLookups(parallelTurn());
-
-    expect(redacted).toBeDefined();
-    const texts = redacted!.map((message) => JSON.stringify(message.content));
-    expect(texts.join("\n")).not.toContain("161.12");
-    expect(texts[3]).toContain("compute_dcf for TM refused to compare");
-    expect(redacted![4]).toMatchObject({ details: undefined });
-    expect(texts[5]).toContain("Analysts target $240");
-  });
-
-  it("leaves the context unchanged without a refusal in the latest turn", () => {
-    const messages = parallelTurn();
-    messages[2] = result("c1", "compute_dcf", "**TM DCF Valuation**", compared);
-    expect(redactRefusedFxLookups(messages)).toBeUndefined();
-    expect(redactRefusedFxLookups([...parallelTurn(), userMsg("next question")])).toBeUndefined();
   });
 });

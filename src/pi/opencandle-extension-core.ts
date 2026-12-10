@@ -45,9 +45,6 @@ import type {
 import {
   DCF_CURRENCY_NOTICE_TYPE,
   dcfCurrencyNoticeForTurn,
-  dcfFxLookupBlockReason,
-  fxLookupField,
-  redactRefusedFxLookups,
 } from "../runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../runtime/quote-notice.js";
 import { runWithProviderTracker } from "../runtime/run-context.js";
@@ -372,30 +369,6 @@ export default function openCandleExtension(
     degradationAccumulator.reset();
   });
 
-  // After a DCF refused a currency pair this turn, an exchange-rate lookup for
-  // that pair would only feed the self-converted valuation the refusal rules
-  // out. Block it, with the refusal as the reason the model sees.
-  pi.on("tool_call", async (event, ctx) => {
-    const field = fxLookupField(event.toolName);
-    if (!field) return;
-    const value = (event.input as Record<string, unknown> | undefined)?.[field];
-    if (typeof value !== "string") return;
-    const branch = ctx?.sessionManager?.getBranch?.();
-    if (!branch) return;
-    const reason = dcfFxLookupBlockReason(event.toolName, branch, value);
-    return reason ? { block: true, reason } : undefined;
-  });
-
-  // A lookup issued alongside the refusing DCF (a parallel batch) runs before
-  // the guard above can see the refusal. Keep its rate out of every later model
-  // call in the turn; the session itself keeps the original result.
-  pi.on("context", async (event) => {
-    const messages = redactRefusedFxLookups(
-      event.messages as unknown as Array<Record<string, unknown>>,
-    );
-    return messages ? { messages: messages as unknown as typeof event.messages } : undefined;
-  });
-
   // Single-turn answers (agent tasks) built from non-live option chains get a
   // fixed notice at the final settle boundary, derived from the chain's own
   // quote status. Workflows append theirs when the run finishes, so skip here
@@ -404,11 +377,11 @@ export default function openCandleExtension(
   // sendMessage, like the workflow notices, so Pi emits it as a live message
   // event; a boundary draft entry would reach the GUI only after the run.
   pi.on("agent_before_settle", async (event, ctx) => {
-    if (event.outcome !== "completed") return;
+    if (event.outcome === "aborted") return;
     if (coordinator.getActiveWorkflowType() !== undefined) return;
     const branch = ctx?.sessionManager?.getBranch?.();
     if (!branch) return;
-    const notice = quoteNoticeForTurn(branch);
+    const notice = event.outcome === "completed" ? quoteNoticeForTurn(branch) : undefined;
     if (notice) {
       pi.sendMessage(
         {
@@ -421,8 +394,10 @@ export default function openCandleExtension(
       );
     }
     // A DCF that refused to compare value and price across currencies gets a
-    // fixed notice from the tool's structured refusal, so the answer states the
-    // refusal even when the model's prose reaches for an exchange rate.
+    // fixed notice from the tool's structured refusal whatever the model wrote,
+    // including a run that ended in an error after partial prose. It is the
+    // backstop that disowns any converted figure the model built from a rate it
+    // sourced itself.
     const dcfNotice = dcfCurrencyNoticeForTurn(branch);
     if (dcfNotice) {
       pi.sendMessage(

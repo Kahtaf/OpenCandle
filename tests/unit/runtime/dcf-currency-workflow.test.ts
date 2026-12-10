@@ -40,7 +40,14 @@ const DEFINITION: WorkflowDefinition = {
   ],
 };
 
-function run(dcfDetails: Record<string, unknown>) {
+const REFUSED = { upside: null, currencyRefusal: REFUSAL };
+const COMPARED = { upside: 0.1, currencyRefusal: null };
+
+/** Runs `definition`; a step whose prompt contains a key of `dcfByStep` calls compute_dcf with that result. */
+function runSteps(
+  definition: WorkflowDefinition,
+  dcfByStep: Record<string, Record<string, unknown>>,
+) {
   vi.useFakeTimers();
   const coord = new SessionCoordinator();
   const entries: SessionEntry[] = [];
@@ -57,14 +64,16 @@ function run(dcfDetails: Record<string, unknown>) {
       sentPrompts.push(prompt);
       entries.push(message("user", prompt));
       setTimeout(() => {
-        if (prompt.includes("VALUATION STEP")) {
+        const step = Object.keys(dcfByStep).find((marker) => prompt.includes(marker));
+        if (step) {
+          const dcfDetails = dcfByStep[step];
           emit("tool_execution_start", {
-            toolCallId: "dcf-1",
+            toolCallId: `dcf-${step}`,
             toolName: "compute_dcf",
             args: { symbol: "TM" },
           });
           emit("tool_execution_end", {
-            toolCallId: "dcf-1",
+            toolCallId: `dcf-${step}`,
             toolName: "compute_dcf",
             result: { content: [{ type: "text", text: "**TM DCF**" }], details: dcfDetails },
             isError: false,
@@ -85,8 +94,12 @@ function run(dcfDetails: Record<string, unknown>) {
     ui: { notify: vi.fn() },
     sessionManager: { getEntries: () => entries, getBranch: () => entries },
   };
-  coord.executeWorkflow(pi as never, DEFINITION, ctx as never);
+  coord.executeWorkflow(pi as never, definition, ctx as never);
   return { coord, pi, sentPrompts };
+}
+
+function run(dcfDetails: Record<string, unknown>) {
+  return runSteps(DEFINITION, { "VALUATION STEP": dcfDetails });
 }
 
 afterEach(() => {
@@ -95,7 +108,7 @@ afterEach(() => {
 
 describe("DCF currency refusal inside a workflow", () => {
   it("tells later steps about the refusal and ends with a fixed evidence-gap notice", async () => {
-    const { coord, pi, sentPrompts } = run({ upside: null, currencyRefusal: REFUSAL });
+    const { coord, pi, sentPrompts } = run(REFUSED);
     await vi.advanceTimersByTimeAsync(4000);
     await coord.waitForActiveWorkflow();
 
@@ -110,7 +123,7 @@ describe("DCF currency refusal inside a workflow", () => {
         content: [
           {
             type: "text",
-            text: expect.stringContaining("no converted intrinsic value, price target"),
+            text: expect.stringContaining("was not produced by OpenCandle's valuation tool"),
           },
         ],
       }),
@@ -119,7 +132,7 @@ describe("DCF currency refusal inside a workflow", () => {
   });
 
   it("adds no gap when the DCF compared value and price", async () => {
-    const { coord, pi, sentPrompts } = run({ upside: 0.1, currencyRefusal: null });
+    const { coord, pi, sentPrompts } = run(COMPARED);
     await vi.advanceTimersByTimeAsync(4000);
     await coord.waitForActiveWorkflow();
 
@@ -128,6 +141,59 @@ describe("DCF currency refusal inside a workflow", () => {
     expect(pi.sendMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
       expect.anything(),
+    );
+  });
+
+  const RETRY: WorkflowDefinition = {
+    workflowType: "single_asset_analysis",
+    steps: [
+      promptStep("analyst_valuation", "Valuation", "VALUATION STEP: value TM."),
+      promptStep("analyst_valuation", "Valuation retry", "RETRY STEP: value TM again."),
+      promptStep("synthesis", "Synthesis", "SYNTHESIS STEP: give the verdict."),
+    ],
+  };
+
+  it("drops the refusal once a later step's DCF for the symbol compares", async () => {
+    const { coord, pi, sentPrompts } = runSteps(RETRY, {
+      "VALUATION STEP": REFUSED,
+      "RETRY STEP": COMPARED,
+    });
+    await vi.advanceTimersByTimeAsync(6000);
+    await coord.waitForActiveWorkflow();
+
+    // The retry step is still told about the refusal it may now resolve.
+    expect(sentPrompts.find((prompt) => prompt.includes("RETRY STEP"))).toContain(
+      "OpenCandle's DCF for TM could not compare",
+    );
+    const synthesis = sentPrompts.find((prompt) => prompt.includes("SYNTHESIS STEP"));
+    expect(synthesis).toBeDefined();
+    expect(synthesis).not.toContain("DCF for TM could not compare");
+    expect(pi.appendEntry).toHaveBeenCalledWith(
+      "opencandle-workflow-event",
+      expect.objectContaining({
+        eventType: "evidence_gap_resolved",
+        disclosure: expect.stringContaining("DCF for TM could not compare"),
+      }),
+    );
+    expect(pi.sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
+      expect.anything(),
+    );
+  });
+
+  it("keeps the refusal when a later step's DCF refuses again", async () => {
+    const { coord, pi, sentPrompts } = runSteps(RETRY, {
+      "VALUATION STEP": REFUSED,
+      "RETRY STEP": REFUSED,
+    });
+    await vi.advanceTimersByTimeAsync(6000);
+    await coord.waitForActiveWorkflow();
+
+    const synthesis = sentPrompts.find((prompt) => prompt.includes("SYNTHESIS STEP"));
+    expect(synthesis?.match(/DCF for TM could not compare/g)).toHaveLength(1);
+    expect(pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
+      { triggerTurn: false },
     );
   });
 });
