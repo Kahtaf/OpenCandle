@@ -149,7 +149,7 @@ const ROUTING_RULES = `Routing rules:
 - Choose routeKind = "clarification" when required slots are missing (e.g. options workflow needs a symbol, portfolio needs a budget). List specific slot names in missing_required. The main agent will use ask_user to collect them.
 - Choose routeKind = "pass_through" when the request is outside OpenCandle's finance task surface.
 - DO NOT invent a "direct_tool" route. Tool execution belongs to the main agent.
-- Asset scopes: choose assetScope from the kinds of instruments the user asks for, not the words used. A named coin is a cryptocurrency; an index fund or mutual fund is a fund.
+- Asset scopes: choose assetScope from the kinds of instruments the user asks for, not the words used. A named coin is a cryptocurrency; an index fund, a mutual fund, or a stock or bond ETF is a fund, not an individual stock.
 ${renderAssetScopes()}
 - For covered call prompts, distinguish the owned underlying from catalyst tickers. Put the owned symbol first in symbols, set heldSymbol to the owned symbol, put event/context tickers in catalystSymbols, set workflow="options_screener", and preserve costBasis if stated.
 - For protective put prompts, treat the owned/held ticker as the option-chain underlying, set optionStrategy="protective_put", direction="bearish", and preserve shareQuantity if stated. This is a hedge on an existing long share position, not a bullish call screen.

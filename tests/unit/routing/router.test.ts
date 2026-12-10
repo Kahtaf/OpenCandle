@@ -2406,6 +2406,7 @@ describe("buildRouterPrompt", () => {
       /"stocks_and_crypto": individual stocks together with cryptocurrencies; no funds/,
     );
     expect(prompt).toMatch(/from the kinds of instruments the user asks for, not the words used/);
+    expect(prompt).toMatch(/a stock or bond ETF is a fund, not an individual stock/);
   });
 
   it("asks the router to preserve compare metrics such as macro hedge intent", () => {
