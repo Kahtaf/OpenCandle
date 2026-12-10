@@ -33,6 +33,7 @@ import { type FallbackContext, PromptContextBuilder } from "../prompts/context-b
 import type { SymbolValidationCache } from "../prompts/symbol-preflight.js";
 import type { RouterRouteKind } from "../routing/router-types.js";
 import type { ResolvedTurnContext } from "../routing/turn-context.js";
+import { dcfCurrencyDisclosures } from "./dcf-currency-notice.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
 import { EVIDENCE_GAP_NOTICE_TYPE, withEvidenceGaps } from "./evidence-gap-notice.js";
@@ -51,6 +52,7 @@ import type { StateDatabase } from "./state-database.js";
 import {
   extractAssetIdentity,
   extractAssetMix,
+  extractDcfCurrencyRefusal,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -827,6 +829,18 @@ export class SessionCoordinator {
               }
             }
 
+            // A DCF that refused a currency comparison is an evidence gap: later
+            // steps are told not to fill it in, and the run ends with the notice.
+            for (const disclosure of dcfCurrencyDisclosures(output.evidence)) {
+              if (evidenceGaps.includes(disclosure)) continue;
+              this.appendWorkflowEvent(pi, "evidence_gap_disclosed", {
+                stepType: step.stepType,
+                errors: ["dcf_currency_refused"],
+                disclosure,
+              });
+              evidenceGaps.push(disclosure);
+            }
+
             for (const record of output.evidence) {
               const value = isPlainObject(record.value) ? record.value : {};
               this.eventLogger?.log(context.runId, stepIndex, "tool_called", {
@@ -1239,6 +1253,8 @@ function toolEvidenceRecord(input: {
   const quoteStatus = extractQuoteStatusSummary(input.result);
   const asset = extractAssetIdentity(input.result);
   const assetMix = extractAssetMix(input.result);
+  const dcfCurrencyRefusal =
+    input.tool === "compute_dcf" ? extractDcfCurrencyRefusal(input.result) : undefined;
   return {
     label: `tool:${input.tool}`,
     value: {
@@ -1249,6 +1265,7 @@ function toolEvidenceRecord(input: {
       ...(quoteStatus ? { quoteStatus } : {}),
       ...(asset ? { asset } : {}),
       ...(assetMix ? { assetMix } : {}),
+      ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
       resultDigest: {
         preview: truncateToolValue(serializedResult, 500),
         totalLength: serializedResult.length,

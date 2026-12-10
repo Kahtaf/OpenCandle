@@ -591,13 +591,24 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       expect(text).not.toMatch(/Margin of Safety: [+-]?\d/);
       expect(text).toContain("statements report in EUR and the quote is in GBP");
       expect(text).toContain("no current EUR→GBP exchange rate was available");
-      expect(text).toContain("Do not convert with an assumed exchange rate");
+      expect(text).toContain(
+        "Do not convert these values with an exchange rate from any other source, including web search or memory",
+      );
+      expect(text).toContain("give no converted intrinsic value, price target, or rating");
       expect(text).not.toContain("$");
       expect(toolDetails(result)).toMatchObject({
         currency: "EUR",
         priceCurrency: "GBP",
         upside: null,
         marginOfSafety: null,
+        currencyRefusal: {
+          symbol: "VOD.L",
+          statementCurrency: "EUR",
+          priceCurrency: "GBP",
+          reason:
+            "Alpha Vantage statements report in EUR and the quote is in GBP, and no current EUR→GBP exchange rate was available",
+          code: expect.stringContaining("404"),
+        },
       });
     });
 
@@ -623,6 +634,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       expect(details.upside).toBeCloseTo((converted - 1.08) / 1.08, 10);
       expect(details.marginOfSafety).toBeCloseTo((converted - 1.08) / converted, 10);
       expect(details.fx).toMatchObject({ source: "EUR", target: "GBP", rate: 0.625 });
+      expect(details.currencyRefusal).toBeNull();
       expect(Math.abs(details.fx.observedAt - Date.now())).toBeLessThan(60_000);
       expect(text).toContain(`, observed ${new Date(details.fx.observedAt).toISOString()})`);
     });
@@ -677,7 +689,17 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       expect(text).toContain("Current Price: $178.72");
       expect(text).not.toMatch(anyUpside);
       expect(text).toContain("statements do not state a reporting currency");
-      expect(toolDetails(result)).toMatchObject({ currency: null, upside: null });
+      expect(toolDetails(result)).toMatchObject({
+        currency: null,
+        upside: null,
+        currencyRefusal: {
+          symbol: "AAPL",
+          statementCurrency: null,
+          priceCurrency: "USD",
+          reason: "Alpha Vantage statements do not state a reporting currency",
+          code: "unknown_statement_currency",
+        },
+      });
     });
 
     it("refuses the upside when the quote states no currency", async () => {

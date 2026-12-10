@@ -459,7 +459,7 @@ export const dcfTool: AgentTool<typeof params> = {
         : [
             `Margin of Safety: not computed`,
             `Upside/Downside: not computed`,
-            `⚠ Currency mismatch: the ${financialsSource} ${comparison.reason}. Intrinsic value is not compared with the current price, so no margin of safety, upside, or over/undervalued verdict follows from these numbers. Do not convert with an assumed exchange rate.`,
+            `⚠ Currency mismatch: the ${financialsSource} ${comparison.reason}${comparison.code.startsWith("unknown_") ? "" : ` (${comparison.code})`}. Intrinsic value is not compared with the current price, so no margin of safety, upside, or over/undervalued verdict follows from these numbers. Do not convert these values with an exchange rate from any other source, including web search or memory, and give no converted intrinsic value, price target, or rating based on this DCF. Tell the user the DCF could not be compared with the price.`,
           ]),
       ``,
       `**Assumptions**`,
@@ -500,6 +500,16 @@ export const dcfTool: AgentTool<typeof params> = {
               upside: comparison.upside,
             }
           : { intrinsicValueInPriceCurrency: null, fx: null, marginOfSafety: null, upside: null }),
+        currencyRefusal:
+          comparison.status === "refused"
+            ? {
+                symbol,
+                statementCurrency,
+                priceCurrency,
+                reason: `${financialsSource} ${comparison.reason}`,
+                code: comparison.code,
+              }
+            : null,
       },
     };
   },
@@ -508,7 +518,7 @@ export const dcfTool: AgentTool<typeof params> = {
 type OkFx = Extract<FxResult, { status: "ok" }>;
 type PriceComparison =
   | { status: "ok"; value: number; fx: OkFx | null; marginOfSafety: number; upside: number }
-  | { status: "refused"; reason: string };
+  | { status: "refused"; reason: string; code: string };
 
 /** Compares intrinsic value with the price in the quote's currency, converting only at a fetched FX rate. */
 async function priceComparison(
@@ -525,12 +535,17 @@ async function priceComparison(
     upside: (value - price) / price,
   });
   if (!statementCurrency) {
-    return { status: "refused", reason: "statements do not state a reporting currency" };
+    return {
+      status: "refused",
+      reason: "statements do not state a reporting currency",
+      code: "unknown_statement_currency",
+    };
   }
   if (!priceCurrency) {
     return {
       status: "refused",
       reason: `statements report in ${statementCurrency} and the quote states no currency`,
+      code: "unknown_price_currency",
     };
   }
   if (statementCurrency === priceCurrency) {
@@ -540,7 +555,8 @@ async function priceComparison(
   if (fx.status !== "ok") {
     return {
       status: "refused",
-      reason: `statements report in ${statementCurrency} and the quote is in ${priceCurrency}, and no current ${statementCurrency}→${priceCurrency} exchange rate was available (${fx.reason})`,
+      reason: `statements report in ${statementCurrency} and the quote is in ${priceCurrency}, and no current ${statementCurrency}→${priceCurrency} exchange rate was available`,
+      code: fx.reason,
     };
   }
   return compare(intrinsicValue * fx.rate, fx);

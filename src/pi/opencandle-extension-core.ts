@@ -42,6 +42,10 @@ import type {
   SlotResolution,
   SlotSource,
 } from "../routing/types.js";
+import {
+  DCF_CURRENCY_NOTICE_TYPE,
+  dcfCurrencyNoticeForTurn,
+} from "../runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForTurn } from "../runtime/quote-notice.js";
 import { runWithProviderTracker } from "../runtime/run-context.js";
 import {
@@ -378,16 +382,32 @@ export default function openCandleExtension(
     const branch = ctx?.sessionManager?.getBranch?.();
     if (!branch) return;
     const notice = quoteNoticeForTurn(branch);
-    if (!notice) return;
-    pi.sendMessage(
-      {
-        customType: OPTION_QUOTE_NOTICE_TYPE,
-        content: [{ type: "text", text: notice }],
-        display: true,
-        details: { reason: "non_live_option_quotes" },
-      },
-      { triggerTurn: false },
-    );
+    if (notice) {
+      pi.sendMessage(
+        {
+          customType: OPTION_QUOTE_NOTICE_TYPE,
+          content: [{ type: "text", text: notice }],
+          display: true,
+          details: { reason: "non_live_option_quotes" },
+        },
+        { triggerTurn: false },
+      );
+    }
+    // A DCF that refused to compare value and price across currencies gets a
+    // fixed notice from the tool's structured refusal, so the answer states the
+    // refusal even when the model's prose reaches for an exchange rate.
+    const dcfNotice = dcfCurrencyNoticeForTurn(branch);
+    if (dcfNotice) {
+      pi.sendMessage(
+        {
+          customType: DCF_CURRENCY_NOTICE_TYPE,
+          content: [{ type: "text", text: dcfNotice }],
+          display: true,
+          details: { reason: "dcf_currency_refused" },
+        },
+        { triggerTurn: false },
+      );
+    }
   });
 
   // LLM session titles. After the first completed user↔assistant exchange,
