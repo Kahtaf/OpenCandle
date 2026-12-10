@@ -8,6 +8,7 @@ import {
   READ_ONLY_TOOL_NAMES,
 } from "../../../src/pi/tool-adapter.js";
 import { getAllTools } from "../../../src/tools/index.js";
+import { leaksKey, thrownSecretForms } from "../../helpers/thrown-secret-forms.js";
 
 describe("tool adapter", () => {
   it("maps an OpenCandle tool to a Pi tool with the same public shape", async () => {
@@ -281,6 +282,22 @@ describe("tool output secret redaction", () => {
     expect((error as Error).message).not.toContain("ZZTESTKEY");
     expect((error as Error).stack ?? "").not.toContain("ZZTESTKEY");
   });
+
+  it.each(thrownSecretForms(FAKE_FINNHUB_KEY).map((form) => [form.name, form] as const))(
+    "strips a configured key from %s",
+    async (_name, form) => {
+      const thrown = await toolReturning(form.execute)
+        .execute("call-8", {}, undefined, undefined, {} as never)
+        .then(
+          () => undefined,
+          (reason: unknown) => reason,
+        );
+
+      expect(thrown).toBeDefined();
+      expect(leaksKey(thrown, FAKE_FINNHUB_KEY)).toBe(false);
+      form.check(thrown);
+    },
+  );
 
   it("strips a configured key from tool content and details", async () => {
     const tool = toolReturning(() =>

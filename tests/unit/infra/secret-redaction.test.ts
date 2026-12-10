@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetConfigCache } from "../../../src/config.js";
 import {
   redactSecretText,
   redactSecretValues,
+  redactToolExecute,
   redactToolResult,
 } from "../../../src/infra/secret-redaction.js";
+import { leaksKey, thrownSecretForms } from "../../helpers/thrown-secret-forms.js";
 
 // Fake key only.
 const KEY = "TESTKEY1234567890ABCD";
@@ -158,4 +161,30 @@ describe("redactToolResult (tool output objects)", () => {
 
     expect(leaks(result)).toBe(false);
   });
+});
+
+describe("redactToolExecute (what a tool throws)", () => {
+  beforeEach(() => {
+    vi.stubEnv("FINNHUB_API_KEY", KEY);
+    resetConfigCache();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetConfigCache();
+  });
+
+  it.each(thrownSecretForms(KEY).map((form) => [form.name, form] as const))(
+    "removes a configured key from %s",
+    async (_name, form) => {
+      const thrown = await redactToolExecute(form.execute)("call-1", {}, undefined, undefined).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+
+      expect(thrown).toBeDefined();
+      expect(leaksKey(thrown, KEY)).toBe(false);
+      form.check(thrown);
+    },
+  );
 });
