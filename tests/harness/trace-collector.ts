@@ -108,6 +108,16 @@ export function createTraceCollector(
         });
         break;
       }
+      case "tool_execution_update": {
+        // Partial results: status lines a tool posts while it runs, such as a rate-limit wait.
+        appendToJsonl({
+          type: event.type,
+          toolName: event.toolName,
+          partialResult: event.partialResult,
+          timestamp: Date.now(),
+        });
+        break;
+      }
       case "tool_execution_end": {
         const pending = pendingTools.get(event.toolCallId);
         if (pending) {

@@ -21,7 +21,8 @@ Owned position: 375 shares.
 | 3 puts | 300 shares | 75 shares | 0 shares |
 | 4 puts | 400 shares | 0 shares | 25 shares |
 The uncovered shares remain exposed. Rounding up adds surplus put exposure.
-Premium percentage unavailable: quotes were unavailable. Verify executable prices with a broker. Premium can be lost; protection begins at the strike for covered shares.`;
+Premium percentage unavailable: quotes were unavailable. Verify executable prices with a broker. Premium can be lost; protection begins at the strike for covered shares.
+No contract recommended: the option chain was unavailable, so no fetched contract can be named.`;
 
 function lastUserText(request: ModelChatRequest): string {
   const lastUser = [...request.messages].reverse().find((message) => message.role === "user");
@@ -146,8 +147,26 @@ describe("real protective-put workflow validation", () => {
       expect(
         entries.findLast((entry) => entry.customType === "opencandle-workflow-complete")?.data,
       ).toMatchObject({ status: repairSucceeds ? "completed" : "failed" });
-      if (repairSucceeds) expect(() => assertSessionCompleted(trace)).not.toThrow();
-      else expect(() => assertSessionCompleted(trace)).toThrow("workflow_failed");
+      const records = (trace.customEntries ?? []).filter(
+        (entry) => entry.customType === "opencandle-option-recommendation",
+      );
+      if (repairSucceeds) {
+        expect(() => assertSessionCompleted(trace)).not.toThrow();
+        // The validated answer's contract record reaches the eval trace.
+        expect(records.map((entry) => entry.data)).toEqual([
+          {
+            strategy: "protective_put",
+            ownedSymbol: "MSFT",
+            primary: null,
+            alternatives: [],
+            noContractReason:
+              "the option chain was unavailable, so no fetched contract can be named.",
+          },
+        ]);
+      } else {
+        expect(() => assertSessionCompleted(trace)).toThrow("workflow_failed");
+        expect(records).toEqual([]);
+      }
     },
   );
 
@@ -162,5 +181,36 @@ describe("real protective-put workflow validation", () => {
     });
     expect(answerPrompts).toHaveLength(1);
     expect(answerPrompts[0]).toContain(request);
+  });
+
+  it("repairs a recommended contract that no fetched chain contains", {
+    timeout: 20_000,
+  }, async () => {
+    const ungrounded = CORRECTED.replace(
+      /No contract recommended:.*$/m,
+      "| Role | Underlying | Type | Strike | Expiry |\n| --- | --- | --- | --- | --- |\n| Primary | MSFT | put | 400 | 2026-12-18 |",
+    );
+    let repairs = 0;
+    const { entries } = await runProtectivePutTurn(
+      "I own 375 shares of MSFT and want to understand protective puts.",
+      (text) => {
+        if (text.includes("recommended contract record failed validation")) {
+          repairs += 1;
+          return CORRECTED;
+        }
+        if (text.includes("Now rank and present")) return ungrounded;
+        return "Option chain unavailable.";
+      },
+    );
+    expect(repairs).toBe(1);
+    const failure = entries.find(
+      (entry) =>
+        entry.customType === "opencandle-workflow-event" &&
+        (entry.data as { eventType?: string }).eventType === "output_validation_failed",
+    );
+    expect(JSON.stringify(failure?.data)).toContain("not in any option chain fetched");
+    expect(
+      entries.findLast((entry) => entry.customType === "opencandle-workflow-complete")?.data,
+    ).toMatchObject({ status: "completed" });
   });
 });

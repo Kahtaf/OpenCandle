@@ -9,6 +9,12 @@ import { runProductCases } from "../evals/product/run-cases.js";
 import { buildProductEvalReport, scoreProductEvalCase } from "../evals/product/scorer.js";
 import { seedProductEvalMarketState } from "../evals/product/state-fixtures.js";
 import type { ProductEvalCase, PromptFamily } from "../evals/product/types.js";
+import {
+  buildUsageSidecar,
+  NOT_MEASURED,
+  type SessionUsage,
+  writeUsageSidecar,
+} from "../evals/usage.js";
 import { runOpenCandleSession } from "../harness/opencandle-runner.js";
 
 const selectedCases = selectCases(PRODUCT_EVAL_CASES);
@@ -17,6 +23,7 @@ if (selectedCases.length === 0) {
 }
 
 const startedAt = new Date().toISOString();
+const usageByCase = new Map<string, SessionUsage>();
 const { results, completionCases } = await runProductCases(selectedCases, async (evalCase) => {
   console.log(`\n=== ${evalCase.id}: ${evalCase.prompt}`);
   const openCandleHome = evalCase.setup?.marketStateFixture
@@ -26,13 +33,14 @@ const { results, completionCases } = await runProductCases(selectedCases, async 
     if (openCandleHome && evalCase.setup?.marketStateFixture) {
       seedProductEvalMarketState(evalCase.setup.marketStateFixture, openCandleHome);
     }
-    const { evalTrace } = await runOpenCandleSession({
+    const { evalTrace, usage } = await runOpenCandleSession({
       prompt: evalCase.prompts ? undefined : evalCase.prompt,
       prompts: evalCase.prompts,
       scriptedAnswers: evalCase.answers,
       openCandleHome,
       timeoutMs: 900_000,
     });
+    usageByCase.set(evalCase.id, usage);
     const result = scoreProductEvalCase(evalCase, evalTrace);
     console.log(`score=${formatPct(result.score)} ${result.passed ? "PASS" : "FAIL"}`);
     for (const dimension of result.dimensions) {
@@ -61,6 +69,17 @@ const completionPath = writeCompletionReport(
   }),
 );
 if (completionPath) console.log(`Completion report: ${completionPath}`);
+// A case whose session threw has no usage to read; it is recorded as not measured.
+const usagePath = writeUsageSidecar(
+  buildUsageSidecar(
+    "product",
+    selectedCases.map((evalCase) => {
+      const usage = usageByCase.get(evalCase.id);
+      return { id: evalCase.id, usage: usage?.total ?? NOT_MEASURED, router: usage?.router };
+    }),
+  ),
+);
+if (usagePath) console.log(`Usage sidecar: ${usagePath}`);
 process.exitCode = productEvalExitCode(report);
 
 function selectCases(cases: ProductEvalCase[]): ProductEvalCase[] {

@@ -1096,11 +1096,25 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
   const runs = [...liveState.runs.values()];
   const activeRun = runs.find((run) => run.status === "running") || runs.at(-1);
   const thinking = activeRun ? thinkingForRun(liveState, activeRun) : undefined;
-  const activeTool = [...liveState.tools.values()].find((tool) => tool.status === "running");
+  const runningTools = [...liveState.tools.values()].filter((tool) => tool.status === "running");
+  const activeTool = runningTools[0];
   const assistantText = liveState.messages.some(
     (message) => message.role === "assistant" && message.text.trim(),
   );
 
+  // A running tool's status line (a provider rate-limit wait) is newer than
+  // any thinking the model did before calling it, and explains a slow run
+  // better than another running tool's name.
+  const statusTool = runningTools
+    .map((tool) => ({ tool, status: latestToolStatus(tool) }))
+    .find(({ status }) => status);
+  if (statusTool) {
+    return {
+      status: "pending",
+      label: `${friendlyToolName(statusTool.tool.name)}: ${statusTool.status}`,
+      thinkingText: "",
+    };
+  }
   if (thinking?.text) {
     return {
       status: thinking.status === "completed" ? "completed" : "pending",
@@ -1135,6 +1149,18 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
           : "Request received…",
     thinkingText: "",
   };
+}
+
+/** The latest status line a running tool posted, such as a provider rate-limit wait. */
+function latestToolStatus(tool) {
+  for (const chunk of [...(tool.chunks || [])].reverse()) {
+    const content = Array.isArray(chunk?.content) ? chunk.content : [];
+    const text = content
+      .find((part) => part?.type === "text" && typeof part.text === "string")
+      ?.text?.trim();
+    if (text) return text;
+  }
+  return undefined;
 }
 
 function friendlyToolName(name) {

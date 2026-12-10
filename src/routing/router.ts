@@ -25,9 +25,16 @@ import type {
   ToolBundleName,
 } from "./router-types.js";
 import { mapDteHintToTarget } from "./slot-resolver.js";
+import { isSplitStatedInText } from "./split-grounding.js";
 import { isStatefulTrackingRequest } from "./stateful-intent.js";
 import { disambiguateSymbols } from "./symbol-disambiguator.js";
-import type { ExtractedEntities, WorkflowType } from "./types.js";
+import type {
+  ExtractedEntities,
+  PreferenceAppliesTo,
+  SlotSource,
+  StockBondSplit,
+  WorkflowType,
+} from "./types.js";
 
 const VALID_WORKFLOWS: ReadonlyArray<Exclude<WorkflowType, "unclassified">> = [
   "portfolio_builder",
@@ -161,44 +168,92 @@ function parseJsonPayload(raw: string): unknown {
   try {
     return JSON.parse(stripped);
   } catch (err) {
+    // The schema is written as a TypeScript interface, and some models fill
+    // its optional fields with a bare `undefined`, which JSON lacks. Read
+    // those as null (absent) rather than losing the whole classification.
+    const repaired = bareUndefinedAsNull(stripped);
+    if (repaired !== stripped) {
+      try {
+        return JSON.parse(repaired);
+      } catch {
+        // Fall through to the original error.
+      }
+    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`router output was not valid JSON: ${msg}`);
   }
 }
 
-const COUNT_WORDS = [
-  "zero",
-  "one",
-  "two",
-  "three",
-  "four",
-  "five",
-  "six",
-  "seven",
-  "eight",
-  "nine",
-  "ten",
-  "eleven",
-  "twelve",
-];
+/** `undefined` written as a value outside any string, replaced with `null`. */
+function bareUndefinedAsNull(text: string): string {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (inString) {
+      out += char;
+      if (char === "\\") {
+        out += text[i + 1] ?? "";
+        i += 1;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      out += char;
+      continue;
+    }
+    if (
+      text.startsWith("undefined", i) &&
+      !/[\w$]/.test(text[i + 9] ?? "") &&
+      /[:,[]\s*$/.test(out)
+    ) {
+      out += "null";
+      i += 8;
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
 
 /**
- * The router's position count. A request about a stock/bond mix keeps it only
- * when the request states it, as a number or as that many named tickers: the
- * router reads the two asset classes of "60/40 stock and bond" as 2 positions.
- * Any other request keeps the router's count, which also covers summed counts
- * ("three ETFs and two bonds") and counts carried from earlier turns.
+ * The router's position count. The router can read the two asset classes of
+ * "a stock and bond portfolio" as 2 positions, so on a request about a
+ * stock/bond mix a count of 2 stands only when the request names two tickers
+ * or states the count, or the router carried it from earlier context. Every
+ * other count is the router's reading of the request, including counts in
+ * words ("three stock ETFs and two bond ETFs", "a dozen funds").
  */
 function routerPositionCount(
   text: string,
   count: number | undefined,
   symbols: string[],
   namesStockBondMix: boolean,
+  countSource: SlotSource | undefined,
 ): number | undefined {
-  if (count === undefined || !namesStockBondMix || symbols.length === count) return count;
-  const word = COUNT_WORDS[count];
-  const stated = new RegExp(`\\b(?:${count}${word ? `|${word}` : ""})\\b`, "i");
-  return stated.test(text) ? count : undefined;
+  if (count !== 2 || !namesStockBondMix || symbols.length === count) return count;
+  if (countSource !== undefined && countSource !== "user" && countSource !== "default") {
+    return count;
+  }
+  return /\b(?:2|two|pair|couple)\b/i.test(text) ? count : undefined;
+}
+
+/**
+ * A router split the router says describes the portfolio being built: stock
+ * and bond shares in percent, summing to 100. A ratio about holdings the user
+ * already has, or any malformed split, is dropped rather than guessed at.
+ */
+function validStockBondSplit(raw: unknown): StockBondSplit | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { stocks, bonds, describes } = raw as Record<string, unknown>;
+  if (describes !== "requested_portfolio") return undefined;
+  if (typeof stocks !== "number" || typeof bonds !== "number") return undefined;
+  if (!Number.isFinite(stocks) || !Number.isFinite(bonds)) return undefined;
+  if (stocks < 0 || bonds < 0 || Math.abs(stocks + bonds - 100) > 0.5) return undefined;
+  return { stocks, bonds };
 }
 
 function validateEntities(raw: unknown): ExtractedEntities {
@@ -214,6 +269,8 @@ function validateEntities(raw: unknown): ExtractedEntities {
   if (typeof e.costBasis === "number") out.costBasis = e.costBasis;
   if (typeof e.shareQuantity === "number") out.shareQuantity = e.shareQuantity;
   if (typeof e.timeHorizon === "string") out.timeHorizon = e.timeHorizon;
+  const timeHorizonAppliesTo = knownAppliesTo(e.timeHorizonAppliesTo);
+  if (timeHorizonAppliesTo) out.timeHorizonAppliesTo = timeHorizonAppliesTo;
   if (
     typeof e.positionCount === "number" &&
     Number.isInteger(e.positionCount) &&
@@ -232,6 +289,10 @@ function validateEntities(raw: unknown): ExtractedEntities {
   }
   const assetScope = knownAssetScope(e.assetScope);
   if (assetScope) out.assetScope = assetScope;
+  const assetScopeAppliesTo = knownAppliesTo(e.assetScopeAppliesTo);
+  if (assetScopeAppliesTo) out.assetScopeAppliesTo = assetScopeAppliesTo;
+  const stockBondSplit = validStockBondSplit(e.stockBondSplit);
+  if (stockBondSplit) out.stockBondSplit = stockBondSplit;
   if (typeof e.riskProfile === "string") out.riskProfile = e.riskProfile;
   if (e.direction === "bullish" || e.direction === "bearish") out.direction = e.direction;
   if (typeof e.dteHint === "string") out.dteHint = e.dteHint;
@@ -305,14 +366,30 @@ export function postProcessRouterOutput(
   } else if (!hasContextBackedRiskSlot) {
     delete normalizedSlots.risk_profile;
   }
+  // This request's horizon: a horizon update with a different value is the
+  // lasting one in a turn like "from now on 10 years, but this one 6 months".
+  const requestHorizon =
+    authoritativeTimeHorizon ??
+    (typeof output.slots.time_horizon?.value === "string"
+      ? output.slots.time_horizon.value
+      : output.entities.timeHorizon);
+  const groundedSplit = splitStatedByUser(output.entities.stockBondSplit, text, inputContext);
+  if (output.entities.stockBondSplit && !groundedSplit) {
+    diagnostics.push({
+      code: "stock_bond_split_not_stated",
+      message: `dropped router split ${output.entities.stockBondSplit.stocks}/${output.entities.stockBondSplit.bonds}: the user's words do not state it`,
+    });
+  }
   let next: RouterOutput = {
     ...output,
     slots: normalizedSlots,
     preference_updates: output.preference_updates.filter(
       (update) =>
         (update.key !== "risk_profile" || extracted.riskProfile !== undefined) &&
-        (update.key !== "time_horizon" || isStableTimeHorizonPreference(text)) &&
-        (update.key !== "asset_scope" || extracted.assetScope !== undefined),
+        (update.key !== "time_horizon" ||
+          output.entities.timeHorizonAppliesTo === "future_requests" ||
+          isOtherHorizon(update.value, requestHorizon)) &&
+        (update.key !== "asset_scope" || output.entities.assetScopeAppliesTo === "future_requests"),
     ),
     entities: {
       ...output.entities,
@@ -329,10 +406,14 @@ export function postProcessRouterOutput(
           text,
           output.entities.positionCount,
           symbolsAfterAmbiguousFilter,
-          extracted.stockBondSplit !== undefined || namesStockBondClasses(text),
+          output.entities.stockBondSplit !== undefined || namesStockBondClasses(text),
+          output.slots.position_count?.source,
         ) ?? extracted.positionCount,
       maxSinglePositionPct: output.entities.maxSinglePositionPct ?? extracted.maxSinglePositionPct,
-      stockBondSplit: extracted.stockBondSplit,
+      // Only the router can tell which portfolio a ratio describes ("my 401k
+      // is 70/30, build me…") or whether a percentage is a per-position cap,
+      // and its split stands only when the user wrote those numbers.
+      stockBondSplit: groundedSplit,
       compareMetrics: mergeStringArrays(output.entities.compareMetrics, extracted.compareMetrics),
       direction: output.entities.direction ?? extracted.direction,
       optionStrategy: output.entities.optionStrategy ?? extracted.optionStrategy,
@@ -2060,10 +2141,43 @@ function isConversationalRiskPreferenceUpdate(
   return /\b(?:profile|risk|portfolio|position|invest|sizing)\b/i.test(`${text} ${priorText}`);
 }
 
-function isStableTimeHorizonPreference(text: string): boolean {
-  return /\b(?:i\s+(?:prefer|usually|typically|always)|my\s+(?:usual\s+)?(?:investment\s+)?horizon|remember\s+(?:that\s+)?my\s+horizon)\b/i.test(
+/**
+ * The router's split, kept only when the user's words in this turn or an
+ * earlier user turn state its numbers. Assistant turns do not count: a ratio
+ * the assistant described is not one the user asked for.
+ */
+function splitStatedByUser(
+  split: StockBondSplit | undefined,
+  text: string,
+  inputContext?: Pick<RouterInputContext, "priorTurns">,
+): StockBondSplit | undefined {
+  if (!split) return undefined;
+  const userTexts = [
     text,
-  );
+    ...(inputContext?.priorTurns ?? []).filter((turn) => turn.role === "user").map((t) => t.text),
+  ];
+  return isSplitStatedInText(split, userTexts) ? split : undefined;
+}
+
+function knownAppliesTo(raw: unknown): PreferenceAppliesTo | undefined {
+  return raw === "this_request" || raw === "future_requests" ? raw : undefined;
+}
+
+/**
+ * Whether a horizon update's value differs from this request's horizon,
+ * compared in one unit spelling ("3 years" = "3y", "6 months" = "6mo").
+ */
+function isOtherHorizon(value: unknown, requestHorizon: string | undefined): boolean {
+  if (typeof value !== "string" || requestHorizon === undefined) return false;
+  return horizonKey(value) !== horizonKey(requestHorizon);
+}
+
+function horizonKey(horizon: string): string {
+  return horizon
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "")
+    .replace(/years?$|yrs?$/, "y")
+    .replace(/months?$/, "mo");
 }
 
 function ensurePreferenceUpdate(

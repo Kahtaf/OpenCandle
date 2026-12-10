@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
+import { HttpError } from "../../../src/infra/http-client.js";
 import { InvalidSymbolError, SymbolDataError } from "../../../src/providers/errors.js";
 import {
   ExternalToolError,
   ExternalToolNotInstalled,
 } from "../../../src/providers/external-tool-error.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
+import {
+  type ProviderOutcome,
+  runWithProviderOutcomeLog,
+} from "../../../src/runtime/provider-outcomes.js";
 import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
 import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
 
@@ -205,5 +210,83 @@ describe("wrapProvider", () => {
       expect(new Date(staleResult.timestamp).getTime()).toBeGreaterThanOrEqual(cachedAt);
       expect(freshResult.stale).toBeUndefined();
     }
+  });
+});
+
+describe("wrapProvider outcome log", () => {
+  async function outcomesOf(fn: () => Promise<unknown>, provider = "coingecko") {
+    const log: ProviderOutcome[] = [];
+    await runWithProviderOutcomeLog(log, () => wrapProvider(provider, fn));
+    return log;
+  }
+
+  it("records a 429 as rate limited and any other failure as unavailable", async () => {
+    expect(
+      await outcomesOf(async () => {
+        throw new HttpError(429, "Too Many Requests", "");
+      }),
+    ).toEqual([
+      {
+        provider: "coingecko",
+        status: "rate_limited",
+        reason: "rate limited: HTTP 429 Too Many Requests",
+      },
+    ]);
+    expect(
+      await outcomesOf(async () => {
+        throw new Error("HTTP 503 Service Unavailable");
+      }),
+    ).toEqual([
+      { provider: "coingecko", status: "unavailable", reason: "HTTP 503 Service Unavailable" },
+    ]);
+  });
+
+  it("records a served call, including a stale cache serve, as ok", async () => {
+    expect(await outcomesOf(async () => ({ price: 1 }))).toEqual([
+      { provider: "coingecko", status: "ok" },
+    ]);
+  });
+
+  it("records nothing for a symbol the provider rejected", async () => {
+    expect(
+      await outcomesOf(async () => {
+        throw new InvalidSymbolError("XXFAKEXX", "yahoo");
+      }, "yahoo"),
+    ).toEqual([]);
+    expect(
+      await outcomesOf(async () => {
+        throw new SymbolDataError("XXFAKEXX", "yahoo", "no chart data returned");
+      }, "yahoo"),
+    ).toEqual([]);
+  });
+
+  it("records nothing for a missing local setup such as absent cookies", async () => {
+    expect(
+      await outcomesOf(async () => {
+        throw new ExternalToolNotInstalled("bird", "npm i -g bird");
+      }, "twitter"),
+    ).toEqual([]);
+  });
+
+  it("records the open circuit as unavailable", async () => {
+    const tracker = new ProviderTracker();
+    for (let i = 0; i < 5; i++) tracker.recordFailure("coingecko");
+    const log: ProviderOutcome[] = [];
+    await runWithProviderOutcomeLog(log, () =>
+      runWithProviderTracker(tracker, () => wrapProvider("coingecko", async () => 1)),
+    );
+    expect(log).toEqual([
+      { provider: "coingecko", status: "unavailable", reason: "provider_circuit_open" },
+    ]);
+  });
+
+  it("redacts and bounds a recorded reason", async () => {
+    const [outcome] = await outcomesOf(async () => {
+      throw new Error(
+        `GET https://api.example.com/v1?apikey=sk-live-abcdef1234567890 failed ${"x".repeat(500)}`,
+      );
+    });
+    expect(outcome.reason).not.toContain("sk-live-abcdef1234567890");
+    expect(outcome.reason?.length).toBeLessThanOrEqual(160);
   });
 });

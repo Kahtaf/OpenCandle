@@ -4,7 +4,16 @@ import {
 } from "../prompts/workflow-prompts.js";
 import type { OptionsScreenerSlots, SlotResolution } from "../routing/types.js";
 import type { WorkflowDefinition } from "../runtime/prompt-step.js";
-import { promptStep, userRequestSection } from "../runtime/prompt-step.js";
+import {
+  combineOutputValidations,
+  type PromptOutputValidation,
+  promptStep,
+  userRequestSection,
+} from "../runtime/prompt-step.js";
+import {
+  buildOptionRecommendationContract,
+  createOptionRecommendationValidation,
+} from "./option-recommendation.js";
 import {
   buildProtectivePutSizingContract,
   createProtectivePutValidation,
@@ -83,6 +92,38 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
 `
     : "";
 
+  // A held position (protective put or covered call) gets a validated record
+  // of the recommended contract, grounded in the fetched chains (#250). A
+  // catalyst alone does not show the user owns shares, so a catalyst-only call
+  // screen keeps main's prompt and no record.
+  const holdsShares =
+    s.optionStrategy === "covered_call" ||
+    s.costBasis !== undefined ||
+    s.shareQuantity !== undefined;
+  const recommendationStrategy = isProtectivePutContext
+    ? "protective_put"
+    : isCoveredCallContext && holdsShares
+      ? "covered_call"
+      : undefined;
+  const recommendationContract = recommendationStrategy
+    ? `\n${buildOptionRecommendationContract()}`
+    : "";
+  const validations: PromptOutputValidation[] = [
+    ...(recommendationStrategy
+      ? [
+          createOptionRecommendationValidation({
+            strategy: recommendationStrategy,
+            ownedSymbol: s.symbol,
+          }),
+        ]
+      : []),
+    ...(isProtectivePutContext && s.shareQuantity !== undefined
+      ? [createProtectivePutValidation(s.shareQuantity)]
+      : []),
+  ];
+  const outputValidation =
+    validations.length > 1 ? combineOutputValidations(...validations) : validations[0];
+
   return {
     workflowType: "options_screener",
     steps: [
@@ -108,7 +149,7 @@ If some or all of the option chain fetches returned "⚠ Options chain unavailab
 - If no chain data is usable at all, still produce a text response: reproduce the Assumptions block, state which expirations failed, and give actionable fallback guidance for the requested DTE instead of ranking nonexistent contracts. Do not promise to retry later. Never end the turn with only tool calls.
 ${coveredCallNoDataGuidance}
 ${coveredCallFallback}
-${protectivePutFallback}
+${protectivePutFallback}${recommendationContract}
 
 Length constraints:
 - Max 1 sentence explaining the #1 pick.
@@ -119,9 +160,7 @@ ${userRequestSection(userRequest)}`,
         {
           requiredInputs: ["option_chain"],
           expectedOutputs: ["ranked_contracts"],
-          ...(isProtectivePutContext && s.shareQuantity !== undefined
-            ? { outputValidation: createProtectivePutValidation(s.shareQuantity) }
-            : {}),
+          ...(outputValidation ? { outputValidation } : {}),
         },
       ),
     ],

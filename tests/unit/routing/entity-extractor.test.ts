@@ -513,29 +513,3 @@ describe("extractBudget (exported for clarification parsing)", () => {
     expect(extractBudget("I'm aggressive")).toBeUndefined();
   });
 });
-
-describe("stock/bond split extraction", () => {
-  it.each([
-    ["Build me a $50k 60/40 stock and bond portfolio", { stocks: 60, bonds: 40 }],
-    ["Build me an 80/20 stocks and bonds portfolio for $50k", { stocks: 80, bonds: 20 }],
-    ["Build me an 80/20 portfolio with $50k", { stocks: 80, bonds: 20 }],
-    ["Make it 70% stocks 30% bonds, $25k total", { stocks: 70, bonds: 30 }],
-    ["$40k split 30% in bonds and 70% in stocks", { stocks: 70, bonds: 30 }],
-    ["A 40/60 bond/stock mix for $10k", { stocks: 60, bonds: 40 }],
-    ["Stocks and bonds 75/25, $30k", { stocks: 75, bonds: 25 }],
-    ["$20k: 50% US stocks, 20% international stocks, 30% bonds", { stocks: 70, bonds: 30 }],
-    ["A 65/35 equity and fixed income portfolio, $15k", { stocks: 65, bonds: 35 }],
-  ])("captures the split in %s", (text, split) => {
-    expect(extractEntities(text).stockBondSplit).toEqual(split);
-  });
-
-  it.each([
-    "Build a $10k portfolio split 50/50 between AAPL and MSFT",
-    "Build a $10k 50/50 portfolio of AAPL and MSFT",
-    "Build a $10k portfolio with 60% stocks, 30% bonds and 10% cash",
-    "Build a $10k portfolio with at least 40% bonds",
-    "Build a $10k portfolio of 6 positions, max 20% per position",
-  ])("captures no stock/bond split in %s", (text) => {
-    expect(extractEntities(text).stockBondSplit).toBeUndefined();
-  });
-});

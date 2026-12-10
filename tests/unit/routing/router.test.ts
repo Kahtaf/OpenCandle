@@ -6,7 +6,11 @@ import {
   ROUTE_CAPABILITY_MANIFEST,
   TOOL_BUNDLE_TOOLS,
 } from "../../../src/routing/index.js";
-import { route, validateRouterOutput } from "../../../src/routing/router.js";
+import {
+  postProcessRouterOutput,
+  route,
+  validateRouterOutput,
+} from "../../../src/routing/router.js";
 import { ASSET_SCOPES, buildRouterPrompt } from "../../../src/routing/router-prompt.js";
 import type {
   RouterInputContext,
@@ -1484,7 +1488,7 @@ describe("route()", () => {
         JSON.stringify({
           routeKind: "workflow_dispatch",
           workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 20000 },
+          entities: { symbols: [], budget: 20000, assetScopeAppliesTo: "future_requests" },
           slots: {
             budget: { value: 20000, source: "user", confidence: "high" },
             asset_scope: { value: "etf_only", source: "user", confidence: "high" },
@@ -1520,7 +1524,11 @@ describe("route()", () => {
         JSON.stringify({
           routeKind: "workflow_dispatch",
           workflow: "compare_assets",
-          entities: { symbols: ["VOO", "SCHD"] },
+          entities: {
+            symbols: ["VOO", "SCHD"],
+            assetScope: "etf_focused",
+            assetScopeAppliesTo: "future_requests",
+          },
           slots: {
             symbols: { value: ["VOO", "SCHD"], source: "user", confidence: "high" },
           },
@@ -2407,6 +2415,26 @@ describe("buildRouterPrompt", () => {
     );
     expect(prompt).toMatch(/from the kinds of instruments the user asks for, not the words used/);
     expect(prompt).toMatch(/a stock or bond ETF is a fund, not an individual stock/);
+  });
+
+  it("asks the router for the split of the portfolio being built, not of other holdings or caps (#374)", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    expect(prompt).toContain(
+      'stockBondSplit?: { stocks: number; bonds: number; describes: "requested_portfolio" | "existing_holdings" }',
+    );
+    expect(prompt).toMatch(/"requested_portfolio" only for[^\n]*portfolio this turn asks to build/);
+    expect(prompt).toMatch(/"existing_holdings" when the ratio describes[^\n]*already has/);
+    expect(prompt).toMatch(/caps each position[^\n]*maxSinglePositionPct, not a split/);
+  });
+
+  it("tells the router that naming asset classes is not a position count (#374)", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    expect(prompt).toMatch(/positionCount[^\n]*not the number of asset classes/);
+  });
+
+  it("tells the router a scope that describes only this request is not a lasting preference (#374)", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    expect(prompt).toMatch(/changes the one being discussed, scopes only that request/);
   });
 
   it("asks the router to preserve compare metrics such as macro hedge intent", () => {
@@ -4370,14 +4398,134 @@ describe("portfolio asset scope from the router classification", () => {
     expect(result.entities.assetScope).toBe(scope);
   });
 
-  it("carries the stock/bond split the user stated into the portfolio entities", async () => {
+  it("carries the stock/bond split the router reads for the portfolio being built (#374)", async () => {
     const result = await portfolioRoute("Build me a $50k 60/40 stock and bond portfolio", {
       symbols: [],
       budget: 50000,
       assetScope: "stocks_and_etfs",
+      stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
     });
 
     expect(result.entities.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+  });
+
+  it.each([
+    "My 401k is 70/30 stocks and bonds, build me a $20k taxable portfolio",
+    "Build me a $20k portfolio with no more than 10% in any stock, 90% bonds",
+  ])(
+    "takes no split from the text when the router reads none for the portfolio being built: %s (#374)",
+    async (text) => {
+      const result = await portfolioRoute(text, { symbols: [], budget: 20000 });
+
+      expect(result.entities.stockBondSplit).toBeUndefined();
+    },
+  );
+
+  it("drops a split the router says describes holdings the user already has (#374)", async () => {
+    const result = await portfolioRoute(
+      "My 401k is 70/30 stocks and bonds, build me a $20k taxable portfolio",
+      {
+        symbols: [],
+        budget: 20000,
+        stockBondSplit: { stocks: 70, bonds: 30, describes: "existing_holdings" },
+      },
+    );
+
+    expect(result.entities.stockBondSplit).toBeUndefined();
+  });
+
+  it.each([
+    [{ stocks: 70, bonds: 20, describes: "requested_portfolio" }],
+    [{ stocks: -10, bonds: 110, describes: "requested_portfolio" }],
+    [{ stocks: "60", bonds: "40", describes: "requested_portfolio" }],
+    [{ stocks: 60, describes: "requested_portfolio" }],
+    [{ stocks: 60, bonds: 40 }],
+    ["60/40"],
+  ])("drops a router split that is not two shares summing to 100%%: %j (#374)", async (split) => {
+    const result = await portfolioRoute("Build me a $50k 60/40 stock and bond portfolio", {
+      symbols: [],
+      budget: 50000,
+      stockBondSplit: split,
+    });
+
+    expect(result.entities.stockBondSplit).toBeUndefined();
+  });
+
+  it.each([
+    ["Build a $30k 60/40 portfolio of three stock ETFs and two bond ETFs", 5],
+    ["Build me a $50k 60/40 stock and bond portfolio of a dozen funds", 12],
+  ])(
+    "keeps the router's count on a split request that states it in words: %s (#374)",
+    async (text, routerCount) => {
+      const result = await portfolioRoute(text, {
+        symbols: [],
+        budget: 30000,
+        positionCount: routerCount,
+        stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
+      });
+
+      expect(result.entities.positionCount).toBe(routerCount);
+    },
+  );
+
+  it("keeps a count the router carries from an earlier turn into a split request (#374)", async () => {
+    const result = await route(
+      {
+        ...BASE_INPUT,
+        text: "Make it 60/40 stocks and bonds",
+        priorTurns: [{ role: "user", text: "Build me a $50k portfolio of 5 ETFs" }],
+      },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "portfolio_builder",
+          entities: {
+            symbols: [],
+            budget: 50000,
+            positionCount: 5,
+            stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
+          },
+          slots: {
+            position_count: { value: 5, source: "prior_context", confidence: "high" },
+          },
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "portfolio follow-up",
+        }),
+      ),
+    );
+
+    expect(result.entities.positionCount).toBe(5);
+  });
+
+  it("keeps a count of two the router carries from an earlier turn (#374)", async () => {
+    const result = await route(
+      {
+        ...BASE_INPUT,
+        text: "Make it 60/40 stocks and bonds",
+        priorTurns: [{ role: "user", text: "Build me a $50k portfolio of a pair of ETFs" }],
+      },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "portfolio_builder",
+          entities: {
+            symbols: [],
+            budget: 50000,
+            positionCount: 2,
+            stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
+          },
+          slots: {
+            position_count: { value: 2, source: "prior_context", confidence: "high" },
+          },
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "portfolio follow-up",
+        }),
+      ),
+    );
+
+    expect(result.entities.positionCount).toBe(2);
   });
 
   it.each([
@@ -4476,10 +4624,42 @@ describe("portfolio asset scope from the router classification", () => {
   );
 
   it.each([
+    ["Build me a $10k crypto-only portfolio, no ETFs", "crypto_only"],
+    ["Build a $10k portfolio of ETFs but no crypto", "etf_focused"],
+    ["Give me a $10k portfolio of individual stocks", "stocks_only"],
+    ["Put $10k in index funds for retirement", "fund_focused"],
+  ])(
+    "does not save the asset scope of a one-off request as a preference: %s (#374)",
+    async (text, scope) => {
+      const result = await route(
+        { ...BASE_INPUT, text },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "portfolio_builder",
+            entities: { symbols: [], budget: 10000, assetScope: scope },
+            slots: {},
+            preference_updates: [
+              { key: "asset_scope", value: scope, confidence: "high", source: "inferred" },
+            ],
+            missing_required: [],
+            reasoning: "one-off scoped portfolio",
+          }),
+        ),
+      );
+
+      expect(result.entities.assetScope).toBe(scope);
+      expect(result.preference_updates).toEqual([]);
+    },
+  );
+
+  it.each([
     ["I prefer ETFs", "etf_focused"],
     ["I like ETFs", "etf_focused"],
     ["I only want ETFs", "etf_focused"],
     ["I mostly invest in index funds", "fund_focused"],
+    ["I only want crypto in my portfolios", "crypto_only"],
+    ["I prefer individual stocks over funds", "stocks_only"],
   ])("saves an asset scope preference the user states: %s", async (text, scope) => {
     const update = { key: "asset_scope", value: scope, confidence: "high", source: "inferred" };
     const result = await route(
@@ -4487,7 +4667,7 @@ describe("portfolio asset scope from the router classification", () => {
       fixedClient(
         JSON.stringify({
           routeKind: "pass_through",
-          entities: { symbols: [] },
+          entities: { symbols: [], assetScope: scope, assetScopeAppliesTo: "future_requests" },
           slots: {},
           preference_updates: [update],
           missing_required: [],
@@ -4497,5 +4677,337 @@ describe("portfolio asset scope from the router classification", () => {
     );
 
     expect(result.preference_updates).toEqual([update]);
+  });
+});
+
+describe("router JSON parsing boundary (#374 verifier)", () => {
+  const ENTITIES_WITH_UNDEFINED = `{
+  "routeKind": "workflow_dispatch",
+  "workflow": "portfolio_builder",
+  "entities": {
+    "symbols": [],
+    "budget": 10000,
+    "timeHorizon": undefined,
+    "stockBondSplit": { "stocks": 60, "bonds": 40, "describes": "requested_portfolio" },
+    "riskProfile": undefined
+  },
+  "slots": { "budget": { "value": 10000, "source": "user", "confidence": "high" } },
+  "preference_updates": [],
+  "missing_required": [],
+  "tool_bundles": ["core_market"],
+  "diagnostics": undefined,
+  "reasoning": "timeHorizon: undefined in the text stays as written"
+}`;
+
+  it("reads a bare undefined value as an absent field instead of failing the parse", () => {
+    const out = validateRouterOutput(ENTITIES_WITH_UNDEFINED);
+
+    expect(out.workflow).toBe("portfolio_builder");
+    expect(out.entities.budget).toBe(10000);
+    expect(out.entities.timeHorizon).toBeUndefined();
+    expect(out.entities.riskProfile).toBeUndefined();
+    expect(out.entities.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+    expect(out.tool_bundles).toEqual(["core_market"]);
+    expect(out.reasoning).toBe("timeHorizon: undefined in the text stays as written");
+  });
+
+  it("routes the turn instead of falling back when the model writes undefined", async () => {
+    const result = await route(
+      { ...BASE_INPUT, text: "Build me a $10k 60/40 stock and bond portfolio" },
+      fixedClient(ENTITIES_WITH_UNDEFINED),
+    );
+
+    expect(result.routeKind).toBe("workflow_dispatch");
+    expect(result.workflow).toBe("portfolio_builder");
+  });
+
+  it("still rejects text that is not JSON for other reasons", () => {
+    expect(() => validateRouterOutput('{"routeKind": agent_task}')).toThrow(/not valid JSON/);
+  });
+
+  it("tells the router to omit optional fields it has no value for", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    expect(prompt).toMatch(/omit[^\n]*optional field/i);
+    expect(prompt).toMatch(/never write undefined/i);
+  });
+});
+
+describe("lasting asset-scope and horizon preferences from the router (#374 verifier)", () => {
+  function preferenceRoute(text: string, entities: Record<string, unknown>, updates: unknown[]) {
+    return route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "agent_task",
+          entities: { symbols: [], ...entities },
+          slots: {},
+          preference_updates: updates,
+          missing_required: [],
+          reasoning: "preference turn",
+        }),
+      ),
+    );
+  }
+  const scopeUpdate = (value: string) => ({
+    key: "asset_scope",
+    value,
+    confidence: "high",
+    source: "inferred",
+  });
+
+  it.each([
+    "from now on only ETFs",
+    "From now on, only use ETFs when you build my portfolios",
+    "Going forward I want ETF-only portfolios",
+  ])("saves an asset scope the router marks as lasting: %s", async (text) => {
+    const result = await preferenceRoute(
+      text,
+      { assetScope: "etf_focused", assetScopeAppliesTo: "future_requests" },
+      [scopeUpdate("etf_focused")],
+    );
+
+    expect(result.preference_updates).toEqual([scopeUpdate("etf_focused")]);
+  });
+
+  it.each([
+    "from now on only ETFs",
+    'My friend said "from now on only buy crypto" — is that good advice?',
+  ])(
+    "saves no scope the router emitted no update for, even when it marks it lasting: %s",
+    async (text) => {
+      const result = await preferenceRoute(
+        text,
+        { assetScope: "crypto_only", assetScopeAppliesTo: "future_requests" },
+        [],
+      );
+
+      expect(result.preference_updates).toEqual([]);
+    },
+  );
+
+  it("saves no horizon the router emitted no update for, even when it marks it lasting", async () => {
+    const result = await preferenceRoute(
+      "Going forward, assume I invest for ten years",
+      { timeHorizon: "10y", timeHorizonAppliesTo: "future_requests" },
+      [],
+    );
+
+    expect(result.preference_updates).toEqual([]);
+  });
+
+  it.each([
+    "I like this, but make it crypto-only",
+    "I love crypto. Build me a $5k crypto-only portfolio",
+    "I prefer a crypto-only portfolio for this one",
+  ])("does not save a scope the router marks as this request only: %s", async (text) => {
+    const result = await preferenceRoute(
+      text,
+      { assetScope: "crypto_only", assetScopeAppliesTo: "this_request" },
+      [scopeUpdate("crypto_only")],
+    );
+
+    expect(result.entities.assetScope).toBe("crypto_only");
+    expect(result.preference_updates).toEqual([]);
+  });
+
+  it("does not save an asset scope update when the router does not say it is lasting", async () => {
+    const result = await preferenceRoute("I prefer ETFs", { assetScope: "etf_focused" }, [
+      scopeUpdate("etf_focused"),
+    ]);
+
+    expect(result.preference_updates).toEqual([]);
+  });
+
+  it.each([
+    ["future_requests", "10y"],
+    ["this_request", "6mo"],
+    ["this_request", "6 months"],
+  ])(
+    "keeps a horizon update that differs from this request's horizon (marked %s, entity %s)",
+    async (appliesTo, entityHorizon) => {
+      const update = { key: "time_horizon", value: "10y", confidence: "high", source: "inferred" };
+      const result = await preferenceRoute(
+        "From now on my horizon is 10 years, but this one is for 6 months",
+        { timeHorizon: entityHorizon, timeHorizonAppliesTo: appliesTo },
+        [update],
+      );
+
+      expect(result.entities.timeHorizon).not.toBe("10y");
+      expect(result.preference_updates).toEqual([update]);
+    },
+  );
+
+  it("drops an unmarked horizon update when this request states no horizon", async () => {
+    const update = { key: "time_horizon", value: "10y", confidence: "high", source: "inferred" };
+    const result = await preferenceRoute("What horizon do you have saved for me?", {}, [update]);
+
+    expect(result.preference_updates).toEqual([]);
+  });
+
+  it("does not keep a this-request horizon update written in other units", async () => {
+    const update = {
+      key: "time_horizon",
+      value: "3 years",
+      confidence: "high",
+      source: "inferred",
+    };
+    const result = await preferenceRoute(
+      "Build me a $10k portfolio for a 3 year horizon",
+      { timeHorizon: "3y", timeHorizonAppliesTo: "this_request" },
+      [update],
+    );
+
+    expect(result.preference_updates).toEqual([]);
+  });
+
+  it("saves a time horizon the router marks as lasting", async () => {
+    const update = { key: "time_horizon", value: "10y", confidence: "high", source: "inferred" };
+    const result = await preferenceRoute(
+      "Going forward, assume I invest for ten years",
+      { timeHorizon: "10y", timeHorizonAppliesTo: "future_requests" },
+      [update],
+    );
+
+    expect(result.preference_updates).toEqual([update]);
+  });
+
+  it("does not save a time horizon the router marks as this request only", async () => {
+    const update = { key: "time_horizon", value: "6mo", confidence: "high", source: "inferred" };
+    const result = await preferenceRoute(
+      "I usually hold for years, but price this trade for six months",
+      { timeHorizon: "6mo", timeHorizonAppliesTo: "this_request" },
+      [update],
+    );
+
+    expect(result.preference_updates).toEqual([]);
+  });
+
+  it("asks the router whether a scope or horizon is a lasting preference", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    expect(prompt).toContain('assetScopeAppliesTo?: "this_request" | "future_requests"');
+    expect(prompt).toContain('timeHorizonAppliesTo?: "this_request" | "future_requests"');
+    expect(prompt).toMatch(/asset_scope only when assetScopeAppliesTo is "future_requests"/);
+    expect(prompt).toMatch(/time_horizon only when timeHorizonAppliesTo is "future_requests"/);
+  });
+});
+
+describe("router split grounding in the user's words (#374 verifier)", () => {
+  function splitRoute(
+    text: string,
+    split: { stocks: number; bonds: number },
+    priorTurns: RouterInputContext["priorTurns"] = [],
+  ) {
+    return route(
+      { ...BASE_INPUT, text, priorTurns },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "portfolio_builder",
+          entities: {
+            symbols: [],
+            budget: 40000,
+            stockBondSplit: { ...split, describes: "requested_portfolio" },
+          },
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "portfolio request",
+        }),
+      ),
+    );
+  }
+
+  it.each([
+    ["Build me a $40k stock and bond portfolio with a dozen funds", { stocks: 50, bonds: 50 }],
+    ["Build me a $40k stock and bond portfolio", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k 70/30 stock and bond portfolio", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k portfolio, 60% stocks", { stocks: 60, bonds: 40 }],
+    [
+      "Build a $10k stock and bond portfolio, and also explain a 60/40 put spread",
+      { stocks: 60, bonds: 40 },
+    ],
+    ["Build me a $40k 40/60 stocks/bonds portfolio", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k portfolio, 40% stocks and 60% bonds", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k 60/40 portfolio", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k stock/bond portfolio, 70/30", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k 60/40 stocks/equities portfolio", { stocks: 60, bonds: 40 }],
+    [
+      "Build me a $40k portfolio with no more than 10% in any stock, 90% bonds",
+      { stocks: 10, bonds: 90 },
+    ],
+  ])("drops a split whose numbers the user did not state: %s", async (text, split) => {
+    const result = await splitRoute(text, split);
+
+    expect(result.entities.stockBondSplit).toBeUndefined();
+    expect(result.diagnostics.map((d) => d.code)).toContain("stock_bond_split_not_stated");
+  });
+
+  it.each([
+    ["Build me a $40k 60/40 stock and bond portfolio", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k bond/stock portfolio, 40/60", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k 60-40 stocks and bonds portfolio", { stocks: 60, bonds: 40 }],
+    ["I want a $40k portfolio, 70% stocks and 30% bonds", { stocks: 70, bonds: 30 }],
+    ["$40k: 75 percent equities, 25 percent fixed income", { stocks: 75, bonds: 25 }],
+    ["Build me a $40k sixty/forty stock and bond portfolio", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k portfolio, half stocks and half bonds", { stocks: 50, bonds: 50 }],
+    ["Build me a $40k 40/60 stocks/bonds portfolio", { stocks: 40, bonds: 60 }],
+    [
+      "Build me a $40k portfolio, eighty-five percent stocks and fifteen percent bonds",
+      { stocks: 85, bonds: 15 },
+    ],
+    ["Build me a $40k 60/40 portfolio of stocks and bonds", { stocks: 60, bonds: 40 }],
+    ["Build me a $40k portfolio split evenly between stocks and bonds", { stocks: 50, bonds: 50 }],
+  ])("keeps a split the user stated: %s", async (text, split) => {
+    const result = await splitRoute(text, split);
+
+    expect(result.entities.stockBondSplit).toEqual(split);
+  });
+
+  it("keeps a split stated in an earlier user turn about the same portfolio", async () => {
+    const result = await splitRoute(
+      "Same thing but with three stock ETFs and two bond ETFs",
+      { stocks: 60, bonds: 40 },
+      [
+        { role: "user", text: "Build me a $40k 60/40 stock and bond portfolio" },
+        { role: "assistant", text: "Here is the portfolio." },
+      ],
+    );
+
+    expect(result.entities.stockBondSplit).toEqual({ stocks: 60, bonds: 40 });
+  });
+
+  it("grounds a split in this turn's words when there is no conversation context", () => {
+    const output = validateRouterOutput(
+      JSON.stringify({
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: {
+          symbols: [],
+          stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
+        },
+        slots: {},
+        preference_updates: [],
+        missing_required: [],
+        reasoning: "portfolio request",
+      }),
+    );
+
+    expect(
+      postProcessRouterOutput("Build a 60/40 stock and bond portfolio", output).entities
+        .stockBondSplit,
+    ).toEqual({ stocks: 60, bonds: 40 });
+  });
+
+  it("does not ground a split in numbers only the assistant wrote", async () => {
+    const result = await splitRoute(
+      "Same thing but with a dozen funds",
+      { stocks: 60, bonds: 40 },
+      [
+        { role: "user", text: "Build me a $40k stock and bond portfolio" },
+        { role: "assistant", text: "This draft is roughly 60/40 stocks and bonds." },
+      ],
+    );
+
+    expect(result.entities.stockBondSplit).toBeUndefined();
   });
 });

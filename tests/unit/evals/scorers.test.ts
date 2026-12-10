@@ -320,6 +320,32 @@ describe("extractFinancialNumbers", () => {
     expect(extractFinancialNumbers("2.47% declining")).toEqual([2.47]);
   });
 
+  it("does not re-emit a signed percent unsigned when a metric label precedes it", () => {
+    expect(extractFinancialNumbers("return of 2.47% decrease")).toEqual([-2.47]);
+    expect(extractFinancialNumbers("1-day return of 2.47% decrease")).toEqual([-2.47]);
+    expect(extractFinancialNumbers("return of −2.47%")).toEqual([-2.47]);
+    expect(extractFinancialNumbers("a decline of 2.47% and a return of 2.47%")).toEqual([
+      -2.47, 2.47,
+    ]);
+  });
+
+  it("reads a comma-grouped percent whole, with or without a metric label", () => {
+    expect(extractFinancialNumbers("return of 1,000%")).toEqual([1000]);
+    expect(extractFinancialNumbers("return of -1,250.5%")).toEqual([-1250.5]);
+    expect(extractFinancialNumbers("up 1,000%")).toEqual([1000]);
+    expect(extractFinancialNumbers("a 1,250.5% decline")).toEqual([-1250.5]);
+  });
+
+  it("keeps a metric value next to a percent that is not a grouped number", () => {
+    // "12,5%" is not a grouped number: the percent reads 5, the metric 12.
+    expect(extractFinancialNumbers("return of 12,5%")).toEqual([5, 12]);
+  });
+
+  it("does not re-emit a currency amount or compact magnitude through a metric label", () => {
+    expect(extractFinancialNumbers("drawdown of -3.68T")).toEqual([-3.68e12]);
+    expect(extractFinancialNumbers("margin of 12% and P/E of 28.5")).toEqual([12, 28.5]);
+  });
+
   it("signs a trailing change noun directly after the percent", () => {
     expect(extractFinancialNumbers("The stock had a 2.47% decrease")).toEqual([-2.47]);
     expect(extractFinancialNumbers("The stock had a 2.47% decline")).toEqual([-2.47]);

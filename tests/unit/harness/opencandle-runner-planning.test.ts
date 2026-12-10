@@ -827,3 +827,105 @@ describe("OpenCandle harness option quote freshness checks", () => {
     expect(chainRecord?.gaps).toEqual([]);
   });
 });
+
+describe("OpenCandle harness planning evidence in a multi-prompt run", () => {
+  const undisclosed =
+    "Bottom line: buy the $210 call for $4.80 per share ($480 per contract). " +
+    "Main risk: the premium can be lost. Source: Yahoo options chain. IV rank is not available. Verify with your broker before trading.";
+
+  const chainCall = (result: unknown, symbol = "AAPL"): ToolCallTrace => ({
+    name: "get_option_chain",
+    args: { symbol },
+    result,
+    isError: false,
+    durationMs: 5,
+  });
+
+  /** Two prompts, both routed to `symbols`; prompt 1's answer is the one scored. */
+  function twoPromptTrace(
+    earlier: ToolCallTrace,
+    later: ToolCallTrace[],
+    symbols: string[] = ["AAPL"],
+  ): AgentTrace {
+    const base = planningTrace({
+      prompt: "Which AAPL call should I buy for next month?",
+      taskFamily: "options_strategy",
+      commitmentMode: "decision",
+      answerContractId: "options_strategy",
+      evidencePlanId: "placeholder_options_strategy",
+      structuredCheckIds: [
+        "required_evidence_present",
+        "freshness_disclosed",
+        "data_gap_disclosed",
+      ],
+      toolCalls: [{ ...earlier, promptIndex: 0 }, ...later.map((c) => ({ ...c, promptIndex: 1 }))],
+      finalText: undisclosed,
+    });
+    const first = base.customEntries?.[0];
+    const route = first
+      ? { ...first, data: { ...(first.data as object), entities: { symbols } } }
+      : undefined;
+    return {
+      ...base,
+      customEntries: route
+        ? [
+            { ...route, promptIndex: 0 },
+            { ...route, timestamp: "2026-05-24T00:05:00.000Z", promptIndex: 1 },
+          ]
+        : [],
+    };
+  }
+
+  it("carries an earlier prompt's chain for a routed symbol the scored prompt did not refetch", async () => {
+    // Prompt 1 fetches nothing and quotes $4.80 from prompt 0's after-hours chain.
+    const stale = await optionChainToolResult(afterHoursFixture);
+    const trace = toEvalTrace(twoPromptTrace(chainCall(stale), []));
+
+    expect(failureIds(trace)).toContain("data_gap_disclosed");
+  });
+
+  it("matches a routed share-class symbol to a chain recorded with the other separator", async () => {
+    const stale = await optionChainToolResult(afterHoursFixture, "BRK-B");
+    // The fixture is an AAPL chain; report it as the BRK-B chain it stands in for.
+    (stale.details as { symbol: string }).symbol = "BRK-B";
+    const trace = toEvalTrace(twoPromptTrace(chainCall(stale, "BRK-B"), [], ["BRK.B"]));
+
+    expect(failureIds(trace)).toContain("data_gap_disclosed");
+  });
+
+  it("does not carry an earlier prompt's chain for a symbol the scored prompt is not routed to", async () => {
+    const stale = await optionChainToolResult(afterHoursFixture);
+    const trace = toEvalTrace(twoPromptTrace(chainCall(stale), [], ["MSFT"]));
+
+    expect(failureIds(trace)).not.toContain("data_gap_disclosed");
+  });
+
+  it("does not score an earlier prompt's stale chain against the later prompt's answer", async () => {
+    const stale = await optionChainToolResult(afterHoursFixture);
+    const live = await optionChainToolResult(regularFixture);
+    const trace = toEvalTrace(twoPromptTrace(chainCall(stale), [chainCall(live)]));
+
+    expect(failureIds(trace)).not.toContain("data_gap_disclosed");
+    const chainGaps = trace.planning?.evidenceRecords
+      .filter((record) => record.source.toolName === "get_option_chain")
+      .flatMap((record) => record.gaps);
+    expect(chainGaps).toEqual([]);
+  });
+
+  it("does not carry an earlier prompt's provider gap into the later prompt's evidence", async () => {
+    const live = await optionChainToolResult(regularFixture);
+    const trace = toEvalTrace(
+      twoPromptTrace(alphaVantageCredentialError, [
+        { name: "get_option_chain", args: { symbol: "AAPL" }, result: live, durationMs: 5 },
+      ]),
+    );
+
+    const tools = trace.planning?.evidenceRecords.map((record) => record.source.toolName);
+    expect(tools).not.toContain("get_fundamentals");
+    // The full tool-call list on the trace is unchanged.
+    expect(trace.toolCalls.map((call) => call.name)).toEqual([
+      "get_fundamentals",
+      "get_option_chain",
+    ]);
+  });
+});

@@ -17,6 +17,12 @@ vi.mock("../../../src/index.js", () => ({
   createOpenCandleSession: createOpenCandleSessionMock,
 }));
 
+/** Pi session stats for a fake session that made no model calls. */
+const NO_USAGE_STATS = {
+  tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  cost: 0,
+};
+
 describe("OpenCandle harness runner helpers", () => {
   it("drains only opencandle custom entries in append order", () => {
     const sm = SessionManager.inMemory();
@@ -150,6 +156,7 @@ describe("runOpenCandleSession", () => {
         });
       }),
       dispose: vi.fn(),
+      getSessionStats: () => NO_USAGE_STATS,
       sessionManager: {
         getEntries: () => [],
       },
@@ -206,6 +213,7 @@ describe("runOpenCandleSession", () => {
         });
       }),
       dispose: vi.fn(),
+      getSessionStats: () => NO_USAGE_STATS,
       sessionManager: importedSessionManager,
     };
     createOpenCandleSessionMock.mockResolvedValue({ session });
@@ -250,6 +258,7 @@ describe("runOpenCandleSession", () => {
         });
       }),
       dispose: vi.fn(),
+      getSessionStats: () => NO_USAGE_STATS,
       sessionManager: {
         getEntries: () => [
           {
@@ -327,6 +336,7 @@ describe("runOpenCandleSession", () => {
         });
       }),
       dispose: vi.fn(),
+      getSessionStats: () => NO_USAGE_STATS,
       sessionManager: {
         getEntries: () => entries,
       },
@@ -386,6 +396,7 @@ describe("runOpenCandleSession", () => {
         });
       }),
       dispose: vi.fn(),
+      getSessionStats: () => NO_USAGE_STATS,
       sessionManager: { getEntries: () => [] },
     };
     createOpenCandleSessionMock.mockImplementation(

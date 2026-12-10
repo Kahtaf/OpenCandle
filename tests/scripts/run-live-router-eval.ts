@@ -17,6 +17,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Usage } from "@earendil-works/pi-ai";
 import { type Api, getModel, type Model } from "@earendil-works/pi-ai/compat";
 import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { loadEnv } from "../../src/config.js";
@@ -30,6 +31,12 @@ import {
   writeCompletionReport,
 } from "../evals/completion-report.js";
 import { stripNonContract } from "../evals/router-live-contract.js";
+import {
+  buildUsageSidecar,
+  routerCallsEntry,
+  type UsageSidecarEntry,
+  writeUsageSidecar,
+} from "../evals/usage.js";
 
 interface RouterFixture {
   input: string;
@@ -91,10 +98,15 @@ async function main(): Promise<void> {
   const modelRuntime = await ModelRuntime.create();
   const modelRegistry = new ModelRegistry(modelRuntime);
   const model = resolveRouterModel(modelRuntime, modelRegistry);
+  // Every router response reports its usage here; each fixture takes the
+  // responses its own route() call produced, retries included.
+  let fixtureUsages: Usage[] = [];
   const client = createPiAiRouterClient(
     model,
     modelRuntime.completeSimple.bind(modelRuntime) as Parameters<typeof createPiAiRouterClient>[1],
+    { onUsage: (usage) => fixtureUsages.push(usage) },
   );
+  const usageEntries: UsageSidecarEntry[] = [];
 
   const fixtures = loadFixtures();
   const latencies: number[] = [];
@@ -110,6 +122,7 @@ async function main(): Promise<void> {
   for (const { name, data } of fixtures) {
     const start = Date.now();
     let result: RouterOutput;
+    fixtureUsages = [];
     try {
       result = await route(
         {
@@ -122,6 +135,7 @@ async function main(): Promise<void> {
         client,
       );
     } catch (err) {
+      usageEntries.push(routerCallsEntry(name, fixtureUsages));
       const reason = err instanceof Error ? err.message : String(err);
       failures.push({
         name,
@@ -133,6 +147,7 @@ async function main(): Promise<void> {
     }
     const elapsed = Date.now() - start;
     latencies.push(elapsed);
+    usageEntries.push(routerCallsEntry(name, fixtureUsages));
 
     const contract = {
       slotKeys: Object.keys(data.expectedRouterOutput.slots ?? {}),
@@ -178,6 +193,8 @@ async function main(): Promise<void> {
     }),
   );
   if (completionPath) console.log(`Completion report: ${completionPath}`);
+  const usagePath = writeUsageSidecar(buildUsageSidecar("router-live", usageEntries));
+  if (usagePath) console.log(`Usage sidecar: ${usagePath}`);
 
   if (passRate < 1.0) {
     process.exitCode = 1;
