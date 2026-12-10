@@ -40,6 +40,17 @@ export const MODEL_FAILURE_PROMPT = "Answer about NVDA on a model this key canno
 /** The compare workflow's final (second) step answer. */
 export const COMPARE_VERDICT_TEXT =
   "Comparison verdict: AAPL at $189.42 versus MSFT in this fixture comparison.";
+/** Builds up chat history so Pi's compaction has an earlier turn to summarize. */
+export const OVERFLOW_SETUP_PROMPT = "Explain diversification before this chat grows long.";
+export const OVERFLOW_SETUP_ANSWER = Array.from(
+  { length: 16 },
+  () => "Diversification spreads risk across many holdings so one loss hurts less.",
+).join(" ");
+/** Its first model reply is a silent context overflow: an empty STOP over the window. */
+export const OVERFLOW_PROMPT = "Explain rebalancing now that this chat is long.";
+export const OVERFLOW_ANSWER = "Rebalancing brings a portfolio back to its target weights.";
+/** Prompt tokens above the fixture model's 8192-token context window. */
+const OVERFLOW_PROMPT_TOKENS = 9000;
 const COMPARE_FETCH_STEP_MARKER = "Compare these assets side by side";
 const COMPARE_PRESENT_STEP_MARKER = "Now present the side-by-side comparison";
 
@@ -80,11 +91,22 @@ export function createJourneyModelScript(
     /** Holds the compare workflow's model request that follows its tool result. */
     compareHold?: HoldGate;
     compareHoldActive?: () => boolean;
+    /** Holds Pi's compaction summary request. */
+    summaryHold?: HoldGate;
+    /** Whether a model request after the first for OVERFLOW_PROMPT overflows too. */
+    overflowAgain?: () => boolean;
   } = {},
 ) {
-  const { routerHold, answerHold, compareHold, compareHoldActive } = gates;
+  const { routerHold, answerHold, compareHold, compareHoldActive, summaryHold, overflowAgain } =
+    gates;
+  let overflowAttempts = 0;
   const script = async (request: ModelChatRequest): Promise<ModelScriptedReply> => {
     const flat = JSON.stringify(request.messages);
+
+    if (flat.includes("context summarization assistant")) {
+      if (summaryHold) await summaryHold.wait();
+      return { kind: "text", text: "## Goal\nThe user is learning about portfolio risk." };
+    }
 
     if (flat.includes("routing agent")) {
       const turn = currentTurnText(request);
@@ -102,6 +124,17 @@ export function createJourneyModelScript(
     }
 
     const lastUserText = latestUserText(request) ?? "";
+    if (lastUserText.includes(OVERFLOW_SETUP_PROMPT)) {
+      // Real usage, well inside the window, so Pi does not compact yet.
+      return { kind: "text", text: OVERFLOW_SETUP_ANSWER, promptTokens: 500 };
+    }
+    if (lastUserText.includes(OVERFLOW_PROMPT)) {
+      overflowAttempts += 1;
+      if (overflowAttempts === 1 || overflowAgain?.()) {
+        return { kind: "text", text: "", promptTokens: OVERFLOW_PROMPT_TOKENS };
+      }
+      return { kind: "text", text: OVERFLOW_ANSWER };
+    }
     if (lastUserText.includes(MODEL_FAILURE_PROMPT)) {
       return {
         kind: "error",

@@ -142,10 +142,26 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
   options.runRegistry ??= createGuiRunRegistry();
   const activeGuiRuns = options.runRegistry;
 
+  // One failing request answers 500 and leaves every other tab and run alone.
+  // A rejection here would reach the process guard, which exits the server.
   return async function handleHttpRequest(
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
+    try {
+      await routeHttpRequest(req, res);
+    } catch (error) {
+      console.error(
+        `[opencandle-gui] event=http_request_failed method=${req.method} path=${JSON.stringify(
+          req.url?.split("?")[0] ?? "",
+        )} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      );
+      if (res.headersSent) res.destroy();
+      else writeJson(res, { error: "OpenCandle could not complete this request." }, 500);
+    }
+  };
+
+  async function routeHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", `http://${options.host}:${options.port}`);
     if (url.pathname === "/health") {
       writeJson(res, { ok: true, role: options.role });
@@ -597,7 +613,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
     }
 
     serveStaticAsset(url.pathname, res, options);
-  };
+  }
 }
 
 async function handleSseChatRun(

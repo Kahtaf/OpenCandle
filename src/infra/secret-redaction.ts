@@ -63,37 +63,139 @@ export function redactSecretValues(text: string, secrets = configuredSecrets()):
 }
 
 /**
- * Redacts what a tool execution returns or throws. Every path that hands tool
- * output to the model, a Pi session file or the GUI goes through this.
+ * Wraps a tool's `execute` so that what it returns, throws (in any form, and
+ * synchronously too) or streams through `onUpdate` is redacted. Every path
+ * that hands tool output to the model, a Pi session file or the GUI goes
+ * through this.
  */
-export async function redactToolExecution<T extends { content: unknown[]; details: unknown }>(
-  execution: Promise<T>,
-): Promise<T> {
-  let result: T;
-  try {
-    result = await execution;
-  } catch (error) {
-    if (error instanceof Error) {
-      // An own property, because `message` is a read-only getter on DOMException.
-      for (const field of ["message", "stack"] as const) {
-        const text = error[field];
-        const redacted = text && redactSecretText(text);
-        if (redacted !== text) Object.defineProperty(error, field, { value: redacted });
-      }
-    }
-    throw error;
-  }
-  return redactStrings(result) as T;
+export function redactToolExecute<P, S, U, R extends ToolOutput, Rest extends unknown[]>(
+  execute: (toolCallId: string, params: P, signal: S, onUpdate: U, ...rest: Rest) => Promise<R>,
+): (toolCallId: string, params: P, signal: S, onUpdate: U, ...rest: Rest) => Promise<R> {
+  return (toolCallId, params, signal, onUpdate, ...rest) =>
+    redactToolExecution(() =>
+      execute(toolCallId, params, signal, redactUpdates(onUpdate), ...rest),
+    );
 }
 
-/** Copies plain objects and arrays, redacting every string inside them. */
-function redactStrings(value: unknown): unknown {
-  if (typeof value === "string") return redactSecretValues(value);
-  if (Array.isArray(value)) return value.map(redactStrings);
-  if (value === null || typeof value !== "object") return value;
-  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+interface ToolOutput {
+  content: unknown[];
+  details: unknown;
+}
+
+function redactUpdates<U>(onUpdate: U): U {
+  if (typeof onUpdate !== "function") return onUpdate;
+  return ((partial: unknown) => onUpdate(redactToolResult(partial))) as U;
+}
+
+/** Redacts what a tool execution returns or throws. */
+async function redactToolExecution<T extends ToolOutput>(run: () => Promise<T>): Promise<T> {
+  let result: T;
+  try {
+    result = await run();
+  } catch (error) {
+    throw redactThrownValue(error);
+  }
+  return redactToolResult(result);
+}
+
+/**
+ * Redacts a thrown value in any form. A string is redacted as error text. An
+ * Error stays the same object, so its class, name and fields stay for callers
+ * that check them: its message, stack, name, `cause` chain, AggregateError
+ * members and other own fields are redacted in place. Any other value becomes
+ * its redacted copy, as tool output does.
+ */
+export function redactThrownValue(thrown: unknown, secrets = configuredSecrets()): unknown {
+  return redactThrown(thrown, secrets, new Map());
+}
+
+/** `done` maps each Error and array already visited to its redacted form, for cycles. */
+function redactThrown(thrown: unknown, secrets: string[], done: Map<object, unknown>): unknown {
+  if (typeof thrown === "string") return redactSecretText(thrown, secrets);
+  if (thrown === null || typeof thrown !== "object") return thrown;
+  if (done.has(thrown)) return done.get(thrown);
+  // AggregateError members: an Error among them stays an Error.
+  if (Array.isArray(thrown)) {
+    const items: unknown[] = [];
+    done.set(thrown, items);
+    for (const item of thrown) items.push(redactThrown(item, secrets, done));
+    return items;
+  }
+  if (!(thrown instanceof Error)) return redactValue(thrown, secrets, new Set(), redactSecretText);
+  // A frozen or otherwise locked Error becomes a new object of its class.
+  const inPlace = canRedefineFields(thrown);
+  const target = inPlace ? thrown : (Object.create(Object.getPrototypeOf(thrown)) as Error);
+  done.set(thrown, target);
+  for (const field of new Set([...Object.getOwnPropertyNames(thrown), "name", "message"])) {
+    // Read through getters: V8 keeps `stack` behind an own accessor.
+    const value: unknown = Reflect.get(thrown, field);
+    const clean = redactThrown(value, secrets, done);
+    if (inPlace && clean === value) continue;
+    // An own data property, because `message` is a read-only getter on DOMException.
+    Object.defineProperty(target, field, {
+      value: clean,
+      writable: true,
+      configurable: true,
+      enumerable: Object.getOwnPropertyDescriptor(thrown, field)?.enumerable ?? false,
+    });
+  }
+  return target;
+}
+
+function canRedefineFields(error: Error): boolean {
+  return (
+    Object.isExtensible(error) &&
+    Object.values(Object.getOwnPropertyDescriptors(error)).every((field) => field.configurable)
+  );
+}
+
+/**
+ * Copies a tool result with every string inside it redacted. Objects that are
+ * not plain become the data JSON would keep of them, so no key passes through
+ * because of its type: an Error keeps its name and message, a Map becomes its
+ * entries, a Set its members, and anything else its `toJSON()` value or own
+ * enumerable fields. Dates hold no text and stay as they are.
+ */
+export function redactToolResult<T>(result: T, secrets = configuredSecrets()): T {
+  return redactValue(result, secrets, new Set(), redactSecretValues) as T;
+}
+
+/** `redactText` masks each string: whole keys in tool data, fragments in error text. */
+function redactValue(
+  value: unknown,
+  secrets: string[],
+  ancestors: Set<object>,
+  redactText: (text: string, secrets: string[]) => string,
+): unknown {
+  if (typeof value === "string") return redactText(value, secrets);
+  if (value === null || typeof value !== "object" || value instanceof Date) return value;
+  if (ancestors.has(value)) return "[Circular]";
+  ancestors.add(value);
+  try {
+    const redact = (item: unknown) => redactValue(item, secrets, ancestors, redactText);
+    if (Array.isArray(value)) return value.map(redact);
+    if (value instanceof Map)
+      return Array.from(value, ([key, item]) => [redact(key), redact(item)]);
+    if (value instanceof Set) return Array.from(value, redact);
+    if (value instanceof Error) {
+      return {
+        ...redactFields(value, redact),
+        name: redactSecretText(value.name, secrets),
+        message: redactSecretText(value.message, secrets),
+        ...(value.cause === undefined ? {} : { cause: redact(value.cause) }),
+      };
+    }
+    const toJSON = (value as { toJSON?: unknown }).toJSON;
+    if (typeof toJSON === "function") return redact(toJSON.call(value));
+    return redactFields(value, redact);
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+function redactFields(value: object, redact: (item: unknown) => unknown): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [key, redactStrings(entry)]),
+    Object.entries(value).map(([key, item]) => [redact(key) as string, redact(item)]),
   );
 }
 

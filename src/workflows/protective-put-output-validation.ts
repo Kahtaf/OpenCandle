@@ -17,7 +17,7 @@ const UNAVAILABLE = "Premium percentage unavailable:";
 // "assuming 100 shares" or "100-share multiplier ... assumption": both orders, within one line.
 const ASSUMPTION_LABEL =
   /\b(?:assuming|assumption)\b[^\n]{0,80}\b100(?:\s+|-)shares?\b|\b100(?:\s+|-)shares?\b[^\n]{0,80}\b(?:assuming|assumption)\b/i;
-const PROSE_PNL_ERROR = "Keep dollar profit/loss scenarios in the validated payoff scenarios table";
+const PNL_TARGET = `show it only in the payoff scenarios table with columns ${SCENARIO_COLUMNS}`;
 
 export interface ProtectivePutScenario {
   ownedShares: number;
@@ -101,6 +101,8 @@ Do not state dollar profit/loss for a price scenario in prose or other tables; d
 }
 
 interface MarkdownTable {
+  /** Header cells as written, for naming a column in an error. */
+  labels: string[];
   headers: string[];
   rows: Array<{ line: number; cells: string[] }>;
 }
@@ -118,8 +120,10 @@ function markdownTables(lines: string[]): MarkdownTable[] {
   const tables: MarkdownTable[] = [];
   for (let index = 0; index < lines.length; index += 1) {
     if (!lines[index].includes("|")) continue;
+    const labels = cells(lines[index]);
     const table: MarkdownTable = {
-      headers: cells(lines[index]).map((value) => value.toLowerCase()),
+      labels,
+      headers: labels.map((value) => value.toLowerCase()),
       rows: [],
     };
     while (index + 1 < lines.length && lines[index + 1].includes("|")) {
@@ -223,14 +227,30 @@ function scenarioErrors(row: ProtectivePutScenarioRow, ownedShares: number): str
 const PNL_HEADER = /\bp\s?[/&]\s?l\b|\bpnl\b|\bprofit|\bloss|\bgain|\bpayoff\b/;
 const PERCENT_HEADER = /%|\bpercent/;
 
-/** A dollar amount alone in a P/L column; "at $270" wording in a payoff-profile column is not a claim. */
-function hasPnlAmount(table: MarkdownTable): boolean {
-  const columns = table.headers.flatMap((header, column) =>
-    PNL_HEADER.test(header) && !PERCENT_HEADER.test(header) ? [column] : [],
+/** P/L columns holding a dollar amount alone; "at $270" wording in a payoff-profile column is not a claim. */
+function pnlAmountColumns(table: MarkdownTable): number[] {
+  return table.headers.flatMap((header, column) =>
+    PNL_HEADER.test(header) &&
+    !PERCENT_HEADER.test(header) &&
+    table.rows.some(({ cells: row }) => Number.isFinite(amount(row[column])))
+      ? [column]
+      : [],
   );
-  return table.rows.some(({ cells: row }) =>
-    columns.some((column) => Number.isFinite(amount(row[column]))),
-  );
+}
+
+function tableName(table: MarkdownTable, sizing: boolean, cost: boolean): string {
+  if (sizing) return "whole-contract sizing table";
+  if (cost) return "premium calculation table";
+  return `"${table.labels.join(" | ")}" table`;
+}
+
+function tablePnlError(column: string, table: string): string {
+  return `Dollar profit/loss in the "${column}" column of the ${table} is not validated; ${PNL_TARGET}`;
+}
+
+function prosePnlError(sentence: string): string {
+  const quoted = sentence.length > 160 ? `${sentence.slice(0, 157)}...` : sentence;
+  return `Dollar profit/loss in prose ("${quoted}") is not validated; ${PNL_TARGET}`;
 }
 
 const MONEY = String.raw`\$\s?\d[\d,]*(?:\.\d+)?`;
@@ -266,7 +286,11 @@ export function validateProtectivePutOutput(text: string, ownedShares: number): 
     const sizing = hasHeaders(table, SIZING_HEADERS);
     const cost = hasHeaders(table, COST_HEADERS);
     const scenario = hasHeaders(table, SCENARIO_HEADERS);
-    if (!scenario && hasPnlAmount(table)) errors.push(PROSE_PNL_ERROR);
+    if (!scenario) {
+      const name = tableName(table, sizing, cost);
+      for (const column of pnlAmountColumns(table))
+        errors.push(tablePnlError(table.labels[column], name));
+    }
     if (!sizing && !cost && !scenario) {
       if (
         table.headers.some((header) => /premium.*(?:%|percent)|(?:%|percent).*premium/.test(header))
@@ -350,8 +374,9 @@ export function validateProtectivePutOutput(text: string, ownedShares: number): 
       )
     )
       errors.push("Keep numerical premium percentages in the validated cost table");
-    if (!scenarioLineIndexes.has(index) && line.split(/(?<=[.!?;])\s+|\|/).some(isProsePnlScenario))
-      errors.push(PROSE_PNL_ERROR);
+    if (scenarioLineIndexes.has(index)) continue;
+    const prose = line.split(/(?<=[.!?;])\s+|\|/).find(isProsePnlScenario);
+    if (prose !== undefined) errors.push(prosePnlError(prose.trim()));
   }
   return [...new Set(errors)];
 }

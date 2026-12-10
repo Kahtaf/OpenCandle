@@ -167,6 +167,69 @@ describe("sessionEntriesToChatEvents", () => {
     ]);
   });
 
+  // Only a reply with visible text, a tool call or an image answers the turn.
+  const emptyReplyCard = {
+    role: "assistant",
+    customType: "opencandle-model-run-failed",
+    text: "Model response ended without visible text or tool calls.",
+  };
+  const emptyReplyThen = (stopReason: "length" | "aborted") =>
+    sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        messageEntry("a1", silentOverflowReply()),
+        compactionEntry("c1", "u1"),
+        messageEntry("a2", { ...assistantMessage(""), content: [], stopReason } as Message),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+  it("keeps the failure card when an empty length reply follows the empty one", () => {
+    expect(transcriptOf(emptyReplyThen("length")).filter((row) => row.text !== "")).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      emptyReplyCard,
+    ]);
+  });
+
+  it("keeps the failure card, not only Run stopped, when an aborted reply follows", () => {
+    expect(transcriptOf(emptyReplyThen("aborted"))).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      emptyReplyCard,
+      {
+        role: "assistant",
+        customType: "opencandle-run-cancelled",
+        text: "Run stopped before it produced an answer.",
+      },
+    ]);
+  });
+
+  it("shows only the answer after OpenCandle retried a silent overflow", () => {
+    // Shape the overflow retry writes: Pi's compaction, then a context edit
+    // that hides the empty reply from the model, then the retried answer.
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        messageEntry("a1", silentOverflowReply()),
+        compactionEntry("c1", "u1"),
+        {
+          type: "context_edit",
+          id: "e1",
+          parentId: "c1",
+          timestamp: new Date().toISOString(),
+          targetId: "a1",
+          replacement: null,
+        } as SessionEntry,
+        messageEntry("a2", assistantMessage("NVDA closed at its last recorded price.")),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    expect(transcriptOf(events)).toEqual([
+      { role: "user", customType: undefined, text: "What is NVDA?" },
+      { role: "assistant", customType: undefined, text: "NVDA closed at its last recorded price." },
+    ]);
+  });
+
   it("deduplicates only the assistant failure paired with an explicit failure card", () => {
     const failedAssistant = (): Message =>
       ({
@@ -792,6 +855,87 @@ describe("sessionEntriesToChatEvents", () => {
       { role: "assistant", customType: "Option quote notice", text: "" },
       { role: "assistant", customType: "Option quote notice", text: "ok" },
       { role: "assistant", customType: "Evidence gap notice", text: "Risk check incomplete." },
+    ]);
+  });
+
+  it("rebuilds a chat whose session file holds malformed message lines, with a placeholder for each", () => {
+    const line = (id: string, message: unknown) =>
+      ({
+        type: "message",
+        id,
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        ...(message === undefined ? {} : { message }),
+      }) as unknown as SessionEntry;
+    const toolCall = (id: string, name: string) =>
+      messageEntry(`call-${id}`, {
+        ...assistantMessage(""),
+        content: [{ type: "toolCall", id, name, arguments: { symbol: "AAPL" } }],
+        stopReason: "toolUse",
+      } as Message);
+    const toolResult = (id: string, name: string, content: unknown) =>
+      line(`result-${id}`, {
+        role: "toolResult",
+        toolCallId: id,
+        toolName: name,
+        isError: false,
+        timestamp: Date.now(),
+        ...(content === undefined ? {} : { content }),
+      });
+
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", {
+          role: "user",
+          content: "Quote AAPL",
+          timestamp: Date.now(),
+        } as Message),
+        toolCall("quote-missing", "get_stock_quote"),
+        toolResult("quote-missing", "get_stock_quote", undefined),
+        toolCall("chain-missing", "get_option_chain"),
+        toolResult("chain-missing", "get_option_chain", undefined),
+        toolCall("quote-string", "get_stock_quote"),
+        toolResult("quote-string", "get_stock_quote", "oops"),
+        toolCall("chain-bad-parts", "get_option_chain"),
+        toolResult("chain-bad-parts", "get_option_chain", [null, { type: "text", text: "Chain" }]),
+        line("no-message", undefined),
+        line("null-message", null),
+        line("bad-assistant", {
+          ...assistantMessage(""),
+          content: [null, { type: "text", text: 3 }, { type: "text", text: "Done." }],
+        }),
+        line("bad-user", {
+          role: "user",
+          content: [null, 5, { type: "text", text: "Next" }],
+          timestamp: Date.now(),
+        }),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    const unreadableResult = { message: "OpenCandle could not read this saved tool result." };
+    const tools = [...reduceChatEvents(events).tools.values()].map((tool) => ({
+      toolCallId: tool.toolCallId,
+      status: tool.status,
+      error: tool.error,
+    }));
+    expect(tools).toEqual([
+      { toolCallId: "quote-missing", status: "failed", error: unreadableResult },
+      { toolCallId: "chain-missing", status: "failed", error: unreadableResult },
+      { toolCallId: "quote-string", status: "failed", error: unreadableResult },
+      { toolCallId: "chain-bad-parts", status: "completed", error: undefined },
+    ]);
+    const unreadableMessage = {
+      role: "assistant",
+      customType: "Unreadable entry",
+      text: "OpenCandle could not read this saved message.",
+    };
+    expect(transcriptOf(events).filter((message) => message.text !== "")).toEqual([
+      { role: "user", customType: undefined, text: "Quote AAPL" },
+      unreadableMessage,
+      unreadableMessage,
+      { role: "assistant", customType: undefined, text: "Done." },
+      { role: "user", customType: undefined, text: "Next" },
     ]);
   });
 

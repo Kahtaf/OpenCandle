@@ -1,0 +1,1 @@
+Opening a GUI chat whose session file has a damaged message line, such as a tool result with no content, no longer shuts down the GUI server; the chat opens with a "could not read" placeholder for that line, and any other request that fails now answers with an error instead of closing every tab.

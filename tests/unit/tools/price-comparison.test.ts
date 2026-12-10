@@ -311,6 +311,89 @@ describe("get_price_comparison tool", () => {
     expect(result.details.freshness.cacheStatus).toBe("stale");
   });
 
+  describe("judges freshness by the listings' own exchange", () => {
+    // 2026-12-08 08:00 UTC: the London open on Tuesday, Monday and Friday.
+    const londonDays = [1796371200, 1796630400, 1796716800];
+    const londonMeta = {
+      currency: "GBp",
+      exchangeTimezoneName: "Europe/London",
+      currentTradingPeriod: { regular: { start: 1796716800, end: 1796747400 } },
+    };
+    const newYorkMeta = {
+      currency: "USD",
+      exchangeTimezoneName: "America/New_York",
+      currentTradingPeriod: { regular: { start: 1796740200, end: 1796763600 } },
+    };
+
+    beforeEach(() => {
+      // Tuesday 2026-12-08 14:00 ET: New York is open, London closed at 11:30 ET.
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-08T19:00:00.000Z") });
+      rateLimiter.configure("yahoo", 100, 100);
+    });
+
+    it("does not call two London listings open from New York hours", async () => {
+      globalThis.fetch = vi.fn(async (input) =>
+        Response.json(
+          yahooHistoryFixture(
+            String(input).includes("BP.L") ? "BP.L" : "VOD.L",
+            londonDays,
+            londonMeta,
+          ),
+        ),
+      );
+
+      const result = await priceComparisonTool.execute("call-london", {
+        symbols: ["VOD.L", "BP.L"],
+        range: "1mo",
+      });
+
+      expect(result.details.freshness.marketSession).toBe("closed_after_hours");
+      expect(textContent(result.content[0]).split("\n").at(-1)).toBe(
+        "As of 2026-12-08 (market closed).",
+      );
+    });
+
+    it("says the session is unknown when the listings trade on different exchanges", async () => {
+      globalThis.fetch = vi.fn(async (input) =>
+        Response.json(
+          String(input).includes("AAPL")
+            ? yahooHistoryFixture("AAPL", londonDays, newYorkMeta)
+            : yahooHistoryFixture("VOD.L", londonDays, londonMeta),
+        ),
+      );
+
+      const result = await priceComparisonTool.execute("call-mixed", {
+        symbols: ["VOD.L", "AAPL"],
+        range: "1mo",
+      });
+
+      expect(result.details.freshness.marketSession).toBe("unknown");
+      expect(textContent(result.content[0])).not.toContain("market open");
+    });
+
+    it("keeps New York hours for two New York listings", async () => {
+      globalThis.fetch = vi.fn(async (input) =>
+        Response.json(
+          yahooHistoryFixture(
+            String(input).includes("MSFT") ? "MSFT" : "AAPL",
+            londonDays,
+            newYorkMeta,
+          ),
+        ),
+      );
+
+      const result = await priceComparisonTool.execute("call-new-york", {
+        symbols: ["AAPL", "MSFT"],
+        range: "1mo",
+      });
+
+      expect(result.details.freshness.marketSession).toBe("open");
+      expect(textContent(result.content[0]).split("\n").at(-1)).toBe(
+        "As of 2026-12-08 ET (market open).",
+      );
+    });
+  });
+
   it("is registered and allowed by the core market bundle", () => {
     expect(getAllTools().map((tool) => tool.name)).toContain("get_price_comparison");
     expect(TOOL_BUNDLE_TOOLS.core_market).toContain("get_price_comparison");
@@ -324,13 +407,17 @@ function textContent(content: { type: string; text?: string }): string {
   return content.text;
 }
 
-function yahooHistoryFixture(symbol: string, timestamps: number[]) {
+function yahooHistoryFixture(
+  symbol: string,
+  timestamps: number[],
+  meta: Record<string, unknown> = {},
+) {
   const values = timestamps.map((_, index) => 100 + index);
   return {
     chart: {
       result: [
         {
-          meta: { symbol },
+          meta: { symbol, ...meta },
           timestamp: timestamps,
           indicators: {
             quote: [

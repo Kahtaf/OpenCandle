@@ -126,6 +126,61 @@ describe("MarketStatePage rendering", () => {
     expect(html.match(/href="\/symbol\/%5EGSPC"/g)).toHaveLength(2);
   });
 
+  it("badges a watchlist whose quote has no market time as price time unknown (#401)", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        TooltipProvider,
+        null,
+        React.createElement(WatchlistPage, {
+          loading: false,
+          state: {
+            watchlists: [{ id: 1, name: "Default", isDefault: true }],
+            watchlist: [
+              {
+                id: 10,
+                watchlistId: 1,
+                instrumentId: 4,
+                symbol: "AAPL",
+                assetType: "equity",
+                name: "Apple Inc.",
+                exchange: "NMS",
+              },
+            ],
+            alerts: [],
+            alertEvents: [],
+            instruments: [],
+            portfolio: [],
+            quoteSnapshot: {
+              watchlistQuotes: [
+                {
+                  itemId: 10,
+                  instrumentId: 4,
+                  symbol: "AAPL",
+                  assetType: "equity",
+                  status: "ok",
+                  price: 190,
+                  change: 1.25,
+                  changePercent: 0.66,
+                  fetchedAt: new Date().toISOString(),
+                  marketTime: "unknown",
+                },
+              ],
+              portfolioQuotes: [],
+            },
+          },
+          filter: "",
+          setFilter: () => undefined,
+          readOnly: false,
+          openPanel: () => undefined,
+          invokeTool: () => undefined,
+          renderPageHeader: () => null,
+        }),
+      ),
+    );
+
+    expect(html).toContain("Price time unknown");
+  });
+
   it("renders the watchlist as a quote board with signed market data and row actions", () => {
     const html = renderToStaticMarkup(
       React.createElement(
