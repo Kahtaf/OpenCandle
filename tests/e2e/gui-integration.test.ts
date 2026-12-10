@@ -63,7 +63,7 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
       await stopBrowserCoverage(page, label);
       await page.close();
     }
-    traffic?.assertClean();
+    traffic?.assertClean(label);
   });
 
   async function newPage(options?: Parameters<Browser["newPage"]>[0]): Promise<Page> {

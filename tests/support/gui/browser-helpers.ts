@@ -211,9 +211,12 @@ export function createExternalTrafficGuard(baseUrl: string) {
         return route.abort("blockedbyclient");
       });
     },
-    assertClean(): void {
-      if (unexpected.length > 0) {
-        throw new Error(`Unexpected external browser traffic: ${unexpected.join(", ")}`);
+    // Takes this case's batch, so a leak fails only the case that caused it
+    // rather than every case after it in the file (#224).
+    assertClean(label = "this case"): void {
+      const leaked = unexpected.splice(0);
+      if (leaked.length > 0) {
+        throw new Error(`Unexpected external browser traffic in ${label}: ${leaked.join(", ")}`);
       }
     },
   };
