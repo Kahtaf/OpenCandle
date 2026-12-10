@@ -3,6 +3,7 @@ import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { clearCrumbCache } from "../../../src/providers/yahoo-finance.js";
 import { optionChainTool } from "../../../src/tools/options/option-chain.js";
+import { validateProtectivePutOutput } from "../../../src/workflows/protective-put-output-validation.js";
 import optionsFixture from "../../fixtures/yahoo/options-AAPL.json";
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
 import holidayClosedFixture from "../../fixtures/yahoo/options-AAPL-holiday-closed.json";
@@ -331,6 +332,129 @@ describe("get_option_chain tool", () => {
     expect(text).toContain("Quote status: closed / last_session_quotes");
     expect(text).toContain("Last-session bid/ask (per share, not executable)");
     expect(text).toContain("Latest contract trade: 2026-05-22 15:59 ET");
+  });
+});
+
+describe("get_option_chain protective-put position cost", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    cache.clear();
+    clearCrumbCache();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(REGULAR_SESSION);
+    rateLimiter.configure("yahoo", 5, 5);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  /** A chain whose stock mark and put quotes make hand-rounded percentages easy to get wrong. */
+  function hedgeFixture() {
+    const fixture = structuredClone(optionsFixture) as any;
+    const result = fixture.optionChain.result[0];
+    result.quote.regularMarketPrice = 187.43;
+    const [template] = result.options[0].puts;
+    result.options[0].puts = [
+      {
+        ...template,
+        contractSymbol: "AAPL260330P00180000",
+        strike: 180,
+        bid: 5.95,
+        ask: 6.1,
+        lastPrice: 6.0,
+        volume: 900,
+      },
+      {
+        ...template,
+        contractSymbol: "AAPL260330P00175000",
+        strike: 175,
+        bid: 0,
+        ask: 0,
+        lastPrice: 3.37,
+        volume: 400,
+      },
+    ];
+    return fixture as typeof optionsFixture;
+  }
+
+  async function chainText(args: Record<string, unknown>) {
+    mockCrumbAndOptions(hedgeFixture());
+    const result = await optionChainTool.execute("hedge", { symbol: "AAPL", ...args } as any);
+    return (result.content[0] as any).text as string;
+  }
+
+  it("states total premium and premium % of the owned position for each whole-contract choice", async () => {
+    const text = await chainText({ position_shares: 250 });
+
+    expect(text).toContain("Protective-put cost for 250 owned shares");
+    expect(text).toContain(
+      "| Option | Put contracts | Premium per share | Total premium | Stock mark | Premium % of owned position | Premium source |",
+    );
+    // 2 × 100 × 6.10 = 1220.00; 1220 / (250 × 187.43) = 2.6036%
+    expect(text).toContain("| 180 put 2027-03-30 | 2 | 6.10 | 1220.00 | 187.43 | 2.60% | ask |");
+    // 3 × 100 × 6.10 = 1830.00; 1830 / 46857.50 = 3.9055%
+    expect(text).toContain("| 180 put 2027-03-30 | 3 | 6.10 | 1830.00 | 187.43 | 3.91% | ask |");
+    // No ask: the last trade price is the premium, and the row says so.
+    expect(text).toContain(
+      "| 175 put 2027-03-30 | 2 | 3.37 | 674.00 | 187.43 | 1.44% | last price (no ask) |",
+    );
+    expect(text).toContain(
+      "| 175 put 2027-03-30 | 3 | 3.37 | 1011.00 | 187.43 | 2.16% | last price (no ask) |",
+    );
+  });
+
+  it("states figures the protective-put premium check accepts when copied into an answer", async () => {
+    const text = await chainText({ position_shares: 250 });
+    const costRows = text.split("\n").filter((line) => /^\| (?:Option|---|\d)/.test(line));
+    const answer = [
+      "Standard-contract illustration: assuming 100 shares per put contract.",
+      "| Put contracts | Covered shares | Uncovered shares | Excess shares |",
+      "| --- | --- | --- | --- |",
+      "| 2 puts | 200 shares | 50 shares | 0 shares |",
+      "| 3 puts | 300 shares | 0 shares | 50 shares |",
+      "",
+      ...costRows,
+    ].join("\n");
+
+    expect(costRows).toHaveLength(6);
+    expect(validateProtectivePutOutput(answer, 250)).toEqual([]);
+  });
+
+  it("sizes a fractional share position to whole contracts", async () => {
+    const text = await chainText({ position_shares: 25.5 });
+
+    // 1 × 100 × 6.10 = 610.00; 610 / (25.5 × 187.43) = 12.7626%
+    expect(text).toContain("| 180 put 2027-03-30 | 1 | 6.10 | 610.00 | 187.43 | 12.76% | ask |");
+  });
+
+  it("omits the position cost table when no owned share count is given or only calls are shown", async () => {
+    expect(await chainText({})).not.toContain("Protective-put cost");
+    expect(await chainText({ position_shares: 250, type: "call" })).not.toContain(
+      "Protective-put cost",
+    );
+  });
+
+  it("states no position cost when the chain has no stock mark", async () => {
+    const fixture = hedgeFixture() as any;
+    fixture.optionChain.result[0].quote.regularMarketPrice = 0;
+    mockCrumbAndOptions(fixture);
+    const result = await optionChainTool.execute("no-mark", {
+      symbol: "AAPL",
+      position_shares: 250,
+    } as any);
+
+    expect((result.content[0] as any).text).not.toContain("Protective-put cost");
+  });
+
+  it("skips the zero-contract choice for a position under one contract", async () => {
+    const text = await chainText({ position_shares: 60 });
+
+    expect(text).toContain("| 180 put 2027-03-30 | 1 | 6.10 | 610.00 | 187.43 |");
+    expect(text).not.toMatch(/\| 0 \| 6\.10 \|/);
   });
 });
 

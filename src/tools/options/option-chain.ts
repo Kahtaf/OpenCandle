@@ -10,7 +10,10 @@ import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getOptionsChain } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OptionContract, OptionsChain, OptionsQuoteStatus } from "../../types/options.js";
-import { formatMoney } from "../formatting.js";
+import { currencyDigits, formatMoney } from "../formatting.js";
+
+/** Shares per standard equity option contract. */
+const STANDARD_MULTIPLIER = 100;
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, TSLA, SPY, MSFT)" }),
@@ -27,6 +30,13 @@ const params = Type.Object({
         description: "Filter by option type. Omit for both calls and puts.",
       },
     ),
+  ),
+  position_shares: Type.Optional(
+    Type.Number({
+      exclusiveMinimum: 0,
+      description:
+        "Shares of the underlying the user owns, when sizing protective puts against that position. Adds each shown put's total premium and premium as a percent of the owned position for each whole-contract choice.",
+    }),
   ),
 });
 
@@ -107,6 +117,10 @@ export const optionChainTool: AgentTool<
         lines.push(formatContract(c, currency));
       }
       lines.push("");
+      // No stock mark means no percentage of the position to state.
+      if (args.position_shares !== undefined && chain.underlyingPrice > 0) {
+        lines.push(...positionCostTable(topPuts, chain, args.position_shares, currency), "");
+      }
     }
 
     lines.push(`Put/Call Ratio: ${chain.putCallRatio.toFixed(2)}`);
@@ -183,4 +197,44 @@ function formatContract(c: OptionContract, currency: string | null): string {
   const lastTrade = c.lastTradeDate ? formatEasternTime(c.lastTradeDate) : "n/a";
   const money = (value: number) => formatMoney(value, currency);
   return `${itm}${money(c.strike)} | ${money(c.bid)}/${money(c.ask)} | ${money(c.lastPrice)} | ${lastTrade} | ${c.volume} | ${c.openInterest} | ${(c.impliedVolatility * 100).toFixed(1)}% | ${c.greeks.delta.toFixed(3)} | ${c.greeks.gamma.toFixed(3)} | ${c.greeks.theta.toFixed(3)} | ${c.greeks.vega.toFixed(3)} | ${c.greeks.rho.toFixed(3)}`;
+}
+
+/**
+ * Protective-put cost of each shown put for each whole-contract choice
+ * (floor and ceiling of owned shares / 100, never zero), computed from the
+ * displayed per-share premium and stock mark so the stated figures reconcile
+ * with the rounded inputs beside them. The premium is the ask, or the last
+ * trade price when the provider shows no ask.
+ */
+function positionCostTable(
+  puts: OptionContract[],
+  chain: OptionsChain,
+  ownedShares: number,
+  currency: string | null,
+): string[] {
+  const digits = currencyDigits(currency);
+  const round = (value: number) => Number(value.toFixed(digits));
+  const mark = round(chain.underlyingPrice);
+  const choices = [
+    ...new Set([
+      Math.floor(ownedShares / STANDARD_MULTIPLIER),
+      Math.ceil(ownedShares / STANDARD_MULTIPLIER),
+    ]),
+  ].filter((contracts) => contracts > 0);
+  const unit = currency ? ` (${currency})` : "";
+  const rows = puts.flatMap((put) => {
+    const premium = round(put.ask > 0 ? put.ask : put.lastPrice);
+    const source = put.ask > 0 ? "ask" : "last price (no ask)";
+    return choices.map((contracts) => {
+      const total = contracts * STANDARD_MULTIPLIER * premium;
+      const percent = (total / (ownedShares * mark)) * 100;
+      return `| ${put.strike} put ${chain.expirationDate} | ${contracts} | ${premium.toFixed(digits)} | ${total.toFixed(digits)} | ${mark.toFixed(digits)} | ${percent.toFixed(2)}% | ${source} |`;
+    });
+  });
+  return [
+    `**Protective-put cost for ${ownedShares} owned shares**${unit} — standard ${STANDARD_MULTIPLIER}-share contracts; total premium = put contracts × ${STANDARD_MULTIPLIER} × premium per share; premium % = total premium / (${ownedShares} × stock mark).`,
+    "| Option | Put contracts | Premium per share | Total premium | Stock mark | Premium % of owned position | Premium source |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+    ...rows,
+  ];
 }
