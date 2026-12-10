@@ -22,5 +22,5 @@ Follow AGENTS.md (TDD, CHANGELOG, `graphify update .`). Zero tool behavior chang
 
 - [ ] 4.1 `npm test`, `npx tsc --noEmit`, `npx biome ci .` green.
 - [ ] 4.2 Live evidence: register the server with Claude Code on this machine, run one real `get_stock_quote` call through it, and paste the client-side result excerpt into the PR. Also verify `opencandle mcp` works from a packed-tarball install (`test:packed-install` covers packaging; do one manual packed run of the command).
-- [ ] 4.3 CHANGELOG `[Unreleased]` entry.
+- [ ] 4.3 `changelog.d/` entry.
 - [ ] 4.4 `graphify update .`; `npx openspec validate opencandle-mcp-server --strict`.
