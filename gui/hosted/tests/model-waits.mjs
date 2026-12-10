@@ -48,3 +48,23 @@ export async function waitForModelText(page, text, timeoutMs) {
     `visible text: ${text}`,
   );
 }
+
+// Waits for a model key save to take effect. The first-run dialog closes its
+// key form once the model is ready; Settings -> Model keeps the form open
+// (it only clears the input), so there the panel's reported model state is
+// the signal. Callers reach this from a state that is not yet ready, so
+// "ready" can only mean this save worked. A shown setup error fails at once;
+// `stopWhen` ends the wait early for a failure the caller detects itself.
+export async function waitForKeySaved(page, keyFieldName, timeoutMs, { stopWhen } = {}) {
+  await waitForModel(
+    page,
+    async () =>
+      Boolean(stopWhen?.()) ||
+      (await page.getByRole("textbox", { name: keyFieldName }).count()) === 0 ||
+      (await page
+        .locator('[data-slot="connect-model-panel"][data-requirement="ready"]')
+        .count()) > 0,
+    timeoutMs,
+    `${keyFieldName} to be saved`,
+  );
+}

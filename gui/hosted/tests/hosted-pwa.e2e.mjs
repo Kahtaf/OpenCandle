@@ -10,7 +10,7 @@ import {
   classifyHostedRequest,
   HOSTED_GUARD_PROBE_URL,
 } from "./hosted-deterministic-network.mjs";
-import { waitFor, waitForModel, waitForModelText } from "./model-waits.mjs";
+import { waitFor, waitForKeySaved, waitForModel, waitForModelText } from "./model-waits.mjs";
 
 // The hosted smoke has two explicit lanes:
 //   - default `test:browser`: deterministic, credential-free. Public provider
@@ -374,14 +374,12 @@ try {
       .locator('[data-slot="provider-key-form"]')
       .getByRole("button", { name: "Save key" })
       .click();
-    await waitForModel(
-      page,
-      async () =>
-        (await page.getByRole("textbox", { name: "OpenAI API key" }).count()) === 0 ||
+    // Settings keeps the key form open after a save, so this also accepts the
+    // panel reporting the model ready (waitForKeySaved).
+    await waitForKeySaved(page, "OpenAI API key", 120_000, {
+      stopWhen: () =>
         browserErrors.some((message) => message.includes("Hosted runtime boot failed")),
-      120_000,
-      "credential field to clear after save",
-    );
+    });
     const bootFailure = browserErrors.findLast((message) =>
       message.includes("Hosted runtime boot failed"),
     );

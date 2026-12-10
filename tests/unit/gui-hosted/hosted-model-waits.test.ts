@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { waitForModel, waitForModelText } from "../../../gui/hosted/tests/model-waits.mjs";
+import {
+  waitForKeySaved,
+  waitForModel,
+  waitForModelText,
+} from "../../../gui/hosted/tests/model-waits.mjs";
 
 // User contract: when the app has already shown a model-provider error, the
 // hosted live smoke fails at once with that error, instead of running out a
@@ -10,8 +14,15 @@ interface FakeSurface {
   text: string;
 }
 
-function fakePage(surfaces: Record<string, FakeSurface> = {}, visibleText: string[] = []) {
+function fakePage(
+  surfaces: Record<string, FakeSurface> = {},
+  visibleText: string[] = [],
+  keyFields: Record<string, number> = {},
+) {
   return {
+    getByRole(_role: string, { name }: { name: string }) {
+      return { count: async () => keyFields[name] ?? 0 };
+    },
     locator(selector: string) {
       const surface = Object.entries(surfaces).find(([slot]) => selector.includes(slot))?.[1];
       return {
@@ -59,5 +70,47 @@ describe("hosted smoke model waits", () => {
     await expect(
       waitForModel(fakePage(), async () => false, 250, "at least 4 rows"),
     ).rejects.toThrow("Timed out waiting for at least 4 rows");
+  });
+
+  describe("waiting for a saved model key", () => {
+    const KEY = "OpenAI API key";
+
+    it("finishes when Settings reports the model ready, though the key form stays open", async () => {
+      const page = fakePage({ 'data-requirement="ready"': { count: 1, text: "" } }, [], {
+        [KEY]: 1,
+      });
+      await expect(waitForKeySaved(page, KEY, 1_000)).resolves.toBeUndefined();
+    });
+
+    it("finishes when the first-run dialog closes the key form", async () => {
+      await expect(
+        waitForKeySaved(fakePage({}, [], { [KEY]: 0 }), KEY, 1_000),
+      ).resolves.toBeUndefined();
+    });
+
+    it("keeps waiting while the key form is open and the model is not ready", async () => {
+      const page = fakePage({ 'data-requirement="api_key"': { count: 1, text: "" } }, [], {
+        [KEY]: 1,
+      });
+      await expect(waitForKeySaved(page, KEY, 250)).rejects.toThrow(
+        "Timed out waiting for OpenAI API key to be saved",
+      );
+    });
+
+    it("stops early on a failure the caller detects", async () => {
+      const page = fakePage({}, [], { [KEY]: 1 });
+      await expect(
+        waitForKeySaved(page, KEY, 5_000, { stopWhen: () => true }),
+      ).resolves.toBeUndefined();
+    });
+
+    it("fails at once when the save is rejected", async () => {
+      const page = fakePage({ "model-setup-error": { count: 1, text: "Key rejected" } }, [], {
+        [KEY]: 1,
+      });
+      await expect(waitForKeySaved(page, KEY, 5_000)).rejects.toThrow(
+        "Model setup failed: Key rejected (while waiting for OpenAI API key to be saved)",
+      );
+    });
   });
 });
