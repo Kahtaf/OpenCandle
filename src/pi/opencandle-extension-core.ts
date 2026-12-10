@@ -373,8 +373,12 @@ export default function openCandleExtension(
   // follows the latest user message, so repeated boundaries never duplicate it.
   // sendMessage, like the workflow notices, so Pi emits it as a live message
   // event; a boundary draft entry would reach the GUI only after the run.
+  // The overflow retry registers first, so this handler sees its `continue`
+  // and waits for the retried answer: a notice sent now would reach the model
+  // as the retry's last message and show above the answer.
+  registerOverflowRetry(pi);
   pi.on("agent_before_settle", async (event, ctx) => {
-    if (event.outcome !== "completed") return;
+    if (event.outcome !== "completed" || event.continue) return;
     if (coordinator.getActiveWorkflowType() !== undefined) return;
     const branch = ctx?.sessionManager?.getBranch?.();
     if (!branch) return;
@@ -390,8 +394,6 @@ export default function openCandleExtension(
       { triggerTurn: false },
     );
   });
-
-  registerOverflowRetry(pi);
 
   // LLM session titles. After the first completed user↔assistant exchange,
   // replace the placeholder session name (the raw first prompt, set by the
