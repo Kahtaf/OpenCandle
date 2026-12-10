@@ -119,7 +119,10 @@ describe("GUI WS hub", () => {
 
     expect(client.close).toHaveBeenCalledOnce();
     expect(hub.getClientCount()).toBe(0);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("event=ws_boot_failed"));
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("event=ws_boot_failed"),
+      expect.any(Error),
+    );
     log.mockRestore();
   });
 

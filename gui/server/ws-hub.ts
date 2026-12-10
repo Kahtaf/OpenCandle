@@ -115,9 +115,7 @@ export function createWsHub({
     try {
       sendBoot(client);
     } catch (error) {
-      console.error(
-        `[opencandle-gui] event=ws_boot_failed error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
-      );
+      console.error("[opencandle-gui] event=ws_boot_failed", error);
       clients.delete(client);
       client.close();
       return;
