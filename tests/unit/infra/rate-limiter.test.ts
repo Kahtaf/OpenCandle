@@ -3,15 +3,35 @@ import { RateLimitedError } from "../../../src/infra/http-client.js";
 import { ALPHA_VANTAGE_RATE_LIMIT, RateLimiter } from "../../../src/infra/rate-limiter.js";
 import { RunThrottle, runWithRunThrottle, runWithToolStatus } from "../../../src/infra/throttle.js";
 
-describe("RateLimiter", () => {
-  it("allows requests within limit", async () => {
-    const limiter = new RateLimiter();
-    limiter.configure("test", 3, 1); // 3 tokens, 1/sec refill
+/** Track whether an acquire has resolved without awaiting it. */
+function track(promise: Promise<void>): { done: () => boolean; promise: Promise<void> } {
+  let resolved = false;
+  const tracked = promise.then(() => {
+    resolved = true;
+  });
+  return { done: () => resolved, promise: tracked };
+}
 
-    // Should not throw for 3 rapid requests
-    await limiter.acquire("test");
-    await limiter.acquire("test");
-    await limiter.acquire("test");
+describe("RateLimiter", () => {
+  it("grants the full burst immediately, then blocks the next request", async () => {
+    vi.useFakeTimers();
+    try {
+      const limiter = new RateLimiter();
+      limiter.configure("test", 3, 1); // 3 tokens, 1/sec refill
+
+      const burst = [1, 2, 3].map(() => track(limiter.acquire("test")));
+      const fourth = track(limiter.acquire("test"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(burst.map((entry) => entry.done())).toEqual([true, true, true]);
+      expect(fourth.done()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await fourth.promise;
+      expect(fourth.done()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("tells each queued call how long its own wait is, counting the calls ahead of it (#373)", async () => {
@@ -78,41 +98,69 @@ describe("RateLimiter", () => {
     );
   });
 
-  it("passes through unconfigured providers", async () => {
-    const limiter = new RateLimiter();
-    // Should not throw or block
-    await limiter.acquire("unknown");
+  it("passes through unconfigured providers without waiting", async () => {
+    vi.useFakeTimers();
+    try {
+      const limiter = new RateLimiter();
+      limiter.configure("test", 1, 0.001);
+      await limiter.acquire("test");
+
+      const blocked = track(limiter.acquire("test"));
+      const unknown = Array.from({ length: 50 }, () => track(limiter.acquire("unknown")));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(unknown.every((entry) => entry.done())).toBe(true);
+      expect(blocked.done()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("waits when tokens are exhausted", async () => {
+  it("waits until a token refills when tokens are exhausted", async () => {
     vi.useFakeTimers();
-    const limiter = new RateLimiter();
-    limiter.configure("test", 1, 10); // 1 token, 10/sec refill
+    try {
+      const limiter = new RateLimiter();
+      limiter.configure("test", 1, 10); // 1 token, 10/sec refill → 100ms per token
 
-    await limiter.acquire("test"); // consumes the 1 token
+      await limiter.acquire("test"); // consumes the 1 token
 
-    const acquirePromise = limiter.acquire("test");
-    // Should be waiting for a token
-    vi.advanceTimersByTime(200);
-    await acquirePromise; // Should resolve after refill
-    vi.useRealTimers();
+      const waiting = track(limiter.acquire("test"));
+      await vi.advanceTimersByTimeAsync(99);
+      expect(waiting.done()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await waiting.promise;
+      expect(waiting.done()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("refills tokens over time", async () => {
+  it("refills tokens over time up to the bucket size, not beyond", async () => {
     vi.useFakeTimers();
-    const limiter = new RateLimiter();
-    limiter.configure("test", 2, 1); // 2 tokens, 1/sec refill
+    try {
+      const limiter = new RateLimiter();
+      limiter.configure("test", 2, 1); // 2 tokens, 1/sec refill
 
-    await limiter.acquire("test");
-    await limiter.acquire("test");
-    // tokens exhausted
+      await limiter.acquire("test");
+      await limiter.acquire("test");
+      // tokens exhausted
 
-    vi.advanceTimersByTime(2000); // 2 seconds → 2 tokens refilled
+      vi.advanceTimersByTime(10_000); // 10 seconds idle → capped at 2 tokens
 
-    // Should work without waiting
-    await limiter.acquire("test");
-    await limiter.acquire("test");
-    vi.useRealTimers();
+      const refilled = [1, 2].map(() => track(limiter.acquire("test")));
+      const third = track(limiter.acquire("test"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(refilled.map((entry) => entry.done())).toEqual([true, true]);
+      expect(third.done()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await third.promise;
+      expect(third.done()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("paces Alpha Vantage requests at the free-tier minute limit by default", async () => {

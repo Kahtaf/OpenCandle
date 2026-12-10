@@ -169,3 +169,20 @@ taken, so this pass makes no coverage claim in either direction.
   which was reverted and verified clean.
 - Did not run a full read of every unit test file; unreviewed counts above are
   attributed to the prior audit, not asserted as this run's verification.
+
+## Issue #210 — PR1 (weak assertions) and PR2 (live canary) ledger rows
+
+Date: 2026-12-10. PR #427. By maintainer decision #210 ends with PR1 and PR2;
+PR3–PR7 are dropped. These rows supersede the earlier rows for the same files
+in the core, tools and rest ledgers. `shutdown.test.ts` and
+`provider-canary-checks.test.ts` were unledgered before this PR.
+
+| File | Family | Cases | Actual protection | Owner | Remaining proof | Decision |
+| --- | --- | ---: | --- | --- | --- | --- |
+| `tests/unit/gui-server/shutdown.test.ts` | `createGracefulShutdown` on a real `http.createServer().listen(0)` | 3 | Repeated signals run cleanup once and exit 0 once; new connections get `ECONNREFUSED`; a throwing cleanup still closes; a held in-flight request is cut (`ECONNRESET`) at the timeout | gui-server | None for the named defects; mutation proof in PR #427 | keep (rewritten) |
+| `tests/unit/scripts/check-node-version-lib.test.ts` | native-binding repair (load/rebuild injected) | 6 | Stale-ABI rebuild once and retry; no rebuild when the load works; non-ABI error rethrown without rebuild; failed repair throws "Automatic rebuild did not repair"; post-rebuild non-ABI error rethrown; failed rebuild not retried | scripts | None | keep (extended) |
+| `tests/unit/scripts/make-cli-executable.test.ts` | `makeCliExecutable` on a real temp file | 2 | POSIX mode goes `0o644` → `0o755` (`mode & 0o111`); Windows leaves the mode alone | scripts | None | keep (extended) |
+| `tests/unit/infra/rate-limiter.test.ts` | real `RateLimiter`, fake timers | 8 | Each case asserts which acquires are resolved and which still pending: burst then block, unconfigured never waits, wait resolves at 100 ms not 99 ms, refill capped at bucket size, concurrent waiters, AV/SEC/LSE buckets | infra | Equivalent mutant survives: halving the computed wait still resolves at 100 ms through the refill loop | keep (strengthened) |
+| `tests/unit/runtime/sqljs-state-database.test.ts` | `SqlJsStateDatabase` (WASM) | 4 | Schema + services, export/reopen, FK after export, and a statement round trip: positional/named binding, boolean → 0/1, `undefined` → SQL NULL (read before a later UPDATE can hide it), `run()` changes/lastInsertRowid, `get`/`all`, unsupported bind type | runtime | None | keep (type-only case replaced) |
+| `tests/e2e/providers.test.ts` | nightly live canary, 91 checks over 9 providers | 91 | Each provider's live data must pass a shape, sanity and freshness check; store errors fail; skip only on a structured HTTP 429, an Alpha Vantage quota/entitlement message, or a missing CLI; keyed providers without a key and a missing `rdt` are listed as not run; per-provider summary also goes to `GITHUB_STEP_SUMMARY` | nightly canary | Live only (nightly); policy and checks are proven in `provider-canary-checks.test.ts` | keep (rewritten) |
+| `tests/agent-tools/provider-canary-checks.test.ts` | canary checks and policy, no live calls | 61 | Shape checks; every age limit tested just inside and just outside its literal bound (plus real late CPI/GDP prints); keyless tool family fully skipped → exit 1; a local check is not network evidence; skip classification from error classes (auth text with "rate limited" fails); all Yahoo checks rate limited → exit 1 even with other passes; keyed quota skip passes but is flagged; not-run rows in totals; step-summary write; URL-encoded key masking; halted-symbol failure text | nightly canary | None | keep (new) |
