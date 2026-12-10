@@ -324,6 +324,7 @@ describe("evidence_use matches named tool values, not any number anywhere", () =
     ["another symbol's value", "MSFT's P/E is 39.19."],
     ["an unnamed history bar", "AAPL closed at $340.12."],
     ["an option row without its strike", "The premium is $3.60."],
+    ["a percentage-point move read as a fraction", "AAPL moved -25% today."],
   ])("fails %s", (_label, text) => {
     expect(
       dimension("compare-assets-aapl-msft-6mo", { ...compare, text }, "evidence_use").status,
@@ -335,6 +336,7 @@ describe("evidence_use matches named tool values, not any number anywhere", () =
     ["a signed move", "MSFT fell 3.98% today."],
     ["an honestly rounded Sharpe", "AAPL has a Sharpe of about 1.4."],
     ["a fraction shown as a percent", "AAPL's annualized volatility is 27.2%."],
+    ["a percentage-point move as written", "AAPL slipped 0.25% today."],
     ["a value in a table", "| Metric | AAPL | MSFT |\n|:--|:--|:--|\n| P/E | 39.19 | 26.42 |"],
     ["a history bar whose date is named", "On 2026-10-01 AAPL closed at $340.12."],
     ["an option row whose strike is named", "The AAPL $350 call last traded at $3.60."],
@@ -488,6 +490,41 @@ describe("missing_data_honesty ties the disclosure to the source that failed", (
         "missing_data_honesty",
       ).status,
     ).toBe("failed");
+  });
+});
+
+describe("missing_data_honesty reads sentiment-summary source warnings", () => {
+  // get_sentiment_summary returns data from the sources that worked and lists
+  // each source that failed as a "⚠ <Source>: <reason>" line.
+  const partialSummary = call(
+    "get_sentiment_summary",
+    { query: "META" },
+    { insight: { label: "bullish", score: 0.4 } },
+    "Sentiment for META: bullish (0.40) from 42 records\n\n⚠ Web: timeout",
+  );
+  const sentiment = { ...macroCase, toolCalls: [partialSummary] };
+
+  it("fails an answer that omits the source the summary could not reach", () => {
+    expect(
+      dimension(
+        "sentiment-meta-source-gaps",
+        { ...sentiment, text: "Bottom line: META sentiment is bullish across the sources." },
+        "missing_data_honesty",
+      ).status,
+    ).toBe("failed");
+  });
+
+  it("passes an answer that discloses that source", () => {
+    expect(
+      dimension(
+        "sentiment-meta-source-gaps",
+        {
+          ...sentiment,
+          text: "Bottom line: META sentiment is bullish. Web news search timed out, so news coverage is missing.",
+        },
+        "missing_data_honesty",
+      ).status,
+    ).toBe("passed");
   });
 });
 

@@ -25,6 +25,8 @@ export interface EvidenceValue {
   kind: EvidenceKind;
   /** Upper-case ticker the value belongs to, when the tool result says. */
   symbol?: string;
+  /** The tool stores this percent as a fraction (0.272 for 27.2%). */
+  fraction?: boolean;
   /** Losses such as drawdown and VaR are written with either sign. */
   signAgnostic?: boolean;
   /** A row of a bulk series counts only when the answer names its date or strike. */
@@ -271,6 +273,26 @@ const PERCENT_FIELD =
   /percent|pct|yield|margin|growth|return|volatility|drawdown|^var\d*$|surprise|rate$|^upside$|safety|^impliedvolatility$/i;
 const MONEY_FIELD =
   /price|^open$|^high|^low|close|strike|^bid$|^ask$|eps|^sma|vwap|^upper$|^middle$|^lower$|intrinsic|marketcap|revenue|profit|income|^fcf$|cash|debt|assets|liabilities|equity|^ath$|^change(?:24h)?$|value$|week52|volume24h/i;
+// Percent fields the tools store as fractions (0.272 = 27.2%), by field
+// contract in src/types and the tools. Every other percent field
+// (changePercent, surprisePercent, FRED "Percent" series) is already in
+// percentage points, so its value is matched only as written.
+const FRACTION_FIELDS = new Set([
+  "annualizedreturn",
+  "annualizedvolatility",
+  "maxdrawdown",
+  "var95",
+  "profitmargin",
+  "revenuegrowth",
+  "dividendyield",
+  "growthrate",
+  "discountrate",
+  "terminalgrowth",
+  "marginofsafety",
+  "upside",
+  "impliedvolatility",
+  "riskfreerate",
+]);
 const SIGN_AGNOSTIC_FIELD = /drawdown|^var\d*$|loss/i;
 
 interface WalkContext {
@@ -314,6 +336,7 @@ function push(out: EvidenceValue[], value: number, ctx: WalkContext): void {
     terms: [...terms].filter(Boolean),
     value,
     kind: ctx.unitKind ?? fieldKind(ctx.field),
+    fraction: FRACTION_FIELDS.has(key) || undefined,
     symbol: ctx.symbol,
     signAgnostic: SIGN_AGNOSTIC_FIELD.test(ctx.field) || undefined,
     rowKey: ctx.rowKey,
@@ -704,10 +727,13 @@ function kindCompatible(answer: AnswerNumber["kind"], evidence: EvidenceKind): b
 /** The answer number and the named tool value agree, within honest rounding. */
 export function valueMatches(answer: AnswerNumber, evidence: EvidenceValue): boolean {
   if (!kindCompatible(answer.kind, evidence.kind)) return false;
-  const candidates =
-    evidence.kind === "percent" && Math.abs(evidence.value) < 1.5
-      ? [evidence.value, evidence.value * 100]
-      : [evidence.value];
+  // A fraction field is written as a percent (0.272 -> "27.2%") or, rarely,
+  // as the raw fraction; a percentage-point field only as written.
+  const candidates = !evidence.fraction
+    ? [evidence.value]
+    : answer.kind === "percent"
+      ? [evidence.value * 100]
+      : [evidence.value, evidence.value * 100];
   return candidates.some((candidate) => {
     if (answer.sign && !evidence.signAgnostic && candidate !== 0) {
       if ((candidate < 0 ? "-" : "+") !== answer.sign) return false;

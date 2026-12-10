@@ -44,6 +44,11 @@ export interface ObservedDataGap {
 // the marker and be at most four words.
 const SOFT_GAP = /⚠\s*([A-Z][\w&/'-]*(?:\s+[\w&/'-]+){0,3}?)\s+unavailable\b/g;
 
+// get_sentiment_summary keeps the sources that worked and reports each source
+// that failed as its own "⚠ <Source>: <reason>" line (see
+// src/tools/sentiment/sentiment-summary.ts). The source list is the tool's own.
+const SUMMARY_SOURCE_WARNING = /^⚠\s*(Twitter|Reddit|Web|Finnhub):/gm;
+
 const GENERIC_SOURCE_WORDS = new Set([
   "data",
   "summary",
@@ -66,6 +71,8 @@ const SOURCE_SYNONYMS: Record<string, string[]> = {
   financial: ["financials", "fundamentals", "fundamental"],
   earnings: ["fundamentals", "fundamental"],
   options: ["option"],
+  // The summary's "Web" source is a news search.
+  web: ["news"],
 };
 
 function sourceNames(label: string, extra: string[] = []): string[] {
@@ -96,6 +103,16 @@ function callGaps(call: ToolCall): ObservedDataGap[] {
   for (const match of resultText(call.result).matchAll(SOFT_GAP)) {
     const label = match[1].trim();
     gaps.set(label.toLowerCase(), { tool: call.name, label, names: sourceNames(label) });
+  }
+  if (call.name === "get_sentiment_summary") {
+    for (const match of resultText(call.result).matchAll(SUMMARY_SOURCE_WARNING)) {
+      const names = sourceNames(match[1]);
+      // "⚠ Reddit: ⚠ Reddit sentiment unavailable (...)" is one gap, not two.
+      const known = [...gaps.values()].some((gap) =>
+        names.every((name) => gap.names.includes(name)),
+      );
+      if (!known) gaps.set(match[1].toLowerCase(), { tool: call.name, label: match[1], names });
+    }
   }
   const details = isRecord(call.result) ? call.result.details : undefined;
   const unavailableSymbols =
