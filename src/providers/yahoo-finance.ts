@@ -50,7 +50,7 @@ interface YahooChartResponse {
         adjclose?: Array<{ adjclose: number[] }>;
       };
     }>;
-    error?: { code: string; description: string };
+    error?: { code: string; description: string } | null;
   };
 }
 
@@ -191,16 +191,10 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     await rateLimiter.acquire("yahoo");
 
     const url = `${BASE_URL}/${encodeURIComponent(symbol)}?interval=1d&range=1d`;
-    const data = await httpGet<YahooChartResponse>(url, {
+    const result = await fetchYahooChart(symbol, url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
       maxRetryAfterMs: STALE_QUOTE_MAX_RETRY_AFTER_MS,
     });
-
-    if (data.chart.error) {
-      throw new Error(`Yahoo Finance: ${data.chart.error.description}`);
-    }
-
-    const result = data.chart.result[0];
     const meta = result.meta;
     const indicators = result.indicators.quote[0];
 
@@ -214,14 +208,20 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       decodeFloat32,
     );
     const metadata = [meta.regularMarketOpen, meta.regularMarketDayHigh, meta.regularMarketDayLow];
-    const ohlc = [candle, metadata].find(
-      ([open, high, low]) =>
-        [open, high, low].every(
-          (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
-        ) &&
-        high >= Math.max(open, price) &&
-        low <= Math.min(open, price),
-    );
+    const ohlc = [candle, metadata]
+      .find(
+        ([open, high, low]) =>
+          [open, high, low].every(
+            (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
+          ) &&
+          atLeastAsFloat32(high, Math.max(open, price)) &&
+          atLeastAsFloat32(Math.min(open, price), low),
+      )
+      // A float32 tie can decode the extreme a cent inside the price; the session
+      // traded at that price, so the price bounds the extreme.
+      ?.map((value, index) =>
+        index === 1 ? Math.max(value, price) : index === 2 ? Math.min(value, price) : value,
+      );
 
     const quote: StockQuote = {
       symbol: meta.symbol,
@@ -292,6 +292,55 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     if (stale) return stale.value;
     throw error;
   }
+}
+
+// Above 131072 a float32 step is wider than a cent, so a candle extreme that equals the
+// price can decode a cent short of it. Compare at the precision the candle carries.
+function atLeastAsFloat32(upper: number, lower: number): boolean {
+  return upper >= lower || Math.fround(upper) >= Math.fround(lower);
+}
+
+/**
+ * Fetch one chart result. Yahoo answers a delisted or no-data symbol with a
+ * `chart.error` body (HTTP 404, or 200): that rejects this symbol, so it is a
+ * `SymbolDataError`, not a provider failure that counts toward the circuit.
+ */
+async function fetchYahooChart(
+  symbol: string,
+  url: string,
+  options: Parameters<typeof httpGet>[1],
+): Promise<YahooChartResponse["chart"]["result"][number]> {
+  let data: YahooChartResponse;
+  try {
+    data = await httpGet<YahooChartResponse>(url, options);
+  } catch (error) {
+    const chartError =
+      error instanceof HttpError && error.status === 404 && chartErrorOf(error.body);
+    if (chartError) throw new SymbolDataError(symbol, "yahoo", chartError);
+    throw error;
+  }
+  const chartError = chartErrorOf(data);
+  if (chartError) throw new SymbolDataError(symbol, "yahoo", chartError);
+  const result = data?.chart?.result?.[0];
+  if (!result) throw new SymbolDataError(symbol, "yahoo", "no chart data returned");
+  return result;
+}
+
+function chartErrorOf(body: unknown): string | undefined {
+  let parsed = body;
+  if (typeof body === "string") {
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return undefined;
+    }
+  }
+  const error = (parsed as Partial<YahooChartResponse> | null)?.chart?.error;
+  if (!error || typeof error !== "object") return undefined;
+  const detail = [error.description, error.code].find(
+    (value) => typeof value === "string" && value.trim() !== "",
+  );
+  return detail?.trim() ?? "chart error";
 }
 
 // Chart indicator arrays carry float32 values: 100.49 arrives as 100.48999786376953,
@@ -600,15 +649,9 @@ export async function getHistory(
     await rateLimiter.acquire("yahoo");
 
     const url = `${BASE_URL}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
-    const data = await httpGet<YahooChartResponse>(url, {
+    const result = await fetchYahooChart(symbol, url, {
       headers: { "User-Agent": "OpenCandle/1.0" },
     });
-
-    if (data.chart.error) {
-      throw new Error(`Yahoo Finance: ${data.chart.error.description}`);
-    }
-
-    const result = data.chart.result[0];
     const rawUnit = result.meta.currency?.trim();
     const unit = normalizeCurrencyUnit(rawUnit);
     if (rawUnit && !unit) {
