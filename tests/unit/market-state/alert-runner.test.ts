@@ -787,7 +787,7 @@ describe("alert runner", () => {
     expect(triggered.triggered).toBe(1);
     expect(service.listAlertEvents()).toEqual([
       expect.objectContaining({
-        message: "AAPL RSI below threshold at 0.00",
+        message: "AAPL RSI below threshold at 0.00. As of 2026-06-03 ET (pre-market).",
         observedValueJson: expect.objectContaining({ field: "rsi", value: 0 }),
       }),
     ]);
@@ -844,7 +844,7 @@ describe("alert runner", () => {
     expect(triggered.triggered).toBe(1);
     expect(service.listAlertEvents()).toEqual([
       expect.objectContaining({
-        message: "AAPL percent move up 6.00%",
+        message: "AAPL percent move up 6.00%. As of 2026-06-02 ET (pre-market).",
         observedValueJson: expect.objectContaining({ field: "percent_move", value: 6 }),
       }),
     ]);
@@ -900,7 +900,8 @@ describe("alert runner", () => {
     expect(triggered.triggered).toBe(1);
     expect(service.listAlertEvents()).toEqual([
       expect.objectContaining({
-        message: "AAPL fast SMA crossed above slow SMA at +$1.00",
+        message:
+          "AAPL fast SMA crossed above slow SMA at +$1.00. As of 2026-06-03 ET (pre-market).",
         observedValueJson: expect.objectContaining({
           field: "sma_spread",
           value: 1,

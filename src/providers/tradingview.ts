@@ -19,6 +19,7 @@ const QUOTE_COLUMNS = [
   "description",
   "type",
   "typespecs",
+  "currency",
 ] as const;
 
 export const DEFAULT_COLUMNS = [
@@ -91,6 +92,8 @@ export interface TradingViewQuote {
   name?: string;
   type?: string;
   typespecs?: unknown;
+  /** The scanner's price unit as reported, e.g. USD or GBX (pence). */
+  currency?: string;
   sourceProvider: "tradingview";
   dataCaveat: string;
 }
@@ -298,6 +301,7 @@ function rowToQuote(requestedSymbol: string, row: DecodedRow): TradingViewQuote 
     name: stringValue(row.values.description),
     type: stringValue(row.values.type),
     typespecs: row.values.typespecs ?? undefined,
+    currency: stringValue(row.values.currency),
     sourceProvider: "tradingview",
     dataCaveat: DATA_CAVEAT,
   };
