@@ -1659,7 +1659,9 @@ function serveStaticAsset(
   const path = resolve(join(options.webDist, requested));
   if (!path.startsWith(options.webDist) || !existsSync(path)) {
     const fallback = resolve(join(options.webDist, "index.html"));
-    if (!extname(requested) && fallback.startsWith(options.webDist) && existsSync(fallback)) {
+    // A symbol route is a client route even when its ticker has a dot (TEVA.TA, BRK.B).
+    const clientRoute = !extname(requested) || /^\/symbol\/[^/]+$/.test(requested);
+    if (clientRoute && fallback.startsWith(options.webDist) && existsSync(fallback)) {
       res.writeHead(200, privateGuiHeaders("text/html; charset=utf-8", options));
       createReadStream(fallback).pipe(res);
       return;
