@@ -22,12 +22,26 @@ const tool: Part[] = [
   },
 ];
 const answer: Part[] = [{ text: "Investments can lose value." }];
+const followUp: Part[] = [{ text: "Bonds can lose value too." }];
+// Long enough that compaction summarizes it and keeps the latest question.
+const longAnswer: Part[] = [{ text: "Investments can lose value. ".repeat(20).trim() }];
+// A silent context overflow: the provider accepts a prompt larger than the
+// model's 8192-token window and ends with an ordinary STOP.
+type Reply = Part[] | { parts: Part[]; promptTokens: number };
+const overflow = (parts: Part[] = []): Reply => ({ parts, promptTokens: 9000 });
 
 async function runLocalSession(
-  parts: Part[][],
-  options: { enabled?: boolean; abort?: "backoff" | "active"; summary?: boolean } = {},
+  replies: Reply[],
+  options: {
+    enabled?: boolean;
+    abort?: "backoff" | "active";
+    summary?: boolean;
+    compaction?: boolean;
+    prompts?: string[];
+  } = {},
 ) {
   const requests: Record<string, unknown>[] = [];
+  const summaryBodies: string[] = [];
   const events: AgentSessionEvent[] = [];
   let cancelActiveRequest: (() => Promise<void>) | undefined;
   let activeRequestCancelled = false;
@@ -35,7 +49,13 @@ async function runLocalSession(
     let body = "";
     for await (const chunk of req) body += chunk;
     const request = JSON.parse(body);
-    const ancillary = body.includes("routing agent") || body.includes("Write a 4-8 word title");
+    const compactionSummary = body.includes("context summarization assistant");
+    if (compactionSummary) summaryBodies.push(body);
+    const ancillary =
+      compactionSummary ||
+      body.includes("routing agent") ||
+      body.includes("Write a 4-8 word title");
+    const reply = ancillary ? undefined : replies[Math.min(requests.length, replies.length - 1)];
     const responseParts = body.includes("routing agent")
       ? [
           {
@@ -51,9 +71,14 @@ async function runLocalSession(
             }),
           },
         ]
-      : ancillary
-        ? [{ text: "Investment uncertainty" }]
-        : parts[Math.min(requests.length, parts.length - 1)];
+      : compactionSummary
+        ? [{ text: "## Goal\nThe user asked about investment uncertainty." }]
+        : ancillary
+          ? [{ text: "Investment uncertainty" }]
+          : Array.isArray(reply)
+            ? reply
+            : (reply?.parts ?? []);
+    const promptTokens = reply && !Array.isArray(reply) ? reply.promptTokens : 12;
     if (!ancillary) requests.push(request);
     if (!ancillary && options.abort === "active" && requests.length === 2) {
       res.once("close", () => {
@@ -64,7 +89,7 @@ async function runLocalSession(
     }
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.end(
-      `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: responseParts }, finishReason: "STOP", index: 0 }], usageMetadata: { promptTokenCount: 12, candidatesTokenCount: responseParts.length, totalTokenCount: 12 + responseParts.length } })}\n\n`,
+      `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: responseParts }, finishReason: "STOP", index: 0 }], usageMetadata: { promptTokenCount: promptTokens, candidatesTokenCount: responseParts.length, totalTokenCount: promptTokens + responseParts.length } })}\n\n`,
     );
   });
   server.listen(0, "127.0.0.1");
@@ -114,7 +139,13 @@ async function runLocalSession(
         baseDelayMs: options.abort ? 200 : 1,
         maxAgentDelayMs: 200,
       },
-      compaction: { enabled: false, keepRecentTokens: 1, reserveTokens: 128 },
+      // When compaction runs, keep the latest question out of the summary, as
+      // Pi's default keeps the recent turns.
+      compaction: {
+        enabled: options.compaction ?? false,
+        keepRecentTokens: options.compaction ? 20 : 1,
+        reserveTokens: 128,
+      },
     }),
     askUserHandler: askUser,
     useInlineExtension: !options.summary,
@@ -126,8 +157,10 @@ async function runLocalSession(
       if (options.abort === "backoff" && event.type === "auto_retry_start")
         setTimeout(() => void created.session.abort(), 10);
     });
-    await created.session.prompt("Explain investment uncertainty.");
-    await created.waitForSettled();
+    for (const prompt of options.prompts ?? ["Explain investment uncertainty."]) {
+      await created.session.prompt(prompt);
+      await created.waitForSettled();
+    }
     expect(created.session.isIdle).toBe(true);
     if (options.abort === "backoff") await new Promise((resolve) => setTimeout(resolve, 250));
     if (options.abort === "active") {
@@ -139,10 +172,10 @@ async function runLocalSession(
       await created.session.prompt("Explain another uncertainty.");
       await created.waitForSettled();
       const getAuth = vi.spyOn(runtime, "getAuth");
-      const before = requests.length;
+      const before = summaryBodies.length;
       const summary = await created.session.compact();
-      summaryRequests = requests.length - before;
-      expect(summary.summary).toContain("Investments can lose value.");
+      summaryRequests = summaryBodies.length - before;
+      expect(summary.summary).toContain("The user asked about investment uncertainty.");
       summaryAuthCalls = getAuth.mock.calls.length;
     }
     const entries = manager.getEntries();
@@ -152,6 +185,7 @@ async function runLocalSession(
     );
     return {
       requests,
+      summaryBodies,
       events,
       entries,
       messages,
@@ -259,5 +293,106 @@ describe("OpenCandle local Gemini SSE completion", () => {
     expect(proof.title).toBe("Investment uncertainty");
     expect(proof.assistants.at(-1)?.stopReason).toBe("stop");
     expect(proof.events.some((event) => event.type === "auto_retry_start")).toBe(false);
+  });
+});
+
+describe("OpenCandle retry after a silent context overflow", () => {
+  const prompts = ["Explain investment uncertainty.", "Explain another uncertainty."];
+  const compactionEnds = (proof: Awaited<ReturnType<typeof runLocalSession>>) =>
+    proof.events.filter((event) => event.type === "compaction_end");
+  const contents = (request: Record<string, unknown> | undefined) =>
+    (request?.contents ?? []) as { role: string; parts: Part[] }[];
+
+  it("retries once after Pi's overflow compaction and answers the question", async () => {
+    const proof = await runLocalSession([longAnswer, overflow(), followUp], {
+      compaction: true,
+      prompts,
+    });
+    expect(compactionEnds(proof)).toEqual([
+      expect.objectContaining({ reason: "overflow", willRetry: false, aborted: false }),
+    ]);
+    expect(proof.summaryBodies).toHaveLength(1);
+    expect(proof.requests).toHaveLength(3);
+    expect(proof.messages.filter((message) => message.role === "user")).toHaveLength(2);
+    // The retry asks the question again instead of continuing from the empty reply.
+    const retry = contents(proof.requests[2]);
+    expect(retry.at(-1)?.role).toBe("user");
+    expect(JSON.stringify(retry.at(-1))).toContain("Explain another uncertainty.");
+    expect(proof.assistants.map((message) => message.stopReason)).toEqual(["stop", "stop", "stop"]);
+    expect(proof.assistants.at(-1)?.content).toContainEqual(
+      expect.objectContaining({ type: "text", text: "Bonds can lose value too." }),
+    );
+    expect(proof.events.some((event) => event.type === "auto_retry_start")).toBe(false);
+  });
+
+  it("retries only once when the retry overflows again", async () => {
+    const proof = await runLocalSession([longAnswer, overflow(), overflow(), followUp], {
+      compaction: true,
+      prompts,
+    });
+    expect(proof.requests).toHaveLength(3);
+    expect(proof.assistants.at(-1)?.stopReason).toBe("stop");
+    expect(proof.assistants.at(-1)?.content).toEqual([]);
+  });
+
+  it("ends in the empty-reply failure when the retry comes back empty", async () => {
+    const proof = await runLocalSession([longAnswer, overflow(), []], {
+      compaction: true,
+      enabled: false,
+      prompts,
+    });
+    expect(proof.requests).toHaveLength(3);
+    expect(proof.assistants.at(-1)?.stopReason).toBe("error");
+    expect(proof.assistants.at(-1)?.errorMessage).toBe(
+      "Model response ended without visible text or tool calls.",
+    );
+  });
+
+  it("keeps Pi's bounded empty-reply retries after an empty retry, then stops", async () => {
+    const proof = await runLocalSession([longAnswer, overflow(), []], {
+      compaction: true,
+      prompts,
+    });
+    // One overflow retry, then Pi's two configured retries of the empty reply.
+    expect(proof.requests).toHaveLength(5);
+    expect(proof.events.filter((event) => event.type === "auto_retry_start")).toHaveLength(2);
+    expect(proof.assistants.at(-1)?.stopReason).toBe("error");
+  });
+
+  it("does not retry an overflowing reply that already answered", async () => {
+    const proof = await runLocalSession([longAnswer, overflow(followUp), answer], {
+      compaction: true,
+      prompts,
+    });
+    expect(compactionEnds(proof)).toEqual([
+      expect.objectContaining({ reason: "overflow", willRetry: false }),
+    ]);
+    expect(proof.requests).toHaveLength(2);
+  });
+
+  it("does not retry when compaction has nothing earlier to summarize", async () => {
+    const proof = await runLocalSession([overflow(), followUp], { compaction: true });
+    // Pi skips compaction, so a retry would overflow the same way: none runs.
+    expect(compactionEnds(proof)).toEqual([]);
+    expect(proof.requests).toHaveLength(1);
+    expect(proof.assistants.at(-1)?.content).toEqual([]);
+  });
+
+  it("does not retry when Pi did not compact", async () => {
+    const proof = await runLocalSession([longAnswer, overflow(), followUp], { prompts });
+    expect(compactionEnds(proof)).toEqual([]);
+    expect(proof.requests).toHaveLength(2);
+    expect(proof.assistants.at(-1)?.content).toEqual([]);
+  });
+
+  it("starts with a fresh retry for the next question", async () => {
+    const proof = await runLocalSession([longAnswer, overflow(), followUp, overflow(), answer], {
+      compaction: true,
+      prompts: [...prompts, "Explain one more uncertainty."],
+    });
+    expect(proof.requests).toHaveLength(5);
+    expect(proof.assistants.at(-1)?.content).toContainEqual(
+      expect.objectContaining({ type: "text", text: "Investments can lose value." }),
+    );
   });
 });
