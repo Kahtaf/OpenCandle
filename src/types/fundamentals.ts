@@ -50,4 +50,9 @@ export interface FinancialStatement {
   sharesOutstanding?: number;
   /** ISO code the statement reports in; null when the provider does not state one. */
   currency: string | null;
+  /**
+   * EPS currency when EPS comes from a source other than the statement (Alpha
+   * Vantage's currency-less earnings feed); absent means EPS is in `currency`.
+   */
+  epsCurrency?: string | null;
 }

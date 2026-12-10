@@ -100,6 +100,10 @@ export function FinancialsCard({ message, header, text }) {
   const epsGrowth = prior?.eps ? ((latest.eps - prior.eps) / prior.eps) * 100 : null;
   // Statement figures are in the reporting currency; none is shown when it is unknown.
   const prefix = currencyPrefix(latest.currency);
+  // EPS from a separate, currency-less source carries its own currency.
+  const epsPrefix = currencyPrefix(
+    latest.epsCurrency !== undefined ? latest.epsCurrency : latest.currency,
+  );
   const money = (n) => (Number.isFinite(n) ? `${prefix}${formatLargeNumber(n)}` : "—");
   return (
     <ToolCard>
@@ -125,7 +129,7 @@ export function FinancialsCard({ message, header, text }) {
         <MoneyTile label="Operating income" value={money(latest.operatingIncome)} />
         <MoneyTile
           label="EPS"
-          value={Number.isFinite(latest.eps) ? `${prefix}${latest.eps.toFixed(2)}` : "—"}
+          value={Number.isFinite(latest.eps) ? `${epsPrefix}${latest.eps.toFixed(2)}` : "—"}
         />
         <MoneyTile label="Free cash flow" value={money(latest.freeCashFlow)} />
         <MoneyTile label="Operating cash flow" value={money(latest.operatingCashFlow)} />

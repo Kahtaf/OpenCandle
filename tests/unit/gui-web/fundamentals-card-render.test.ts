@@ -39,6 +39,28 @@ describe("FinancialsCard currency", () => {
     expect(html).not.toMatch(/currency/i);
   });
 
+  it("labels EPS in its own stated currency, not the statement's", () => {
+    // Alpha Vantage: yen statements, EPS from the currency-less earnings feed.
+    const html = render(FinancialsCard, "get_financials", [
+      {
+        ...usdStatement,
+        revenue: 48_036_704_000_000,
+        eps: 26.65,
+        currency: "JPY",
+        epsCurrency: "USD",
+      },
+    ]);
+    expect(html).toContain("JPY 48.04T");
+    expect(html).toContain("$26.65");
+    expect(html).not.toContain("JPY 26.65");
+
+    const bare = render(FinancialsCard, "get_financials", [
+      { ...usdStatement, eps: 26.65, currency: "JPY", epsCurrency: null },
+    ]);
+    expect(bare).toContain(">26.65<");
+    expect(bare).not.toContain("JPY 26.65");
+  });
+
   it("labels yen statements in yen", () => {
     const html = render(FinancialsCard, "get_financials", [
       { ...usdStatement, revenue: 48_036_704_000_000, eps: 365.94, currency: "JPY" },
