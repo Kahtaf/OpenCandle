@@ -51,6 +51,7 @@ import type { StateDatabase } from "./state-database.js";
 import {
   extractAssetIdentity,
   extractAssetMix,
+  extractOptionChainSummary,
   serializeToolValue,
   truncateToolValue,
 } from "./tool-evidence-utils.js";
@@ -753,6 +754,7 @@ export class SessionCoordinator {
               priorEvidence: priorStepEvidence,
             };
             let validationErrors = outputValidation?.validate(rawText, validationContext) ?? [];
+            let finalValidationContext = validationContext;
             if (outputValidation && validationErrors.length > 0) {
               this.appendWorkflowEvent(pi, "output_validation_failed", {
                 stepType: step.stepType,
@@ -795,6 +797,7 @@ export class SessionCoordinator {
                 priorEvidence: priorStepEvidence,
               };
               validationErrors = outputValidation.validate(rawText, repairedContext);
+              finalValidationContext = repairedContext;
               const disclosure =
                 validationErrors.length > 0
                   ? outputValidation.evidenceGap?.(repairedContext, rawText)
@@ -826,6 +829,13 @@ export class SessionCoordinator {
                 });
               }
             }
+            // Only output that passed validation is recorded; a disclosed gap
+            // or a failure leaves no structured record behind.
+            const outputRecord =
+              validationErrors.length === 0
+                ? outputValidation?.record?.(rawText, finalValidationContext)
+                : undefined;
+            if (outputRecord) pi.appendEntry(outputRecord.customType, outputRecord.data);
 
             for (const record of output.evidence) {
               const value = isPlainObject(record.value) ? record.value : {};
@@ -1239,6 +1249,7 @@ function toolEvidenceRecord(input: {
   const quoteStatus = extractQuoteStatusSummary(input.result);
   const asset = extractAssetIdentity(input.result);
   const assetMix = extractAssetMix(input.result);
+  const optionChain = extractOptionChainSummary(input.result);
   return {
     label: `tool:${input.tool}`,
     value: {
@@ -1249,6 +1260,7 @@ function toolEvidenceRecord(input: {
       ...(quoteStatus ? { quoteStatus } : {}),
       ...(asset ? { asset } : {}),
       ...(assetMix ? { assetMix } : {}),
+      ...(optionChain ? { optionChain } : {}),
       resultDigest: {
         preview: truncateToolValue(serializedResult, 500),
         totalLength: serializedResult.length,
