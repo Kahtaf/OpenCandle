@@ -493,6 +493,58 @@ describe("buildReleaseSummary", () => {
     expect(JSON.stringify(summary)).not.toMatch(/sk-|api[_-]?key|token/i);
   });
 
+  it("renders release eval usage descriptively and never fails on a malformed record", () => {
+    const usage = {
+      measured: true,
+      inputTokens: 1_000,
+      outputTokens: 100,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 1_100,
+      costUsd: 0.0021,
+    };
+    const measured = makeCandidate();
+    seedGate(measured);
+    seedProvider(measured);
+    seedEvals(measured, {
+      mutateSummary: (summary) => {
+        summary.usage = {
+          product: {
+            status: "measured",
+            cases: [{ id: "case-1", usage }],
+            other: [],
+            notMeasured: [],
+            total: usage,
+          },
+          cases: { status: "not_measured", reason: "no usage sidecar" },
+        };
+      },
+    });
+    seedPackage(measured);
+    const result = build(measured);
+    expect(result.errors).toEqual([]);
+    expect((result.summary as any).releaseEvals.usage.product.total).toEqual(usage);
+    expect((result.summary as any).releaseEvals.usage["router-live"]).toEqual({
+      status: "not_measured",
+      reason: "no usage recorded",
+    });
+    expect(result.markdown).toContain("## Usage and cost");
+    expect(result.markdown).toContain("| case-1 | 1,100 | $0.0021 | – |");
+
+    const malformed = makeCandidate();
+    seedGate(malformed);
+    seedProvider(malformed);
+    seedEvals(malformed, {
+      mutateSummary: (summary) => {
+        summary.usage = { product: { status: "measured", total: "lots" } };
+      },
+    });
+    seedPackage(malformed);
+    const malformedResult = build(malformed);
+    expect(malformedResult.ok).toBe(true);
+    expect((malformedResult.summary as any).releaseEvals.usage.product.status).toBe("invalid");
+  });
+
   it("ignores a later diagnostic core gate report and uses the matching release report", () => {
     const repo = makeCandidate();
     seedGate(repo, { startedAt: EARLIER });

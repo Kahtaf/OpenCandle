@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeCompetitorSkipMetadata } from "../../evals/competitive-completion.js";
+import { buildUsageSidecar, type EvalUsage, writeUsageSidecar } from "../../evals/usage.js";
 import {
   canonicalizeVitestCaseId,
   canonicalReleaseEnv,
@@ -736,6 +737,106 @@ describe("release eval evidence orchestration", () => {
     expect(
       outcome.problems.some((problem) => problem.includes("competitor skip metadata is invalid")),
     ).toBe(true);
+  });
+});
+
+describe("release eval usage (descriptive only)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const caseUsage: EvalUsage = {
+    measured: true,
+    inputTokens: 1_200,
+    outputTokens: 300,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 1_500,
+    costUsd: 0.0042,
+  };
+
+  function writeUsage(request: ReleaseSuiteRequest, suite: string) {
+    writeUsageSidecar(
+      buildUsageSidecar(suite, [{ id: "case-1", usage: caseUsage, router: caseUsage }]),
+      { OPENCANDLE_EVAL_COMPLETION_PATH: request.completionPath },
+    );
+  }
+
+  it("folds each suite's usage sidecar into the summary and marks a missing one not measured", async () => {
+    const { deps } = makeHarness({
+      executeSuite: (request) => {
+        const result = writeDefaultCompletion(request);
+        if (request.suite === "product" || request.suite === "router-live") {
+          writeUsage(request, request.suite);
+        }
+        return result;
+      },
+    });
+    const outcome = await runReleaseWithEvidence(deps);
+
+    expect(outcome.exitCode).toBe(0);
+    const summary = JSON.parse(readFileSync(outcome.summaryPath, "utf-8"));
+    expect(summary.usage.product).toMatchObject({
+      status: "measured",
+      total: caseUsage,
+      router: caseUsage,
+      cases: [{ id: "case-1", usage: caseUsage, router: caseUsage }],
+    });
+    expect(summary.usage["router-live"].status).toBe("measured");
+    expect(summary.usage.cases).toEqual({ status: "not_measured", reason: "no usage sidecar" });
+    expect(summary.usage["competitive:frozen"]).toEqual({
+      status: "not_measured",
+      reason: "no usage sidecar",
+    });
+    // Usage stays out of the strictly validated evidence record.
+    const evidence = JSON.parse(readFileSync(outcome.evidencePath as string, "utf-8"));
+    expect(evidence.usage).toBeUndefined();
+  });
+
+  it("reports a malformed or mismatched sidecar without blocking the release", async () => {
+    const { deps } = makeHarness({
+      executeSuite: (request) => {
+        const result = writeDefaultCompletion(request);
+        if (request.suite === "product") {
+          writeFileSync(request.completionPath.replace(".completion.json", ".usage.json"), "{oops");
+        }
+        if (request.suite === "router-live") writeUsage(request, "product");
+        return result;
+      },
+    });
+    const outcome = await runReleaseWithEvidence(deps);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.problems).toEqual([]);
+    const summary = JSON.parse(readFileSync(outcome.summaryPath, "utf-8"));
+    expect(summary.usage.product.status).toBe("invalid");
+    expect(summary.usage.product.reason).toMatch(/not valid JSON/);
+    expect(summary.usage["router-live"]).toEqual({
+      status: "invalid",
+      reason: 'usage sidecar names suite "product"',
+    });
+  });
+
+  it("still records usage for a suite that failed", async () => {
+    const { deps } = makeHarness({
+      executeSuite: (request) => {
+        const result = writeDefaultCompletion(request);
+        if (request.suite === "product") {
+          writeUsage(request, "product");
+          return { exitCode: 1, signal: null };
+        }
+        return result;
+      },
+    });
+    const outcome = await runReleaseWithEvidence(deps);
+
+    expect(outcome.exitCode).toBe(1);
+    const summary = JSON.parse(readFileSync(outcome.summaryPath, "utf-8"));
+    expect(summary.usage.product.status).toBe("measured");
   });
 });
 

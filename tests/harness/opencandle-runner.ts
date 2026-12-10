@@ -16,6 +16,7 @@ import type {
   CommitmentMode,
   StructuredCheckId,
 } from "../../src/routing/planning.js";
+import { ROUTER_USAGE_KIND } from "../../src/routing/router-llm-client.js";
 import type {
   ClassificationResult,
   ExtractedEntities,
@@ -23,6 +24,7 @@ import type {
 } from "../../src/routing/types.js";
 import type { AskUserHandler } from "../../src/types/index.js";
 import type { EvalTrace, PlanningTelemetry, TraceToolCall } from "../evals/types.js";
+import { type SessionUsage, usageFromPiUsages, usageFromSessionStats } from "../evals/usage.js";
 import {
   buildMarketStatusEvidence,
   buildPortfolioExposureMapEvidence,
@@ -78,6 +80,8 @@ export interface RunOpenCandleSessionOptions {
 export interface RunOpenCandleSessionResult {
   agentTrace: AgentTrace;
   evalTrace: EvalTrace;
+  /** Token usage and cost of every model call the session recorded, router included. */
+  usage: SessionUsage;
 }
 
 export async function runOpenCandleSession(
@@ -178,6 +182,7 @@ export async function runOpenCandleSession(
     return {
       agentTrace,
       evalTrace: toEvalTrace(agentTrace),
+      usage: readSessionUsage(session),
     };
   } finally {
     collector?.dispose();
@@ -191,6 +196,27 @@ export async function runOpenCandleSession(
       process.env.OPENCANDLE_HOME = previousHome;
     }
   }
+}
+
+/**
+ * Session totals come from Pi's own stats, which also count the usage entries
+ * the extension records for router calls; those entries give the router share.
+ */
+function readSessionUsage(
+  session: Pick<
+    Awaited<ReturnType<typeof createOpenCandleSession>>["session"],
+    "getSessionStats" | "sessionManager"
+  >,
+): SessionUsage {
+  const routerUsages = session.sessionManager
+    .getEntries()
+    .flatMap((entry) =>
+      entry.type === "usage" && entry.kind === ROUTER_USAGE_KIND ? [entry.usage] : [],
+    );
+  return {
+    total: usageFromSessionStats(session.getSessionStats()),
+    router: { ...usageFromPiUsages(routerUsages), measured: true },
+  };
 }
 
 export function drainOpenCandleCustomEntries(

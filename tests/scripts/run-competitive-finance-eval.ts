@@ -21,6 +21,7 @@ import {
   type Model,
   type ProviderHeaders,
   registerBuiltInApiProviders,
+  type Usage,
 } from "@earendil-works/pi-ai/compat";
 import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { loadEnv } from "../../src/config.js";
@@ -82,6 +83,14 @@ import {
   type FinalAnswerAssertionResult,
 } from "../evals/prompt-policy-assertions.js";
 import type { EvalTrace } from "../evals/types.js";
+import {
+  buildUsageSidecar,
+  NOT_MEASURED,
+  type SessionUsage,
+  type UsageSidecarEntry,
+  usageFromPiUsages,
+  writeUsageSidecar,
+} from "../evals/usage.js";
 import { runOpenCandleSession } from "../harness/opencandle-runner.js";
 
 interface CompetitiveRunResult {
@@ -198,13 +207,27 @@ function evaluateManifestAssertions(prompt: { promptPolicyManifestId?: string },
   return { assertions, results };
 }
 
+// Descriptive usage for the release summary: OpenCandle's usage per prompt,
+// the usage of the runner's own model calls by purpose, and the competitors
+// that ran as CLIs, which report none.
+const openCandleUsage = new Map<string, SessionUsage>();
+const runnerCallUsage = new Map<string, Usage[]>();
+const cliCompetitors = new Map<string, string>();
+
+function openCandleUsageEntries(promptIds: readonly string[]): UsageSidecarEntry[] {
+  return promptIds.map((id) => {
+    const usage = openCandleUsage.get(id);
+    return { id, usage: usage?.total ?? NOT_MEASURED, router: usage?.router };
+  });
+}
+
 if (process.env.OPENCANDLE_COMPETITIVE_ASSERTIONS_ONLY === "1") {
   if (!frozenPanel) throw new Error("Deterministic assertions require the full frozen panel");
   const { completionCases } = await runCompetitivePrompts(frozenPanel, {
     frozen: true,
     runOpenCandle: (prompt) => {
       console.log(`\n=== ${prompt.id}: ${prompt.prompt}`);
-      return runOpenCandle(prompt.prompt);
+      return runOpenCandle(prompt.prompt, prompt.id);
     },
     completePrompt: async (prompt, trace) => {
       const { assertions, results } = evaluateManifestAssertions(prompt, trace);
@@ -225,6 +248,13 @@ if (process.env.OPENCANDLE_COMPETITIVE_ASSERTIONS_ONLY === "1") {
     }),
   );
   if (completionPath) console.log(`Completion report: ${completionPath}`);
+  const usagePath = writeUsageSidecar(
+    buildUsageSidecar(
+      "competitive:frozen",
+      openCandleUsageEntries(frozenPanel.map((prompt) => prompt.id)),
+    ),
+  );
+  if (usagePath) console.log(`Usage sidecar: ${usagePath}`);
   process.exit(completionCases.every((testCase) => testCase.status === "passed") ? 0 : 1);
 }
 
@@ -248,7 +278,7 @@ const rawPrompts = frozenPanel
         await completeText(
           competitiveModel,
           buildPromptGenerationPrompt({ count: promptCount, seed, asOfDate, savedStateSummary }),
-          { temperature: 0.8, maxTokens: 3000 },
+          { temperature: 0.8, maxTokens: 3000, usageLabel: "prompt-generation" },
         ),
       );
 const prompts = rawPrompts.map((prompt) => {
@@ -298,7 +328,7 @@ const {
   frozen: Boolean(frozenPanel),
   runOpenCandle: (prompt) => {
     console.log(`\n=== ${prompt.id}: ${prompt.prompt}`);
-    return runOpenCandle(prompt.prompt);
+    return runOpenCandle(prompt.prompt, prompt.id);
   },
   completePrompt: async (prompt, openCandleTrace) => {
     const competitorAnswers = [];
@@ -325,6 +355,7 @@ const {
             savedStateSummary,
           }),
         );
+        if (result.provider.startsWith("acpx/")) cliCompetitors.set(competitor.id, result.provider);
         competitorAnswers.push({
           id: competitor.id,
           label: competitor.label,
@@ -480,6 +511,23 @@ if (frozenPanel) {
   );
   if (completionPath) {
     console.log(`Completion report: ${completionPath}`);
+    const usagePath = writeUsageSidecar(
+      buildUsageSidecar(
+        "competitive:frozen",
+        openCandleUsageEntries(prompts.slice(0, promptCount).map((prompt) => prompt.id)),
+        {
+          other: [...runnerCallUsage].map(([id, usages]) => ({
+            id,
+            usage: usageFromPiUsages(usages),
+          })),
+          notMeasured: [...cliCompetitors].map(([id, provider]) => ({
+            id: `competitor:${id}`,
+            reason: `${provider} CLI does not report token usage`,
+          })),
+        },
+      ),
+    );
+    if (usagePath) console.log(`Usage sidecar: ${usagePath}`);
     const metadataPath = writeCompetitorSkipMetadata(
       completionPath,
       "competitive:frozen",
@@ -511,7 +559,7 @@ process.exit(competitiveBenchmarkExitCode());
 async function completeText(
   resolvedModel: ResolvedModel,
   prompt: string,
-  options: { temperature: number | undefined; maxTokens: number },
+  options: { temperature: number | undefined; maxTokens: number; usageLabel: string },
 ): Promise<string> {
   const maxAttempts = numberFromEnv("OPENCANDLE_COMPETITIVE_MODEL_ATTEMPTS", 3);
   let sendTemperature = options.temperature !== undefined;
@@ -530,6 +578,12 @@ async function completeText(
         headers: resolvedModel.headers,
       },
     );
+    if (response.usage) {
+      runnerCallUsage.set(options.usageLabel, [
+        ...(runnerCallUsage.get(options.usageLabel) ?? []),
+        response.usage,
+      ]);
+    }
     if (response.stopReason !== "error" && response.stopReason !== "aborted") {
       return response.content
         .filter((content): content is { type: "text"; text: string } => content.type === "text")
@@ -574,6 +628,7 @@ async function completeComparisonJudgment(
     lastText = await completeText(judgeModel, candidatePrompt, {
       temperature: judgeSelection.temperature,
       maxTokens: 3000,
+      usageLabel: "judge",
     });
     try {
       return parseComparisonJudgment(lastText, { allowedWinners });
@@ -592,7 +647,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function runOpenCandle(prompt: string): Promise<EvalTrace> {
+async function runOpenCandle(prompt: string, promptId: string): Promise<EvalTrace> {
   const parsedSettleGraceMs = Number(settleGraceMs);
   const result = await runOpenCandleSession({
     prompt,
@@ -603,6 +658,7 @@ async function runOpenCandle(prompt: string): Promise<EvalTrace> {
     settleGraceMs: Number.isFinite(parsedSettleGraceMs) ? parsedSettleGraceMs : undefined,
     timeoutMs: 900_000,
   });
+  openCandleUsage.set(promptId, result.usage);
   return result.evalTrace;
 }
 
@@ -667,7 +723,11 @@ async function runGeminiBaseline(
       baseline.model,
       "Set GEMINI_API_KEY or GOOGLE_API_KEY for the Gemini competitive baseline, or set OPENCANDLE_COMPETITIVE_GEMINI_AGENT=acpx to force the legacy Gemini CLI ACP path.",
     );
-    const answer = await completeText(resolvedModel, prompt, { temperature: 0.2, maxTokens: 3000 });
+    const answer = await completeText(resolvedModel, prompt, {
+      temperature: 0.2,
+      maxTokens: 3000,
+      usageLabel: "competitor:gemini",
+    });
     return { answer, provider: baseline.provider, model: resolvedModel.model.id };
   }
   const answer = runAcpx("gemini", prompt, {

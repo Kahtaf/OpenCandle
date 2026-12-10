@@ -33,11 +33,18 @@ export interface ModelChatRequest {
   tools?: unknown[];
 }
 
+/** Token counts the scripted reply reports in its final chunk, as an OpenAI-compatible API would. */
+export interface ModelScriptedUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+}
+
 export type ModelScriptedReply =
   | { kind: "error"; message: string }
   | {
       kind: "text";
       text: string;
+      usage?: ModelScriptedUsage;
       /**
        * Optional mid-stream hold. The server flushes the first half of the text,
        * awaits this, then flushes the remainder. A caller that aborts the HTTP
@@ -50,6 +57,7 @@ export type ModelScriptedReply =
       id: string;
       name: string;
       arguments: Record<string, unknown>;
+      usage?: ModelScriptedUsage;
     };
 
 export type ModelScript = (
@@ -225,7 +233,11 @@ async function writeScriptedReply(res: ServerResponse, reply: ModelScriptedReply
         choices: [{ index: 0, delta: { content: second }, finish_reason: null }],
       });
     }
-    writeSse(res, { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+    writeSse(res, {
+      ...base,
+      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+      ...usageChunk(reply.usage),
+    });
     res.write("data: [DONE]\n\n");
     return;
   }
@@ -277,8 +289,17 @@ async function writeScriptedReply(res: ServerResponse, reply: ModelScriptedReply
       },
     ],
   });
-  writeSse(res, { ...base, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] });
+  writeSse(res, {
+    ...base,
+    choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+    ...usageChunk(reply.usage),
+  });
   res.write("data: [DONE]\n\n");
+}
+
+function usageChunk(usage: ModelScriptedUsage | undefined): { usage?: object } {
+  if (!usage) return {};
+  return { usage: { ...usage, total_tokens: usage.prompt_tokens + usage.completion_tokens } };
 }
 
 function writeSse(res: ServerResponse, payload: unknown): void {
