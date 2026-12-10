@@ -497,3 +497,32 @@ describe("product macro-hedge horizon on a saved live answer", () => {
     ).toBe(false);
   });
 });
+
+describe("product direct_answer on a saved live answer", () => {
+  it("accepts an accumulate action under 'The Commitment' (2026-12-10 live answer excerpt)", () => {
+    const text =
+      "### **The Commitment**\n" +
+      "- **Action**: Accumulate in a phased scale-in entry.\n" +
+      "- **Entry Zone**: **$128.00 – $132.82** (near recent swing lows and 52-week support of $124.50).\n\n" +
+      "---\n\n### **Reasoning Chain**\n1. **Price & Technicals**: NVDA closed at **$132.82**.";
+    expect(
+      dimension(
+        "single-asset-nvda-recommendation",
+        { toolCalls: [AAPL_QUOTE], text },
+        "direct_answer",
+      ).passed,
+    ).toBe(true);
+  });
+
+  it("still fails a commitment label with no action", () => {
+    const text =
+      "### **The Commitment**\n- **Context**: NVDA closed at $132.82 near support.\n\n---\n\nMore detail follows.";
+    expect(
+      dimension(
+        "single-asset-nvda-recommendation",
+        { toolCalls: [AAPL_QUOTE], text },
+        "direct_answer",
+      ).passed,
+    ).toBe(false);
+  });
+});

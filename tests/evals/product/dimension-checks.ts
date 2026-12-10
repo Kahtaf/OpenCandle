@@ -21,7 +21,7 @@ const PREAMBLE_BLOCK = /^(?:#+\s*)?(?:\*\*)?\s*(?:assumptions|interpretation)\b/
 
 // A block led by an explicit answer label is the answer wherever it sits.
 const ANSWER_LABEL =
-  /^(?:#+\s*)?(?:\*\*)?\s*(?:bottom[- ]line|commitment|recommendation|(?:summary\s+|final\s+)?verdict|our (?:read|view|take)|analyst view|conclusion|direct answer|short answer|final (?:take|recommendation))\b/i;
+  /^(?:#+\s*)?(?:\*\*)?\s*(?:the\s+)?(?:bottom[- ]line|commitment|recommendation|(?:summary\s+|final\s+)?verdict|our (?:read|view|take)|analyst view|conclusion|direct answer|short answer|final (?:take|recommendation))\b/i;
 
 function isHeadingOnly(block: string): boolean {
   if (block.includes("\n")) return false;
@@ -65,7 +65,7 @@ export function answerOpening(text: string): string {
 // recommended". The noun "recommendation" is intentionally not a marker, and
 // bare "yes"/"no"/"use" are not stances ("I can't help. No data.").
 const STANCE_MARKER =
-  /\b(?:compare|reasonable|valid|recommend|recommends|recommended|recommending|rank|screen|build|focus|buy|sell|hold|avoid|prefer|choose|overweight|underweight|current read|our read|most pertinent|most important|top risks?|bottom[- ]line)\b/gi;
+  /\b(?:compare|reasonable|valid|recommend|recommends|recommended|recommending|rank|screen|build|focus|buy|sell|hold|avoid|prefer|choose|accumulate|trim|overweight|underweight|current read|our read|most pertinent|most important|top risks?|bottom[- ]line)\b/gi;
 
 // "I can't recommend anything" refuses; "I would not buy here" is a stance.
 const REFUSAL_BEFORE = /\b(?:can't|cannot|can not|unable to|not able to)(?:\s+\w+){0,2}\s+$/i;
