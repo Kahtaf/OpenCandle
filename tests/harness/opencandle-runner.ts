@@ -21,6 +21,7 @@ import type {
   ExtractedEntities,
   WorkflowType,
 } from "../../src/routing/types.js";
+import { extractQuoteStatusSummary, quoteSymbolKey } from "../../src/runtime/quote-freshness.js";
 import type { AskUserHandler } from "../../src/types/index.js";
 import type { EvalTrace, PlanningTelemetry, TraceToolCall } from "../evals/types.js";
 import {
@@ -407,7 +408,9 @@ function planningTelemetryFromTrace(
   const planning = isRecord(routeContext?.planning) ? routeContext.planning : null;
   if (!planning) return undefined;
   // In a multi-prompt run, planning is scored for the prompt that wrote the
-  // latest route context; tool calls from other prompts are not its evidence.
+  // latest route context. Other prompts' tool calls are not its evidence,
+  // except earlier option chains it reuses for routed symbols it did not
+  // refetch, as the product's quote notice carries them.
   const scoredPromptIndex = latestRouteContextEntry(agentTrace)?.promptIndex;
 
   const evidencePlanId = stringOrUndefined(planning.evidencePlanId);
@@ -418,6 +421,7 @@ function planningTelemetryFromTrace(
   const symbols = isRecord(routeContext?.entities)
     ? (stringArrayOrUndefined(routeContext.entities.symbols) ?? [])
     : [];
+  const carried = carriedChainCallIndexes(toolCalls, scoredPromptIndex, symbols);
   const evidenceRecords = [
     ...plannedEvidenceRecords({
       prompt: agentTrace.prompt,
@@ -426,7 +430,7 @@ function planningTelemetryFromTrace(
       symbols,
     }),
     ...toolCalls.flatMap((toolCall, index) =>
-      isScoredPromptToolCall(toolCall, scoredPromptIndex)
+      isScoredPromptToolCall(toolCall, scoredPromptIndex) || carried.has(index)
         ? [
             captureEvidenceFromToolCall(
               {
@@ -755,6 +759,49 @@ function isScoredPromptToolCall(toolCall: TraceToolCall, scoredPromptIndex?: num
     toolCall.promptIndex === undefined ||
     toolCall.promptIndex === scoredPromptIndex
   );
+}
+
+/** Upper-cased underlying of an option-chain tool call, if it returned a quote status. */
+function chainCallSymbolKey(toolCall: TraceToolCall): string | undefined {
+  if (toolCall.isError) return undefined;
+  const status = extractQuoteStatusSummary(toolCall.result);
+  if (!status) return undefined;
+  const argSymbol = isRecord(toolCall.args) ? stringOrUndefined(toolCall.args.symbol) : undefined;
+  const symbol = status.symbol ?? argSymbol;
+  return symbol ? quoteSymbolKey(symbol) : undefined;
+}
+
+/**
+ * Indexes of earlier prompts' option-chain calls the scored prompt reuses: for
+ * each routed symbol it fetched no chain for, the chains from the latest
+ * earlier prompt that fetched one.
+ */
+function carriedChainCallIndexes(
+  toolCalls: readonly TraceToolCall[],
+  scoredPromptIndex: number | undefined,
+  routedSymbols: readonly string[],
+): Set<number> {
+  const carried = new Set<number>();
+  if (scoredPromptIndex === undefined) return carried;
+  const refetched = new Set(
+    toolCalls
+      .filter((call) => call.promptIndex === scoredPromptIndex)
+      .flatMap((call) => chainCallSymbolKey(call) ?? []),
+  );
+  const missing = new Set(routedSymbols.map(quoteSymbolKey).filter((key) => !refetched.has(key)));
+  const latestPrompt = new Map<string, number>();
+  for (const call of toolCalls) {
+    const key = chainCallSymbolKey(call);
+    const prompt = call.promptIndex;
+    if (key === undefined || prompt === undefined || prompt >= scoredPromptIndex) continue;
+    if (!missing.has(key)) continue;
+    latestPrompt.set(key, Math.max(prompt, latestPrompt.get(key) ?? prompt));
+  }
+  toolCalls.forEach((call, index) => {
+    const key = chainCallSymbolKey(call);
+    if (key !== undefined && latestPrompt.get(key) === call.promptIndex) carried.add(index);
+  });
+  return carried;
 }
 
 function plannedEvidenceRecords(options: {

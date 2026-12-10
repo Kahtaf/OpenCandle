@@ -833,8 +833,20 @@ describe("OpenCandle harness planning evidence in a multi-prompt run", () => {
     "Bottom line: buy the $210 call for $4.80 per share ($480 per contract). " +
     "Main risk: the premium can be lost. Source: Yahoo options chain. IV rank is not available. Verify with your broker before trading.";
 
-  /** Two prompts: the earlier one's tool calls must not be scored against the later answer. */
-  function twoPromptTrace(earlier: ToolCallTrace, later: ToolCallTrace[]): AgentTrace {
+  const chainCall = (result: unknown, symbol = "AAPL"): ToolCallTrace => ({
+    name: "get_option_chain",
+    args: { symbol },
+    result,
+    isError: false,
+    durationMs: 5,
+  });
+
+  /** Two prompts, both routed to `symbols`; prompt 1's answer is the one scored. */
+  function twoPromptTrace(
+    earlier: ToolCallTrace,
+    later: ToolCallTrace[],
+    symbols: string[] = ["AAPL"],
+  ): AgentTrace {
     const base = planningTrace({
       prompt: "Which AAPL call should I buy for next month?",
       taskFamily: "options_strategy",
@@ -849,7 +861,10 @@ describe("OpenCandle harness planning evidence in a multi-prompt run", () => {
       toolCalls: [{ ...earlier, promptIndex: 0 }, ...later.map((c) => ({ ...c, promptIndex: 1 }))],
       finalText: undisclosed,
     });
-    const route = base.customEntries?.[0];
+    const first = base.customEntries?.[0];
+    const route = first
+      ? { ...first, data: { ...(first.data as object), entities: { symbols } } }
+      : undefined;
     return {
       ...base,
       customEntries: route
@@ -861,17 +876,34 @@ describe("OpenCandle harness planning evidence in a multi-prompt run", () => {
     };
   }
 
+  it("carries an earlier prompt's chain for a routed symbol the scored prompt did not refetch", async () => {
+    // Prompt 1 fetches nothing and quotes $4.80 from prompt 0's after-hours chain.
+    const stale = await optionChainToolResult(afterHoursFixture);
+    const trace = toEvalTrace(twoPromptTrace(chainCall(stale), []));
+
+    expect(failureIds(trace)).toContain("data_gap_disclosed");
+  });
+
+  it("matches a routed share-class symbol to a chain recorded with the other separator", async () => {
+    const stale = await optionChainToolResult(afterHoursFixture, "BRK-B");
+    // The fixture is an AAPL chain; report it as the BRK-B chain it stands in for.
+    (stale.details as { symbol: string }).symbol = "BRK-B";
+    const trace = toEvalTrace(twoPromptTrace(chainCall(stale, "BRK-B"), [], ["BRK.B"]));
+
+    expect(failureIds(trace)).toContain("data_gap_disclosed");
+  });
+
+  it("does not carry an earlier prompt's chain for a symbol the scored prompt is not routed to", async () => {
+    const stale = await optionChainToolResult(afterHoursFixture);
+    const trace = toEvalTrace(twoPromptTrace(chainCall(stale), [], ["MSFT"]));
+
+    expect(failureIds(trace)).not.toContain("data_gap_disclosed");
+  });
+
   it("does not score an earlier prompt's stale chain against the later prompt's answer", async () => {
     const stale = await optionChainToolResult(afterHoursFixture);
     const live = await optionChainToolResult(regularFixture);
-    const call = (result: unknown): ToolCallTrace => ({
-      name: "get_option_chain",
-      args: { symbol: "AAPL" },
-      result,
-      isError: false,
-      durationMs: 5,
-    });
-    const trace = toEvalTrace(twoPromptTrace(call(stale), [call(live)]));
+    const trace = toEvalTrace(twoPromptTrace(chainCall(stale), [chainCall(live)]));
 
     expect(failureIds(trace)).not.toContain("data_gap_disclosed");
     const chainGaps = trace.planning?.evidenceRecords
