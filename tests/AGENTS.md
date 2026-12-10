@@ -26,7 +26,7 @@ npm run review:pr              # repo autoreview + gates:full, before opening/up
 Local prerequisite: several gate steps need a browser (the `tests/agent-tools/coverage-browser`
 fixture launches real Chromium, and the GUI integration/journey/release-smoke lanes drive one).
 Install it once with `npx playwright-core install chromium` (Linux: `--with-deps`).
-`npm run bootstrap:agent` does not install a browser; CI's canonical Node 24 job does.
+`npm run bootstrap:agent` does not install a browser; CI's Node 24 gate shards do.
 
 ## STRUCTURE
 ```
