@@ -171,6 +171,8 @@ export function EarningsCard({ message, header, text }) {
   }
   const latest = quarters[0];
   const symbol = d?.symbol;
+  const prefix = currencyPrefix(d?.currency);
+  const eps = (value) => `${prefix}${value.toFixed(2)}`;
   return (
     <ToolCard>
       {header}
@@ -182,21 +184,23 @@ export function EarningsCard({ message, header, text }) {
           {formatDateShort(latest.date)}
         </div>
       </div>
-      <div className="text-xs text-muted-foreground">
-        EPS currency not stated by the provider, so EPS carries no currency label.
-      </div>
+      {prefix ? null : (
+        <div className="text-xs text-muted-foreground">
+          EPS currency not stated by the provider, so EPS carries no currency label.
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <MoneyTile
           label="Reported EPS"
-          value={Number.isFinite(latest.reportedEPS) ? latest.reportedEPS.toFixed(2) : "—"}
+          value={Number.isFinite(latest.reportedEPS) ? eps(latest.reportedEPS) : "—"}
         />
         <MoneyTile
           label="Estimated EPS"
-          value={Number.isFinite(latest.estimatedEPS) ? latest.estimatedEPS.toFixed(2) : "—"}
+          value={Number.isFinite(latest.estimatedEPS) ? eps(latest.estimatedEPS) : "—"}
         />
         <MoneyTile
           label="Surprise"
-          value={Number.isFinite(latest.surprise) ? latest.surprise.toFixed(2) : "—"}
+          value={Number.isFinite(latest.surprise) ? eps(latest.surprise) : "—"}
           tone={latest.surprise > 0 ? "success" : latest.surprise < 0 ? "destructive" : "default"}
         />
         <MoneyTile
@@ -226,10 +230,10 @@ export function EarningsCard({ message, header, text }) {
               >
                 <span className="text-xs text-muted-foreground">{formatDateShort(q.date)}</span>
                 <span className="text-xs tabular-nums text-foreground">
-                  EPS {q.reportedEPS?.toFixed(2) ?? "—"}
+                  EPS {Number.isFinite(q.reportedEPS) ? eps(q.reportedEPS) : "—"}
                 </span>
                 <span className="text-xs tabular-nums text-muted-foreground">
-                  est {q.estimatedEPS?.toFixed(2) ?? "—"}
+                  est {Number.isFinite(q.estimatedEPS) ? eps(q.estimatedEPS) : "—"}
                 </span>
                 <DeltaChip percent={q.surprisePercent} prefix="" />
               </li>

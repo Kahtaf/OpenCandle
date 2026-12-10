@@ -59,25 +59,41 @@ describe("FinancialsCard currency", () => {
 });
 
 describe("EarningsCard currency", () => {
-  it("shows EPS without a currency, because the earnings feed states none", () => {
+  const quarterly = [
+    {
+      date: "2025-09-30",
+      reportedEPS: 4.97,
+      estimatedEPS: 4.62,
+      surprise: 0.35,
+      surprisePercent: 7.58,
+    },
+    {
+      date: "2025-06-30",
+      reportedEPS: 4.13,
+      estimatedEPS: 4.41,
+      surprise: -0.28,
+      surprisePercent: -6.35,
+    },
+  ];
+
+  it("keeps a US listing's EPS in dollars", () => {
     const html = render(EarningsCard, "get_earnings", {
-      symbol: "TM",
-      quarterly: [
-        {
-          date: "2025-09-30",
-          reportedEPS: 4.97,
-          estimatedEPS: 4.62,
-          surprise: 0.35,
-          surprisePercent: 7.58,
-        },
-        {
-          date: "2025-06-30",
-          reportedEPS: 4.13,
-          estimatedEPS: 4.41,
-          surprise: -0.28,
-          surprisePercent: -6.35,
-        },
-      ],
+      symbol: "AAPL",
+      currency: "USD",
+      quarterly,
+    });
+
+    expect(html).toContain("$4.97");
+    expect(html).toContain("$4.62");
+    expect(html).toContain("EPS $4.13");
+    expect(html).not.toContain("EPS currency not stated");
+  });
+
+  it("shows EPS without a currency when the earnings data states none", () => {
+    const html = render(EarningsCard, "get_earnings", {
+      symbol: "7203.T",
+      currency: null,
+      quarterly,
     });
 
     expect(html).toContain("4.97");
