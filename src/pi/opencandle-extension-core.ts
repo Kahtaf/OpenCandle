@@ -56,6 +56,7 @@ import {
   buildOptionsScreenerWorkflowDefinition,
   buildPortfolioWorkflowDefinition,
 } from "../workflows/index.js";
+import { registerOverflowRetry } from "./overflow-retry.js";
 import type { SessionCancellationState, SessionCancellationToken } from "./session-cancellation.js";
 
 export interface OpenCandleExtensionOptions {
@@ -389,6 +390,8 @@ export default function openCandleExtension(
       { triggerTurn: false },
     );
   });
+
+  registerOverflowRetry(pi);
 
   // LLM session titles. After the first completed user↔assistant exchange,
   // replace the placeholder session name (the raw first prompt, set by the
