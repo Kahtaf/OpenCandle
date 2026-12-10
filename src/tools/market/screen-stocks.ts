@@ -1,10 +1,5 @@
 import { type Static, Type } from "@sinclair/typebox";
-import {
-  buildFreshnessStamp,
-  formatAsOfLine,
-  UNKNOWN_VENUE,
-  US_LISTING,
-} from "../../infra/freshness.js";
+import { buildFreshnessStamp, formatAsOfLine, UNKNOWN_VENUE } from "../../infra/freshness.js";
 import type { ScreenerRow, ScreenFilterOp } from "../../providers/tradingview.js";
 import { screenStocks } from "../../providers/tradingview.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
@@ -147,8 +142,8 @@ export const screenStocksTool: AgentTool<typeof params, ScreenerRow[]> = {
       stale: result.stale,
       cachedAt: result.cached || result.stale ? result.timestamp : undefined,
       dataDelayMs: 15 * 60_000,
-      // Only TradingView's default "america" market trades on New York hours.
-      venue: (normalized.market ?? "america") === "america" ? US_LISTING : UNKNOWN_VENUE,
+      // Screener rows carry no market time, so no session is claimed for any market.
+      venue: UNKNOWN_VENUE,
     });
     if (rows.length === 0) {
       return {
