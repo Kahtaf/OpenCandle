@@ -1374,9 +1374,12 @@ describe("prompt-policy keyword checks", () => {
       ).toBe(false);
     });
 
-    it("passes licensing and IP mechanics", () => {
-      expect(check(assertion, "Arm licenses its IP to chipmakers.")).toBe(true);
-    });
+    it.each(["Arm licenses its IP to chipmakers.", "Arm earns from its IPs and chip designs."])(
+      "passes licensing and IP mechanics: %s",
+      (text) => {
+        expect(check(assertion, text)).toBe(true);
+      },
+    );
   });
 
   describe("does not punt on a missing brokerage tool", () => {

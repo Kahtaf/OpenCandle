@@ -100,7 +100,7 @@ export function evaluateFinalAnswerAssertion(
     },
     {
       pattern: /business model|business actually make money|explains durable business model/i,
-      passed: /\b(?:licens|royalt|revenue|customer|architecture)|\bip\b/.test(text),
+      passed: /\b(?:licens|royalt|revenue|customer|architecture)|\bips?\b/.test(text),
       reason: "expected business-model mechanics",
     },
     {
