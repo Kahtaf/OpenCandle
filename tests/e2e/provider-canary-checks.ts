@@ -41,42 +41,66 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
 /**
- * How old the newest data point of each kind may be, derived from how often
- * that data is produced rather than from one observed run.
+ * How old the newest data point of each kind may be. Each limit is derived
+ * from the data's cadence, not from one observed run:
+ *   newest point's date -> end of its period -> normal publication lag
+ *   -> it stays newest until the next period is published -> slack.
  */
 export const MAX_AGE_MS = {
   /**
    * Exchange-traded daily data (quote market time, daily bars, the CNN index):
    * the longest routine closure is a weekend plus a two-day holiday (Christmas
    * and Boxing Day on the TSX), so the last session can be 4 calendar days
-   * back; a date-only bar is stamped at the start of its session day and the
-   * nightly run lands up to a day later.
+   * back (4) + a date-only bar is stamped at the start of its session day (1)
+   * + the nightly run lands up to a day later (1) = 6 days.
    */
   tradingDaily: 6 * DAY_MS,
-  /** A 24/7 market has a daily bar every day: today's or yesterday's, plus run slack. */
+  /** A 24/7 market has a bar every day: yesterday's bar dated at its start (1) + run slack (1). */
   continuousDailyBar: 2 * DAY_MS,
-  /** CoinGecko refreshes spot prices every few minutes. */
+  /**
+   * CoinGecko spot prices: refreshed every 1-5 minutes; a full hour is over
+   * ten refresh cycles missed.
+   */
   cryptoSpot: HOUR_MS,
-  /** CoinGecko's 30-day OHLC uses 4-hour candles; allow three missed candles. */
+  /**
+   * CoinGecko 30-day OHLC, 4-hour candles stamped at their close: the newest
+   * candle closed up to one candle ago (4) + one candle of publication delay
+   * (4) + one candle of slack (4) = 12 hours.
+   */
   cryptoCandle: 12 * HOUR_MS,
-  /** A quarter (92 days) plus the 90-day reporting window for the last one. */
-  quarterlyReport: 200 * DAY_MS,
-  /** A fiscal year plus the 90-day annual filing window, with slack. */
-  annualReport: 500 * DAY_MS,
+  /**
+   * Quarterly earnings dated at the quarter's end: the next quarter must end
+   * (92) + the filing window for the following report (up to 90 days for the
+   * fourth quarter, in the 10-K) + 30 days slack = 212 days.
+   */
+  quarterlyReport: 212 * DAY_MS,
+  /**
+   * Annual statements dated at the fiscal year's end: the next year must end
+   * (365) + the longest annual filing window (120 days, a 20-F) + 30 days
+   * slack = 515 days.
+   */
+  annualReport: 515 * DAY_MS,
 } as const;
 
 /**
- * FRED observations are dated at the start of their period and published
- * after it ends: a monthly print for October lands in mid-November at the
- * earliest and early December at the latest, so the newest monthly value can
- * be over two months old on a healthy day.
+ * FRED observations are dated at the start of their period. The newest one
+ * waits for its period to end (1 period) and for publication (lag), then
+ * stays newest until the next period is published (1 more period). Slack
+ * covers a delayed release: 45 days, about a long federal shutdown (the 2025
+ * one left September CPI newest for 107 days). Daily series are Treasury and
+ * Fed rates that a shutdown does not stop; their slack is a holiday week.
+ *   daily:     4-day closure + own day (1) + 1-day lag + 4 days slack = 10
+ *   weekly:    2 x 7 + 7-day lag + 45 = 66
+ *   monthly:   2 x 31 + 30-day lag + 45 = 137
+ *   quarterly: 2 x 92 + 90-day lag + 45 = 319
+ *   annual:    2 x 366 + 180-day lag + 45 = 957
  */
 const FRED_MAX_AGE_MS: ReadonlyArray<[RegExp, number]> = [
   [/^daily/i, 10 * DAY_MS],
-  [/^weekly/i, 21 * DAY_MS],
-  [/^monthly/i, 105 * DAY_MS],
-  [/^quarterly/i, 200 * DAY_MS],
-  [/^(annual|yearly)/i, 550 * DAY_MS],
+  [/^weekly/i, 66 * DAY_MS],
+  [/^monthly/i, 137 * DAY_MS],
+  [/^quarterly/i, 319 * DAY_MS],
+  [/^(annual|yearly)/i, 957 * DAY_MS],
 ];
 
 function positive(value: unknown, field: string): asserts value is number {
@@ -404,8 +428,12 @@ export function assertRiskMetrics(metrics: RiskMetrics, symbol: string): void {
   );
 }
 
-/** What a provider needs before the canary can call it. */
-export type ProviderAccess = "keyless" | "keyed" | "tool";
+/**
+ * What a provider needs before the canary can call it. `local` checks (the
+ * SQLite sentiment store) make no network call, so they never count as
+ * evidence that the network providers work.
+ */
+export type ProviderAccess = "keyless" | "keyed" | "tool" | "local";
 
 export interface ProviderCheck {
   provider: string;
@@ -576,36 +604,55 @@ export function tallyProviders(results: readonly ProviderCheckResult[]): Provide
   return [...tallies.values()];
 }
 
-/** A provider that needs no key and had every check skipped proved nothing. */
-function keylessBlind(tally: ProviderTally): boolean {
-  return (
-    tally.access === "keyless" &&
-    tally.passed + tally.passedAfterRetry + tally.failed === 0 &&
-    tally.skipped > 0
-  );
+const isPass = (result: ProviderCheckResult) =>
+  result.status === "passed" || result.status === "passed-after-retry";
+
+/** The tool family of a check: its name before the ` [ticker]` part. */
+function family(result: ProviderCheckResult): string {
+  const bracket = result.name.indexOf(" [");
+  return bracket === -1 ? result.name : result.name.slice(0, bracket);
+}
+
+/**
+ * Keyless provider tool families (for example Yahoo `get_stock_quote`) whose
+ * every check was skipped: a family the runner can always reach that proved
+ * nothing, even when another family of the same provider passed.
+ */
+export function blindKeylessFamilies(results: readonly ProviderCheckResult[]): string[] {
+  const families = new Map<string, ProviderCheckResult[]>();
+  for (const result of results) {
+    if (result.access !== "keyless") continue;
+    const key = `${result.provider} ${family(result)}`;
+    families.set(key, [...(families.get(key) ?? []), result]);
+  }
+  return [...families]
+    .filter(([, members]) => members.every((result) => result.status === "skipped"))
+    .map(([key]) => key);
 }
 
 function keyedBlind(tally: ProviderTally): boolean {
   return (
-    tally.access !== "keyless" &&
+    (tally.access === "keyed" || tally.access === "tool") &&
     tally.passed + tally.passedAfterRetry + tally.failed === 0 &&
     tally.skipped > 0
   );
 }
 
+function networkPassed(results: readonly ProviderCheckResult[]): boolean {
+  return results.some((result) => result.access !== "local" && isPass(result));
+}
+
 /**
- * Canary exit policy: 1 when any check failed, when a provider that needs no
- * key had every check skipped (a blind run of a provider the runner can always
- * reach), or when nothing passed at all. A keyed provider skipped on quota
- * does not fail the run; the summary flags it.
+ * Canary exit policy: 1 when any check failed, when a keyless provider's tool
+ * family had every check skipped (a blind family the runner can always
+ * reach), or when no network check passed (a local check proves nothing
+ * about providers). A keyed provider skipped on quota does not fail the run;
+ * the summary flags it.
  */
 export function providerCanaryExitCode(results: readonly ProviderCheckResult[]): number {
   if (results.some((result) => result.status === "failed")) return 1;
-  if (tallyProviders(results).some(keylessBlind)) return 1;
-  const passed = results.some(
-    (result) => result.status === "passed" || result.status === "passed-after-retry",
-  );
-  return passed ? 0 : 1;
+  if (blindKeylessFamilies(results).length > 0) return 1;
+  return networkPassed(results) ? 0 : 1;
 }
 
 /**
@@ -634,12 +681,10 @@ export function formatProviderSummary(
   ];
 
   const warnings = [
-    ...tallies
-      .filter(keylessBlind)
-      .map(
-        (tally) =>
-          `- ❌ ${tally.provider} needs no key and every check was skipped; the run fails because it proved nothing about ${tally.provider}.`,
-      ),
+    ...blindKeylessFamilies(results).map(
+      (name) =>
+        `- ❌ ${name} needs no key and every check was skipped; the run fails because it proved nothing about ${name}.`,
+    ),
     ...tallies
       .filter(keyedBlind)
       .map(
@@ -647,8 +692,8 @@ export function formatProviderSummary(
           `- ⚠️ ${tally.provider}: every check skipped (quota or rate limit); no drift coverage this run.`,
       ),
   ];
-  if (!results.some((r) => r.status === "passed" || r.status === "passed-after-retry")) {
-    warnings.push("- ❌ No check passed; the run proves nothing about drift.");
+  if (!networkPassed(results)) {
+    warnings.push("- ❌ No network check passed; the run proves nothing about drift.");
   }
   if (warnings.length > 0) lines.push("", ...warnings);
 

@@ -355,6 +355,139 @@ describe("provider canary shape checks", () => {
   });
 });
 
+describe("provider canary age limits, at their edges", () => {
+  // Literal limits, so a loosened or tightened bound fails here.
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+  const iso = (ageMs: number) => new Date(NOW - ageMs).toISOString();
+  const day = (daysBeforeToday: number) =>
+    new Date(Date.parse("2026-12-10T00:00:00.000Z") - daysBeforeToday * DAY)
+      .toISOString()
+      .slice(0, 10);
+  const bar = (ageMs: number): OHLCV => {
+    const epoch = NOW - ageMs;
+    return {
+      date: new Date(epoch).toISOString().slice(0, 10),
+      timestamp: Math.floor(epoch / 1000),
+      open: 10,
+      high: 11,
+      low: 9,
+      close: 10.5,
+      volume: 1,
+    };
+  };
+
+  it.each([
+    [
+      "exchange daily quote",
+      6 * DAY,
+      (age: number) => assertStockQuote({ ...quote, asOf: iso(age) }, "RY.TO", NOW),
+    ],
+    ["exchange daily bar", 6 * DAY, (age: number) => assertHistoryBars([bar(age)], 1, NOW)],
+    [
+      "24/7 daily bar",
+      2 * DAY,
+      (age: number) => assertHistoryBars([bar(age)], 1, NOW, MAX_AGE_MS.continuousDailyBar),
+    ],
+    [
+      "fear & greed reading",
+      6 * DAY,
+      (age: number) => assertFearGreed({ ...fearGreed, asOf: iso(age) }, NOW),
+    ],
+    [
+      "crypto spot price",
+      HOUR,
+      (age: number) => assertCryptoPrice({ ...cryptoPrice, asOf: iso(age) }, "bitcoin", NOW),
+    ],
+    [
+      "crypto 4-hour candle",
+      12 * HOUR,
+      (age: number) =>
+        assertCryptoHistory(
+          [{ ...cryptoBars[0], timestamp: Math.floor((NOW - age) / 1000) }],
+          1,
+          NOW,
+        ),
+    ],
+    [
+      "LSE daily candle",
+      6 * DAY,
+      (age: number) =>
+        assertLseCandles(
+          [{ ts: iso(age), symbol: "AAPL", open: 1, high: 2, low: 0.5, close: 1.5, volume: 1 }],
+          NOW,
+        ),
+    ],
+  ])("bounds a %s at its limit", (_label, limitMs, check) => {
+    expect(() => check(limitMs - MINUTE)).not.toThrow();
+    expect(() => check(limitMs + MINUTE)).toThrow(/ old \(limit /);
+  });
+
+  // Date-only values are read as the start of their UTC day; NOW is 15:00.
+  it.each([
+    ["Daily", 10],
+    ["Weekly, Ending Friday", 66],
+    ["Monthly", 137],
+    ["Quarterly", 319],
+    ["Annual", 957],
+  ])("bounds a %s FRED series at %i days", (frequency, limitDays) => {
+    const series = (daysBeforeToday: number): FredSeries => ({
+      ...fred,
+      frequency,
+      observations: [{ date: day(daysBeforeToday), value: 1 }],
+    });
+    expect(() => assertFredSeries(series(limitDays - 1), "DGS10", 10, NOW)).not.toThrow();
+    expect(() => assertFredSeries(series(limitDays), "DGS10", 10, NOW)).toThrow(
+      "latest FRED observation is",
+    );
+  });
+
+  it("keeps real late prints inside the FRED limits", () => {
+    // CPI on 2025-12-17: the shutdown left September (dated 09-01) newest, 107 days old.
+    const cpi: FredSeries = {
+      ...fred,
+      id: "CPIAUCSL",
+      frequency: "Monthly",
+      observations: [{ date: "2025-09-01", value: 324 }],
+    };
+    expect(() =>
+      assertFredSeries(cpi, "CPIAUCSL", 10, Date.parse("2025-12-17T15:00:00.000Z")),
+    ).not.toThrow();
+    // GDP on a normal 28 October: Q2 (dated 04-01) is newest until the advance Q3 print.
+    const gdp: FredSeries = {
+      ...fred,
+      id: "GDP",
+      frequency: "Quarterly",
+      observations: [{ date: "2026-04-01", value: 30_000 }],
+    };
+    expect(() =>
+      assertFredSeries(gdp, "GDP", 10, Date.parse("2026-10-28T15:00:00.000Z")),
+    ).not.toThrow();
+  });
+
+  it.each([
+    [
+      "earnings quarter",
+      212,
+      (date: string) =>
+        assertEarnings(
+          { symbol: "AAPL", quarterly: [{ date, reportedEPS: 1 }] } as never,
+          "AAPL",
+          NOW,
+        ),
+    ],
+    [
+      "annual statement",
+      515,
+      (date: string) => assertFinancialStatements([{ ...statement, fiscalDate: date }], NOW),
+    ],
+  ])("bounds a %s (dated at period end) at %i days", (_label, limitDays, check) => {
+    expect(() => check(day(limitDays - 1))).not.toThrow();
+    expect(() => check(day(limitDays))).toThrow(/ old \(limit /);
+  });
+});
+
 describe("provider canary freshness floors", () => {
   const DAY = 86_400_000;
 
@@ -627,7 +760,7 @@ describe("provider canary retry, skip and exit policy", () => {
       ]);
       expect(providerCanaryExitCode(results)).toBe(1);
       expect(formatProviderSummary(results)).toContain(
-        "Yahoo needs no key and every check was skipped",
+        "Yahoo get_stock_quote needs no key and every check was skipped",
       );
     });
   });
@@ -656,6 +789,60 @@ describe("provider canary retry, skip and exit policy", () => {
 
   it("exits non-zero when nothing passed", () => {
     expect(providerCanaryExitCode([])).toBe(1);
+  });
+
+  it("does not count a local check as network evidence", async () => {
+    const results = await runProviderChecks(
+      [
+        {
+          provider: "Sentiment store",
+          access: "local",
+          name: "sentiment_store [round-trip]",
+          run: async () => {},
+        },
+        {
+          provider: "Reddit (rdt)",
+          access: "tool",
+          name: "reddit [stocks]",
+          notRun: "tool missing: rdt",
+        },
+        {
+          ...alphaVantage,
+          name: "earnings [AAPL]",
+          run: async () => {
+            throw new Error("Alpha Vantage rate limited: 25 requests per day.");
+          },
+        },
+      ],
+      { sleep: noSleep },
+    );
+
+    expect(providerCanaryExitCode(results)).toBe(1);
+    expect(formatProviderSummary(results)).toContain("No network check passed");
+  });
+
+  it("fails when one keyless tool family is fully skipped while another passes", async () => {
+    const limited = async () => {
+      throw new HttpError(429, "Too Many Requests", "");
+    };
+    const results = await runProviderChecks(
+      [
+        ...["AAPL", "MSFT", "RY.TO"].map((symbol) => ({
+          ...yahoo,
+          name: `get_stock_quote [${symbol}]`,
+          run: limited,
+        })),
+        { ...yahoo, name: "get_stock_history [AAPL]", run: async () => {} },
+        { ...coingecko, name: "get_crypto_price [bitcoin]", run: limited },
+        { ...coingecko, name: "get_crypto_price [ethereum]", run: async () => {} },
+      ],
+      { sleep: noSleep },
+    );
+
+    expect(providerCanaryExitCode(results)).toBe(1);
+    const summary = formatProviderSummary(results);
+    expect(summary).toContain("Yahoo get_stock_quote needs no key and every check was skipped");
+    expect(summary).not.toContain("CoinGecko get_crypto_price needs no key");
   });
 });
 

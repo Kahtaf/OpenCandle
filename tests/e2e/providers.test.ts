@@ -11,8 +11,9 @@
  *  - NOT RUN: no key configured, or the external CLI (rdt) is missing;
  *  - FAIL: anything else, including a shape change, stale data, an auth
  *    failure and a sentiment-store error.
- * Exits 1 when any check failed, when a provider that needs no key (Yahoo,
- * CoinGecko, CNN, Polymarket) had every check skipped, or when nothing passed.
+ * Exits 1 when any check failed, when a tool family of a provider that needs
+ * no key (Yahoo quotes, CoinGecko prices, ...) had every check skipped, or when
+ * no network check passed (the local sentiment-store check does not count).
  * The per-provider summary also goes to `GITHUB_STEP_SUMMARY` when set.
  */
 
@@ -135,7 +136,7 @@ const coingecko = provider("CoinGecko", "keyless");
 const cnn = provider("CNN Fear & Greed", "keyless");
 const polymarket = provider("Polymarket", "keyless");
 const reddit = provider("Reddit (rdt)", "tool");
-const local = provider("Sentiment store", "keyless");
+const local = provider("Sentiment store", "local");
 const alphaVantage = provider(
   "Alpha Vantage",
   "keyed",
