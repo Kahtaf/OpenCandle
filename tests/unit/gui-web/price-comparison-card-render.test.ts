@@ -113,6 +113,95 @@ describe("PriceComparisonCard", () => {
     expect(html).not.toContain("11:00");
   });
 
+  describe("freshness line", () => {
+    const base = {
+      fetchedAt: "2026-07-16T12:00:00.000Z",
+      cacheStatus: "live",
+      isStaleForSession: false,
+    };
+    const lineFor = async (freshness: Record<string, unknown>) =>
+      renderComparison({ ...details, freshness } as unknown as typeof details);
+
+    it.each([
+      ["open", "market open"],
+      ["pre_market", "pre-market"],
+      ["after_close", "after close"],
+      ["closed_weekend", "market closed — weekend"],
+      ["closed_holiday", "market closed — holiday"],
+      ["closed_after_hours", "market closed"],
+      ["always_open", "24/7 market"],
+      ["unknown", "market session unknown"],
+    ])("labels a current %s session as %s", async (marketSession, label) => {
+      const html = await lineFor({
+        ...base,
+        providerDataAt: "2026-07-15T15:00:00.000Z",
+        marketSession,
+      });
+
+      expect(html).toContain(`As of 2026-07-15 11:00 ET (${label}).`);
+    });
+
+    it("states a delay instead of the session when the data is delayed", async () => {
+      const html = await lineFor({
+        ...base,
+        providerDataAt: "2026-07-15T15:00:00.000Z",
+        dataDelayMs: 15 * 60_000,
+        marketSession: "open",
+      });
+
+      expect(html).toContain("As of 2026-07-15 11:00 ET (~15m delayed).");
+    });
+
+    it("does not label a non-New York listing's market date as an ET date", async () => {
+      const html = await lineFor({
+        ...base,
+        providerDataDate: "2026-07-15",
+        exchangeTimezone: "Europe/London",
+        marketSession: "closed_after_hours",
+      });
+
+      expect(html).toContain("As of 2026-07-15 (market closed).");
+    });
+
+    it("says the price time is unknown when the provider's market time is in the future", async () => {
+      const html = await lineFor({ ...base, futureMarketTime: true, marketSession: "open" });
+
+      expect(html).toContain("a market time in the future");
+      expect(html).not.toContain("market open");
+    });
+
+    it("names the closed day on a session-stale price and its cache time", async () => {
+      const html = await lineFor({
+        ...base,
+        providerDataAt: "2026-07-02T20:00:00.000Z",
+        cachedAt: "2026-07-02T20:05:00.000Z",
+        isStaleForSession: true,
+        marketSession: "closed_holiday",
+      });
+
+      expect(html).toContain(
+        "Last available price as of 2026-07-02 (market closed — holiday). This is not a live quote. Cached from 2026-07-02 16:05 ET.",
+      );
+    });
+
+    it("reports a stale cache when the provider is unavailable", async () => {
+      const html = await lineFor({
+        ...base,
+        cacheStatus: "stale",
+        cachedAt: "2026-07-15T19:00:00.000Z",
+        marketSession: "open",
+      });
+
+      expect(html).toContain("Using cached data from 2026-07-15 15:00 ET (provider unavailable).");
+    });
+
+    it("says the freshness is unavailable when the details carry none", async () => {
+      const html = await lineFor(undefined as unknown as Record<string, unknown>);
+
+      expect(html).toContain("As of unavailable");
+    });
+  });
+
   it("uses tabular numerals and no currency symbols in legend, subtitle, or end labels", async () => {
     const html = await renderComparison();
     const subtitle = html.match(/data-slot="comparison-subtitle"[^>]*>(.*?)<\/div>/)?.[1] ?? "";

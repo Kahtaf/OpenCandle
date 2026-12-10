@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   acquirePortfolioValuation,
+  assessSecurity,
   securityFromProvider,
   securityFromSnapshot,
 } from "../../../src/portfolio/acquisition.js";
@@ -156,4 +157,66 @@ it("retains unavailable provider identity through security mapping", async () =>
     resolveFx: vi.fn(),
   });
   expect(result.securities.EU?.observation).toEqual(source);
+});
+
+describe("security eligibility by the listing's own exchange", () => {
+  // Wednesday 2026-12-09 10:00 JST (Tuesday 20:00 ET): Tokyo is trading, New York is closed.
+  const tokyoMorning = Date.parse("2026-12-09T01:00:00Z");
+  // Tuesday's Tokyo close, 15:30 JST.
+  const tuesdayClose = "2026-12-08T06:30:00Z";
+  const tokyoQuote = {
+    price: 3000,
+    currency: "JPY",
+    asOf: tuesdayClose,
+    exchangeTimezone: "Asia/Tokyo",
+    regularSession: { start: "2026-12-09T00:00:00Z", end: "2026-12-09T06:30:00Z" },
+    marketState: "REGULAR" as const,
+  };
+
+  it("flags yesterday's Tokyo close as stale once Tokyo trades, from a provider quote", () => {
+    const security = assessSecurity(
+      securityFromProvider({
+        status: "ok",
+        data: tokyoQuote,
+        timestamp: new Date(tokyoMorning).toISOString(),
+      }),
+      tokyoMorning,
+    );
+
+    expect(security.freshness?.marketSession).toBe("open");
+    expect(security.reason).toBe("stale_security_observation");
+  });
+
+  it("flags it the same way from a GUI snapshot quote", () => {
+    const security = assessSecurity(
+      securityFromSnapshot({
+        status: "ok",
+        price: tokyoQuote.price,
+        currency: tokyoQuote.currency,
+        dataAsOf: tuesdayClose,
+        fetchedAt: new Date(tokyoMorning).toISOString(),
+        exchangeTimezone: tokyoQuote.exchangeTimezone,
+        regularSession: tokyoQuote.regularSession,
+        marketState: tokyoQuote.marketState,
+      }),
+      tokyoMorning,
+    );
+
+    expect(security.reason).toBe("stale_security_observation");
+  });
+
+  it("never judges a non-dollar quote with no venue data by New York hours", () => {
+    const security = assessSecurity(
+      {
+        status: "ok",
+        price: 3000,
+        currency: "JPY",
+        asOf: tuesdayClose,
+        fetchedAt: new Date(tokyoMorning).toISOString(),
+      },
+      tokyoMorning,
+    );
+
+    expect(security.freshness?.marketSession).toBe("unknown");
+  });
 });

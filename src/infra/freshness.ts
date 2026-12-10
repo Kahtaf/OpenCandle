@@ -12,6 +12,11 @@ interface FreshnessFields {
   marketSession: MarketSession;
   dataDelayMs?: number;
   isStaleForSession: boolean;
+  /**
+   * Set for a listing outside New York: its exchange timezone, or null when
+   * that is unknown. A market date is then the listing's own date, not ET's.
+   */
+  exchangeTimezone?: string | null;
 }
 
 /** The provider reported when its price was set. */
@@ -21,40 +26,135 @@ interface KnownMarketTimeStamp extends FreshnessFields {
   providerDataDate?: string;
 }
 
-/** The provider reported no market time, so the price's age is unknown. */
+/**
+ * The price's age is unknown: the provider reported no market time, or one in
+ * the future (`futureMarketTime`), which cannot be the time of a real trade.
+ */
 interface UnknownMarketTimeStamp extends FreshnessFields {
   marketTime: "unknown";
+  futureMarketTime?: true;
   providerDataAt?: never;
   providerDataDate?: never;
 }
 
 export type FreshnessStamp = KnownMarketTimeStamp | UnknownMarketTimeStamp;
 
-export function buildFreshnessStamp(input: {
+const NEW_YORK = "America/New_York";
+/** Clock skew allowed before a market time counts as in the future. */
+const FUTURE_TOLERANCE_MS = 60_000;
+
+/**
+ * The listing exchange's own session data, as the provider reported it. A New
+ * York timezone applies the US calendar. A venue with no timezone is a listing
+ * outside New York whose session data is unknown: New York hours never stand
+ * in for it.
+ */
+export interface QuoteVenue {
+  /** IANA timezone of the listing exchange, e.g. Europe/London. */
+  exchangeTimezone?: string;
+  /** The exchange's regular session for its current trading day, as ISO times. */
+  regularSession?: { start: string; end: string };
+  /** The provider's market state when the quote was fetched. */
+  marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
+}
+
+/** A New York listing: the US calendar applies. */
+export const US_LISTING: QuoteVenue = Object.freeze({ exchangeTimezone: NEW_YORK });
+
+/** A listing whose exchange and session are unknown. */
+export const UNKNOWN_VENUE: QuoteVenue = Object.freeze({});
+
+/**
+ * The venue a quote reports for itself. With no exchange timezone, a quote in a
+ * currency other than dollars is a listing of unknown session; a dollar quote,
+ * or one with no currency, keeps the US calendar.
+ */
+export function quoteVenue(quote: {
+  exchangeTimezone?: string;
+  regularSession?: { start: string; end: string };
+  marketState?: QuoteVenue["marketState"];
+  currency?: string | null;
+}): QuoteVenue {
+  if (quote.exchangeTimezone) {
+    return {
+      exchangeTimezone: quote.exchangeTimezone,
+      regularSession: quote.regularSession,
+      marketState: quote.marketState,
+    };
+  }
+  if (quote.currency && quote.currency.toUpperCase() !== "USD") {
+    return quote.marketState ? { marketState: quote.marketState } : UNKNOWN_VENUE;
+  }
+  return US_LISTING;
+}
+
+interface VenueSession {
+  session: MarketSession;
+  /** True when the venue's data shows that today is a trading day there. */
+  tradingToday: boolean;
+}
+
+interface FreshnessInputBase {
   asOf?: string | number | Date;
   cached?: boolean;
   stale?: boolean;
   cachedAt?: string;
   dataDelayMs?: number;
   now?: Date;
-  assetClass?: "equity" | "crypto";
-}): FreshnessStamp {
+}
+
+/**
+ * An equity's session is its listing exchange's, so every equity stamp names
+ * its venue: `US_LISTING`, the quote's own (`quoteVenue`), or `UNKNOWN_VENUE`.
+ * Crypto trades around the clock, so any venue is ignored.
+ */
+export type FreshnessInput =
+  | (FreshnessInputBase & { assetClass?: "equity"; venue: QuoteVenue })
+  | (FreshnessInputBase & { assetClass: "crypto"; venue?: QuoteVenue });
+
+export function buildFreshnessStamp(input: FreshnessInput): FreshnessStamp {
   const now = input.now ?? new Date();
-  const parsedAsOf = normalizeAsOf(input.asOf);
   const cacheStatus = input.stale ? "stale" : input.cached ? "cached" : "live";
   const cachedAt = input.cachedAt ? normalizeDate(input.cachedAt)?.toISOString() : undefined;
+  // An untyped caller with no venue gets an unknown session, never New York's.
+  const equityVenue = input.assetClass === "crypto" ? undefined : (input.venue ?? UNKNOWN_VENUE);
+  const outsideNewYork =
+    equityVenue && equityVenue.exchangeTimezone !== NEW_YORK ? equityVenue : undefined;
+  const timezone = outsideNewYork ? (outsideNewYork.exchangeTimezone ?? null) : undefined;
+  // Without the venue's timezone its local dates are unknown; UTC stands in for
+  // date arithmetic only, never for session hours.
+  const localTimezone = timezone === undefined ? NEW_YORK : (timezone ?? "UTC");
+  const rawAsOf = normalizeAsOf(input.asOf);
+  const futureMarketTime =
+    rawAsOf !== undefined && isFutureMarketTime(rawAsOf, now, localTimezone, timezone === null);
+  const parsedAsOf = futureMarketTime ? undefined : rawAsOf;
+  const venue = outsideNewYork
+    ? classifyVenueSession(now, localTimezone, outsideNewYork, cacheStatus)
+    : undefined;
   const fields: FreshnessFields = {
     fetchedAt: now.toISOString(),
     cacheStatus,
     cachedAt,
-    marketSession: input.assetClass === "crypto" ? "unknown" : classifyMarketStatusAt(now),
+    marketSession:
+      input.assetClass === "crypto"
+        ? "always_open"
+        : (venue?.session ?? classifyMarketStatusAt(now)),
     dataDelayMs: input.dataDelayMs,
     isStaleForSession:
       input.assetClass === "crypto"
         ? isCryptoStale(parsedAsOf?.date, cachedAt, now, cacheStatus)
-        : isEquityStale(parsedAsOf, cacheStatus, now),
+        : venue
+          ? isVenueStale(parsedAsOf, cacheStatus, now, localTimezone, venue)
+          : isEquityStale(parsedAsOf, cacheStatus, now),
+    ...(timezone === undefined ? {} : { exchangeTimezone: timezone }),
   };
-  if (!parsedAsOf) return { ...fields, marketTime: "unknown" };
+  if (!parsedAsOf) {
+    return {
+      ...fields,
+      marketTime: "unknown",
+      ...(futureMarketTime ? { futureMarketTime: true as const } : {}),
+    };
+  }
   return {
     ...fields,
     marketTime: "known",
@@ -83,12 +183,43 @@ export function formatAsOfLine(stamp: FreshnessStamp): string {
       ? undefined
       : `~${Math.round(stamp.dataDelayMs / 60_000)}m delayed`;
   if (stamp.marketTime === "unknown") {
+    if (stamp.futureMarketTime) {
+      return "Price time unknown: the provider reported a market time in the future, so this may not be a live price.";
+    }
     const typicalDelay = delay ? ` (typically ${delay})` : "";
     return `Price time unknown: the provider reported no market time${typicalDelay}, so this may not be a live price.`;
   }
 
-  const asOf = stamp.providerDataDate ?? formatEtDateTime(new Date(stamp.providerDataAt));
-  return `As of ${asOf} ET (${delay ?? marketSessionLabel(stamp.marketSession)}).`;
+  // A market date outside New York is the listing's own date, not an ET date.
+  const asOf = stamp.providerDataDate
+    ? stamp.exchangeTimezone === undefined
+      ? `${stamp.providerDataDate} ET`
+      : stamp.providerDataDate
+    : `${formatEtDateTime(new Date(stamp.providerDataAt))} ET`;
+  return `As of ${asOf} (${delay ?? marketSessionLabel(stamp.marketSession)}).`;
+}
+
+/**
+ * A market time later than now cannot be when a real trade happened. A market
+ * date is in the future once it passes the listing's own date; with that
+ * date unknown, one day past UTC is allowed, since UTC+14 is a day ahead.
+ */
+function isFutureMarketTime(
+  asOf: { date: Date; dateOnly?: string },
+  now: Date,
+  timezone: string,
+  timezoneUnknown: boolean,
+): boolean {
+  if (!asOf.dateOnly) return asOf.date.getTime() > now.getTime() + FUTURE_TOLERANCE_MS;
+  const today = localDateTimeParts(now, timezone).date;
+  const latest = timezoneUnknown ? nextDay(today) : today;
+  return asOf.dateOnly > latest;
+}
+
+function nextDay(localDate: string): string {
+  const cursor = new Date(`${localDate}T00:00:00.000Z`);
+  cursor.setUTCDate(cursor.getUTCDate() + 1);
+  return cursor.toISOString().slice(0, 10);
 }
 
 function normalizeAsOf(
@@ -133,6 +264,74 @@ function isEquityStale(
   return providerTradingDate < requiredTradingDate;
 }
 
+/**
+ * Classify a non-New York listing from its own exchange data. Without that
+ * data the session is unknown: New York hours never stand in for it.
+ */
+function classifyVenueSession(
+  now: Date,
+  timezone: string,
+  venue: QuoteVenue,
+  cacheStatus: FreshnessStamp["cacheStatus"],
+): VenueSession {
+  // A stale cache's market state describes some earlier moment, not now.
+  const marketState = cacheStatus === "stale" ? undefined : venue.marketState;
+  const today = localDateTimeParts(now, timezone).date;
+  const start = venue.regularSession ? normalizeDate(venue.regularSession.start) : undefined;
+  const end = venue.regularSession ? normalizeDate(venue.regularSession.end) : undefined;
+  if (start && end && localDateTimeParts(start, timezone).date === today) {
+    if (marketState === "CLOSED" && now >= start && now < end) {
+      return { session: "closed_after_hours", tradingToday: false };
+    }
+    if (now < start) return { session: "pre_market", tradingToday: true };
+    if (now < end) return { session: "open", tradingToday: true };
+    return { session: "closed_after_hours", tradingToday: true };
+  }
+  switch (marketState) {
+    case "REGULAR":
+      return { session: "open", tradingToday: true };
+    case "POST":
+      return { session: "after_close", tradingToday: true };
+    case "PRE":
+      return { session: "pre_market", tradingToday: true };
+    case "CLOSED":
+      return { session: "closed_after_hours", tradingToday: false };
+    default:
+      return { session: "unknown", tradingToday: false };
+  }
+}
+
+/**
+ * Once the venue's own session has opened today, an earlier day's price is
+ * stale. Otherwise the last weekday's close is the latest price expected; the
+ * venue's holidays are not modelled.
+ */
+function isVenueStale(
+  parsedAsOf: { date: Date; dateOnly?: string } | undefined,
+  cacheStatus: FreshnessStamp["cacheStatus"],
+  now: Date,
+  timezone: string,
+  venue: VenueSession,
+): boolean {
+  if (!parsedAsOf) return cacheStatus === "stale";
+  const today = localDateTimeParts(now, timezone).date;
+  const providerDate = parsedAsOf.dateOnly ?? localDateTimeParts(parsedAsOf.date, timezone).date;
+  const sessionStarted =
+    venue.tradingToday &&
+    (venue.session === "open" ||
+      venue.session === "after_close" ||
+      venue.session === "closed_after_hours");
+  return providerDate < (sessionStarted ? today : previousWeekday(today));
+}
+
+function previousWeekday(localDate: string): string {
+  const cursor = new Date(`${localDate}T00:00:00.000Z`);
+  do {
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  } while (cursor.getUTCDay() === 0 || cursor.getUTCDay() === 6);
+  return cursor.toISOString().slice(0, 10);
+}
+
 function isCryptoStale(
   providerDate: Date | undefined,
   cachedAt: string | undefined,
@@ -174,6 +373,8 @@ function marketSessionLabel(marketSession: MarketSession): string {
       return "after close";
     case "closed_after_hours":
       return "market closed";
+    case "always_open":
+      return "24/7 market";
     case "unknown":
       return "market session unknown";
   }

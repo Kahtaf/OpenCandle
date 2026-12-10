@@ -1,4 +1,9 @@
-import { buildFreshnessStamp, type FreshnessStamp } from "../infra/freshness.js";
+import {
+  buildFreshnessStamp,
+  type FreshnessStamp,
+  type QuoteVenue,
+  quoteVenue,
+} from "../infra/freshness.js";
 import { normalizeCurrencyUnit } from "./currency-unit.js";
 import { type FxResult, resolveFx } from "./fx.js";
 import { type ValuationLot, type ValuationQuote, valuePortfolio } from "./valuation.js";
@@ -21,7 +26,12 @@ export type SecurityObservation =
       fetchedAt: string;
       cached?: boolean;
       stale?: boolean;
+      /** The listing's exchange session; absent, the currency decides (see `quoteVenue`). */
+      venue?: QuoteVenue;
     };
+
+/** Exchange session fields a quote may report for itself. */
+type VenueFields = Pick<QuoteVenue, "exchangeTimezone" | "regularSession" | "marketState">;
 
 export interface EligibleSecurity extends ValuationQuote {
   reason: string | null;
@@ -43,7 +53,7 @@ export function securityFromProvider(
       }
     | {
         status: "ok";
-        data: { price: number; currency?: string | null; asOf?: string };
+        data: VenueFields & { price: number; currency?: string | null; asOf?: string };
         timestamp: string;
         cached?: boolean;
         stale?: boolean;
@@ -58,6 +68,7 @@ export function securityFromProvider(
     fetchedAt: result.timestamp,
     cached: result.cached,
     stale: result.stale,
+    venue: quoteVenue(result.data),
   };
 }
 
@@ -72,7 +83,7 @@ export function securityFromSnapshot(
         fetchedAt?: string;
         dataAsOf?: string;
       }
-    | {
+    | (VenueFields & {
         status: "ok";
         price: number;
         currency: string | null;
@@ -80,7 +91,7 @@ export function securityFromSnapshot(
         fetchedAt: string;
         cached?: boolean;
         stale?: boolean;
-      },
+      }),
 ): SecurityObservation {
   if (result.status === "unavailable") return { ...result, asOf: result.asOf ?? result.dataAsOf };
   return {
@@ -91,6 +102,7 @@ export function securityFromSnapshot(
     fetchedAt: result.fetchedAt,
     cached: result.cached,
     stale: result.stale,
+    venue: quoteVenue(result),
   };
 }
 
@@ -115,6 +127,7 @@ export function assessSecurity(observation: SecurityObservation, now: number): E
     stale: observation.stale,
     cachedAt: observation.fetchedAt,
     now: new Date(now),
+    venue: observation.venue ?? quoteVenue({ currency: observation.currency }),
   });
   const observedAt = freshness.providerDataAt ? Date.parse(freshness.providerDataAt) : null;
   const reason = observation.stale
