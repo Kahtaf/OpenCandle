@@ -102,7 +102,7 @@ export function validatePortfolioOutput(
 
   const cryptoDisclosure = cryptoRiskDisclosureError(rawText, rows, evidence, assetNames);
   if (cryptoDisclosure) errors.push(cryptoDisclosure);
-  errors.push(...unsupportedPortfolioRiskFigures(rawText, rows, evidence));
+  errors.push(...unsupportedPortfolioRiskFigures(rawText, rows, evidence, assetNames));
 
   const priced = pricedHoldings(evidence, assetNames);
   for (const row of rows) {
@@ -366,24 +366,28 @@ const ESTIMATE_MARKER =
 const THRESHOLD_LEAD =
   /(?:\b(?:exceeds?|exceeding|above|below|beyond|more than|less than|over|under|if|limit|cap|threshold|trigger)\b|[<>])[^%]{0,20}$/i;
 
+/** Words after a percent that make it an allocation: "20% ETH position", "40% of the portfolio", "30% in bonds". */
+const ALLOCATION_TAIL =
+  /^%\s+(?:(?:in|into|to)\b|(?:of\s+)?(?:(?:the|this|a|an|each)\s+)?(?:[\w.-]+\s+){0,2}?(?:positions?|allocations?|weights?|sleeves?|stakes?|shares?|slots?|holdings?|portfolio)\b)/i;
+
 /**
  * Portfolio-level volatility or drawdown figures in the answer. No tool
- * returns a portfolio-level figure, so one stated as the portfolio's or as an
- * estimate must equal a figure a risk tool returned; otherwise the model made
- * it up. Thresholds ("if the drawdown exceeds 15%") and allocation shares are
- * not claims about measured risk.
+ * returns a portfolio-level figure, so a figure stated as the portfolio's or
+ * as an estimate must be one a risk tool returned for a holding the same line
+ * names; otherwise the model made it up. Thresholds ("if the drawdown exceeds
+ * 15%") and allocation statements ("the 20% ETH position") are not claims
+ * about measured risk.
  */
 function unsupportedPortfolioRiskFigures(
   rawText: string,
   rows: AllocationRow[],
   evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
 ): string[] {
-  const toolFigures = evidence.flatMap(({ value }) => {
-    const recorded = capturedRiskStats(value);
-    return recorded ? riskFigures(recorded) : [];
-  });
+  const statsByHolding = riskStatsByHolding(evidence, assetNames);
   const allocations = rows.map((row) => row.percent);
-  const symbols = rows.map((row) => row.symbol.toLowerCase());
+  const names = new Map<string, string>(assetNames);
+  for (const row of rows) names.set(row.symbol.toLowerCase(), row.holding);
   const errors: string[] = [];
   let heading = "";
   for (const line of rawText.split("\n")) {
@@ -392,11 +396,15 @@ function unsupportedPortfolioRiskFigures(
     if (isHeadingLine(trimmed)) heading = trimmed;
     if (!RISK_FIGURE_TERM.test(trimmed)) continue;
     const portfolioWide = PORTFOLIO_WIDE.test(trimmed);
-    const namesHolding = symbols.some((symbol) =>
-      new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(symbol)}(?:$|[^a-z0-9])`, "i").test(trimmed),
+    const namedHoldings = new Set(
+      [...names].filter(([name]) => namesWord(trimmed, name)).map(([, holding]) => holding),
     );
-    if (namesHolding && !portfolioWide) continue;
+    if (namedHoldings.size > 0 && !portfolioWide) continue;
     if (!portfolioWide && !PORTFOLIO_WIDE.test(heading) && !ESTIMATE_MARKER.test(trimmed)) continue;
+    const namedFigures = [...namedHoldings].flatMap((holding) => {
+      const stats = statsByHolding.get(holding);
+      return stats ? riskFigures(stats) : [];
+    });
     for (const match of trimmed.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%/g)) {
       const index = match.index;
       const before = trimmed.slice(Math.max(0, index - 40), index);
@@ -404,14 +412,21 @@ function unsupportedPortfolioRiskFigures(
       if (!RISK_FIGURE_TERM.test(before) && !RISK_FIGURE_TERM.test(after)) continue;
       if (THRESHOLD_LEAD.test(before)) continue;
       const figure = Number(match[1]);
-      if (allocations.some((allocation) => near(allocation, figure, 0.01))) continue;
-      if (toolFigures.some((toolFigure) => near(toolFigure, figure))) continue;
+      const tail = trimmed.slice(index + match[1].length).trimStart();
+      if (ALLOCATION_TAIL.test(tail) && allocations.some((share) => near(share, figure, 0.01)))
+        continue;
+      if (namedFigures.some((toolFigure) => near(toolFigure, figure))) continue;
       errors.push(
-        `${PORTFOLIO_RISK_FIGURE_ERROR} ${formatNumber(figure)}% matches no risk tool result ("${trimmed}"); remove it, or state the per-holding volatility and drawdown the risk tools returned`,
+        `${PORTFOLIO_RISK_FIGURE_ERROR} ${formatNumber(figure)}% matches no risk tool result for a holding named on that line ("${trimmed}"); remove it, or state the per-holding volatility and drawdown the risk tools returned`,
       );
     }
   }
   return errors;
+}
+
+/** Whether `line` contains `word` with no letter or digit on either side. */
+function namesWord(line: string, word: string): boolean {
+  return new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(word)}(?:$|[^a-z0-9])`, "i").test(line);
 }
 
 /** A markdown heading, a bold label line, or a short line ending in a colon. */

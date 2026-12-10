@@ -817,6 +817,8 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
     "Overall portfolio risk:\n- Volatility: about 12%.",
     "The blended portfolio volatility is roughly 12%.",
     "Expected max drawdown of 25% in a bad year.",
+    "Portfolio volatility is estimated at 30%.",
+    "Portfolio volatility is 6.1%.",
   ])("rejects a portfolio-level risk figure no risk tool returned: %s", (summary) => {
     const errors = validatePortfolioOutput(
       `Bottom line: funds and coins.\nCrypto risk: crypto is 40% of this portfolio; ETH fell 52.75% peak to trough.\n\n${table}\n\n${summary}`,
@@ -826,7 +828,7 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
 
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("portfolio-level risk figure");
-    expect(errors[0]).toMatch(/1?2%|25%/);
+    expect(errors[0]).toMatch(/\b(?:12|25|30|6\.1)%/);
   });
 
   it.each([
@@ -837,6 +839,7 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
     "Overall, the largest drawdown the tools measured was 52.75%, for ETH.",
     "Overall drawdown exposure comes mostly from the 20% ETH position.",
     "Bond funds have far lower volatility than the coins in the 20% slots.",
+    "Cryptocurrencies are 40% of the portfolio, with 1y drawdowns of -31.4% (Bitcoin) and -52.75% (Ethereum).",
   ])("accepts risk lines that cite tool figures or state thresholds: %s", (summary) => {
     expect(
       validatePortfolioOutput(
@@ -892,6 +895,16 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
         oneCoinRun("SOL"),
       ),
     ).toEqual([expect.stringContaining("could not be measured from the fetched data")]);
+  });
+
+  it("rejects a portfolio figure credited to a holding no risk tool measured", () => {
+    expect(
+      validatePortfolioOutput(
+        `Bottom line: mostly funds.\nCrypto risk: crypto is 30% of the portfolio and its drawdown could not be measured.\n\n${oneCoinTable}\n\nPortfolio volatility is about 15%, mostly from VOO.`,
+        twoPositions,
+        oneCoinRun("SOL"),
+      ),
+    ).toEqual([expect.stringContaining("portfolio-level risk figure 15%")]);
   });
 
   it("tells the repair round how to fix a missing disclosure or an unsupported figure", () => {
