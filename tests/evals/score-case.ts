@@ -1,4 +1,7 @@
+import { scoreAskUserAnswer } from "./scorers/ask-user-answer.js";
 import { scoreDataFaithfulness } from "./scorers/data-faithfulness.js";
+import { scoreEntityExtraction } from "./scorers/entity-extraction.js";
+import { scorePortfolioAllocation } from "./scorers/portfolio-allocation.js";
 import { scoreRiskDisclosure } from "./scorers/risk-disclosure.js";
 import { scoreSavedMarketStateFidelity } from "./scorers/saved-market-state-fidelity.js";
 import { scoreToolArguments } from "./scorers/tool-arguments.js";
@@ -20,6 +23,12 @@ export function scoreCase(evalCase: EvalCase, trace: EvalTrace): EvalCaseResult 
   if (assertions.expectedWorkflow) {
     const detail = scoreWorkflowClassification(trace, assertions.expectedWorkflow);
     layers.workflow_classification = detail;
+    scores.push(detail.score);
+  }
+
+  if (assertions.expectedEntities) {
+    const detail = scoreEntityExtraction(trace, assertions.expectedEntities);
+    layers.entity_extraction = detail;
     scores.push(detail.score);
   }
 
@@ -47,6 +56,18 @@ export function scoreCase(evalCase: EvalCase, trace: EvalTrace): EvalCaseResult 
   if (assertions.savedMarketStateFidelity) {
     const detail = scoreSavedMarketStateFidelity(trace, assertions.savedMarketStateFidelity);
     layers.saved_market_state_fidelity = detail;
+    scores.push(detail.score);
+  }
+
+  if (assertions.portfolioAllocation) {
+    const detail = scorePortfolioAllocation(trace, assertions.portfolioAllocation);
+    layers.portfolio_allocation = detail;
+    scores.push(detail.score);
+  }
+
+  if (assertions.askUserAnswer) {
+    const detail = scoreAskUserAnswer(trace, assertions.askUserAnswer);
+    layers.ask_user_answer = detail;
     scores.push(detail.score);
   }
 

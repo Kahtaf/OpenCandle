@@ -200,6 +200,9 @@ Owned position: 450 shares.
 const costs450 = `| Option | Put contracts | Premium per share | Total premium | Stock mark | Premium % of owned position |
 | --- | --- | --- | --- | --- | --- |
 | Put A | 4 puts | $3.67 | $1,468.00 | $302.00 | 1.08% |`;
+// The payoff scenarios table header the dollar P/L error must name.
+const SCENARIO_COLUMNS =
+  "| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |";
 const scenarioHeader = `| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |`;
 const flatRow =
@@ -290,10 +293,27 @@ describe("protective-put payoff scenarios", () => {
       "The position shows a $2,368 loss at $300.",
       "| Price | Net P/L |\n| --- | --- |\n| $300 | -$2,368 |",
     ]) {
-      expect(validate(answer450(`${scenarios}\n\n${claim}`), 450), claim).toContain(
-        "Keep dollar profit/loss scenarios in the validated payoff scenarios table",
+      expect(validate(answer450(`${scenarios}\n\n${claim}`), 450), claim).toContainEqual(
+        expect.stringContaining(
+          `show it only in the payoff scenarios table with columns ${SCENARIO_COLUMNS}`,
+        ),
       );
     }
+  });
+
+  it("names the offending prose and the target table in the dollar P/L error", () => {
+    const claim = "Net P/L is -$2,368 if the stock falls to $300.";
+    expect(validate(answer450(`${scenarios}\n\n${claim}`), 450)).toContain(
+      `Dollar profit/loss in prose ("${claim}") is not validated; show it only in the payoff scenarios table with columns ${SCENARIO_COLUMNS}`,
+    );
+    expect(
+      validate(
+        answer450(`${scenarios}\n\n| Price | Net P/L |\n| --- | --- |\n| $300 | -$2,368 |`),
+        450,
+      ),
+    ).toContain(
+      `Dollar profit/loss in the "Net P/L" column of the "Price | Net P/L" table is not validated; show it only in the payoff scenarios table with columns ${SCENARIO_COLUMNS}`,
+    );
   });
 
   it("rejects dollar P/L columns appended to the sizing or cost table", () => {
@@ -301,7 +321,7 @@ describe("protective-put payoff scenarios", () => {
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Put A | 4 puts | $3.67 | $1,468.00 | $302.00 | 1.08% | $300.00 | +$9,632.00 |`;
     expect(validate(`${coverage450}\n\n${pnlCosts}`, 450)).toContain(
-      "Keep dollar profit/loss scenarios in the validated payoff scenarios table",
+      `Dollar profit/loss in the "Net P/L" column of the premium calculation table is not validated; show it only in the payoff scenarios table with columns ${SCENARIO_COLUMNS}`,
     );
     const pnlSizing = `Standard-contract illustration: assuming 100 shares per put contract.
 | Put contracts | Covered shares | Uncovered shares | Excess shares | Net P/L at $300 |
@@ -309,7 +329,7 @@ describe("protective-put payoff scenarios", () => {
 | 4 puts | 400 shares | 50 shares | 0 shares | ($2,368.00) |
 | 5 puts | 500 shares | 0 shares | 50 shares | -$2,735.00 |`;
     expect(validate(`${pnlSizing}\n\n${costs450}`, 450)).toContain(
-      "Keep dollar profit/loss scenarios in the validated payoff scenarios table",
+      `Dollar profit/loss in the "Net P/L at $300" column of the whole-contract sizing table is not validated; show it only in the payoff scenarios table with columns ${SCENARIO_COLUMNS}`,
     );
   });
 

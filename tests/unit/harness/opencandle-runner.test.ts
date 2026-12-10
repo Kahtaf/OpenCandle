@@ -1,5 +1,6 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AskUserHandler } from "../../../src/types/index.js";
 import {
   drainOpenCandleCustomEntries,
   runOpenCandleSession,
@@ -349,5 +350,65 @@ describe("runOpenCandleSession", () => {
     expect(result.agentTrace.turns.map((turn) => turn.toolCalls[0]?.promptIndex)).toEqual([0, 1]);
     expect(result.agentTrace.customEntries?.map((entry) => entry.promptIndex)).toEqual([0, 1]);
     expect(result.evalTrace.customEntries?.map((entry) => entry.promptIndex)).toEqual([0, 1]);
+  });
+  it("answers ask_user questions from scripted answers in order, then cancels", async () => {
+    const listeners: Array<(event: Record<string, unknown>) => void> = [];
+    let askUser: AskUserHandler | undefined;
+    const handlerResults: Array<{ answer: string | null; cancelled: boolean }> = [];
+    const session = {
+      subscribe: vi.fn((listener: (event: Record<string, unknown>) => void) => {
+        listeners.push(listener);
+        return () => {};
+      }),
+      prompt: vi.fn(async () => {
+        if (!askUser) throw new Error("ask_user handler was not wired");
+        handlerResults.push(
+          await askUser({ question: "How many shares do you own?", questionType: "text" }),
+          await askUser({ question: "Which expiry?", questionType: "text" }),
+        );
+        queueMicrotask(() => {
+          for (const listener of listeners) {
+            listener({
+              type: "message_update",
+              assistantMessageEvent: { type: "text_delta", delta: "Sized for 450 shares." },
+            });
+            listener({
+              type: "turn_end",
+              message: {
+                role: "assistant",
+                stopReason: "stop",
+                content: [{ type: "text", text: "Sized for 450 shares." }],
+              },
+              toolResults: [],
+            });
+            listener({ type: "agent_end", messages: [] });
+          }
+        });
+      }),
+      dispose: vi.fn(),
+      sessionManager: { getEntries: () => [] },
+    };
+    createOpenCandleSessionMock.mockImplementation(
+      async (options: { askUserHandler: AskUserHandler }) => {
+        askUser = options.askUserHandler;
+        return { session };
+      },
+    );
+
+    const result = await runOpenCandleSession({
+      prompt: "Which protective put should I buy?",
+      scriptedAnswers: ["I own 450 shares"],
+      settleGraceMs: 0,
+      timeoutMs: 1000,
+    });
+
+    expect(handlerResults).toEqual([
+      { answer: "I own 450 shares", cancelled: false },
+      { answer: null, cancelled: true },
+    ]);
+    expect(result.evalTrace.askUserTranscript).toEqual([
+      { question: "How many shares do you own?", answer: "I own 450 shares" },
+      { question: "Which expiry?", answer: null },
+    ]);
   });
 });

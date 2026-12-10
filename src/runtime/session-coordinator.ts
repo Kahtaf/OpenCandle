@@ -46,8 +46,8 @@ import {
   toStepDefinitions,
 } from "./prompt-step.js";
 import { ProviderTracker } from "./provider-tracker.js";
-import { buildNonLiveQuoteNotice, extractQuoteStatusSummary } from "./quote-freshness.js";
-import { OPTION_QUOTE_NOTICE_TYPE } from "./quote-notice.js";
+import { extractQuoteStatusSummary } from "./quote-freshness.js";
+import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForRun } from "./quote-notice.js";
 import type { StateDatabase } from "./state-database.js";
 import {
   extractAssetIdentity,
@@ -142,6 +142,13 @@ function readSessionEntries(ctx: QueueContext): SessionEntry[] {
   const manager = "sessionManager" in ctx ? ctx.sessionManager : undefined;
   const entries = manager?.getEntries?.() ?? manager?.getBranch?.();
   return Array.isArray(entries) ? entries : [];
+}
+
+/** The current session branch, for judging chains earlier turns fetched. */
+function readSessionBranch(ctx: QueueContext): SessionEntry[] {
+  const manager = "sessionManager" in ctx ? ctx.sessionManager : undefined;
+  const entries = manager?.getBranch?.() ?? manager?.getEntries?.();
+  return Array.isArray(entries) ? [...entries] : [];
 }
 
 function canObserveSessionEntries(ctx: QueueContext): boolean {
@@ -642,6 +649,9 @@ export class SessionCoordinator {
     this.outputValidationFailure = null;
 
     const [firstStep] = definition.steps;
+    // The branch before the run's first prompt: its route context and the
+    // chains earlier turns fetched, for the run's quote notice.
+    const branchBeforeRun = readSessionBranch(ctx);
     let entriesBeforeActivePrompt = readSessionEntries(ctx).length;
     let activePrompt = firstPromptMode === "send" ? firstStep.prompt : undefined;
 
@@ -905,7 +915,9 @@ export class SessionCoordinator {
           }
         },
       )
-      .then((completedRun) => this.finishWorkflowRun(pi, runRef, completedRun, evidenceGaps))
+      .then((completedRun) =>
+        this.finishWorkflowRun(pi, runRef, completedRun, evidenceGaps, branchBeforeRun),
+      )
       .finally(() => {
         if (this.activeWorkflowRunRef === runRef) {
           this.activeStepCapture = null;
@@ -956,6 +968,7 @@ export class SessionCoordinator {
     runRef: ActiveWorkflowRunRef,
     completedRun: WorkflowRun,
     evidenceGaps: readonly string[],
+    branchBeforeRun: readonly SessionEntry[],
   ): void {
     if (this.activeWorkflowRunRef !== runRef) return;
     const reason = runRef.interruptedReason;
@@ -991,10 +1004,13 @@ export class SessionCoordinator {
         );
       }
       // Answers built from non-live option chains get a fixed notice derived
-      // from the chain's own quote status, never from the model's wording.
+      // from the chain's own quote status, never from the model's wording:
+      // the chains the run fetched, plus earlier chains carried for routed
+      // symbols it did not fetch, judged as the free-form turn notice is.
       // finishWorkflowRun runs once per run, so the notice is never repeated.
       if (!reason) {
-        const notice = buildNonLiveQuoteNotice(
+        const notice = quoteNoticeForRun(
+          branchBeforeRun,
           [...completedRun.stepOutputs.values()].flatMap((output) => output.evidence),
         );
         if (notice) {

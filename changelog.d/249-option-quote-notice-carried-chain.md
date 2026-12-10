@@ -1,0 +1,1 @@
+- The option quote notice now names the symbols it applies to, and a follow-up or options screen that reuses an earlier non-live chain for one symbol while fetching another gets a notice for the reused chain.
