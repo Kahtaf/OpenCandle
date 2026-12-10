@@ -1,10 +1,11 @@
 /**
- * Shape and sanity checks for the nightly live provider canary
- * (`tests/e2e/providers.test.ts`), plus its retry/skip policy.
+ * Shape, sanity and freshness checks for the nightly live provider canary
+ * (`tests/e2e/providers.test.ts`), plus its retry/skip/exit policy and
+ * per-provider summary.
  *
  * The checks assert structure and plausibility of live data (finite positive
- * prices, ordered dated bars, bounded index values, matching identifiers),
- * never specific market values. Each check throws an `AssertionError` with a
+ * prices, ordered dated bars, bounded index values, matching identifiers,
+ * newest data no older than its cadence allows), never specific market values. Each check throws an `AssertionError` with a
  * message naming the field that drifted, so a provider shape change fails the
  * canary instead of passing on any non-null response.
  *
@@ -13,7 +14,13 @@
  */
 
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
+import { HttpError } from "../../src/infra/http-client.js";
 import { redactSecretText } from "../../src/infra/secret-redaction.js";
+import { SymbolDataError } from "../../src/providers/errors.js";
+import { ExternalToolNotInstalled } from "../../src/providers/external-tool-error.js";
+import { LseHttpError } from "../../src/providers/lse-transport.js";
+import { ProviderCredentialError } from "../../src/providers/provider-credential-error.js";
 import type { RedditComment } from "../../src/providers/reddit.js";
 import type {
   CompanyOverview,
@@ -25,25 +32,52 @@ import type { CryptoPrice, OHLCV, StockQuote } from "../../src/types/market.js";
 import type { RiskMetrics } from "../../src/types/portfolio.js";
 import type { PredictionMarketQuote } from "../../src/types/prediction-markets.js";
 import type { FearGreedData, RedditSentimentResult } from "../../src/types/sentiment.js";
-import {
-  type CanaryCase,
-  messageOf,
-  redactReason,
-  skip,
-  verifyHistoryPayload,
-} from "./live-canary-results.js";
-
-// Environment limitations, not provider drift: shared CI runner IPs get
-// rate-limited (the provider is reachable, which is what the canary tracks),
-// external CLI tools such as rdt need a browser session no runner has, and a
-// free Alpha Vantage key has no entitlement to premium endpoints such as
-// OVERVIEW (same skip as `provider-contract-market.ts`).
-// Genuine outages (network errors, 5xx, shape changes) still fail.
-export const ENVIRONMENT_LIMITATIONS =
-  /HTTP 429|Too Many Requests|rate limited|is not installed|Alpha Vantage entitlement unavailable/i;
+import { messageOf, redactReason, verifyHistoryPayload } from "./live-canary-results.js";
 
 /** Allowed clock skew between a provider timestamp and this machine. */
 const FUTURE_SKEW_MS = 5 * 60_000;
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * How old the newest data point of each kind may be, derived from how often
+ * that data is produced rather than from one observed run.
+ */
+export const MAX_AGE_MS = {
+  /**
+   * Exchange-traded daily data (quote market time, daily bars, the CNN index):
+   * the longest routine closure is a weekend plus a two-day holiday (Christmas
+   * and Boxing Day on the TSX), so the last session can be 4 calendar days
+   * back; a date-only bar is stamped at the start of its session day and the
+   * nightly run lands up to a day later.
+   */
+  tradingDaily: 6 * DAY_MS,
+  /** A 24/7 market has a daily bar every day: today's or yesterday's, plus run slack. */
+  continuousDailyBar: 2 * DAY_MS,
+  /** CoinGecko refreshes spot prices every few minutes. */
+  cryptoSpot: HOUR_MS,
+  /** CoinGecko's 30-day OHLC uses 4-hour candles; allow three missed candles. */
+  cryptoCandle: 12 * HOUR_MS,
+  /** A quarter (92 days) plus the 90-day reporting window for the last one. */
+  quarterlyReport: 200 * DAY_MS,
+  /** A fiscal year plus the 90-day annual filing window, with slack. */
+  annualReport: 500 * DAY_MS,
+} as const;
+
+/**
+ * FRED observations are dated at the start of their period and published
+ * after it ends: a monthly print for October lands in mid-November at the
+ * earliest and early December at the latest, so the newest monthly value can
+ * be over two months old on a healthy day.
+ */
+const FRED_MAX_AGE_MS: ReadonlyArray<[RegExp, number]> = [
+  [/^daily/i, 10 * DAY_MS],
+  [/^weekly/i, 21 * DAY_MS],
+  [/^monthly/i, 105 * DAY_MS],
+  [/^quarterly/i, 200 * DAY_MS],
+  [/^(annual|yearly)/i, 550 * DAY_MS],
+];
 
 function positive(value: unknown, field: string): asserts value is number {
   assert(
@@ -60,12 +94,39 @@ function nonEmpty(value: unknown, field: string): asserts value is string {
   assert(typeof value === "string" && value.trim() !== "", `${field} is missing`);
 }
 
-/** A parseable date or timestamp string that is not in the future. */
-function pastDate(value: unknown, field: string, now: number): void {
+/** A parseable date or timestamp string that is not in the future; returns its epoch. */
+function pastDate(value: unknown, field: string, now: number): number {
   nonEmpty(value, field);
   const epoch = Date.parse(value);
   assert(Number.isFinite(epoch), `${field} is not a valid date`);
   assert(epoch <= now + FUTURE_SKEW_MS, `${field} is in the future`);
+  return epoch;
+}
+
+function describeAge(ageMs: number): string {
+  return ageMs >= DAY_MS
+    ? `${Math.floor(ageMs / DAY_MS)} days`
+    : `${Math.floor(ageMs / HOUR_MS)} hours`;
+}
+
+/** The newest data point is no older than its cadence allows. */
+function fresh(epoch: number, field: string, now: number, maxAgeMs: number): void {
+  const ageMs = now - epoch;
+  assert(
+    ageMs <= maxAgeMs,
+    `${field} is ${describeAge(ageMs)} old (limit ${describeAge(maxAgeMs)})`,
+  );
+}
+
+function freshDate(value: unknown, field: string, now: number, maxAgeMs: number): void {
+  fresh(pastDate(value, field, now), field, now, maxAgeMs);
+}
+
+/** A date-only value names a day; read it as that UTC day's start. */
+function dayEpoch(value: string): number {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? Date.parse(`${value}T00:00:00.000Z`)
+    : Date.parse(value);
 }
 
 function sameSymbol(actual: unknown, expected: string, field: string): void {
@@ -96,17 +157,27 @@ export function assertStockQuote(quote: StockQuote, symbol: string, now = Date.n
     typeof quote.currency === "string" && /^[A-Z]{3}$/.test(quote.currency),
     "quote currency is not an ISO code",
   );
-  pastDate(quote.asOf, "quote asOf", now);
+  freshDate(quote.asOf, "quote asOf", now, MAX_AGE_MS.tradingDaily);
 }
 
 /**
  * A non-empty array of bars with positive OHLC, structural bounds, and strictly
- * increasing days (shared with the release smoke verifier).
+ * increasing days (shared with the release smoke verifier), whose latest bar
+ * is no older than the bar cadence allows (`MAX_AGE_MS.tradingDaily` for an
+ * exchange, `continuousDailyBar` for a 24/7 market).
  */
-export function assertHistoryBars(bars: OHLCV[], minBars = 1): void {
+export function assertHistoryBars(
+  bars: OHLCV[],
+  minBars: number,
+  now = Date.now(),
+  maxAgeMs: number = MAX_AGE_MS.tradingDaily,
+): void {
   const verdict = verifyHistoryPayload(bars);
   assert.equal(verdict.status, "passed", verdict.reason ?? "history payload invalid");
   assert(bars.length >= minBars, `history has ${bars.length} bars, expected at least ${minBars}`);
+  const latest = bars[bars.length - 1];
+  const epoch = latest.timestamp !== undefined ? latest.timestamp * 1000 : dayEpoch(latest.date);
+  fresh(epoch, "latest history bar", now, maxAgeMs);
 }
 
 export function assertCryptoPrice(price: CryptoPrice, id: string, now = Date.now()): void {
@@ -121,7 +192,7 @@ export function assertCryptoPrice(price: CryptoPrice, id: string, now = Date.now
   positive(price.low24h, "crypto low24h");
   assert(price.high24h >= price.low24h, "crypto 24h high is below 24h low");
   finite(price.changePercent24h, "crypto changePercent24h");
-  pastDate(price.asOf, "crypto asOf", now);
+  freshDate(price.asOf, "crypto asOf", now, MAX_AGE_MS.cryptoSpot);
 }
 
 /**
@@ -147,6 +218,7 @@ export function assertCryptoHistory(bars: OHLCV[], minBars = 1, now = Date.now()
     assert(epoch <= now + FUTURE_SKEW_MS, `crypto bar ${index} is in the future`);
     previous = epoch;
   }
+  fresh(previous, "latest crypto bar", now, MAX_AGE_MS.cryptoCandle);
 }
 
 export function assertFearGreed(index: FearGreedData, now = Date.now()): void {
@@ -154,7 +226,7 @@ export function assertFearGreed(index: FearGreedData, now = Date.now()): void {
   finite(index.value, "fear & greed value");
   assert(index.value >= 0 && index.value <= 100, "fear & greed value is outside 0-100");
   nonEmpty(index.label, "fear & greed label");
-  pastDate(index.asOf, "fear & greed asOf", now);
+  freshDate(index.asOf, "fear & greed asOf", now, MAX_AGE_MS.tradingDaily);
 }
 
 export function assertPredictionMarkets(
@@ -196,6 +268,12 @@ export function assertFredSeries(
   assert(Array.isArray(series.observations), "FRED observations is not an array");
   assert(series.observations.length > 0, "FRED returned no observations");
   assert(series.observations.length <= limit, `FRED observations exceeded limit ${limit}`);
+  const frequency = typeof series.frequency === "string" ? series.frequency.trim() : "";
+  const maxAgeMs = FRED_MAX_AGE_MS.find(([pattern]) => pattern.test(frequency))?.[1];
+  assert(
+    maxAgeMs !== undefined,
+    `FRED frequency ${frequency || "(missing)"} has no freshness bound`,
+  );
   let previous = "";
   for (const [index, observation] of series.observations.entries()) {
     assert(
@@ -207,6 +285,7 @@ export function assertFredSeries(
     previous = observation.date;
     finite(observation.value, `FRED observation ${index} value`);
   }
+  fresh(dayEpoch(previous), "latest FRED observation", now, maxAgeMs);
 }
 
 export function assertSubredditPosts(result: RedditSentimentResult, subreddit: string): void {
@@ -253,31 +332,39 @@ export function assertEarnings(earnings: EarningsData, symbol: string, now = Dat
     Array.isArray(earnings.quarterly) && earnings.quarterly.length > 0,
     "earnings has no quarters",
   );
+  let latest = Number.NEGATIVE_INFINITY;
   for (const [index, quarter] of earnings.quarterly.entries()) {
-    pastDate(quarter.date, `earnings quarter ${index} date`, now);
+    latest = Math.max(latest, pastDate(quarter.date, `earnings quarter ${index} date`, now));
     finite(quarter.reportedEPS, `earnings quarter ${index} reportedEPS`);
   }
+  fresh(latest, "latest earnings quarter", now, MAX_AGE_MS.quarterlyReport);
 }
 
 /** Annual statements: dated, finite headline lines, positive revenue. */
 export function assertFinancialStatements(rows: FinancialStatement[], now = Date.now()): void {
   assert(Array.isArray(rows) && rows.length > 0, "no financial statements returned");
+  let latest = Number.NEGATIVE_INFINITY;
   for (const [index, row] of rows.entries()) {
-    pastDate(row.fiscalDate, `statement ${index} fiscalDate`, now);
+    latest = Math.max(latest, pastDate(row.fiscalDate, `statement ${index} fiscalDate`, now));
     positive(row.revenue, `statement ${index} revenue`);
     for (const field of ["netIncome", "operatingCashFlow", "freeCashFlow"] as const) {
       finite(row[field], `statement ${index} ${field}`);
     }
   }
+  fresh(latest, "latest statement", now, MAX_AGE_MS.annualReport);
 }
 
 /** LSE candle rows come back untyped from the v3 API. */
-export function assertLseCandles(rows: unknown): void {
+export function assertLseCandles(rows: unknown, now = Date.now()): void {
   assert(Array.isArray(rows) && rows.length > 0, "LSE candles is not a non-empty array");
+  let latest = Number.NEGATIVE_INFINITY;
   for (const [index, row] of rows.entries()) {
     assert(typeof row === "object" && row !== null, `LSE candle ${index} is not an object`);
     const candle = row as Record<string, unknown>;
     nonEmpty(candle.ts, `LSE candle ${index} ts`);
+    const epoch = dayEpoch(candle.ts);
+    assert(Number.isFinite(epoch), `LSE candle ${index} ts is not a valid date`);
+    latest = Math.max(latest, epoch);
     nonEmpty(candle.symbol, `LSE candle ${index} symbol`);
     for (const field of ["open", "high", "low", "close"] as const) {
       positive(candle[field], `LSE candle ${index} ${field}`);
@@ -287,6 +374,7 @@ export function assertLseCandles(rows: unknown): void {
       `LSE candle ${index} volume is not a finite non-negative number`,
     );
   }
+  fresh(latest, "latest LSE candle", now, MAX_AGE_MS.tradingDaily);
 }
 
 /** Every indicator series is non-empty and its latest point is finite. */
@@ -316,72 +404,295 @@ export function assertRiskMetrics(metrics: RiskMetrics, symbol: string): void {
   );
 }
 
-export interface ProviderCaseOptions {
-  /** Names of cases that passed only on their retry, reported separately. */
-  retried: Set<string>;
+/** What a provider needs before the canary can call it. */
+export type ProviderAccess = "keyless" | "keyed" | "tool";
+
+export interface ProviderCheck {
+  provider: string;
+  access: ProviderAccess;
+  name: string;
+  /** Absent when the check cannot run here; `notRun` then says why. */
+  run?: () => Promise<void>;
+  notRun?: string;
+  pauseAfterMs?: number;
+}
+
+export type ProviderCheckStatus =
+  | "passed"
+  | "passed-after-retry"
+  | "failed"
+  | "skipped"
+  | "not-run";
+
+export interface ProviderCheckResult {
+  provider: string;
+  access: ProviderAccess;
+  name: string;
+  status: ProviderCheckStatus;
+  reason?: string;
+}
+
+export interface Limitation {
+  status: "skipped" | "not-run";
+  reason: string;
+}
+
+// Alpha Vantage reports quota and entitlement in a JSON body; its provider
+// turns them into these exact messages (`throwIfApiMessage`), and an invalid
+// key into a `ProviderCredentialError`.
+const ALPHA_VANTAGE_QUOTA = /^Alpha Vantage rate limited: /;
+const ALPHA_VANTAGE_ENTITLEMENT =
+  /^Alpha Vantage entitlement unavailable: premium access required$/;
+
+/**
+ * An environment limitation, not provider drift, read from structured error
+ * data: an HTTP 429 (shared runner IPs get throttled; the provider answered)
+ * or a missing external CLI. Alpha Vantage's quota and entitlement exist only
+ * as text, so only its provider's own message prefixes count. Anything else,
+ * including any auth failure, is a failure.
+ */
+export function classifyLimitation(error: unknown): Limitation | undefined {
+  if (error instanceof ProviderCredentialError) return undefined;
+  if ((error instanceof HttpError || error instanceof LseHttpError) && error.status === 429) {
+    return { status: "skipped", reason: "rate limited (HTTP 429)" };
+  }
+  if (error instanceof ExternalToolNotInstalled) {
+    return { status: "not-run", reason: `tool missing: ${error.toolName}` };
+  }
+  if (error instanceof Error && error.constructor === Error) {
+    if (ALPHA_VANTAGE_QUOTA.test(error.message) || ALPHA_VANTAGE_ENTITLEMENT.test(error.message)) {
+      return { status: "skipped", reason: error.message };
+    }
+  }
+  return undefined;
+}
+
+/** A failure reason that says what happened when the provider's own text does not. */
+function describeFailure(error: unknown): string {
+  const message = messageOf(error);
+  if (error instanceof SymbolDataError && message.endsWith(": inconsistent session OHLC")) {
+    return `${error.provider} returned no coherent session candle for ${error.symbol} (open/high/low missing or outside the price range, as for a halted or untraded symbol): ${message}`;
+  }
+  return message;
+}
+
+export interface RunProviderChecksOptions {
   retryDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  onResult?: (result: ProviderCheckResult) => void;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Wrap one live provider check as a canary case:
- * - an `ENVIRONMENT_LIMITATIONS` error is an explicit skip, never a pass;
- * - any other error (including a failed shape check) gets one retry after a
- *   pause, and a pass on that retry is recorded in `retried`;
- * - an error on the retry fails the case.
+ * Run each check once, in order:
+ * - a check with no `run` is recorded as not run, with its reason;
+ * - a limitation (`classifyLimitation`) is a skip or not-run, never retried;
+ * - any other error gets one retry after a pause; a pass on it is recorded as
+ *   `passed-after-retry`, and an error on it fails the check.
  */
-export function providerCase(
-  name: string,
+export async function runProviderChecks(
+  checks: readonly ProviderCheck[],
+  { retryDelayMs = 2000, sleep = defaultSleep, onResult }: RunProviderChecksOptions = {},
+): Promise<ProviderCheckResult[]> {
+  const results: ProviderCheckResult[] = [];
+  for (const check of checks) {
+    const base = { provider: check.provider, access: check.access, name: check.name };
+    let result: ProviderCheckResult;
+    if (!check.run) {
+      result = { ...base, status: "not-run", reason: check.notRun ?? "not run" };
+    } else {
+      try {
+        result = await attempt(check.run, base, retryDelayMs, sleep);
+      } finally {
+        if (check.pauseAfterMs) await sleep(check.pauseAfterMs);
+      }
+    }
+    results.push(result);
+    onResult?.(result);
+  }
+  return results;
+}
+
+async function attempt(
   run: () => Promise<void>,
-  { retried, retryDelayMs = 2000, sleep = defaultSleep }: ProviderCaseOptions,
-): CanaryCase {
-  return {
-    name,
-    run: async () => {
-      try {
-        await run();
-        return;
-      } catch (error) {
-        const message = messageOf(error);
-        if (ENVIRONMENT_LIMITATIONS.test(message)) skip(message);
-      }
-      await sleep(retryDelayMs);
-      try {
-        await run();
-      } catch (error) {
-        const message = messageOf(error);
-        if (ENVIRONMENT_LIMITATIONS.test(message)) skip(message);
-        throw error;
-      }
-      retried.add(name);
-    },
-  };
+  base: Omit<ProviderCheckResult, "status" | "reason">,
+  retryDelayMs: number,
+  sleep: (ms: number) => Promise<void>,
+): Promise<ProviderCheckResult> {
+  try {
+    await run();
+    return { ...base, status: "passed" };
+  } catch (error) {
+    const limitation = classifyLimitation(error);
+    if (limitation) return { ...base, ...limitation };
+  }
+  await sleep(retryDelayMs);
+  try {
+    await run();
+    return { ...base, status: "passed-after-retry" };
+  } catch (error) {
+    const limitation = classifyLimitation(error);
+    if (limitation) return { ...base, ...limitation };
+    return { ...base, status: "failed", reason: describeFailure(error) };
+  }
+}
+
+export interface ProviderTally {
+  provider: string;
+  access: ProviderAccess;
+  passed: number;
+  passedAfterRetry: number;
+  failed: number;
+  skipped: number;
+  notRun: number;
+  notRunReasons: string[];
+}
+
+export function tallyProviders(results: readonly ProviderCheckResult[]): ProviderTally[] {
+  const tallies = new Map<string, ProviderTally>();
+  for (const result of results) {
+    const tally = tallies.get(result.provider) ?? {
+      provider: result.provider,
+      access: result.access,
+      passed: 0,
+      passedAfterRetry: 0,
+      failed: 0,
+      skipped: 0,
+      notRun: 0,
+      notRunReasons: [],
+    };
+    if (result.status === "passed") tally.passed++;
+    else if (result.status === "passed-after-retry") tally.passedAfterRetry++;
+    else if (result.status === "failed") tally.failed++;
+    else if (result.status === "skipped") tally.skipped++;
+    else {
+      tally.notRun++;
+      const reason = result.reason ?? "not run";
+      if (!tally.notRunReasons.includes(reason)) tally.notRunReasons.push(reason);
+    }
+    tallies.set(result.provider, tally);
+  }
+  return [...tallies.values()];
+}
+
+/** A provider that needs no key and had every check skipped proved nothing. */
+function keylessBlind(tally: ProviderTally): boolean {
+  return (
+    tally.access === "keyless" &&
+    tally.passed + tally.passedAfterRetry + tally.failed === 0 &&
+    tally.skipped > 0
+  );
+}
+
+function keyedBlind(tally: ProviderTally): boolean {
+  return (
+    tally.access !== "keyless" &&
+    tally.passed + tally.passedAfterRetry + tally.failed === 0 &&
+    tally.skipped > 0
+  );
 }
 
 /**
- * Canary exit policy: any failed case fails the run, and so does a run where
- * nothing passed (for example every provider rate-limited), because that run
- * proved nothing about drift. Environment-limitation skips alongside passes
- * are allowed and listed.
+ * Canary exit policy: 1 when any check failed, when a provider that needs no
+ * key had every check skipped (a blind run of a provider the runner can always
+ * reach), or when nothing passed at all. A keyed provider skipped on quota
+ * does not fail the run; the summary flags it.
  */
-export function providerCanaryExitCode(counts: { passed: number; failed: number }): number {
-  if (counts.failed > 0) return 1;
-  if (counts.passed === 0) return 1;
-  return 0;
+export function providerCanaryExitCode(results: readonly ProviderCheckResult[]): number {
+  if (results.some((result) => result.status === "failed")) return 1;
+  if (tallyProviders(results).some(keylessBlind)) return 1;
+  const passed = results.some(
+    (result) => result.status === "passed" || result.status === "passed-after-retry",
+  );
+  return passed ? 0 : 1;
+}
+
+/**
+ * Markdown run summary: totals (not-run checks included), one row per
+ * provider, then the warnings that explain a blind spot or a failing exit.
+ */
+export function formatProviderSummary(
+  results: readonly ProviderCheckResult[],
+  secrets: ReadonlyArray<string | undefined> = [],
+): string {
+  const count = (status: ProviderCheckStatus) =>
+    results.filter((result) => result.status === status).length;
+  const retryPasses = count("passed-after-retry");
+  const tallies = tallyProviders(results);
+  const lines = [
+    "## OpenCandle live provider canary",
+    "",
+    `Total: ${results.length} | PASS: ${count("passed") + retryPasses} (after retry: ${retryPasses}) | FAIL: ${count("failed")} | SKIP: ${count("skipped")} | NOT RUN: ${count("not-run")}`,
+    "",
+    "| Provider | Access | Pass | Retry pass | Fail | Skip | Not run |",
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ...tallies.map(
+      (tally) =>
+        `| ${tally.provider} | ${tally.access} | ${tally.passed} | ${tally.passedAfterRetry} | ${tally.failed} | ${tally.skipped} | ${tally.notRun}${tally.notRun > 0 ? ` (${tally.notRunReasons.join("; ")})` : ""} |`,
+    ),
+  ];
+
+  const warnings = [
+    ...tallies
+      .filter(keylessBlind)
+      .map(
+        (tally) =>
+          `- ❌ ${tally.provider} needs no key and every check was skipped; the run fails because it proved nothing about ${tally.provider}.`,
+      ),
+    ...tallies
+      .filter(keyedBlind)
+      .map(
+        (tally) =>
+          `- ⚠️ ${tally.provider}: every check skipped (quota or rate limit); no drift coverage this run.`,
+      ),
+  ];
+  if (!results.some((r) => r.status === "passed" || r.status === "passed-after-retry")) {
+    warnings.push("- ❌ No check passed; the run proves nothing about drift.");
+  }
+  if (warnings.length > 0) lines.push("", ...warnings);
+
+  const section = (title: string, status: ProviderCheckStatus, maxLength: number) => {
+    const matching = results.filter((result) => result.status === status);
+    if (matching.length === 0) return;
+    lines.push("", `### ${title}`, "");
+    for (const result of matching) {
+      const reason = result.reason ? `: ${canaryReason(result.reason, secrets, maxLength)}` : "";
+      lines.push(`- ${result.name}${reason}`);
+    }
+  };
+  section("Failures", "failed", 300);
+  section("Passed only after retry (flaky first attempt)", "passed-after-retry", 0);
+  section("Skipped (rate limit or quota, not drift)", "skipped", 120);
+  return lines.join("\n");
+}
+
+/** Append the summary to the GitHub Actions job summary when running there. */
+export function writeStepSummary(
+  markdown: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const path = env.GITHUB_STEP_SUMMARY;
+  if (!path) return false;
+  appendFileSync(path, `${markdown}\n`, "utf-8");
+  return true;
 }
 
 /**
  * A printable failure/skip reason. The canary calls providers directly, so it
  * bypasses the `wrapProvider`/tool-adapter redaction; some providers quote the
- * caller's key in their error text (Alpha Vantage's rate-limit message does).
+ * caller's key in their error text (Alpha Vantage's rate-limit message does),
+ * and a failed request can quote its URL, where the key is percent-encoded.
  */
 export function canaryReason(
   reason: string,
   secrets: ReadonlyArray<string | undefined>,
   maxLength = 200,
 ): string {
-  const keys = secrets.filter((secret): secret is string => typeof secret === "string");
-  return redactReason(redactSecretText(reason, keys), maxLength);
+  const keys = secrets.flatMap((secret) =>
+    typeof secret === "string"
+      ? [secret, encodeURIComponent(secret), new URLSearchParams({ k: secret }).toString().slice(2)]
+      : [],
+  );
+  return redactReason(redactSecretText(reason, [...new Set(keys)]), maxLength);
 }

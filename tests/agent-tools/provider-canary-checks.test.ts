@@ -1,11 +1,20 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cache } from "../../src/infra/cache.js";
+import { HttpError } from "../../src/infra/http-client.js";
+import { SymbolDataError } from "../../src/providers/errors.js";
+import { ExternalToolNotInstalled } from "../../src/providers/external-tool-error.js";
+import { LseHttpError } from "../../src/providers/lse-transport.js";
+import { ProviderCredentialError } from "../../src/providers/provider-credential-error.js";
 import type { RedditComment } from "../../src/providers/reddit.js";
+import { getQuote } from "../../src/providers/yahoo-finance.js";
 import type { FinancialStatement } from "../../src/types/fundamentals.js";
 import type { FredSeries } from "../../src/types/macro.js";
 import type { CryptoPrice, OHLCV, StockQuote } from "../../src/types/market.js";
 import type { PredictionMarketQuote } from "../../src/types/prediction-markets.js";
 import type { FearGreedData, RedditSentimentResult } from "../../src/types/sentiment.js";
-import { runCases } from "../e2e/live-canary-results.js";
 import {
   assertCompanyOverview,
   assertCryptoHistory,
@@ -23,8 +32,12 @@ import {
   assertStockQuote,
   assertSubredditPosts,
   canaryReason,
+  classifyLimitation,
+  formatProviderSummary,
+  MAX_AGE_MS,
   providerCanaryExitCode,
-  providerCase,
+  runProviderChecks,
+  writeStepSummary,
 } from "../e2e/provider-canary-checks.js";
 
 const NOW = Date.parse("2026-12-10T15:00:00.000Z");
@@ -165,7 +178,7 @@ const statement: FinancialStatement = {
 describe("provider canary shape checks", () => {
   it("accepts well-formed live payloads", () => {
     expect(() => assertStockQuote(quote, "ry.to", NOW)).not.toThrow();
-    expect(() => assertHistoryBars(bars, 2)).not.toThrow();
+    expect(() => assertHistoryBars(bars, 2, NOW)).not.toThrow();
     expect(() => assertCryptoPrice(cryptoPrice, "bitcoin", NOW)).not.toThrow();
     expect(() => assertCryptoHistory(cryptoBars, 2, NOW)).not.toThrow();
     expect(() => assertFearGreed(fearGreed, NOW)).not.toThrow();
@@ -190,10 +203,12 @@ describe("provider canary shape checks", () => {
   });
 
   it("rejects empty, descending, duplicate-day, or too-short history", () => {
-    expect(() => assertHistoryBars([])).toThrow("history payload is empty");
-    expect(() => assertHistoryBars([bars[1], bars[0]])).toThrow("not strictly increasing");
-    expect(() => assertHistoryBars([bars[0], bars[0]])).toThrow("not strictly increasing");
-    expect(() => assertHistoryBars(bars, 15)).toThrow("history has 2 bars, expected at least 15");
+    expect(() => assertHistoryBars([], 1, NOW)).toThrow("history payload is empty");
+    expect(() => assertHistoryBars([bars[1], bars[0]], 1, NOW)).toThrow("not strictly increasing");
+    expect(() => assertHistoryBars([bars[0], bars[0]], 1, NOW)).toThrow("not strictly increasing");
+    expect(() => assertHistoryBars(bars, 15, NOW)).toThrow(
+      "history has 2 bars, expected at least 15",
+    );
   });
 
   it("rejects crypto price drift", () => {
@@ -310,9 +325,9 @@ describe("provider canary shape checks", () => {
       close: 1.5,
       volume: 10,
     };
-    expect(() => assertLseCandles([candle])).not.toThrow();
-    expect(() => assertLseCandles([])).toThrow("LSE candles is not a non-empty array");
-    expect(() => assertLseCandles([{ ...candle, close: "1.5" }])).toThrow(
+    expect(() => assertLseCandles([candle], NOW)).not.toThrow();
+    expect(() => assertLseCandles([], NOW)).toThrow("LSE candles is not a non-empty array");
+    expect(() => assertLseCandles([{ ...candle, close: "1.5" }], NOW)).toThrow(
       "LSE candle 0 close is not a positive finite number",
     );
   });
@@ -340,27 +355,172 @@ describe("provider canary shape checks", () => {
   });
 });
 
-describe("provider canary retry and skip policy", () => {
+describe("provider canary freshness floors", () => {
+  const DAY = 86_400_000;
+
+  it("rejects a stock quote whose market time is older than a long market closure", () => {
+    expect(() =>
+      assertStockQuote({ ...quote, asOf: "2019-06-03T20:00:00.000Z" }, "RY.TO", NOW),
+    ).toThrow(/quote asOf is \d+ days old/);
+    // Christmas + Boxing Day + a weekend: the last session is 5 days back.
+    expect(() =>
+      assertStockQuote({ ...quote, asOf: new Date(NOW - 5 * DAY).toISOString() }, "RY.TO", NOW),
+    ).not.toThrow();
+  });
+
+  it("rejects daily history whose latest bar is stale, by the bar cadence", () => {
+    const old: OHLCV[] = [
+      { date: "2019-06-03", open: 10, high: 11, low: 9.5, close: 10.5, volume: 1000 },
+      { date: "2019-06-04", open: 10.5, high: 11.2, low: 10.1, close: 11, volume: 900 },
+    ];
+    expect(() => assertHistoryBars(old, 2, NOW)).toThrow(/latest history bar is \d+ days old/);
+    expect(() => assertHistoryBars(bars, 2, NOW)).not.toThrow();
+    // A 24/7 market has a bar every day, so three days without one is stale.
+    const threeDaysOld: OHLCV[] = [
+      { date: "2026-12-06", open: 10, high: 11, low: 9.5, close: 10.5, volume: 1000 },
+      { date: "2026-12-07", open: 10.5, high: 11.2, low: 10.1, close: 11, volume: 900 },
+    ];
+    expect(() => assertHistoryBars(threeDaysOld, 2, NOW)).not.toThrow();
+    expect(() => assertHistoryBars(threeDaysOld, 2, NOW, MAX_AGE_MS.continuousDailyBar)).toThrow(
+      "latest history bar is 3 days old",
+    );
+  });
+
+  it("rejects stale crypto spot prices and OHLC candles", () => {
+    expect(() =>
+      assertCryptoPrice({ ...cryptoPrice, asOf: "2019-06-03T20:00:00.000Z" }, "bitcoin", NOW),
+    ).toThrow(/crypto asOf is \d+ days old/);
+    const stale = cryptoBars.map((bar) => ({
+      ...bar,
+      timestamp: (bar.timestamp ?? 0) - 2 * 86_400,
+    }));
+    expect(() => assertCryptoHistory(stale, 2, NOW)).toThrow(/latest crypto bar is .* old/);
+  });
+
+  it("rejects a stale fear & greed reading", () => {
+    expect(() => assertFearGreed({ ...fearGreed, asOf: "2019-06-03T00:00:00.000Z" }, NOW)).toThrow(
+      /fear & greed asOf is \d+ days old/,
+    );
+  });
+
+  it("bounds FRED observations by the series frequency", () => {
+    const monthly: FredSeries = {
+      ...fred,
+      id: "CPIAUCSL",
+      frequency: "Monthly",
+      observations: [
+        { date: "2026-09-01", value: 320 },
+        { date: "2026-10-01", value: 321 },
+      ],
+    };
+    // October CPI is the newest print in early December: fine for a monthly series.
+    expect(() => assertFredSeries(monthly, "CPIAUCSL", 10, NOW)).not.toThrow();
+    // The same dates on a daily series are two months stale.
+    expect(() => assertFredSeries({ ...monthly, frequency: "Daily" }, "CPIAUCSL", 10, NOW)).toThrow(
+      /latest FRED observation is \d+ days old/,
+    );
+    expect(() =>
+      assertFredSeries(
+        { ...monthly, observations: [{ date: "2019-06-01", value: 250 }] },
+        "CPIAUCSL",
+        10,
+        NOW,
+      ),
+    ).toThrow(/latest FRED observation is \d+ days old/);
+    expect(() =>
+      assertFredSeries({ ...monthly, frequency: "Fortnightly" }, "CPIAUCSL", 10, NOW),
+    ).toThrow("FRED frequency Fortnightly has no freshness bound");
+  });
+
+  it("rejects stale earnings, statements and LSE candles", () => {
+    expect(() =>
+      assertEarnings(
+        { symbol: "AAPL", quarterly: [{ date: "2019-06-30", reportedEPS: 1 }] } as never,
+        "AAPL",
+        NOW,
+      ),
+    ).toThrow(/latest earnings quarter is \d+ days old/);
+    expect(() =>
+      assertFinancialStatements([{ ...statement, fiscalDate: "2019-09-30" }], NOW),
+    ).toThrow(/latest statement is \d+ days old/);
+    const candle = {
+      ts: "2019-06-03",
+      symbol: "AAPL",
+      open: 1,
+      high: 2,
+      low: 0.5,
+      close: 1.5,
+      volume: 1,
+    };
+    expect(() => assertLseCandles([candle], NOW)).toThrow(/latest LSE candle is \d+ days old/);
+  });
+});
+
+describe("provider canary skip classification", () => {
+  it("skips only on structured rate-limit and missing-tool errors", () => {
+    expect(classifyLimitation(new HttpError(429, "Too Many Requests", ""))).toEqual({
+      status: "skipped",
+      reason: "rate limited (HTTP 429)",
+    });
+    expect(classifyLimitation(new LseHttpError(429, "slow down"))).toEqual({
+      status: "skipped",
+      reason: "rate limited (HTTP 429)",
+    });
+    expect(classifyLimitation(new ExternalToolNotInstalled("rdt", "pipx install rdt"))).toEqual({
+      status: "not-run",
+      reason: "tool missing: rdt",
+    });
+    expect(
+      classifyLimitation(
+        new Error(
+          "Alpha Vantage rate limited: our standard API rate limit is 25 requests per day.",
+        ),
+      ),
+    ).toMatchObject({ status: "skipped" });
+    expect(
+      classifyLimitation(
+        new Error("Alpha Vantage entitlement unavailable: premium access required"),
+      ),
+    ).toMatchObject({ status: "skipped" });
+  });
+
+  it.each([
+    ["an auth failure that mentions a rate limit", new Error("Invalid API key; rate limited")],
+    ["a 429 only in free text", new Error("upstream said HTTP 429 Too Many Requests")],
+    ["a quoted install hint", new Error("bad response: rdt is not installed")],
+    ["a credential error", new ProviderCredentialError("alpha_vantage", "stale", 401)],
+    ["a 401", new HttpError(401, "Unauthorized", "rate limited")],
+    ["a 503", new HttpError(503, "Service Unavailable", "")],
+    [
+      "an unanchored Alpha Vantage phrase",
+      new Error("validation failed: Alpha Vantage rate limited: x"),
+    ],
+  ])("never skips %s", (_label, error) => {
+    expect(classifyLimitation(error)).toBeUndefined();
+  });
+});
+
+describe("provider canary retry, skip and exit policy", () => {
   const noSleep = () => Promise.resolve();
+  const yahoo = { provider: "Yahoo", access: "keyless" } as const;
+  const coingecko = { provider: "CoinGecko", access: "keyless" } as const;
+  const alphaVantage = { provider: "Alpha Vantage", access: "keyed" } as const;
 
   it("fails a shape change that persists through the retry", async () => {
-    const retried = new Set<string>();
     const run = vi.fn(async () => assertStockQuote({ ...quote, price: 0 }, "RY.TO", NOW));
-    const results = await runCases([
-      providerCase("quote [RY.TO]", run, { retried, sleep: noSleep }),
-    ]);
+    const results = await runProviderChecks([{ ...yahoo, name: "quote [RY.TO]", run }], {
+      sleep: noSleep,
+    });
 
-    expect(results.all()[0]).toMatchObject({
-      outcome: "failed",
+    expect(results[0]).toMatchObject({
+      status: "failed",
       reason: "quote price is not a positive finite number",
     });
     expect(run).toHaveBeenCalledTimes(2);
-    expect(retried.size).toBe(0);
-    expect(providerCanaryExitCode(results.counts())).toBe(1);
+    expect(providerCanaryExitCode(results)).toBe(1);
   });
 
   it("records a pass on the retry separately from a first-attempt pass", async () => {
-    const retried = new Set<string>();
     const flaky = vi
       .fn<() => Promise<void>>()
       .mockRejectedValueOnce(new Error("fetch failed"))
@@ -368,54 +528,186 @@ describe("provider canary retry and skip policy", () => {
     const steady = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const sleep = vi.fn(noSleep);
 
-    const results = await runCases([
-      providerCase("flaky [A]", flaky, { retried, sleep, retryDelayMs: 2000 }),
-      providerCase("steady [B]", steady, { retried, sleep }),
-    ]);
+    const results = await runProviderChecks(
+      [
+        { ...yahoo, name: "flaky [A]", run: flaky },
+        { ...yahoo, name: "steady [B]", run: steady },
+      ],
+      { sleep, retryDelayMs: 2000 },
+    );
 
-    expect(results.all().map((result) => result.outcome)).toEqual(["passed", "passed"]);
-    expect([...retried]).toEqual(["flaky [A]"]);
+    expect(results.map((result) => result.status)).toEqual(["passed-after-retry", "passed"]);
     expect(sleep.mock.calls).toEqual([[2000]]);
     expect(steady).toHaveBeenCalledTimes(1);
-    expect(providerCanaryExitCode(results.counts())).toBe(0);
+    expect(providerCanaryExitCode(results)).toBe(0);
   });
 
-  it("skips only environment limitations, without retrying them", async () => {
-    const retried = new Set<string>();
+  it("skips a 429 without retrying and fails a genuine outage", async () => {
     const limited = vi.fn(async () => {
-      throw new Error("HTTP 429 Too Many Requests");
-    });
-    const missingCli = vi
-      .fn<() => Promise<void>>()
-      .mockRejectedValueOnce(new Error("socket hang up"))
-      .mockRejectedValueOnce(new Error("rdt is not installed"));
-    const entitlement = vi.fn(async () => {
-      throw new Error("Alpha Vantage entitlement unavailable: premium access required");
+      throw new HttpError(429, "Too Many Requests", "");
     });
     const outage = vi.fn(async () => {
-      throw new Error("HTTP 503 Service Unavailable");
+      throw new HttpError(503, "Service Unavailable", "");
+    });
+    const authWithRateText = vi.fn(async () => {
+      throw new Error("Invalid API key; rate limited");
     });
 
-    const results = await runCases([
-      providerCase("limited [A]", limited, { retried, sleep: noSleep }),
-      providerCase("cli [B]", missingCli, { retried, sleep: noSleep }),
-      providerCase("entitlement [D]", entitlement, { retried, sleep: noSleep }),
-      providerCase("outage [C]", outage, { retried, sleep: noSleep }),
-    ]);
+    const results = await runProviderChecks(
+      [
+        { ...yahoo, name: "limited [A]", run: limited },
+        { ...yahoo, name: "outage [B]", run: outage },
+        { ...alphaVantage, name: "auth [C]", run: authWithRateText },
+      ],
+      { sleep: noSleep },
+    );
 
-    expect(results.all().map((result) => [result.name, result.outcome])).toEqual([
+    expect(results.map((result) => [result.name, result.status])).toEqual([
       ["limited [A]", "skipped"],
-      ["cli [B]", "skipped"],
-      ["entitlement [D]", "skipped"],
-      ["outage [C]", "failed"],
+      ["outage [B]", "failed"],
+      ["auth [C]", "failed"],
     ]);
     expect(limited).toHaveBeenCalledTimes(1);
   });
 
-  it("exits non-zero on any failure or when nothing passed", () => {
-    expect(providerCanaryExitCode({ passed: 10, failed: 0 })).toBe(0);
-    expect(providerCanaryExitCode({ passed: 10, failed: 1 })).toBe(1);
-    expect(providerCanaryExitCode({ passed: 0, failed: 0 })).toBe(1);
+  it("explains a halted symbol's missing candle instead of a bare data error", async () => {
+    const results = await runProviderChecks(
+      [
+        {
+          ...yahoo,
+          name: "get_stock_quote [HALT]",
+          run: async () => {
+            throw new SymbolDataError("HALT", "yahoo", "inconsistent session OHLC");
+          },
+        },
+      ],
+      { sleep: noSleep },
+    );
+
+    expect(results[0].status).toBe("failed");
+    expect(results[0].reason).toMatch(
+      /^yahoo returned no coherent session candle for HALT \(open\/high\/low missing or outside the price range, as for a halted or untraded symbol\)/,
+    );
+  });
+
+  describe("when every Yahoo check is rate limited", () => {
+    const originalFetch = globalThis.fetch;
+    beforeEach(() => cache.clear());
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      cache.clear();
+    });
+
+    it("exits non-zero even though another provider passed", async () => {
+      globalThis.fetch = vi.fn(async () => ({
+        ok: false,
+        status: 429,
+        statusText: "Too Many Requests",
+        text: async () => "",
+        headers: new Headers({ "retry-after": "0" }),
+      })) as unknown as typeof fetch;
+
+      const results = await runProviderChecks(
+        [
+          ...["AAPL", "MSFT", "RY.TO"].map((symbol) => ({
+            ...yahoo,
+            name: `get_stock_quote [${symbol}]`,
+            run: async () => assertStockQuote(await getQuote(symbol), symbol),
+          })),
+          { ...coingecko, name: "get_crypto_price [bitcoin]", run: async () => {} },
+        ],
+        { sleep: noSleep },
+      );
+
+      expect(results.map((result) => result.status)).toEqual([
+        "skipped",
+        "skipped",
+        "skipped",
+        "passed",
+      ]);
+      expect(providerCanaryExitCode(results)).toBe(1);
+      expect(formatProviderSummary(results)).toContain(
+        "Yahoo needs no key and every check was skipped",
+      );
+    });
+  });
+
+  it("lets a keyed provider skip on quota, loudly, while the keyless ones pass", async () => {
+    const quota = async () => {
+      throw new Error(
+        "Alpha Vantage rate limited: our standard API rate limit is 25 requests per day.",
+      );
+    };
+    const results = await runProviderChecks(
+      [
+        { ...yahoo, name: "get_stock_quote [AAPL]", run: async () => {} },
+        { ...coingecko, name: "get_crypto_price [bitcoin]", run: async () => {} },
+        { ...alphaVantage, name: "company_overview [AAPL]", run: quota },
+        { ...alphaVantage, name: "earnings [AAPL]", run: quota },
+      ],
+      { sleep: noSleep },
+    );
+
+    expect(providerCanaryExitCode(results)).toBe(0);
+    expect(formatProviderSummary(results)).toContain(
+      "⚠️ Alpha Vantage: every check skipped (quota or rate limit); no drift coverage this run",
+    );
+  });
+
+  it("exits non-zero when nothing passed", () => {
+    expect(providerCanaryExitCode([])).toBe(1);
+  });
+});
+
+describe("provider canary summary", () => {
+  it("counts not-run checks per provider and in the totals", async () => {
+    const results = await runProviderChecks(
+      [
+        {
+          provider: "Yahoo",
+          access: "keyless",
+          name: "get_stock_quote [AAPL]",
+          run: async () => {},
+        },
+        { provider: "FRED", access: "keyed", name: "fred [DGS10]", notRun: "no key" },
+        {
+          provider: "Reddit",
+          access: "tool",
+          name: "reddit [stocks]",
+          run: async () => {
+            throw new ExternalToolNotInstalled("rdt", "pipx install rdt");
+          },
+        },
+      ],
+      { sleep: () => Promise.resolve() },
+    );
+
+    expect(results.map((result) => [result.name, result.status, result.reason])).toEqual([
+      ["get_stock_quote [AAPL]", "passed", undefined],
+      ["fred [DGS10]", "not-run", "no key"],
+      ["reddit [stocks]", "not-run", "tool missing: rdt"],
+    ]);
+    const summary = formatProviderSummary(results);
+    expect(summary).toContain(
+      "Total: 3 | PASS: 1 (after retry: 0) | FAIL: 0 | SKIP: 0 | NOT RUN: 2",
+    );
+    expect(summary).toContain("| Provider | Access | Pass | Retry pass | Fail | Skip | Not run |");
+    expect(summary).toContain("| FRED | keyed | 0 | 0 | 0 | 0 | 1 (no key) |");
+    expect(summary).toContain("| Reddit | tool | 0 | 0 | 0 | 0 | 1 (tool missing: rdt) |");
+    expect(providerCanaryExitCode(results)).toBe(0);
+  });
+
+  it("appends the summary to GITHUB_STEP_SUMMARY only when it is set", () => {
+    const dir = mkdtempSync(join(tmpdir(), "canary-summary-"));
+    try {
+      const path = join(dir, "summary.md");
+      writeFileSync(path, "## earlier step\n");
+      expect(writeStepSummary("| table |", { GITHUB_STEP_SUMMARY: path })).toBe(true);
+      expect(readFileSync(path, "utf-8")).toBe("## earlier step\n| table |\n");
+      expect(writeStepSummary("| table |", {})).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -439,5 +731,19 @@ describe("provider canary failure reasons", () => {
     );
     expect(reason).not.toContain("abc123def456");
     expect(reason.length).toBeLessThanOrEqual(60);
+  });
+
+  it("masks the URL-encoded form of a key sent in a parameter no pattern covers", () => {
+    const key = "Zq7Tk/4AbW+9XyQ=Rm2Lp&Hd5 Vn";
+    for (const encoded of [
+      encodeURIComponent(key),
+      new URLSearchParams({ k: key }).toString().slice(2),
+    ]) {
+      const reason = canaryReason(`GET https://x.example/v1?api_token=${encoded}&s=1 failed`, [
+        key,
+      ]);
+      expect(reason).not.toMatch(/Zq7Tk|4AbW|9XyQ|Rm2Lp|Hd5/);
+      expect(reason).toContain("api_token=[REDACTED]");
+    }
   });
 });
