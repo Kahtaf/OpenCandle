@@ -264,10 +264,12 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
           optionalSessionId(body),
         );
         options.wsHub.broadcastModelSetup();
+        const notice = target?.notice;
         if (target && !target.current && target.sessionManager) {
           options.wsHub.broadcastSessionSnapshot(target.sessionManager);
-          return target.sessionManager;
+          return { sessionManager: target.sessionManager, notice };
         }
+        return { notice };
       });
       return;
     }
@@ -1625,17 +1627,22 @@ async function handleTrustedGuiMutation(
   res: ServerResponse,
   options: GuiHttpRouteOptions,
   // An action that changed a non-current session returns it, so the response
-  // bootstraps that session instead of the server's current one.
-  action: (body: Record<string, unknown>) => Promise<SessionManager | undefined | void>,
+  // bootstraps that session instead of the server's current one. A `notice`
+  // rides along for the browser to show.
+  action: (
+    body: Record<string, unknown>,
+  ) => Promise<
+    SessionManager | { sessionManager?: SessionManager; notice?: string } | undefined | void
+  >,
 ): Promise<void> {
   try {
-    const targetSessionManager = await action(asRecord(await readJsonBody(req)));
-    writeJson(
-      res,
-      targetSessionManager
-        ? await buildSessionBootstrapPayload(options, targetSessionManager)
-        : await options.wsHub.buildBootstrapPayload(),
-    );
+    const result = await action(asRecord(await readJsonBody(req)));
+    const { sessionManager: targetSessionManager, notice } =
+      result && "notice" in result ? result : { sessionManager: result || undefined };
+    const payload = targetSessionManager
+      ? await buildSessionBootstrapPayload(options, targetSessionManager)
+      : await options.wsHub.buildBootstrapPayload();
+    writeJson(res, notice ? { ...payload, notice } : payload);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const coordinationError = message === "Read-only follower mode";

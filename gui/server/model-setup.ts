@@ -85,6 +85,8 @@ export interface SessionModelState {
 export interface ModelSetupTarget {
   current: boolean;
   sessionManager?: SessionManager;
+  /** Why a saved key did not change the chat's model, for the user to read. */
+  notice?: string;
 }
 
 export interface ModelSetupController {
@@ -135,8 +137,10 @@ export interface ModelSetupControllerOptions {
  * `reply-running`: a chat run in this process is answering in the session.
  * `transcript-held`: a tool invoke or another live process (such as a TUI)
  * holds the session's transcript, possibly while idle.
+ * `transcript-moved`: another writer appended to the chat while this change
+ * waited for it, so the change no longer continues from what the user saw.
  */
-type SessionBusyReason = "reply-running" | "transcript-held";
+type SessionBusyReason = "reply-running" | "transcript-held" | "transcript-moved";
 
 export function buildModelSetupState(
   registry: ModelSetupRegistry,
@@ -188,6 +192,18 @@ const SESSION_BUSY_MESSAGES: Record<SessionBusyReason, string> = {
   "reply-running": "Wait for this chat's reply to finish before changing its model.",
   "transcript-held":
     "This chat is open in another OpenCandle window or a running tool. Close it there, then change its model.",
+  "transcript-moved":
+    "This chat changed while its model was being changed. Check the chat, then pick its model again.",
+};
+
+/** What a saved key's model change says when the chat keeps its model. */
+const KEY_SAVED_BUSY_NOTICES: Record<SessionBusyReason, (model: string) => string> = {
+  "reply-running": (model) =>
+    `This chat keeps its model while its reply runs; pick ${model} when it finishes.`,
+  "transcript-held": (model) =>
+    `This chat keeps its model while another OpenCandle window or a running tool has it open; pick ${model} after closing it there.`,
+  "transcript-moved": (model) =>
+    `This chat changed while its model was being changed, so it keeps its model; pick ${model} to use it.`,
 };
 
 /** True when another writer appended to the chat's file after `target` read it. */
@@ -201,11 +217,13 @@ function transcriptMovedSince(target: SessionManager): boolean {
 }
 
 class SessionBusyForModelChange extends Error {
+  readonly reason: SessionBusyReason;
   /** The stored session that was busy; absent for the current session. */
   readonly sessionManager?: SessionManager;
 
   constructor(reason: SessionBusyReason, sessionManager?: SessionManager) {
     super(SESSION_BUSY_MESSAGES[reason]);
+    this.reason = reason;
     this.sessionManager = sessionManager;
   }
 }
@@ -285,6 +303,29 @@ export function createModelSetupController({
   }
 
   /** Opens a stored, non-current session for a model or thinking change. */
+  /** The tail of each stored chat's queue of transcript changes. */
+  const storedChangeQueues = new Map<string, Promise<unknown>>();
+
+  /**
+   * Runs one stored chat's transcript changes one at a time, in the order the
+   * user made them. Each change reads the chat after the one before it wrote,
+   * so a pick made while an earlier one waits out a crashed process's lock
+   * lands after it instead of being refused (issue #386).
+   */
+  function queueStoredChange<T>(sessionId: string, change: () => Promise<T>): Promise<T> {
+    const previous = storedChangeQueues.get(sessionId) ?? Promise.resolve();
+    const result = previous.then(change, change);
+    const tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    storedChangeQueues.set(sessionId, tail);
+    void tail.then(() => {
+      if (storedChangeQueues.get(sessionId) === tail) storedChangeQueues.delete(sessionId);
+    });
+    return result;
+  }
+
   async function resolveStoredTarget(sessionId: string): Promise<SessionManager> {
     if (!resolveSessionManager || !settingsManager) {
       throw new Error("Session-addressed model changes are unavailable.");
@@ -319,8 +360,9 @@ export function createModelSetupController({
       throw new SessionBusyForModelChange(reason, target);
     }
     try {
-      if (hasActiveRun(sessionId) || transcriptMovedSince(target)) {
-        throw new SessionBusyForModelChange("reply-running", target);
+      if (hasActiveRun(sessionId)) throw new SessionBusyForModelChange("reply-running", target);
+      if (transcriptMovedSince(target)) {
+        throw new SessionBusyForModelChange("transcript-moved", target);
       }
       write();
     } finally {
@@ -407,11 +449,14 @@ export function createModelSetupController({
       );
     } catch (error) {
       if (error instanceof SessionBusyForModelChange) {
+        const notice = `Saved the ${provider.label} key. ${KEY_SAVED_BUSY_NOTICES[error.reason](`${model.provider}/${model.id}`)}`;
         // Still name the addressed chat so responses bootstrap it, not the
         // server's current session.
-        if (error.sessionManager) return { current: false, sessionManager: error.sessionManager };
+        if (error.sessionManager) {
+          return { current: false, sessionManager: error.sessionManager, notice };
+        }
         broadcastState();
-        return { current: true };
+        return { current: true, notice };
       }
       throw error;
     }
@@ -505,22 +550,24 @@ export function createModelSetupController({
       throw new Error(`No API key for ${model.provider}/${model.id}`);
     }
     const storedSessionId = String(sessionId);
-    const target = await resolveStoredTarget(storedSessionId);
-    const before = await storedSessionSelection(target);
-    // Mirror Pi's setModel: the new model's per-model level, then the saved
-    // default, then the session's level, clamped to what the model supports.
-    const nextLevel = clampThinkingLevel(
-      model,
-      settingsManager?.getModelThinkingLevel(model.provider, model.id) ??
-        settingsManager?.getDefaultThinkingLevel() ??
-        before.thinkingLevel,
-    );
-    await writeStoredTranscript(storedSessionId, target, () => {
-      target.appendModelChange(model.provider, model.id);
-      if (nextLevel !== before.thinkingLevel) target.appendThinkingLevelChange(nextLevel);
-      appendNote?.(target);
+    return queueStoredChange(storedSessionId, async () => {
+      const target = await resolveStoredTarget(storedSessionId);
+      const before = await storedSessionSelection(target);
+      // Mirror Pi's setModel: the new model's per-model level, then the saved
+      // default, then the session's level, clamped to what the model supports.
+      const nextLevel = clampThinkingLevel(
+        model,
+        settingsManager?.getModelThinkingLevel(model.provider, model.id) ??
+          settingsManager?.getDefaultThinkingLevel() ??
+          before.thinkingLevel,
+      );
+      await writeStoredTranscript(storedSessionId, target, () => {
+        target.appendModelChange(model.provider, model.id);
+        if (nextLevel !== before.thinkingLevel) target.appendThinkingLevelChange(nextLevel);
+        appendNote?.(target);
+      });
+      return { current: false, sessionManager: target };
     });
-    return { current: false, sessionManager: target };
   }
 
   async function handleSetThinkingLevel(
@@ -542,17 +589,19 @@ export function createModelSetupController({
     }
 
     const storedSessionId = String(sessionId);
-    const target = await resolveStoredTarget(storedSessionId);
-    const selection = await storedSessionSelection(target);
-    if (!selection.model || !selection.availableThinkingLevels.includes(level as ThinkingLevel)) {
-      throw new Error(`Unsupported thinking level: ${level}`);
-    }
-    if (level !== selection.thinkingLevel) {
-      await writeStoredTranscript(storedSessionId, target, () =>
-        target.appendThinkingLevelChange(level as ThinkingLevel),
-      );
-    }
-    return { current: false, sessionManager: target };
+    return queueStoredChange(storedSessionId, async () => {
+      const target = await resolveStoredTarget(storedSessionId);
+      const selection = await storedSessionSelection(target);
+      if (!selection.model || !selection.availableThinkingLevels.includes(level as ThinkingLevel)) {
+        throw new Error(`Unsupported thinking level: ${level}`);
+      }
+      if (level !== selection.thinkingLevel) {
+        await writeStoredTranscript(storedSessionId, target, () =>
+          target.appendThinkingLevelChange(level as ThinkingLevel),
+        );
+      }
+      return { current: false, sessionManager: target };
+    });
   }
 
   return {

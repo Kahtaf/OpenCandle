@@ -173,6 +173,15 @@ export function createWsHub({
           if (target && !target.current && target.sessionManager) {
             broadcastSessionSnapshot(target.sessionManager);
           }
+          // Only the browser that saved the key learns why its chat kept its model.
+          if (target?.notice) {
+            const actionId = typeof data.actionId === "string" ? data.actionId : "";
+            client.send({
+              type: "model.setup.notice",
+              ...(actionId ? { actionId } : {}),
+              notice: target.notice,
+            });
+          }
           break;
         }
         case "model.setup.select_model": {
