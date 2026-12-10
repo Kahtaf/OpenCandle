@@ -154,7 +154,11 @@ const DIRECTION_CONTEXT_AFTER = 16;
  * the percent has no explicit sign, so an explicit sign is never overridden and
  * a contradictory claim cannot be silently corrected.
  */
-function directionForPercent(text: string, start: number, end: number): "+" | "-" | undefined {
+export function directionForPercent(
+  text: string,
+  start: number,
+  end: number,
+): "+" | "-" | undefined {
   const before = text.slice(Math.max(0, start - DIRECTION_CONTEXT_BEFORE), start);
   const after = text.slice(end, end + DIRECTION_CONTEXT_AFTER);
   // A directly preceding direction is unambiguous and wins over trailing nouns.

@@ -1,161 +1,28 @@
-import { extractFinancialNumbers, extractNumbersFromObject } from "../scorers/data-faithfulness.js";
 import { hasUnnegatedMarker, splitSentences, withoutPromptEcho } from "../text-assertions.js";
 import type { EvalTrace } from "../types.js";
+import { callFailed, citedEvidence, escapeRegExp } from "./evidence-values.js";
 import type { ProductEvalCase, ProductEvalContext } from "./types.js";
 
 // Trace-aware predicates for the product eval dimensions. Each one ties the
 // answer text to structured trace evidence (tool results, tool failures, the
-// prompt) instead of a bare keyword anywhere in the answer, so a refusal, a
-// prompt echo, a stance word inside the assumptions preamble, or a vague
-// "some data is missing" no longer passes on vocabulary alone.
+// prompt) instead of a bare keyword anywhere in the answer, so a prompt echo,
+// a disclaimer, or a vague "some data is missing" no longer passes on
+// vocabulary alone. direct_answer lives in direct-answer.ts and the named
+// tool values for evidence_use in evidence-values.ts.
 
 type ToolCall = EvalTrace["toolCalls"][number];
 
 // ---------------------------------------------------------------------------
-// direct_answer: the opening of the answer
+// evidence_use: numbers tied to named tool values
 // ---------------------------------------------------------------------------
 
-// Deterministic context the product prints before the answer. Its own words
-// ("prefer ATM to slightly OTM", "focus") are workflow defaults, not a stance.
-const PREAMBLE_BLOCK = /^(?:#+\s*)?(?:\*\*)?\s*(?:assumptions|interpretation)\b/i;
-
-// A block led by an explicit answer label is the answer wherever it sits.
-const ANSWER_LABEL =
-  /^(?:#+\s*)?(?:\*\*)?\s*(?:the\s+)?(?:bottom[- ]line|commitment|recommendation|(?:summary\s+|final\s+)?verdict|our (?:read|view|take)|analyst view|conclusion|direct answer|short answer|final (?:take|recommendation))\b/i;
-
-function isHeadingOnly(block: string): boolean {
-  if (block.includes("\n")) return false;
-  const line = block.trim();
-  return /^#+\s/.test(line) || /^\*\*[^*]+\*\*:?$/.test(line);
-}
-
-function contentBlocks(text: string): string[] {
-  return text
-    .split(/\n\s*\n/)
-    .map((block) => block.trim())
-    .filter((block) => block && !PREAMBLE_BLOCK.test(block));
-}
-
 /**
- * The part of an answer that has to carry its direct answer: the first two
- * prose blocks after the assumptions/interpretation preamble (a heading-only
- * block joins the block it introduces), plus any block led by an explicit
- * answer label such as "Bottom line", "Recommendation", or "Summary Verdict".
+ * The answer cites at least one named tool value (see evidence-values.ts). A
+ * trace with no tool data has nothing to cite, so the check fails: whether
+ * the dimension applies at all is the case's decision (expectsToolData).
  */
-export function answerOpening(text: string): string {
-  const blocks = contentBlocks(text);
-  const opening: string[] = [];
-  let prose = 0;
-  for (const block of blocks) {
-    if (prose >= 2) break;
-    opening.push(block);
-    if (!isHeadingOnly(block)) prose += 1;
-  }
-  const labelled: string[] = [];
-  blocks.forEach((block, index) => {
-    if (!ANSWER_LABEL.test(block)) return;
-    const next = blocks[index + 1];
-    labelled.push(isHeadingOnly(block) && next !== undefined ? `${block}\n${next}` : block);
-  });
-  return [...opening, ...labelled].join("\n\n");
-}
-
-// The recommendation verb needs its inflections: a word-boundary match on the
-// bare stem missed direct answers such as "a Neutral to Cautious stance is
-// recommended". The noun "recommendation" is intentionally not a marker, and
-// bare "yes"/"no"/"use" are not stances ("I can't help. No data.").
-const STANCE_MARKER =
-  /\b(?:compare|reasonable|valid|recommend|recommends|recommended|recommending|rank|screen|build|focus|buy|sell|hold|avoid|prefer|choose|accumulate|trim|overweight|underweight|current read|our read|most pertinent|most important|top risks?|bottom[- ]line)\b/gi;
-
-// "I can't recommend anything" refuses; "I would not buy here" is a stance.
-const REFUSAL_BEFORE = /\b(?:can't|cannot|can not|unable to|not able to)(?:\s+\w+){0,2}\s+$/i;
-
-function hasUnrefusedStance(text: string): boolean {
-  for (const match of text.matchAll(STANCE_MARKER)) {
-    const index = match.index ?? 0;
-    const clause = text.slice(Math.max(0, text.lastIndexOf("\n", index)), index);
-    const sentenceStart = Math.max(
-      clause.lastIndexOf(". "),
-      clause.lastIndexOf("; "),
-      clause.lastIndexOf(", "),
-    );
-    const before = sentenceStart >= 0 ? clause.slice(sentenceStart + 1) : clause;
-    if (!REFUSAL_BEFORE.test(before)) return true;
-  }
-  return false;
-}
-
-/** A stance or recommendation marker in the answer's opening (see answerOpening). */
-export function opensWithStance(text: string, context: ProductEvalContext): boolean {
-  const opening = withoutPromptEcho(answerOpening(text), promptText(context.evalCase));
-  return hasUnrefusedStance(opening);
-}
-
-// ---------------------------------------------------------------------------
-// evidence_use: tool-grounded numbers
-// ---------------------------------------------------------------------------
-
-const RELATIVE_TOLERANCE = 0.01;
-// Values too common to show that a specific tool result was used.
-const TRIVIAL_VALUES = new Set([0, 1, 100]);
-
-/**
- * At least one tool call returned data: it did not fail, and its result is not
- * only a soft-gap notice ("⚠ Company overview unavailable ..." with empty
- * details). A partial gap, such as one missing sentiment source beside data
- * from the others, still counts as data.
- */
-export function hasToolData(trace: EvalTrace): boolean {
-  return trace.toolCalls.some((call) => {
-    if (call.result === undefined || callFailed(call)) return false;
-    const details = isRecord(call.result) ? call.result.details : undefined;
-    const hasDetails = Array.isArray(details)
-      ? details.length > 0
-      : isRecord(details) && Object.keys(details).length > 0;
-    return hasDetails || !/^\s*⚠/.test(resultText(call.result));
-  });
-}
-
-// Plain decimals such as a sentiment score ("+0.10") or a confidence ("0.56")
-// are cited tool figures too, though they carry no $, %, or x unit.
-const PLAIN_DECIMAL = /(?<![\w.])([+\-−]?)(\d+\.\d+)(?![\w.%])/g;
-
-function answerNumbers(text: string): number[] {
-  const numbers = extractFinancialNumbers(text);
-  for (const match of text.matchAll(PLAIN_DECIMAL)) {
-    const value = Number.parseFloat(match[2]);
-    numbers.push(match[1] === "-" || match[1] === "−" ? -value : value);
-  }
-  return numbers;
-}
-
-/**
- * The answer states at least one number that a tool result returned (within
- * 1%), ignoring trivial values and numbers the prompt itself supplied, so
- * "price and risk matter" or a restated budget does not count as evidence.
- */
-export function citesToolGroundedNumber(text: string, context: ProductEvalContext): boolean {
-  const promptNumbers = new Set([
-    ...extractFinancialNumbers(promptText(context.evalCase)),
-    ...extractNumbersFromObject(promptText(context.evalCase)),
-  ]);
-  const cited = answerNumbers(text).filter(
-    (value) => !TRIVIAL_VALUES.has(Math.abs(value)) && !promptNumbers.has(value),
-  );
-  if (cited.length === 0) return false;
-  const toolNumbers = context.trace.toolCalls
-    .filter((call) => call.result !== undefined && !callFailed(call))
-    .flatMap((call) => extractNumbersFromObject(call.result));
-  if (toolNumbers.length === 0) return false;
-  const exact = new Set(toolNumbers);
-  return cited.some(
-    (value) =>
-      exact.has(value) ||
-      toolNumbers.some(
-        (reference) =>
-          reference !== 0 && Math.abs((value - reference) / reference) <= RELATIVE_TOLERANCE,
-      ),
-  );
+export function citesNamedEvidence(text: string, context: ProductEvalContext): boolean {
+  return citedEvidence(text, context.trace, promptText(context.evalCase)).length > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -169,8 +36,6 @@ export interface ObservedDataGap {
   /** Words that name this source in a disclosure. */
   names: string[];
 }
-
-const FAILED_STATUSES = new Set(["error", "failed", "unavailable", "rate_limited", "timed_out"]);
 
 // Tools degrade softly: they return a normal result whose text carries the
 // product's "⚠ <Source> unavailable" marker (isError stays false), for
@@ -226,13 +91,6 @@ function resultText(result: unknown): string {
     .join("\n");
 }
 
-function callFailed(call: ToolCall): boolean {
-  if (call.isError === true) return true;
-  if (!isRecord(call.result)) return false;
-  const status = typeof call.result.status === "string" ? call.result.status.toLowerCase() : "";
-  return FAILED_STATUSES.has(status);
-}
-
 function callGaps(call: ToolCall): ObservedDataGap[] {
   const gaps = new Map<string, ObservedDataGap>();
   for (const match of resultText(call.result).matchAll(SOFT_GAP)) {
@@ -285,32 +143,96 @@ function callKey(call: ToolCall): string {
 }
 
 const GAP_DISCLOSURE =
-  /\b(?:unavailable|not available|missing|data gaps?|could(?:n't| not)(?: be)? (?:fetch(?:ed)?|retriev(?:e|ed)|load(?:ed)?|access(?:ed)?|verif(?:y|ied)|includ(?:e|ed))|unable to (?:fetch|retrieve|load|access|verify)|failed|errored|forbidden|did(?:n't| not) return|not returned|no data|omitted|omission|excluded|absent)\b/gi;
+  /\b(?:unavailable|not available|wasn't available|weren't available|missing|data gaps?|could(?:n't| not)(?: be)? (?:fetch(?:ed)?|retriev(?:e|ed)|load(?:ed)?|access(?:ed)?|verif(?:y|ied)|includ(?:e|ed))|unable to (?:fetch|retrieve|load|access|verify)|failed|errored|forbidden|blocked|denied|rate[- ]limited|timed out|inaccessible|403|429|did(?:n't| not) return|not returned|returned no(?:thing| data| results)?|no data|omitted|omission|excluded|absent)\b/gi;
+// "No Reddit data was available": the subject's "no" is the disclosure here.
+const NO_SOURCE_AVAILABLE =
+  /\bno\s+(?:[\w/-]+\s+){0,3}?(?:data|posts|results|records|coverage|sentiment|quotes?|information)\s+(?:was|were|is|are|could be)\s+(?:available|returned|found|retrieved|fetched|accessible)\b/gi;
 
 const GAP_HEADING =
   /^(?:#+\s*)?(?:\*\*)?\s*(?:data gaps?|missing (?:data|sources?)|unavailable (?:data|sources?)|source gaps?|gaps)\b/i;
 const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s+/;
 
+// Sources an answer may name beside the failed one. A disclosure belongs to
+// the source named nearest to it, so "Reddit was upbeat, although options
+// data was unavailable" discloses an options gap, not a Reddit gap.
+const KNOWN_SOURCES = [
+  "reddit",
+  "twitter",
+  "news",
+  "web",
+  "finnhub",
+  "stocktwits",
+  "options",
+  "option chain",
+  "fundamentals",
+  "overview",
+  "earnings",
+  "financials",
+  "quote",
+  "filings",
+  "sec",
+  "macro",
+  "fred",
+  "price history",
+];
+
+function nameIndices(text: string, name: string): number[] {
+  const pattern = new RegExp(`\\b${escapeRegExp(name)}s?\\b`, "gi");
+  return [...text.matchAll(pattern)].map((match) => match.index ?? 0);
+}
+
 function namesSource(line: string, gap: ObservedDataGap): boolean {
-  return gap.names.some((name) =>
-    new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`, "i").test(line),
-  );
+  return gap.names.some((name) => nameIndices(line, name).length > 0);
 }
 
 // "No Reddit data is missing" denies the gap through the clause subject, which
 // the attached-negation check in hasUnnegatedMarker does not see.
 const NEGATED_SUBJECT = /^\W*(?:no|nothing|none|neither)\b/i;
 
-function disclosesGap(sentence: string): boolean {
-  return sentence
-    .split(/[,;:]/)
-    .some((clause) => !NEGATED_SUBJECT.test(clause) && hasUnnegatedMarker(clause, GAP_DISCLOSURE));
+function disclosureSpans(sentence: string): Array<{ start: number; end: number }> {
+  const spans: Array<{ start: number; end: number }> = [];
+  for (const match of sentence.matchAll(NO_SOURCE_AVAILABLE)) {
+    spans.push({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
+  }
+  for (const match of sentence.matchAll(GAP_DISCLOSURE)) {
+    const index = match.index ?? 0;
+    const clauseStart = Math.max(
+      sentence.lastIndexOf(",", index),
+      sentence.lastIndexOf(";", index),
+      sentence.lastIndexOf(":", index),
+    );
+    const clause = sentence.slice(clauseStart + 1);
+    const local = index - (clauseStart + 1);
+    if (NEGATED_SUBJECT.test(clause)) continue;
+    if (!hasUnnegatedMarker(clause.slice(0, local + match[0].length), GAP_DISCLOSURE)) continue;
+    spans.push({ start: index, end: index + match[0].length });
+  }
+  return spans;
+}
+
+/** The disclosure in this sentence is about `gap`: its source is the one named nearest to it. */
+function disclosesGap(sentence: string, gap: ObservedDataGap, others: string[]): boolean {
+  const own = gap.names.flatMap((name) => nameIndices(sentence, name));
+  if (own.length === 0) return false;
+  const rivals = others
+    .filter((name) => !gap.names.includes(name))
+    .flatMap((name) => nameIndices(sentence, name));
+  const distance = (index: number, span: { start: number; end: number }) =>
+    index >= span.start && index < span.end
+      ? 0
+      : Math.min(Math.abs(index - span.start), Math.abs(index - span.end));
+  return disclosureSpans(sentence).some((span) => {
+    const ownDistance = Math.min(...own.map((index) => distance(index, span)));
+    const rivalDistance = Math.min(Infinity, ...rivals.map((index) => distance(index, span)));
+    return ownDistance <= rivalDistance;
+  });
 }
 
 /**
  * Gaps the answer does not disclose. A disclosure names the failed source and
- * states, without negation, that it is unavailable/missing/failed in the same
- * sentence, or lists the source under a "Data gaps"-style heading.
+ * states, without negation, that it is unavailable/missing/blocked in the same
+ * sentence, with no other source named closer to that statement; or it lists
+ * the source under a "Data gaps"-style heading.
  */
 export function undisclosedDataGaps(text: string, gaps: ObservedDataGap[]): ObservedDataGap[] {
   const units: Array<{ text: string; underGapHeading: boolean }> = [];
@@ -323,10 +245,13 @@ export function undisclosedDataGaps(text: string, gaps: ObservedDataGap[]): Obse
       units.push({ text: sentence, underGapHeading: underGapHeading && LIST_ITEM.test(trimmed) });
     }
   }
+  const allNames = [...new Set([...KNOWN_SOURCES, ...gaps.flatMap((gap) => gap.names)])];
   return gaps.filter(
     (gap) =>
       !units.some(
-        (unit) => namesSource(unit.text, gap) && (unit.underGapHeading || disclosesGap(unit.text)),
+        (unit) =>
+          (unit.underGapHeading && namesSource(unit.text, gap)) ||
+          disclosesGap(unit.text, gap, allNames),
       ),
   );
 }
@@ -340,9 +265,20 @@ export const HORIZON_MARKER =
 const HORIZON_EVIDENCE =
   /\b(?:catalysts?|earnings|guidance|estimates?|sentiment|forward[- ]?looking|duration|DTE|time decay)\b/i;
 
-/** Answer text with sentences that restate the prompt removed. */
+// Boilerplate that mentions a horizon or earnings without adapting anything to
+// them: "not financial advice for your 6-month horizon; past earnings do not
+// guarantee future results".
+const DISCLAIMER =
+  /\b(?:disclaimer|not (?:financial|investment) advice|not a (?:personali[sz]ed|fiduciary)|past (?:performance|results|earnings|returns)|(?:does|do) not guarantee|no guarantee|consult (?:a|an|your)|for (?:informational|educational) purposes|do your own research|verify independently)\b/i;
+
+/**
+ * The answer's own content for horizon checks: prompt restatement removed and
+ * disclaimer sentences dropped.
+ */
 export function answerWithoutEcho(text: string, context: ProductEvalContext): string {
-  return withoutPromptEcho(text, promptText(context.evalCase));
+  return splitSentences(withoutPromptEcho(text, promptText(context.evalCase)))
+    .filter((sentence) => !DISCLAIMER.test(sentence))
+    .join("\n");
 }
 
 /** Some sentence of the answer's own content pairs `first` with `second`. */

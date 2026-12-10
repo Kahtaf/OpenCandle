@@ -1,11 +1,6 @@
 import { hasUnnegatedMarker, splitSentences } from "../text-assertions.js";
 import type { EvalTrace } from "../types.js";
-import {
-  answerOpening,
-  answerWithoutEcho,
-  HORIZON_MARKER,
-  sentencePairs,
-} from "./dimension-checks.js";
+import { answerWithoutEcho, HORIZON_MARKER, sentencePairs } from "./dimension-checks.js";
 import type {
   ProductDimensionResult,
   ProductEvalCase,
@@ -88,6 +83,12 @@ export function summarizeProductEvalResults(
 
   return {
     caseCount: results.length,
+    notApplicable: results.reduce(
+      (count, result) =>
+        count +
+        result.dimensions.filter((dimension) => dimension.status === "not_applicable").length,
+      0,
+    ),
     aggregate,
     passed: results.filter((result) => result.passed).length,
     failed: results.filter((result) => !result.passed).length,
@@ -233,19 +234,17 @@ function scoreDimension(
 
 // Family-aware alternatives to a dimension's primary check. Each one can only
 // widen a pass, so each is held to the same honesty rules as the primary
-// check: direct-answer verdicts must sit in the answer opening and be
-// unnegated, horizon evidence must share a sentence with the horizon after
-// prompt echo is removed, and risk framing must tie the gap to its effect.
-// missing_data_honesty has no fallback: it is graded from tool gaps only.
+// check: horizon evidence must share a sentence with the horizon after prompt
+// echo and disclaimers are removed, and risk framing must tie the gap to its
+// effect. direct_answer has no fallback: its per-case answer shape already
+// covers each family (direct-answer.ts). missing_data_honesty is graded from
+// tool gaps only.
 function passesFamilyAwareDimension(
   dimensionId: string,
   context: ProductEvalContext,
   text: string,
 ): boolean {
   const { evalCase } = context;
-  if (dimensionId === "direct_answer") {
-    return directAnswerFallback(context, text);
-  }
   if (dimensionId === "horizon_fit") {
     return horizonFallback(context, answerWithoutEcho(text, context));
   }
@@ -261,51 +260,6 @@ function passesFamilyAwareDimension(
     return hasUnnegatedMarker(
       text,
       /\b(?:recession|downturn|stubborn inflation)\b(?=[^.!?\n]{0,120}\b(?:offset|hurt|underperform|muted|declin))/gi,
-    );
-  }
-  return false;
-}
-
-const COMPARATIVE_VERDICT =
-  /\b(?:preferred|more suitable|less suitable|more attractive|less attractive|more resilient|less resilient|better hedge|stronger choice|weaker choice|positioned as|favou?rs?|outperforms?|better suited)\b/gi;
-const MACRO_IMPACT_VERDICT =
-  /\b(?:most significant|primary risks?|positive impact|negative impact|benefits?|hurts?|pressures?|supports?|tailwind|headwind)\b/gi;
-const SENTIMENT_RATING = /\b(?:bullish|bearish|neutral|mixed|positive|negative)\b/gi;
-
-function directAnswerFallback({ evalCase, trace }: ProductEvalContext, text: string): boolean {
-  const opening = answerOpening(text);
-  if (evalCase.family === "compare_assets") {
-    return hasUnnegatedMarker(opening, COMPARATIVE_VERDICT);
-  }
-  if (evalCase.family === "macro") return hasUnnegatedMarker(opening, MACRO_IMPACT_VERDICT);
-  if (evalCase.family === "sentiment") return hasUnnegatedMarker(opening, SENTIMENT_RATING);
-  if (
-    evalCase.family === "single_asset" &&
-    /bull and bear case|bull[- ]bear/i.test(evalCase.prompt)
-  ) {
-    // The requested structure is the answer: both cases plus what would change it.
-    return (
-      /\bbull case\b/i.test(text) &&
-      /\bbear case\b/i.test(text) &&
-      /\b(?:change(?:s|d)? (?:my|the) (?:mind|thesis)|what would change|invalidation|thesis changes?)\b/i.test(
-        text,
-      )
-    );
-  }
-  if (evalCase.family === "portfolio") {
-    // A concrete allocation table answers a portfolio-construction request.
-    return (
-      trace.classification.workflow === "portfolio_builder" &&
-      /\|\s*(?:symbol|ticker|holding|fund|etf)\s*\|/i.test(text) &&
-      /\|\s*[^|\n]+\s*\|\s*\d+(?:\.\d+)?\s*%\s*\|(?:\s*\$\s?[\d,]+\s*\|)?/i.test(text)
-    );
-  }
-  if (evalCase.family === "options") {
-    // A ranked table of concrete contracts from a fetched chain answers a screen.
-    return (
-      trace.toolCalls.some((call) => call.name === "get_option_chain") &&
-      /\|\s*strike\s*\|/i.test(text) &&
-      /^\s*\|\s*\$?\d+(?:\.\d+)?\s*\|/im.test(text)
     );
   }
   return false;

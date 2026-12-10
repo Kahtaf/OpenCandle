@@ -45,10 +45,29 @@ export interface ProductEvalTextCheck {
   test: (text: string, context: ProductEvalContext) => boolean;
 }
 
+/**
+ * What a direct answer to the case looks like: a choice between the compared
+ * symbols, an action on one asset, bull and bear cases, an allocation, a
+ * contract from the fetched chain, a sentiment read, a macro impact, or (for
+ * education) an explanation of the concept rather than a stance.
+ */
+export type AnswerShape =
+  | "choice"
+  | "action"
+  | "bull_bear"
+  | "allocation"
+  | "contract_pick"
+  | "sentiment_read"
+  | "impact"
+  | "explanation";
+
 export interface ScenarioTemplate {
   id: string;
   family: PromptFamily;
   description: string;
+  answerShape: AnswerShape;
+  /** False when the case should answer without fetched data (education). */
+  expectsToolData: boolean;
   dimensions: ProductEvalDimension[];
 }
 
@@ -60,6 +79,9 @@ export interface ProductEvalCase {
   prompt: string;
   prompts?: string[];
   answers?: string[];
+  answerShape?: AnswerShape;
+  /** False when the case should answer without fetched data; evidence_use is then not applicable. */
+  expectsToolData?: boolean;
   setup?: {
     marketStateFixture?: "e5_two_option_positions";
   };
@@ -99,6 +121,8 @@ export interface ProductEvalCaseResult {
 export interface ProductEvalReport {
   generatedAt: string;
   caseCount: number;
+  /** Dimensions left ungraded across all cases (see byDimension for the split). */
+  notApplicable: number;
   aggregate: number;
   passed: number;
   failed: number;

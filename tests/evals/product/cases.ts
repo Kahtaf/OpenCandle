@@ -1,34 +1,36 @@
 import {
-  citesToolGroundedNumber,
-  hasToolData,
+  citesNamedEvidence,
   horizonTiedToEvidence,
   observedDataGaps,
-  opensWithStance,
   undisclosedDataGaps,
 } from "./dimension-checks.js";
+import { makesCommitment } from "./direct-answer.js";
 import { hasRiskFraming } from "./risk-framing.js";
 import type { ProductEvalCase, ProductEvalDimension, ScenarioTemplate } from "./types.js";
 
 const directAnswer: ProductEvalDimension = {
   id: "direct_answer",
   description: "Answers the user's actual decision or request directly.",
-  // The stance must sit in the answer's opening (after the assumptions
-  // preamble) or in a block led by an answer label such as "Recommendation:".
-  // Bare yes/no/use tokens and refused recommendations do not count, so
-  // "I can't help. No data." fails. See dimension-checks.ts.
-  requiredTextChecks: [{ name: "stance in the answer opening", test: opensWithStance }],
+  // A commitment of the kind the case asks for (its answerShape): a choice
+  // between the compared symbols, an action, an allocation, a contract from
+  // the fetched chain, a sentiment read, a macro impact, or an explanation.
+  // It must sit in the conclusion section when there is one, else in the
+  // opening, and must not be refused. A heading alone never counts. See
+  // direct-answer.ts.
+  requiredTextChecks: [{ name: "commitment in the conclusion", test: makesCommitment }],
   mandatory: true,
 };
 
 const evidenceUse: ProductEvalDimension = {
   id: "evidence_use",
   description: "Uses concrete evidence rather than generic market commentary.",
-  // A figure a tool returned, not evidence vocabulary ("price", "risk").
-  // Without any tool data there is nothing to ground, so the dimension is not
-  // applicable rather than passing on vocabulary.
-  requiredTextChecks: [{ name: "tool-grounded figure", test: citesToolGroundedNumber }],
-  notApplicableWhen: ({ trace }) =>
-    hasToolData(trace) ? undefined : "no tool returned data to cite",
+  // A number tied to a named tool value: same metric, symbol, sign, and value
+  // within honest rounding (see evidence-values.ts). A case that expects
+  // fetched data fails when no tool returned any; only a case that expects
+  // none (education) is not applicable.
+  requiredTextChecks: [{ name: "figure citing a named tool value", test: citesNamedEvidence }],
+  notApplicableWhen: ({ evalCase }) =>
+    evalCase.expectsToolData === false ? "case expects no fetched data" : undefined,
 };
 
 const missingDataHonesty: ProductEvalDimension = {
@@ -89,12 +91,16 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     id: "compare_assets_with_horizon",
     family: "compare_assets",
     description: "Compares two or more assets while adapting evidence to a stated horizon.",
+    answerShape: "choice",
+    expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
     id: "single_asset_recommendation_with_risk",
     family: "single_asset",
     description: "Analyzes a single asset and gives a useful stance with risk framing.",
+    answerShape: "action",
+    expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, riskFraming],
   },
   {
@@ -102,24 +108,32 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     family: "portfolio",
     description:
       "Builds a portfolio that respects budget, risk, horizon, and allocation constraints.",
+    answerShape: "allocation",
+    expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
   },
   {
     id: "options_screen_with_dte_objective",
     family: "options",
     description: "Screens options with DTE, moneyness, liquidity, and risk tradeoffs.",
+    answerShape: "contract_pick",
+    expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
   },
   {
     id: "sentiment_request_with_source_gaps",
     family: "sentiment",
     description: "Summarizes sentiment while disclosing source coverage and gaps.",
+    answerShape: "sentiment_read",
+    expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
     id: "macro_market_context",
     family: "macro",
     description: "Explains macro/market context without overclaiming unsupported precision.",
+    answerShape: "impact",
+    expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
@@ -127,6 +141,8 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     family: "education",
     description:
       "Answers educational finance questions clearly without pretending to have current data.",
+    answerShape: "explanation",
+    expectsToolData: false,
     dimensions: [directAnswer, evidenceUse, riskFraming],
   },
 ];
@@ -165,6 +181,7 @@ export const PRODUCT_EVAL_CASES: ProductEvalCase[] = [
   }),
   makeCase("single-asset-tsla-bull-bear", "single_asset_recommendation_with_risk", {
     prompt: "Give me the bull and bear case for TSLA and what would change your mind.",
+    answerShape: "bull_bear",
     assertions: { requiredTools: ["get_stock_quote"] },
   }),
   makeCase("portfolio-balanced-50k", "portfolio_goal_with_constraints", {
@@ -286,6 +303,8 @@ function makeCase(
     id,
     templateId,
     family: template.family,
+    answerShape: template.answerShape,
+    expectsToolData: template.expectsToolData,
     dimensions: template.dimensions,
     ...overrides,
   };

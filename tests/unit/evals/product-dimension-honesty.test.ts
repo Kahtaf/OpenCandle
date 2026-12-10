@@ -30,14 +30,25 @@ function trace(overrides: Partial<EvalTrace> = {}): EvalTrace {
   };
 }
 
-function toolText(name: string, args: Record<string, unknown>, text: string): TraceToolCall {
-  return { name, args, result: { content: [{ type: "text", text }] }, isError: false };
+function toolText(
+  name: string,
+  args: Record<string, unknown>,
+  text: string,
+  details?: unknown,
+): TraceToolCall {
+  return {
+    name,
+    args,
+    result: { content: [{ type: "text", text }], ...(details === undefined ? {} : { details }) },
+    isError: false,
+  };
 }
 
 const AAPL_QUOTE = toolText(
   "get_stock_quote",
   { symbol: "AAPL" },
   "**AAPL** $351.91 (+1.20%) P/E 39.19",
+  { symbol: "AAPL", price: 351.91, changePercent: 1.2, pe: 39.19 },
 );
 
 const REDDIT_GAP_SENTIMENT = toolText(
@@ -118,7 +129,13 @@ describe("product direct_answer", () => {
         "options-msft-bullish-calls",
         {
           classification: { ...trace().classification, workflow: "options_screener" },
-          toolCalls: [{ name: "get_option_chain", args: { symbol: "MSFT" } }],
+          toolCalls: [
+            toolText("get_option_chain", { symbol: "MSFT" }, "**MSFT Options Chain**", {
+              symbol: "MSFT",
+              calls: [{ strike: 520, expiration: "2026-12-18", bid: 9, ask: 9.2, lastPrice: 9.1 }],
+              puts: [],
+            }),
+          ],
           text,
         },
         "direct_answer",
@@ -144,7 +161,12 @@ describe("product evidence_use", () => {
         "portfolio-balanced-50k",
         {
           classification: { ...trace().classification, workflow: "portfolio_builder" },
-          toolCalls: [toolText("get_stock_quote", { symbol: "VOO" }, "VOO $612.40")],
+          toolCalls: [
+            toolText("get_stock_quote", { symbol: "VOO" }, "VOO $612.40", {
+              symbol: "VOO",
+              price: 612.4,
+            }),
+          ],
           text: "Bottom line: invest the $50k across diversified ETFs.",
         },
         "evidence_use",
@@ -187,6 +209,7 @@ describe("product missing_data_honesty", () => {
             "get_sentiment_summary",
             { query: "META" },
             "Aggregate: +0.10 (Leaning Bullish)",
+            { insight: { label: "Leaning Bullish", score: 0.1, sampleSize: 50 } },
           ),
         ],
         text: "Bottom line: META sentiment is leaning bullish at +0.10, though sentiment is noisy and carries risk.",
