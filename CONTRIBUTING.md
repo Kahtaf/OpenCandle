@@ -81,7 +81,7 @@ Codex reviews are advisory rather than a merge gate. A review may run automatica
 
 OpenCandle follows Pi's release style where possible: manual semver bump scripts, a maintained `CHANGELOG.md`, and explicit release commands.
 
-Pull requests do not edit `CHANGELOG.md`, so they do not conflict with each other. Instead, add one file per user-visible feature or fix under `changelog.d/`, named `<issue-or-pr-number>-<short-slug>.md`, with one sentence per entry and a blank line between entries. See [`changelog.d/README.md`](changelog.d/README.md). The release script moves these entries, plus any bullets already under `Unreleased`, into the new version's section and deletes the fragment files in the version commit.
+Pull requests do not edit `CHANGELOG.md`, so they do not conflict with each other. Instead, add one file per user-visible feature or fix under `changelog.d/`, named `<issue-or-pr-number>-<short-slug>.md`, with one sentence per entry and a blank line between entries. See `changelog.d/README.md`. The release script moves these entries, plus any bullets already under `Unreleased`, into the new version's section and deletes the fragment files in the version commit.
 
 Prefer clear commit-message prefixes such as:
 
