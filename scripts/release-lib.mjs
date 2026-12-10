@@ -44,33 +44,31 @@ function compareFragmentNames(a, b) {
 
 function parseFragmentEntries(content) {
   return content
-    .replace(/\r\n?/g, "\n")
-    .split(/\n[ \t]*\n/)
-    .map((block) =>
-      block
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .join(" ")
-        .replace(/^[-*]\s+/, ""),
-    )
+    .split(/\r\n?|\n/)
+    .map((line) => line.trim().replace(/^[-*]\s+/, ""))
     .filter(Boolean);
 }
 
 /**
- * Reads `changelog.d/*.md` (except README.md). Each blank-line-separated
- * paragraph in a file is one changelog entry.
+ * Reads `changelog.d/*.md` (except README.md). Each non-blank line in a file
+ * is one changelog entry. Any other file is rejected so it cannot sit in the
+ * directory unreleased.
  */
 export function readChangelogFragments(fragmentsDir) {
   if (!existsSync(fragmentsDir)) return [];
   return readdirSync(fragmentsDir, { withFileTypes: true })
     .filter(
       (entry) =>
-        entry.isFile() && entry.name.endsWith(".md") && entry.name.toLowerCase() !== "readme.md",
+        entry.isFile() && !entry.name.startsWith(".") && entry.name.toLowerCase() !== "readme.md",
     )
     .map((entry) => entry.name)
     .sort(compareFragmentNames)
     .map((name) => {
+      if (!name.endsWith(".md")) {
+        throw new Error(
+          `${CHANGELOG_FRAGMENTS_DIR}/${name} is not a changelog fragment; name it <number>-<slug>.md`,
+        );
+      }
       const entries = parseFragmentEntries(readFileSync(join(fragmentsDir, name), "utf-8"));
       if (entries.length === 0) {
         throw new Error(`Changelog fragment ${CHANGELOG_FRAGMENTS_DIR}/${name} has no entries`);
@@ -145,6 +143,8 @@ export function prepareReleaseCandidate({
   date = new Date().toISOString().split("T")[0],
 }) {
   const version = bumpSemver(deps.readVersion(), bumpType);
+  // A bad fragment must stop the release before the version bump, dry run included.
+  deps.checkChangelogFragments?.();
   if (dryRun) return version;
 
   if (!deps.isWorkingTreeClean()) throw new Error("Release preparation requires a clean tree");
@@ -210,6 +210,9 @@ export function createReleaseDeps({ cwd = process.cwd(), runner } = {}) {
       status("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}`]) === 0 ||
       status("git", ["ls-remote", "--exit-code", "--tags", "origin", `refs/tags/${tag}`]) === 0,
     readVersion: () => JSON.parse(readFileSync(packageJsonPath, "utf-8")).version,
+    checkChangelogFragments: () => {
+      readChangelogFragments(join(cwd, CHANGELOG_FRAGMENTS_DIR));
+    },
     runBump: (bumpType) => status("npm", ["run", `version:${bumpType}`]),
     markChangelogReleased: (version, date) => {
       foldedFragments = releaseChangelog({ cwd, version, date });

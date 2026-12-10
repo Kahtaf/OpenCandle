@@ -53,7 +53,7 @@ describe("release-lib", () => {
 });
 
 describe("changelog fragments", () => {
-  it("reads entries newest issue number first, skipping the README and non-markdown files", () => {
+  it("reads entries newest issue number first, skipping the README and dotfiles", () => {
     const dir = makeReleaseDir("# Changelog\n\n## [Unreleased]\n", {
       "README.md": README,
       ".gitkeep": "",
@@ -80,18 +80,27 @@ describe("changelog fragments", () => {
     ]);
   });
 
-  it("joins a hard-wrapped entry into one sentence and drops a stray bullet marker", () => {
+  it("reads every non-blank line as its own entry and drops a stray bullet marker", () => {
     const dir = makeReleaseDir("# Changelog\n\n## [Unreleased]\n", {
-      "12-wrapped.md":
-        "A sentence that was\nwrapped across lines.\n\n- A second entry with a bullet.\r\n",
+      "12-lines.md":
+        "First entry.\nSecond entry right below.\n \t\n- A third entry with a bullet.\r\n",
     });
 
     const [fragment] = readChangelogFragments(join(dir, "changelog.d"));
 
     expect(fragment.entries).toEqual([
-      "A sentence that was wrapped across lines.",
-      "A second entry with a bullet.",
+      "First entry.",
+      "Second entry right below.",
+      "A third entry with a bullet.",
     ]);
+  });
+
+  it("rejects a file that is not a .md fragment instead of leaving it behind", () => {
+    for (const name of ["301-upper.MD", "302-note.txt"]) {
+      const dir = makeReleaseDir("# Changelog\n\n## [Unreleased]\n", { [name]: "An entry.\n" });
+
+      expect(() => readChangelogFragments(join(dir, "changelog.d"))).toThrow(name);
+    }
   });
 
   it("rejects an empty fragment instead of silently dropping it", () => {

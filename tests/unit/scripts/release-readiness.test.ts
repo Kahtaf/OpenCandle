@@ -54,6 +54,23 @@ describe("release candidate preparation", () => {
     expect(effects).toEqual([]);
   });
 
+  it.each([false, true])(
+    "rejects a bad changelog fragment before bumping (dryRun=%s)",
+    (dryRun) => {
+      const { effects, deps } = preparation();
+      const checked = {
+        ...deps,
+        checkChangelogFragments: () => {
+          throw new Error("Changelog fragment changelog.d/5-empty.md has no entries");
+        },
+      };
+      expect(() => prepareReleaseCandidate({ bumpType: "patch", dryRun, deps: checked })).toThrow(
+        /5-empty\.md/,
+      );
+      expect(effects).toEqual([]);
+    },
+  );
+
   it("supports a dry run and rejects old publish flags", () => {
     const { effects, deps } = preparation();
     expect(prepareReleaseCandidate({ bumpType: "minor", dryRun: true, deps })).toBe("1.3.0");
