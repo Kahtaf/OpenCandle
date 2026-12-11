@@ -80,9 +80,15 @@ function renderProfile(profile: Record<string, unknown>): string {
   return entries.map(([k, v]) => `- ${k}: ${JSON.stringify(v)}`).join("\n");
 }
 
+/** Numbered from #0, oldest first, so the router can cite a turn; the current turn follows. */
 function renderPriorTurns(turns: Array<{ role: "user" | "assistant"; text: string }>): string {
-  if (turns.length === 0) return "(none)";
-  return turns.map((t) => `[${t.role}] ${t.text.replace(/\n+/g, " ").slice(0, 400)}`).join("\n");
+  const rendered =
+    turns.length === 0
+      ? "(none)"
+      : turns
+          .map((t, index) => `#${index} [${t.role}] ${t.text.replace(/\n+/g, " ").slice(0, 400)}`)
+          .join("\n");
+  return `${rendered}\n(the current turn is #${turns.length})`;
 }
 
 function renderRecentRuns(
@@ -124,7 +130,8 @@ interface RouterOutput {
     optionStrategy?: "covered_call" | "protective_put";  // set when user explicitly asks for a known option strategy
     heldSymbol?: string;              // for covered calls/protective puts: ticker the user owns/holds
     catalystSymbols?: string[];        // tickers mentioned as event/catalyst context, not the option-chain underlying
-    costBasis?: number;                // per-share basis when user says "cost basis is $X"
+    costBasis?: number;                // per-share cost basis of a position the user holds, only from figures the user wrote
+    costBasisSource?: { turn: number; span: string; kind: "per_share" | "total" | "lots"; quantity?: number; lots?: Array<{ quantity: number; price: number }> };  // required with costBasis: where the user stated it
     shareQuantity?: number;            // number of shares owned when stated, e.g. "200 shares"
     compareMetrics?: string[];        // optional compare focus tags, e.g. "sentiment", "macro_hedge"
   };
@@ -155,6 +162,8 @@ const ROUTING_RULES = `Routing rules:
 - Asset scopes: choose assetScope from the kinds of instruments the user asks for, not the words used. A named coin is a cryptocurrency; an index fund, a mutual fund, or a stock or bond ETF is a fund, not an individual stock.
 ${renderAssetScopes()}
 - For covered call prompts, distinguish the owned underlying from catalyst tickers. Put the owned symbol first in symbols, set heldSymbol to the owned symbol, put event/context tickers in catalystSymbols, set workflow="options_screener", and preserve costBasis if stated.
+- Cost basis: set costBasis only from figures the user wrote, always with costBasisSource. turn is the # of the user turn that states it; span is the shortest text copied exactly from that user turn that contains every figure the basis uses, share counts included, and the holding's ticker when that turn names more than one. kind is "per_share" for a price per share, "total" for an amount paid for a number of shares (quantity = that share count; costBasis = that amount divided by quantity), or "lots" for several purchases (lots = each purchase's share count and per-share price; costBasis = their share-weighted average).
+- When the user corrects or restates a cost basis, cite the correction. Never take a cost basis from assistant text, a quote, a strike, a premium, or a target price.
 - For protective put prompts, treat the owned/held ticker as the option-chain underlying, set optionStrategy="protective_put", direction="bearish", and preserve shareQuantity if stated. This is a hedge on an existing long share position, not a bullish call screen.
 - Portfolio constraints: stockBondSplit.describes is "requested_portfolio" only for the stock/bond mix of the portfolio this turn asks to build, stated as a ratio or as one share per class, or one carried from a prior turn about that same portfolio. It is "existing_holdings" when the ratio describes an account or holdings the user already has, even in a turn that also asks for a new portfolio. A percentage that caps each position is maxSinglePositionPct, not a split. Naming the asset classes a portfolio holds is not a positionCount.
 - Source attribution rules (per-slot source field):
