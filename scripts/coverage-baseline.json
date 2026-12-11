@@ -75,7 +75,7 @@
         "src/pi/model-key-login-guard.ts": [26, 26, 8, 8, 11, 11, 27, 27],
         "src/pi/model-provider-catalog.ts": [16, 17, 11, 12, 18, 20, 19, 21],
         "src/pi/model-provider-metadata.ts": [3, 3, 1, 1, 2, 2, 3, 3],
-        "src/pi/opencandle-extension-core.ts": [348, 433, 43, 52, 275, 398, 383, 485],
+        "src/pi/opencandle-extension-core.ts": [342, 422, 43, 51, 269, 385, 375, 472],
         "src/pi/opencandle-extension.ts": [2, 2, 2, 2, 12, 12, 2, 2],
         "src/pi/session-action-dedupe.ts": [96, 101, 27, 28, 77, 93, 111, 127],
         "src/pi/session-cancellation.ts": [13, 13, 8, 8, 6, 6, 15, 15],
