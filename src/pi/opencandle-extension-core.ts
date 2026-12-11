@@ -1087,6 +1087,7 @@ export default function openCandleExtension(
         });
         const definition = buildOptionsScreenerWorkflowDefinition(resolution, originalText, {
           routerSlotCostBasis: output.slots.cost_basis?.value,
+          optionChainToolAvailable: safeGetAllToolNames().includes("get_option_chain"),
         });
         const prompt = coordinator.transformWorkflowInput(pi, definition, ctx);
         if (prompt) markOriginalInput(originalText, ctx);

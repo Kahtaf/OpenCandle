@@ -319,5 +319,41 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
       expect(step.prompt).not.toContain(RECORD_HEADER);
       expect(step.outputValidation).toBeUndefined();
     });
+
+    // The record is checked against chains fetched in this run, so a
+    // follow-up turn must fetch again instead of answering from an earlier chain.
+    it.each([
+      ["covered call", makeResolution({ optionStrategy: "covered_call" })],
+      [
+        "protective put",
+        makeResolution({ optionStrategy: "protective_put", direction: "bearish" }),
+      ],
+    ])("requires the %s fetch step to call the option-chain tool", (_name, resolution) => {
+      const fetchStep = buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[0];
+      expect(fetchStep.prompt).toContain("even if a chain was fetched earlier in the conversation");
+      expect(
+        fetchStep.outputValidation?.validate("The earlier chain still applies.", {
+          stepType: "fetch_chain",
+          currentEvidence: [],
+          priorEvidence: [],
+        }),
+      ).toHaveLength(1);
+    });
+
+    it("leaves the fetch step unchecked when the session has no option-chain tool", () => {
+      const definition = buildOptionsScreenerWorkflowDefinition(
+        makeResolution({ optionStrategy: "covered_call" }),
+        REQUEST,
+        { optionChainToolAvailable: false },
+      );
+      expect(definition.steps[0].outputValidation).toBeUndefined();
+      // The answer still needs a contract record or a no-contract reason.
+      expect(definition.steps[1].outputValidation?.record).toBeTypeOf("function");
+    });
+
+    it("leaves a plain call screen's fetch step unchecked", () => {
+      const fetchStep = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST).steps[0];
+      expect(fetchStep.outputValidation).toBeUndefined();
+    });
   });
 });

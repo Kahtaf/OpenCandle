@@ -637,7 +637,7 @@ Screen and rank options contracts for MSFT:
 
 Steps:
 1. Use get_stock_quote for MSFT to get current price and recent movement.
-2. Use get_option_chain for MSFT to get the full chain with Greeks. If you filter by contract type, pass \`type: "call"\` or \`type: "put"\` in lowercase.
+2. Use get_option_chain for MSFT to get the full chain with Greeks. If you filter by contract type, pass \`type: "call"\` or \`type: "put"\` in lowercase. Call it in this turn even if a chain was fetched earlier in the conversation; earlier quotes may be stale.
 3. Filter contracts matching: calls, DTE near 25_to_45_days, atm_to_slightly_otm strikes.
 4. Rank by balanced_leverage_and_probability: balance premium cost, delta exposure, and probability of profit.
 5. Filter for high_open_interest_and_tight_spread: high open interest and tight bid-ask spread.
@@ -682,7 +682,7 @@ Screen and rank options contracts for NVDA:
 
 Steps:
 1. Use get_stock_quote for NVDA to get current price and recent movement.
-2. Use get_option_chain for NVDA to get the full chain with Greeks. If you filter by contract type, pass \`type: "call"\` or \`type: "put"\` in lowercase.
+2. Use get_option_chain for NVDA to get the full chain with Greeks. If you filter by contract type, pass \`type: "call"\` or \`type: "put"\` in lowercase. Call it in this turn even if a chain was fetched earlier in the conversation; earlier quotes may be stale.
 3. Filter contracts matching: calls, DTE near 25_to_45_days, atm_to_slightly_otm strikes.
 4. Rank by balanced_leverage_and_probability: balance premium cost, delta exposure, and probability of profit. Do not rank contracts above the user's max premium of $500 unless no contracts under that cap are liquid; if so, say the cap could not be met.
 5. Filter for high_open_interest_and_tight_spread: high open interest and tight bid-ask spread.

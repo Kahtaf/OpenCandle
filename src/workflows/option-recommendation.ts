@@ -68,7 +68,7 @@ export interface ParsedOptionRecommendation {
 
 export function buildOptionRecommendationContract(): string {
   return `Recommended contract record:
-End the answer with this table. The Primary row is the one contract you recommend first; add an Alternative row for each other specific contract you suggest, such as a cheaper hedge. Use only contracts from option chains fetched in this conversation: the underlying symbol, type (put or call), strike and expiry (YYYY-MM-DD) must match a fetched chain exactly.
+End the answer with this table. The Primary row is the one contract you recommend first; add an Alternative row for each other specific contract you suggest, such as a cheaper hedge. Use only contracts from option chains fetched for this request: the underlying symbol, type (put or call), strike and expiry (YYYY-MM-DD) must match a fetched chain exactly.
 ${RECORD_COLUMNS}
 | --- | --- | --- | --- | --- |
 | Primary | <underlying symbol> | <put or call> | <strike> | <YYYY-MM-DD> |
@@ -206,9 +206,38 @@ function validateRecommendation(
       .filter((contract) => !isFetchedContract(contract, chains))
       .map(
         (contract) =>
-          `Recommended contract ${contractLabel(contract)} is not in any option chain fetched in this conversation; list only fetched contracts, or write "${NO_CONTRACT}" with the reason`,
+          `Recommended contract ${contractLabel(contract)} is not in any option chain fetched for this request (${fetchedChainList(chains)}); list only contracts from those chains, or write "${NO_CONTRACT}" with the reason`,
       ),
   ];
+}
+
+/** The underlying and expiry of each chain fetched for this request, for repair guidance. */
+function fetchedChainList(chains: readonly OptionChainSummary[]): string {
+  const labels = [...new Set(chains.map((chain) => `${chain.symbol} ${chain.expiration}`))];
+  return labels.length > 0
+    ? `fetched: ${labels.join(", ")}`
+    : "none was fetched; chains from earlier turns do not count";
+}
+
+/**
+ * Requires an options workflow's fetch step to call the option-chain tool
+ * itself. A follow-up turn otherwise tends to answer from a chain an earlier
+ * turn fetched, whose quotes may be stale and which the recommended-contract
+ * check does not accept. Any attempt passes, so a provider failure still
+ * reaches the answer step's unavailable-chain handling.
+ */
+export function createOptionChainFetchValidation(symbol: string): PromptOutputValidation {
+  const error = `This step called no option-chain tool; call get_option_chain for ${symbol} now, because chains fetched in earlier turns may be stale and do not ground this answer`;
+  return {
+    validate: (_text, context) =>
+      context?.currentEvidence.some(
+        (record) => (record.value as { tool?: unknown })?.tool === OPTION_CHAIN_TOOL,
+      )
+        ? []
+        : [error],
+    repairPrompt: (errors) =>
+      `The option-chain fetch step failed validation:\n${errors.map((item) => `- ${item}`).join("\n")}\n\nCall get_option_chain for ${symbol} for the target expiration window now, then summarize what it returned. Do not reuse option chains from earlier turns.`,
+  };
 }
 
 /**
