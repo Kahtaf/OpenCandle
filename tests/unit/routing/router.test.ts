@@ -34,6 +34,58 @@ function fixedClient(text: string): RouterLlmClient {
 }
 
 describe("validateRouterOutput", () => {
+  // A malformed router reply must fail validation (so route() retries and then
+  // falls back) rather than reach dispatch with a half-read field.
+  it("rejects malformed preference updates, diagnostics and string arrays", () => {
+    const base = {
+      routeKind: "agent_task",
+      entities: { symbols: ["AAPL"] },
+      slots: {},
+      preference_updates: [],
+      missing_required: [],
+      reasoning: "x",
+    };
+    const pref = { key: "risk_profile", value: "balanced", confidence: "high" };
+    const cases: Array<[Record<string, unknown>, RegExp]> = [
+      [{ preference_updates: {} }, /preference_updates must be an array/],
+      [{ preference_updates: [null] }, /preference_updates\[0\] must be an object/],
+      [{ preference_updates: [{ ...pref, key: "" }] }, /key must be a non-empty string/],
+      [{ preference_updates: [{ ...pref, value: 3 }] }, /value must be a string/],
+      [{ preference_updates: [{ ...pref, confidence: "sure" }] }, /confidence is invalid/],
+      [{ preference_updates: [{ ...pref, source: "stated" }] }, /source must be "inferred"/],
+      [{ diagnostics: "x" }, /diagnostics must be an array/],
+      [{ diagnostics: [7] }, /diagnostics\[0\] must be an object/],
+      [{ diagnostics: [{ code: "", message: "m" }] }, /code must be a non-empty string/],
+      [{ diagnostics: [{ code: "c", message: 1 }] }, /message must be a string/],
+      [{ missing_required: "budget" }, /missing_required must be an array/],
+      [{ missing_required: [1] }, /missing_required\[0\] must be a string/],
+    ];
+    for (const [override, error] of cases) {
+      expect(() => validateRouterOutput(JSON.stringify({ ...base, ...override }))).toThrow(error);
+    }
+  });
+
+  it("keeps an object diagnostic's details and drops a non-object one", () => {
+    const out = validateRouterOutput(
+      JSON.stringify({
+        routeKind: "agent_task",
+        entities: { symbols: [] },
+        slots: {},
+        preference_updates: [],
+        missing_required: [],
+        diagnostics: [
+          { code: "a", message: "m", details: { n: 1 } },
+          { code: "b", message: "m", details: [1] },
+        ],
+        reasoning: "x",
+      }),
+    );
+    expect(out.diagnostics).toEqual([
+      { code: "a", message: "m", details: { n: 1 } },
+      { code: "b", message: "m" },
+    ]);
+  });
+
   it("accepts a minimal valid fallback output", () => {
     const out = validateRouterOutput(
       JSON.stringify({
@@ -1547,6 +1599,48 @@ describe("route()", () => {
     // rewrite pollutes preference provenance (the fixture-029 ECHO contract).
     expect(result.preference_updates).toEqual([]);
     expect(result.diagnostics.map((d) => d.code)).toContain("preference_echo_suppressed");
+  });
+
+  it("leaves pass-through chat with a risk word but no preference wording alone", async () => {
+    const result = await route(
+      { ...BASE_INPUT, text: "What is a safe car for a new driver?" },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "pass_through",
+          entities: { symbols: [] },
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "non-finance question",
+        }),
+      ),
+    );
+
+    expect(result.routeKind).toBe("pass_through");
+    expect(result.preference_updates).toEqual([]);
+  });
+
+  it("recovers a conversational risk preference without duplicating the router's update", async () => {
+    const result = await route(
+      { ...BASE_INPUT, text: "I'm feeling more conservative about my portfolio lately" },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "pass_through",
+          entities: { symbols: [] },
+          slots: {},
+          preference_updates: [
+            { key: "risk_profile", value: "conservative", confidence: "high", source: "inferred" },
+          ],
+          missing_required: [],
+          reasoning: "chat",
+        }),
+      ),
+    );
+
+    expect(result.routeKind).toBe("agent_task");
+    expect(result.preference_updates).toEqual([
+      { key: "risk_profile", value: "conservative", confidence: "high", source: "inferred" },
+    ]);
   });
 
   it("does not hijack non-finance pass-through chat into a risk preference write", async () => {
