@@ -35,6 +35,7 @@ import { parseCostBasisSource } from "../routing/router.js";
 import type { RememberedCostBasis, RouterRouteKind } from "../routing/router-types.js";
 import type { ResolvedTurnContext } from "../routing/turn-context.js";
 import type { CostBasisCitation } from "../routing/types.js";
+import { typedInput } from "./attached-input.js";
 import { dcfCurrencyDisclosure, latestDcfOutcomes } from "./dcf-currency-notice.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
@@ -447,9 +448,10 @@ export class SessionCoordinator {
    * carrying it.
    */
   buildRememberedCostBases(sessionManager: ReadonlySessionManager): RememberedCostBasis[] {
+    // The typed words, the same representation the router cites.
     const userTexts = conversationTurns(sessionManager)
       .filter(({ role }) => role === "user")
-      .map(({ text }) => text);
+      .map(({ text }) => typedInput(text));
     const latest = new Map<string, { costBasis: number; citation: CostBasisCitation }>();
     for (const entry of sessionManager.getBranch()) {
       if (entry.type !== "custom") continue;

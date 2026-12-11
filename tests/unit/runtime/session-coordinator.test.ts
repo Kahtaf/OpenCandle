@@ -8,6 +8,7 @@ import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js
 import { route } from "../../../src/routing/router.js";
 import { resolveOptionsScreenerSlots } from "../../../src/routing/slot-resolver.js";
 import { buildResolvedTurnContext } from "../../../src/routing/turn-context.js";
+import { attachedBlock } from "../../../src/runtime/attached-input.js";
 import type { WorkflowDefinition } from "../../../src/runtime/prompt-step.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
 import { buildOptionsScreenerWorkflowDefinition } from "../../../src/workflows/options-screener.js";
@@ -2466,6 +2467,46 @@ describe("SessionCoordinator.buildPriorTurns", () => {
     );
 
     expect(turns.at(-1)).toEqual({ role: "user", text: "My AAPL basis is $150. Covered call?" });
+  });
+
+  it("remembers a basis typed alongside a GUI attachment for the next turn (#248)", async () => {
+    const coord = new SessionCoordinator();
+    const typed = "My AAPL basis is $150. Covered call?";
+    const dispatched = [typed, attachedBlock("report", ["AAPL closed at $231.40"])].join("\n\n");
+    const output = await route(
+      { ...coord.buildRouterContextBase(fakeSessionManager([])), text: dispatched },
+      {
+        async complete() {
+          return JSON.stringify({
+            routeKind: "agent_task",
+            entities: {
+              symbols: ["AAPL"],
+              costBasis: 150,
+              costBasisSource: { turn: 0, span: "$150", kind: "per_share" },
+            },
+            slots: {},
+            preference_updates: [],
+            missing_required: [],
+            reasoning: "basis",
+          });
+        },
+      },
+    );
+    const branch = [
+      customEntry("opencandle-router", { output }),
+      customEntry("opencandle-route-context", {}),
+      userTextEntry(dispatched),
+      customEntry("opencandle-user-input", {
+        original: typed,
+        attachments: [{ kind: "report", label: "Latest report" }],
+      }),
+      assistantTextEntry("Sell the AAPL 175 call."),
+    ];
+
+    expect(output.entities.costBasisCitation?.text).toBe(typed);
+    expect(coord.buildRouterContextBase(fakeSessionManager(branch)).rememberedCostBases).toEqual([
+      expect.objectContaining({ symbol: "AAPL", costBasis: 150 }),
+    ]);
   });
 
   it("returns empty array for an empty branch", () => {

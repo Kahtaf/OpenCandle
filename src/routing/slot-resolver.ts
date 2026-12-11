@@ -7,6 +7,7 @@ import type {
   SlotResolution,
   SlotSource,
 } from "./types.js";
+import { optionUnderlying } from "./workflow-entities.js";
 
 interface Preferences {
   riskProfile?: string;
@@ -156,7 +157,7 @@ export function resolveOptionsScreenerSlots(
 
   // Symbol: required, no default
   let symbol = "";
-  const requestedUnderlying = entities.heldSymbol ?? entities.symbols[0];
+  const requestedUnderlying = optionUnderlying(entities);
   if (requestedUnderlying) {
     symbol = requestedUnderlying;
     sources.symbol = "user";

@@ -39,12 +39,8 @@ import {
   SESSION_TITLE_USAGE_KIND,
 } from "../routing/index.js";
 import type { RouterInputContext, RouterLlmClient, RouterOutput } from "../routing/router-types.js";
-import type {
-  CompareAssetsSlots,
-  ExtractedEntities,
-  SlotResolution,
-  SlotSource,
-} from "../routing/types.js";
+import type { CompareAssetsSlots, SlotResolution, SlotSource } from "../routing/types.js";
+import { workflowEntities } from "../routing/workflow-entities.js";
 import {
   DCF_CURRENCY_NOTICE_TYPE,
   dcfCurrencyNoticeForTurn,
@@ -1045,7 +1041,7 @@ export default function openCandleExtension(
     if (!workflow) return false;
     const storage = coordinator.getStorage();
     const workflowPrefs = storage?.getWorkflowPreferences("global") ?? {};
-    const entities = mergeRouterSlotsIntoEntities(output);
+    const entities = workflowEntities(output);
 
     if (workflow === "portfolio_builder") {
       const resolution = withRouterSlotSources(
@@ -1257,39 +1253,6 @@ export default function openCandleExtension(
     };
   }
 
-  function mergeRouterSlotsIntoEntities(output: RouterOutput): ExtractedEntities {
-    const entities: ExtractedEntities = {
-      ...output.entities,
-      symbols: output.entities.symbols,
-    };
-
-    if (entities.budget === undefined && typeof output.slots.budget?.value === "number") {
-      entities.budget = output.slots.budget.value;
-    }
-
-    const droppedSymbols = droppedSymbolsFromDiagnostics(output);
-    const slotSymbols = symbolsFromRouterSlots(output).filter(
-      (symbol) => !droppedSymbols.has(symbol),
-    );
-    if (slotSymbols.length > 0 && slotSymbols.length > entities.symbols.length) {
-      entities.symbols = mergeSymbols(slotSymbols, entities.symbols);
-    }
-
-    return entities;
-  }
-
-  function droppedSymbolsFromDiagnostics(output: RouterOutput): Set<string> {
-    const dropped = new Set<string>();
-    for (const diagnostic of output.diagnostics) {
-      if (diagnostic.code !== "symbol_dropped") continue;
-      const token = diagnostic.details?.token;
-      if (typeof token === "string" && token.trim() !== "") {
-        dropped.add(token.toUpperCase());
-      }
-    }
-    return dropped;
-  }
-
   function withRouterSlotSources<T extends object>(
     resolution: SlotResolution<T>,
     output: RouterOutput,
@@ -1313,31 +1276,6 @@ export default function openCandleExtension(
     fallback: SlotSource,
   ): SlotSource {
     return output.slots[slotName]?.source ?? fallback;
-  }
-
-  function symbolsFromRouterSlots(output: RouterOutput): string[] {
-    const symbols: string[] = [];
-    const symbol = output.slots.symbol?.value;
-    if (typeof symbol === "string" && symbol.trim() !== "") {
-      symbols.push(symbol.toUpperCase());
-    }
-    const symbolList = output.slots.symbols?.value;
-    if (Array.isArray(symbolList)) {
-      for (const value of symbolList) {
-        if (typeof value === "string" && value.trim() !== "") {
-          symbols.push(value.toUpperCase());
-        }
-      }
-    }
-    return symbols;
-  }
-
-  function mergeSymbols(primary: string[], secondary: string[]): string[] {
-    const merged: string[] = [];
-    for (const symbol of [...primary, ...secondary]) {
-      if (!merged.includes(symbol)) merged.push(symbol);
-    }
-    return merged;
   }
 
   function safeGetAllToolNames(): string[] {

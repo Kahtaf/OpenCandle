@@ -12,22 +12,32 @@ import type { CostBasisSource } from "./types.js";
  *   text, which carries tool output) and contains the span, matched without
  *   regard to letter case, whitespace runs or typographic quotes;
  * - the number is in them and is price-like: a per-share figure, a total and
- *   the share count it bought (quotient within 0.5%), or lots whose
- *   share-weighted average matches (each lot's count and price adjacent in
- *   the turn). Each number is typed by its own syntax: a share count, a
- *   percentage, a date or duration, or a bare year never states a price;
- * - they are about this holding: the turn names it, or names no holding and
- *   the nearest earlier user turn that names one names only it. In a turn that
- *   names several holdings, the cited amount's clause must name this holding
- *   and no other.
+ *   the share count it bought (the span's own count when it has one; quotient
+ *   within 0.5%), or lots whose share-weighted average matches (each lot's
+ *   count and price adjacent in the turn). Each number is typed by its own
+ *   syntax: a number followed by a count unit (shares, contracts, a held
+ *   ticker), a percentage, a date or a time unit (days, weeks, DTE), or a bare
+ *   year never states a price;
+ * - they are about this holding, the one the workflow runs on: the turn names
+ *   it, or names no holding and the nearest earlier user turn that names one
+ *   names only it. In a turn that names several holdings, the cited span's
+ *   clause must name this holding and no other (a span crossing clause breaks,
+ *   such as lots joined by "and", is judged by its sentences), or else each
+ *   figure used must sit in such a clause.
+ * The words are only what the user typed: callers pass turns without the
+ * blocks a GUI attachment appends (`typedInput`). A basis the extractor reads
+ * when the router gives none is cited by the words it matched and checked the
+ * same way.
  * It never decides from the position of numbers which amount the user meant
  * or whether a later amount supersedes it: that is the router's reading.
  *
  * Over the session, the latest statement that passed the check is the
  * holding's basis (see `router.ts`). The one number heuristic left is
- * `carryProblem`: when the router returns no basis, the latest one carries
- * only while no later user turn states a different price-like number, since a
- * stale carry is the unsafe outcome and a false stop only drops the basis.
+ * `carryProblem`: the latest basis stands for a turn that does not cite the
+ * user's words for it (the router returns none, or repeats it without a
+ * current citation) only while no later user turn states a different
+ * price-like number, since a stale basis is the unsafe outcome and a false
+ * stop only drops it.
  */
 export function costBasisSourceProblem(
   basis: number,
@@ -49,17 +59,17 @@ export function costBasisSourceProblem(
   const states = occurrences.some((match) => {
     const start = match.index;
     const end = start + match[0].length;
+    const ownsSpan = owns.span(start, end);
     const inSpan = numbers.filter(
-      (number) => number.start >= start && number.end <= end && owns.figure(number),
+      (number) => number.start >= start && number.end <= end && (ownsSpan || owns.figure(number)),
     );
-    const counts = owns.aloneAboutTarget ? numbers : inSpan;
-    return statesBasis(
-      basis,
-      source,
-      inSpan.filter(isPriceLike),
-      counts.filter((number) => number.kind === "count" || number.kind === "plain"),
-      numbers,
-    );
+    const isCount = (number: TypedNumber) => number.kind === "count" || number.kind === "plain";
+    // A total pairs with a share count in its own span; a count elsewhere in
+    // the turn only when the span has none.
+    const spanCounts = inSpan.filter(isCount);
+    const turnCounts = owns.aloneAboutTarget ? numbers.filter(isCount) : spanCounts;
+    const counts = source.kind === "total" && spanCounts.length > 0 ? spanCounts : turnCounts;
+    return statesBasis(basis, source, inSpan.filter(isPriceLike), counts, numbers);
   });
   return states ? undefined : "span does not state the value";
 }
@@ -153,9 +163,11 @@ function isPriceLike(number: TypedNumber): boolean {
 }
 
 /**
- * Which figures of the cited turn belong to the target, or undefined when the
- * turn is not about it. In a turn naming several holdings, a figure belongs to
- * the target when its clause names the target and no other holding.
+ * Whether a cited span, or a figure, of the turn is about the target, or
+ * undefined when the turn is not. In a turn naming several holdings, a span is
+ * the target's when its clause names the target and no other holding (a span
+ * crossing clause breaks, such as lots joined by "and", by the sentences it
+ * covers); a figure is the target's when its own clause does.
  */
 function ownership(
   turns: ReadonlyArray<Turn>,
@@ -163,37 +175,58 @@ function ownership(
   text: string,
   target: string,
   knownSymbols: readonly string[],
-): { figure: (number: TypedNumber) => boolean; aloneAboutTarget: boolean } | undefined {
+):
+  | {
+      span: (start: number, end: number) => boolean;
+      figure: (number: TypedNumber) => boolean;
+      aloneAboutTarget: boolean;
+    }
+  | undefined {
   const scope = turnScope(turns, index, knownSymbols, target);
   if (!scope.includes(target)) return undefined;
-  if (scope.length === 1) return { figure: () => true, aloneAboutTarget: true };
+  if (scope.length === 1) return { span: () => true, figure: () => true, aloneAboutTarget: true };
   const mentions = symbolMentions(text, knownSymbols, target);
   // Several holdings inherited from an earlier turn cannot be told apart.
   if (mentions.length === 0) return undefined;
-  const clauses = clauseRanges(text);
+  const clauses = breakRanges(text, CLAUSE_BREAK);
+  const sentences = breakRanges(text, SENTENCE_BREAK);
+  const namesTargetAlone = (start: number, end: number) => {
+    const named = new Set(
+      mentions
+        .filter((mention) => mention.start >= start && mention.start < end)
+        .map(({ symbol }) => symbol),
+    );
+    return named.size === 1 && named.has(target);
+  };
   return {
     aloneAboutTarget: false,
-    figure: (number) => {
-      const clause = clauses.find(({ start, end }) => number.start >= start && number.start < end);
-      if (clause === undefined) return false;
-      const named = new Set(
-        mentions
-          .filter(({ start }) => start >= clause.start && start < clause.end)
-          .map(({ symbol }) => symbol),
+    span: (start, end) => {
+      const clause = clauses.find((range) => start >= range.start && end <= range.end);
+      if (clause !== undefined) return namesTargetAlone(clause.start, clause.end);
+      return namesTargetAlone(
+        sentences.find((range) => start < range.end)?.start ?? 0,
+        sentences.find((range) => end <= range.end)?.end ?? text.length,
       );
-      return named.size === 1 && named.has(target);
+    },
+    figure: (number) => {
+      const clause = clauses.find(
+        (range) => number.start >= range.start && number.start < range.end,
+      );
+      return clause !== undefined && namesTargetAlone(clause.start, clause.end);
     },
   };
 }
 
-// Clause breaks: commas, semicolons, line breaks, sentence ends (a period not
-// inside a number), and the conjunctions that join holdings.
-const CLAUSE_BREAK = /[,;\n]|[.!?](?=\s|$)|\b(?:and|plus|but|while)\b/gi;
+// Sentence breaks: line breaks, semicolons, and a sentence end (a period not
+// inside a number). Clause breaks add commas (not a thousands separator) and
+// the conjunctions that join holdings.
+const SENTENCE_BREAK = /[;\n]|[.!?](?=\s|$)/g;
+const CLAUSE_BREAK = /[;\n]|[.!?](?=\s|$)|,(?!\d{3}(?!\d))|\b(?:and|plus|but|while)\b/gi;
 
-function clauseRanges(text: string): Array<{ start: number; end: number }> {
+function breakRanges(text: string, breaks: RegExp): Array<{ start: number; end: number }> {
   const ranges: Array<{ start: number; end: number }> = [];
   let start = 0;
-  for (const match of text.matchAll(CLAUSE_BREAK)) {
+  for (const match of text.matchAll(breaks)) {
     ranges.push({ start, end: match.index });
     start = match.index + match[0].length;
   }
@@ -441,7 +474,7 @@ type TypedNumber = StatedNumber & { kind: NumberKind };
 
 /**
  * Every number in the text typed by its own syntax and the unit right after
- * it: a share count ("150 shares", "150 AAPL"), a percentage ("12%"), money
+ * it: a count ("150 shares", "150 AAPL", "3 contracts"), a percentage ("12%"), money
  * ("$150", "150 dollars", "150 USD"), a duration ("45 days", "35 DTE"), part
  * of a date ("1/15", "2025-01-15") or a bare year ("2020"), else plain.
  */
@@ -455,7 +488,7 @@ function typedNumbers(text: string, holdings: readonly string[]): TypedNumber[] 
     let kind: NumberKind = "plain";
     if (/^\s*(?:%|percent\b|pct\b)/i.test(after)) kind = "percent";
     else if (
-      /^\s*-?\s*(?:shares?|sh)\b/i.test(after) ||
+      /^\s*-?\s*(?:shares?|sh|contracts?)\b/i.test(after) ||
       (unit !== undefined && holdings.includes(unit))
     ) {
       kind = "count";

@@ -10,6 +10,8 @@ import type {
   RouterLlmClient,
 } from "../../../src/routing/router-types.js";
 import { resolveOptionsScreenerSlots } from "../../../src/routing/slot-resolver.js";
+import { optionUnderlying, workflowEntities } from "../../../src/routing/workflow-entities.js";
+import { attachedBlock } from "../../../src/runtime/attached-input.js";
 
 // #248, the principle: the router decides meaning, the check decides
 // provenance. These tests pin what the check proves (the user's words, a
@@ -365,5 +367,310 @@ describe("cost basis provenance: assumption labels (#248)", () => {
     expect(label()).toContain("User-specified: cost basis (150)");
     expect(label("earlier_turn")).toContain("From prior context: cost basis (150)");
     expect(label("saved_position")).toContain("From memory: cost basis (150)");
+  });
+});
+
+describe("cost basis provenance: the check and the workflow share one underlying (#248)", () => {
+  const opening = "I own 100 AAPL at $160 a share. Covered calls 30 days out?";
+  const aaplRemembered: RememberedCostBasis = {
+    symbol: "AAPL",
+    costBasis: 160,
+    source: { turn: 0, span: "$160 a share", kind: "per_share" },
+    userTurns: [opening],
+  };
+  const catalystFirst = {
+    symbols: ["AAPL", "MSFT"],
+    heldSymbol: "MSFT",
+    catalystSymbols: ["AAPL"],
+  };
+
+  /** The symbol the options workflow runs on, read the way dispatch reads it. */
+  const workflowUnderlying = (output: Awaited<ReturnType<typeof routeWith>>) =>
+    resolveOptionsScreenerSlots(workflowEntities(output), {}).resolved.symbol;
+
+  it("does not carry one holding's basis into a covered call on another listed after it", async () => {
+    const result = await routeWith(
+      "Covered calls on MSFT ahead of AAPL earnings?",
+      catalystFirst,
+      {
+        priorTurns: [
+          { role: "user", text: opening },
+          { role: "assistant", text: "Sell the AAPL 175 call." },
+        ],
+        rememberedCostBases: [aaplRemembered],
+      },
+      { workflow: "options_screener" },
+    );
+
+    expect(workflowUnderlying(result)).toBe("MSFT");
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+
+  it("drops another holding's amount cited in the same turn as the underlying's", async () => {
+    const result = await routeWith(
+      "I've got MSFT shares at $300 and AAPL at $150. With AAPL earnings next week, covered calls on MSFT?",
+      { ...catalystFirst, costBasis: 150, costBasisSource: current("AAPL at $150") },
+      {},
+      { workflow: "options_screener" },
+    );
+
+    expect(workflowUnderlying(result)).toBe("MSFT");
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+
+  it.each<[string, string, Record<string, unknown>, Record<string, unknown>]>([
+    [
+      "held symbol listed after a catalyst",
+      "I've got MSFT shares at $300 and AAPL at $150. With AAPL earnings next week, covered calls on MSFT?",
+      { ...catalystFirst, costBasis: 300, costBasisSource: current("MSFT shares at $300") },
+      {},
+    ],
+    [
+      "underlying named only in a symbol slot",
+      "My AAPL basis is $150. Covered calls?",
+      { symbols: [], costBasis: 150, costBasisSource: current("$150") },
+      { symbol: { value: "AAPL", source: "user", confidence: "high" } },
+    ],
+    [
+      "symbol slot listing more holdings than the entities",
+      "My AAPL basis is $150 and MSFT is $300. Covered calls?",
+      { symbols: ["MSFT"], costBasis: 300, costBasisSource: current("MSFT is $300") },
+      { symbols: { value: ["AAPL", "MSFT"], source: "user", confidence: "high" } },
+    ],
+    [
+      "extracted held symbol",
+      "I own 100 shares of AAPL at $150. Covered calls with MSFT earnings coming?",
+      { symbols: ["MSFT", "AAPL"], costBasis: 150, costBasisSource: current("$150") },
+      {},
+    ],
+  ])(
+    "records any basis for the symbol the workflow runs on: %s",
+    async (_name, text, entities, slots) => {
+      const result = await routeWith(text, entities, {}, { workflow: "options_screener", slots });
+
+      if (result.entities.costBasis !== undefined) {
+        expect(result.entities.costBasisCitation?.symbol).toBe(workflowUnderlying(result));
+      }
+      expect(optionUnderlying(workflowEntities(result))).toBe(workflowUnderlying(result));
+    },
+  );
+});
+
+describe("cost basis provenance: only what the user typed is the user's words (#248)", () => {
+  const typed = "I own 100 AAPL. Which covered call should I sell?";
+  const withBlock = (words: string, kind: string, lines: string[]) =>
+    [words, attachedBlock(kind, lines)].join("\n\n");
+
+  it("drops a figure cited from an attached report or portfolio", async () => {
+    const report = await routeWith(
+      withBlock(typed, "report", ["AAPL closed at $231.40"]),
+      { symbols: ["AAPL"], costBasis: 231.4, costBasisSource: current("AAPL closed at $231.40") },
+      {},
+      { workflow: "options_screener" },
+    );
+    const portfolio = await routeWith(
+      withBlock(typed, "portfolio", ["- AAPL: 100 @ $120.00, cost basis $12,000.00"]),
+      { symbols: ["AAPL"], costBasis: 120, costBasisSource: current("100 @ $120.00") },
+      {},
+      { workflow: "options_screener" },
+    );
+    const extractedFromBlock = await routeWith(
+      withBlock(typed, "report", ["Analyst note: cost basis is $231.40"]),
+      { symbols: ["AAPL"] },
+      {},
+      { workflow: "options_screener" },
+    );
+
+    expect(report.entities.costBasis).toBeUndefined();
+    expect(portfolio.entities.costBasis).toBeUndefined();
+    expect(extractedFromBlock.entities.costBasis).toBeUndefined();
+  });
+
+  it("keeps a basis the user typed alongside an attachment and records the typed words", async () => {
+    const words = "My AAPL basis is $150. Covered call?";
+    const result = await routeWith(
+      withBlock(words, "report", ["AAPL closed at $231.40"]),
+      { symbols: ["AAPL"], costBasis: 150, costBasisSource: current("$150") },
+      {},
+      { workflow: "options_screener" },
+    );
+
+    expect(result.entities.costBasis).toBe(150);
+    expect(result.entities.costBasisCitation?.text).toBe(words);
+  });
+});
+
+describe("cost basis provenance: the extractor's reading passes the same check (#248)", () => {
+  it("drops an extracted basis stated for another holding", async () => {
+    const other = await routeWith(
+      "My MSFT basis is $300. Covered calls on AAPL?",
+      { symbols: ["AAPL"] },
+      {},
+      { workflow: "options_screener" },
+    );
+    const firstOfTwo = await routeWith(
+      "My AAPL basis is $150 and MSFT basis is $300. Covered calls on MSFT?",
+      { symbols: ["MSFT"] },
+      {},
+      { workflow: "options_screener" },
+    );
+
+    expect(other.entities.costBasis).toBeUndefined();
+    expect(firstOfTwo.entities.costBasis).toBeUndefined();
+  });
+
+  it("keeps an extracted basis for the underlying and cites the words it read", async () => {
+    const words = "My AAPL basis is $150. Covered calls?";
+    const result = await routeWith(
+      words,
+      { symbols: ["AAPL"] },
+      {},
+      { workflow: "options_screener" },
+    );
+
+    expect(result.entities.costBasis).toBe(150);
+    expect(result.entities.costBasisCitation).toMatchObject({ symbol: "AAPL", text: words });
+  });
+
+  it("checks the basis of the minimal fallback route the same way", async () => {
+    const failing: RouterLlmClient = {
+      async complete() {
+        return "not json";
+      },
+    };
+    const input = (text: string) => ({
+      text,
+      priorTurns: [] as Turns,
+      profileSnapshot: {},
+      recentWorkflowRuns: [],
+    });
+    const own = await route(input("My AAPL basis is $150. Covered calls?"), failing);
+    const attached = await route(
+      input(
+        [
+          "Which covered call on AAPL should I sell?",
+          attachedBlock("report", ["Analyst note: AAPL cost basis is $231.40"]),
+        ].join("\n\n"),
+      ),
+      failing,
+    );
+
+    expect(own.entities.costBasis).toBe(150);
+    expect(own.entities.costBasisCitation?.symbol).toBe("AAPL");
+    expect(attached.entities.costBasis).toBeUndefined();
+  });
+});
+
+describe("cost basis provenance: a repeat of the remembered basis stops at a later correction (#248)", () => {
+  const opening = "I own 100 AAPL at $160 a share. Covered calls 30 days out?";
+  const remembered: RememberedCostBasis = {
+    symbol: "AAPL",
+    costBasis: 160,
+    source: { turn: 0, span: "$160 a share", kind: "per_share" },
+    userTurns: [opening, "Actually my basis was 140, not 160."],
+  };
+  const priorTurns: Turns = [
+    { role: "user", text: opening },
+    { role: "assistant", text: "Sell the AAPL 175 call." },
+    { role: "user", text: "Actually my basis was 140, not 160." },
+    { role: "assistant", text: "Noted." },
+  ];
+
+  it.each<[string, Record<string, unknown>]>([
+    ["no source", { costBasis: 160 }],
+    [
+      "citing the stale turn",
+      { costBasis: 160, costBasisSource: { turn: 0, span: "$160 a share", kind: "per_share" } },
+    ],
+  ])("drops the old basis repeated with %s", async (_name, entities) => {
+    const result = await routeWith(
+      "What about 45 days out?",
+      { symbols: ["AAPL"], ...entities },
+      { priorTurns, rememberedCostBases: [remembered] },
+      { workflow: "options_screener" },
+    );
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+
+  it.each([
+    "What about 45 days out instead?",
+    "What about 30 days to expiry?",
+    "And in 2 weeks?",
+    "What if I sell 3 contracts?",
+    "Only on 100 shares?",
+  ])("a number followed by a time or count unit is not price-like: %j", async (text) => {
+    const memory: RememberedCostBasis = { ...remembered, userTurns: [opening] };
+    const repeated = await routeWith(
+      text,
+      { symbols: ["AAPL"], costBasis: 160 },
+      { priorTurns: priorTurns.slice(0, 2), rememberedCostBases: [memory] },
+      { workflow: "options_screener" },
+    );
+    const carried = await routeWith(
+      text,
+      { symbols: ["AAPL"] },
+      { priorTurns: priorTurns.slice(0, 2), rememberedCostBases: [memory] },
+      { workflow: "options_screener" },
+    );
+
+    expect(repeated.entities.costBasis).toBe(160);
+    expect(carried.entities.costBasis).toBe(160);
+  });
+});
+
+describe("cost basis provenance: totals and lots read whole (#248)", () => {
+  it("does not split a clause inside a thousands separator", async () => {
+    const result = await routeWith(
+      "I paid $15,000 for 100 AAPL shares and $30,000 for 100 MSFT shares.",
+      {
+        symbols: ["AAPL", "MSFT"],
+        costBasis: 150,
+        costBasisSource: {
+          turn: 0,
+          span: "$15,000 for 100 AAPL shares",
+          kind: "total",
+          quantity: 100,
+        },
+      },
+    );
+
+    expect(result.entities.costBasis).toBe(150);
+  });
+
+  it("judges lots by the sentence that holds them", async () => {
+    const result = await routeWith("My AAPL lots: 100 at $140 and 50 at $170. MSFT is at $300.", {
+      symbols: ["AAPL", "MSFT"],
+      costBasis: 150,
+      costBasisSource: {
+        turn: 0,
+        span: "100 at $140 and 50 at $170",
+        kind: "lots",
+        lots: [
+          { quantity: 100, price: 140 },
+          { quantity: 50, price: 170 },
+        ],
+      },
+    });
+
+    expect(result.entities.costBasis).toBe(150);
+  });
+
+  it("pairs a total with the share count in its own span", async () => {
+    const text = "I own 200 AAPL shares; the first 100 cost me $15,000.";
+    const span = "the first 100 cost me $15,000";
+    const misScaled = await routeWith(text, {
+      symbols: ["AAPL"],
+      costBasis: 75,
+      costBasisSource: { turn: 0, span, kind: "total", quantity: 200 },
+    });
+    const paired = await routeWith(text, {
+      symbols: ["AAPL"],
+      costBasis: 150,
+      costBasisSource: { turn: 0, span, kind: "total", quantity: 100 },
+    });
+
+    expect(misScaled.entities.costBasis).toBeUndefined();
+    expect(paired.entities.costBasis).toBe(150);
   });
 });

@@ -2296,6 +2296,38 @@ describe("route()", () => {
     expect(result.entities.symbols).toEqual(["QQQ", "SPY"]);
   });
 
+  it("keeps a covered-call basis the router cites with its holding in a turn naming a catalyst (#248)", async () => {
+    const text =
+      "NVDA earnings are today. If I have DRAM, what is the best covered call to sell right now? Cost basis is $51.";
+    const result = await route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "options_screener",
+          entities: {
+            symbols: ["DRAM", "NVDA"],
+            heldSymbol: "DRAM",
+            catalystSymbols: ["NVDA"],
+            costBasis: 51,
+            costBasisSource: {
+              turn: 0,
+              span: "If I have DRAM, what is the best covered call to sell right now? Cost basis is $51",
+              kind: "per_share",
+            },
+          },
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "covered call",
+        }),
+      ),
+    );
+
+    expect(result.entities.heldSymbol).toBe("DRAM");
+    expect(result.entities.costBasis).toBe(51);
+  });
+
   it("uses the owned underlying instead of a catalyst ticker for covered-call workflows", async () => {
     const result = await route(
       {
@@ -2320,7 +2352,9 @@ describe("route()", () => {
     expect(result.entities.symbols).toEqual(["DRAM", "NVDA"]);
     expect(result.entities.heldSymbol).toBe("DRAM");
     expect(result.entities.catalystSymbols).toEqual(["NVDA"]);
-    expect(result.entities.costBasis).toBe(51);
+    // The extractor's "Cost basis is $51" sits in a clause naming no holding
+    // of a turn naming two, so it cannot be shown to be DRAM's (#248).
+    expect(result.entities.costBasis).toBeUndefined();
     expect(result.entities.dteHint).toBe("event_week");
     expect(result.diagnostics).toContainEqual(
       expect.objectContaining({

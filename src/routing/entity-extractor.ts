@@ -435,13 +435,20 @@ function extractShareQuantity(input: string): number | undefined {
 }
 
 function extractCostBasis(input: string): number | undefined {
+  return extractCostBasisStatement(input)?.value;
+}
+
+/** The cost basis the text states, with the words it was read from (`span`). */
+export function extractCostBasisStatement(
+  input: string,
+): { value: number; span: string } | undefined {
   const match =
     input.match(
       /\b(?:cost\s*basis|basis|entry(?:\s*price)?)\s*(?:is|at|of|:)?\s*\$?\s*([\d,]+(?:\.\d+)?)\b/i,
     ) ?? input.match(/\$\s*([\d,]+(?:\.\d+)?)\s*(?:cost\s*basis|basis|entry(?:\s*price)?)\b/i);
   if (!match) return undefined;
   const value = parseFloat(match[1].replace(/,/g, ""));
-  return Number.isFinite(value) ? value : undefined;
+  return Number.isFinite(value) ? { value, span: match[0] } : undefined;
 }
 
 function extractDirection(input: string): "bullish" | "bearish" | undefined {
