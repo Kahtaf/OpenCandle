@@ -123,6 +123,16 @@ describe("get_financials tool", () => {
     expect(textContent(result.content[0])).toMatch(/stale cache/i);
   });
 
+  it("scales a net loss like a profit, with the sign before the currency", async () => {
+    const lossYear = { ...statement, operatingIncome: -2_150_000_000, netIncome: -4_169_000_000 };
+    vi.mocked(getLseFinancials).mockResolvedValue([lossYear]);
+
+    const text = textContent((await financialsTool.execute("loss", { symbol: "AAPL" })).content[0]);
+
+    expect(text).toContain("OpInc: -$2.15B | Net: -$4.17B");
+    expect(text).not.toContain("4,169,000,000");
+  });
+
   it.each([
     ["provider failure", "configured", false],
     ["missing key", "missing", false],

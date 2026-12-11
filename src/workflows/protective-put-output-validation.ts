@@ -87,6 +87,7 @@ Owned position: ${ownedShares} shares.
 ${rows.map((row) => `| ${row.contracts} puts | ${row.covered} shares | ${row.uncovered} shares | ${row.excess} shares |`).join("\n")}
 Explain that uncovered shares remain exposed and excess shares represent surplus long-put exposure, not additional stock owned. Do not claim a single numerical floor for the whole position when coverage differs; describe the strike sell right for covered shares and premium cost separately.
 State total premium for the required number of contracts. Total premium = put contracts × 100 × premium per share. Premium as a percent of position value = total premium / (${ownedShares} owned shares × stock mark) × 100, never divided by rounded contract coverage.
+When you call get_option_chain for this position, pass position_shares: ${ownedShares}; the chain then states a protective-put cost table with these figures for each shown put and whole-contract choice. Copy premium per share, total premium, stock mark and premium % of owned position from that table's row for the option and contract count; do not recompute them.
 If numerical premium percentages are shown, use this separate calculation table with one row for each quoted calculation, and retain these column names:
 | Option | Put contracts | Premium per share | Total premium | Stock mark | Premium % of owned position |
 | --- | --- | --- | --- | --- | --- |

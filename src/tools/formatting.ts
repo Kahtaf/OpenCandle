@@ -1,8 +1,26 @@
+const LARGE_UNITS = [
+  { scale: 1e6, suffix: "M" },
+  { scale: 1e9, suffix: "B" },
+  { scale: 1e12, suffix: "T" },
+];
+
 export function formatLargeNumber(value: number): string {
-  if (value >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
-  if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
-  if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
-  return value.toLocaleString();
+  if (value < 0) return `-${formatLargeNumber(-value)}`;
+  // Also turns -0 into 0.
+  if (value === 0) return "0";
+  // The largest unit the value reaches, then the next one up when rounding to
+  // two places would show 1000 of it (999,999,999 is 1.00B, not 1000.00M).
+  let index = LARGE_UNITS.filter((unit) => value >= unit.scale).length - 1;
+  if (index < 0) return value.toLocaleString();
+  const shown = (i: number) => (value / LARGE_UNITS[i].scale).toFixed(2);
+  if (Number(shown(index)) >= 1000 && index < LARGE_UNITS.length - 1) index += 1;
+  return `${shown(index)}${LARGE_UNITS[index].suffix}`;
+}
+
+/** A large money figure with magnitude suffix; a loss reads -$4.17B, not $-4.17B. */
+export function formatLargeMoney(value: number, currency: string | null | undefined): string {
+  const sign = value < 0 ? "-" : "";
+  return `${sign}${currencyPrefix(currency)}${formatLargeNumber(Math.abs(value))}`;
 }
 
 export function currencyPrefix(currency: string | null | undefined): string {

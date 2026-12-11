@@ -179,7 +179,7 @@
         "src/tools/fundamentals/comps.ts": [71, 77, 24, 25, 27, 44, 78, 90],
         "src/tools/fundamentals/dcf.ts": [126, 135, 24, 24, 105, 125, 143, 153],
         "src/tools/fundamentals/earnings.ts": [7, 18, 3, 4, 1, 8, 7, 19],
-        "src/tools/fundamentals/financials.ts": [50, 58, 10, 10, 33, 44, 55, 66],
+        "src/tools/fundamentals/financials.ts": [51, 57, 11, 11, 34, 42, 57, 65],
         "src/tools/fundamentals/sec-filings.ts": [18, 20, 7, 7, 15, 22, 18, 20],
         "src/tools/index.ts": [1, 1, 1, 1, 1, 1, 1, 1],
         "src/tools/interaction/ask-user.ts": [12, 12, 2, 2, 15, 15, 12, 12],
