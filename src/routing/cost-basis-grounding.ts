@@ -2,37 +2,38 @@ import { CURRENCY_CODES, extractEntities } from "./entity-extractor.js";
 import type { CostBasisSource } from "./types.js";
 
 /**
- * Deterministic check on the router's cost basis (#248). The router cites the
- * user's words it took the basis from (`CostBasisSource`); the basis stands
- * only when all of these hold:
- * - the cited turn is a user turn (never assistant text, which carries tool
- *   output) and contains the span, matched without regard to letter case,
- *   whitespace runs or typographic quotes;
- * - the span states the value: as a per-share figure, as a total and the share
- *   count it bought (quotient within 0.5%), or as lots whose share-weighted
- *   average matches (within 0.5%), each figure a distinct number written in
- *   digits or words. Each number is typed by its own syntax: a share count
- *   ("150 shares", "150 AAPL"), a percentage, or part of a date or a bare year
- *   never states a price, and a price never counts shares. A total's or lots'
- *   share counts may sit elsewhere in the cited turn when that turn is about
- *   the holding alone;
- * - the cited turn is about the target holding: it names only the target, or
- *   names no holding and the nearest earlier turn that names any names only
- *   the target. When the turn names several holdings, each figure used belongs
- *   to the holding named nearest to it in the turn, and a tie drops it;
- * - no later user turn about the target names a different money amount. A
- *   correction ("Actually, it is $150") wins when the router cites it; when the
- *   router cites the earlier statement instead, the basis is dropped.
- * Whether a cited figure is a purchase price rather than a quote is the
- * router's reading; this check proves the user wrote that figure for that
- * holding. Anything that fails is dropped, so the answer discloses a missing
- * basis.
+ * Cost-basis provenance (#248).
+ *
+ * The router decides meaning. The check decides provenance.
+ *
+ * The router reads which amount the user gave as a cost basis and cites the
+ * user's words for it (`CostBasisSource`). The check proves three things only:
+ * - the words are the user's: the cited turn is a user turn (never assistant
+ *   text, which carries tool output) and contains the span, matched without
+ *   regard to letter case, whitespace runs or typographic quotes;
+ * - the number is in them and is price-like: a per-share figure, a total and
+ *   the share count it bought (quotient within 0.5%), or lots whose
+ *   share-weighted average matches (each lot's count and price adjacent in
+ *   the turn). Each number is typed by its own syntax: a share count, a
+ *   percentage, a date or duration, or a bare year never states a price;
+ * - they are about this holding: the turn names it, or names no holding and
+ *   the nearest earlier user turn that names one names only it. In a turn that
+ *   names several holdings, the cited amount's clause must name this holding
+ *   and no other.
+ * It never decides from the position of numbers which amount the user meant
+ * or whether a later amount supersedes it: that is the router's reading.
+ *
+ * Over the session, the latest statement that passed the check is the
+ * holding's basis (see `router.ts`). The one number heuristic left is
+ * `carryProblem`: when the router returns no basis, the latest one carries
+ * only while no later user turn states a different price-like number, since a
+ * stale carry is the unsafe outcome and a false stop only drops the basis.
  */
 export function costBasisSourceProblem(
   basis: number,
   source: CostBasisSource,
   turns: ReadonlyArray<Turn>,
-  targetSymbol: string | undefined,
+  targetSymbol: string,
   knownSymbols: readonly string[],
 ): string | undefined {
   const turn = turns[source.turn];
@@ -42,56 +43,59 @@ export function costBasisSourceProblem(
   const occurrences =
     span.length === 0 ? [] : [...text.matchAll(new RegExp(escapeRegExp(span), "gi"))];
   if (occurrences.length === 0) return `span is not in user turn ${source.turn}`;
-  const holdings = targetSymbol === undefined ? knownSymbols : [targetSymbol, ...knownSymbols];
-  const numbers = typedNumbers(text, holdings);
+  const numbers = typedNumbers(text, [targetSymbol, ...knownSymbols]);
   const owns = ownership(turns, source.turn, text, targetSymbol, knownSymbols);
   if (owns === undefined) return `span is not about ${targetSymbol} alone`;
-  let problem = "span does not state the value";
-  // The figures the citation stated: the basis and the amounts it used (a
-  // total, the lot prices). Restating one of them later is not a change.
-  let stated: number[] | undefined;
-  for (const match of occurrences) {
+  const states = occurrences.some((match) => {
     const start = match.index;
     const end = start + match[0].length;
     const inSpan = numbers.filter(
       (number) => number.start >= start && number.end <= end && owns.figure(number),
     );
     const counts = owns.aloneAboutTarget ? numbers : inSpan;
-    const used = pricesStating(
+    return statesBasis(
       basis,
       source,
-      inSpan.filter((number) => number.kind === "money" || number.kind === "plain"),
+      inSpan.filter(isPriceLike),
       counts.filter((number) => number.kind === "count" || number.kind === "plain"),
       numbers,
     );
-    if (used === undefined) continue;
-    const figures = [basis, ...used.map(({ value }) => value)];
-    // A different amount for the holding after the cited figures, in the
-    // same turn, supersedes them ("$100, but actually $150").
-    const lastEnd = Math.max(...used.map(({ end: usedEnd }) => usedEnd));
-    const superseded = numbers.some(
-      (number) =>
-        number.kind === "money" &&
-        number.start >= lastEnd &&
-        owns.figure(number) &&
-        !figures.some((figure) => near(figure, number.value, 0.005)),
-    );
-    if (superseded) {
-      problem = `user turn ${source.turn} names a different amount after the cited one`;
-      continue;
-    }
-    stated = figures;
-    break;
-  }
-  if (stated === undefined) return problem;
-  const changed = laterAmountTurn(turns, source.turn + 1, targetSymbol, knownSymbols, stated);
-  return changed === undefined ? undefined : `later user turn ${changed} names a different amount`;
+  });
+  return states ? undefined : "span does not state the value";
 }
 
 /**
- * Whether a saved-position basis still stands: no user turn about the holding
- * names a different money amount, since the saved value cannot account for
- * what the user says in the conversation.
+ * Why the latest basis the user stated may not carry into the current (last)
+ * turn, when the router returned none: the current turn is not about the
+ * holding (by name or by the nearest earlier user turn naming one), or a user turn after the cited one (the current one
+ * included) that names the holding or names none states a price-like number
+ * other than the basis and the cited span's own figures.
+ */
+export function carryProblem(
+  basis: number,
+  source: CostBasisSource,
+  turns: ReadonlyArray<Turn>,
+  targetSymbol: string,
+  knownSymbols: readonly string[],
+): string | undefined {
+  if (!turnScope(turns, turns.length - 1, knownSymbols, targetSymbol).includes(targetSymbol)) {
+    return `the current turn is not about ${targetSymbol}`;
+  }
+  const holdings = [targetSymbol, ...knownSymbols];
+  const stated = [
+    basis,
+    ...typedNumbers(normalize(source.span), holdings)
+      .filter(isPriceLike)
+      .map(({ value }) => value),
+  ];
+  const changed = changedSince(turns, source.turn + 1, targetSymbol, knownSymbols, stated);
+  return changed === undefined ? undefined : `user turn ${changed} states another number`;
+}
+
+/**
+ * Whether a saved-position basis may stand in for an absent one: no user turn
+ * that names the holding or names none states a different price-like number,
+ * since the saved value cannot account for what the user says.
  */
 export function savedBasisStands(
   savedBasis: number,
@@ -99,91 +103,102 @@ export function savedBasisStands(
   targetSymbol: string,
   knownSymbols: readonly string[],
 ): boolean {
-  return laterAmountTurn(turns, 0, targetSymbol, knownSymbols, [savedBasis]) === undefined;
+  return changedSince(turns, 0, targetSymbol, knownSymbols, [savedBasis]) === undefined;
 }
 
 /**
- * Whether a basis the user stated on an earlier turn may carry into the
- * current (last) turn: that turn must be about the holding alone, by naming it
- * or by the nearest earlier turn that names a holding, and the cited source
- * must pass `costBasisSourceProblem` against these turns, so a later user
- * turn naming a different amount stops the carry.
+ * The one holding a turn is about when the router named none: the holding the
+ * turn itself names, or else the nearest earlier user turn naming any, when
+ * that is exactly one.
  */
-export function carriedCostBasisProblem(
-  basis: number,
-  source: CostBasisSource,
+export function scopedHolding(
   turns: ReadonlyArray<Turn>,
-  targetSymbol: string,
+  index: number,
   knownSymbols: readonly string[],
 ): string | undefined {
-  const scope = turnScope(turns, turns.length - 1, knownSymbols, targetSymbol);
-  if (scope.length !== 1 || scope[0] !== targetSymbol) {
-    return `the current turn is not about ${targetSymbol} alone`;
-  }
-  return costBasisSourceProblem(basis, source, turns, targetSymbol, knownSymbols);
+  const scope = turnScope(turns, index, knownSymbols);
+  return scope.length === 1 ? scope[0] : undefined;
 }
 
 type Turn = { role: "user" | "assistant"; text: string };
 
-/** The first user turn from `from` on, about the target, naming a money amount not in `stated`. */
-function laterAmountTurn(
+/**
+ * The first user turn from `from` on that names the target or names no
+ * holding and states a price-like number not in `stated`.
+ */
+function changedSince(
   turns: ReadonlyArray<Turn>,
   from: number,
-  targetSymbol: string | undefined,
+  targetSymbol: string,
   knownSymbols: readonly string[],
   stated: readonly number[],
 ): number | undefined {
-  const holdings = targetSymbol === undefined ? knownSymbols : [targetSymbol, ...knownSymbols];
+  const holdings = [targetSymbol, ...knownSymbols];
   for (let index = from; index < turns.length; index += 1) {
     if (turns[index].role !== "user") continue;
-    if (
-      targetSymbol !== undefined &&
-      !turnScope(turns, index, knownSymbols, targetSymbol).includes(targetSymbol)
-    ) {
-      continue;
-    }
-    const changed = moneyAmounts(turns[index].text, holdings).some(
-      (amount) => !stated.some((figure) => near(figure, amount, 0.005)),
+    const text = normalize(turns[index].text);
+    const named = new Set(symbolMentions(text, knownSymbols).map(({ symbol }) => symbol));
+    if (named.size > 0 && !named.has(targetSymbol)) continue;
+    const changed = typedNumbers(text, holdings).some(
+      (number) =>
+        isPriceLike(number) && !stated.some((figure) => near(figure, number.value, 0.005)),
     );
     if (changed) return index;
   }
   return undefined;
 }
 
+function isPriceLike(number: TypedNumber): boolean {
+  return number.kind === "money" || number.kind === "plain";
+}
+
 /**
  * Which figures of the cited turn belong to the target, or undefined when the
- * turn is not about it. With no target there is nothing to attribute.
+ * turn is not about it. In a turn naming several holdings, a figure belongs to
+ * the target when its clause names the target and no other holding.
  */
 function ownership(
   turns: ReadonlyArray<Turn>,
   index: number,
   text: string,
-  target: string | undefined,
+  target: string,
   knownSymbols: readonly string[],
 ): { figure: (number: TypedNumber) => boolean; aloneAboutTarget: boolean } | undefined {
-  if (target === undefined) return { figure: () => true, aloneAboutTarget: true };
   const scope = turnScope(turns, index, knownSymbols, target);
   if (!scope.includes(target)) return undefined;
   if (scope.length === 1) return { figure: () => true, aloneAboutTarget: true };
   const mentions = symbolMentions(text, knownSymbols, target);
   // Several holdings inherited from an earlier turn cannot be told apart.
   if (mentions.length === 0) return undefined;
-  const gap = (number: TypedNumber, mention: { start: number; end: number }) =>
-    mention.start >= number.end
-      ? mention.start - number.end
-      : number.start >= mention.end
-        ? number.start - mention.end
-        : 0;
+  const clauses = clauseRanges(text);
   return {
     aloneAboutTarget: false,
     figure: (number) => {
-      const nearest = Math.min(...mentions.map((mention) => gap(number, mention)));
-      const owners = new Set(
-        mentions.filter((mention) => gap(number, mention) === nearest).map(({ symbol }) => symbol),
+      const clause = clauses.find(({ start, end }) => number.start >= start && number.start < end);
+      if (clause === undefined) return false;
+      const named = new Set(
+        mentions
+          .filter(({ start }) => start >= clause.start && start < clause.end)
+          .map(({ symbol }) => symbol),
       );
-      return owners.size === 1 && owners.has(target);
+      return named.size === 1 && named.has(target);
     },
   };
+}
+
+// Clause breaks: commas, semicolons, line breaks, sentence ends (a period not
+// inside a number), and the conjunctions that join holdings.
+const CLAUSE_BREAK = /[,;\n]|[.!?](?=\s|$)|\b(?:and|plus|but|while)\b/gi;
+
+function clauseRanges(text: string): Array<{ start: number; end: number }> {
+  const ranges: Array<{ start: number; end: number }> = [];
+  let start = 0;
+  for (const match of text.matchAll(CLAUSE_BREAK)) {
+    ranges.push({ start, end: match.index });
+    start = match.index + match[0].length;
+  }
+  ranges.push({ start, end: text.length });
+  return ranges;
 }
 
 const DERIVED_TOLERANCE = 0.005;
@@ -193,40 +208,38 @@ function near(value: number, target: number, tolerance: number): boolean {
 }
 
 /**
- * The price figures that state the basis, or undefined when they do not.
- * `prices` are the span's amounts; `counts` are the share counts available to
+ * Whether the figures state the basis. `prices` are the span's amounts; `counts` are the share counts available to
  * a total or lots; `numbers` is every number of the turn in order. Each lot's
  * count and price must sit next to each other in the turn ("100 at $140",
  * "$140 for 100"), in the same order for every lot, so a citation cannot pair
  * one purchase's count with another's price.
  */
-function pricesStating(
+function statesBasis(
   basis: number,
   source: CostBasisSource,
   prices: TypedNumber[],
   counts: TypedNumber[],
   numbers: TypedNumber[],
-): TypedNumber[] | undefined {
+): boolean {
   if (source.kind === "per_share") {
-    const price = prices.find((number) => near(number.value, basis, 0.005));
-    return price ? [price] : undefined;
+    return prices.some((number) => near(number.value, basis, 0.005));
   }
   const derivedTolerance = basis * DERIVED_TOLERANCE;
   if (source.kind === "total") {
-    for (const quantity of counts.filter(({ value }) => value === source.quantity)) {
-      const total = prices.find(
-        (number) =>
-          number.start !== quantity.start &&
-          near(number.value / quantity.value, basis, derivedTolerance),
-      );
-      if (total) return [total];
-    }
-    return undefined;
+    return counts.some(
+      (quantity) =>
+        quantity.value === source.quantity &&
+        prices.some(
+          (number) =>
+            number.start !== quantity.start &&
+            near(number.value / quantity.value, basis, derivedTolerance),
+        ),
+    );
   }
   const position = new Map(numbers.map((number, index) => [number.start, index]));
   for (const countFirst of [true, false]) {
     const used = new Set<number>();
-    const lotPrices: TypedNumber[] = [];
+    let paired = 0;
     let shares = 0;
     let cost = 0;
     for (const lot of source.lots) {
@@ -244,15 +257,13 @@ function pricesStating(
       if (pair === undefined) break;
       used.add(pair.quantity.start);
       used.add(pair.price.start);
-      lotPrices.push(pair.price);
+      paired += 1;
       shares += lot.quantity;
       cost += lot.quantity * lot.price;
     }
-    if (lotPrices.length === source.lots.length && near(cost / shares, basis, derivedTolerance)) {
-      return lotPrices;
-    }
+    if (paired === source.lots.length && near(cost / shares, basis, derivedTolerance)) return true;
   }
-  return undefined;
+  return false;
 }
 
 function normalize(text: string): string {
@@ -268,7 +279,7 @@ function turnScope(
   turns: ReadonlyArray<Turn>,
   index: number,
   knownSymbols: readonly string[],
-  target: string,
+  target?: string,
 ): string[] {
   for (let at = index; at >= 0; at -= 1) {
     if (at !== index && turns[at].role !== "user") continue;
@@ -289,9 +300,13 @@ const ISO_CURRENCY_CODES: ReadonlySet<string> = new Set([
 function symbolMentions(
   text: string,
   knownSymbols: readonly string[],
-  target: string,
+  target?: string,
 ): Array<{ symbol: string; start: number; end: number }> {
-  const candidates = new Set([target, ...knownSymbols, ...extractEntities(text).symbols]);
+  const candidates = new Set([
+    ...(target === undefined ? [] : [target]),
+    ...knownSymbols,
+    ...extractEntities(text).symbols,
+  ]);
   return [...candidates].flatMap((symbol) => {
     const mentions = [
       ...text.matchAll(
@@ -299,12 +314,17 @@ function symbolMentions(
       ),
     ];
     // A currency code after a number ("150 INR") is a currency, not a holding,
-    // unless it is a holding the router resolved ("100 AMD").
+    // unless it is a holding the router resolved or counts shares ("100 AMD
+    // shares").
     const isCurrency =
       symbol !== target &&
       !knownSymbols.includes(symbol) &&
       ISO_CURRENCY_CODES.has(symbol) &&
-      mentions.every((match) => /\d\s*$/.test(text.slice(0, match.index)));
+      mentions.every(
+        (match) =>
+          /\d\s*$/.test(text.slice(0, match.index)) &&
+          !/^\s*(?:shares?|sh)\b/i.test(text.slice(match.index + match[0].length)),
+      );
     if (isCurrency) return [];
     return mentions.map((match) => ({
       symbol,
@@ -422,8 +442,8 @@ type TypedNumber = StatedNumber & { kind: NumberKind };
 /**
  * Every number in the text typed by its own syntax and the unit right after
  * it: a share count ("150 shares", "150 AAPL"), a percentage ("12%"), money
- * ("$150", "150 dollars", "150 USD"), part of a date ("1/15", "2025-01-15") or
- * a bare year ("2020"), else plain.
+ * ("$150", "150 dollars", "150 USD"), a duration ("45 days", "35 DTE"), part
+ * of a date ("1/15", "2025-01-15") or a bare year ("2020"), else plain.
  */
 function typedNumbers(text: string, holdings: readonly string[]): TypedNumber[] {
   return numbersIn(text).map((number) => {
@@ -446,6 +466,7 @@ function typedNumbers(text: string, holdings: readonly string[]): TypedNumber[] 
     ) {
       kind = "money";
     } else if (
+      /^\s*-?\s*(?:days?|weeks?|wks?|months?|mos?|years?|yrs?|dte)\b/i.test(after) ||
       /\d\s*[/-]\s*$/.test(before) ||
       /^\s*[/-]\s*\d/.test(after) ||
       (/^(?:19|20)\d\d$/.test(digits) && /^\d/.test(digits))
@@ -454,11 +475,4 @@ function typedNumbers(text: string, holdings: readonly string[]): TypedNumber[] 
     }
     return { ...number, kind };
   });
-}
-
-/** Amounts marked as money: "$150", "150 dollars", "150 USD", "a hundred and fifty dollars". */
-function moneyAmounts(text: string, holdings: readonly string[]): number[] {
-  return typedNumbers(text, holdings)
-    .filter((number) => number.kind === "money")
-    .map(({ value }) => value);
 }

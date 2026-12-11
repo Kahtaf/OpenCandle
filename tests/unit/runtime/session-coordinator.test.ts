@@ -2183,6 +2183,25 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   it("keeps a stated basis across a real options-screener workflow turn (#248)", async () => {
     const original =
       "I own 100 AMD shares with a cost basis of $160 a share. What covered call should I sell?";
+    const statedSource = { turn: 0, span: "cost basis of $160 a share", kind: "per_share" };
+    const routerFor = (entities: Record<string, unknown>) => ({
+      async complete() {
+        return JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "options_screener",
+          entities: { symbols: ["AMD"], heldSymbol: "AMD", ...entities },
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "covered call",
+        });
+      },
+    });
+    const coord = new SessionCoordinator();
+    const opening = await route(
+      { text: original, priorTurns: [], profileSnapshot: {}, recentWorkflowRuns: [] },
+      routerFor({ costBasis: 160, costBasisSource: statedSource }),
+    );
     const resolution = resolveOptionsScreenerSlots(
       {
         symbols: ["AMD"],
@@ -2196,46 +2215,25 @@ describe("SessionCoordinator.buildPriorTurns", () => {
     const steps = buildOptionsScreenerWorkflowDefinition(resolution, original).steps.map(
       (step) => step.prompt,
     );
-    const coord = new SessionCoordinator();
-    const priorTurns = coord.buildPriorTurns(
-      fakeSessionManager(
-        workflowTurn(
-          original,
-          steps,
-          steps.map((_, index) => `AMD step ${index + 1} done.`),
-        ),
+    const session = fakeSessionManager(
+      workflowTurn(
+        original,
+        steps,
+        steps.map((_, index) => `AMD step ${index + 1} done.`),
+        opening,
       ),
     );
+    const base = coord.buildRouterContextBase(session);
     const text = "What about a longer expiry instead, around 60 days out?";
     const routed = await route(
-      { text, priorTurns, profileSnapshot: {}, recentWorkflowRuns: [] },
-      {
-        async complete() {
-          return JSON.stringify({
-            routeKind: "workflow_dispatch",
-            workflow: "options_screener",
-            entities: {
-              symbols: ["AMD"],
-              heldSymbol: "AMD",
-              costBasis: 160,
-              costBasisSource: {
-                turn: 0,
-                span: "cost basis of $160 a share",
-                kind: "per_share",
-              },
-            },
-            slots: {},
-            preference_updates: [],
-            missing_required: [],
-            reasoning: "follow-up",
-          });
-        },
-      },
+      { ...base, text },
+      routerFor({ costBasis: 160, costBasisSource: statedSource }),
     );
 
     expect(steps.length).toBeGreaterThan(0);
-    expect(priorTurns[0]).toEqual({ role: "user", text: original });
+    expect(base.priorTurns[0]).toEqual({ role: "user", text: original });
     expect(routed.entities.costBasis).toBe(160);
+    expect(routed.entities.costBasisFrom).toBe("earlier_turn");
   });
 
   describe("a cost basis the user stated earlier carries into follow-ups (#248)", () => {
@@ -2416,6 +2414,22 @@ describe("SessionCoordinator.buildPriorTurns", () => {
       expect(coord.buildRouterContextBase(fakeSessionManager(branch)).rememberedCostBases).toEqual(
         [],
       );
+    });
+
+    it("makes a no-ticker correction the latest basis for its holding", async () => {
+      const { coord, entries } = await afterOpening();
+      const corrected = await userTurn(coord, entries, "Actually, my cost basis is $150 a share", {
+        symbols: [],
+        heldSymbol: undefined,
+        costBasis: 150,
+        costBasisSource: { turn: 2, span: "$150 a share", kind: "per_share" },
+      });
+      const carried = await userTurn(coord, entries, "What about 45 days out instead?", {});
+      const repeatsOld = await userTurn(coord, entries, "And 30 days out?", { costBasis: 160 });
+
+      expect(corrected.entities.costBasis).toBe(150);
+      expect(carried.entities.costBasis).toBe(150);
+      expect(repeatsOld.entities.costBasis).toBeUndefined();
     });
   });
 

@@ -4,7 +4,11 @@ import {
   route,
   validateRouterOutput,
 } from "../../../src/routing/router.js";
-import type { RouterInputContext, RouterLlmClient } from "../../../src/routing/router-types.js";
+import type {
+  RememberedCostBasis,
+  RouterInputContext,
+  RouterLlmClient,
+} from "../../../src/routing/router-types.js";
 
 // User contract (#248): a cost basis the router returns reaches the answer only
 // when the router cites the user's own words for it, and those words state that
@@ -36,6 +40,16 @@ function outputFor(entities: Record<string, unknown>, workflow?: string): Router
 }
 
 type Turns = RouterInputContext["priorTurns"];
+
+/** The latest basis the user stated for a holding, as the session coordinator derives it. */
+function latestBasis(
+  symbol: string,
+  costBasis: number,
+  userTurns: string[],
+  source: { turn: number; span: string; kind: "per_share" },
+): RememberedCostBasis {
+  return { symbol, costBasis, source, userTurns };
+}
 
 async function basisFor(
   text: string,
@@ -475,21 +489,36 @@ describe("cost basis source spans: provenance that stands (#248)", () => {
     expect(result.entities.costBasis).toBeUndefined();
   });
 
-  it("keeps a basis from an earlier user turn when later turns restate no amount", async () => {
-    const result = await basisFor(
+  it("keeps an earlier-turn basis that is the latest one the user stated", async () => {
+    const opening = "I own 100 AAPL at $150. Covered call ideas?";
+    const priorTurns: Turns = [
+      { role: "user", text: opening },
+      { role: "assistant", text: "Here are AAPL covered calls." },
+    ];
+    const source = { turn: 0, span: "I own 100 AAPL at $150", kind: "per_share" as const };
+    const latest = { rememberedCostBases: [latestBasis("AAPL", 150, [opening], source)] };
+    const cited = await basisFor(
       "What about 2 weeks out?",
-      {
-        symbols: ["AAPL"],
-        costBasis: 150,
-        costBasisSource: { turn: 0, span: "I own 100 AAPL at $150", kind: "per_share" },
-      },
-      [
-        { role: "user", text: "I own 100 AAPL at $150. Covered call ideas?" },
-        { role: "assistant", text: "Here are AAPL covered calls." },
-      ],
+      { symbols: ["AAPL"], costBasis: 150, costBasisSource: source },
+      priorTurns,
+      latest,
+    );
+    const carried = await basisFor(
+      "What about 2 weeks out?",
+      { symbols: ["AAPL"] },
+      priorTurns,
+      latest,
+    );
+    const unremembered = await basisFor(
+      "What about 2 weeks out?",
+      { symbols: ["AAPL"], costBasis: 150, costBasisSource: source },
+      priorTurns,
     );
 
-    expect(result.entities.costBasis).toBe(150);
+    expect(cited.entities.costBasis).toBe(150);
+    expect(cited.entities.costBasisFrom).toBe("earlier_turn");
+    expect(carried.entities.costBasis).toBe(150);
+    expect(unremembered.entities.costBasis).toBeUndefined();
   });
 
   it("drops an earlier-turn basis once a later turn about the holding names another money amount", async () => {
@@ -512,26 +541,32 @@ describe("cost basis source spans: provenance that stands (#248)", () => {
     expect(result.entities.costBasis).toBeUndefined();
   });
 
-  it("keeps an earlier-turn basis when a later turn names only another holding's amount", async () => {
+  it("carries an earlier basis past a later turn that names only another holding's amount", async () => {
+    const opening = "I bought AAPL at $150.";
     const result = await basisFor(
       "Covered calls on AAPL please.",
-      {
-        symbols: ["AAPL"],
-        costBasis: 150,
-        costBasisSource: { turn: 0, span: "I bought AAPL at $150", kind: "per_share" },
-      },
+      { symbols: ["AAPL"] },
       [
-        { role: "user", text: "I bought AAPL at $150." },
+        { role: "user", text: opening },
         { role: "assistant", text: "Noted." },
         { role: "user", text: "I also bought MSFT at $300." },
         { role: "assistant", text: "Noted." },
       ],
+      {
+        rememberedCostBases: [
+          latestBasis("AAPL", 150, [opening, "I also bought MSFT at $300."], {
+            turn: 0,
+            span: "I bought AAPL at $150",
+            kind: "per_share",
+          }),
+        ],
+      },
     );
 
     expect(result.entities.costBasis).toBe(150);
   });
 
-  it("keeps a bare reply when no holding is named yet", async () => {
+  it("has no basis for a bare reply when no holding is named", async () => {
     const result = await basisFor(
       "$150",
       {
@@ -542,23 +577,14 @@ describe("cost basis source spans: provenance that stands (#248)", () => {
       [{ role: "assistant", text: "What was your purchase price?" }],
     );
 
-    expect(result.entities.costBasis).toBe(150);
+    expect(result.entities.costBasis).toBeUndefined();
   });
 
-  it("applies the later-turn rule when no holding is named", async () => {
+  it("checks a correction naming no ticker against the holding the user's turns name", async () => {
     const turns: Turns = [
-      { role: "user", text: "I paid $150 a share." },
+      { role: "user", text: "I paid $150 a share for AAPL." },
       { role: "assistant", text: "Noted." },
     ];
-    const stale = await basisFor(
-      "Actually 160 dollars. Covered calls?",
-      {
-        symbols: [],
-        costBasis: 150,
-        costBasisSource: { turn: 0, span: "$150", kind: "per_share" },
-      },
-      turns,
-    );
     const corrected = await basisFor(
       "Actually 160 dollars. Covered calls?",
       {
@@ -568,31 +594,56 @@ describe("cost basis source spans: provenance that stands (#248)", () => {
       },
       turns,
     );
+    const noHolding = await basisFor(
+      "Actually 160 dollars. Covered calls?",
+      {
+        symbols: [],
+        costBasis: 160,
+        costBasisSource: { turn: 2, span: "160 dollars", kind: "per_share" },
+      },
+      [
+        { role: "user", text: "I paid $150 a share." },
+        { role: "assistant", text: "Noted." },
+      ],
+    );
 
-    expect(stale.entities.costBasis).toBeUndefined();
     expect(corrected.entities.costBasis).toBe(160);
+    expect(corrected.entities.costBasisCitation?.symbol).toBe("AAPL");
+    expect(noHolding.entities.costBasis).toBeUndefined();
   });
 
-  it("reads a currency code in a later turn as a different amount, but not a held ticker", async () => {
+  it("stops a carry at a currency amount, but not at a held ticker or a restatement", async () => {
+    const opening = "I bought AAPL at $150.";
     const turns: Turns = [
-      { role: "user", text: "I bought AAPL at $150." },
+      { role: "user", text: opening },
       { role: "assistant", text: "Noted." },
     ];
-    const source = { turn: 0, span: "I bought AAPL at $150", kind: "per_share" };
+    const latest = {
+      rememberedCostBases: [
+        latestBasis("AAPL", 150, [opening], {
+          turn: 0,
+          span: "I bought AAPL at $150",
+          kind: "per_share",
+        }),
+      ],
+    };
     const currency = await basisFor(
       "Sorry, it was 160 EUR. Covered calls on AAPL?",
-      { symbols: ["AAPL"], costBasis: 150, costBasisSource: source },
+      { symbols: ["AAPL"] },
       turns,
+      latest,
     );
     const ticker = await basisFor(
       "I also hold 100 AMD. Covered calls on AAPL?",
-      { symbols: ["AAPL", "AMD"], costBasis: 150, costBasisSource: source },
+      { symbols: ["AAPL", "AMD"] },
       turns,
+      latest,
     );
     const restated = await basisFor(
       "Still $150 for AAPL. Covered calls?",
-      { symbols: ["AAPL"], costBasis: 150, costBasisSource: source },
+      { symbols: ["AAPL"] },
       turns,
+      latest,
     );
 
     expect(currency.entities.costBasis).toBeUndefined();
@@ -739,10 +790,13 @@ describe("cost basis source spans: number and symbol forms (#248)", () => {
   });
 
   it("checks the basis against symbols recovered from the prior turn", async () => {
+    const opening = "I bought 100 shares of NVDA at $400.";
+    const source = perShare(0, "NVDA at $400");
     const result = await basisFor(
       "what about 2 weeks out?",
-      { symbols: [], costBasis: 400, costBasisSource: perShare(0, "NVDA at $400") },
-      [{ role: "user", text: "I bought 100 shares of NVDA at $400." }],
+      { symbols: [], costBasis: 400, costBasisSource: source },
+      [{ role: "user", text: opening }],
+      { rememberedCostBases: [latestBasis("NVDA", 400, [opening], source)] },
     );
 
     expect(result.entities.symbols).toEqual(["NVDA"]);
@@ -1094,11 +1148,11 @@ describe("cost basis source spans: post-processing without router context (#248 
   });
 });
 
-describe("cost basis source spans: a correction inside the cited turn (#248 Codex)", () => {
+describe("cost basis source spans: a turn with several amounts (#248 Codex)", () => {
   const text = "I own AAPL; my cost basis is $100, but actually $150; covered calls?";
   const perShare = (span: string) => ({ turn: 0, span, kind: "per_share" });
 
-  it("drops the amount the user corrected later in the same turn", async () => {
+  it("keeps whichever amount the router cites: which one is the basis is its reading", async () => {
     const stale = await basisFor(text, {
       symbols: ["AAPL"],
       costBasis: 100,
@@ -1110,8 +1164,8 @@ describe("cost basis source spans: a correction inside the cited turn (#248 Code
       costBasisSource: perShare("my cost basis is $100, but actually $150"),
     });
 
-    expect(stale.entities.costBasis).toBeUndefined();
-    expect(spanWithCorrection.entities.costBasis).toBeUndefined();
+    expect(stale.entities.costBasis).toBe(100);
+    expect(spanWithCorrection.entities.costBasis).toBe(100);
   });
 
   it("keeps the last amount the turn states", async () => {
@@ -1124,14 +1178,14 @@ describe("cost basis source spans: a correction inside the cited turn (#248 Code
     expect(result.entities.costBasis).toBe(150);
   });
 
-  it("drops a basis followed by a quote of the same holding (fail-safe)", async () => {
+  it("keeps a basis followed by a quote of the same holding", async () => {
     const result = await basisFor("I bought AAPL at $100, now trading at $190. Covered calls?", {
       symbols: ["AAPL"],
       costBasis: 100,
       costBasisSource: perShare("I bought AAPL at $100"),
     });
 
-    expect(result.entities.costBasis).toBeUndefined();
+    expect(result.entities.costBasis).toBe(100);
   });
 
   it("keeps a basis followed by another holding's amount", async () => {
@@ -1236,7 +1290,7 @@ describe("cost basis source spans: scope comes from user turns only (#248)", () 
     expect(result.entities.costBasis).toBe(140);
   });
 
-  it("drops a correction that names the old amount after the new one (positional fail-safe)", async () => {
+  it("keeps a correction that names the old amount after the new one", async () => {
     const result = await basisFor(
       "Actually, my cost basis is $140 a share, not $160.",
       {
@@ -1247,6 +1301,6 @@ describe("cost basis source spans: scope comes from user turns only (#248)", () 
       priorTurns,
     );
 
-    expect(result.entities.costBasis).toBeUndefined();
+    expect(result.entities.costBasis).toBe(140);
   });
 });
