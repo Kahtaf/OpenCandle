@@ -1,0 +1,1 @@
+A cost basis you correct in a later message ("Actually, it is $150"), give as a total purchase price for a share count, spell out in words, or average across purchase lots is now used, while a basis taken from the assistant's text, another holding, or a value you have since corrected is dropped and reported as not provided.
