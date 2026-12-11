@@ -680,12 +680,17 @@ const OPTIONS_WORKFLOW = "options_screener";
 
 /**
  * The latest recorded options recommendation: its primary contract, or null
- * for a recorded no-contract decision. Undefined when there is no record, or
- * when the latest record's primary is malformed (treated as no record).
+ * for a recorded no-contract decision, and when it was recorded. Undefined
+ * when there is no record, or when the latest record's primary is malformed
+ * (treated as no record).
  */
-function latestRecommendationRecord(
-  trace: EvalTrace,
-): { primary: RecommendedOptionContract | null; noContractReason?: string } | undefined {
+export function latestRecommendationRecord(trace: EvalTrace):
+  | {
+      primary: RecommendedOptionContract | null;
+      noContractReason?: string;
+      recordedAt: string;
+    }
+  | undefined {
   const entry = (trace.customEntries ?? [])
     .filter((candidate) => candidate.customType === OPTION_RECOMMENDATION_ENTRY)
     .at(-1);
@@ -694,6 +699,7 @@ function latestRecommendationRecord(
   if (data?.primary === null) {
     return {
       primary: null,
+      recordedAt: entry.timestamp,
       ...(typeof data.noContractReason === "string"
         ? { noContractReason: data.noContractReason }
         : {}),
@@ -705,7 +711,10 @@ function latestRecommendationRecord(
     (type === "put" || type === "call") &&
     typeof strike === "number" &&
     typeof expiry === "string"
-    ? { primary: { role: "primary", underlying, type, strike, expiry } }
+    ? {
+        primary: { role: "primary", underlying, type, strike, expiry },
+        recordedAt: entry.timestamp,
+      }
     : undefined;
 }
 
