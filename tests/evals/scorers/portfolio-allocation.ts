@@ -121,7 +121,7 @@ function resolvedPortfolioConstraints(trace: EvalTrace): PortfolioOutputConstrai
  * The run's tool calls as the workflow runtime captures them, so the scorer
  * reads holdings, prices, and asset mixes exactly as the validator does.
  */
-function traceValidationContext(trace: EvalTrace): PromptValidationContext {
+export function traceValidationContext(trace: EvalTrace): PromptValidationContext {
   const entries = trace.toolCalls.flatMap((call, index) => {
     const result = isRecord(call.result) ? call.result : {};
     return [

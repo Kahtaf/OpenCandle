@@ -212,6 +212,11 @@ function scoreDimension(
     }
   }
 
+  for (const check of dimension.requiredTraceChecks ?? []) {
+    const failure = check.failure(context, text);
+    if (failure !== undefined) issues.push(`${check.name}: ${failure}`);
+  }
+
   for (const pattern of dimension.forbiddenPatterns ?? []) {
     if (pattern.test(text)) {
       issues.push(`forbidden pattern ${pattern}`);
