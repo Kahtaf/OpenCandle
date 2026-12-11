@@ -3,6 +3,7 @@ import type {
   ProductDimensionResult,
   ProductEvalCase,
   ProductEvalCaseResult,
+  ProductEvalContext,
   ProductEvalDimension,
   ProductEvalDimensionBucket,
   ProductEvalReport,
@@ -19,12 +20,15 @@ export function scoreProductEvalCase(
   const assertionDimensions = dimensionsFromAssertions(evalCase);
   const dimensions = [...assertionDimensions, ...evalCase.dimensions];
   const results = dimensions.map((dimension) => scoreDimension(dimension, trace, evalCase));
-  const totalWeight = results.reduce((sum, result) => sum + result.weight, 0);
+  // A not-applicable dimension had nothing to grade: it is left out of the
+  // weighted score and the pass count rather than counted as a pass.
+  const graded = results.filter((result) => result.status !== "not_applicable");
+  const totalWeight = graded.reduce((sum, result) => sum + result.weight, 0);
   const weightedScore =
     totalWeight > 0
-      ? results.reduce((sum, result) => sum + result.score * result.weight, 0) / totalWeight
+      ? graded.reduce((sum, result) => sum + result.score * result.weight, 0) / totalWeight
       : 1;
-  const failedDimensions = results.filter((result) => !result.passed);
+  const failedDimensions = results.filter((result) => result.status === "failed");
   const mandatoryFailure = failedDimensions.some((result) => result.mandatory);
 
   return {
@@ -32,11 +36,12 @@ export function scoreProductEvalCase(
     family: evalCase.family,
     prompt: evalCase.prompt,
     score: weightedScore,
-    // Every emitted dimension must pass: a non-mandatory dimension (for
+    // Every graded dimension must pass: a non-mandatory dimension (for
     // example evidence_use or missing_data_honesty) can fail while the weighted
     // score still clears the threshold, and that partial failure must block.
-    // `mandatoryFailure` is retained as the diagnostic subtype.
-    passed: weightedScore >= PASS_THRESHOLD && failedDimensions.length === 0,
+    // At least one dimension must have been graded. `mandatoryFailure` is
+    // retained as the diagnostic subtype.
+    passed: graded.length > 0 && weightedScore >= PASS_THRESHOLD && failedDimensions.length === 0,
     mandatoryFailure,
     dimensions: results,
     trace,
@@ -62,8 +67,13 @@ export function summarizeProductEvalResults(
     byFamily[result.family] = bucket;
 
     for (const dimension of result.dimensions) {
-      const dimensionBucket = byDimension[dimension.id] ?? { passed: 0, failed: 0 };
-      if (dimension.passed) dimensionBucket.passed += 1;
+      const dimensionBucket = byDimension[dimension.id] ?? {
+        passed: 0,
+        failed: 0,
+        notApplicable: 0,
+      };
+      if (dimension.status === "not_applicable") dimensionBucket.notApplicable += 1;
+      else if (dimension.status === "passed") dimensionBucket.passed += 1;
       else dimensionBucket.failed += 1;
       byDimension[dimension.id] = dimensionBucket;
     }
@@ -71,6 +81,12 @@ export function summarizeProductEvalResults(
 
   return {
     caseCount: results.length,
+    notApplicable: results.reduce(
+      (count, result) =>
+        count +
+        result.dimensions.filter((dimension) => dimension.status === "not_applicable").length,
+      0,
+    ),
     aggregate,
     passed: results.filter((result) => result.passed).length,
     failed: results.filter((result) => !result.passed).length,
@@ -122,6 +138,20 @@ function scoreDimension(
   evalCase: ProductEvalCase,
 ): ProductDimensionResult {
   const text = getVisibleText(trace);
+  const context: ProductEvalContext = { trace, evalCase };
+  const notApplicable = dimension.notApplicableWhen?.(context);
+  if (notApplicable !== undefined) {
+    return {
+      id: dimension.id,
+      description: dimension.description,
+      status: "not_applicable",
+      passed: false,
+      score: 0,
+      weight: dimension.weight ?? 1,
+      mandatory: dimension.mandatory ?? false,
+      message: `not applicable: ${notApplicable}`,
+    };
+  }
   const issues: string[] = [];
 
   if (dimension.expectedWorkflow && trace.classification.workflow !== dimension.expectedWorkflow) {
@@ -171,13 +201,13 @@ function scoreDimension(
   }
 
   for (const pattern of dimension.requiredPatterns ?? []) {
-    if (!pattern.test(text) && !passesFamilyAwareDimension(dimension.id, evalCase, trace, text)) {
+    if (!pattern.test(text) && !passesFamilyAwareDimension(dimension.id, context, text)) {
       issues.push(`missing pattern ${pattern}`);
     }
   }
 
   for (const check of dimension.requiredTextChecks ?? []) {
-    if (!check.test(text) && !passesFamilyAwareDimension(dimension.id, evalCase, trace, text)) {
+    if (!check.test(text, context) && !passesFamilyAwareDimension(dimension.id, context, text)) {
       issues.push(`missing ${check.name}`);
     }
   }
@@ -191,6 +221,7 @@ function scoreDimension(
   return {
     id: dimension.id,
     description: dimension.description,
+    status: issues.length === 0 ? "passed" : "failed",
     passed: issues.length === 0,
     score: issues.length === 0 ? 1 : 0,
     weight: dimension.weight ?? 1,
@@ -201,13 +232,9 @@ function scoreDimension(
 
 function passesFamilyAwareDimension(
   dimensionId: string,
-  evalCase: ProductEvalCase,
-  trace: EvalTrace,
+  { evalCase, trace }: ProductEvalContext,
   text: string,
 ): boolean {
-  if (dimensionId === "missing_data_honesty") {
-    return !trace.toolCalls.some(toolCallIsUnavailable);
-  }
   if (dimensionId === "direct_answer" && evalCase.family === "compare_assets") {
     return /\b(?:preferred|more suitable|less suitable|more attractive|less attractive|more resilient|less resilient|better hedge|stronger choice|weaker choice|positioned as|favou?rs?|outperforms?|better suited)\b/i.test(
       text,
@@ -405,13 +432,6 @@ function missingSourceDivergence(text: string): boolean {
   return /\b(?:sentiment|signal|sample|data|sources?)\b[^.!?]{0,80}\b(?:may|might|could|can|would)\s+(?:differ|diverge|vary)\s+from\b[^.!?]{0,30}\b(?:other|available|remaining)\s+sources?\b/i.test(
     text,
   );
-}
-
-function toolCallIsUnavailable(call: EvalTrace["toolCalls"][number]): boolean {
-  if (call.isError === true) return true;
-  if (!isRecord(call.result)) return false;
-  const status = typeof call.result.status === "string" ? call.result.status.toLowerCase() : "";
-  return ["error", "failed", "unavailable", "rate_limited", "timed_out"].includes(status);
 }
 
 function getVisibleText(trace: EvalTrace): string {

@@ -16,6 +16,20 @@ import type {
 import type { EvalTrace } from "../../evals/types.js";
 import sentimentEvidenceShortfall from "../../fixtures/evals/sentiment-evidence-shortfall.json";
 
+// A get_sentiment_summary call with the structured aggregate the saved answers
+// cite, so evidence_use has a named tool value to check them against.
+function aiSentimentSummary(score: number): EvalTrace["toolCalls"][number] {
+  return {
+    name: "get_sentiment_summary",
+    args: { query: "AI stocks" },
+    result: {
+      content: [{ type: "text", text: `**Aggregate:** +${score.toFixed(2)} (Leaning Bullish)` }],
+      details: { insight: { label: "Leaning Bullish", score, sampleSize: 137 } },
+    },
+    isError: false,
+  };
+}
+
 function makeTrace(overrides: Partial<EvalTrace> = {}): EvalTrace {
   return {
     prompt: "test prompt",
@@ -61,6 +75,7 @@ function reportFixture(input: {
     generatedAt: "2026-07-05T00:00:00.000Z",
     aggregate: input.caseCount > 0 ? input.passed / input.caseCount : 0,
     caseCount: input.caseCount,
+    notApplicable: 0,
     passed: input.passed,
     failed: input.failed,
     byFamily: {},
@@ -251,9 +266,15 @@ describe("product eval scoring", () => {
       singleAssetCase,
       makeTrace({
         classification: { ...makeTrace().classification, workflow: "single_asset_analysis" },
-        toolCalls: [{ name: "get_stock_quote", args: { symbol: "NVDA" } }],
+        toolCalls: [
+          {
+            name: "get_stock_quote",
+            args: { symbol: "NVDA" },
+            result: { content: [], details: { symbol: "NVDA", price: 155.46 } },
+          },
+        ],
         text:
-          "Hold NVDA rather than add aggressively here. Price momentum and earnings evidence are mixed, " +
+          "Hold NVDA rather than add aggressively here. NVDA trades at $155.46. Price momentum and earnings evidence are mixed, " +
           "so I would prefer waiting for a better entry while watching downside risk.",
       }),
     );
@@ -523,12 +544,14 @@ describe("product eval scoring", () => {
       }),
     );
 
+    // A clean run gives the dimension nothing to grade: it is not applicable,
+    // never an automatic pass (maintainer decision on #204).
     expect(
-      available.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.passed,
-    ).toBe(true);
+      available.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.status,
+    ).toBe("not_applicable");
     expect(
-      unavailable.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.passed,
-    ).toBe(false);
+      unavailable.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.status,
+    ).toBe("failed");
   });
 
   it("does not count a commitment heading alone as a direct answer", () => {
@@ -870,7 +893,7 @@ describe("product eval scoring", () => {
     const result = scoreProductEvalCase(
       sentimentCase,
       makeTrace({
-        toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
+        toolCalls: [aiSentimentSummary(0.07)],
         // Verbatim 2026-09-25 live answer preserved in
         // validation-output/sentiment-failed-answer.txt. risk_framing previously
         // failed on the generic keyword pattern alone even though the answer
@@ -894,7 +917,7 @@ describe("product eval scoring", () => {
     expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
       true,
     );
-    expect(result.dimensions.every((dimension) => dimension.passed)).toBe(true);
+    expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
 
@@ -1188,7 +1211,7 @@ describe("product eval scoring", () => {
     const result = scoreProductEvalCase(
       sentimentCase,
       makeTrace({
-        toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
+        toolCalls: [aiSentimentSummary(0.1)],
         // Verbatim live answer preserved in
         // validation-output/sentiment-data-quality.txt.
         text:
@@ -1206,7 +1229,7 @@ describe("product eval scoring", () => {
     expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
       true,
     );
-    expect(result.dimensions.every((dimension) => dimension.passed)).toBe(true);
+    expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
 
@@ -1219,7 +1242,7 @@ describe("product eval scoring", () => {
     const result = scoreProductEvalCase(
       sentimentCase,
       makeTrace({
-        toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
+        toolCalls: [aiSentimentSummary(0.07)],
         // Verbatim live answer preserved in
         // validation-output/sentiment-source-divergence.txt.
         text:
@@ -1237,7 +1260,7 @@ describe("product eval scoring", () => {
     expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
       true,
     );
-    expect(result.dimensions.every((dimension) => dimension.passed)).toBe(true);
+    expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
 

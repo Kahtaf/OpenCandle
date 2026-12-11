@@ -41,3 +41,19 @@ export function productEvalExitCode(report: ProductEvalExitInput): number {
 
   return consistent && report.failed === 0 ? 0 : 1;
 }
+
+/** Console summary lines for a product eval report. */
+export function formatProductEvalSummary(report: ProductEvalReport, outputPath: string): string[] {
+  const notApplicable = Object.entries(report.byDimension)
+    .filter(([, bucket]) => bucket.notApplicable > 0)
+    .map(([id, bucket]) => `${id} ${bucket.notApplicable}`);
+  return [
+    "--- Product Eval Summary ---",
+    `Cases: ${report.caseCount}`,
+    `Aggregate: ${(report.aggregate * 100).toFixed(1)}%`,
+    `Passed: ${report.passed}`,
+    `Failed: ${report.failed}`,
+    `Not applicable dimensions: ${report.notApplicable}${notApplicable.length > 0 ? ` (${notApplicable.join(", ")})` : ""}`,
+    `Report: ${outputPath}`,
+  ];
+}

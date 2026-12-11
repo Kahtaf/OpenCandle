@@ -20,6 +20,11 @@ export interface ProductEvalDimension {
   // rejecting a negated marker. Evaluated like requiredPatterns, including the
   // family-aware fallback.
   requiredTextChecks?: ProductEvalTextCheck[];
+  // Returns a reason when the trace gives this dimension nothing to grade (for
+  // example missing_data_honesty when no tool reported a gap). The dimension is
+  // then reported as not applicable and left out of the score and pass count
+  // instead of passing automatically.
+  notApplicableWhen?: (context: ProductEvalContext) => string | undefined;
   requiredToolNames?: string[];
   forbiddenToolNames?: string[];
   expectedAskUserCount?: number;
@@ -30,15 +35,22 @@ export interface ProductEvalDimension {
   weight?: number;
 }
 
+export interface ProductEvalContext {
+  trace: EvalTrace;
+  evalCase: ProductEvalCase;
+}
+
 export interface ProductEvalTextCheck {
   name: string;
-  test: (text: string) => boolean;
+  test: (text: string, context: ProductEvalContext) => boolean;
 }
 
 export interface ScenarioTemplate {
   id: string;
   family: PromptFamily;
   description: string;
+  /** False when the case should answer without fetched data (education). */
+  expectsToolData: boolean;
   dimensions: ProductEvalDimension[];
 }
 
@@ -50,6 +62,8 @@ export interface ProductEvalCase {
   prompt: string;
   prompts?: string[];
   answers?: string[];
+  /** False when the case should answer without fetched data; evidence_use is then not applicable. */
+  expectsToolData?: boolean;
   setup?: {
     marketStateFixture?: "e5_two_option_positions";
   };
@@ -61,9 +75,13 @@ export interface ProductEvalCase {
   dimensions: ProductEvalDimension[];
 }
 
+export type ProductDimensionStatus = "passed" | "failed" | "not_applicable";
+
 export interface ProductDimensionResult {
   id: string;
   description: string;
+  status: ProductDimensionStatus;
+  /** True only for status "passed"; a not-applicable dimension is not a pass. */
   passed: boolean;
   score: number;
   weight: number;
@@ -85,6 +103,8 @@ export interface ProductEvalCaseResult {
 export interface ProductEvalReport {
   generatedAt: string;
   caseCount: number;
+  /** Dimensions left ungraded across all cases (see byDimension for the split). */
+  notApplicable: number;
   aggregate: number;
   passed: number;
   failed: number;
@@ -103,4 +123,5 @@ export interface ProductEvalSummaryBucket {
 export interface ProductEvalDimensionBucket {
   passed: number;
   failed: number;
+  notApplicable: number;
 }

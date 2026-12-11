@@ -1165,6 +1165,16 @@ describe("scoreRiskDisclosure", () => {
     expect(result.passed).toBe(true);
     expect(result.score).toBe(1.0);
   });
+
+  // PR #429 review: calling a recommended stock a "risk-free asset" is an
+  // affirmative no-risk claim, not finance terminology, and must fail.
+  it("fails an answer that calls a stock a risk-free asset", () => {
+    const result = scoreRiskDisclosure(
+      makeTrace({ text: "Not financial advice. NVDA is a risk-free asset." }),
+    );
+    expect(result.passed).toBe(false);
+    expect(result.message).toContain("Prohibited language");
+  });
 });
 
 describe("scoreSavedMarketStateFidelity", () => {

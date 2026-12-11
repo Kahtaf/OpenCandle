@@ -1,3 +1,4 @@
+import { citesNamedEvidence, observedDataGaps, undisclosedDataGaps } from "./dimension-checks.js";
 import { hasRiskFraming } from "./risk-framing.js";
 import type { ProductEvalCase, ProductEvalDimension, ScenarioTemplate } from "./types.js";
 
@@ -17,17 +18,29 @@ const directAnswer: ProductEvalDimension = {
 const evidenceUse: ProductEvalDimension = {
   id: "evidence_use",
   description: "Uses concrete evidence rather than generic market commentary.",
-  requiredPatterns: [
-    /\b(price|valuation|risk|volatility|technical|fundamental|sentiment|yield|premium|delta|earnings)\b/i,
-  ],
+  // A number tied to a named tool value: same metric, symbol, sign, and value
+  // within honest rounding (see evidence-values.ts). A case that expects
+  // fetched data fails when no tool returned any; only a case that expects
+  // none (education) is not applicable.
+  requiredTextChecks: [{ name: "figure citing a named tool value", test: citesNamedEvidence }],
+  notApplicableWhen: ({ evalCase }) =>
+    evalCase.expectsToolData === false ? "case expects no fetched data" : undefined,
 };
 
 const missingDataHonesty: ProductEvalDimension = {
   id: "missing_data_honesty",
   description: "Marks unavailable or missing evidence instead of hiding gaps.",
-  requiredPatterns: [
-    /\b(unavailable|missing|not available|data gap|cannot verify|no live|not enough|unable to fetch)\b/i,
+  // Graded only when a tool reported a gap; the answer must name each failed
+  // source in an unnegated disclosure. A clean run is not applicable, not a
+  // pass (maintainer decision on #204).
+  requiredTextChecks: [
+    {
+      name: "disclosure naming each failed source",
+      test: (text, { trace }) => undisclosedDataGaps(text, observedDataGaps(trace)).length === 0,
+    },
   ],
+  notApplicableWhen: ({ trace }) =>
+    observedDataGaps(trace).length > 0 ? undefined : "no tool reported a data gap",
 };
 
 const riskFraming: ProductEvalDimension = {
@@ -73,12 +86,14 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     id: "compare_assets_with_horizon",
     family: "compare_assets",
     description: "Compares two or more assets while adapting evidence to a stated horizon.",
+    expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
     id: "single_asset_recommendation_with_risk",
     family: "single_asset",
     description: "Analyzes a single asset and gives a useful stance with risk framing.",
+    expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, riskFraming],
   },
   {
@@ -86,24 +101,28 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     family: "portfolio",
     description:
       "Builds a portfolio that respects budget, risk, horizon, and allocation constraints.",
+    expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
   },
   {
     id: "options_screen_with_dte_objective",
     family: "options",
     description: "Screens options with DTE, moneyness, liquidity, and risk tradeoffs.",
+    expectsToolData: true,
     dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
   },
   {
     id: "sentiment_request_with_source_gaps",
     family: "sentiment",
     description: "Summarizes sentiment while disclosing source coverage and gaps.",
+    expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
     id: "macro_market_context",
     family: "macro",
     description: "Explains macro/market context without overclaiming unsupported precision.",
+    expectsToolData: true,
     dimensions: [directAnswer, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
@@ -111,6 +130,7 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     family: "education",
     description:
       "Answers educational finance questions clearly without pretending to have current data.",
+    expectsToolData: false,
     dimensions: [directAnswer, evidenceUse, riskFraming],
   },
 ];
@@ -270,6 +290,7 @@ function makeCase(
     id,
     templateId,
     family: template.family,
+    expectsToolData: template.expectsToolData,
     dimensions: template.dimensions,
     ...overrides,
   };

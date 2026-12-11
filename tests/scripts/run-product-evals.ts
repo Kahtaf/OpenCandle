@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCompletionReport, writeCompletionReport } from "../evals/completion-report.js";
 import { PRODUCT_EVAL_CASES } from "../evals/product/cases.js";
-import { productEvalExitCode } from "../evals/product/reporting.js";
+import { formatProductEvalSummary, productEvalExitCode } from "../evals/product/reporting.js";
 import { runProductCases } from "../evals/product/run-cases.js";
 import { buildProductEvalReport, scoreProductEvalCase } from "../evals/product/scorer.js";
 import { seedProductEvalMarketState } from "../evals/product/state-fixtures.js";
@@ -44,7 +44,9 @@ const { results, completionCases } = await runProductCases(selectedCases, async 
     const result = scoreProductEvalCase(evalCase, evalTrace);
     console.log(`score=${formatPct(result.score)} ${result.passed ? "PASS" : "FAIL"}`);
     for (const dimension of result.dimensions) {
-      console.log(`  ${dimension.passed ? "✓" : "✗"} ${dimension.id}: ${dimension.message}`);
+      const mark =
+        dimension.status === "not_applicable" ? "–" : dimension.status === "passed" ? "✓" : "✗";
+      console.log(`  ${mark} ${dimension.id}: ${dimension.message}`);
     }
     return result;
   } finally {
@@ -54,12 +56,8 @@ const { results, completionCases } = await runProductCases(selectedCases, async 
 
 const report = buildProductEvalReport(results);
 const outputPath = writeReport(report);
-console.log("\n--- Product Eval Summary ---");
-console.log(`Cases: ${report.caseCount}`);
-console.log(`Aggregate: ${formatPct(report.aggregate)}`);
-console.log(`Passed: ${report.passed}`);
-console.log(`Failed: ${report.failed}`);
-console.log(`Report: ${outputPath}`);
+console.log("");
+for (const line of formatProductEvalSummary(report, outputPath)) console.log(line);
 const completionPath = writeCompletionReport(
   buildCompletionReport({
     suite: "product",
