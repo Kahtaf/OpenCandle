@@ -4,6 +4,7 @@ import {
   formatPortfolioSummary,
   formatWatchlistSummary,
 } from "../../src/market-state/summaries.js";
+import { attachedBlock } from "../../src/runtime/attached-input.js";
 
 export interface ChatRunImageInput {
   data: string;
@@ -132,7 +133,7 @@ export function buildDispatchedPromptFromState(
         `${EMPTY_ATTACHMENT_REASON[attachment.kind]} Remove it from your message and send again.`,
       );
     }
-    return `[Attached by user — ${attachment.kind}]\n${lines.join("\n")}`;
+    return attachedBlock(attachment.kind, lines);
   });
   const dispatched = [parsed.prompt, ...blocks].join("\n\n");
   if (dispatched.length > MAX_DISPATCHED_PROMPT_LENGTH) {

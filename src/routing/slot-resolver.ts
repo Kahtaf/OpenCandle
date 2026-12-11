@@ -7,6 +7,7 @@ import type {
   SlotResolution,
   SlotSource,
 } from "./types.js";
+import { optionUnderlying } from "./workflow-entities.js";
 
 interface Preferences {
   riskProfile?: string;
@@ -156,7 +157,7 @@ export function resolveOptionsScreenerSlots(
 
   // Symbol: required, no default
   let symbol = "";
-  const requestedUnderlying = entities.heldSymbol ?? entities.symbols[0];
+  const requestedUnderlying = optionUnderlying(entities);
   if (requestedUnderlying) {
     symbol = requestedUnderlying;
     sources.symbol = "user";
@@ -201,7 +202,14 @@ export function resolveOptionsScreenerSlots(
   if (liquidity.source === "default") defaultsUsed.push("liquidityMinimum");
 
   if (entities.optionStrategy) sources.optionStrategy = "user";
-  if (entities.costBasis !== undefined) sources.costBasis = "user";
+  if (entities.costBasis !== undefined) {
+    sources.costBasis =
+      entities.costBasisFrom === "saved_position"
+        ? "memory"
+        : entities.costBasisFrom === "earlier_turn"
+          ? "prior_context"
+          : "user";
+  }
   if (entities.shareQuantity !== undefined) sources.shareQuantity = "user";
   if (entities.catalystSymbols !== undefined) sources.catalystSymbols = "user";
 

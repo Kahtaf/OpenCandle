@@ -297,6 +297,18 @@ describe("resolveOptionsScreenerSlots", () => {
     expect(result.sources.costBasis).toBe("user");
   });
 
+  it("labels a saved position's cost basis as memory, not user (#248)", () => {
+    const result = resolveOptionsScreenerSlots({
+      symbols: ["MSFT"],
+      optionStrategy: "covered_call",
+      costBasis: 100,
+      costBasisFrom: "saved_position",
+    });
+
+    expect(result.resolved.costBasis).toBe(100);
+    expect(result.sources.costBasis).toBe("memory");
+  });
+
   it("infers bearish direction and share quantity for protective-put hedges", () => {
     const result = resolveOptionsScreenerSlots({
       symbols: ["NVDA"],

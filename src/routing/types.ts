@@ -27,8 +27,39 @@ export interface ExtractedEntities {
   heldSymbol?: string;
   catalystSymbols?: string[];
   costBasis?: number;
+  /** Router only: the user's words the cost basis came from, checked before the basis is kept. */
+  costBasisSource?: CostBasisSource;
+  /**
+   * Where a cost basis came from when it was not cited this turn: the saved
+   * portfolio position, or a basis the user stated on an earlier turn.
+   */
+  costBasisFrom?: "saved_position" | "earlier_turn";
+  /**
+   * Router only: the holding a kept cost basis is for and the user's words it
+   * was cited from, so a later turn can carry it forward after checking it again.
+   */
+  costBasisCitation?: CostBasisCitation;
   shareQuantity?: number;
   compareMetrics?: string[];
+}
+
+/**
+ * Where the router says a cost basis came from: an exact span of one user turn
+ * (`turn` indexes the prior turns, oldest first, then the current turn) and how
+ * the span states it: a per-share price, a total paid for `quantity` shares, or
+ * `lots` averaged by share count.
+ */
+export type CostBasisSource = { turn: number; span: string } & (
+  | { kind: "per_share" }
+  | { kind: "total"; quantity: number }
+  | { kind: "lots"; lots: Array<{ quantity: number; price: number }> }
+);
+
+/** The holding a kept cost basis is for, the user's words of the cited turn, and the cited source. */
+export interface CostBasisCitation {
+  symbol: string;
+  text: string;
+  source: CostBasisSource;
 }
 
 /**

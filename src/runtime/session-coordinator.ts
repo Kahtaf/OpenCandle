@@ -31,8 +31,11 @@ import { extractPreferences } from "../memory/preference-extractor.js";
 import type { MemoryEntry } from "../memory/types.js";
 import { type FallbackContext, PromptContextBuilder } from "../prompts/context-builder.js";
 import type { SymbolValidationCache } from "../prompts/symbol-preflight.js";
-import type { RouterRouteKind } from "../routing/router-types.js";
+import { parseCostBasisSource } from "../routing/router.js";
+import type { RememberedCostBasis, RouterRouteKind } from "../routing/router-types.js";
 import type { ResolvedTurnContext } from "../routing/turn-context.js";
+import type { CostBasisCitation } from "../routing/types.js";
+import { typedInput } from "./attached-input.js";
 import { dcfCurrencyDisclosure, latestDcfOutcomes } from "./dcf-currency-notice.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
@@ -409,6 +412,18 @@ export class SessionCoordinator {
    *   which only `type === "text"` blocks contribute.
    * - Drop entries whose resulting text is empty or whitespace-only
    *   (handles aborted assistant turns and tool-only assistant turns).
+   * - User turns are the user's own words: a turn a workflow transform
+   *   expanded reads its `opencandle-user-input` original (written before or
+   *   right after the expanded message), and a workflow's later step prompts
+   *   are skipped. A step prompt is a user message inside an
+   *   `opencandle-workflow` run that no input-hook record precedes; the input
+   *   hook writes router records or an original-input marker before every
+   *   message the user typed. A marker written before its message is dropped
+   *   when a stopped run (`opencandle-run-cancelled`) or an answer comes
+   *   before any user message.
+   * - Consecutive assistant messages collapse to the last, the turn's answer,
+   *   so a workflow's step outputs cannot push the user's turn out of the
+   *   window.
    * - Slice to the last `max` qualifying entries.
    *
    * Privacy note: conversational text in priorTurns is NOT filtered by
@@ -420,38 +435,47 @@ export class SessionCoordinator {
     sessionManager: ReadonlySessionManager,
     max = 5,
   ): Array<{ role: "user" | "assistant"; text: string }> {
-    const branch = sessionManager.getBranch();
-    const turns: Array<{ role: "user" | "assistant"; text: string }> = [];
+    return conversationTurns(sessionManager).slice(-max);
+  }
 
-    for (const entry of branch) {
-      if (entry.type !== "message") continue;
-      const msg = (entry as SessionEntry & { type: "message" }).message;
-      if (!msg || typeof msg !== "object") continue;
-      const role = (msg as { role?: unknown }).role;
-      if (role !== "user" && role !== "assistant") continue;
-
-      const rawContent = (msg as { content?: unknown }).content;
-      let text = "";
-      if (typeof rawContent === "string") {
-        text = rawContent;
-      } else if (Array.isArray(rawContent)) {
-        for (const block of rawContent) {
-          if (
-            block &&
-            typeof block === "object" &&
-            (block as { type?: unknown }).type === "text" &&
-            typeof (block as { text?: unknown }).text === "string"
-          ) {
-            text += (block as { text: string }).text;
-          }
-        }
+  /**
+   * Per holding, the latest cost basis the router kept in this session from
+   * the user's words (#248). Re-derived from the session branch's
+   * `opencandle-router` records on every turn, so a reload of the session
+   * finds the same bases and another session finds none. A basis whose cited
+   * words are no longer a user turn on the branch is forgotten; the session's
+   * user turns come along so the router can check the basis again before
+   * carrying it.
+   */
+  buildRememberedCostBases(sessionManager: ReadonlySessionManager): RememberedCostBasis[] {
+    // The typed words, the same representation the router cites.
+    const userTexts = conversationTurns(sessionManager)
+      .filter(({ role }) => role === "user")
+      .map(({ text }) => typedInput(text));
+    const latest = new Map<string, { costBasis: number; citation: CostBasisCitation }>();
+    for (const entry of sessionManager.getBranch()) {
+      if (entry.type !== "custom") continue;
+      if ((entry as { customType?: unknown }).customType !== "opencandle-router") continue;
+      const entities = (entry as { data?: { output?: { entities?: Record<string, unknown> } } })
+        .data?.output?.entities;
+      const costBasis = entities?.costBasis;
+      const citation = parseCitation(entities?.costBasisCitation);
+      if (typeof costBasis === "number" && costBasis > 0 && citation) {
+        latest.set(citation.symbol, { costBasis, citation });
       }
-
-      if (text.trim().length === 0) continue;
-      turns.push({ role, text });
     }
-
-    return turns.slice(-max);
+    return [...latest.values()].flatMap(({ costBasis, citation }) => {
+      const at = userTexts.lastIndexOf(citation.text);
+      if (at < 0) return [];
+      return [
+        {
+          symbol: citation.symbol,
+          costBasis,
+          source: { ...citation.source, turn: at },
+          userTurns: userTexts,
+        },
+      ];
+    });
   }
 
   /**
@@ -470,10 +494,18 @@ export class SessionCoordinator {
       createdAt: string;
     }>;
     priorTurns: Array<{ role: "user" | "assistant"; text: string }>;
+    rememberedCostBases: RememberedCostBasis[];
   } {
     const priorTurns = this.buildPriorTurns(sessionManager);
+    const rememberedCostBases = this.buildRememberedCostBases(sessionManager);
     if (!this.storage) {
-      return { profileSnapshot: {}, portfolioPositions: [], recentWorkflowRuns: [], priorTurns };
+      return {
+        profileSnapshot: {},
+        portfolioPositions: [],
+        recentWorkflowRuns: [],
+        priorTurns,
+        rememberedCostBases,
+      };
     }
     const prefs = this.storage.getPreferencesByNamespace("global");
     const profileSnapshot: Record<string, unknown> = {};
@@ -502,7 +534,13 @@ export class SessionCoordinator {
           currency: lot.currency,
         }))
       : [];
-    return { profileSnapshot, portfolioPositions, recentWorkflowRuns: runs, priorTurns };
+    return {
+      profileSnapshot,
+      portfolioPositions,
+      recentWorkflowRuns: runs,
+      priorTurns,
+      rememberedCostBases,
+    };
   }
 
   retrieveMemoryForRoute(
@@ -1604,4 +1642,110 @@ function shouldIncludeSavedMarketStateContext(
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Every user/assistant turn on the branch, oldest first; see `buildPriorTurns` for the rules. */
+function conversationTurns(
+  sessionManager: ReadonlySessionManager,
+): Array<{ role: "user" | "assistant"; text: string }> {
+  const branch = sessionManager.getBranch();
+  const turns: Array<{ role: "user" | "assistant"; text: string }> = [];
+  let inWorkflow = false;
+  let typedByUser = false;
+  let pendingOriginal: string | undefined;
+  let previous: SessionEntry | undefined;
+  let previousUserTurn: { role: "user"; text: string } | undefined;
+
+  for (const entry of branch) {
+    const prior = previous;
+    previous = entry;
+    if (entry.type === "custom") {
+      const customType = (entry as { customType?: unknown }).customType;
+      if (customType === "opencandle-user-input") {
+        const original = (entry as { data?: { original?: unknown } }).data?.original;
+        if (typeof original !== "string" || original.trim().length === 0) continue;
+        const followsUserMessage =
+          prior?.type === "message" &&
+          (prior as SessionEntry & { type: "message" }).message?.role === "user";
+        if (followsUserMessage && previousUserTurn) previousUserTurn.text = original;
+        else if (!followsUserMessage) pendingOriginal = original;
+      } else if (customType === "opencandle-workflow") {
+        inWorkflow = true;
+      } else if (
+        customType === "opencandle-workflow-complete" ||
+        customType === "opencandle-workflow-aborted"
+      ) {
+        inWorkflow = false;
+      } else if (
+        customType === "opencandle-router" ||
+        customType === "opencandle-route-context" ||
+        customType === "opencandle-router-error"
+      ) {
+        typedByUser = true;
+      } else if (customType === "opencandle-run-cancelled") {
+        // A run stopped before dispatch leaves its original-input marker with
+        // no user message; those words belong to no later turn.
+        pendingOriginal = undefined;
+      }
+      continue;
+    }
+    if (entry.type !== "message") continue;
+    const msg = (entry as SessionEntry & { type: "message" }).message;
+    if (!msg || typeof msg !== "object") continue;
+    const role = (msg as { role?: unknown }).role;
+    if (role !== "user" && role !== "assistant") continue;
+
+    if (role === "user") {
+      const original = pendingOriginal;
+      const isStepPrompt = inWorkflow && original === undefined && !typedByUser;
+      pendingOriginal = undefined;
+      typedByUser = false;
+      previousUserTurn = undefined;
+      if (isStepPrompt) continue;
+      const text = original ?? messageText(msg);
+      if (text.trim().length === 0) continue;
+      previousUserTurn = { role, text };
+      turns.push(previousUserTurn);
+      continue;
+    }
+
+    // An answer before any user message means a pending original-input
+    // marker never got its message.
+    pendingOriginal = undefined;
+    const text = messageText(msg);
+    if (text.trim().length === 0) continue;
+    const last = turns.at(-1);
+    if (last?.role === "assistant") last.text = text;
+    else turns.push({ role, text });
+  }
+
+  return turns;
+}
+
+/** A stored `costBasisCitation`, or undefined when it is malformed. */
+function parseCitation(raw: unknown): CostBasisCitation | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { symbol, text, source } = raw as Record<string, unknown>;
+  const parsed = parseCostBasisSource(source);
+  if (typeof symbol !== "string" || typeof text !== "string" || !parsed) return undefined;
+  return { symbol, text, source: parsed };
+}
+
+/** Text blocks of a message: a plain string, or the `text` blocks of a block array. */
+function messageText(message: object): string {
+  const rawContent = (message as { content?: unknown }).content;
+  if (typeof rawContent === "string") return rawContent;
+  if (!Array.isArray(rawContent)) return "";
+  let text = "";
+  for (const block of rawContent) {
+    if (
+      block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string"
+    ) {
+      text += (block as { text: string }).text;
+    }
+  }
+  return text;
 }

@@ -100,6 +100,12 @@ async function runCoveredCall(
               symbols: ["AAPL"],
               optionStrategy: "covered_call",
               costBasis,
+              // The router cites the user's words for a basis (#248).
+              costBasisSource: {
+                turn: 0,
+                span: `my cost basis is ${statedBasis}`,
+                kind: "per_share",
+              },
               direction: "neutral",
               dteTarget: "25_to_45_days",
             },

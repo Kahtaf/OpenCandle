@@ -1,4 +1,4 @@
-import type { ExtractedEntities, SlotSource, WorkflowType } from "./types.js";
+import type { CostBasisSource, ExtractedEntities, SlotSource, WorkflowType } from "./types.js";
 
 export type RouterRouteKind = "workflow_dispatch" | "agent_task" | "clarification" | "pass_through";
 
@@ -52,6 +52,20 @@ export interface RouterOutput {
   reasoning: string;
 }
 
+/**
+ * A cost basis the router kept on an earlier turn of this session, with the
+ * session's user turns so it is checked again before it carries into a turn
+ * that states none.
+ */
+export interface RememberedCostBasis {
+  symbol: string;
+  costBasis: number;
+  /** Where the user stated it; `turn` indexes `userTurns`. */
+  source: CostBasisSource;
+  /** The user's words of every prior turn in the session, oldest first. */
+  userTurns: string[];
+}
+
 /** Context passed into the router on each turn. */
 export interface RouterInputContext {
   /** Raw user text from `pi.on("input")`. */
@@ -67,6 +81,11 @@ export interface RouterInputContext {
     costBasis?: number;
     currency?: string;
   }>;
+  /**
+   * Per holding, the latest cost basis the router kept in this session from
+   * the user's words, re-derived from the session branch each turn.
+   */
+  rememberedCostBases?: RememberedCostBasis[];
   /** Last 3 workflow_runs, compact summaries. */
   recentWorkflowRuns: Array<{
     workflowType: string;

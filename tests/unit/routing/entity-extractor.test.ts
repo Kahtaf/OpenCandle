@@ -47,6 +47,16 @@ describe("extractEntities", () => {
       expect(result.budget).toBeUndefined();
     });
 
+    it("reads a premium cap written after the amount, including a k suffix", () => {
+      expect(extractEntities("AAPL calls with a $800 max premium").maxPremium).toBe(800);
+      expect(extractEntities("AAPL calls, $1.5k premium").maxPremium).toBe(1500);
+    });
+
+    it("sets no premium cap when the premium has no amount", () => {
+      expect(extractEntities("AAPL calls with a low premium please").maxPremium).toBeUndefined();
+      expect(extractEntities("AAPL calls with premium under , thanks").maxPremium).toBeUndefined();
+    });
+
     it("extracts max premium separately from general budget", () => {
       const result = extractEntities("MSFT call options under $500 premium");
       expect(result.maxPremium).toBe(500);
@@ -445,6 +455,16 @@ describe("extractEntities", () => {
         "Build a long-term growth portfolio with four US stocks and moderate risk.",
       );
       expect(result.assetScope).toBe("stocks_only");
+    });
+
+    it("detects a mixed stocks-and-crypto scope", () => {
+      const result = extractEntities("Build a $10000 portfolio of stocks and crypto.");
+      expect(result.assetScope).toBe("stocks_and_crypto");
+    });
+
+    it("detects an index-product scope", () => {
+      const result = extractEntities("Build a $10000 portfolio from index products only.");
+      expect(result.assetScope).toBe("index_focused");
     });
   });
 
