@@ -1093,3 +1093,119 @@ describe("cost basis source spans: post-processing without router context (#248 
     expect(postProcessRouterOutput(text, output(160)).entities.costBasis).toBeUndefined();
   });
 });
+
+describe("cost basis source spans: a correction inside the cited turn (#248 Codex)", () => {
+  const text = "I own AAPL; my cost basis is $100, but actually $150; covered calls?";
+  const perShare = (span: string) => ({ turn: 0, span, kind: "per_share" });
+
+  it("drops the amount the user corrected later in the same turn", async () => {
+    const stale = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 100,
+      costBasisSource: perShare("my cost basis is $100"),
+    });
+    const spanWithCorrection = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 100,
+      costBasisSource: perShare("my cost basis is $100, but actually $150"),
+    });
+
+    expect(stale.entities.costBasis).toBeUndefined();
+    expect(spanWithCorrection.entities.costBasis).toBeUndefined();
+  });
+
+  it("keeps the last amount the turn states", async () => {
+    const result = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 150,
+      costBasisSource: perShare("actually $150"),
+    });
+
+    expect(result.entities.costBasis).toBe(150);
+  });
+
+  it("drops a basis followed by a quote of the same holding (fail-safe)", async () => {
+    const result = await basisFor("I bought AAPL at $100, now trading at $190. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 100,
+      costBasisSource: perShare("I bought AAPL at $100"),
+    });
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+
+  it("keeps a basis followed by another holding's amount", async () => {
+    const result = await basisFor(
+      "I paid $150 for AAPL plus $300 for MSFT. Covered calls on AAPL?",
+      {
+        symbols: ["AAPL"],
+        costBasis: 150,
+        costBasisSource: perShare("I paid $150 for AAPL"),
+      },
+    );
+
+    expect(result.entities.costBasis).toBe(150);
+  });
+});
+
+describe("cost basis source spans: each lot pairs its own count and price (#248 Codex)", () => {
+  const lots = (span: string, pairs: Array<[number, number]>) => ({
+    turn: 0,
+    span,
+    kind: "lots",
+    lots: pairs.map(([quantity, price]) => ({ quantity, price })),
+  });
+
+  it("drops lots whose counts and prices are swapped between purchases", async () => {
+    const text = "I bought 100 AAPL shares at $100 and 200 AAPL shares at $200. Covered calls?";
+    const span = "I bought 100 AAPL shares at $100 and 200 AAPL shares at $200";
+    const swapped = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 133.33,
+      costBasisSource: lots(span, [
+        [200, 100],
+        [100, 200],
+      ]),
+    });
+    const paired = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 166.67,
+      costBasisSource: lots(span, [
+        [100, 100],
+        [200, 200],
+      ]),
+    });
+
+    expect(swapped.entities.costBasis).toBeUndefined();
+    expect(paired.entities.costBasis).toBe(166.67);
+  });
+
+  it("drops lot prices moved onto the other purchase's count", async () => {
+    const result = await basisFor("I bought 100 AAPL at $140 and 50 at $170. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 160,
+      costBasisSource: lots("I bought 100 AAPL at $140 and 50 at $170", [
+        [100, 170],
+        [50, 140],
+      ]),
+    });
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+
+  it("pairs a price written before its count", async () => {
+    const result = await basisFor(
+      "I paid $140 for 100 AAPL shares and $170 for 50 more. Covered calls?",
+      {
+        symbols: ["AAPL"],
+        costBasis: 150,
+        costBasisSource: lots("I paid $140 for 100 AAPL shares and $170 for 50 more", [
+          [100, 140],
+          [50, 170],
+        ]),
+      },
+    );
+
+    expect(result.entities.costBasis).toBe(150);
+  });
+});

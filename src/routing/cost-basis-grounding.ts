@@ -46,24 +46,44 @@ export function costBasisSourceProblem(
   const numbers = typedNumbers(text, holdings);
   const owns = ownership(turns, source.turn, text, targetSymbol, knownSymbols);
   if (owns === undefined) return `span is not about ${targetSymbol} alone`;
-  const states = occurrences.some((match) => {
+  let problem = "span does not state the value";
+  // The figures the citation stated: the basis and the amounts it used (a
+  // total, the lot prices). Restating one of them later is not a change.
+  let stated: number[] | undefined;
+  for (const match of occurrences) {
     const start = match.index;
     const end = start + match[0].length;
     const inSpan = numbers.filter(
       (number) => number.start >= start && number.end <= end && owns.figure(number),
     );
     const counts = owns.aloneAboutTarget ? numbers : inSpan;
-    return statesBasis(
+    const used = pricesStating(
       basis,
       source,
       inSpan.filter((number) => number.kind === "money" || number.kind === "plain"),
       counts.filter((number) => number.kind === "count" || number.kind === "plain"),
+      numbers,
     );
-  });
-  if (!states) return "span does not state the value";
-  // Restating the basis or a money figure of the cited span (a total, a lot
-  // price) is not a change.
-  const stated = [basis, ...moneyAmounts(span, holdings)];
+    if (used === undefined) continue;
+    const figures = [basis, ...used.map(({ value }) => value)];
+    // A different amount for the holding after the cited figures, in the
+    // same turn, supersedes them ("$100, but actually $150").
+    const lastEnd = Math.max(...used.map(({ end: usedEnd }) => usedEnd));
+    const superseded = numbers.some(
+      (number) =>
+        number.kind === "money" &&
+        number.start >= lastEnd &&
+        owns.figure(number) &&
+        !figures.some((figure) => near(figure, number.value, 0.005)),
+    );
+    if (superseded) {
+      problem = `user turn ${source.turn} names a different amount after the cited one`;
+      continue;
+    }
+    stated = figures;
+    break;
+  }
+  if (stated === undefined) return problem;
   const changed = laterAmountTurn(turns, source.turn + 1, targetSymbol, knownSymbols, stated);
   return changed === undefined ? undefined : `later user turn ${changed} names a different amount`;
 }
@@ -173,47 +193,66 @@ function near(value: number, target: number, tolerance: number): boolean {
 }
 
 /**
- * Whether the figures state the basis. `prices` are the span's amounts;
- * `counts` are the share counts available to a total or lots.
+ * The price figures that state the basis, or undefined when they do not.
+ * `prices` are the span's amounts; `counts` are the share counts available to
+ * a total or lots; `numbers` is every number of the turn in order. Each lot's
+ * count and price must sit next to each other in the turn ("100 at $140",
+ * "$140 for 100"), in the same order for every lot, so a citation cannot pair
+ * one purchase's count with another's price.
  */
-function statesBasis(
+function pricesStating(
   basis: number,
   source: CostBasisSource,
   prices: TypedNumber[],
   counts: TypedNumber[],
-): boolean {
+  numbers: TypedNumber[],
+): TypedNumber[] | undefined {
   if (source.kind === "per_share") {
-    return prices.some((number) => near(number.value, basis, 0.005));
+    const price = prices.find((number) => near(number.value, basis, 0.005));
+    return price ? [price] : undefined;
   }
-  const used = new Set<number>();
-  const take = (pool: TypedNumber[], value: number, tolerance: number) => {
-    const found = pool.find(
-      (number) => !used.has(number.start) && near(number.value, value, tolerance),
-    );
-    if (found) used.add(found.start);
-    return found?.value;
-  };
   const derivedTolerance = basis * DERIVED_TOLERANCE;
   if (source.kind === "total") {
-    const quantity = take(counts, source.quantity, 0);
-    return (
-      quantity !== undefined &&
-      prices.some(
+    for (const quantity of counts.filter(({ value }) => value === source.quantity)) {
+      const total = prices.find(
         (number) =>
-          !used.has(number.start) && near(number.value / quantity, basis, derivedTolerance),
-      )
-    );
+          number.start !== quantity.start &&
+          near(number.value / quantity.value, basis, derivedTolerance),
+      );
+      if (total) return [total];
+    }
+    return undefined;
   }
-  let shares = 0;
-  let cost = 0;
-  for (const lot of source.lots) {
-    const price = take(prices, lot.price, 0.005);
-    const quantity = take(counts, lot.quantity, 0);
-    if (quantity === undefined || price === undefined) return false;
-    shares += quantity;
-    cost += quantity * price;
+  const position = new Map(numbers.map((number, index) => [number.start, index]));
+  for (const countFirst of [true, false]) {
+    const used = new Set<number>();
+    const lotPrices: TypedNumber[] = [];
+    let shares = 0;
+    let cost = 0;
+    for (const lot of source.lots) {
+      const pair = counts.flatMap((quantity) => {
+        if (used.has(quantity.start) || quantity.value !== lot.quantity) return [];
+        const at = position.get(quantity.start) ?? -1;
+        const price = numbers[countFirst ? at + 1 : at - 1];
+        const isPrice =
+          price !== undefined &&
+          !used.has(price.start) &&
+          prices.includes(price) &&
+          near(price.value, lot.price, 0.005);
+        return isPrice ? [{ quantity, price }] : [];
+      })[0];
+      if (pair === undefined) break;
+      used.add(pair.quantity.start);
+      used.add(pair.price.start);
+      lotPrices.push(pair.price);
+      shares += lot.quantity;
+      cost += lot.quantity * lot.price;
+    }
+    if (lotPrices.length === source.lots.length && near(cost / shares, basis, derivedTolerance)) {
+      return lotPrices;
+    }
   }
-  return near(cost / shares, basis, derivedTolerance);
+  return undefined;
 }
 
 function normalize(text: string): string {
@@ -325,7 +364,7 @@ function numbersIn(text: string): StatedNumber[] {
     const start = match.index;
     numbers.push({ value: base * multiplier, start, end: start + whole.length });
   }
-  return [...numbers, ...spelledNumbers(text)];
+  return [...numbers, ...spelledNumbers(text)].sort((a, b) => a.start - b.start);
 }
 
 function spelledNumbers(text: string): StatedNumber[] {
