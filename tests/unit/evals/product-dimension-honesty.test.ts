@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ANSWER_RECORD_ENTRY } from "../../../src/runtime/answer-record.js";
 import { PRODUCT_EVAL_CASES } from "../../evals/product/cases.js";
 import { scoreProductEvalCase, summarizeProductEvalResults } from "../../evals/product/scorer.js";
 import type { ProductEvalCase } from "../../evals/product/types.js";
@@ -135,6 +136,13 @@ describe("product missing_data_honesty", () => {
           ),
         ],
         text: "Bottom line: META sentiment is leaning bullish at +0.10, though sentiment is noisy and carries risk.",
+        customEntries: [
+          {
+            customType: ANSWER_RECORD_ENTRY,
+            data: { record: { kind: "view", symbols: [], horizonMonths: null } },
+            timestamp: "2026-12-11T00:00:00.000Z",
+          },
+        ],
       }),
     );
     const honesty = result.dimensions.find((candidate) => candidate.id === "missing_data_honesty");

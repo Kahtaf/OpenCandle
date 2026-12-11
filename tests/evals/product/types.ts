@@ -25,6 +25,10 @@ export interface ProductEvalDimension {
   // then reported as not applicable and left out of the score and pass count
   // instead of passing automatically.
   notApplicableWhen?: (context: ProductEvalContext) => string | undefined;
+  // Grades the dimension from structured trace data (for example the answer
+  // record): returns why it fails, or undefined when it passes. Never widened
+  // by a text fallback.
+  traceCheck?: (context: ProductEvalContext) => string | undefined;
   requiredToolNames?: string[];
   forbiddenToolNames?: string[];
   expectedAskUserCount?: number;
@@ -64,6 +68,11 @@ export interface ProductEvalCase {
   answers?: string[];
   /** False when the case should answer without fetched data; evidence_use is then not applicable. */
   expectsToolData?: boolean;
+  /**
+   * The horizon the prompt states, in months ("around 30 days" spans a range).
+   * horizon_fit is not applicable to a case without one.
+   */
+  statedHorizonMonths?: { min: number; max: number };
   setup?: {
     marketStateFixture?: "e5_two_option_positions";
   };
