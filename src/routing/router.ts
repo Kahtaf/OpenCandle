@@ -835,10 +835,8 @@ export function postProcessRouterOutput(
         ...savedBasisFill(
           next.entities,
           savedPosition?.costBasis,
-          basis.dropped ||
-            inputContext?.rememberedCostBases?.some(
-              ({ symbol }) => symbol === extracted.heldSymbol,
-            ) === true,
+          // `basisTarget` is this held symbol for an existing-position request.
+          basis.dropped || latestBasis !== undefined,
           extracted.heldSymbol,
           basisTurns,
         ),

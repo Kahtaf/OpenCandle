@@ -255,6 +255,22 @@ describe("cost basis provenance: the latest verified statement wins (#248)", () 
     expect(result.entities.costBasis).toBeUndefined();
     expect(carried.entities.costBasis).toBe(150);
   });
+
+  it("never fills a saved basis once the user stated one this session, even when the carry stops", async () => {
+    const result = await routeWith(
+      "Should I sell covered calls on my AAPL shares?",
+      { symbols: ["AAPL"], heldSymbol: "AAPL" },
+      {
+        // The statements have left the router's window; the session still has them.
+        priorTurns: [],
+        rememberedCostBases: [remembered(150, [opening, "actually it was 140"])],
+        portfolioPositions: [{ symbol: "AAPL", quantity: 100, costBasis: 120 }],
+      },
+      { workflow: "options_screener" },
+    );
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
 });
 
 describe("cost basis provenance: a correction with no ticker is recorded for its holding (#248)", () => {
