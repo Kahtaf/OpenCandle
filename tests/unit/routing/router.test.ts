@@ -2749,32 +2749,36 @@ describe("live-router deterministic context recovery", () => {
   });
 
   it("prefers canonical saved position values over model-only financial numbers", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "should I sell calls against my AMD shares for the next 1-2 weeks?",
-        portfolioPositions: [{ symbol: "AMD", quantity: 100, costBasis: 52, currency: "USD" }],
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: {
-            symbols: ["AMD"],
-            heldSymbol: "AMD",
-            shareQuantity: 900,
-            costBasis: 999,
-          },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "sell calls",
-        }),
-      ),
-    );
+    const routeWith = (entities: Record<string, unknown>) =>
+      route(
+        {
+          ...BASE_INPUT,
+          text: "should I sell calls against my AMD shares for the next 1-2 weeks?",
+          portfolioPositions: [{ symbol: "AMD", quantity: 100, costBasis: 52, currency: "USD" }],
+        },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "options_screener",
+            entities: { symbols: ["AMD"], heldSymbol: "AMD", ...entities },
+            slots: {},
+            preference_updates: [],
+            missing_required: [],
+            reasoning: "sell calls",
+          }),
+        ),
+      );
+    const none = await routeWith({ shareQuantity: 900 });
+    // An ungrounded router basis is dropped and disclosed; the saved basis does
+    // not stand in for it (#248).
+    const invented = await routeWith({ shareQuantity: 900, costBasis: 999 });
 
-    expect(result.entities.shareQuantity).toBe(100);
-    expect(result.entities.costBasis).toBe(52);
+    expect(none.entities.shareQuantity).toBe(100);
+    expect(none.entities.costBasis).toBe(52);
+    expect(none.entities.costBasisFrom).toBe("saved_position");
+    expect(invented.entities.shareQuantity).toBe(100);
+    expect(invented.entities.costBasis).toBeUndefined();
+    expect(invented.diagnostics.map(({ code }) => code)).toContain("cost_basis_not_grounded");
   });
 
   it("drops model-only catalyst symbols from an existing-position request", async () => {

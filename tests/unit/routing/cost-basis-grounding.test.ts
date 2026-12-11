@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { route, validateRouterOutput } from "../../../src/routing/router.js";
+import {
+  postProcessRouterOutput,
+  route,
+  validateRouterOutput,
+} from "../../../src/routing/router.js";
 import type { RouterInputContext, RouterLlmClient } from "../../../src/routing/router-types.js";
 
 // User contract (#248): a cost basis the router returns reaches the answer only
@@ -819,6 +823,67 @@ describe("validateRouterOutput costBasisSource parsing (#248)", () => {
   });
 });
 
+describe("cost basis source spans: a saved basis never overrides the user (#248 fix round)", () => {
+  const saved = { portfolioPositions: [{ symbol: "AAPL", quantity: 100, costBasis: 100 }] };
+  const text = "My AAPL cost basis is now $150. Should I sell covered calls on my AAPL shares?";
+  const coveredCall = (entities: Record<string, unknown>) =>
+    route({ ...BASE_INPUT, ...saved, text }, outputFor(entities, "options_screener"));
+
+  it("drops a router basis equal to the saved one when the user states another amount", async () => {
+    const noSource = await coveredCall({ symbols: ["AAPL"], heldSymbol: "AAPL", costBasis: 100 });
+    const citesNewer = await coveredCall({
+      symbols: ["AAPL"],
+      heldSymbol: "AAPL",
+      costBasis: 100,
+      costBasisSource: { turn: 0, span: "My AAPL cost basis is now $150", kind: "per_share" },
+    });
+
+    expect(noSource.entities.costBasis).toBeUndefined();
+    expect(citesNewer.entities.costBasis).toBeUndefined();
+  });
+
+  it("does not substitute the saved basis for a router basis dropped as ungrounded", async () => {
+    const noSource = await coveredCall({ symbols: ["AAPL"], heldSymbol: "AAPL", costBasis: 150 });
+    const paraphrased = await coveredCall({
+      symbols: ["AAPL"],
+      heldSymbol: "AAPL",
+      costBasis: 150,
+      costBasisSource: { turn: 0, span: "basis of $150", kind: "per_share" },
+    });
+
+    expect(noSource.entities.costBasis).toBeUndefined();
+    expect(paraphrased.entities.costBasis).toBeUndefined();
+  });
+
+  it("does not fill the saved basis when the user states another amount and the router gives none", async () => {
+    const result = await coveredCall({ symbols: ["AAPL"], heldSymbol: "AAPL" });
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+
+  it("keeps the basis the user states over the saved one", async () => {
+    const result = await coveredCall({
+      symbols: ["AAPL"],
+      heldSymbol: "AAPL",
+      costBasis: 150,
+      costBasisSource: { turn: 0, span: "My AAPL cost basis is now $150", kind: "per_share" },
+    });
+
+    expect(result.entities.costBasis).toBe(150);
+    expect(result.entities.costBasisFrom).toBeUndefined();
+  });
+
+  it("marks a saved basis used when the user stated nothing as saved", async () => {
+    const result = await route(
+      { ...BASE_INPUT, ...saved, text: "Should I sell covered calls on my AAPL shares?" },
+      outputFor({ symbols: ["AAPL"], heldSymbol: "AAPL" }, "options_screener"),
+    );
+
+    expect(result.entities.costBasis).toBe(100);
+    expect(result.entities.costBasisFrom).toBe("saved_position");
+  });
+});
+
 describe("cost basis source spans: the cited number's own kind (#248 fix round)", () => {
   const perShare = (span: string) => ({ turn: 0, span, kind: "per_share" });
 
@@ -1005,3 +1070,26 @@ describe("cost basis source spans: case-insensitive matching (#248 fix round)", 
   });
 });
 
+describe("cost basis source spans: post-processing without router context (#248 fix round)", () => {
+  it("checks the cited span against the current turn alone", () => {
+    const text = "I bought AAPL at $150. Covered calls?";
+    const output = (costBasis: number) =>
+      validateRouterOutput(
+        JSON.stringify({
+          routeKind: "agent_task",
+          entities: {
+            symbols: ["AAPL"],
+            costBasis,
+            costBasisSource: { turn: 0, span: "AAPL at $150", kind: "per_share" },
+          },
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "test",
+        }),
+      );
+
+    expect(postProcessRouterOutput(text, output(150)).entities.costBasis).toBe(150);
+    expect(postProcessRouterOutput(text, output(160)).entities.costBasis).toBeUndefined();
+  });
+});

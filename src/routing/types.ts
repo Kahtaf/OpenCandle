@@ -29,6 +29,8 @@ export interface ExtractedEntities {
   costBasis?: number;
   /** Router only: the user's words the cost basis came from, checked before the basis is kept. */
   costBasisSource?: CostBasisSource;
+  /** Set when the cost basis is the saved portfolio position's, not one the user stated. */
+  costBasisFrom?: "saved_position";
   shareQuantity?: number;
   compareMetrics?: string[];
 }

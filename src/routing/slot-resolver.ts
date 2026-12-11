@@ -201,7 +201,9 @@ export function resolveOptionsScreenerSlots(
   if (liquidity.source === "default") defaultsUsed.push("liquidityMinimum");
 
   if (entities.optionStrategy) sources.optionStrategy = "user";
-  if (entities.costBasis !== undefined) sources.costBasis = "user";
+  if (entities.costBasis !== undefined) {
+    sources.costBasis = entities.costBasisFrom === "saved_position" ? "memory" : "user";
+  }
   if (entities.shareQuantity !== undefined) sources.shareQuantity = "user";
   if (entities.catalystSymbols !== undefined) sources.catalystSymbols = "user";
 
