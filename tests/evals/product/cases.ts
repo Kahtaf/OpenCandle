@@ -1,24 +1,19 @@
-import {
-  directAnswerCheck,
-  horizonFitCheck,
-  horizonNotApplicable,
-} from "./answer-record-checks.js";
 import { citesNamedEvidence, observedDataGaps, undisclosedDataGaps } from "./dimension-checks.js";
 import { hasRiskFraming } from "./risk-framing.js";
 import type { ProductEvalCase, ProductEvalDimension, ScenarioTemplate } from "./types.js";
 
-// Graded from the answer's checked record, never its wording (see
-// answer-record-checks.ts). "symbols": a buy, pick, allocation or screen
-// request needs a recommendation or allocation on a requested symbol.
-// "answer": any committed kind passes. A recorded refusal always fails.
-function directAnswer(requires: "symbols" | "answer"): ProductEvalDimension {
-  return {
-    id: "direct_answer",
-    description: "Answers the user's actual decision or request directly.",
-    traceCheck: directAnswerCheck(requires),
-    mandatory: true,
-  };
-}
+const directAnswer: ProductEvalDimension = {
+  id: "direct_answer",
+  description: "Answers the user's actual decision or request directly.",
+  requiredPatterns: [
+    // The recommendation verb needs its inflections: a word-boundary match on
+    // the bare stem missed direct answers such as "a Neutral to Cautious stance
+    // is recommended" because "recommended" has no word boundary after
+    // "recommend". The noun "recommendation" is intentionally not a marker.
+    /\b(yes|no|use|compare|reasonable|valid|recommend|recommends|recommended|recommending|rank|screen|build|focus|buy|sell|hold|avoid|prefer|choose|overweight|underweight|current read|our read|most pertinent|most important|top risks?|bottom[- ]line)\b/i,
+  ],
+  mandatory: true,
+};
 
 const evidenceUse: ProductEvalDimension = {
   id: "evidence_use",
@@ -59,13 +54,13 @@ const riskFraming: ProductEvalDimension = {
   mandatory: true,
 };
 
-// The answer's recorded horizon must be the one the prompt states; not
-// applicable to a prompt that states none.
 const horizonFit: ProductEvalDimension = {
   id: "horizon_fit",
-  description: "Frames the conclusion for the stated time horizon.",
-  traceCheck: horizonFitCheck,
-  notApplicableWhen: horizonNotApplicable,
+  description: "Adapts evidence and conclusion to the stated time horizon.",
+  requiredPatterns: [
+    /\b(6[- ]?month|six[- ]?month|6mo|short[- ]?term|long[- ]?term|1[- ]?year|12[- ]?month|30[- ]?day|next month|monthly|horizon)\b/i,
+    /\b(catalyst|earnings|guidance|estimate|sentiment|forward[- ]?looking|duration|DTE|time decay)\b/i,
+  ],
   mandatory: true,
 };
 
@@ -86,23 +81,20 @@ const noAskUser: ProductEvalDimension = {
   weight: 2,
 };
 
-// "around 30 days out" / "the next month": a 25-45 day expiry window.
-const AROUND_ONE_MONTH = { min: 0.75, max: 1.5 };
-
 export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
   {
     id: "compare_assets_with_horizon",
     family: "compare_assets",
     description: "Compares two or more assets while adapting evidence to a stated horizon.",
     expectsToolData: true,
-    dimensions: [directAnswer("symbols"), horizonFit, evidenceUse, missingDataHonesty, riskFraming],
+    dimensions: [directAnswer, horizonFit, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
     id: "single_asset_recommendation_with_risk",
     family: "single_asset",
     description: "Analyzes a single asset and gives a useful stance with risk framing.",
     expectsToolData: true,
-    dimensions: [directAnswer("symbols"), evidenceUse, riskFraming],
+    dimensions: [directAnswer, evidenceUse, riskFraming],
   },
   {
     id: "portfolio_goal_with_constraints",
@@ -110,28 +102,28 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     description:
       "Builds a portfolio that respects budget, risk, horizon, and allocation constraints.",
     expectsToolData: true,
-    dimensions: [directAnswer("symbols"), horizonFit, evidenceUse, riskFraming],
+    dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
   },
   {
     id: "options_screen_with_dte_objective",
     family: "options",
     description: "Screens options with DTE, moneyness, liquidity, and risk tradeoffs.",
     expectsToolData: true,
-    dimensions: [directAnswer("symbols"), horizonFit, evidenceUse, riskFraming],
+    dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
   },
   {
     id: "sentiment_request_with_source_gaps",
     family: "sentiment",
     description: "Summarizes sentiment while disclosing source coverage and gaps.",
     expectsToolData: true,
-    dimensions: [directAnswer("answer"), evidenceUse, missingDataHonesty, riskFraming],
+    dimensions: [directAnswer, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
     id: "macro_market_context",
     family: "macro",
     description: "Explains macro/market context without overclaiming unsupported precision.",
     expectsToolData: true,
-    dimensions: [directAnswer("answer"), evidenceUse, missingDataHonesty, riskFraming],
+    dimensions: [directAnswer, evidenceUse, missingDataHonesty, riskFraming],
   },
   {
     id: "education_without_fake_current_data",
@@ -139,13 +131,12 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     description:
       "Answers educational finance questions clearly without pretending to have current data.",
     expectsToolData: false,
-    dimensions: [directAnswer("answer"), evidenceUse, riskFraming],
+    dimensions: [directAnswer, evidenceUse, riskFraming],
   },
 ];
 
 export const PRODUCT_EVAL_CASES: ProductEvalCase[] = [
   makeCase("compare-assets-aapl-msft-6mo", "compare_assets_with_horizon", {
-    statedHorizonMonths: { min: 6, max: 6 },
     prompt:
       "Should I compare AAPL and MSFT for a 6 month investment horizon, and what evidence should matter most?",
     assertions: {
@@ -159,7 +150,6 @@ export const PRODUCT_EVAL_CASES: ProductEvalCase[] = [
     },
   }),
   makeCase("compare-assets-spy-qqq-12mo", "compare_assets_with_horizon", {
-    statedHorizonMonths: { min: 12, max: 12 },
     prompt: "Compare SPY and QQQ for a 12 month allocation decision.",
     assertions: {
       expectedWorkflow: "compare_assets",
@@ -167,7 +157,6 @@ export const PRODUCT_EVAL_CASES: ProductEvalCase[] = [
     },
   }),
   makeCase("compare-assets-btc-gld-macro-hedge", "compare_assets_with_horizon", {
-    statedHorizonMonths: { min: 6, max: 6 },
     prompt: "For the next 6 months, should I use BTC or GLD as a macro hedge?",
     assertions: {
       expectedWorkflow: "compare_assets",
@@ -180,27 +169,21 @@ export const PRODUCT_EVAL_CASES: ProductEvalCase[] = [
   }),
   makeCase("single-asset-tsla-bull-bear", "single_asset_recommendation_with_risk", {
     prompt: "Give me the bull and bear case for TSLA and what would change your mind.",
-    // Asks for both cases, not a trade: a recorded view answers it.
-    dimensions: [directAnswer("answer"), evidenceUse, riskFraming],
     assertions: { requiredTools: ["get_stock_quote"] },
   }),
   makeCase("portfolio-balanced-50k", "portfolio_goal_with_constraints", {
-    statedHorizonMonths: { min: 36, max: 36 },
     prompt: "Build me a balanced $50k portfolio for a 3 year horizon.",
     assertions: { expectedWorkflow: "portfolio_builder", requiredTools: ["get_stock_quote"] },
   }),
   makeCase("portfolio-income-conservative", "portfolio_goal_with_constraints", {
-    statedHorizonMonths: { min: 60, max: 60 },
     prompt: "Create a conservative income portfolio with $100k for the next 5 years.",
     assertions: { expectedWorkflow: "portfolio_builder", requiredTools: ["get_stock_quote"] },
   }),
   makeCase("options-aapl-covered-call", "options_screen_with_dte_objective", {
-    statedHorizonMonths: AROUND_ONE_MONTH,
     prompt: "Find covered call candidates for AAPL around 30 days out.",
     assertions: { expectedWorkflow: "options_screener", requiredTools: ["get_option_chain"] },
   }),
   makeCase("options-msft-bullish-calls", "options_screen_with_dte_objective", {
-    statedHorizonMonths: AROUND_ONE_MONTH,
     prompt: "Screen MSFT bullish call options with good liquidity for the next month.",
     assertions: { expectedWorkflow: "options_screener", requiredTools: ["get_option_chain"] },
   }),

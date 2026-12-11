@@ -113,23 +113,6 @@ describe("OpenCandle harness runner helpers", () => {
   });
 });
 
-describe("toEvalTrace answer text", () => {
-  it("grades the visible answer, without the hidden answer record", () => {
-    const answer =
-      'Verdict: AAPL.\n\n<!-- opencandle-answer {"kind":"recommendation","symbols":["AAPL"],"horizon":"6mo"} -->';
-    const trace = toEvalTrace({
-      prompt: "Compare AAPL and MSFT",
-      turns: [{ text: answer, toolCalls: [] }],
-      interactions: [],
-      finalText: answer,
-      toolSequence: [],
-      durationMs: 1,
-      customEntries: [],
-    });
-    expect(trace.text).toBe("Verdict: AAPL.");
-  });
-});
-
 describe("runOpenCandleSession", () => {
   const originalHome = process.env.OPENCANDLE_HOME;
 

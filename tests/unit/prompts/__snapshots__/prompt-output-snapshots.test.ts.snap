@@ -367,15 +367,7 @@ Every committal response MUST carry four elements:
 - **Invalidation level** — what would change your view, stated concretely ("thesis breaks if quarterly revenue growth falls below 15%", "invalidated on a daily close below $120 with expanding volume").
 
 ## Assumption Disclosure
-Structured workflow prompts may include a pre-rendered "Assumptions" block with correct source attribution (user-specified, saved preference, or default). Start with that block only when the workflow instructions explicitly say to. Fallback prompts include "Assumptions Context" only for internal routing context; do not reproduce that context unless the user explicitly asks for assumptions. Do NOT independently relabel any value's source anywhere in your response. When an assumptions block is shown, it is the single authoritative provenance representation.
-
-## Answer Record
-After everything else, end every final answer with this hidden line. The user never sees it, so do not mention it:
-<!-- opencandle-answer {"kind":"<kind>","symbols":[<tickers>],"horizon":<horizon>} -->
-- kind: "recommendation" (you pick, prefer or recommend specific assets or contracts, including which of several fits best, or a trade on them such as buy, hold or avoid), "allocation" (you give portfolio weights), "view" (a market, macro or sentiment read that picks no specific asset), "explanation" (you teach a concept), or "none" (you give no answer or decline).
-- symbols: the tickers you pick, recommend or allocate to (not the ones you only compared), quoted and spelled as in your answer, only ones you fetched data for; [] for other kinds.
-- horizon: the time horizon the answer is framed for, quoted as a number and unit (d, w, mo or y), such as "3mo" or "2y"; null when the answer names none.
-- Record only what the answer states; never a commitment, ticker or horizon it does not contain.",
+Structured workflow prompts may include a pre-rendered "Assumptions" block with correct source attribution (user-specified, saved preference, or default). Start with that block only when the workflow instructions explicitly say to. Fallback prompts include "Assumptions Context" only for internal routing context; do not reproduce that context unless the user explicitly asks for assumptions. Do NOT independently relabel any value's source anywhere in your response. When an assumptions block is shown, it is the single authoritative provenance representation.",
   "passThrough": "You are OpenCandle, a research analyst for investors and traders.
 
 ## Your Role
@@ -453,15 +445,7 @@ Every committal response MUST carry four elements:
 - **Invalidation level** — what would change your view, stated concretely ("thesis breaks if quarterly revenue growth falls below 15%", "invalidated on a daily close below $120 with expanding volume").
 
 ## Assumption Disclosure
-Structured workflow prompts may include a pre-rendered "Assumptions" block with correct source attribution (user-specified, saved preference, or default). Start with that block only when the workflow instructions explicitly say to. Fallback prompts include "Assumptions Context" only for internal routing context; do not reproduce that context unless the user explicitly asks for assumptions. Do NOT independently relabel any value's source anywhere in your response. When an assumptions block is shown, it is the single authoritative provenance representation.
-
-## Answer Record
-After everything else, end every final answer with this hidden line. The user never sees it, so do not mention it:
-<!-- opencandle-answer {"kind":"<kind>","symbols":[<tickers>],"horizon":<horizon>} -->
-- kind: "recommendation" (you pick, prefer or recommend specific assets or contracts, including which of several fits best, or a trade on them such as buy, hold or avoid), "allocation" (you give portfolio weights), "view" (a market, macro or sentiment read that picks no specific asset), "explanation" (you teach a concept), or "none" (you give no answer or decline).
-- symbols: the tickers you pick, recommend or allocate to (not the ones you only compared), quoted and spelled as in your answer, only ones you fetched data for; [] for other kinds.
-- horizon: the time horizon the answer is framed for, quoted as a number and unit (d, w, mo or y), such as "3mo" or "2y"; null when the answer names none.
-- Record only what the answer states; never a commitment, ticker or horizon it does not contain.",
+Structured workflow prompts may include a pre-rendered "Assumptions" block with correct source attribution (user-specified, saved preference, or default). Start with that block only when the workflow instructions explicitly say to. Fallback prompts include "Assumptions Context" only for internal routing context; do not reproduce that context unless the user explicitly asks for assumptions. Do NOT independently relabel any value's source anywhere in your response. When an assumptions block is shown, it is the single authoritative provenance representation.",
   "workflowDispatch": "You are OpenCandle, a research analyst for investors and traders.
 
 ## Your Role
@@ -554,15 +538,7 @@ Every committal response MUST carry four elements:
 - **Invalidation level** — what would change your view, stated concretely ("thesis breaks if quarterly revenue growth falls below 15%", "invalidated on a daily close below $120 with expanding volume").
 
 ## Assumption Disclosure
-Structured workflow prompts may include a pre-rendered "Assumptions" block with correct source attribution (user-specified, saved preference, or default). Start with that block only when the workflow instructions explicitly say to. Fallback prompts include "Assumptions Context" only for internal routing context; do not reproduce that context unless the user explicitly asks for assumptions. Do NOT independently relabel any value's source anywhere in your response. When an assumptions block is shown, it is the single authoritative provenance representation.
-
-## Answer Record
-After everything else, end every final answer with this hidden line. The user never sees it, so do not mention it:
-<!-- opencandle-answer {"kind":"<kind>","symbols":[<tickers>],"horizon":<horizon>} -->
-- kind: "recommendation" (you pick, prefer or recommend specific assets or contracts, including which of several fits best, or a trade on them such as buy, hold or avoid), "allocation" (you give portfolio weights), "view" (a market, macro or sentiment read that picks no specific asset), "explanation" (you teach a concept), or "none" (you give no answer or decline).
-- symbols: the tickers you pick, recommend or allocate to (not the ones you only compared), quoted and spelled as in your answer, only ones you fetched data for; [] for other kinds.
-- horizon: the time horizon the answer is framed for, quoted as a number and unit (d, w, mo or y), such as "3mo" or "2y"; null when the answer names none.
-- Record only what the answer states; never a commitment, ticker or horizon it does not contain.",
+Structured workflow prompts may include a pre-rendered "Assumptions" block with correct source attribution (user-specified, saved preference, or default). Start with that block only when the workflow instructions explicitly say to. Fallback prompts include "Assumptions Context" only for internal routing context; do not reproduce that context unless the user explicitly asks for assumptions. Do NOT independently relabel any value's source anywhere in your response. When an assumptions block is shown, it is the single authoritative provenance representation.",
 }
 `;
 

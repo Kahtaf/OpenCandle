@@ -45,7 +45,6 @@ import type {
   SlotResolution,
   SlotSource,
 } from "../routing/types.js";
-import { ANSWER_RECORD_ENTRY, answerRecordEntryForTurn } from "../runtime/answer-record.js";
 import {
   DCF_CURRENCY_NOTICE_TYPE,
   dcfCurrencyNoticeForTurn,
@@ -422,11 +421,6 @@ export default function openCandleExtension(
     if (coordinator.getActiveWorkflowType() !== undefined) return;
     const branch = ctx?.sessionManager?.getBranch?.();
     if (!branch) return;
-    // The answer's stance and horizon, checked against it; a custom entry the
-    // model never sees again. Workflows record theirs when the run finishes.
-    const answerRecord =
-      event.outcome === "completed" ? answerRecordEntryForTurn(branch) : undefined;
-    if (answerRecord) pi.appendEntry(ANSWER_RECORD_ENTRY, answerRecord);
     const notice = event.outcome === "completed" ? quoteNoticeForTurn(branch) : undefined;
     if (notice) {
       pi.sendMessage(

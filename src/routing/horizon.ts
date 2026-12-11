@@ -17,8 +17,7 @@ const QUALITATIVE_HORIZON_MONTHS: Record<string, number> = {
   long_term: 60,
 };
 
-/** A routed horizon ("6mo", "1y", "3_years", "long") in months, or undefined. */
-export function horizonMonths(timeHorizon: string): number | undefined {
+function horizonMonths(timeHorizon: string): number | undefined {
   const normalized = timeHorizon.trim().toLowerCase();
   const qualitative = QUALITATIVE_HORIZON_MONTHS[normalized];
   if (qualitative !== undefined) return qualitative;

@@ -22,7 +22,6 @@ import type {
   ExtractedEntities,
   WorkflowType,
 } from "../../src/routing/types.js";
-import { stripAnswerRecord } from "../../src/runtime/answer-record.js";
 import { extractQuoteStatusSummary, quoteSymbolKey } from "../../src/runtime/quote-freshness.js";
 import type { AskUserHandler } from "../../src/types/index.js";
 import type { EvalTrace, PlanningTelemetry, TraceToolCall } from "../evals/types.js";
@@ -282,11 +281,7 @@ export function toEvalTrace(agentTrace: AgentTrace): EvalTrace {
       question: interaction.question,
       answer: interaction.answer,
     })),
-    // Scorers grade what the user sees; the answer record is read from its
-    // custom entry, never from the text.
-    text: stripAnswerRecord(
-      agentTrace.finalText || agentTrace.turns.map((turn) => turn.text).join(""),
-    ),
+    text: agentTrace.finalText || agentTrace.turns.map((turn) => turn.text).join(""),
     ...(agentTrace.retryEvents === undefined ? {} : { retryEvents: agentTrace.retryEvents }),
     ...(agentTrace.terminalOutcome === undefined
       ? {}

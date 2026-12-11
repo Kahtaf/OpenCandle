@@ -108,22 +108,6 @@ describe("PromptContextBuilder", () => {
     expect(result).toContain("Analytical Framework");
   });
 
-  it("asks every final answer to end with the hidden answer record, untruncated", () => {
-    const { prompt, sections } = new PromptContextBuilder()
-      .populateFromOptions({})
-      .buildWithReport();
-
-    expect(sections.find((section) => section.name === "output-format")?.truncated).toBe(false);
-    const template = prompt.match(/<!-- opencandle-answer (\{.*\}) -->/)?.[1];
-    expect(template).toBeDefined();
-    // The template names exactly the fields the runtime reads.
-    expect(Object.keys(JSON.parse(template?.replace(/<[^>]+>/g, "0") ?? "{}"))).toEqual([
-      "kind",
-      "symbols",
-      "horizon",
-    ]);
-  });
-
   it("includes add-on tools in tool catalog", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
