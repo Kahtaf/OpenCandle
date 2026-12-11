@@ -820,7 +820,9 @@ describe("GUI model setup", () => {
         modelId: "gemini-2.5-flash-lite",
       });
       expect(readWriterLock(file)).toBeNull();
-    });
+      // 45 fake-timer steps each wait on real lock-file I/O, which outruns the
+      // 5s default on a loaded CI runner.
+    }, 30_000);
 
     // Issue #386: a saved key that cannot change a held or moved chat's model
     // says why, instead of leaving the chat's model unchanged with no message.
