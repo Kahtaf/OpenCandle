@@ -806,8 +806,17 @@ describe("GUI model setup", () => {
         const settled = Promise.all([firstSettled, Promise.allSettled([second])]).then((all) =>
           all.flat(),
         );
-        for (let waited = 0; waited < 40_000; waited += 1_000) {
+        // The lock wait alternates a fake timer with real lock-file I/O, so
+        // each step also yields to the event loop: a fixed number of timer
+        // advances can end before a slow read has scheduled the next timer,
+        // and the picks then never settle.
+        let done = false;
+        void settled.finally(() => {
+          done = true;
+        });
+        for (let waited = 0; !done && waited < 600_000; waited += 1_000) {
           await vi.advanceTimersByTimeAsync(1_000);
+          await new Promise((resolve) => setImmediate(resolve));
         }
 
         expect((await settled).map((result) => result.status)).toEqual(["fulfilled", "fulfilled"]);
@@ -820,8 +829,6 @@ describe("GUI model setup", () => {
         modelId: "gemini-2.5-flash-lite",
       });
       expect(readWriterLock(file)).toBeNull();
-      // 45 fake-timer steps each wait on real lock-file I/O, which outruns the
-      // 5s default on a loaded CI runner.
     }, 30_000);
 
     // Issue #386: a saved key that cannot change a held or moved chat's model
