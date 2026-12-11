@@ -164,6 +164,25 @@ describe("opencandle extension", () => {
     expect(fake.commands.has("setup")).toBe(true);
   });
 
+  it("reports a completed /setup and stays quiet when setup is not finished", async () => {
+    const runSetup = vi
+      .spyOn(SessionCoordinator.prototype, "runSetup")
+      .mockResolvedValueOnce("ready")
+      .mockResolvedValueOnce("cancelled");
+    const fake = createFakeApi();
+    openCandleExtension(fake.api);
+    const ctx: FakeCommandContext = { isIdle: () => true, ui: { notify: vi.fn() } };
+
+    await fake.commands.get("setup")!.handler("", ctx);
+    await fake.commands.get("setup")!.handler("", ctx);
+
+    expect(runSetup).toHaveBeenCalledTimes(2);
+    expect(runSetup.mock.calls[0]?.[2]).toEqual({ mode: "manual" });
+    expect(ctx.ui.notify).toHaveBeenCalledTimes(1);
+    expect(ctx.ui.notify).toHaveBeenCalledWith("OpenCandle setup complete.", "info");
+    runSetup.mockRestore();
+  });
+
   it("queues the comprehensive analysis prompt sequence for /analyze", async () => {
     const fake = createFakeApi();
     openCandleExtension(fake.api);
