@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import { buildResolvedTurnContext } from "../../../src/routing/turn-context.js";
+import { ANSWER_RECORD_ENTRY } from "../../../src/runtime/answer-record.js";
 import type { WorkflowDefinition } from "../../../src/runtime/prompt-step.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
 
@@ -1223,6 +1224,47 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     expect(coord.getRunner().getActiveRun()?.status).toBe("failed");
     expect(record).not.toHaveBeenCalled();
     expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
+    // A failed run's draft is not a validated answer, so it gets no answer record.
+    expect(pi.appendEntry).not.toHaveBeenCalledWith(ANSWER_RECORD_ENTRY, expect.anything());
+  });
+
+  it("records the checked stance of a completed run's final answer, not an earlier step's", async () => {
+    vi.useFakeTimers();
+    const coord = new SessionCoordinator();
+    const entries: SessionEntry[] = [];
+    let idle = false;
+    const answers: Record<string, string> = {
+      "first prompt":
+        'Draft view.\n<!-- opencandle-answer {"kind":"view","symbols":[],"horizon":null} -->',
+      "second prompt":
+        'I cannot recommend anything here.\n<!-- opencandle-answer {"kind":"none","symbols":[],"horizon":null} -->',
+    };
+    const pi = {
+      sendUserMessage: vi.fn((prompt: string) => {
+        idle = false;
+        entries.push(userTextEntry(prompt));
+        setTimeout(() => {
+          entries.push(assistantTextEntry(answers[prompt] ?? "unexpected"));
+          idle = true;
+        }, 10);
+      }),
+      appendEntry: vi.fn(),
+      sendMessage: vi.fn(),
+    };
+
+    coord.executeWorkflow(
+      pi as never,
+      twoStepSettlementDefinition(),
+      fakeQueueContext(() => idle, entries),
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    await coord.waitForActiveWorkflow();
+
+    expect(coord.getRunner().getActiveRun()?.status).toBe("completed");
+    const recorded = pi.appendEntry.mock.calls.filter(([type]) => type === ANSWER_RECORD_ENTRY);
+    expect(recorded).toEqual([
+      [ANSWER_RECORD_ENTRY, { record: { kind: "none", symbols: [], horizonMonths: null } }],
+    ]);
   });
 
   it("does not record the output of a failed repair that continues as a disclosed gap", async () => {

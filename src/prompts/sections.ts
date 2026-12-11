@@ -44,5 +44,5 @@ export const DEFAULT_BUDGETS: Record<SectionName, number> = {
   "memory-context": 2000,
   "provider-status": 500,
   "data-gaps": 1500,
-  "output-format": 2500,
+  "output-format": 3500,
 };

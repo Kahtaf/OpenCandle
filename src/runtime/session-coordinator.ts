@@ -33,6 +33,7 @@ import { type FallbackContext, PromptContextBuilder } from "../prompts/context-b
 import type { SymbolValidationCache } from "../prompts/symbol-preflight.js";
 import type { RouterRouteKind } from "../routing/router-types.js";
 import type { ResolvedTurnContext } from "../routing/turn-context.js";
+import { ANSWER_RECORD_ENTRY, answerRecordEntry } from "./answer-record.js";
 import { dcfCurrencyDisclosure, latestDcfOutcomes } from "./dcf-currency-notice.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
@@ -940,6 +941,7 @@ export class SessionCoordinator {
           completedRun,
           { evidenceGaps, unmetRequests },
           branchBeforeRun,
+          () => readSessionBranch(ctx),
         ),
       )
       .finally(() => {
@@ -993,6 +995,7 @@ export class SessionCoordinator {
     completedRun: WorkflowRun,
     notices: { evidenceGaps: readonly string[]; unmetRequests: readonly string[] },
     branchBeforeRun: readonly SessionEntry[],
+    readBranch: () => readonly SessionEntry[],
   ): void {
     const { evidenceGaps, unmetRequests } = notices;
     if (this.activeWorkflowRunRef !== runRef) return;
@@ -1014,6 +1017,17 @@ export class SessionCoordinator {
         status,
         ...(reason ? { reason } : {}),
       });
+      // The final answer's stance and horizon, checked against it. Only a
+      // completed run has a validated answer to record.
+      if (status === "completed" && !reason) {
+        pi.appendEntry(
+          ANSWER_RECORD_ENTRY,
+          answerRecordEntry({
+            before: branchBeforeRun,
+            run: readBranch().slice(branchBeforeRun.length),
+          }),
+        );
+      }
       // A run that completed with an evidence gap gets a fixed notice built
       // from the gap disclosures, so the unchecked evidence is flagged even
       // when the model's answer understates it.

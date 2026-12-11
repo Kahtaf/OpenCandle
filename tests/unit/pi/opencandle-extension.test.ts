@@ -18,6 +18,7 @@ import {
 } from "../../../src/pi/session-cancellation.js";
 import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
 import type { RouterLlmClient, RouterOutput } from "../../../src/routing/router-types.js";
+import { ANSWER_RECORD_ENTRY } from "../../../src/runtime/answer-record.js";
 import { DCF_CURRENCY_NOTICE_TYPE } from "../../../src/runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE } from "../../../src/runtime/quote-notice.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
@@ -545,6 +546,74 @@ describe("opencandle extension", () => {
         await callTool("search_web", { query: "USD/JPY exchange rate today" }),
       ).toBeUndefined();
       expect(await callTool("get_stock_quote", { symbol: "JPY=X" })).toBeUndefined();
+    });
+  });
+
+  describe("answer record at the settle boundary", () => {
+    const answeredBranch = (extra: unknown[] = []) => [
+      {
+        type: "message",
+        id: "u1",
+        parentId: null,
+        timestamp: "2026-12-11T12:00:00.000Z",
+        message: { role: "user", content: "Explain the P/E ratio" },
+      },
+      {
+        type: "message",
+        id: "a1",
+        parentId: "u1",
+        timestamp: "2026-12-11T12:00:01.000Z",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "text",
+              text: 'P/E compares price with earnings.\n\n<!-- opencandle-answer {"kind":"explanation","symbols":[],"horizon":null} -->',
+            },
+          ],
+          stopReason: "stop",
+        },
+      },
+      ...extra,
+    ];
+
+    // Settles once, running every settle handler in order, and returns the
+    // answer records appended.
+    async function settle(outcome: string, branch: unknown[] = answeredBranch()) {
+      const fake = createFakeApi();
+      openCandleExtension(fake.api);
+      const event = { type: "agent_before_settle", outcome, entries: [], continue: false };
+      for (const handler of fake.handlers.get("agent_before_settle") ?? []) {
+        await handler(event, { sessionManager: { getBranch: () => branch } });
+      }
+      return (fake.api.appendEntry as ReturnType<typeof vi.fn>).mock.calls.filter(
+        ([type]) => type === ANSWER_RECORD_ENTRY,
+      );
+    }
+
+    it("records the checked stance of a completed free-form answer", async () => {
+      expect(await settle("completed")).toEqual([
+        [
+          ANSWER_RECORD_ENTRY,
+          { record: { kind: "explanation", symbols: [], horizonMonths: null } },
+        ],
+      ]);
+    });
+
+    it("records nothing for a run that ended in an error", async () => {
+      expect(await settle("error")).toEqual([]);
+    });
+
+    it("records a turn once", async () => {
+      const recorded = {
+        type: "custom",
+        id: "r1",
+        parentId: "a1",
+        timestamp: "2026-12-11T12:00:02.000Z",
+        customType: ANSWER_RECORD_ENTRY,
+        data: { record: { kind: "explanation", symbols: [], horizonMonths: null } },
+      };
+      expect(await settle("completed", answeredBranch([recorded]))).toEqual([]);
     });
   });
 
