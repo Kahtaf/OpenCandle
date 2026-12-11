@@ -111,16 +111,52 @@ export interface OptionChainSummary {
   expiration: string;
   puts: number[];
   calls: number[];
+  /** Per-share bid and last price of each call, for a covered call's premium. */
+  callQuotes?: OptionQuote[];
+  /** The chain's stated currency; absent when the provider states none. */
+  currency?: string;
+}
+
+export interface OptionQuote {
+  strike: number;
+  /** Absent when the provider gives no numeric bid. */
+  bid?: number;
+  /** Absent when the provider gives no numeric last price. */
+  lastPrice?: number;
 }
 
 /** Summarize an option chain result (`{ content, details }` envelope or bare details). */
 export function extractOptionChainSummary(value: unknown): OptionChainSummary | undefined {
   const record = isPlainRecord(value) ? value : {};
   const details = isPlainRecord(record.details) ? record.details : record;
-  const { symbol, expirationDate, puts, calls } = details;
+  const { symbol, expirationDate, puts, calls, currency } = details;
   if (typeof symbol !== "string" || !symbol || typeof expirationDate !== "string") return undefined;
   if (!Array.isArray(puts) || !Array.isArray(calls)) return undefined;
-  return { symbol, expiration: expirationDate, puts: strikes(puts), calls: strikes(calls) };
+  return {
+    symbol,
+    expiration: expirationDate,
+    puts: strikes(puts),
+    calls: strikes(calls),
+    callQuotes: quotes(calls),
+    ...(typeof currency === "string" && currency ? { currency } : {}),
+  };
+}
+
+function quotes(contracts: unknown[]): OptionQuote[] {
+  const finite = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value);
+  return contracts.flatMap((contract) => {
+    if (!isPlainRecord(contract) || !finite(contract.strike)) return [];
+    const { strike, bid, lastPrice } = contract;
+    if (!finite(bid) && !finite(lastPrice)) return [];
+    return [
+      {
+        strike,
+        ...(finite(bid) ? { bid } : {}),
+        ...(finite(lastPrice) ? { lastPrice } : {}),
+      },
+    ];
+  });
 }
 
 function strikes(contracts: unknown[]): number[] {

@@ -42,7 +42,7 @@ import {
   withEvidenceGaps,
 } from "./evidence-gap-notice.js";
 import { collectToolNumbers, extractNumericClaims } from "./numeric-claims.js";
-import type { WorkflowDefinition } from "./prompt-step.js";
+import type { PromptOutputNotice, WorkflowDefinition } from "./prompt-step.js";
 import {
   captureToolEvidence,
   extractAssistantText,
@@ -719,6 +719,8 @@ export class SessionCoordinator {
     const evidenceGaps: string[] = [];
     // Notices of user requests that steps completed without meeting.
     const unmetRequests: string[] = [];
+    // Notices owed for validated step outputs, built from their structured records.
+    const outputNotices: PromptOutputNotice[] = [];
     // The DCF currency disclosure in evidenceGaps per symbol, from its latest DCF.
     const dcfGapBySymbol = new Map<string, string>();
 
@@ -911,6 +913,11 @@ export class SessionCoordinator {
                 ? outputValidation?.record?.(rawText, finalValidationContext)
                 : undefined;
             if (outputRecord) pi.appendEntry(outputRecord.customType, outputRecord.data);
+            const outputNotice =
+              validationErrors.length === 0
+                ? outputValidation?.notice?.(rawText, finalValidationContext)
+                : undefined;
+            if (outputNotice) outputNotices.push(outputNotice);
 
             // A DCF that refused a currency comparison is an evidence gap: later
             // steps are told not to fill it in, and the run ends with the notice.
@@ -981,7 +988,7 @@ export class SessionCoordinator {
           pi,
           runRef,
           completedRun,
-          { evidenceGaps, unmetRequests },
+          { evidenceGaps, unmetRequests, outputNotices },
           branchBeforeRun,
         ),
       )
@@ -1034,10 +1041,14 @@ export class SessionCoordinator {
     pi: ExtensionAPI,
     runRef: ActiveWorkflowRunRef,
     completedRun: WorkflowRun,
-    notices: { evidenceGaps: readonly string[]; unmetRequests: readonly string[] },
+    notices: {
+      evidenceGaps: readonly string[];
+      unmetRequests: readonly string[];
+      outputNotices: readonly PromptOutputNotice[];
+    },
     branchBeforeRun: readonly SessionEntry[],
   ): void {
-    const { evidenceGaps, unmetRequests } = notices;
+    const { evidenceGaps, unmetRequests, outputNotices } = notices;
     if (this.activeWorkflowRunRef !== runRef) return;
     const reason = runRef.interruptedReason;
     const validationFailure = this.outputValidationFailure;
@@ -1083,6 +1094,22 @@ export class SessionCoordinator {
           },
           { triggerTurn: false },
         );
+      }
+      // A validated answer can owe a fixed notice computed from its structured
+      // record and the fetched evidence, such as a covered call whose
+      // assignment would realize a loss against the stated cost basis.
+      if (status === "completed" && !reason) {
+        for (const notice of outputNotices) {
+          pi.sendMessage(
+            {
+              customType: notice.customType,
+              content: [{ type: "text", text: notice.text }],
+              display: true,
+              details: { reason: "validated_output_notice" },
+            },
+            { triggerTurn: false },
+          );
+        }
       }
       // Answers built from non-live option chains get a fixed notice derived
       // from the chain's own quote status, never from the model's wording:

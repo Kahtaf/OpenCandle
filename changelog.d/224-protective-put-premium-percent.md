@@ -1,0 +1,1 @@
+Protective-put answers copy each put's total premium and premium percentage of the owned position from the option chain instead of computing them, so the percentage no longer misses by a rounding step.

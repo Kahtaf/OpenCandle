@@ -69,4 +69,16 @@ describe("combineOutputValidations", () => {
       combineOutputValidations(contract("sizing", "A")).record?.("clean", CONTEXT),
     ).toBeUndefined();
   });
+
+  it("takes the notice from the first contract that owes one", () => {
+    const notice = { customType: "Test notice", text: "Owed." };
+    const combined = combineOutputValidations(
+      contract("sizing", "A"),
+      contract("record", "B", { notice: () => notice }),
+    );
+    expect(combined.notice?.("clean", CONTEXT)).toEqual(notice);
+    expect(
+      combineOutputValidations(contract("sizing", "A")).notice?.("clean", CONTEXT),
+    ).toBeUndefined();
+  });
 });
