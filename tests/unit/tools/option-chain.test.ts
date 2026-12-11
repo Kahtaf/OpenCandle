@@ -456,6 +456,54 @@ describe("get_option_chain protective-put position cost", () => {
     );
   });
 
+  it("never states a free hedge row for a put with no ask and no last price", async () => {
+    const fixture = hedgeFixture() as any;
+    const [chain] = fixture.optionChain.result[0].options;
+    chain.puts.push({ ...chain.puts[0], strike: 170, bid: 0, ask: 0, lastPrice: 0, volume: 300 });
+    mockCrumbAndOptions(fixture);
+    const result = await optionChainTool.execute("free", {
+      symbol: "AAPL",
+      position_shares: 250,
+    } as any);
+    const text = (result.content[0] as any).text as string;
+
+    expect(text).toContain("| 180 put 2027-03-30 | 2 |");
+    expect(text).not.toContain("| 170 put");
+  });
+
+  it("prints no cost table when no shown put has a premium", async () => {
+    const fixture = hedgeFixture() as any;
+    for (const put of fixture.optionChain.result[0].options[0].puts) {
+      put.ask = 0;
+      put.lastPrice = 0;
+    }
+    mockCrumbAndOptions(fixture);
+    const result = await optionChainTool.execute("no-premium", {
+      symbol: "AAPL",
+      position_shares: 250,
+    } as any);
+
+    expect((result.content[0] as any).text).not.toContain("Protective-put cost");
+  });
+
+  it("labels an after-hours ask in the cost table as last-session and not executable", async () => {
+    vi.setSystemTime(new Date("2026-05-21T02:05:00.000Z")); // 10:05 PM EDT
+    rateLimiter.configure("yahoo", 5, 5);
+    const fixture = hedgeFixture() as any;
+    fixture.optionChain.result[0].quote.marketState = "POST";
+    mockCrumbAndOptions(fixture);
+    const result = await optionChainTool.execute("after-hours", {
+      symbol: "AAPL",
+      position_shares: 250,
+    } as any);
+    const text = (result.content[0] as any).text as string;
+
+    expect(text).toContain("Quote status: after_hours / last_session_quotes");
+    expect(text).toContain(
+      "| 180 put 2027-03-30 | 2 | 6.10 | 1220.00 | 187.43 | 2.60% | last-session ask, not executable |",
+    );
+  });
+
   it("states no position cost when the chain has no stock mark", async () => {
     const fixture = hedgeFixture() as any;
     fixture.optionChain.result[0].quote.regularMarketPrice = 0;

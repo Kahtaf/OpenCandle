@@ -9,7 +9,12 @@ import { localDateTimeParts } from "../../infra/market-calendar.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getOptionsChain } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
-import type { OptionContract, OptionsChain, OptionsQuoteStatus } from "../../types/options.js";
+import type {
+  OptionContract,
+  OptionsBidAskState,
+  OptionsChain,
+  OptionsQuoteStatus,
+} from "../../types/options.js";
 import { currencyDigits, formatMoney } from "../formatting.js";
 
 /** Shares per standard equity option contract. */
@@ -119,7 +124,8 @@ export const optionChainTool: AgentTool<
       lines.push("");
       // No stock mark means no percentage of the position to state.
       if (args.position_shares !== undefined && chain.underlyingPrice > 0) {
-        lines.push(...positionCostTable(topPuts, chain, args.position_shares, currency), "");
+        const costTable = positionCostTable(topPuts, chain, args.position_shares, currency);
+        if (costTable.length > 0) lines.push(...costTable, "");
       }
     }
 
@@ -206,6 +212,15 @@ function formatContract(c: OptionContract, currency: string | null): string {
  * with the rounded inputs beside them. The premium is the ask, or the last
  * trade price when the provider shows no ask.
  */
+/** How a cost row names an ask, in the same terms as the chain's bid/ask header. */
+const ASK_SOURCE: Readonly<Record<OptionsBidAskState, string>> = {
+  live_quotes: "ask",
+  live_zero_bid_ask: "ask",
+  last_session_quotes: "last-session ask, not executable",
+  closed_market_or_stale_quotes: "ask, not executable",
+  mixed_or_unknown: "ask, not executable",
+};
+
 function positionCostTable(
   puts: OptionContract[],
   chain: OptionsChain,
@@ -224,13 +239,16 @@ function positionCostTable(
   const unit = currency ? ` (${currency})` : "";
   const rows = puts.flatMap((put) => {
     const premium = round(put.ask > 0 ? put.ask : put.lastPrice);
-    const source = put.ask > 0 ? "ask" : "last price (no ask)";
+    // A put with no premium to pay is not a free hedge; it has no price.
+    if (!(premium > 0)) return [];
+    const source = put.ask > 0 ? ASK_SOURCE[chain.quoteStatus.bidAskState] : "last price (no ask)";
     return choices.map((contracts) => {
       const total = contracts * STANDARD_MULTIPLIER * premium;
       const percent = (total / (ownedShares * mark)) * 100;
       return `| ${put.strike} put ${chain.expirationDate} | ${contracts} | ${premium.toFixed(digits)} | ${total.toFixed(digits)} | ${mark.toFixed(digits)} | ${percent.toFixed(2)}% | ${source} |`;
     });
   });
+  if (rows.length === 0) return [];
   return [
     `**Protective-put cost for ${ownedShares} owned shares**${unit} — standard ${STANDARD_MULTIPLIER}-share contracts; total premium = put contracts × ${STANDARD_MULTIPLIER} × premium per share; premium % = total premium / (${ownedShares} × stock mark).`,
     "| Option | Put contracts | Premium per share | Total premium | Stock mark | Premium % of owned position | Premium source |",
