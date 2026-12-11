@@ -818,3 +818,190 @@ describe("validateRouterOutput costBasisSource parsing (#248)", () => {
     expect(parse("at $150")).toBeUndefined();
   });
 });
+
+describe("cost basis source spans: the cited number's own kind (#248 fix round)", () => {
+  const perShare = (span: string) => ({ turn: 0, span, kind: "per_share" });
+
+  it("never grounds a per-share basis in a share count", async () => {
+    const text = "I bought 150 AAPL shares at $100. Covered call ideas?";
+    const count = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 150,
+      costBasisSource: perShare("I bought 150 AAPL shares at $100"),
+    });
+    const shares = await basisFor("I own 150 shares of AAPL at $100. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 150,
+      costBasisSource: perShare("I own 150 shares of AAPL at $100"),
+    });
+    const price = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 100,
+      costBasisSource: perShare("I bought 150 AAPL shares at $100"),
+    });
+
+    expect(count.entities.costBasis).toBeUndefined();
+    expect(shares.entities.costBasis).toBeUndefined();
+    expect(price.entities.costBasis).toBe(100);
+  });
+
+  it("never grounds a per-share basis in a year, a date fragment or a percentage", async () => {
+    const year = await basisFor("I bought AAPL in 2020 at $100. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 2020,
+      costBasisSource: perShare("I bought AAPL in 2020 at $100"),
+    });
+    const date = await basisFor("I bought AAPL on 1/15 at $100. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 15,
+      costBasisSource: perShare("I bought AAPL on 1/15 at $100"),
+    });
+    const isoDate = await basisFor("I bought AAPL on 2025-01-15 at $100. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 15,
+      costBasisSource: perShare("I bought AAPL on 2025-01-15 at $100"),
+    });
+    const percent = await basisFor("I bought AAPL at $100 and it is up 12%. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 12,
+      costBasisSource: perShare("I bought AAPL at $100 and it is up 12%"),
+    });
+    const price = await basisFor("I bought AAPL in 2020 at $100. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 100,
+      costBasisSource: perShare("I bought AAPL in 2020 at $100"),
+    });
+
+    expect(year.entities.costBasis).toBeUndefined();
+    expect(date.entities.costBasis).toBeUndefined();
+    expect(isoDate.entities.costBasis).toBeUndefined();
+    expect(percent.entities.costBasis).toBeUndefined();
+    expect(price.entities.costBasis).toBe(100);
+  });
+
+  it("reads a year with a currency marker as an amount", async () => {
+    const result = await basisFor("I bought AAPL at $2020 a share. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 2020,
+      costBasisSource: perShare("I bought AAPL at $2020 a share"),
+    });
+
+    expect(result.entities.costBasis).toBe(2020);
+  });
+});
+
+describe("cost basis source spans: amount ownership by position (#248 fix round)", () => {
+  const text = "I paid $150 for AAPL plus $300 for MSFT. Covered calls on AAPL?";
+
+  it("drops another holding's amount reached through a trimmed span", async () => {
+    const result = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 300,
+      costBasisSource: { turn: 0, span: "AAPL plus $300", kind: "per_share" },
+    });
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+
+  it("keeps the target's own amount in a turn naming two holdings", async () => {
+    const result = await basisFor(text, {
+      symbols: ["AAPL"],
+      costBasis: 150,
+      costBasisSource: { turn: 0, span: "I paid $150 for AAPL", kind: "per_share" },
+    });
+    const wholeSentence = await basisFor(
+      "I own MSFT at $300 and AAPL at $150. Covered calls on AAPL?",
+      {
+        symbols: ["AAPL"],
+        costBasis: 150,
+        costBasisSource: {
+          turn: 0,
+          span: "I own MSFT at $300 and AAPL at $150",
+          kind: "per_share",
+        },
+      },
+    );
+
+    expect(result.entities.costBasis).toBe(150);
+    expect(wholeSentence.entities.costBasis).toBe(150);
+  });
+
+  it("drops an amount equally near two holdings", async () => {
+    const result = await basisFor("AAPL $150 MSFT. Covered calls on AAPL?", {
+      symbols: ["AAPL"],
+      costBasis: 150,
+      costBasisSource: { turn: 0, span: "$150", kind: "per_share" },
+    });
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+});
+
+describe("cost basis source spans: share count beside the span (#248 fix round)", () => {
+  it("takes a total's share count from the cited turn when that turn is about the holding alone", async () => {
+    const result = await basisFor(
+      "I own 100 AAPL shares and my cost basis is $2,500 in total. Covered calls?",
+      {
+        symbols: ["AAPL"],
+        costBasis: 25,
+        costBasisSource: { turn: 0, span: "$2,500", kind: "total", quantity: 100 },
+      },
+    );
+
+    expect(result.entities.costBasis).toBe(25);
+  });
+
+  it("takes lot share counts from the cited turn too", async () => {
+    const result = await basisFor("I bought 100 AAPL at $140 and 50 at $170. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 150,
+      costBasisSource: {
+        turn: 0,
+        span: "at $140 and 50 at $170",
+        kind: "lots",
+        lots: [
+          { quantity: 100, price: 140 },
+          { quantity: 50, price: 170 },
+        ],
+      },
+    });
+
+    expect(result.entities.costBasis).toBe(150);
+  });
+
+  it("still drops a share count outside the span in a turn naming two holdings", async () => {
+    const result = await basisFor(
+      "I own 100 AAPL shares and MSFT; I paid $2,500 for the AAPL. Covered calls on AAPL?",
+      {
+        symbols: ["AAPL"],
+        costBasis: 25,
+        costBasisSource: { turn: 0, span: "$2,500 for the AAPL", kind: "total", quantity: 100 },
+      },
+    );
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+
+  it("still drops a share count no user turn states", async () => {
+    const result = await basisFor("My AAPL cost basis is $2,500 in total. Covered calls?", {
+      symbols: ["AAPL"],
+      costBasis: 25,
+      costBasisSource: { turn: 0, span: "$2,500", kind: "total", quantity: 100 },
+    });
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+});
+
+describe("cost basis source spans: case-insensitive matching (#248 fix round)", () => {
+  it("matches a span whose letter case differs from the user's words", async () => {
+    const result = await basisFor("i bought aapl at $150. covered calls on AAPL?", {
+      symbols: ["AAPL"],
+      costBasis: 150,
+      costBasisSource: { turn: 0, span: "I bought AAPL at $150", kind: "per_share" },
+    });
+
+    expect(result.entities.costBasis).toBe(150);
+  });
+});
+
