@@ -2419,6 +2419,41 @@ describe("SessionCoordinator.buildPriorTurns", () => {
     });
   });
 
+  it("ignores an original-input marker a stopped run left without its user message (#248)", () => {
+    const coord = new SessionCoordinator();
+    const turns = coord.buildPriorTurns(
+      fakeSessionManager([
+        customEntry("opencandle-user-input", {
+          original: "Here is my statement: AAPL bought at $140.",
+          attachments: [{ kind: "text", label: "statement.txt" }],
+        }),
+        customEntry("opencandle-run-cancelled", { text: "Here is my statement" }),
+        customEntry("opencandle-router", { output: {} }),
+        customEntry("opencandle-route-context", {}),
+        userTextEntry("My AAPL basis is $150. Covered call?"),
+        assistantTextEntry("Sell the AAPL 160 call."),
+      ]),
+    );
+
+    expect(turns).toEqual([
+      { role: "user", text: "My AAPL basis is $150. Covered call?" },
+      { role: "assistant", text: "Sell the AAPL 160 call." },
+    ]);
+  });
+
+  it("ignores an original-input marker followed by an answer before any user message (#248)", () => {
+    const coord = new SessionCoordinator();
+    const turns = coord.buildPriorTurns(
+      fakeSessionManager([
+        customEntry("opencandle-user-input", { original: "Old words at $140." }),
+        assistantTextEntry("Setup message."),
+        userTextEntry("My AAPL basis is $150. Covered call?"),
+      ]),
+    );
+
+    expect(turns.at(-1)).toEqual({ role: "user", text: "My AAPL basis is $150. Covered call?" });
+  });
+
   it("returns empty array for an empty branch", () => {
     const coord = new SessionCoordinator();
     const turns = coord.buildPriorTurns(fakeSessionManager([]));

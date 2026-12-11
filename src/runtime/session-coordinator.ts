@@ -417,7 +417,9 @@ export class SessionCoordinator {
    *   are skipped. A step prompt is a user message inside an
    *   `opencandle-workflow` run that no input-hook record precedes; the input
    *   hook writes router records or an original-input marker before every
-   *   message the user typed.
+   *   message the user typed. A marker written before its message is dropped
+   *   when a stopped run (`opencandle-run-cancelled`) or an answer comes
+   *   before any user message.
    * - Consecutive assistant messages collapse to the last, the turn's answer,
    *   so a workflow's step outputs cannot push the user's turn out of the
    *   window.
@@ -1678,6 +1680,10 @@ function conversationTurns(
         customType === "opencandle-router-error"
       ) {
         typedByUser = true;
+      } else if (customType === "opencandle-run-cancelled") {
+        // A run stopped before dispatch leaves its original-input marker with
+        // no user message; those words belong to no later turn.
+        pendingOriginal = undefined;
       }
       continue;
     }
@@ -1701,6 +1707,9 @@ function conversationTurns(
       continue;
     }
 
+    // An answer before any user message means a pending original-input
+    // marker never got its message.
+    pendingOriginal = undefined;
     const text = messageText(msg);
     if (text.trim().length === 0) continue;
     const last = turns.at(-1);
