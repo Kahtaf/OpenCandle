@@ -20,6 +20,18 @@ describe("tool output formatting", () => {
     expect(formatLargeNumber(-3_750_000_000_000)).toBe("-3.75T");
   });
 
+  it("promotes a value that rounds to 1000 of one unit to the next unit", () => {
+    expect(formatLargeNumber(999_999_999)).toBe("1.00B");
+    expect(formatLargeNumber(-999_995_000)).toBe("-1.00B");
+    expect(formatLargeNumber(999_995_000_000)).toBe("1.00T");
+    expect(formatLargeNumber(999_994_999)).toBe("999.99M");
+  });
+
+  it("never prints a negative zero", () => {
+    expect(formatLargeNumber(-0)).toBe("0");
+    expect(formatLargeMoney(-0, "USD")).toBe("$0");
+  });
+
   it("puts a loss's minus sign before the currency label", () => {
     expect(formatLargeMoney(-4_169_000_000, "USD")).toBe("-$4.17B");
     expect(formatLargeMoney(-2_500_000, "EUR")).toBe("-EUR 2.50M");
