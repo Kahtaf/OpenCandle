@@ -2105,10 +2105,15 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   // What the input hook writes before a routed, workflow-transformed turn:
   // the router records, the user's original words, the workflow record, and
   // then Pi's user message holding the expanded first step prompt.
-  function workflowTurn(original: string, stepPrompts: string[], replies: string[]) {
+  function workflowTurn(
+    original: string,
+    stepPrompts: string[],
+    replies: string[],
+    routerOutput: unknown = {},
+  ) {
     const [first, ...rest] = stepPrompts;
     return [
-      customEntry("opencandle-router", { output: {} }),
+      customEntry("opencandle-router", { output: routerOutput }),
       customEntry("opencandle-route-context", {}),
       customEntry("opencandle-workflow", { workflow: "options_screener" }),
       customEntry("opencandle-user-input", { original }),
@@ -2231,6 +2236,187 @@ describe("SessionCoordinator.buildPriorTurns", () => {
     expect(steps.length).toBeGreaterThan(0);
     expect(priorTurns[0]).toEqual({ role: "user", text: original });
     expect(routed.entities.costBasis).toBe(160);
+  });
+
+  describe("a cost basis the user stated earlier carries into follow-ups (#248)", () => {
+    const opening =
+      "I own 100 AMD shares with a cost basis of $160 a share. What covered call should I sell?";
+    const statedSource = { turn: 0, span: "cost basis of $160 a share", kind: "per_share" };
+
+    function routerReturning(entities: Record<string, unknown>) {
+      return {
+        async complete() {
+          return JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "options_screener",
+            entities: { symbols: ["AMD"], heldSymbol: "AMD", ...entities },
+            slots: {},
+            preference_updates: [],
+            missing_required: [],
+            reasoning: "covered call",
+          });
+        },
+      };
+    }
+
+    function stepsFor(original: string, costBasis?: number) {
+      const resolution = resolveOptionsScreenerSlots(
+        {
+          symbols: ["AMD"],
+          heldSymbol: "AMD",
+          optionStrategy: "covered_call",
+          costBasis,
+          shareQuantity: 100,
+        },
+        {},
+      );
+      return buildOptionsScreenerWorkflowDefinition(resolution, original).steps.map(
+        (step) => step.prompt,
+      );
+    }
+
+    /** Routes one typed turn against the session so far and appends it as a real workflow turn. */
+    async function userTurn(
+      coord: SessionCoordinator,
+      entries: SessionEntry[],
+      text: string,
+      entities: Record<string, unknown>,
+      portfolioPositions: Array<{ symbol: string; quantity: number; costBasis?: number }> = [],
+    ) {
+      const base = coord.buildRouterContextBase(fakeSessionManager(entries));
+      const output = await route({ ...base, text, portfolioPositions }, routerReturning(entities));
+      const steps = stepsFor(text, output.entities.costBasis);
+      entries.push(
+        ...workflowTurn(
+          text,
+          steps,
+          steps.map((_, index) => `AMD step ${index + 1} done.`),
+          output,
+        ),
+      );
+      return output;
+    }
+
+    async function afterOpening() {
+      const coord = new SessionCoordinator();
+      const entries: SessionEntry[] = [];
+      const first = await userTurn(coord, entries, opening, {
+        costBasis: 160,
+        costBasisSource: statedSource,
+      });
+      expect(first.entities.costBasis).toBe(160);
+      return { coord, entries };
+    }
+
+    it("carries the basis into a follow-up the router gives none for", async () => {
+      const { coord, entries } = await afterOpening();
+
+      const followUp = await userTurn(
+        coord,
+        entries,
+        "What about a longer expiry instead, around 60 days out?",
+        {},
+      );
+
+      expect(followUp.entities.costBasis).toBe(160);
+      expect(followUp.entities.costBasisFrom).toBe("earlier_turn");
+      expect(resolveOptionsScreenerSlots(followUp.entities, {}).sources.costBasis).toBe(
+        "prior_context",
+      );
+      // And again a turn later: the carried basis keeps the user's citation.
+      const third = await userTurn(coord, entries, "And for 30 days out?", {});
+      expect(third.entities.costBasis).toBe(160);
+    });
+
+    it("stops carrying once a later turn names another amount", async () => {
+      const hypothetical = await afterOpening();
+      const asked = await userTurn(
+        hypothetical.coord,
+        hypothetical.entries,
+        "What if my basis were $140?",
+        {},
+      );
+      const strike = await afterOpening();
+      const atStrike = await userTurn(strike.coord, strike.entries, "What about at $500?", {});
+
+      expect(asked.entities.costBasis).toBeUndefined();
+      expect(asked.diagnostics.map(({ code }) => code)).toContain("cost_basis_not_carried");
+      expect(atStrike.entities.costBasis).toBeUndefined();
+    });
+
+    it("carries the corrected basis once the router keeps a correction", async () => {
+      const { coord, entries } = await afterOpening();
+      const corrected = await userTurn(coord, entries, "Actually my basis is $140 a share.", {
+        costBasis: 140,
+        costBasisSource: { turn: 2, span: "my basis is $140 a share", kind: "per_share" },
+      });
+      const followUp = await userTurn(coord, entries, "What about 60 days out?", {});
+
+      expect(corrected.entities.costBasis).toBe(140);
+      expect(followUp.entities.costBasis).toBe(140);
+      expect(followUp.entities.costBasisFrom).toBe("earlier_turn");
+    });
+
+    it("does not carry the basis into a follow-up about another holding", async () => {
+      const { coord, entries } = await afterOpening();
+      const other = await userTurn(coord, entries, "What about covered calls on NVDA instead?", {
+        symbols: ["NVDA"],
+        heldSymbol: "NVDA",
+      });
+      const misread = await userTurn(
+        coord,
+        entries,
+        "What about covered calls on NVDA instead?",
+        {},
+      );
+
+      expect(other.entities.costBasis).toBeUndefined();
+      expect(misread.entities.costBasis).toBeUndefined();
+    });
+
+    it("does not rescue a router basis dropped as ungrounded", async () => {
+      const { coord, entries } = await afterOpening();
+      const dropped = await userTurn(coord, entries, "What about 60 days out?", { costBasis: 170 });
+
+      expect(dropped.entities.costBasis).toBeUndefined();
+      expect(dropped.diagnostics.map(({ code }) => code)).toContain("cost_basis_not_grounded");
+    });
+
+    it("prefers the basis the user stated in this session over a saved position", async () => {
+      const { coord, entries } = await afterOpening();
+      const followUp = await userTurn(coord, entries, "What about 60 days out?", {}, [
+        { symbol: "AMD", quantity: 100, costBasis: 120 },
+      ]);
+
+      expect(followUp.entities.costBasis).toBe(160);
+      expect(followUp.entities.costBasisFrom).toBe("earlier_turn");
+    });
+
+    it("re-derives the remembered basis from the stored session on reload, never across sessions", async () => {
+      const { coord, entries } = await afterOpening();
+      const reloaded = new SessionCoordinator();
+      const remembered = coord.buildRouterContextBase(fakeSessionManager(entries));
+
+      expect(remembered.rememberedCostBases).toEqual([
+        { symbol: "AMD", costBasis: 160, source: statedSource, userTurns: [opening] },
+      ]);
+      expect(
+        reloaded.buildRouterContextBase(fakeSessionManager(entries)).rememberedCostBases,
+      ).toEqual(remembered.rememberedCostBases);
+      expect(coord.buildRouterContextBase(fakeSessionManager([])).rememberedCostBases).toEqual([]);
+    });
+
+    it("forgets a basis whose cited words are no longer on the session branch", async () => {
+      const { coord, entries } = await afterOpening();
+      const router = entries.find(
+        (entry) => entry.type === "custom" && entry.customType === "opencandle-router",
+      );
+      const branch = [router as SessionEntry, userTextEntry("Hello"), assistantTextEntry("Hi.")];
+
+      expect(coord.buildRouterContextBase(fakeSessionManager(branch)).rememberedCostBases).toEqual(
+        [],
+      );
+    });
   });
 
   it("returns empty array for an empty branch", () => {

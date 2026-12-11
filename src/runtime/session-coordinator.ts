@@ -31,8 +31,10 @@ import { extractPreferences } from "../memory/preference-extractor.js";
 import type { MemoryEntry } from "../memory/types.js";
 import { type FallbackContext, PromptContextBuilder } from "../prompts/context-builder.js";
 import type { SymbolValidationCache } from "../prompts/symbol-preflight.js";
-import type { RouterRouteKind } from "../routing/router-types.js";
+import { parseCostBasisSource } from "../routing/router.js";
+import type { RememberedCostBasis, RouterRouteKind } from "../routing/router-types.js";
 import type { ResolvedTurnContext } from "../routing/turn-context.js";
+import type { CostBasisCitation } from "../routing/types.js";
 import { dcfCurrencyDisclosure, latestDcfOutcomes } from "./dcf-currency-notice.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
@@ -430,71 +432,46 @@ export class SessionCoordinator {
     sessionManager: ReadonlySessionManager,
     max = 5,
   ): Array<{ role: "user" | "assistant"; text: string }> {
-    const branch = sessionManager.getBranch();
-    const turns: Array<{ role: "user" | "assistant"; text: string }> = [];
-    let inWorkflow = false;
-    let typedByUser = false;
-    let pendingOriginal: string | undefined;
-    let previous: SessionEntry | undefined;
-    let previousUserTurn: { role: "user"; text: string } | undefined;
+    return conversationTurns(sessionManager).slice(-max);
+  }
 
-    for (const entry of branch) {
-      const prior = previous;
-      previous = entry;
-      if (entry.type === "custom") {
-        const customType = (entry as { customType?: unknown }).customType;
-        if (customType === "opencandle-user-input") {
-          const original = (entry as { data?: { original?: unknown } }).data?.original;
-          if (typeof original !== "string" || original.trim().length === 0) continue;
-          const followsUserMessage =
-            prior?.type === "message" &&
-            (prior as SessionEntry & { type: "message" }).message?.role === "user";
-          if (followsUserMessage && previousUserTurn) previousUserTurn.text = original;
-          else if (!followsUserMessage) pendingOriginal = original;
-        } else if (customType === "opencandle-workflow") {
-          inWorkflow = true;
-        } else if (
-          customType === "opencandle-workflow-complete" ||
-          customType === "opencandle-workflow-aborted"
-        ) {
-          inWorkflow = false;
-        } else if (
-          customType === "opencandle-router" ||
-          customType === "opencandle-route-context" ||
-          customType === "opencandle-router-error"
-        ) {
-          typedByUser = true;
-        }
-        continue;
+  /**
+   * Per holding, the latest cost basis the router kept in this session from
+   * the user's words (#248). Re-derived from the session branch's
+   * `opencandle-router` records on every turn, so a reload of the session
+   * finds the same bases and another session finds none. A basis whose cited
+   * words are no longer a user turn on the branch is forgotten; the session's
+   * user turns come along so the router can check the basis again before
+   * carrying it.
+   */
+  buildRememberedCostBases(sessionManager: ReadonlySessionManager): RememberedCostBasis[] {
+    const userTexts = conversationTurns(sessionManager)
+      .filter(({ role }) => role === "user")
+      .map(({ text }) => text);
+    const latest = new Map<string, { costBasis: number; citation: CostBasisCitation }>();
+    for (const entry of sessionManager.getBranch()) {
+      if (entry.type !== "custom") continue;
+      if ((entry as { customType?: unknown }).customType !== "opencandle-router") continue;
+      const entities = (entry as { data?: { output?: { entities?: Record<string, unknown> } } })
+        .data?.output?.entities;
+      const costBasis = entities?.costBasis;
+      const citation = parseCitation(entities?.costBasisCitation);
+      if (typeof costBasis === "number" && costBasis > 0 && citation) {
+        latest.set(citation.symbol, { costBasis, citation });
       }
-      if (entry.type !== "message") continue;
-      const msg = (entry as SessionEntry & { type: "message" }).message;
-      if (!msg || typeof msg !== "object") continue;
-      const role = (msg as { role?: unknown }).role;
-      if (role !== "user" && role !== "assistant") continue;
-
-      if (role === "user") {
-        const original = pendingOriginal;
-        const isStepPrompt = inWorkflow && original === undefined && !typedByUser;
-        pendingOriginal = undefined;
-        typedByUser = false;
-        previousUserTurn = undefined;
-        if (isStepPrompt) continue;
-        const text = original ?? messageText(msg);
-        if (text.trim().length === 0) continue;
-        previousUserTurn = { role, text };
-        turns.push(previousUserTurn);
-        continue;
-      }
-
-      const text = messageText(msg);
-      if (text.trim().length === 0) continue;
-      const last = turns.at(-1);
-      if (last?.role === "assistant") last.text = text;
-      else turns.push({ role, text });
     }
-
-    return turns.slice(-max);
+    return [...latest.values()].flatMap(({ costBasis, citation }) => {
+      const at = userTexts.lastIndexOf(citation.text);
+      if (at < 0) return [];
+      return [
+        {
+          symbol: citation.symbol,
+          costBasis,
+          source: { ...citation.source, turn: at },
+          userTurns: userTexts,
+        },
+      ];
+    });
   }
 
   /**
@@ -513,10 +490,18 @@ export class SessionCoordinator {
       createdAt: string;
     }>;
     priorTurns: Array<{ role: "user" | "assistant"; text: string }>;
+    rememberedCostBases: RememberedCostBasis[];
   } {
     const priorTurns = this.buildPriorTurns(sessionManager);
+    const rememberedCostBases = this.buildRememberedCostBases(sessionManager);
     if (!this.storage) {
-      return { profileSnapshot: {}, portfolioPositions: [], recentWorkflowRuns: [], priorTurns };
+      return {
+        profileSnapshot: {},
+        portfolioPositions: [],
+        recentWorkflowRuns: [],
+        priorTurns,
+        rememberedCostBases,
+      };
     }
     const prefs = this.storage.getPreferencesByNamespace("global");
     const profileSnapshot: Record<string, unknown> = {};
@@ -545,7 +530,13 @@ export class SessionCoordinator {
           currency: lot.currency,
         }))
       : [];
-    return { profileSnapshot, portfolioPositions, recentWorkflowRuns: runs, priorTurns };
+    return {
+      profileSnapshot,
+      portfolioPositions,
+      recentWorkflowRuns: runs,
+      priorTurns,
+      rememberedCostBases,
+    };
   }
 
   retrieveMemoryForRoute(
@@ -1647,6 +1638,86 @@ function shouldIncludeSavedMarketStateContext(
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Every user/assistant turn on the branch, oldest first; see `buildPriorTurns` for the rules. */
+function conversationTurns(
+  sessionManager: ReadonlySessionManager,
+): Array<{ role: "user" | "assistant"; text: string }> {
+  const branch = sessionManager.getBranch();
+  const turns: Array<{ role: "user" | "assistant"; text: string }> = [];
+  let inWorkflow = false;
+  let typedByUser = false;
+  let pendingOriginal: string | undefined;
+  let previous: SessionEntry | undefined;
+  let previousUserTurn: { role: "user"; text: string } | undefined;
+
+  for (const entry of branch) {
+    const prior = previous;
+    previous = entry;
+    if (entry.type === "custom") {
+      const customType = (entry as { customType?: unknown }).customType;
+      if (customType === "opencandle-user-input") {
+        const original = (entry as { data?: { original?: unknown } }).data?.original;
+        if (typeof original !== "string" || original.trim().length === 0) continue;
+        const followsUserMessage =
+          prior?.type === "message" &&
+          (prior as SessionEntry & { type: "message" }).message?.role === "user";
+        if (followsUserMessage && previousUserTurn) previousUserTurn.text = original;
+        else if (!followsUserMessage) pendingOriginal = original;
+      } else if (customType === "opencandle-workflow") {
+        inWorkflow = true;
+      } else if (
+        customType === "opencandle-workflow-complete" ||
+        customType === "opencandle-workflow-aborted"
+      ) {
+        inWorkflow = false;
+      } else if (
+        customType === "opencandle-router" ||
+        customType === "opencandle-route-context" ||
+        customType === "opencandle-router-error"
+      ) {
+        typedByUser = true;
+      }
+      continue;
+    }
+    if (entry.type !== "message") continue;
+    const msg = (entry as SessionEntry & { type: "message" }).message;
+    if (!msg || typeof msg !== "object") continue;
+    const role = (msg as { role?: unknown }).role;
+    if (role !== "user" && role !== "assistant") continue;
+
+    if (role === "user") {
+      const original = pendingOriginal;
+      const isStepPrompt = inWorkflow && original === undefined && !typedByUser;
+      pendingOriginal = undefined;
+      typedByUser = false;
+      previousUserTurn = undefined;
+      if (isStepPrompt) continue;
+      const text = original ?? messageText(msg);
+      if (text.trim().length === 0) continue;
+      previousUserTurn = { role, text };
+      turns.push(previousUserTurn);
+      continue;
+    }
+
+    const text = messageText(msg);
+    if (text.trim().length === 0) continue;
+    const last = turns.at(-1);
+    if (last?.role === "assistant") last.text = text;
+    else turns.push({ role, text });
+  }
+
+  return turns;
+}
+
+/** A stored `costBasisCitation`, or undefined when it is malformed. */
+function parseCitation(raw: unknown): CostBasisCitation | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { symbol, text, source } = raw as Record<string, unknown>;
+  const parsed = parseCostBasisSource(source);
+  if (typeof symbol !== "string" || typeof text !== "string" || !parsed) return undefined;
+  return { symbol, text, source: parsed };
 }
 
 /** Text blocks of a message: a plain string, or the `text` blocks of a block array. */

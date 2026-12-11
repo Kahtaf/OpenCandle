@@ -900,8 +900,13 @@ export default function openCandleExtension(
     runToken: SessionCancellationToken | null,
   ): Promise<{ action: "transform"; text: string } | { action: "handled" } | false> {
     const storage = coordinator.getStorage();
-    const { profileSnapshot, portfolioPositions, recentWorkflowRuns, priorTurns } =
-      coordinator.buildRouterContextBase(ctx.sessionManager);
+    const {
+      profileSnapshot,
+      portfolioPositions,
+      recentWorkflowRuns,
+      priorTurns,
+      rememberedCostBases,
+    } = coordinator.buildRouterContextBase(ctx.sessionManager);
     // priorTurns is not scrubbed for /forget — tracked in proposal.md follow-ups.
     const input: RouterInputContext = {
       text,
@@ -909,6 +914,7 @@ export default function openCandleExtension(
       profileSnapshot,
       portfolioPositions,
       recentWorkflowRuns,
+      rememberedCostBases,
     };
 
     const client = options?.routerLlmClient ?? resolveRouterLlmClient(ctx);

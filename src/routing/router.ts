@@ -1,4 +1,8 @@
-import { costBasisSourceProblem, savedBasisStands } from "./cost-basis-grounding.js";
+import {
+  carriedCostBasisProblem,
+  costBasisSourceProblem,
+  savedBasisStands,
+} from "./cost-basis-grounding.js";
 import {
   extractEntities,
   isAmbiguousConceptUsage,
@@ -15,6 +19,7 @@ import {
 } from "./route-manifest.js";
 import { ASSET_SCOPES, buildRouterPrompt } from "./router-prompt.js";
 import type {
+  RememberedCostBasis,
   RouterDiagnostic,
   RouterInputContext,
   RouterLlmClient,
@@ -29,6 +34,7 @@ import { isSplitStatedInText } from "./split-grounding.js";
 import { isStatefulTrackingRequest } from "./stateful-intent.js";
 import { disambiguateSymbols } from "./symbol-disambiguator.js";
 import type {
+  CostBasisCitation,
   CostBasisSource,
   ExtractedEntities,
   PreferenceAppliesTo,
@@ -264,7 +270,8 @@ const isPositiveNumber = (value: unknown): value is number =>
  * The router's citation for its cost basis, or undefined when malformed. A
  * malformed citation drops only the citation (and so the basis), not the route.
  */
-function validCostBasisSource(raw: unknown): CostBasisSource | undefined {
+/** A well-formed cost-basis source, or undefined. Also reads sources stored in the session. */
+export function parseCostBasisSource(raw: unknown): CostBasisSource | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const { turn, span, kind, quantity, lots } = raw as Record<string, unknown>;
   if (typeof turn !== "number" || !Number.isInteger(turn) || turn < 0) return undefined;
@@ -295,7 +302,7 @@ function validateEntities(raw: unknown): ExtractedEntities {
   if (typeof e.budget === "number") out.budget = e.budget;
   if (typeof e.maxPremium === "number") out.maxPremium = e.maxPremium;
   if (typeof e.costBasis === "number") out.costBasis = e.costBasis;
-  const costBasisSource = validCostBasisSource(e.costBasisSource);
+  const costBasisSource = parseCostBasisSource(e.costBasisSource);
   if (costBasisSource) out.costBasisSource = costBasisSource;
   if (typeof e.shareQuantity === "number") out.shareQuantity = e.shareQuantity;
   if (typeof e.timeHorizon === "string") out.timeHorizon = e.timeHorizon;
@@ -341,7 +348,10 @@ function validateEntities(raw: unknown): ExtractedEntities {
 export function postProcessRouterOutput(
   text: string,
   output: RouterOutput,
-  inputContext?: Pick<RouterInputContext, "priorTurns" | "profileSnapshot" | "portfolioPositions">,
+  inputContext?: Pick<
+    RouterInputContext,
+    "priorTurns" | "profileSnapshot" | "portfolioPositions" | "rememberedCostBases"
+  >,
 ): RouterOutput {
   const extracted = extractEntities(text);
   const diagnostics: RouterDiagnostic[] = [...output.diagnostics];
@@ -502,16 +512,32 @@ export function postProcessRouterOutput(
   // The prior turns, oldest first, then the current one: what a cited
   // `costBasisSource.turn` indexes.
   const basisTurns = [...(inputContext?.priorTurns ?? []), { role: "user" as const, text }];
-  const basis = resolveCostBasis(
+  const basisSymbols = mergeSymbols(next.entities.symbols, next.entities.catalystSymbols ?? []);
+  const resolved = resolveCostBasis(
     output.entities.costBasis,
     output.entities.costBasisSource,
     extracted.costBasis,
     basisTarget,
-    mergeSymbols(next.entities.symbols, next.entities.catalystSymbols ?? []),
+    basisSymbols,
     basisTurns,
     inputContext?.portfolioPositions,
     diagnostics,
   );
+  // A turn that states no basis may carry the one the user stated earlier
+  // for this holding, checked again against every user turn since. A router
+  // basis dropped this turn is never replaced.
+  const basis =
+    output.entities.costBasis === undefined &&
+    resolved.costBasis === undefined &&
+    basisTarget !== undefined
+      ? (carryCostBasis(
+          basisTarget,
+          basisSymbols,
+          text,
+          inputContext?.rememberedCostBases,
+          diagnostics,
+        ) ?? resolved)
+      : resolved;
   next = {
     ...next,
     entities: {
@@ -524,6 +550,7 @@ export function postProcessRouterOutput(
           ? output.entities.costBasisSource
           : undefined,
       costBasisFrom: basis.from,
+      costBasisCitation: basis.citation,
     },
   };
 
@@ -1621,10 +1648,12 @@ function readPortfolioPosition(
 
 type ResolvedCostBasis = {
   costBasis: number | undefined;
-  /** Set when the basis is the saved position's rather than one the user stated. */
-  from?: "saved_position";
+  /** Set when the basis is the saved position's, or one the user stated on an earlier turn. */
+  from?: ExtractedEntities["costBasisFrom"];
   /** The router gave a basis that failed its check, so nothing may stand in for it. */
   dropped: boolean;
+  /** For a basis the user stated: the holding and the words it was cited from. */
+  citation?: CostBasisCitation;
 };
 
 /**
@@ -1652,7 +1681,13 @@ function resolveCostBasis(
       : source === undefined
         ? "no source span"
         : costBasisSourceProblem(modelCostBasis, source, turns, targetSymbol, knownSymbols);
-  if (problem === undefined) return { costBasis: modelCostBasis, dropped: false };
+  if (problem === undefined) {
+    const citation =
+      targetSymbol !== undefined && source !== undefined
+        ? { symbol: targetSymbol, text: turns[source.turn].text, source }
+        : undefined;
+    return { costBasis: modelCostBasis, dropped: false, citation };
+  }
   const savedBasis =
     targetSymbol === undefined
       ? undefined
@@ -1671,6 +1706,54 @@ function resolveCostBasis(
     ...(source ? { details: { costBasisSource: source } } : {}),
   });
   return { costBasis: undefined, dropped: true };
+}
+
+/**
+ * The basis the user stated for this holding on an earlier turn, when it
+ * still passes `carriedCostBasisProblem` against the cited words, every later
+ * user turn and this one. Either outcome is recorded as a diagnostic.
+ */
+function carryCostBasis(
+  targetSymbol: string,
+  knownSymbols: string[],
+  text: string,
+  remembered: RememberedCostBasis[] | undefined,
+  diagnostics: RouterDiagnostic[],
+): ResolvedCostBasis | undefined {
+  const entry = remembered?.find(({ symbol }) => symbol === targetSymbol);
+  if (!entry) return undefined;
+  const turns = [...entry.userTurns, text].map((turnText) => ({
+    role: "user" as const,
+    text: turnText,
+  }));
+  const problem = carriedCostBasisProblem(
+    entry.costBasis,
+    entry.source,
+    turns,
+    targetSymbol,
+    knownSymbols,
+  );
+  if (problem !== undefined) {
+    diagnostics.push({
+      code: "cost_basis_not_carried",
+      message: `did not carry the ${targetSymbol} cost basis ${entry.costBasis} stated earlier: ${problem}`,
+    });
+    return undefined;
+  }
+  diagnostics.push({
+    code: "cost_basis_carried",
+    message: `carried the ${targetSymbol} cost basis ${entry.costBasis} the user stated earlier`,
+  });
+  return {
+    costBasis: entry.costBasis,
+    from: "earlier_turn",
+    dropped: false,
+    citation: {
+      symbol: targetSymbol,
+      text: entry.userTurns[entry.source.turn],
+      source: entry.source,
+    },
+  };
 }
 
 /**

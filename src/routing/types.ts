@@ -29,8 +29,16 @@ export interface ExtractedEntities {
   costBasis?: number;
   /** Router only: the user's words the cost basis came from, checked before the basis is kept. */
   costBasisSource?: CostBasisSource;
-  /** Set when the cost basis is the saved portfolio position's, not one the user stated. */
-  costBasisFrom?: "saved_position";
+  /**
+   * Where a cost basis came from when it was not cited this turn: the saved
+   * portfolio position, or a basis the user stated on an earlier turn.
+   */
+  costBasisFrom?: "saved_position" | "earlier_turn";
+  /**
+   * Router only: the holding a kept cost basis is for and the user's words it
+   * was cited from, so a later turn can carry it forward after checking it again.
+   */
+  costBasisCitation?: CostBasisCitation;
   shareQuantity?: number;
   compareMetrics?: string[];
 }
@@ -46,6 +54,13 @@ export type CostBasisSource = { turn: number; span: string } & (
   | { kind: "total"; quantity: number }
   | { kind: "lots"; lots: Array<{ quantity: number; price: number }> }
 );
+
+/** The holding a kept cost basis is for, the user's words of the cited turn, and the cited source. */
+export interface CostBasisCitation {
+  symbol: string;
+  text: string;
+  source: CostBasisSource;
+}
 
 /**
  * Which requests a stated scope or horizon is for: only the one asked for in

@@ -82,6 +82,27 @@ export function savedBasisStands(
   return laterAmountTurn(turns, 0, targetSymbol, knownSymbols, [savedBasis]) === undefined;
 }
 
+/**
+ * Whether a basis the user stated on an earlier turn may carry into the
+ * current (last) turn: that turn must be about the holding alone, by naming it
+ * or by the nearest earlier turn that names a holding, and the cited source
+ * must pass `costBasisSourceProblem` against these turns, so a later user
+ * turn naming a different amount stops the carry.
+ */
+export function carriedCostBasisProblem(
+  basis: number,
+  source: CostBasisSource,
+  turns: ReadonlyArray<Turn>,
+  targetSymbol: string,
+  knownSymbols: readonly string[],
+): string | undefined {
+  const scope = turnScope(turns, turns.length - 1, knownSymbols, targetSymbol);
+  if (scope.length !== 1 || scope[0] !== targetSymbol) {
+    return `the current turn is not about ${targetSymbol} alone`;
+  }
+  return costBasisSourceProblem(basis, source, turns, targetSymbol, knownSymbols);
+}
+
 type Turn = { role: "user" | "assistant"; text: string };
 
 /** The first user turn from `from` on, about the target, naming a money amount not in `stated`. */

@@ -202,7 +202,12 @@ export function resolveOptionsScreenerSlots(
 
   if (entities.optionStrategy) sources.optionStrategy = "user";
   if (entities.costBasis !== undefined) {
-    sources.costBasis = entities.costBasisFrom === "saved_position" ? "memory" : "user";
+    sources.costBasis =
+      entities.costBasisFrom === "saved_position"
+        ? "memory"
+        : entities.costBasisFrom === "earlier_turn"
+          ? "prior_context"
+          : "user";
   }
   if (entities.shareQuantity !== undefined) sources.shareQuantity = "user";
   if (entities.catalystSymbols !== undefined) sources.catalystSymbols = "user";
