@@ -438,6 +438,24 @@ describe("get_option_chain protective-put position cost", () => {
     );
   });
 
+  it("names the chain's currency in the cost heading, and none when Yahoo states none", async () => {
+    expect(await chainText({ position_shares: 250 })).toContain(
+      "**Protective-put cost for 250 owned shares** (USD) —",
+    );
+    const fixture = hedgeFixture() as any;
+    const [chain] = fixture.optionChain.result[0].options;
+    for (const contract of [...chain.calls, ...chain.puts]) contract.currency = null;
+    cache.clear();
+    mockCrumbAndOptions(fixture);
+    const result = await optionChainTool.execute("no-unit", {
+      symbol: "AAPL",
+      position_shares: 250,
+    } as any);
+    expect((result.content[0] as any).text).toContain(
+      "**Protective-put cost for 250 owned shares** — standard 100-share contracts",
+    );
+  });
+
   it("states no position cost when the chain has no stock mark", async () => {
     const fixture = hedgeFixture() as any;
     fixture.optionChain.result[0].quote.regularMarketPrice = 0;
