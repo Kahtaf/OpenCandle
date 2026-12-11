@@ -259,14 +259,19 @@ function normalize(text: string): string {
   return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
 }
 
-/** The symbols a turn is about: its own, or those of the nearest earlier turn naming any. */
+/**
+ * The symbols a turn is about: its own, or those of the nearest earlier user
+ * turn naming any. Assistant text (quotes, tables, "ATM", "DTE") never sets
+ * what the user's turn is about.
+ */
 function turnScope(
-  turns: ReadonlyArray<{ text: string }>,
+  turns: ReadonlyArray<Turn>,
   index: number,
   knownSymbols: readonly string[],
   target: string,
 ): string[] {
   for (let at = index; at >= 0; at -= 1) {
+    if (at !== index && turns[at].role !== "user") continue;
     const named = new Set(
       symbolMentions(turns[at].text, knownSymbols, target).map(({ symbol }) => symbol),
     );

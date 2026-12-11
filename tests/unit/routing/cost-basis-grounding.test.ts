@@ -1209,3 +1209,44 @@ describe("cost basis source spans: each lot pairs its own count and price (#248 
     expect(result.entities.costBasis).toBe(150);
   });
 });
+
+describe("cost basis source spans: scope comes from user turns only (#248)", () => {
+  const priorTurns: Turns = [
+    {
+      role: "user",
+      text: "I own 100 AMD shares with a cost basis of $160 a share. What covered call should I sell?",
+    },
+    {
+      role: "assistant",
+      text: "Top AMD calls: prefer ATM to slightly OTM, 35 DTE, IV 73%. Compare NVDA if you like.",
+    },
+  ];
+
+  it("keeps a bare correction after an answer that names other tickers", async () => {
+    const result = await basisFor(
+      "Actually, my cost basis is $140 a share.",
+      {
+        symbols: ["AMD"],
+        costBasis: 140,
+        costBasisSource: { turn: 2, span: "$140 a share", kind: "per_share" },
+      },
+      priorTurns,
+    );
+
+    expect(result.entities.costBasis).toBe(140);
+  });
+
+  it("drops a correction that names the old amount after the new one (positional fail-safe)", async () => {
+    const result = await basisFor(
+      "Actually, my cost basis is $140 a share, not $160.",
+      {
+        symbols: ["AMD"],
+        costBasis: 140,
+        costBasisSource: { turn: 2, span: "$140 a share", kind: "per_share" },
+      },
+      priorTurns,
+    );
+
+    expect(result.entities.costBasis).toBeUndefined();
+  });
+});
