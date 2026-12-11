@@ -409,6 +409,16 @@ export class SessionCoordinator {
    *   which only `type === "text"` blocks contribute.
    * - Drop entries whose resulting text is empty or whitespace-only
    *   (handles aborted assistant turns and tool-only assistant turns).
+   * - User turns are the user's own words: a turn a workflow transform
+   *   expanded reads its `opencandle-user-input` original (written before or
+   *   right after the expanded message), and a workflow's later step prompts
+   *   are skipped. A step prompt is a user message inside an
+   *   `opencandle-workflow` run that no input-hook record precedes; the input
+   *   hook writes router records or an original-input marker before every
+   *   message the user typed.
+   * - Consecutive assistant messages collapse to the last, the turn's answer,
+   *   so a workflow's step outputs cannot push the user's turn out of the
+   *   window.
    * - Slice to the last `max` qualifying entries.
    *
    * Privacy note: conversational text in priorTurns is NOT filtered by
@@ -422,33 +432,66 @@ export class SessionCoordinator {
   ): Array<{ role: "user" | "assistant"; text: string }> {
     const branch = sessionManager.getBranch();
     const turns: Array<{ role: "user" | "assistant"; text: string }> = [];
+    let inWorkflow = false;
+    let typedByUser = false;
+    let pendingOriginal: string | undefined;
+    let previous: SessionEntry | undefined;
+    let previousUserTurn: { role: "user"; text: string } | undefined;
 
     for (const entry of branch) {
+      const prior = previous;
+      previous = entry;
+      if (entry.type === "custom") {
+        const customType = (entry as { customType?: unknown }).customType;
+        if (customType === "opencandle-user-input") {
+          const original = (entry as { data?: { original?: unknown } }).data?.original;
+          if (typeof original !== "string" || original.trim().length === 0) continue;
+          const followsUserMessage =
+            prior?.type === "message" &&
+            (prior as SessionEntry & { type: "message" }).message?.role === "user";
+          if (followsUserMessage && previousUserTurn) previousUserTurn.text = original;
+          else if (!followsUserMessage) pendingOriginal = original;
+        } else if (customType === "opencandle-workflow") {
+          inWorkflow = true;
+        } else if (
+          customType === "opencandle-workflow-complete" ||
+          customType === "opencandle-workflow-aborted"
+        ) {
+          inWorkflow = false;
+        } else if (
+          customType === "opencandle-router" ||
+          customType === "opencandle-route-context" ||
+          customType === "opencandle-router-error"
+        ) {
+          typedByUser = true;
+        }
+        continue;
+      }
       if (entry.type !== "message") continue;
       const msg = (entry as SessionEntry & { type: "message" }).message;
       if (!msg || typeof msg !== "object") continue;
       const role = (msg as { role?: unknown }).role;
       if (role !== "user" && role !== "assistant") continue;
 
-      const rawContent = (msg as { content?: unknown }).content;
-      let text = "";
-      if (typeof rawContent === "string") {
-        text = rawContent;
-      } else if (Array.isArray(rawContent)) {
-        for (const block of rawContent) {
-          if (
-            block &&
-            typeof block === "object" &&
-            (block as { type?: unknown }).type === "text" &&
-            typeof (block as { text?: unknown }).text === "string"
-          ) {
-            text += (block as { text: string }).text;
-          }
-        }
+      if (role === "user") {
+        const original = pendingOriginal;
+        const isStepPrompt = inWorkflow && original === undefined && !typedByUser;
+        pendingOriginal = undefined;
+        typedByUser = false;
+        previousUserTurn = undefined;
+        if (isStepPrompt) continue;
+        const text = original ?? messageText(msg);
+        if (text.trim().length === 0) continue;
+        previousUserTurn = { role, text };
+        turns.push(previousUserTurn);
+        continue;
       }
 
+      const text = messageText(msg);
       if (text.trim().length === 0) continue;
-      turns.push({ role, text });
+      const last = turns.at(-1);
+      if (last?.role === "assistant") last.text = text;
+      else turns.push({ role, text });
     }
 
     return turns.slice(-max);
@@ -1577,4 +1620,23 @@ function shouldIncludeSavedMarketStateContext(
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Text blocks of a message: a plain string, or the `text` blocks of a block array. */
+function messageText(message: object): string {
+  const rawContent = (message as { content?: unknown }).content;
+  if (typeof rawContent === "string") return rawContent;
+  if (!Array.isArray(rawContent)) return "";
+  let text = "";
+  for (const block of rawContent) {
+    if (
+      block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string"
+    ) {
+      text += (block as { text: string }).text;
+    }
+  }
+  return text;
 }

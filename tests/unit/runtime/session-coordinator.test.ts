@@ -5,9 +5,12 @@ import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-a
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js";
+import { route } from "../../../src/routing/router.js";
+import { resolveOptionsScreenerSlots } from "../../../src/routing/slot-resolver.js";
 import { buildResolvedTurnContext } from "../../../src/routing/turn-context.js";
 import type { WorkflowDefinition } from "../../../src/runtime/prompt-step.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
+import { buildOptionsScreenerWorkflowDefinition } from "../../../src/workflows/options-screener.js";
 
 type ReadonlySessionManager = ExtensionContext["sessionManager"];
 
@@ -2088,6 +2091,148 @@ describe("SessionCoordinator workflow runtime ownership", () => {
 });
 
 describe("SessionCoordinator.buildPriorTurns", () => {
+  function customEntry(customType: string, data: unknown = {}): SessionEntry {
+    return {
+      type: "custom",
+      id: nextId(),
+      parentId: null,
+      timestamp: new Date().toISOString(),
+      customType,
+      data,
+    } as SessionEntry;
+  }
+
+  // What the input hook writes before a routed, workflow-transformed turn:
+  // the router records, the user's original words, the workflow record, and
+  // then Pi's user message holding the expanded first step prompt.
+  function workflowTurn(original: string, stepPrompts: string[], replies: string[]) {
+    const [first, ...rest] = stepPrompts;
+    return [
+      customEntry("opencandle-router", { output: {} }),
+      customEntry("opencandle-route-context", {}),
+      customEntry("opencandle-workflow", { workflow: "options_screener" }),
+      customEntry("opencandle-user-input", { original }),
+      userTextEntry(first),
+      assistantTextEntry(replies[0]),
+      ...rest.flatMap((prompt, index) => [
+        userTextEntry(prompt),
+        assistantTextEntry(replies[index + 1]),
+      ]),
+      customEntry("opencandle-workflow-complete", {}),
+    ];
+  }
+
+  it("uses the user's own words for a workflow turn and skips its step prompts (#248)", () => {
+    const coord = new SessionCoordinator();
+    const turns = coord.buildPriorTurns(
+      fakeSessionManager(
+        workflowTurn(
+          "I own 100 AMD shares at $160. Covered call?",
+          ["STEP ONE: You MUST fetch the chain.", "STEP TWO: rank the contracts."],
+          ["Fetched.", "Here is the ranked AMD covered call."],
+        ),
+      ),
+    );
+    expect(turns).toEqual([
+      { role: "user", text: "I own 100 AMD shares at $160. Covered call?" },
+      { role: "assistant", text: "Here is the ranked AMD covered call." },
+    ]);
+  });
+
+  it("reads an original-input marker written after the user message (#248)", () => {
+    const coord = new SessionCoordinator();
+    const turns = coord.buildPriorTurns(
+      fakeSessionManager([
+        userTextEntry("EXPANDED PROMPT for AMD"),
+        customEntry("opencandle-user-input", { original: "covered calls on AMD?" }),
+        assistantTextEntry("Here you go."),
+      ]),
+    );
+    expect(turns).toEqual([
+      { role: "user", text: "covered calls on AMD?" },
+      { role: "assistant", text: "Here you go." },
+    ]);
+  });
+
+  it("keeps a user-typed turn sent while a workflow never completed (#248)", () => {
+    const coord = new SessionCoordinator();
+    const turns = coord.buildPriorTurns(
+      fakeSessionManager([
+        customEntry("opencandle-workflow", { workflow: "options_screener" }),
+        customEntry("opencandle-user-input", { original: "covered calls on AMD?" }),
+        userTextEntry("STEP ONE prompt"),
+        assistantTextEntry("partial"),
+        customEntry("opencandle-route-context", {}),
+        userTextEntry("never mind, what is AMD's P/E?"),
+        assistantTextEntry("About 40."),
+      ]),
+    );
+    expect(turns).toEqual([
+      { role: "user", text: "covered calls on AMD?" },
+      { role: "assistant", text: "partial" },
+      { role: "user", text: "never mind, what is AMD's P/E?" },
+      { role: "assistant", text: "About 40." },
+    ]);
+  });
+
+  it("keeps a stated basis across a real options-screener workflow turn (#248)", async () => {
+    const original =
+      "I own 100 AMD shares with a cost basis of $160 a share. What covered call should I sell?";
+    const resolution = resolveOptionsScreenerSlots(
+      {
+        symbols: ["AMD"],
+        heldSymbol: "AMD",
+        optionStrategy: "covered_call",
+        costBasis: 160,
+        shareQuantity: 100,
+      },
+      {},
+    );
+    const steps = buildOptionsScreenerWorkflowDefinition(resolution, original).steps.map(
+      (step) => step.prompt,
+    );
+    const coord = new SessionCoordinator();
+    const priorTurns = coord.buildPriorTurns(
+      fakeSessionManager(
+        workflowTurn(
+          original,
+          steps,
+          steps.map((_, index) => `AMD step ${index + 1} done.`),
+        ),
+      ),
+    );
+    const text = "What about a longer expiry instead, around 60 days out?";
+    const routed = await route(
+      { text, priorTurns, profileSnapshot: {}, recentWorkflowRuns: [] },
+      {
+        async complete() {
+          return JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "options_screener",
+            entities: {
+              symbols: ["AMD"],
+              heldSymbol: "AMD",
+              costBasis: 160,
+              costBasisSource: {
+                turn: 0,
+                span: "cost basis of $160 a share",
+                kind: "per_share",
+              },
+            },
+            slots: {},
+            preference_updates: [],
+            missing_required: [],
+            reasoning: "follow-up",
+          });
+        },
+      },
+    );
+
+    expect(steps.length).toBeGreaterThan(0);
+    expect(priorTurns[0]).toEqual({ role: "user", text: original });
+    expect(routed.entities.costBasis).toBe(160);
+  });
+
   it("returns empty array for an empty branch", () => {
     const coord = new SessionCoordinator();
     const turns = coord.buildPriorTurns(fakeSessionManager([]));
