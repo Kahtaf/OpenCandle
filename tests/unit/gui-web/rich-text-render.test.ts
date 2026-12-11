@@ -8,6 +8,21 @@ describe("rich text rendering", () => {
     );
   });
 
+  it("never shows the hidden answer record, even mid-stream", () => {
+    const record = '<!-- opencandle-answer {"kind":"view","symbols":[],"horizon":null} -->';
+    expect(renderRichText(`Rates are a tailwind.\n\n${record}`)).toBe(
+      "<p>Rates are a tailwind.</p>",
+    );
+    expect(renderRichText('Rates are a tailwind.\n\n<!-- opencandle-answer {"kind":"vi')).toBe(
+      "<p>Rates are a tailwind.</p>",
+    );
+    expect(renderRichText("Rates are a tailwind.\n\n<!-- opencan")).toBe(
+      "<p>Rates are a tailwind.</p>",
+    );
+    // Ordinary text and other comments are left alone.
+    expect(renderRichText("Buy if price < 100")).toBe("<p>Buy if price &lt; 100</p>");
+  });
+
   it("renders standalone markdown rules as hr elements", () => {
     expect(renderRichText("First\n\n---\n\nSecond")).toBe("<p>First</p><hr><p>Second</p>");
   });

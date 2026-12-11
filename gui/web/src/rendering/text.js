@@ -5,7 +5,7 @@ export function textContent(content) {
 }
 
 export function renderRichText(markdown, options = {}) {
-  const lines = promoteWorkflowSections(markdown).split(/\r?\n/);
+  const lines = promoteWorkflowSections(stripAnswerRecord(markdown)).split(/\r?\n/);
   const html = [];
   let paragraph = [];
   let list = [];
@@ -86,6 +86,23 @@ export function renderRichText(markdown, options = {}) {
   }
   flushAll();
   return html.join("");
+}
+
+// The answer's hidden stance record (`<!-- opencandle-answer {...} -->`, see
+// src/runtime/answer-record.ts) is never shown: drop it, an unterminated one,
+// and a partial marker at the end of a streaming reply.
+const ANSWER_RECORD = /<!--\s*opencandle-answer\b[\s\S]*?(?:-->|$)/g;
+const ANSWER_RECORD_MARKERS = ["<!-- opencandle-answer", "<!--opencandle-answer"];
+
+function stripAnswerRecord(markdown) {
+  const text = String(markdown || "").replace(ANSWER_RECORD, "");
+  for (let length = Math.min(text.length, ANSWER_RECORD_MARKERS[0].length); length >= 2; length--) {
+    const tail = text.slice(-length);
+    if (ANSWER_RECORD_MARKERS.some((marker) => marker.startsWith(tail))) {
+      return text.slice(0, -length);
+    }
+  }
+  return text;
 }
 
 function promoteWorkflowSections(markdown) {
