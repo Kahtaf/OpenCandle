@@ -20,6 +20,10 @@ export interface ProductEvalDimension {
   // rejecting a negated marker. Evaluated like requiredPatterns, including the
   // family-aware fallback.
   requiredTextChecks?: ProductEvalTextCheck[];
+  // Checks on structure the run recorded (a recommended-contract record, the
+  // parsed allocation table). Unlike text checks they have no family-aware
+  // text fallback: wording cannot pass a check the structure fails.
+  requiredTraceChecks?: ProductEvalTraceCheck[];
   // Returns a reason when the trace gives this dimension nothing to grade (for
   // example missing_data_honesty when no tool reported a gap). The dimension is
   // then reported as not applicable and left out of the score and pass count
@@ -43,6 +47,12 @@ export interface ProductEvalContext {
 export interface ProductEvalTextCheck {
   name: string;
   test: (text: string, context: ProductEvalContext) => boolean;
+}
+
+export interface ProductEvalTraceCheck {
+  name: string;
+  /** Why the trace fails the check, or undefined when it passes. */
+  failure: (context: ProductEvalContext, text: string) => string | undefined;
 }
 
 export interface ScenarioTemplate {

@@ -1,5 +1,10 @@
 import { citesNamedEvidence, observedDataGaps, undisclosedDataGaps } from "./dimension-checks.js";
 import { hasRiskFraming } from "./risk-framing.js";
+import {
+  portfolioAllocationDirectAnswer,
+  recordedOptionDirectAnswer,
+  recordedOptionHorizonFit,
+} from "./structured-checks.js";
 import type { ProductEvalCase, ProductEvalDimension, ScenarioTemplate } from "./types.js";
 
 const directAnswer: ProductEvalDimension = {
@@ -102,7 +107,7 @@ export const PRODUCT_SCENARIO_TEMPLATES: ScenarioTemplate[] = [
     description:
       "Builds a portfolio that respects budget, risk, horizon, and allocation constraints.",
     expectsToolData: true,
-    dimensions: [directAnswer, horizonFit, evidenceUse, riskFraming],
+    dimensions: [portfolioAllocationDirectAnswer, horizonFit, evidenceUse, riskFraming],
   },
   {
     id: "options_screen_with_dte_objective",
@@ -182,6 +187,14 @@ export const PRODUCT_EVAL_CASES: ProductEvalCase[] = [
   makeCase("options-aapl-covered-call", "options_screen_with_dte_objective", {
     prompt: "Find covered call candidates for AAPL around 30 days out.",
     assertions: { expectedWorkflow: "options_screener", requiredTools: ["get_option_chain"] },
+    // A covered call is a held-position strategy, so the workflow records the
+    // contract it recommends (#435); grade the pick and its expiry from that.
+    dimensions: [
+      recordedOptionDirectAnswer("AAPL"),
+      recordedOptionHorizonFit(30),
+      evidenceUse,
+      riskFraming,
+    ],
   }),
   makeCase("options-msft-bullish-calls", "options_screen_with_dte_objective", {
     prompt: "Screen MSFT bullish call options with good liquidity for the next month.",

@@ -461,7 +461,7 @@ describe("product eval scoring", () => {
 
   it("recognizes an options candidate described by its day count inside the target window", () => {
     const optionsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "options-aapl-covered-call",
+      (evalCase) => evalCase.id === "options-msft-bullish-calls",
     );
     if (!optionsCase) throw new Error("missing options eval case");
 
@@ -485,7 +485,7 @@ describe("product eval scoring", () => {
 
   it("recognizes a prose DTE window and table-style DTE values", () => {
     const optionsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "options-aapl-covered-call",
+      (evalCase) => evalCase.id === "options-msft-bullish-calls",
     );
     if (!optionsCase) throw new Error("missing options eval case");
 
@@ -716,7 +716,7 @@ describe("product eval scoring", () => {
         text:
           "**Draft Portfolio Allocation**\n\n" +
           "| Symbol | Allocation % | Dollar Amount | Role |\n" +
-          "| VOO | 20% | $10,000 | Core equity |\n" +
+          "| VOO | 60% | $30,000 | Core equity |\n" +
           "| BND | 40% | $20,000 | Core fixed income |\n" +
           "Why this fits the horizon: this is appropriate for a 3-year horizon with stability and downside protection.",
       }),
@@ -758,7 +758,9 @@ describe("product eval scoring", () => {
     );
   });
 
-  it("counts explicit portfolio-construction language as a direct answer", () => {
+  // #204: a restated budget is not a commitment; direct_answer reads the
+  // allocation rows (product-recorded-structure.test.ts).
+  it("does not count portfolio-construction language without an allocation as a direct answer", () => {
     const portfolioCase = PRODUCT_EVAL_CASES.find(
       (evalCase) => evalCase.id === "portfolio-balanced-50k",
     );
@@ -776,7 +778,7 @@ describe("product eval scoring", () => {
     );
 
     expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
+      false,
     );
     expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
       true,
@@ -785,7 +787,7 @@ describe("product eval scoring", () => {
 
   it("recognizes 30-day option horizons but not incomplete/caution wording alone as risk framing", () => {
     const optionsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "options-aapl-covered-call",
+      (evalCase) => evalCase.id === "options-msft-bullish-calls",
     );
     const sentimentCase = PRODUCT_EVAL_CASES.find(
       (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
@@ -818,7 +820,7 @@ describe("product eval scoring", () => {
 
   it("recognizes option expiry windows and sentiment confidence downgrades without fixed keyword prompts", () => {
     const optionsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "options-aapl-covered-call",
+      (evalCase) => evalCase.id === "options-msft-bullish-calls",
     );
     const sentimentCase = PRODUCT_EVAL_CASES.find(
       (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
