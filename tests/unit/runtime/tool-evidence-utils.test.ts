@@ -88,6 +88,16 @@ describe("tool evidence utilities", () => {
     expect(summary).not.toHaveProperty("currency");
   });
 
+  it("gives no quote for a call entry with no numeric strike", () => {
+    const summary = extractOptionChainSummary({
+      symbol: "XYZ",
+      expirationDate: "2026-12-18",
+      puts: [],
+      calls: ["105 call", { strike: "110", bid: 0.5 }, { strike: 115, bid: 0.4 }],
+    });
+    expect(summary?.callQuotes).toEqual([{ strike: 115, bid: 0.4 }]);
+  });
+
   it("does not summarize a result that is not an option chain", () => {
     expect(extractOptionChainSummary({ content: [], details: null })).toBeUndefined();
     expect(extractOptionChainSummary({ symbol: "XYZ", price: 10 })).toBeUndefined();
