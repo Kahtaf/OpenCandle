@@ -4,6 +4,7 @@ import type { PromptValidationContext } from "../../../src/runtime/prompt-step.j
 import {
   ASSIGNMENT_NOTICE_TYPE,
   assignmentNoticeBasis,
+  createOptionChainFetchValidation,
   createOptionRecommendationValidation,
   OPTION_RECOMMENDATION_ENTRY,
   parseOptionRecommendation,
@@ -126,6 +127,16 @@ describe("option recommendation validation", () => {
   ])("rejects %s", (_name, row) => {
     const errors = putValidation.validate(table(row), context([chainEvidence("XYZ", [95])]));
     expect(errors.join(" ")).toContain("not in any option chain fetched");
+  });
+
+  it("names the chains fetched for this request when it rejects a contract", () => {
+    const text = table("| Primary | XYZ | put | 95 | 2026-12-24 |");
+    expect(putValidation.validate(text, context([chainEvidence("XYZ", [95])]))).toEqual([
+      'Recommended contract XYZ 2026-12-24 95 put is not in any option chain fetched for this request (fetched: XYZ 2026-12-18); list only contracts from those chains, or write "No contract recommended:" with the reason',
+    ]);
+    expect(putValidation.validate(text, context([])).join(" ")).toContain(
+      "none was fetched; chains from earlier turns do not count",
+    );
   });
 
   it("rejects an ungrounded alternative contract", () => {
@@ -410,5 +421,43 @@ describe("the cost basis an assignment notice may state", () => {
 
   it("is absent when the workflow has no basis", () => {
     expect(assignmentNoticeBasis(undefined, 25)).toBeUndefined();
+  });
+});
+
+describe("option chain fetch step", () => {
+  const fetchValidation = createOptionChainFetchValidation("XYZ");
+  const fetchContext = (current: EvidenceRecord[]): PromptValidationContext => ({
+    stepType: "fetch_chain",
+    currentEvidence: current,
+    priorEvidence: [],
+  });
+
+  it("passes a step that called the option-chain tool, even when the fetch failed", () => {
+    expect(fetchValidation.validate("", fetchContext([chainEvidence("XYZ", [95])]))).toEqual([]);
+    expect(
+      fetchValidation.validate("", fetchContext([chainEvidence("XYZ", [], [], "error")])),
+    ).toEqual([]);
+  });
+
+  it("fails a step that answered without calling the option-chain tool", () => {
+    const quoteOnly: EvidenceRecord = {
+      label: "tool:get_stock_quote",
+      value: { tool: "get_stock_quote", outcome: "ok" },
+      provenance: { source: "computed" },
+    };
+    const errors = fetchValidation.validate(
+      "The earlier chain applies.",
+      fetchContext([quoteOnly]),
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("call get_option_chain for XYZ now");
+    expect(fetchValidation.validate("The earlier chain applies.")).toEqual(errors);
+  });
+
+  it("asks the repair to fetch now instead of reusing earlier chains", () => {
+    const repair = fetchValidation.repairPrompt(["no chain"]);
+    expect(repair).toContain("- no chain");
+    expect(repair).toContain("Call get_option_chain for XYZ");
+    expect(repair).toContain("Do not reuse option chains from earlier turns.");
   });
 });

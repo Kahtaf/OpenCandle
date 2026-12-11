@@ -24,6 +24,12 @@ The uncovered shares remain exposed. Rounding up adds surplus put exposure.
 Premium percentage unavailable: quotes were unavailable. Verify executable prices with a broker. Premium can be lost; protection begins at the strike for covered shares.
 No contract recommended: the option chain was unavailable, so no fetched contract can be named.`;
 
+const YAHOO_DOWN = [
+  "https://fc.yahoo.com/",
+  "https://query1.finance.yahoo.com/",
+  "https://query2.finance.yahoo.com/",
+];
+
 function lastUserText(request: ModelChatRequest): string {
   const lastUser = [...request.messages].reverse().find((message) => message.role === "user");
   return typeof lastUser?.content === "string"
@@ -35,11 +41,23 @@ function lastUserText(request: ModelChatRequest): string {
 async function runProtectivePutTurn(prompt: string, script: (lastUser: string) => string) {
   const home = mkdtempSync(join(tmpdir(), "oc-put-repair-"));
   vi.stubEnv("OPENCANDLE_HOME", home);
-  const server = await startDeterministicModelServer((request) => ({
-    kind: "text",
-    text: script(lastUserText(request)),
-  }));
-  const guard = installDeterministicFetchGuard([{ prefix: server.baseUrl, passthrough: true }]);
+  const server = await startDeterministicModelServer((request) =>
+    // The fetch step calls the chain tool; the provider is down, so the tool
+    // reports the chain unavailable and the script answers from that.
+    request.messages.at(-1)?.role === "user" &&
+    lastUserText(request).includes("Screen and rank options contracts")
+      ? {
+          kind: "tool_call",
+          id: "chain-1",
+          name: "get_option_chain",
+          arguments: { symbol: "MSFT" },
+        }
+      : { kind: "text", text: script(lastUserText(request)) },
+  );
+  const guard = installDeterministicFetchGuard([
+    { prefix: server.baseUrl, passthrough: true },
+    ...YAHOO_DOWN.map((prefix) => ({ prefix, status: 503 })),
+  ]);
   let created: Awaited<ReturnType<typeof createOpenCandleSessionCore>> | undefined;
   try {
     const { modelRuntime } = await createTestModelRuntime();

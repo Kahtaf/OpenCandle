@@ -13,6 +13,7 @@ import {
 import {
   assignmentNoticeBasis,
   buildOptionRecommendationContract,
+  createOptionChainFetchValidation,
   createOptionRecommendationValidation,
 } from "./option-recommendation.js";
 import {
@@ -136,6 +137,11 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
       promptStep("fetch_chain", "Fetch option chain data", buildOptionsScreenerPrompt(resolution), {
         requiredInputs: ["symbol"],
         expectedOutputs: ["option_chain"],
+        // A held-position answer is checked against chains fetched in this
+        // run, so its fetch step must fetch rather than reuse an earlier turn's.
+        ...(recommendationStrategy
+          ? { outputValidation: createOptionChainFetchValidation(s.symbol) }
+          : {}),
       }),
       promptStep(
         "rank_and_present",

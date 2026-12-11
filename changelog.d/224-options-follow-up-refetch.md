@@ -1,0 +1,1 @@
+A follow-up in a covered-call or protective-put conversation, such as asking for another expiry or correcting your cost basis, now fetches a fresh option chain instead of failing its contract check by reusing the previous turn's quotes.
