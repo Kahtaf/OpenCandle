@@ -195,6 +195,13 @@ ${unavailable}`;
     expect(() => protectivePutCoverage(Number.NaN)).toThrow("positive and finite");
     expect(() => protectivePutCoverage(0)).toThrow("positive and finite");
   });
+  it("has the option-chain tool state each premium percentage for the model to copy", () => {
+    const [fetch, present] = workflow().steps;
+    expect(fetch.prompt).toContain("position_shares: 375");
+    for (const prompt of [fetch.prompt, present.prompt]) {
+      expect(prompt).toMatch(/copy .*premium per share, total premium, stock mark and premium %/i);
+    }
+  });
   it("shares computed context across both prompts and keeps unrelated strategies unchanged", () => {
     for (const step of workflow().steps) {
       expect(step.prompt).toContain("375 shares");

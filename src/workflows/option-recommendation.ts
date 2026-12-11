@@ -1,15 +1,20 @@
 import type { EvidenceRecord } from "../runtime/evidence.js";
 import type {
+  PromptOutputNotice,
   PromptOutputRecord,
   PromptOutputValidation,
   PromptValidationContext,
 } from "../runtime/prompt-step.js";
 import { quoteSymbolKey } from "../runtime/quote-freshness.js";
 import type { OptionChainSummary } from "../runtime/tool-evidence-utils.js";
+import { currencyDigits, formatMoney } from "../tools/formatting.js";
 import { type MarkdownTable, markdownTables } from "./protective-put-output-validation.js";
 
 /** Session entry holding the contract an options answer recommends. */
 export const OPTION_RECOMMENDATION_ENTRY = "opencandle-option-recommendation";
+
+/** Custom message type of the covered-call assignment notice (also its visible label). */
+export const ASSIGNMENT_NOTICE_TYPE = "Assignment notice";
 
 const OPTION_CHAIN_TOOL = "get_option_chain";
 const RECORD_COLUMNS = "| Role | Underlying | Type | Strike | Expiry |";
@@ -207,6 +212,81 @@ function validateRecommendation(
 }
 
 /**
+ * The per-share cost basis an assignment notice may state: the basis the
+ * covered-call workflow uses (the router's resolved entity), withheld when the
+ * router's own cost_basis slot gives a different or unreadable amount, which
+ * means the router could not tell a per-share basis from a position total.
+ * Kept in one place so it can read structured per-share/total grounding
+ * once the router records it.
+ */
+export function assignmentNoticeBasis(
+  workflowBasis: number | undefined,
+  routerSlotBasis: unknown,
+): number | undefined {
+  if (workflowBasis === undefined || routerSlotBasis === undefined) return workflowBasis;
+  const slot =
+    typeof routerSlotBasis === "number"
+      ? routerSlotBasis
+      : typeof routerSlotBasis === "string" &&
+          /^\$?\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(routerSlotBasis.trim())
+        ? Number(routerSlotBasis.replace(/[$,\s]/g, ""))
+        : Number.NaN;
+  return Math.abs(slot - workflowBasis) <= STRIKE_TOLERANCE ? workflowBasis : undefined;
+}
+
+/**
+ * The notice owed when a covered call's recorded primary call on the held
+ * symbol strikes below the user's grounded cost basis and assignment would
+ * realize a loss: strike plus the premium collected (the bid, or the last
+ * price when there is no bid) against the basis, from the latest fetched chain
+ * for that contract. Every comparison uses the amounts as displayed, so the
+ * notice never states a $0.00 gap or loss. Undefined when no loss is shown,
+ * so the answer's wording never decides it.
+ */
+export function coveredCallAssignmentNotice(
+  record: OptionRecommendationRecord,
+  costBasis: number,
+  chains: readonly OptionChainSummary[],
+): string | undefined {
+  const call = record.primary;
+  if (record.strategy !== "covered_call" || !call || call.type !== "call") return undefined;
+  if (quoteSymbolKey(call.underlying) !== quoteSymbolKey(record.ownedSymbol)) return undefined;
+  // The latest fetch that quotes this call supersedes earlier ones; a later
+  // fetch of the same expiry without the call (a put-only screen) does not.
+  const quoteIn = (candidate: OptionChainSummary) =>
+    candidate.callQuotes?.find((quote) => Math.abs(quote.strike - call.strike) <= STRIKE_TOLERANCE);
+  const sameChain = [...chains]
+    .reverse()
+    .filter(
+      (candidate) =>
+        quoteSymbolKey(candidate.symbol) === quoteSymbolKey(call.underlying) &&
+        candidate.expiration === call.expiry,
+    );
+  const chain = sameChain.find((candidate) => quoteIn(candidate)) ?? sameChain[0];
+  const currency = chain?.currency ?? null;
+  const digits = currencyDigits(currency);
+  // Whole minor units of an amount as formatMoney displays it.
+  const units = (value: number) => Math.round(Number(value.toFixed(digits)) * 10 ** digits);
+  const money = (minorUnits: number) => formatMoney(minorUnits / 10 ** digits, currency);
+  const basis = units(costBasis);
+  const strike = units(call.strike);
+  if (strike >= basis) return undefined;
+  const quote = chain && quoteIn(chain);
+  const bid = units(quote?.bid ?? 0);
+  const last = units(quote?.lastPrice ?? 0);
+  const opening = `Assignment below cost basis: the recommended ${contractLabel(call)}`;
+  if (bid <= 0 && last <= 0) {
+    const gap = money(basis - strike);
+    return `${opening} has a strike ${gap} below your ${money(basis)} cost basis. If assigned, you realize a loss per share unless the premium you collect is more than ${gap}.`;
+  }
+  const premium = bid > 0 ? bid : last;
+  const source = bid > 0 ? "bid" : "last price, no bid";
+  const sale = strike + premium;
+  if (sale >= basis) return undefined;
+  return `${opening} has a strike below your ${money(basis)} cost basis. If assigned, you sell at ${money(strike)} plus the ${money(premium)} premium (${source}), ${money(sale)} per share: a realized loss of ${money(basis - sale)} per share against your basis.`;
+}
+
+/**
  * Requires the options answer to end with a machine-readable record of the
  * contract it recommends, grounded in the option chains the tools fetched,
  * and records it once valid. The record states what the answer recommends; it
@@ -215,24 +295,39 @@ function validateRecommendation(
 export function createOptionRecommendationValidation(options: {
   strategy: OptionRecommendationStrategy;
   ownedSymbol: string;
+  /** The router's grounded cost basis per share, when the user stated one. */
+  costBasis?: number;
 }): PromptOutputValidation {
+  const recordOf = (
+    text: string,
+    context: PromptValidationContext,
+  ): OptionRecommendationRecord | undefined => {
+    // Never record an answer this check would reject, whatever the caller.
+    if (validateRecommendation(text, options.strategy, context).length > 0) return undefined;
+    const parsed = parseOptionRecommendation(text);
+    const primary = parsed.contracts.find((contract) => contract.role === "primary") ?? null;
+    return {
+      strategy: options.strategy,
+      ownedSymbol: options.ownedSymbol.toUpperCase(),
+      primary,
+      alternatives: parsed.contracts.filter((contract) => contract.role === "alternative"),
+      ...(primary ? {} : { noContractReason: parsed.noContractReason ?? "" }),
+    };
+  };
   return {
     validate: (text, context) => validateRecommendation(text, options.strategy, context),
     repairPrompt: (errors) =>
       `The options answer's recommended contract record failed validation:\n${errors.map((error) => `- ${error}`).join("\n")}\n\nReturn a complete corrected answer using the existing evidence. Keep the analysis, tables and risks, and fix only what the errors name. Do not make new tool calls or invent contracts.\n${buildOptionRecommendationContract()}`,
     record: (text, context): PromptOutputRecord | undefined => {
-      // Never record an answer this check would reject, whatever the caller.
-      if (validateRecommendation(text, options.strategy, context).length > 0) return undefined;
-      const parsed = parseOptionRecommendation(text);
-      const primary = parsed.contracts.find((contract) => contract.role === "primary") ?? null;
-      const data: OptionRecommendationRecord = {
-        strategy: options.strategy,
-        ownedSymbol: options.ownedSymbol.toUpperCase(),
-        primary,
-        alternatives: parsed.contracts.filter((contract) => contract.role === "alternative"),
-        ...(primary ? {} : { noContractReason: parsed.noContractReason ?? "" }),
-      };
-      return { customType: OPTION_RECOMMENDATION_ENTRY, data: { ...data } };
+      const data = recordOf(text, context);
+      return data ? { customType: OPTION_RECOMMENDATION_ENTRY, data: { ...data } } : undefined;
+    },
+    notice: (text, context): PromptOutputNotice | undefined => {
+      if (options.costBasis === undefined) return undefined;
+      const data = recordOf(text, context);
+      const notice =
+        data && coveredCallAssignmentNotice(data, options.costBasis, chainsIn(context));
+      return notice ? { customType: ASSIGNMENT_NOTICE_TYPE, text: notice } : undefined;
     },
   };
 }

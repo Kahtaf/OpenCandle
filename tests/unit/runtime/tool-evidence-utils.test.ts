@@ -32,9 +32,17 @@ describe("tool evidence utilities", () => {
         { type: "put", strike: 95, expiration: "2026-12-18", bid: 1.1 },
         { type: "put", strike: 100, expiration: "2026-12-18", bid: 2.4 },
       ],
-      calls: [{ type: "call", strike: 105, expiration: "2026-12-18", bid: 1.9 }],
+      calls: [{ type: "call", strike: 105, expiration: "2026-12-18", bid: 1.9, lastPrice: 2.05 }],
+      currency: "USD",
     };
-    const summary = { symbol: "XYZ", expiration: "2026-12-18", puts: [95, 100], calls: [105] };
+    const summary = {
+      symbol: "XYZ",
+      expiration: "2026-12-18",
+      puts: [95, 100],
+      calls: [105],
+      callQuotes: [{ strike: 105, bid: 1.9, lastPrice: 2.05 }],
+      currency: "USD",
+    };
     expect(extractOptionChainSummary({ content: [], details })).toEqual(summary);
     expect(extractOptionChainSummary(details)).toEqual(summary);
   });
@@ -47,7 +55,47 @@ describe("tool evidence utilities", () => {
         puts: [{ strike: "95" }, { strike: 100 }, null, { strike: Number.NaN }],
         calls: [],
       }),
-    ).toEqual({ symbol: "XYZ", expiration: "2026-12-18", puts: [100], calls: [] });
+    ).toEqual({ symbol: "XYZ", expiration: "2026-12-18", puts: [100], calls: [], callQuotes: [] });
+  });
+
+  it("keeps a call's valid bid when it has no last price", () => {
+    const summary = extractOptionChainSummary({
+      symbol: "XYZ",
+      expirationDate: "2026-12-18",
+      puts: [],
+      calls: [{ strike: 105, bid: 1.9 }],
+    });
+    expect(summary?.callQuotes).toEqual([{ strike: 105, bid: 1.9 }]);
+  });
+
+  it("keeps a call's quote when its bid or last price is a number, and no unstated currency", () => {
+    const summary = extractOptionChainSummary({
+      symbol: "XYZ",
+      expirationDate: "2026-12-18",
+      currency: null,
+      puts: [],
+      calls: [
+        { strike: 105, bid: 1.9, lastPrice: 2 },
+        { strike: 110, bid: "0.5", lastPrice: 0.6 },
+        { strike: 115 },
+      ],
+    });
+    expect(summary?.calls).toEqual([105, 110, 115]);
+    expect(summary?.callQuotes).toEqual([
+      { strike: 105, bid: 1.9, lastPrice: 2 },
+      { strike: 110, lastPrice: 0.6 },
+    ]);
+    expect(summary).not.toHaveProperty("currency");
+  });
+
+  it("gives no quote for a call entry with no numeric strike", () => {
+    const summary = extractOptionChainSummary({
+      symbol: "XYZ",
+      expirationDate: "2026-12-18",
+      puts: [],
+      calls: ["105 call", { strike: "110", bid: 0.5 }, { strike: 115, bid: 0.4 }],
+    });
+    expect(summary?.callQuotes).toEqual([{ strike: 115, bid: 0.4 }]);
   });
 
   it("does not summarize a result that is not an option chain", () => {

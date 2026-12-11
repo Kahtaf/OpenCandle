@@ -1083,7 +1083,9 @@ export default function openCandleExtension(
           entities,
           resolved: resolution.resolved,
         });
-        const definition = buildOptionsScreenerWorkflowDefinition(resolution, originalText);
+        const definition = buildOptionsScreenerWorkflowDefinition(resolution, originalText, {
+          routerSlotCostBasis: output.slots.cost_basis?.value,
+        });
         const prompt = coordinator.transformWorkflowInput(pi, definition, ctx);
         if (prompt) markOriginalInput(originalText, ctx);
         return prompt ? { action: "transform", text: prompt } : false;
