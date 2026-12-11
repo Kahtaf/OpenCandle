@@ -3,6 +3,7 @@ import type { EvidenceRecord } from "../../../src/runtime/evidence.js";
 import type { PromptValidationContext } from "../../../src/runtime/prompt-step.js";
 import {
   ASSIGNMENT_NOTICE_TYPE,
+  assignmentNoticeBasis,
   createOptionRecommendationValidation,
   OPTION_RECOMMENDATION_ENTRY,
   parseOptionRecommendation,
@@ -335,6 +336,43 @@ describe("covered-call assignment below the cost basis", () => {
     );
   });
 
+  it("uses a bid when the chain lists no last price", () => {
+    const evidence = callChain("XYZ", [[43, 0.85, 0]]);
+    const optionChain = (evidence.value as { optionChain: { callQuotes: object[] } }).optionChain;
+    optionChain.callQuotes = [{ strike: 43, bid: 0.85 }];
+    expect(coveredCall(51).notice?.(primary(43), context([evidence]))?.text).toContain(
+      "plus the $0.85 premium (bid)",
+    );
+  });
+
+  it("reads the latest chain fetched for the same underlying and expiry", () => {
+    const refetched = context([callChain("XYZ", [[43, 0.85, 0.9]])], []);
+    refetched.currentEvidence.push(callChain("XYZ", [[43, 0.95, 1]]));
+    expect(coveredCall(51).notice?.(primary(43), refetched)?.text).toContain(
+      "plus the $0.95 premium (bid), $43.95 per share: a realized loss of $7.05 per share",
+    );
+  });
+
+  it("decides below-basis and the loss from the displayed cents, never stating $0.00", () => {
+    const flat = context([
+      callChain("XYZ", [
+        [25, 0, 0],
+        [43, 0.85, 0.9],
+        [2.67, 0, 0],
+      ]),
+    ]);
+    // 25.004 and 25.005 both display as $25.00, the strike itself.
+    expect(coveredCall(25.004).notice?.(primary(25), flat)).toBeUndefined();
+    expect(coveredCall(25.005).notice?.(primary(25), flat)).toBeUndefined();
+    // 2.675 displays as $2.67, the strike itself.
+    expect(coveredCall(2.675).notice?.(primary(2.67), flat)).toBeUndefined();
+    // 43.854 displays as $43.85, exactly the strike plus the bid.
+    expect(coveredCall(43.854).notice?.(primary(43), flat)).toBeUndefined();
+    expect(coveredCall(43.86).notice?.(primary(43), flat)?.text).toContain(
+      "a realized loss of $0.01 per share",
+    );
+  });
+
   it("never owes a protective put an assignment notice", () => {
     const put = createOptionRecommendationValidation({
       strategy: "protective_put",
@@ -343,5 +381,27 @@ describe("covered-call assignment below the cost basis", () => {
     });
     const text = table(`| Primary | XYZ | put | 43 | ${EXPIRY} |`);
     expect(put.notice?.(text, context([chainEvidence("XYZ", [43])]))).toBeUndefined();
+  });
+});
+
+describe("the cost basis an assignment notice may state", () => {
+  it("is the workflow's basis when the router states no other", () => {
+    expect(assignmentNoticeBasis(25, undefined)).toBe(25);
+  });
+
+  it("is the workflow's basis when the router's slot agrees with it", () => {
+    expect(assignmentNoticeBasis(25, 25)).toBe(25);
+    expect(assignmentNoticeBasis(2500, "$2,500.00")).toBe(2500);
+  });
+
+  it("is withheld when the router's entity and slot bases disagree or the slot is unreadable", () => {
+    // A $2,500 total for 100 shares: the entity kept 2500, the slot said 25 per share.
+    expect(assignmentNoticeBasis(2500, 25)).toBeUndefined();
+    expect(assignmentNoticeBasis(25, "25 per share")).toBeUndefined();
+    expect(assignmentNoticeBasis(25, { amount: 25 })).toBeUndefined();
+  });
+
+  it("is absent when the workflow has no basis", () => {
+    expect(assignmentNoticeBasis(undefined, 25)).toBeUndefined();
   });
 });

@@ -119,8 +119,10 @@ export interface OptionChainSummary {
 
 export interface OptionQuote {
   strike: number;
-  bid: number;
-  lastPrice: number;
+  /** Absent when the provider gives no numeric bid. */
+  bid?: number;
+  /** Absent when the provider gives no numeric last price. */
+  lastPrice?: number;
 }
 
 /** Summarize an option chain result (`{ content, details }` envelope or bare details). */
@@ -141,20 +143,20 @@ export function extractOptionChainSummary(value: unknown): OptionChainSummary | 
 }
 
 function quotes(contracts: unknown[]): OptionQuote[] {
-  return contracts.flatMap((contract) =>
-    isPlainRecord(contract) &&
-    [contract.strike, contract.bid, contract.lastPrice].every(
-      (value) => typeof value === "number" && Number.isFinite(value),
-    )
-      ? [
-          {
-            strike: contract.strike as number,
-            bid: contract.bid as number,
-            lastPrice: contract.lastPrice as number,
-          },
-        ]
-      : [],
-  );
+  const finite = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value);
+  return contracts.flatMap((contract) => {
+    if (!isPlainRecord(contract) || !finite(contract.strike)) return [];
+    const { strike, bid, lastPrice } = contract;
+    if (!finite(bid) && !finite(lastPrice)) return [];
+    return [
+      {
+        strike,
+        ...(finite(bid) ? { bid } : {}),
+        ...(finite(lastPrice) ? { lastPrice } : {}),
+      },
+    ];
+  });
 }
 
 function strikes(contracts: unknown[]): number[] {

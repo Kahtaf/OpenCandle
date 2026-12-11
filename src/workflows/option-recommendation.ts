@@ -212,11 +212,36 @@ function validateRecommendation(
 }
 
 /**
+ * The per-share cost basis an assignment notice may state: the basis the
+ * covered-call workflow uses (the router's resolved entity), withheld when the
+ * router's own cost_basis slot gives a different or unreadable amount, which
+ * means the router could not tell a per-share basis from a position total.
+ * Kept in one place so it can read structured per-share/total grounding
+ * once the router records it.
+ */
+export function assignmentNoticeBasis(
+  workflowBasis: number | undefined,
+  routerSlotBasis: unknown,
+): number | undefined {
+  if (workflowBasis === undefined || routerSlotBasis === undefined) return workflowBasis;
+  const slot =
+    typeof routerSlotBasis === "number"
+      ? routerSlotBasis
+      : typeof routerSlotBasis === "string" &&
+          /^\$?\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(routerSlotBasis.trim())
+        ? Number(routerSlotBasis.replace(/[$,\s]/g, ""))
+        : Number.NaN;
+  return Math.abs(slot - workflowBasis) <= STRIKE_TOLERANCE ? workflowBasis : undefined;
+}
+
+/**
  * The notice owed when a covered call's recorded primary call on the held
  * symbol strikes below the user's grounded cost basis and assignment would
  * realize a loss: strike plus the premium collected (the bid, or the last
- * price when there is no bid) against the basis, from the fetched chain.
- * Undefined when no loss is shown, so the answer's wording never decides it.
+ * price when there is no bid) against the basis, from the latest fetched chain
+ * for that contract. Every comparison uses the amounts as displayed, so the
+ * notice never states a $0.00 gap or loss. Undefined when no loss is shown,
+ * so the answer's wording never decides it.
  */
 export function coveredCallAssignmentNotice(
   record: OptionRecommendationRecord,
@@ -226,29 +251,37 @@ export function coveredCallAssignmentNotice(
   const call = record.primary;
   if (record.strategy !== "covered_call" || !call || call.type !== "call") return undefined;
   if (quoteSymbolKey(call.underlying) !== quoteSymbolKey(record.ownedSymbol)) return undefined;
-  if (!(call.strike < costBasis)) return undefined;
-  const chain = chains.find(
-    (candidate) =>
-      quoteSymbolKey(candidate.symbol) === quoteSymbolKey(call.underlying) &&
-      candidate.expiration === call.expiry,
-  );
+  // A later fetch of the same chain supersedes an earlier one.
+  const chain = [...chains]
+    .reverse()
+    .find(
+      (candidate) =>
+        quoteSymbolKey(candidate.symbol) === quoteSymbolKey(call.underlying) &&
+        candidate.expiration === call.expiry,
+    );
   const currency = chain?.currency ?? null;
-  const money = (value: number) => formatMoney(value, currency);
-  const cents = (value: number) => Math.round(value * 10 ** currencyDigits(currency));
+  const digits = currencyDigits(currency);
+  // Whole minor units of an amount as formatMoney displays it.
+  const units = (value: number) => Math.round(Number(value.toFixed(digits)) * 10 ** digits);
+  const money = (minorUnits: number) => formatMoney(minorUnits / 10 ** digits, currency);
+  const basis = units(costBasis);
+  const strike = units(call.strike);
+  if (strike >= basis) return undefined;
   const quote = chain?.callQuotes?.find(
     (candidate) => Math.abs(candidate.strike - call.strike) <= STRIKE_TOLERANCE,
   );
+  const bid = units(quote?.bid ?? 0);
+  const last = units(quote?.lastPrice ?? 0);
   const opening = `Assignment below cost basis: the recommended ${contractLabel(call)}`;
-  const premium =
-    quote && quote.bid > 0 ? quote.bid : quote && quote.lastPrice > 0 ? quote.lastPrice : undefined;
-  if (premium === undefined) {
-    const gap = costBasis - call.strike;
-    return `${opening} has a strike ${money(gap)} below your ${money(costBasis)} cost basis. If assigned, you realize a loss per share unless the premium you collect is more than ${money(gap)}.`;
+  if (bid <= 0 && last <= 0) {
+    const gap = money(basis - strike);
+    return `${opening} has a strike ${gap} below your ${money(basis)} cost basis. If assigned, you realize a loss per share unless the premium you collect is more than ${gap}.`;
   }
-  const source = quote && quote.bid > 0 ? "bid" : "last price, no bid";
-  const sale = call.strike + premium;
-  if (cents(costBasis) - cents(sale) <= 0) return undefined;
-  return `${opening} has a strike below your ${money(costBasis)} cost basis. If assigned, you sell at ${money(call.strike)} plus the ${money(premium)} premium (${source}), ${money(sale)} per share: a realized loss of ${money(costBasis - sale)} per share against your basis.`;
+  const premium = bid > 0 ? bid : last;
+  const source = bid > 0 ? "bid" : "last price, no bid";
+  const sale = strike + premium;
+  if (sale >= basis) return undefined;
+  return `${opening} has a strike below your ${money(basis)} cost basis. If assigned, you sell at ${money(strike)} plus the ${money(premium)} premium (${source}), ${money(sale)} per share: a realized loss of ${money(basis - sale)} per share against your basis.`;
 }
 
 /**

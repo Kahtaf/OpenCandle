@@ -58,7 +58,17 @@ describe("tool evidence utilities", () => {
     ).toEqual({ symbol: "XYZ", expiration: "2026-12-18", puts: [100], calls: [], callQuotes: [] });
   });
 
-  it("keeps a call's quote only when its bid and last price are numbers, and no unstated currency", () => {
+  it("keeps a call's valid bid when it has no last price", () => {
+    const summary = extractOptionChainSummary({
+      symbol: "XYZ",
+      expirationDate: "2026-12-18",
+      puts: [],
+      calls: [{ strike: 105, bid: 1.9 }],
+    });
+    expect(summary?.callQuotes).toEqual([{ strike: 105, bid: 1.9 }]);
+  });
+
+  it("keeps a call's quote when its bid or last price is a number, and no unstated currency", () => {
     const summary = extractOptionChainSummary({
       symbol: "XYZ",
       expirationDate: "2026-12-18",
@@ -71,7 +81,10 @@ describe("tool evidence utilities", () => {
       ],
     });
     expect(summary?.calls).toEqual([105, 110, 115]);
-    expect(summary?.callQuotes).toEqual([{ strike: 105, bid: 1.9, lastPrice: 2 }]);
+    expect(summary?.callQuotes).toEqual([
+      { strike: 105, bid: 1.9, lastPrice: 2 },
+      { strike: 110, lastPrice: 0.6 },
+    ]);
     expect(summary).not.toHaveProperty("currency");
   });
 

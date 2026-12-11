@@ -11,6 +11,7 @@ import {
   userRequestSection,
 } from "../runtime/prompt-step.js";
 import {
+  assignmentNoticeBasis,
   buildOptionRecommendationContract,
   createOptionRecommendationValidation,
 } from "./option-recommendation.js";
@@ -22,6 +23,10 @@ import {
 export function buildOptionsScreenerWorkflowDefinition(
   resolution: SlotResolution<OptionsScreenerSlots>,
   userRequest: string,
+  options: {
+    /** The router's own cost_basis slot value, checked against the resolved basis. */
+    routerSlotCostBasis?: unknown;
+  } = {},
 ): WorkflowDefinition {
   const s = resolution.resolved;
   const isProtectivePutContext = s.optionStrategy === "protective_put";
@@ -114,7 +119,7 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
           createOptionRecommendationValidation({
             strategy: recommendationStrategy,
             ownedSymbol: s.symbol,
-            ...(s.costBasis !== undefined ? { costBasis: s.costBasis } : {}),
+            costBasis: assignmentNoticeBasis(s.costBasis, options.routerSlotCostBasis),
           }),
         ]
       : []),

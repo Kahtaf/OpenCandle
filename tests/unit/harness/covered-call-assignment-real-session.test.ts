@@ -28,7 +28,12 @@ function answer(strike: number): string {
 }
 
 /** Runs one real covered-call workflow turn with the given stated basis and recommended strike. */
-async function runCoveredCall(costBasis: number, strike: number) {
+async function runCoveredCall(
+  costBasis: number,
+  strike: number,
+  slots: Record<string, unknown> = {},
+  statedBasis = `$${costBasis}`,
+) {
   vi.useFakeTimers({ toFake: ["Date"], now: REGULAR_NOW });
   const home = mkdtempSync(join(tmpdir(), "oc-covered-call-"));
   vi.stubEnv("OPENCANDLE_HOME", home);
@@ -98,7 +103,7 @@ async function runCoveredCall(costBasis: number, strike: number) {
               direction: "neutral",
               dteTarget: "25_to_45_days",
             },
-            slots: {},
+            slots,
             preference_updates: [],
             missing_required: [],
             tool_bundles: ["core_market", "options"],
@@ -108,7 +113,7 @@ async function runCoveredCall(costBasis: number, strike: number) {
       },
     });
     await created.session.prompt(
-      `I own 100 shares of AAPL with a cost basis of $${costBasis}. Which covered call should I sell?`,
+      `I own 100 shares of AAPL and my cost basis is ${statedBasis}. Which covered call should I sell?`,
     );
     await created.waitForSettled();
     const all = manager.getEntries();
@@ -161,5 +166,30 @@ describe("real covered-call workflow assignment notice", () => {
     timeout: 20_000,
   }, async () => {
     expect(notices(await runCoveredCall(190, 200))).toEqual([]);
+  });
+
+  it("shows no notice when the router's entity and slot bases disagree", {
+    timeout: 20_000,
+  }, async () => {
+    // A $26,000 position total for 100 shares: the entity kept 26000 while the
+    // router's slot read it as 260 per share, so the per-share basis is unknown.
+    const entries = await runCoveredCall(
+      26_000,
+      200,
+      { cost_basis: { value: 260, source: "user", confidence: "high" } },
+      "$26,000",
+    );
+    expect(notices(entries)).toEqual([]);
+  });
+
+  it("still flags the loss when the router's slot agrees with the per-share basis", {
+    timeout: 20_000,
+  }, async () => {
+    const entries = await runCoveredCall(260, 200, {
+      cost_basis: { value: 260, source: "user", confidence: "high" },
+    });
+    expect(JSON.stringify(notices(entries)[0]?.content)).toContain(
+      "a realized loss of $13.25 per share against your basis.",
+    );
   });
 });
