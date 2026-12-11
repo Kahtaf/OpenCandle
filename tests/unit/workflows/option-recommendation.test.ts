@@ -353,6 +353,13 @@ describe("covered-call assignment below the cost basis", () => {
     );
   });
 
+  it("skips a later fetch of the same expiry that does not list the call", () => {
+    const putsOnly = context([callChain("XYZ", [[43, 0.85, 0.9]]), callChain("XYZ", [])]);
+    expect(coveredCall(51).notice?.(primary(43), putsOnly)?.text).toContain(
+      "plus the $0.85 premium (bid)",
+    );
+  });
+
   it("decides below-basis and the loss from the displayed cents, never stating $0.00", () => {
     const flat = context([
       callChain("XYZ", [

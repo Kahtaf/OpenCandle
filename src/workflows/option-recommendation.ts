@@ -251,14 +251,18 @@ export function coveredCallAssignmentNotice(
   const call = record.primary;
   if (record.strategy !== "covered_call" || !call || call.type !== "call") return undefined;
   if (quoteSymbolKey(call.underlying) !== quoteSymbolKey(record.ownedSymbol)) return undefined;
-  // A later fetch of the same chain supersedes an earlier one.
-  const chain = [...chains]
+  // The latest fetch that quotes this call supersedes earlier ones; a later
+  // fetch of the same expiry without the call (a put-only screen) does not.
+  const quoteIn = (candidate: OptionChainSummary) =>
+    candidate.callQuotes?.find((quote) => Math.abs(quote.strike - call.strike) <= STRIKE_TOLERANCE);
+  const sameChain = [...chains]
     .reverse()
-    .find(
+    .filter(
       (candidate) =>
         quoteSymbolKey(candidate.symbol) === quoteSymbolKey(call.underlying) &&
         candidate.expiration === call.expiry,
     );
+  const chain = sameChain.find((candidate) => quoteIn(candidate)) ?? sameChain[0];
   const currency = chain?.currency ?? null;
   const digits = currencyDigits(currency);
   // Whole minor units of an amount as formatMoney displays it.
@@ -267,9 +271,7 @@ export function coveredCallAssignmentNotice(
   const basis = units(costBasis);
   const strike = units(call.strike);
   if (strike >= basis) return undefined;
-  const quote = chain?.callQuotes?.find(
-    (candidate) => Math.abs(candidate.strike - call.strike) <= STRIKE_TOLERANCE,
-  );
+  const quote = chain && quoteIn(chain);
   const bid = units(quote?.bid ?? 0);
   const last = units(quote?.lastPrice ?? 0);
   const opening = `Assignment below cost basis: the recommended ${contractLabel(call)}`;
