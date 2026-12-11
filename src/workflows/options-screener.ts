@@ -27,6 +27,8 @@ export function buildOptionsScreenerWorkflowDefinition(
   options: {
     /** The router's own cost_basis slot value, checked against the resolved basis. */
     routerSlotCostBasis?: unknown;
+    /** False when the session has no get_option_chain tool (the user turned it off). */
+    optionChainToolAvailable?: boolean;
   } = {},
 ): WorkflowDefinition {
   const s = resolution.resolved;
@@ -138,8 +140,9 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
         requiredInputs: ["symbol"],
         expectedOutputs: ["option_chain"],
         // A held-position answer is checked against chains fetched in this
-        // run, so its fetch step must fetch rather than reuse an earlier turn's.
-        ...(recommendationStrategy
+        // run, so its fetch step must fetch rather than reuse an earlier turn's,
+        // unless the session has no chain tool to call.
+        ...(recommendationStrategy && options.optionChainToolAvailable !== false
           ? { outputValidation: createOptionChainFetchValidation(s.symbol) }
           : {}),
       }),

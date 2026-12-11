@@ -340,6 +340,17 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
       ).toHaveLength(1);
     });
 
+    it("leaves the fetch step unchecked when the session has no option-chain tool", () => {
+      const definition = buildOptionsScreenerWorkflowDefinition(
+        makeResolution({ optionStrategy: "covered_call" }),
+        REQUEST,
+        { optionChainToolAvailable: false },
+      );
+      expect(definition.steps[0].outputValidation).toBeUndefined();
+      // The answer still needs a contract record or a no-contract reason.
+      expect(definition.steps[1].outputValidation?.record).toBeTypeOf("function");
+    });
+
     it("leaves a plain call screen's fetch step unchecked", () => {
       const fetchStep = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST).steps[0];
       expect(fetchStep.outputValidation).toBeUndefined();

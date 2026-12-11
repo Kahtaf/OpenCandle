@@ -61,12 +61,6 @@ afterEach(() => {
  * `fetchOnRepair` says whether it fetches once told the step must.
  */
 async function runFollowUp(fetchOnRepair: boolean) {
-  vi.useFakeTimers({ toFake: ["Date"], now: REGULAR_NOW });
-  home = mkdtempSync(join(tmpdir(), "oc-options-follow-up-"));
-  vi.stubEnv("OPENCANDLE_HOME", home);
-  cache.clear();
-  clearCrumbCache();
-  rateLimiter.configure("yahoo", 5, 5);
   let screenPrompts = 0;
   let chainCalls = 0;
   const chainCall = () => {
@@ -78,24 +72,52 @@ async function runFollowUp(fetchOnRepair: boolean) {
       arguments: { symbol: "AAPL", expiration: "2026-06-19", type: "call" },
     };
   };
+  const turns = await runTurns(
+    ["I own 100 AAPL. Covered calls about a month out?", "What about a different strike instead?"],
+    (content) => {
+      if (
+        content.includes("Now rank and present") ||
+        content.includes("recommended contract record failed validation")
+      ) {
+        return { kind: "text", text: ANSWER };
+      }
+      if (content.includes("Screen and rank options contracts")) {
+        screenPrompts += 1;
+        return screenPrompts === 1
+          ? chainCall()
+          : { kind: "text", text: "The AAPL chain fetched earlier still applies." };
+      }
+      // Any other prompt is the workflow asking this step to fetch.
+      return fetchOnRepair ? chainCall() : { kind: "text", text: "The earlier chain is enough." };
+    },
+  );
+  return { followUp: turns[1], chainCalls };
+}
+
+type ScriptedReply =
+  | { kind: "text"; text: string }
+  | { kind: "tool_call"; id: string; name: string; arguments: Record<string, unknown> };
+
+/**
+ * Runs covered-call workflow turns in one session against a scripted model
+ * (`reply` gets the last prompt; a tool result always gets a short text) and
+ * returns each turn's session entries. `tools` filters the session's tools.
+ */
+async function runTurns(
+  prompts: string[],
+  reply: (lastPrompt: string) => ScriptedReply,
+  tools: (name: string) => boolean = () => true,
+): Promise<Entries[]> {
+  vi.useFakeTimers({ toFake: ["Date"], now: REGULAR_NOW });
+  home = mkdtempSync(join(tmpdir(), "oc-options-follow-up-"));
+  vi.stubEnv("OPENCANDLE_HOME", home);
+  cache.clear();
+  clearCrumbCache();
+  rateLimiter.configure("yahoo", 5, 5);
   const server = await startDeterministicModelServer((request) => {
     const last = request.messages.at(-1);
     if (last?.role === "tool") return { kind: "text", text: "Fetched the chain." };
-    const content = JSON.stringify(last?.content);
-    if (
-      content.includes("Now rank and present") ||
-      content.includes("recommended contract record failed validation")
-    ) {
-      return { kind: "text", text: ANSWER };
-    }
-    if (content.includes("Screen and rank options contracts")) {
-      screenPrompts += 1;
-      return screenPrompts === 1
-        ? chainCall()
-        : { kind: "text", text: "The AAPL chain fetched earlier still applies." };
-    }
-    // Any other prompt is the workflow asking this step to fetch.
-    return fetchOnRepair ? chainCall() : { kind: "text", text: "The earlier chain is enough." };
+    return reply(JSON.stringify(last?.content));
   });
   const guard = installDeterministicFetchGuard([{ prefix: server.baseUrl, passthrough: true }]);
   const guardedFetch = globalThis.fetch;
@@ -131,17 +153,19 @@ async function runFollowUp(fetchOnRepair: boolean) {
         defaultModel: "local",
       }),
       askUserHandler: async () => ({ answer: null, cancelled: true }),
-      toolDefinitions: getOpenCandleToolDefinitions(),
+      toolDefinitions: getOpenCandleToolDefinitions().filter((tool) => tools(tool.name)),
       titleCompletion: async () => "Covered call",
       routerLlmClient: { complete: async () => ROUTE },
     });
-    await created.session.prompt("I own 100 AAPL. Covered calls about a month out?");
-    await created.waitForSettled();
-    const firstTurn = manager.getEntries().length;
-    await created.session.prompt("What about a different strike instead?");
-    await created.waitForSettled();
+    const turns: Entries[] = [];
+    for (const prompt of prompts) {
+      const start = manager.getEntries().length;
+      await created.session.prompt(prompt);
+      await created.waitForSettled();
+      turns.push(manager.getEntries().slice(start));
+    }
     expect(guard.unrecognizedUrls).toEqual([]);
-    return { followUp: manager.getEntries().slice(firstTurn), chainCalls };
+    return turns;
   } finally {
     created?.session.dispose();
     globalThis.fetch = guardedFetch;
@@ -189,5 +213,37 @@ describe("options follow-up turn", () => {
           entry.type === "custom_message" && entry.customType === "Workflow validation failed",
       ),
     ).toBe(true);
+  });
+
+  it("leaves the fetch unchecked when the option-chain tool is turned off", {
+    timeout: 30_000,
+  }, async () => {
+    // The GUI can turn get_option_chain off; the answer then honestly names no contract.
+    const [turn] = await runTurns(
+      ["I own 100 AAPL. Covered calls about a month out?"],
+      (content) =>
+        content.includes("Now rank and present")
+          ? {
+              kind: "text",
+              text: "No contract recommended: the option-chain tool is turned off, so no chain was fetched.",
+            }
+          : { kind: "text", text: "The option-chain tool is not available in this session." },
+      (name) => name !== "get_option_chain",
+    );
+
+    expect(custom(turn, "opencandle-workflow-complete").at(-1)?.data).toMatchObject({
+      workflow: "options_screener",
+      status: "completed",
+    });
+    expect(custom(turn, OPTION_RECOMMENDATION_ENTRY).at(-1)?.data).toMatchObject({
+      primary: null,
+      noContractReason: "the option-chain tool is turned off, so no chain was fetched.",
+    });
+    expect(
+      turn.some(
+        (entry) =>
+          entry.type === "custom_message" && entry.customType === "Workflow validation failed",
+      ),
+    ).toBe(false);
   });
 });
