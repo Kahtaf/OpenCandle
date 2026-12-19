@@ -153,9 +153,9 @@
     "node": "^22.22.2 || >=24.0.0 <27"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.8.0",
-    "@earendil-works/pi-ai": "1.8.0",
-    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "better-sqlite3": "^13.2.0",
     "ddg-kit": "0.1.1",
     "sql.js": "^1.17.0",
