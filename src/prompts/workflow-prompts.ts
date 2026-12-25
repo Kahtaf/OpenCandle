@@ -328,7 +328,7 @@ For LEAPS / long-dated options:
 Covered-call sale guidance:
 - Treat this as selling covered calls against an existing ${s.symbol} share position, not buying calls.
 - Treat ${s.symbol} as the option-chain underlying.
-- Because the user phrased ${s.symbol} as an existing holding, briefly state that you are treating ${s.symbol} as the held ticker. If they meant memory exposure or a different ticker, tell them to clarify and do not silently switch to another underlying.
+- Because the user phrased ${s.symbol} as an existing holding, briefly state that you are treating ${s.symbol} as the held ticker. If they meant a different ticker, tell them to clarify and do not silently switch to another underlying.
 - Do not substitute catalyst/context tickers as the option-chain underlying.
 - Use catalyst/context tickers only to frame event risk, sympathy moves, and whether a nearer expiration is appropriate.
 - Rank by premium collected, ${strikeGuide}, assignment risk, event risk, and live liquidity.
@@ -395,7 +395,7 @@ ${disclosureBlock}
 
 Response format:
 ${ASSUMPTIONS_RESPONSE_INSTRUCTION}
-- ${isCoveredCallContext ? `Start with an Interpretation line: "Interpretation: Treating ${s.symbol} as the held ticker because you phrased it as an existing position. If you meant ${s.symbol} as memory exposure or another ticker, clarify before trading."` : isProtectivePutContext ? `Start with an Interpretation line: "Interpretation: Treating this as buying protective puts on an existing long ${s.symbol} share position."` : "State the interpretation only if the user's requested underlying is ambiguous."}
+- ${isCoveredCallContext ? `Start with an Interpretation line: "Interpretation: Treating ${s.symbol} as the held ticker because you phrased it as an existing position. If you meant another ticker, clarify before trading."` : isProtectivePutContext ? `Start with an Interpretation line: "Interpretation: Treating this as buying protective puts on an existing long ${s.symbol} share position."` : "State the interpretation only if the user's requested underlying is ambiguous."}
 - State the requested DTE target (${s.dteTarget}) and each candidate's numeric days to expiration alongside its expiry date, so the answer visibly confirms that the selected contracts fit the user's window.
 - Present top 3-5 ranked contracts in a table: strike, expiry, premium, delta, gamma, theta, vega, rho, IV, OI, bid-ask spread${isProtectivePutContext ? ", qualitative hedge-floor mechanics" : ""}.
 - ${topPickExplanation}

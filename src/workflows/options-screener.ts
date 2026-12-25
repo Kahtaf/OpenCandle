@@ -62,7 +62,7 @@ export function buildOptionsScreenerWorkflowDefinition(
     ? `
 	Covered-call fallback:
 - Treat this as selling covered calls against an existing ${s.symbol} share position, not buying calls.
-- Briefly state that you are treating ${s.symbol} as the held ticker because the user phrased it as an existing holding. If they meant memory exposure or a different ticker, tell them to clarify and do not silently switch to another underlying.
+- Briefly state that you are treating ${s.symbol} as the held ticker because the user phrased it as an existing holding. If they meant a different ticker, tell them to clarify and do not silently switch to another underlying.
 - If retrieved contracts have zero bid/ask, zero open interest, or otherwise unusable live quotes, do not stop at "cannot rank."
 - This fallback overrides the normal ranking/table requirements and the delta >= 0.20 filter.
 - Do NOT conclude with "I cannot provide a recommendation" in this fallback case.
@@ -78,7 +78,7 @@ export function buildOptionsScreenerWorkflowDefinition(
 - Do not describe max loss as the option premium paid; covered-call sale risk is assignment risk, upside is capped at strike plus premium, share-price downside in the owned stock less premium received, IV/event risk, and poor exit liquidity.
 - If the tool reports closed_market_or_stale_quotes, do not treat zero bid/ask as confirmed live illiquidity; say the chain was checked outside regular options trading and recheck after regular options trading opens.
 - Required fallback format:
-  Interpretation: Treating ${s.symbol} as the held ticker because you phrased it as an existing position. If you meant ${s.symbol} as memory exposure or another ticker, clarify before trading.
+  Interpretation: Treating ${s.symbol} as the held ticker because you phrased it as an existing position. If you meant another ticker, clarify before trading.
   Best action: ...
   Conditional candidate: ...
   Why: ...

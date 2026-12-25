@@ -368,9 +368,9 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toContain("recheck after regular options trading opens");
     expect(prompt).toContain("Because the user phrased DRAM as an existing holding");
     expect(prompt).toContain("briefly state that you are treating DRAM as the held ticker");
-    expect(prompt).toContain("If they meant memory exposure or a different ticker");
     expect(prompt).toContain("Start with an Interpretation line");
-    expect(prompt).toContain("If you meant DRAM as memory exposure or another ticker");
+    expect(prompt).toContain("If you meant another ticker");
+    expect(prompt).not.toMatch(/memory/i);
     expect(prompt).toContain("effective assignment sale price");
     expect(prompt).toContain("compare it with the $51 cost basis");
     expect(prompt).toContain("Verify bid/ask and open interest in the user's broker");
