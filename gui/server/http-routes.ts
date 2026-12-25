@@ -30,8 +30,8 @@ import {
   parseChatRunBody,
   shouldPersistOriginalInputMarker,
 } from "../shared/chat-run-input.js";
-
 import { createLiveChatEventAdapter } from "../shared/live-chat-event-adapter.js";
+import { getInstrumentQuoteSnapshot, searchInstrumentCandidates } from "../shared/market-data.js";
 import { sessionEntriesToChatEvents } from "./chat-event-adapter.js";
 import { persistUnflushedSession } from "./durable-session-persist.js";
 import type { DetachedSessionRegistry } from "./gui-session-manager.js";
@@ -46,9 +46,7 @@ import {
   buildMarketStateSnapshot,
   getInstrumentHistorySnapshot,
   getInstrumentOverviewSnapshot,
-  getInstrumentQuoteSnapshot,
   getSavedMarketStateSymbols,
-  searchInstrumentCandidates,
 } from "./market-state-api.js";
 import { buildModelSetupState, type ModelSetupController } from "./model-setup.js";
 import {
@@ -404,7 +402,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       const snapshot = await getInstrumentHistorySnapshot(
         url.searchParams.get("symbol") ?? "",
         url.searchParams.get("range") ?? "1D",
-        url.searchParams.get("interval") ?? undefined,
       );
       if (snapshot.status === "invalid_request") {
         writeJson(res, snapshot, 400);

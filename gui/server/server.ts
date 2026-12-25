@@ -14,6 +14,7 @@ import {
 import { createOpenCandleSession } from "../../src/index.js";
 import { assertSupportedNodeVersion } from "../../src/infra/node-version.js";
 import { createAskUserBridge } from "../shared/ask-user-bridge.js";
+import { fetchQuoteSnapshot } from "../shared/market-data.js";
 import { buildMarketIndicesSnapshot } from "../shared/market-quote-snapshot.js";
 import {
   createLocalAutomationHeartbeat,
@@ -24,7 +25,7 @@ import { createHttpRequestHandler, resolveSessionManagerById } from "./http-rout
 import { createToolInvokeController } from "./invoke-tool.js";
 import { createLocalSessionCoordinator } from "./local-session-coordinator.js";
 import { MarketIndicesSnapshotStore } from "./market-indices-snapshot-store.js";
-import { buildMarketStateQuoteSnapshot, fetchQuoteSnapshot } from "./market-state-api.js";
+import { buildMarketStateQuoteSnapshot } from "./market-state-api.js";
 import { createModelSetupController } from "./model-setup.js";
 import { isTrustedPrivateApiRequest } from "./private-api-access.js";
 import { QuoteSnapshotStore } from "./quote-snapshot-store.js";

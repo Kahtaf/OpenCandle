@@ -9,9 +9,8 @@ import {
   buildHostedUnavailableMarketQuoteSnapshot,
   getHostedInstrumentHistorySnapshot,
   getHostedInstrumentOverviewSnapshot,
-  getHostedInstrumentQuoteSnapshot,
-  searchHostedInstrumentCandidates,
 } from "./hosted-market-data-api.js";
+import { getInstrumentQuoteSnapshot, searchInstrumentCandidates } from "../../shared/market-data.js";
 import {
   createHostedRelayManifestLoader,
   createHostedRuntimeTokenManager,
@@ -193,10 +192,10 @@ async function runGuiRequest(request: GuiRequest): Promise<unknown> {
       return getHostedInstrumentHistorySnapshot(request.symbol, request.range);
     case "instrument_search":
       await requireRelayProvider("yahoo", "Instrument search");
-      return searchHostedInstrumentCandidates(request.query);
+      return searchInstrumentCandidates(request.query);
     case "instrument_quote":
       await requireRelayProvider("yahoo", "Instrument quotes");
-      return getHostedInstrumentQuoteSnapshot(request.symbol);
+      return getInstrumentQuoteSnapshot(request.symbol);
     case "instrument_endpoint":
       await requireRelayProvider("yahoo", "Instrument details");
       if (request.endpoint !== "overview") {

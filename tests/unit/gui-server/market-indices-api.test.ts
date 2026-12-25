@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchQuoteSnapshot } from "../../../gui/server/market-state-api.js";
+import { fetchQuoteSnapshot } from "../../../gui/shared/market-data.js";
 import { buildMarketIndicesSnapshot } from "../../../gui/shared/market-quote-snapshot.js";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
