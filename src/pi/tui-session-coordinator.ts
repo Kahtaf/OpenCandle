@@ -181,8 +181,7 @@ export async function startTuiSessionCoordinatorServer(
     options.syncWriterLockScope?.();
     const session = options.getSession();
     const sessionManager = options.getSessionManager();
-    const beforeEntries = sessionManager.getEntries();
-    const beforeCount = beforeEntries.length;
+    let sentCount = sessionManager.getEntries().length;
     let seq = 1;
     const runId = `tui-run-${now()}`;
 
@@ -193,6 +192,16 @@ export async function startTuiSessionCoordinatorServer(
     });
     writeSse(res, { type: "run.started", runId, sessionId, seq: seq++ });
     res.flushHeaders?.();
+    const sendNewEntries = () => {
+      const newEntries = sessionManager.getEntries().slice(sentCount);
+      sentCount += newEntries.length;
+      for (const event of entriesToChatEvents(newEntries, sessionId, seq)) {
+        writeSse(res, event);
+        seq = event.seq + 1;
+      }
+    };
+    // Send messages as they are recorded, so a long run shows its progress.
+    const progress = setInterval(sendNewEntries, 500);
 
     try {
       const modelUnavailableMessage = options.getModelUnavailableMessage();
@@ -218,11 +227,7 @@ export async function startTuiSessionCoordinatorServer(
           unsubscribe?.();
         }
       }
-      const newEntries = sessionManager.getEntries().slice(beforeCount);
-      for (const event of entriesToChatEvents(newEntries, sessionId, seq)) {
-        writeSse(res, event);
-        seq = event.seq + 1;
-      }
+      sendNewEntries();
       writeSse(res, { type: "run.completed", runId, sessionId, seq });
       return true;
     } catch (error) {
@@ -230,6 +235,7 @@ export async function startTuiSessionCoordinatorServer(
       writeSse(res, { type: "run.failed", runId, sessionId, error: { message }, seq });
       return false;
     } finally {
+      clearInterval(progress);
       res.end();
     }
   }
