@@ -34,10 +34,11 @@ export class WebAdapter implements SentimentAdapter {
   }
 }
 
+/** The page's URL without its fragment. The query stays: it can be what names the page. */
 function canonicalizeUrl(url: string): string {
   try {
     const parsed = new URL(url);
-    return parsed.origin + parsed.pathname;
+    return parsed.origin + parsed.pathname + parsed.search;
   } catch {
     return url;
   }

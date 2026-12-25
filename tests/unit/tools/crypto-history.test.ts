@@ -1,6 +1,7 @@
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { candleDrawdown, cryptoHistoryTool } from "../../../src/tools/market/crypto-history.js";
 
 describe("get_crypto_history tool", () => {
@@ -12,6 +13,7 @@ describe("get_crypto_history tool", () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -71,6 +73,30 @@ describe("get_crypto_history tool", () => {
     );
   });
 
+  it("shows sub-cent candle prices instead of rounding them to zero", async () => {
+    const day = 86_400_000;
+    const start = Date.UTC(2026, 0, 1);
+    const rows = [
+      [start, 0.00001234, 0.00001312, 0.0000121, 0.00001288],
+      [start + day, 0.00001288, 0.000013, 0.00001052, 0.0000111],
+      // A price below one hundred-millionth still has digits to show.
+      [start + 2 * day, 0.0000000004567, 0.0000000004567, 0.0000000004567, 0.0000000004567],
+    ];
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(rows) });
+
+    const result = await cryptoHistoryTool.execute("call-1", {
+      id: "shiba-inu",
+      symbol: "SHIB",
+      days: 7,
+    });
+    const text = result.content[0].text;
+
+    expect(text).toContain("O:0.00001234 H:0.00001312 L:0.00001210 C:0.00001288");
+    expect(text).toContain("C:0.0000000004567");
+    expect(text).toContain("(high 0.00001312 on 2026-01-01 to low 0.0000000004567 on 2026-01-03)");
+    expect(text).not.toMatch(/(?<!\d)0\.00(?!\d)/);
+  });
+
   it("never pairs a candle's own high with its own low (#375)", () => {
     const bar = (date: string, high: number, low: number) => ({
       date,
@@ -122,6 +148,33 @@ describe("get_crypto_history tool", () => {
 
     expect(() => call({ id: "bitcoin", days: 7 })).toThrow(/symbol/);
     expect(call({ id: "bitcoin", symbol: "BTC", days: 7 })).toMatchObject({ symbol: "BTC" });
+  });
+
+  it("discloses expired cached candles when CoinGecko is down", async () => {
+    const cachedAt = new Date("2026-02-20T12:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: cachedAt });
+    // Anchor the shared bucket to the frozen clock, or it never refills.
+    rateLimiter.configure("coingecko", 5, 5);
+    const args = { id: "bitcoin", symbol: "BTC", days: 7 };
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue({ ok: true, json: () => Promise.resolve(makeOhlcRows(3)) });
+    const live = await cryptoHistoryTool.execute("call-1", args);
+    expect(live.content[0].text).not.toMatch(/stale/i);
+    expect(live.details).not.toHaveProperty("stale");
+
+    vi.setSystemTime(new Date("2026-02-20T20:00:00.000Z"));
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response("not found", { status: 404 }));
+    const result = await cryptoHistoryTool.execute("call-2", args);
+
+    const notice =
+      "Stale cache from 2026-02-20T12:00:00.000Z; live CoinGecko history was unavailable.";
+    expect(result.content[0].text).toContain(notice);
+    expect(result.details).toMatchObject({
+      stale: true,
+      providerTimestamp: "2026-02-20T12:00:00.000Z",
+      caveats: expect.arrayContaining([notice]),
+    });
   });
 
   it("returns no structured evidence when the provider returns no candles", async () => {

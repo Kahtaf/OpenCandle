@@ -47,3 +47,12 @@ export function formatEps(value: number, currency: string | null | undefined): s
   const places = Math.abs(scaled - Math.round(scaled)) < 1e-6 ? digits : Math.max(digits, 2);
   return `${currencyPrefix(currency)}${value.toFixed(places)}`;
 }
+
+/** A coin price with enough decimals that a tiny one never reads as zero. */
+export function formatCryptoPrice(price: number): string {
+  if (price >= 1) return price.toFixed(2);
+  if (price >= 0.01) return price.toFixed(4);
+  if (price <= 0) return price.toFixed(8);
+  // Four significant digits once eight decimals would show fewer.
+  return price.toFixed(Math.min(100, Math.max(8, 3 - Math.floor(Math.log10(price)))));
+}

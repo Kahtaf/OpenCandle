@@ -120,6 +120,11 @@ describe("getPostComments", () => {
 });
 
 describe("scoreSentiment", () => {
+  it("does not count sentiment terms inside ordinary words", () => {
+    const posts = [{ title: "New drug approved" }, { title: "Subscription revenue tripled" }];
+    expect(scoreSentiment(posts)).toEqual({ score: 0, bullish: 0, bearish: 0 });
+  });
+
   it("returns positive score for bullish posts", () => {
     const posts = [
       { title: "Time to buy the dip! Moon incoming!" },

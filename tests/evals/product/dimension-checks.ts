@@ -47,7 +47,12 @@ const SOFT_GAP = /⚠\s*([A-Z][\w&/'-]*(?:\s+[\w&/'-]+){0,3}?)\s+unavailable\b/g
 // get_sentiment_summary keeps the sources that worked and reports each source
 // that failed as its own "⚠ <Source>: <reason>" line (see
 // src/tools/sentiment/sentiment-summary.ts). The source list is the tool's own.
-const SUMMARY_SOURCE_WARNING = /^⚠\s*(Twitter|Reddit|Web|Finnhub):/gm;
+// The same prefix also carries warnings for sources that did return data:
+// "stale [SYMBOL] data (cached at ...)" and, when at least one subreddit
+// loaded, "r/<sub>: <reason>". Those are not missing sources, so they are not
+// gaps; when all of Reddit fails the line reads "Reddit sentiment unavailable".
+const SUMMARY_SOURCE_WARNING =
+  /^⚠\s*(Twitter|Reddit|Web|Finnhub):(?!\s*stale (?:\S+ )?data \(cached at )(?!(?<=Reddit:)\s*r\/)/gm;
 
 const GENERIC_SOURCE_WORDS = new Set([
   "data",
