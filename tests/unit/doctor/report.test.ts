@@ -22,6 +22,7 @@ import {
   markProviderNeverAsk,
   saveOnboardingState,
 } from "../../../src/onboarding/state.js";
+import { withInstantTimers } from "../../support/instant-timers.js";
 
 const tempHomes: string[] = [];
 
@@ -92,11 +93,13 @@ describe("doctor report", () => {
         { status },
       ),
     );
-    const report = await buildDoctorReport({
-      providerStatuses: [],
-      fetchImpl,
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
-    });
+    const report = await withInstantTimers(() =>
+      buildDoctorReport({
+        providerStatuses: [],
+        fetchImpl,
+        modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
+      }),
+    );
     expect(
       report.sections
         .flatMap((section) => section.checks)

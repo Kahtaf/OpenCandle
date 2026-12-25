@@ -19,6 +19,7 @@ import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import vodV7QuoteFixture from "../../fixtures/yahoo/VOD.L-v7-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
+import { withInstantTimers } from "../../support/instant-timers.js";
 
 const yahooFinanceMock = vi.hoisted(() => ({ quote: vi.fn(), quoteSummary: vi.fn() }));
 
@@ -132,7 +133,9 @@ describe("get_stock_quote tool", () => {
     ) as typeof fetch;
     yahooFinanceMock.quoteSummary.mockRejectedValue(new Error("quoteSummary down"));
 
-    const result = await stockQuoteTool.execute("call-bnd", { symbol: "BND" });
+    const result = await withInstantTimers(() =>
+      stockQuoteTool.execute("call-bnd", { symbol: "BND" }),
+    );
 
     expect(result.details?.price).toBe(70.88);
     expect(result.details).not.toHaveProperty("assetMix");

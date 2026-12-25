@@ -9,6 +9,7 @@ import msftHistoryFixture from "../../fixtures/yahoo/MSFT-history-e3.json";
 import msftQuoteFixture from "../../fixtures/yahoo/MSFT-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import zeroQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
+import { withInstantTimers } from "../../support/instant-timers.js";
 
 function textFromToolResult(result: Awaited<ReturnType<typeof stockQuoteTool.execute>>): string {
   const item = result.content[0];
@@ -87,10 +88,12 @@ describe("E3 deterministic provider outage cases", () => {
       return Promise.reject(new Error(`unexpected fetch: ${rawUrl}`));
     }) as typeof fetch;
 
-    const result = await correlationTool.execute("corr-e3", {
-      symbols: ["AAPL", "OUTAGE", "MSFT"],
-      period: "1y",
-    });
+    const result = await withInstantTimers(() =>
+      correlationTool.execute("corr-e3", {
+        symbols: ["AAPL", "OUTAGE", "MSFT"],
+        period: "1y",
+      }),
+    );
 
     const text = result.content[0];
     if (text.type !== "text") throw new Error("expected text tool content");

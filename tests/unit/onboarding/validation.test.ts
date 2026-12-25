@@ -3,9 +3,14 @@
 // without touching the network.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { validateCredential } from "../../../src/onboarding/validation.js";
+import { validateCredential as validate } from "../../../src/onboarding/validation.js";
+import { withInstantTimers } from "../../support/instant-timers.js";
 
 const originalFetch = globalThis.fetch;
+
+// The validator retries a network failure; do not sleep through the backoff.
+const validateCredential = (...args: Parameters<typeof validate>) =>
+  withInstantTimers(() => validate(...args));
 
 function mockFetchOnce(responseInit: {
   ok?: boolean;

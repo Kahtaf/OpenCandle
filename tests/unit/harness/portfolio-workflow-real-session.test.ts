@@ -535,6 +535,7 @@ describe("portfolio builder real-session evidence guard", () => {
         defaultProvider: PROVIDER_ID,
         defaultModel: MODEL_ID,
         settleGraceMs: SETTLE_GRACE_MS,
+        retryBaseDelayMs: 200,
         timeoutMs: 60_000,
       });
 

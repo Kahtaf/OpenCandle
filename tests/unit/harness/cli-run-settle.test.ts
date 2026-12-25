@@ -226,9 +226,9 @@ describe("cli.ts run settles on workflow completion", () => {
     timeout: 90_000,
   }, async () => {
     // The synthesis step's first token arrives well after the prior step's
-    // agent_end, longer than the old fixed 3s settle grace.
+    // agent_end, several times the settle grace this run is given.
     const { root, modelServer, guard, modelRuntime } = await setUpScriptedPortfolio(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 4_500));
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
       return { kind: "text", text: SYNTHESIS_TEXT };
     });
     const ipcDir = join(root, "ipc");
