@@ -1336,7 +1336,7 @@ describe("MarketStatePage rendering", () => {
               startedAt: "2026-07-05T22:00:00.000Z",
               completedAt: "2026-07-05T22:05:31.730Z",
               summaryJson: {
-                text: "**Daily Watchlist Report**\n\nGenerated at 2026-07-05T22:05:31.730Z\n\nTarget watchlist: Default",
+                text: "**Daily Watchlist Report**\n\nGenerated at 2026-07-05T22:05:31.730Z\n\nTarget watchlist: Default growth",
               },
             },
           ],
@@ -1360,8 +1360,8 @@ describe("MarketStatePage rendering", () => {
     expect(html).toContain("<strong>Daily Watchlist Report</strong>");
     expect(html).not.toContain("**Daily Watchlist Report**");
     expect(html).not.toContain("2026-07-05T22:05:31.730Z");
-    expect(html).not.toContain("Target watchlist: Default");
-    expect(html).toContain("Target watchlist: My watchlist");
+    // The name the Watchlists tab shows for the same list.
+    expect(html).toContain("Target watchlist: Default growth");
     expect(html).toContain("Jul 5, 10:05 PM");
     expect(html).toContain("Done");
     expect(html).toContain('data-slot="notification-message"');
