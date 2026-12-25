@@ -22,7 +22,6 @@ export interface SECFiling {
 
 export interface SearchFilingsOptions {
   includeSnippets?: boolean;
-  snippetLimitPerFiling?: number;
 }
 
 interface CompanyTickerEntry {
@@ -61,7 +60,7 @@ export async function searchFilings(
   }
   const filings = selected.map((filing) => ({ ...filing, items: filing.items?.slice() }));
   if (options.includeSnippets) {
-    await enrichWithEvidenceSnippets(filings, options.snippetLimitPerFiling ?? 3);
+    await enrichWithEvidenceSnippets(filings);
   }
   return filings;
 }
@@ -150,16 +149,15 @@ function buildEdgarArchiveDir(cik: string, accession: string): string {
   return `https://www.sec.gov/Archives/edgar/data/${cikNum}/${accessionNoDash}`;
 }
 
-async function enrichWithEvidenceSnippets(
-  filings: SECFiling[],
-  limitPerFiling: number,
-): Promise<void> {
+const MAX_SNIPPETS_PER_FILING = 2;
+
+async function enrichWithEvidenceSnippets(filings: SECFiling[]): Promise<void> {
   await Promise.all(
     filings.map(async (filing) => {
       if (!filing.primaryDocumentUrl) return;
       try {
         const raw = await fetchText(filing.primaryDocumentUrl);
-        filing.evidenceSnippets = extractEvidenceSnippets(raw, limitPerFiling);
+        filing.evidenceSnippets = extractEvidenceSnippets(raw);
       } catch (error) {
         filing.evidenceSnippets = [];
         filing.evidenceWarning = `Evidence fetch failed for primary document: ${error instanceof Error ? error.message : String(error)}`;
@@ -195,7 +193,7 @@ const EVIDENCE_KEYWORDS = [
   "going concern",
 ];
 
-function extractEvidenceSnippets(raw: string, limit: number): string[] {
+function extractEvidenceSnippets(raw: string): string[] {
   const text = stripFilingMarkup(raw);
   const snippets: string[] = [];
   const lower = text.toLowerCase();
@@ -219,7 +217,7 @@ function extractEvidenceSnippets(raw: string, limit: number): string[] {
         break;
       }
     }
-    if (snippets.length >= limit) break;
+    if (snippets.length >= MAX_SNIPPETS_PER_FILING) break;
   }
 
   return snippets;

@@ -4,6 +4,7 @@ import { rateLimiter } from "../infra/rate-limiter.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
 
 const FINNHUB_BASE = "https://finnhub.io/api/v1";
+const MAX_ARTICLES = 20;
 
 export interface FinnhubArticle {
   headline: string;
@@ -78,11 +79,7 @@ function cacheKey(symbol: string, from: string, to: string): string {
  * is not, relevance cannot be judged from the text, so every article is kept
  * and those spelling the ticker come first.
  */
-export function filterByRelevance(
-  articles: FinnhubArticle[],
-  symbol: string,
-  limit = 20,
-): FinnhubArticle[] {
+export function filterByRelevance(articles: FinnhubArticle[], symbol: string): FinnhubArticle[] {
   const ticker = symbol.toUpperCase();
   const companyName = TICKER_NAMES[ticker];
   const namesTicker = wordPattern(ticker);
@@ -95,7 +92,7 @@ export function filterByRelevance(
   const recentFirst = [...articles].sort((a, b) => b.datetime - a.datetime);
   const named = recentFirst.filter(isNamed);
   const others = companyName ? [] : recentFirst.filter((article) => !isNamed(article));
-  return [...named, ...others].slice(0, limit);
+  return [...named, ...others].slice(0, MAX_ARTICLES);
 }
 
 function wordPattern(word: string, flags = ""): RegExp {
@@ -135,8 +132,7 @@ export async function getCompanyNews(
     ) {
       throw new Error("Finnhub invalid company-news response schema");
     }
-    const articles = data;
-    const filtered = filterByRelevance(articles, symbol);
+    const filtered = filterByRelevance(data, symbol);
 
     cache.set(key, filtered, TTL.FINNHUB_NEWS);
     return filtered;

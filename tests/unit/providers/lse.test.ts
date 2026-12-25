@@ -124,7 +124,6 @@ describe("LSE provider", () => {
 
     await getLseCandles("AAPL", "1d", {
       start: "2016-07-16T12:34:56.000Z",
-      order: "asc",
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -274,21 +273,19 @@ describe("LSE provider", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("filters and caches financial reports with all provided options", async () => {
+  it("filters annual reports by type and downloads the export once", async () => {
     const fetchMock = vi.fn<typeof globalThis.fetch>(async () =>
-      lseCsvResponse([...incomeFixture, ...balanceFixture, ...cashflowFixture]),
+      lseCsvResponse([
+        ...incomeFixture,
+        { ...incomeFixture[0], period: "Q1", date: "2024-12-28" },
+        ...balanceFixture,
+        ...cashflowFixture,
+      ]),
     );
     stubLseFetch(fetchMock);
-    const opts = {
-      period: "FY" as const,
-      start: "2024-01-01",
-      end: "2025-01-01",
-      order: "desc" as const,
-      limit: 5,
-    };
-    const first = await getLseFinancialReports("AAPL", "income", opts);
-    const second = await getLseFinancialReports("AAPL", "income", opts);
-    expect(first.map((row) => row.date)).toEqual(["2024-09-28"]);
+    const first = await getLseFinancialReports("AAPL", "income");
+    const second = await getLseFinancialReports("AAPL", "income");
+    expect(first.map((row) => row.date)).toEqual(incomeFixture.map((row) => row.date));
     expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(

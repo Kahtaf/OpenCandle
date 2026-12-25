@@ -136,10 +136,7 @@ async function fetchHistoryChain<T>(
   const getLseHistory = async (timeframe: LseTimeframe): Promise<OHLCV[]> => {
     const start = historyRangeToStart(range);
     const rows = await credentialAsFailure("LSE", () =>
-      getLseCandles(symbol, timeframe, {
-        ...(start === undefined ? {} : { start }),
-        order: "asc",
-      }),
+      getLseCandles(symbol, timeframe, start === undefined ? {} : { start }),
     );
     return rows.map((row) => {
       // Verified UTC from a live 2026-07-14 1h capture: naive 08:00–23:00 bars

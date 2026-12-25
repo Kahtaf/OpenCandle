@@ -54,8 +54,6 @@ export interface SentimentRepresentativeItem {
 export interface SentimentSourceCoverage {
   sources: string[];
   counts: Record<string, number>;
-  missingSources?: string[];
-  notes?: string[];
 }
 
 export interface SentimentInsight {

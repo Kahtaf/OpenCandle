@@ -168,7 +168,7 @@ describe("result cap", () => {
       datetime: 1775943540 - i * 60,
       headline: `Apple earnings update ${i}`,
     }));
-    const result = filterByRelevance(many, "AAPL", 20);
+    const result = filterByRelevance(many, "AAPL");
     expect(result.length).toBe(20);
   });
 });

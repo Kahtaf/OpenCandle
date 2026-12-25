@@ -82,7 +82,7 @@ describe("get_stock_history tool", () => {
     expect(getLseCandles).toHaveBeenCalledWith(
       "AAPL",
       "1w",
-      expect.objectContaining({ order: "asc" }),
+      expect.objectContaining({ start: expect.any(String) }),
     );
   });
 
@@ -154,7 +154,6 @@ describe("get_stock_history tool", () => {
 
     expect(getLseCandles).toHaveBeenLastCalledWith("AAPL", "1h", {
       start: "2016-07-16",
-      order: "asc",
     });
 
     await stockHistoryTool.execute("call-7", {
@@ -163,7 +162,7 @@ describe("get_stock_history tool", () => {
       interval: "1h",
     });
 
-    expect(getLseCandles).toHaveBeenLastCalledWith("AAPL", "1h", { order: "asc" });
+    expect(getLseCandles).toHaveBeenLastCalledWith("AAPL", "1h", {});
   });
 
   it("discloses stale history in text and structured freshness details", async () => {

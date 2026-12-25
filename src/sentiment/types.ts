@@ -60,6 +60,5 @@ export interface SentimentSummary {
   fresh: SentinelRecord[];
   trend: TrendResult[] | null;
   divergence: DivergenceResult | null;
-  warnings: string[];
   insight?: SentimentInsight;
 }

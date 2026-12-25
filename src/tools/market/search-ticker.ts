@@ -117,7 +117,6 @@ async function searchTradingView(
         buildTradingViewSearchBody({
           query: normalized,
           ticker: exactTicker,
-          mode: "ticker",
         }),
       );
       const exactQuotes = decodeTradingViewSearch(exact, normalized).slice(0, 10);
@@ -127,7 +126,6 @@ async function searchTradingView(
     const matched = await fetchTradingViewSearch(
       buildTradingViewSearchBody({
         query: normalized,
-        mode: "description",
       }),
     );
     return { quotes: decodeTradingViewSearch(matched, normalized).slice(0, 10) };
@@ -157,23 +155,18 @@ async function fetchTradingViewSearch(
   );
 }
 
-function buildTradingViewSearchBody(options: {
-  query: string;
-  mode: "ticker" | "description";
-  ticker?: string;
-}) {
+function buildTradingViewSearchBody(options: { query: string; ticker?: string }) {
   const columns = ["name", "description", "exchange", "type", "typespecs"] as const;
-  const filter =
-    options.mode === "ticker" && options.ticker
-      ? [
-          { left: "name", operation: "equal", right: options.ticker },
-          { left: "is_primary", operation: "equal", right: true },
-          { left: "type", operation: "in_range", right: ["stock", "fund", "dr"] },
-        ]
-      : [
-          { left: "description", operation: "match", right: options.query },
-          { left: "type", operation: "in_range", right: ["stock", "fund", "dr"] },
-        ];
+  const filter = options.ticker
+    ? [
+        { left: "name", operation: "equal", right: options.ticker },
+        { left: "is_primary", operation: "equal", right: true },
+        { left: "type", operation: "in_range", right: ["stock", "fund", "dr"] },
+      ]
+    : [
+        { left: "description", operation: "match", right: options.query },
+        { left: "type", operation: "in_range", right: ["stock", "fund", "dr"] },
+      ];
 
   return {
     markets: ["america"],
@@ -232,7 +225,6 @@ function quoteTypeFromTradingView(type: unknown, typespecs: unknown): string {
     : [];
   if (normalizedType === "fund" && normalizedSpecs.includes("etf")) return "ETF";
   if (normalizedType === "fund") return "MUTUALFUND";
-  if (normalizedType === "dr") return "EQUITY";
   return "EQUITY";
 }
 

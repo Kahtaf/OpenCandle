@@ -11,10 +11,7 @@ import {
 } from "../../market-state/alert-conditions.js";
 import { defaultAlertRunnerProviders, runAlertChecks } from "../../market-state/alert-runner.js";
 import { deliverPendingNotifications } from "../../market-state/notification-delivery.js";
-import {
-  type MutationInstrumentResolution,
-  resolveInstrumentForMutation,
-} from "../../market-state/resolve-for-mutation.js";
+import type { MutationInstrumentResolution } from "../../market-state/resolve-for-mutation.js";
 import { type AlertRuleRecord, MarketStateService } from "../../market-state/service.js";
 import { initDefaultDatabase } from "../../memory/sqlite.js";
 import type { AgentTool } from "../../types/agent-tool.js";
@@ -37,20 +34,26 @@ const ACTION_DESCRIPTION = [
   "set check_after_create to true on the create action.",
 ].join(" ");
 
+const CREATE_ALERT_ACTIONS = [
+  "create_price_above",
+  "create_price_below",
+  "create_price_above_sma",
+  "create_price_below_sma",
+  "create_rsi_above",
+  "create_rsi_below",
+  "create_volume_spike",
+  "create_percent_move_up",
+  "create_percent_move_down",
+  "create_sma_cross_above",
+  "create_sma_cross_below",
+] as const;
+type CreateAlertAction = (typeof CREATE_ALERT_ACTIONS)[number];
+const CREATE_ACTION_LITERALS = CREATE_ALERT_ACTIONS.map((action) => Type.Literal(action));
+
 const params = Type.Object({
   action: Type.Union(
     [
-      Type.Literal("create_price_above"),
-      Type.Literal("create_price_below"),
-      Type.Literal("create_price_above_sma"),
-      Type.Literal("create_price_below_sma"),
-      Type.Literal("create_rsi_above"),
-      Type.Literal("create_rsi_below"),
-      Type.Literal("create_volume_spike"),
-      Type.Literal("create_percent_move_up"),
-      Type.Literal("create_percent_move_down"),
-      Type.Literal("create_sma_cross_above"),
-      Type.Literal("create_sma_cross_below"),
+      ...CREATE_ACTION_LITERALS,
       Type.Literal("set_enabled"),
       Type.Literal("update"),
       Type.Literal("delete"),
@@ -92,25 +95,10 @@ const params = Type.Object({
   ),
   id: Type.Optional(Type.Number({ description: "Alert rule id for update actions" })),
   condition_action: Type.Optional(
-    Type.Union(
-      [
-        Type.Literal("create_price_above"),
-        Type.Literal("create_price_below"),
-        Type.Literal("create_price_above_sma"),
-        Type.Literal("create_price_below_sma"),
-        Type.Literal("create_rsi_above"),
-        Type.Literal("create_rsi_below"),
-        Type.Literal("create_volume_spike"),
-        Type.Literal("create_percent_move_up"),
-        Type.Literal("create_percent_move_down"),
-        Type.Literal("create_sma_cross_above"),
-        Type.Literal("create_sma_cross_below"),
-      ],
-      {
-        description:
-          "Create-style alert condition action to use when updating an existing alert rule.",
-      },
-    ),
+    Type.Union(CREATE_ACTION_LITERALS, {
+      description:
+        "Create-style alert condition action to use when updating an existing alert rule.",
+    }),
   ),
   enabled: Type.Optional(Type.Boolean({ description: "Whether an alert rule is enabled" })),
   check_after_create: Type.Optional(
@@ -149,7 +137,7 @@ export function createAlertsTool(options: StatefulToolOptions): AgentTool<typeof
             resolveInstrument,
           );
           if (payload.status === "needs_selection") {
-            return candidateResult(payload.resolution, "alert");
+            return candidateResult(payload.resolution);
           }
           const rule = service.createAlertRule(payload.input);
           const instrument = service.getInstrument(payload.input.instrumentId);
@@ -209,15 +197,7 @@ export function createAlertsTool(options: StatefulToolOptions): AgentTool<typeof
           }
           const rule = service.setAlertRuleEnabled(args.id, args.enabled);
           if (rule == null) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: `Alert #${args.id} not found. Use the list action to see alert ids.`,
-                },
-              ],
-              details: null,
-            };
+            return alertNotFound(args.id);
           }
           return {
             content: [
@@ -236,15 +216,7 @@ export function createAlertsTool(options: StatefulToolOptions): AgentTool<typeof
           }
           const existing = service.listAlertRules().find((rule) => rule.id === args.id);
           if (existing == null) {
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: `Alert #${args.id} not found. Use the list action to see alert ids.`,
-                },
-              ],
-              details: null,
-            };
+            return alertNotFound(args.id);
           }
           const conditionAction = args.condition_action ?? createActionFromRule(existing);
           if (conditionAction == null) {
@@ -259,22 +231,14 @@ export function createAlertsTool(options: StatefulToolOptions): AgentTool<typeof
             existing,
             resolveInstrument,
           );
-          if (payload.status === "needs_selection")
-            return candidateResult(payload.resolution, "alert");
+          if (payload.status === "needs_selection") return candidateResult(payload.resolution);
           const rule = service.updateAlertRule(args.id, {
             ...payload.input,
             enabled: args.enabled,
           });
+          if (rule == null) return alertNotFound(args.id);
           return {
-            content: [
-              {
-                type: "text",
-                text:
-                  rule == null
-                    ? `Alert #${args.id} not found. Use the list action to see alert ids.`
-                    : `Updated alert #${rule.id}.`,
-              },
-            ],
+            content: [{ type: "text", text: `Updated alert #${rule.id}.` }],
             details: rule,
           };
         }
@@ -284,16 +248,9 @@ export function createAlertsTool(options: StatefulToolOptions): AgentTool<typeof
             throw new Error("id is required for delete.");
           }
           const rule = service.deleteAlertRule(args.id);
+          if (rule == null) return alertNotFound(args.id);
           return {
-            content: [
-              {
-                type: "text",
-                text:
-                  rule == null
-                    ? `Alert #${args.id} not found. Use the list action to see alert ids.`
-                    : `Deleted alert #${rule.id}.`,
-              },
-            ],
+            content: [{ type: "text", text: `Deleted alert #${rule.id}.` }],
             details: rule,
           };
         }
@@ -315,23 +272,6 @@ export function createAlertsTool(options: StatefulToolOptions): AgentTool<typeof
 
 export const alertsTool = createAlertsTool({ stateDatabaseFactory: initDefaultDatabase });
 
-const CREATE_ALERT_ACTIONS = [
-  "create_price_above",
-  "create_price_below",
-  "create_price_above_sma",
-  "create_price_below_sma",
-  "create_rsi_above",
-  "create_rsi_below",
-  "create_volume_spike",
-  "create_percent_move_up",
-  "create_percent_move_down",
-  "create_sma_cross_above",
-  "create_sma_cross_below",
-] as const;
-
-type CreateAlertAction = (typeof CREATE_ALERT_ACTIONS)[number];
-const CREATE_ALERT_ACTION_SET = new Set<string>(CREATE_ALERT_ACTIONS);
-
 interface AlertRulePayloadArgs {
   symbol?: string;
   threshold?: number;
@@ -351,6 +291,7 @@ interface AlertRulePayload {
   cooldownSeconds?: number;
 }
 
+type NeedsSelection = Extract<MutationInstrumentResolution, { status: "needs_selection" }>;
 type InstrumentResolver = (symbol: string) => Promise<MutationInstrumentResolution>;
 
 interface AlertConditionPayload {
@@ -363,17 +304,11 @@ async function buildAlertRulePayload(
   service: MarketStateService,
   action: CreateAlertAction,
   args: AlertRulePayloadArgs,
-  existing?: AlertRuleRecord,
-  resolveInstrument: InstrumentResolver = resolveInstrumentForMutation,
+  existing: AlertRuleRecord | undefined,
+  resolveInstrument: InstrumentResolver,
 ): Promise<
   | { status: "ok"; input: AlertRulePayload }
-  | {
-      status: "needs_selection";
-      resolution: Extract<
-        Awaited<ReturnType<typeof resolveInstrumentForMutation>>,
-        { status: "needs_selection" }
-      >;
-    }
+  | { status: "needs_selection"; resolution: NeedsSelection }
 > {
   const condition = buildAlertConditionPayload(action, args, existing);
   const instrument = await resolveAlertInstrument(
@@ -520,18 +455,11 @@ function buildAlertConditionPayload(
 
 async function resolveAlertInstrument(
   service: MarketStateService,
-  symbol?: string,
-  existing?: AlertRuleRecord,
-  resolveInstrument: InstrumentResolver = resolveInstrumentForMutation,
+  symbol: string | undefined,
+  existing: AlertRuleRecord | undefined,
+  resolveInstrument: InstrumentResolver,
 ): Promise<
-  | { status: "ok"; id: number }
-  | {
-      status: "needs_selection";
-      resolution: Extract<
-        Awaited<ReturnType<typeof resolveInstrumentForMutation>>,
-        { status: "needs_selection" }
-      >;
-    }
+  { status: "ok"; id: number } | { status: "needs_selection"; resolution: NeedsSelection }
 > {
   if (symbol) {
     const resolution = await resolveInstrument(symbol);
@@ -588,7 +516,7 @@ function createActionFromRule(rule: AlertRuleRecord): CreateAlertAction | null {
 }
 
 function isCreateAlertAction(action: string): action is CreateAlertAction {
-  return CREATE_ALERT_ACTION_SET.has(action);
+  return (CREATE_ALERT_ACTIONS as readonly string[]).includes(action);
 }
 
 function validatePositiveAlertValue(value: number, label: "threshold" | "multiplier"): number {
@@ -655,18 +583,24 @@ async function checkAlerts(service: MarketStateService): Promise<{
   };
 }
 
-function candidateResult(
-  resolution: Extract<
-    Awaited<ReturnType<typeof resolveInstrumentForMutation>>,
-    { status: "needs_selection" }
-  >,
-  target: string,
-) {
+function alertNotFound(id: number) {
   return {
     content: [
       {
         type: "text" as const,
-        text: `Could not verify ${resolution.query}. Choose one of the returned candidates before creating the ${target}.`,
+        text: `Alert #${id} not found. Use the list action to see alert ids.`,
+      },
+    ],
+    details: null,
+  };
+}
+
+function candidateResult(resolution: NeedsSelection) {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: `Could not verify ${resolution.query}. Choose one of the returned candidates before creating the alert.`,
       },
     ],
     details: resolution,

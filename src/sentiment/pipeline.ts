@@ -18,10 +18,8 @@ export class SentimentPipeline {
   ) {}
 
   async processRecords(records: SentinelRecord[], query: string): Promise<SentimentSummary> {
-    const warnings: string[] = [];
-
     if (records.length === 0) {
-      return { fresh: [], trend: null, divergence: null, warnings };
+      return { fresh: [], trend: null, divergence: null };
     }
 
     // Check if store had prior data before this fetch
@@ -67,13 +65,7 @@ export class SentimentPipeline {
       fresh: scored,
       trend,
       divergence,
-      warnings,
-      insight: buildSentimentInsight({
-        query,
-        records: scored,
-        config: this.config,
-        aggregate: true,
-      }),
+      insight: buildSentimentInsight(scored, this.config),
     };
   }
 }
