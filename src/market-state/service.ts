@@ -1581,6 +1581,7 @@ export class MarketStateService {
     instrumentId?: number | null;
     reason: string;
     checkedAt: string;
+    triggerSource: string;
   }): { event: AlertEventRecord; rule: AlertRuleRecord } {
     const tx = this.db.transaction(() => {
       const row = this.db.prepare("SELECT * FROM alert_rules WHERE id = ?").get(params.ruleId) as
@@ -1593,15 +1594,18 @@ export class MarketStateService {
       const result = this.db
         .prepare(
           `INSERT INTO alert_events (
-             alert_rule_id, instrument_id, observed_value_json, triggered_at, status, message
+             alert_rule_id, instrument_id, observed_value_json, triggered_at,
+             observed_at, trigger_source, status, message
            )
-           VALUES (?, ?, ?, ?, 'unavailable', ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, 'unavailable', ?)`,
         )
         .run(
           params.ruleId,
           params.instrumentId ?? null,
           JSON.stringify({ status: "unavailable", reason: params.reason, at: params.checkedAt }),
           params.checkedAt,
+          params.checkedAt,
+          params.triggerSource,
           `Alert unavailable: ${params.reason}`,
         );
 

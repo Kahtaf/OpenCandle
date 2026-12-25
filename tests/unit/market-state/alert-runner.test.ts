@@ -319,6 +319,9 @@ describe("alert runner", () => {
     expect(service.listAlertEvents().at(-1)).toMatchObject({
       status: "unavailable",
       message: expect.stringContaining("provider_budget_exhausted"),
+      // The check's own UTC time, not SQLite's zoneless CURRENT_TIMESTAMP.
+      observedAt: "2026-06-01T12:02:00.000Z",
+      triggerSource: "heartbeat",
     });
     expect(service.listAlertCheckRuns()[0].providerStatusJson).toMatchObject({
       providerBudget: {
