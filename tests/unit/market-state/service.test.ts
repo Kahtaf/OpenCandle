@@ -19,6 +19,24 @@ describe("MarketStateService", () => {
     db.close();
   });
 
+  it("rescales the saved cost when only the currency is corrected to a minor unit", () => {
+    const lot = service.addPortfolioLot({
+      instrument: { symbol: "UK.L", provider: "yahoo", assetType: "stock", currency: "GBp" },
+      quantity: 2,
+      avgCost: 250,
+      currency: "USD",
+    });
+    // 250 pence is 2.50 pounds.
+    expect(service.updatePortfolioLot(lot.id, { currency: "GBp" })).toMatchObject({
+      avgCost: 2.5,
+      currency: "GBP",
+    });
+    expect(service.updatePortfolioLot(lot.id, { currency: "EUR" })).toMatchObject({
+      avgCost: 2.5,
+      currency: "EUR",
+    });
+  });
+
   it("canonicalizes new explicit pence costs without rewriting existing pounds", () => {
     const instrument = {
       symbol: "UK.L",

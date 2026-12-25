@@ -839,6 +839,14 @@ export class MarketStateService {
     const rawUnit = params.currency?.trim() ?? existing.currency;
     const costUnit = normalizeCurrencyUnit(rawUnit) ?? normalizeCurrencyUnit(rawUnit.toUpperCase());
     if (!costUnit) throw new Error("Unsupported acquisition currency unit");
+    // A currency-only correction says what unit the saved number was in. A lot
+    // already in that currency is stored in its major unit and stays as it is.
+    const avgCost =
+      params.avgCost != null
+        ? params.avgCost * costUnit.scale
+        : costUnit.currency === existing.currency
+          ? existing.avg_cost
+          : existing.avg_cost * costUnit.scale;
     const now = new Date().toISOString();
     this.db
       .prepare(
@@ -848,7 +856,7 @@ export class MarketStateService {
       )
       .run(
         params.quantity ?? existing.quantity,
-        params.avgCost == null ? existing.avg_cost : params.avgCost * costUnit.scale,
+        avgCost,
         costUnit.currency,
         params.openedAt ?? existing.opened_at,
         params.notes ?? existing.notes,
