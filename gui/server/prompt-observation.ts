@@ -1,4 +1,5 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { messageText } from "../../src/pi/message-text.js";
 
 export interface PromptObservation {
   userTexts: string[];
@@ -16,7 +17,7 @@ export function observePromptEvent(observation: PromptObservation, event: AgentS
   if (event.type === "message_start") {
     const message = event.message as { role?: unknown; content?: unknown };
     if (message.role === "user") {
-      observation.userTexts.push(messageTextFromContent(message.content));
+      observation.userTexts.push(messageText(message.content));
       return;
     }
     if (message.role === "assistant") {
@@ -43,16 +44,4 @@ export function selectReplayPrompt(
     .find((candidate) => candidate.length > 0 && candidate !== original);
 
   return text || undefined;
-}
-
-function messageTextFromContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) =>
-      typeof part === "object" && part !== null && "text" in part && typeof part.text === "string"
-        ? part.text
-        : "",
-    )
-    .join("");
 }

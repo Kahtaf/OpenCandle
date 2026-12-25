@@ -7,12 +7,14 @@ import {
   buildMarketStateSnapshot,
   createSavedSymbolsMemo,
   getInstrumentOverviewSnapshot,
-  getInstrumentQuoteSnapshot,
   getSavedMarketStateSymbols,
   resetInstrumentOverviewMemoForTests,
-  searchInstrumentCandidates,
 } from "../../../gui/server/market-state-api.js";
 import { projectDashboard } from "../../../gui/server/projector.js";
+import {
+  getInstrumentQuoteSnapshot,
+  searchInstrumentCandidates,
+} from "../../../gui/shared/market-data.js";
 import { cache } from "../../../src/infra/cache.js";
 import { searchYahooInstruments } from "../../../src/market-state/resolve.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
@@ -270,6 +272,16 @@ describe("market-state API helpers", () => {
       extendedAsOf: "2026-06-12T20:14:00.000Z",
       stale: false,
       currency: "USD",
+    });
+  });
+
+  it("rejects a zero price even when Yahoo returns other populated fields", async () => {
+    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 0));
+
+    await expect(getInstrumentQuoteSnapshot("AAPL")).resolves.toMatchObject({
+      symbol: "AAPL",
+      status: "unavailable",
+      reason: "Yahoo returned no valid market data.",
     });
   });
 

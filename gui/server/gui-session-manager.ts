@@ -1,10 +1,6 @@
 import { existsSync } from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 
-export function createInitialGuiSessionManager(cwd: string, sessionDir?: string): SessionManager {
-  return SessionManager.create(cwd, sessionDir);
-}
-
 /**
  * Fresh sessions created while the server's current session is still running.
  *

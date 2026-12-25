@@ -21,7 +21,6 @@ export async function invokeToolFromUi(
   sessionManager: SessionManager,
   tool: AgentTool<TSchema, unknown>,
   args: Record<string, unknown>,
-  source: "ui" | "background" = "ui",
   options: {
     askUserHandler?: AskUserHandler;
     recordTranscript?: boolean;
@@ -31,7 +30,7 @@ export async function invokeToolFromUi(
 ): Promise<InvokeToolResult> {
   assertValidToolArguments(tool.parameters, args);
 
-  const toolCallId = `${source}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const toolCallId = `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const call: ToolCall = {
     type: "toolCall",
     id: toolCallId,
@@ -85,7 +84,7 @@ export async function invokeToolFromUi(
       toolName: tool.name,
       content: result.content,
       details: {
-        source,
+        source: "ui",
         args,
         value: result.details,
         ...options.toolResultDetails?.(result),

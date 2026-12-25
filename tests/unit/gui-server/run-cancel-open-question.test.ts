@@ -20,7 +20,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSession, SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createAskUserBridge } from "../../../gui/server/ask-user-bridge.js";
 import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { ModelSetupController } from "../../../gui/server/model-setup.js";
@@ -29,6 +28,7 @@ import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-stor
 import { createGuiRunRegistry } from "../../../gui/server/run-cancellation.js";
 import type { SessionActionsController } from "../../../gui/server/session-actions.js";
 import type { WsHub } from "../../../gui/server/ws-hub.js";
+import { createAskUserBridge } from "../../../gui/shared/ask-user-bridge.js";
 
 const privateApiSessionToken = "run-cancel-open-question-token";
 const trustedHeaders = { cookie: privateApiCookieHeader(privateApiSessionToken) };
@@ -186,7 +186,6 @@ describe("chat-run Stop while an ask_user question is open", () => {
   function fakeWsHub(): WsHub {
     return {
       handleUpgrade: vi.fn(),
-      getClientCount: () => 0,
       closeClients: vi.fn(),
       sendBoot: vi.fn(),
       buildBootstrapPayload: async () => ({}),
@@ -219,7 +218,6 @@ describe("chat-run Stop while an ask_user question is open", () => {
       handleAskUserAnswer: async () => {},
       handleAskUserCancel: async () => {},
       handleNewSession: async () => {},
-      handleOpenSession: async () => {},
       handleRenameSession: async () => {},
       handleDeleteSession: async () => {},
     };

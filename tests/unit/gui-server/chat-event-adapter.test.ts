@@ -167,7 +167,7 @@ describe("sessionEntriesToChatEvents", () => {
     ]);
   });
 
-  // Only a reply with visible text, a tool call or an image answers the turn.
+  // Only a reply with visible text or a tool call answers the turn.
   const emptyReplyCard = {
     role: "assistant",
     customType: "opencandle-model-run-failed",

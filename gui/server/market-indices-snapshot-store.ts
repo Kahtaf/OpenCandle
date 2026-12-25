@@ -1,4 +1,4 @@
-import type { MarketIndicesSnapshot } from "./market-indices-api.js";
+import type { MarketIndicesSnapshot } from "../shared/market-quote-snapshot.js";
 
 export class MarketIndicesSnapshotStore {
   private snapshot: MarketIndicesSnapshot | null = null;

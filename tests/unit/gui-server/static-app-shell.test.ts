@@ -43,7 +43,6 @@ describe("static app shell fallback", () => {
       createSessionForManager: async () => unavailable(),
       wsHub: {
         handleUpgrade: vi.fn(),
-        getClientCount: () => 0,
         closeClients: vi.fn(),
         sendBoot: vi.fn(),
         buildBootstrapPayload: async () => ({}),
