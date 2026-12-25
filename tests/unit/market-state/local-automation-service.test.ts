@@ -98,7 +98,6 @@ describe("local automation service", () => {
       now: "2026-06-01T12:00:00.000Z",
       ttlSeconds: 90,
       checkAlerts: false,
-      checkReports: false,
       releaseLeaseOnComplete: true,
       providers: unusedProviders(),
     });
@@ -110,7 +109,6 @@ describe("local automation service", () => {
       now: "2026-06-01T12:00:01.000Z",
       ttlSeconds: 90,
       checkAlerts: false,
-      checkReports: false,
       providers: unusedProviders(),
     });
 

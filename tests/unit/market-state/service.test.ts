@@ -185,7 +185,7 @@ describe("MarketStateService", () => {
     const mag7 = service.createWatchlist("MAG7");
     const etfs = service.createWatchlist("ETFs");
 
-    service.addWatchlistItem({
+    const aapl = service.addWatchlistItem({
       instrument: {
         symbol: "AAPL",
         assetType: "equity",
@@ -216,7 +216,7 @@ describe("MarketStateService", () => {
     expect(service.listWatchlistItems(mag7.id).map((item) => item.symbol)).toEqual(["AAPL"]);
     expect(service.listWatchlistItems(etfs.id).map((item) => item.symbol)).toEqual(["VOO"]);
 
-    expect(service.removeWatchlistItemBySymbol("AAPL", mag7.id)).toBe(true);
+    expect(service.removeWatchlistItem(aapl.id, mag7.id)).toBe(true);
 
     expect(service.listWatchlistItems(mag7.id)).toEqual([]);
     expect(service.listWatchlistItems(etfs.id).map((item) => item.symbol)).toEqual(["VOO"]);

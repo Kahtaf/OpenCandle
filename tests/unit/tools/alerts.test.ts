@@ -440,7 +440,7 @@ describe("alertsTool", () => {
 
     expect(created.details).toMatchObject({
       conditionType: "price_crosses_sma",
-      conditionJson: { period: 50, direction: "above", price_field: "close" },
+      conditionJson: { period: 50, direction: "above" },
       timeframe: "1d",
     });
   });

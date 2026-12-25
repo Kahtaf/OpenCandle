@@ -1,5 +1,7 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cache } from "../../../src/infra/cache.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import {
   ALERT_CONDITION_VERSION,
   percentMove,
@@ -13,11 +15,13 @@ import {
   AlertProviderBudget,
   type AlertRunnerProviders,
   defaultAlertProviderBudget,
+  defaultAlertRunnerProviders,
   runAlertChecks,
 } from "../../../src/market-state/alert-runner.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
 import type { HistorySeries, OHLCV } from "../../../src/types/market.js";
+import bareQuotesFixture from "../../fixtures/tradingview/bare-quotes.json";
 
 describe("alert runner", () => {
   let db: Database.Database;
@@ -30,6 +34,9 @@ describe("alert runner", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    cache.clear();
     db.close();
   });
 
@@ -534,17 +541,22 @@ describe("alert runner", () => {
       cooldownSeconds: 0,
     });
 
+    let clock = Date.parse("2026-06-01T12:00:00.000Z");
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    rateLimiter.configure("tradingview", 1000, 1000);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(bareQuotesFixture))
+        .mockResolvedValue(new Response("", { status: 404 })),
+    );
+    const { getTradingViewQuotes } = defaultAlertRunnerProviders;
+    expect((await getTradingViewQuotes(["AAPL"]))[0]?.symbol).toBe("AAPL");
+    clock += 2 * 60_000;
+
     const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(async (symbols) =>
-        symbols.map((symbol) => ({
-          symbol,
-          value: 260,
-          sourceProvider: "tradingview",
-          observedAt: "2026-06-01T12:00:00.000Z",
-          providerDataAt: "2026-06-01T11:00:00.000Z",
-          cacheStatus: "stale",
-        })),
-      ),
+      getTradingViewQuotes,
       getYahooQuote: vi.fn(async () => {
         throw new Error("Yahoo fallback unavailable");
       }),

@@ -3,6 +3,7 @@ import {
   type AlertRunnerProviders,
   type AlertRunnerResult,
   defaultAlertRunnerProviders,
+  isRuleDue,
   runAlertChecks,
 } from "./alert-runner.js";
 import { nextDailyReportRunAt, recordDailyWatchlistReportRun } from "./daily-report.js";
@@ -14,7 +15,6 @@ import {
 } from "./service.js";
 
 type DailyReportRunRecorder = typeof recordDailyWatchlistReportRun;
-type NotificationDeliverer = typeof deliverPendingNotifications;
 
 export interface LocalAutomationHeartbeatResult {
   lease: AutomationRunnerLeaseResult;
@@ -30,10 +30,8 @@ export async function runLocalAutomationHeartbeat(
     now?: string;
     ttlSeconds?: number;
     checkAlerts?: boolean;
-    checkReports?: boolean;
     providers?: AlertRunnerProviders;
     recordDailyReportRun?: DailyReportRunRecorder;
-    deliverNotifications?: NotificationDeliverer;
     releaseLeaseOnComplete?: boolean;
   },
 ): Promise<LocalAutomationHeartbeatResult> {
@@ -55,45 +53,29 @@ export async function runLocalAutomationHeartbeat(
       return { lease, alertCheck: null, reportRuns: [] };
     }
 
-    const reportRuns =
-      params.checkReports === false
-        ? []
-        : await runDueReports(service, {
-            ownerId: params.ownerId,
-            now,
-            recordDailyReportRun: params.recordDailyReportRun ?? recordDailyWatchlistReportRun,
-          });
-    if (params.checkAlerts === false || !hasDueAlertRules(service, now)) {
-      await (params.deliverNotifications ?? deliverPendingNotifications)(service, { now });
-      return { lease, alertCheck: null, reportRuns };
-    }
-
-    const alertCheck = await runAlertChecks(service, {
+    const reportRuns = await runDueReports(service, {
       ownerId: params.ownerId,
-      triggerType: hadActiveLease ? "heartbeat" : "resume",
       now,
-      providers: params.providers ?? defaultAlertRunnerProviders,
+      recordDailyReportRun: params.recordDailyReportRun ?? recordDailyWatchlistReportRun,
     });
-    await (params.deliverNotifications ?? deliverPendingNotifications)(service, { now });
-    return {
-      lease,
-      alertCheck,
-      reportRuns,
-    };
+    // Skipping the check when nothing is due avoids recording an empty run on every heartbeat.
+    const alertsDue =
+      params.checkAlerts !== false && service.listAlertRules().some((rule) => isRuleDue(rule, now));
+    const alertCheck = alertsDue
+      ? await runAlertChecks(service, {
+          ownerId: params.ownerId,
+          triggerType: hadActiveLease ? "heartbeat" : "resume",
+          now,
+          providers: params.providers ?? defaultAlertRunnerProviders,
+        })
+      : null;
+    await deliverPendingNotifications(service, { now });
+    return { lease, alertCheck, reportRuns };
   } finally {
     if (params.releaseLeaseOnComplete && acquiredLease) {
       service.releaseAutomationRunnerLease(params.ownerId);
     }
   }
-}
-
-function hasDueAlertRules(service: MarketStateService, now: string): boolean {
-  const nowMs = new Date(now).getTime();
-  return service.listAlertRules().some((rule) => {
-    if (!rule.enabled || rule.status !== "active") return false;
-    if (rule.nextCheckAt == null) return true;
-    return new Date(rule.nextCheckAt).getTime() <= nowMs;
-  });
 }
 
 async function runDueReports(

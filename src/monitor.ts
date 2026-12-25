@@ -44,7 +44,6 @@ async function runMonitorHeartbeat(
       now,
       ttlSeconds: Math.max(90, Math.ceil((intervalMs * 2) / 1000)),
       checkAlerts: true,
-      checkReports: true,
       releaseLeaseOnComplete,
     });
     if (!result.lease.acquired) {
