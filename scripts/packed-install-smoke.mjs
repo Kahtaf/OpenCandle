@@ -149,7 +149,7 @@ export function packFilenameFromJson(output) {
   return filename;
 }
 
-function run(command, args, options = {}) {
+export function run(command, args, options = {}) {
   console.log(`$ ${[command, ...args].join(" ")}`);
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? root,
@@ -183,12 +183,12 @@ function capture(command, args, options = {}) {
 
 // npm/npx run through their JavaScript entrypoint (see npm-command.mjs) so the
 // `shell: false` spawn above stays safe on Windows.
-function runNpm(args, options) {
+export function runNpm(args, options) {
   const invocation = buildNpmInvocation("npm", args);
   return run(invocation.command, invocation.args, options);
 }
 
-function captureNpm(args, options) {
+export function captureNpm(args, options) {
   const invocation = buildNpmInvocation("npm", args);
   return capture(invocation.command, invocation.args, options);
 }
@@ -203,62 +203,33 @@ function captureNpx(args, options) {
   return capture(invocation.command, invocation.args, options);
 }
 
-async function waitForHealth(url, timeoutMs) {
+/** Poll `url` until `check` returns no problem for its response. */
+async function waitFor(url, timeoutMs, check) {
   const startedAt = Date.now();
-  let lastError;
+  let lastProblem = "no response";
   while (Date.now() - startedAt < timeoutMs) {
     try {
-      const response = await fetch(url);
-      if (response.ok) return;
-      lastError = new Error(`HTTP ${response.status}`);
+      const problem = await check(await fetch(url));
+      if (!problem) return;
+      lastProblem = problem;
     } catch (error) {
-      lastError = error;
+      lastProblem = error?.message ?? "no response";
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 250));
   }
-  throw new Error(`Timed out waiting for ${url}: ${lastError?.message ?? "no response"}`);
+  throw new Error(`Timed out waiting for ${url}: ${lastProblem}`);
 }
 
-async function waitForGuiShell(url, timeoutMs) {
-  const startedAt = Date.now();
-  let lastError;
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      const response = await fetch(url);
-      const body = await response.text();
-      if (response.ok && body.includes('<div id="root"></div>')) return;
-      lastError = new Error(`HTTP ${response.status}, body=${body.slice(0, 80)}`);
-    } catch (error) {
-      lastError = error;
-    }
-    await new Promise((resolveWait) => setTimeout(resolveWait, 250));
-  }
-  throw new Error(`Timed out waiting for ${url}: ${lastError?.message ?? "no response"}`);
-}
-
-function killProcessTree(child) {
+function killProcessTree(child, signal) {
   if (!child?.pid) return;
   if (process.platform === "win32") {
-    child.kill("SIGTERM");
+    child.kill(signal);
     return;
   }
   try {
-    process.kill(-child.pid, "SIGTERM");
+    process.kill(-child.pid, signal);
   } catch {
-    child.kill("SIGTERM");
-  }
-}
-
-function forceKillProcessTree(child) {
-  if (!child?.pid) return;
-  if (process.platform === "win32") {
-    child.kill("SIGKILL");
-    return;
-  }
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    child.kill("SIGKILL");
+    child.kill(signal);
   }
 }
 
@@ -312,15 +283,22 @@ async function smokeGui(packageDir, env, manifest, registerChild) {
     output += chunk;
   });
   try {
-    await waitForHealth(`http://127.0.0.1:${port}/health`, 20_000);
-    await waitForGuiShell(`http://127.0.0.1:${port}/`, 20_000);
+    await waitFor(`http://127.0.0.1:${port}/health`, 20_000, (response) =>
+      response.ok ? null : `HTTP ${response.status}`,
+    );
+    await waitFor(`http://127.0.0.1:${port}/`, 20_000, async (response) => {
+      const body = await response.text();
+      return response.ok && body.includes('<div id="root"></div>')
+        ? null
+        : `HTTP ${response.status}, body=${body.slice(0, 80)}`;
+    });
   } catch (error) {
     throw new Error(`${error.message}\nGUI output:\n${output}`);
   } finally {
-    killProcessTree(child);
+    killProcessTree(child, "SIGTERM");
     await new Promise((resolveExit) => {
       const timeout = setTimeout(() => {
-        forceKillProcessTree(child);
+        killProcessTree(child, "SIGKILL");
         resolveExit();
       }, 5_000);
       child.once("exit", () => {
@@ -341,7 +319,7 @@ export async function main(argv = process.argv.slice(2)) {
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
-    forceKillProcessTree(guiChild);
+    killProcessTree(guiChild, "SIGKILL");
     if (!keepTemp) {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -370,23 +348,21 @@ export async function main(argv = process.argv.slice(2)) {
     if (explicitTarball) {
       // Explicit tarball mode is prove-only: never build, prepare, or repack.
       tarballPath = explicitTarball;
-      assertUsableTarball(tarballPath);
-      const actualSha256 = sha256File(tarballPath);
-      if (actualSha256 !== expectedSha256) {
-        throw new Error(
-          `Tarball sha256 mismatch: expected ${expectedSha256}, received ${actualSha256}`,
-        );
-      }
       console.log(`Using explicit tarball ${tarballPath}`);
     } else {
       runNpm(["run", "prepare"]);
       const packOutput = captureNpm(["pack", "--json", "--pack-destination", packDir]);
       const tarballName = packFilenameFromJson(packOutput);
       tarballPath = join(packDir, tarballName);
-      assertUsableTarball(tarballPath);
     }
 
+    assertUsableTarball(tarballPath);
     const hashBefore = sha256File(tarballPath);
+    if (expectedSha256 && hashBefore !== expectedSha256) {
+      throw new Error(
+        `Tarball sha256 mismatch: expected ${expectedSha256}, received ${hashBefore}`,
+      );
+    }
     runNpm(["install", "--no-audit", "--no-fund", tarballPath], { cwd: packageDir });
 
     const packedPackageJson = JSON.parse(
@@ -466,15 +442,10 @@ export async function main(argv = process.argv.slice(2)) {
     });
 
     // The artifact must be byte-identical before install and after the whole
-    // smoke, and must still match the caller-provided digest.
+    // smoke. hashBefore already matched any caller-provided digest.
     const hashAfter = sha256File(tarballPath);
     if (hashAfter !== hashBefore) {
       throw new Error(`Tarball sha256 changed during smoke: ${hashBefore} -> ${hashAfter}`);
-    }
-    if (expectedSha256 && hashAfter !== expectedSha256) {
-      throw new Error(
-        `Tarball sha256 mismatch after smoke: expected ${expectedSha256}, received ${hashAfter}`,
-      );
     }
     console.log("Packed install smoke passed.");
   } finally {
