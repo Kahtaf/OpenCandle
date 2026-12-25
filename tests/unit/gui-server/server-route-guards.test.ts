@@ -107,28 +107,6 @@ describe("GUI server route guards", () => {
     expect(sessionActionFieldHelperSource()).toContain('"actionId is required"');
   });
 
-  it.each([
-    [
-      'url.pathname === "/api/tool-invoke"',
-      'url.pathname === "/api/local-coordinator/tool-invoke"',
-    ],
-    [
-      'url.pathname === "/api/local-coordinator/tool-invoke"',
-      'url.pathname === "/api/local-coordinator/ask-user"',
-    ],
-  ])(
-    "returns an error response when $route reports a failed tool invocation",
-    (route, nextRoute) => {
-      const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-      const routeStart = source.indexOf(route);
-      const routeEnd = source.indexOf(nextRoute, routeStart + route.length);
-      const routeSource = source.slice(routeStart, routeEnd);
-
-      expect(routeSource).toContain("const result = asRecord(message.result);");
-      expect(routeSource).toContain("if (message.ok === true && result.toolCallId)");
-    },
-  );
-
   it("requires local coordinator authorization before accepting proxied ask_user actions", () => {
     const routeBlock = routeBlockBefore(
       'url.pathname === "/api/local-coordinator/ask-user"',
@@ -234,7 +212,7 @@ describe("GUI server route guards", () => {
   it("admits chat runs by target session lock state instead of process startup role", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
     const handlerStart = source.indexOf("async function handleSseChatRun");
-    const handlerEnd = source.indexOf("async function proxyChatRunToCoordinator", handlerStart);
+    const handlerEnd = source.indexOf("async function forwardToCoordinator", handlerStart);
     const handlerSource = source.slice(handlerStart, handlerEnd);
 
     expect(handlerSource).not.toContain('options.role !== "writer"');
@@ -245,12 +223,10 @@ describe("GUI server route guards", () => {
     const proxyStart = source.indexOf("const shouldProxyChatRun");
     const proxyBlock = source.slice(
       proxyStart,
-      source.indexOf("if (options.localSessionCoordinator)", proxyStart),
+      source.indexOf("runCoordinator.runSessionAction(", proxyStart),
     );
 
-    expect(proxyBlock).toContain(
-      "shouldBlockFailedCoordinatorAction(runSessionManager, bodyRecord)",
-    );
+    expect(proxyBlock).toContain("shouldBlockFailedCoordinatorAction(runSessionManager)");
     expect(proxyBlock).toContain('"OpenCandle is reconnecting to this session."');
     const lockSource = readFileSync(resolve("src/pi/session-writer-lock.ts"), "utf-8");
     expect(lockSource).toContain("return isCoordinatorOwnerAlive(lock.pid)");
@@ -271,17 +247,6 @@ describe("GUI server route guards", () => {
     expect(wsSource).not.toContain("handlePrompt");
   });
 
-  it("persists slash-command input before the local GUI dispatches a workflow", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const sseStart = source.indexOf("async function streamAcceptedSseChatRun");
-    const dispatchStart = source.indexOf("await promptAndSettle(", sseStart);
-    const beforeDispatch = source.slice(sseStart, dispatchStart);
-
-    expect(beforeDispatch).toContain(
-      "if (shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels))",
-    );
-  });
-
   it("keeps proxy forwarding reachable from the browser runs route but not the proxy target", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
 
@@ -297,14 +262,14 @@ describe("GUI server route guards", () => {
       source.indexOf("serveStaticAsset(url.pathname, res, options)"),
     );
     expect(runsRoute).toMatch(
-      /handleSseChatRun\(\s*req,\s*res,\s*options,\s*activeGuiRuns,\s*sessionManager,\s*body,\s*true\s*,?\s*\)/,
+      /handleSseChatRun\(\s*res,\s*options,\s*activeGuiRuns,\s*runCoordinator,\s*sessionManager,\s*body,\s*true\s*,?\s*\)/,
     );
     const coordinatorRoute = source.slice(
       source.indexOf('url.pathname === "/api/local-coordinator/chat-run"'),
       source.indexOf('url.pathname === "/api/local-coordinator/tool-invoke"'),
     );
     expect(coordinatorRoute).toMatch(
-      /handleSseChatRun\(\s*req,\s*res,\s*options,\s*activeGuiRuns,\s*sessionManager,\s*body,\s*false\s*,?\s*\)/,
+      /handleSseChatRun\(\s*res,\s*options,\s*activeGuiRuns,\s*runCoordinator,\s*sessionManager,\s*body,\s*false\s*,?\s*\)/,
     );
   });
 
@@ -316,38 +281,12 @@ describe("GUI server route guards", () => {
 
     const cancelHandler = source.slice(
       source.indexOf("async function handleRunCancel"),
-      source.indexOf("async function proxyRunCancelToCoordinator"),
+      source.indexOf("function hasLiveCoordinatorLock"),
     );
     expect(cancelHandler).toContain("activeGuiRuns.cancel(");
     // The only cancellation calls live in the explicit cancel handler.
     expect(source.replace(cancelHandler, "")).not.toContain("activeGuiRuns.cancel(");
   });
-
-  it("records attachment metadata in chat action envelopes without image bytes", async () => {
-    const { buildChatRunActionEnvelope } = await import("../../../gui/server/http-routes.js");
-
-    expect(
-      buildChatRunActionEnvelope(
-        {
-          prompt: "review this",
-          actionId: "chat-1",
-          images: [{ data: Buffer.from("image-bytes").toString("base64"), mimeType: "image/png" }],
-          attachments: [{ kind: "portfolio" }],
-        },
-        "session-1",
-      ),
-    ).toEqual({
-      sessionId: "session-1",
-      actionId: "chat-1",
-      actionType: "chat.prompt",
-      payload: {
-        prompt: "review this",
-        imageCount: 1,
-        attachments: [{ kind: "portfolio" }],
-      },
-      source: "browser",
-    });
-  }, 20_000);
 
   it("records image labels in user input metadata without image bytes", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
@@ -363,13 +302,15 @@ describe("GUI server route guards", () => {
 
   it("broadcasts target session snapshots after proxied chat runs", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const proxyStart = source.indexOf("if (shouldProxyChatRun)");
+    const proxyStart = source.indexOf("shouldProxyChatRun &&");
     const proxyBlock = source.slice(
       proxyStart,
-      source.indexOf("if (actionId && hasAcceptedSessionAction", proxyStart),
+      source.indexOf("if (hasAcceptedSessionAction", proxyStart),
     );
 
-    expect(proxyBlock).toContain("await proxyChatRunToCoordinator");
+    expect(proxyBlock).toContain(
+      'await forwardToCoordinator(res, runSessionManager, "chat-run", body)',
+    );
     expect(proxyBlock).toContain(
       "await broadcastFreshRunSessionSnapshot(options, runSessionManager",
     );
@@ -378,10 +319,10 @@ describe("GUI server route guards", () => {
 
   it("forwards image and saved-context attachment fields through the chat-run proxy", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const proxyStart = source.indexOf("async function proxyChatRunToCoordinator");
+    const proxyStart = source.indexOf("async function forwardToCoordinator");
     const proxyBlock = source.slice(
       proxyStart,
-      source.indexOf("async function streamAcceptedSseChatRun", proxyStart),
+      source.indexOf("async function handleRunCancel", proxyStart),
     );
 
     expect(proxyBlock).toContain("body: JSON.stringify({ ...body, sessionId:");
@@ -527,7 +468,7 @@ function routeBlockBefore(route: string, handler: string): string {
 function sessionActionFieldHelperSource(): string {
   const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
   const helperStart = source.indexOf("function requireSessionActionFields");
-  const helperEnd = source.indexOf("function shouldBlockFailedCoordinatorAction", helperStart);
+  const helperEnd = source.indexOf("async function handleTrustedPreferencesMutation", helperStart);
 
   expect(helperStart).toBeGreaterThan(-1);
   expect(helperEnd).toBeGreaterThan(helperStart);

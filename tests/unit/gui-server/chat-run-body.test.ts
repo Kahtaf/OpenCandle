@@ -266,7 +266,7 @@ describe("disposeAfterSettled", () => {
         }),
     );
     const disposal = disposeAfterSettled({
-      session: { dispose } as unknown as AgentSession,
+      session: { dispose, subscribe: () => () => {} } as unknown as AgentSession,
       waitForSettled,
     });
     let resolved = false;
@@ -293,7 +293,10 @@ describe("disposeAfterSettled", () => {
     const waitForSettled = vi.fn(() => Promise.reject(new Error("boom")));
 
     await expect(
-      disposeAfterSettled({ session: { dispose } as unknown as AgentSession, waitForSettled }),
+      disposeAfterSettled({
+        session: { dispose, subscribe: () => () => {} } as unknown as AgentSession,
+        waitForSettled,
+      }),
     ).resolves.toBeUndefined();
     expect(dispose).toHaveBeenCalledTimes(1);
   });

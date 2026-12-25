@@ -5,7 +5,6 @@ import type { DetachedSessionRegistry } from "./gui-session-manager.js";
 import type {
   LocalSessionCoordinator,
   SessionActionEnvelope,
-  SessionActionSource,
 } from "./local-session-coordinator.js";
 import { type PromptObservation, selectReplayPrompt } from "./prompt-observation.js";
 import {
@@ -81,7 +80,6 @@ export interface NewSessionResult {
 export interface SessionActionMeta {
   sessionId?: string;
   actionId?: string;
-  source?: SessionActionSource;
   allowProxy?: boolean;
 }
 
@@ -163,7 +161,7 @@ export function createSessionActionsController({
       if (route === "proxied") return;
       if (route === "unavailable") throw new Error("OpenCandle is reconnecting to this session.");
     }
-    await runCoordinatedSessionAction(actionType, payload, action, async () => {
+    await runCoordinatedSessionAction(actionType, action, async () => {
       if (!settle()) throw new Error("Unknown or resolved question");
     });
   }
@@ -228,7 +226,6 @@ export function createSessionActionsController({
 
   async function runCoordinatedSessionAction(
     actionType: SessionActionEnvelope["actionType"],
-    payload: Record<string, unknown>,
     action: SessionActionMeta | undefined,
     handler: () => Promise<void> | void,
   ): Promise<void> {
@@ -239,13 +236,7 @@ export function createSessionActionsController({
     const sessionId = action.sessionId?.trim();
     if (!sessionId) throw new Error("sessionId is required");
     const result = await localSessionCoordinator.runSessionAction(
-      {
-        sessionId,
-        actionId: action.actionId,
-        actionType,
-        payload,
-        source: action.source ?? "gui",
-      },
+      { sessionId, actionId: action.actionId, actionType },
       async () => {
         await handler();
         return { accepted: true };
@@ -401,10 +392,7 @@ export async function renameSessionFile(
   nextName: string,
 ): Promise<void> {
   const target = await resolveListedSession(cwd, sessionDir, sessionPath);
-  const name = nextName.trim();
-  if (!name) throw new Error("Session name cannot be empty");
-  const manager = SessionManager.open(target.path);
-  manager.appendSessionInfo(name);
+  SessionManager.open(target.path).appendSessionInfo(nextName);
 }
 
 export async function deleteSessionFile(

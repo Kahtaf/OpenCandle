@@ -5,14 +5,10 @@ export type SessionActionType =
   | "ask_user.cancel"
   | "run.cancel";
 
-export type SessionActionSource = "gui" | "tui" | "browser";
-
 export interface SessionActionEnvelope {
   sessionId: string;
   actionId: string;
   actionType: SessionActionType;
-  payload: Record<string, unknown>;
-  source: SessionActionSource;
 }
 
 export type SessionActionResult<T = unknown> =
@@ -22,7 +18,7 @@ export type SessionActionResult<T = unknown> =
 export interface LocalSessionCoordinator {
   runSessionAction<T>(
     action: SessionActionEnvelope,
-    handler: (action: SessionActionEnvelope) => Promise<T>,
+    handler: () => Promise<T>,
   ): Promise<SessionActionResult<T>>;
 }
 
@@ -50,7 +46,7 @@ export function createLocalSessionCoordinator(
 
   async function runSessionAction<T>(
     action: SessionActionEnvelope,
-    handler: (action: SessionActionEnvelope) => Promise<T>,
+    handler: () => Promise<T>,
   ): Promise<SessionActionResult<T>> {
     pruneExpiredActions();
     const actionKey = `${action.sessionId}:${action.actionId}`;
@@ -75,7 +71,7 @@ export function createLocalSessionCoordinator(
     }
 
     const runAction = (async () => {
-      const result = await handler(action);
+      const result = await handler();
       acceptedActions.set(actionKey, {
         expiresAt: now() + dedupeRetentionMs,
         result,

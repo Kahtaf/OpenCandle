@@ -199,12 +199,10 @@ describe("GUI session actions", () => {
     await controller.handleAskUserAnswer("ask-1", "Yes", {
       actionId: "ask-action-1",
       sessionId: "session-1",
-      source: "browser",
     });
     await controller.handleAskUserAnswer("ask-1", "Yes", {
       actionId: "ask-action-1",
       sessionId: "session-1",
-      source: "browser",
     });
 
     expect(answer).toHaveBeenCalledOnce();
@@ -234,7 +232,6 @@ describe("GUI session actions", () => {
     await expect(
       controller.handleAskUserAnswer("ask-1", "Yes", {
         actionId: "ask-action-1",
-        source: "browser",
       }),
     ).rejects.toThrow("sessionId is required");
     expect(answer).not.toHaveBeenCalled();
@@ -266,7 +263,6 @@ describe("GUI session actions", () => {
         controller.handleAskUserAnswer("ask-1", "Yes", {
           actionId: "ask-action-1",
           sessionId: "missing-session",
-          source: "browser",
         }),
       ).rejects.toThrow("Unknown saved session");
       expect(answer).not.toHaveBeenCalled();
@@ -322,7 +318,6 @@ describe("GUI session actions", () => {
       await controller.handleAskUserAnswer("ask-1", "Yes", {
         actionId: "ask-action-1",
         sessionId: targetManager.getSessionId(),
-        source: "browser",
       });
 
       expect(fetchMock).toHaveBeenCalledWith(
@@ -394,7 +389,6 @@ describe("GUI session actions", () => {
         controller.handleAskUserAnswer("ask-1", "Yes", {
           actionId: "ask-action-1",
           sessionId: targetManager.getSessionId(),
-          source: "browser",
         }),
       ).rejects.toThrow("OpenCandle is reconnecting to this session.");
       expect(fetchMock).not.toHaveBeenCalled();
@@ -452,7 +446,6 @@ describe("GUI session actions", () => {
       await controller.handleAskUserAnswer("ask-1", "Yes", {
         actionId: "ask-action-1",
         sessionId: targetManager.getSessionId(),
-        source: "browser",
       });
 
       expect(fetchMock).toHaveBeenCalledOnce();
@@ -512,7 +505,6 @@ describe("GUI session actions", () => {
       await controller.handleAskUserAnswer("ask-1", "Yes", {
         actionId: "a-1",
         sessionId: targetManager.getSessionId(),
-        source: "browser",
       });
 
       expect(answer).toHaveBeenCalledWith("ask-1", "Yes");

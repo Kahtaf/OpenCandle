@@ -141,14 +141,12 @@ export function createWsHub({
           await sessionActionsController.handleAskUserAnswer(String(data.id ?? ""), data.answer, {
             actionId: String(data.actionId ?? ""),
             sessionId: String(data.sessionId ?? ""),
-            source: "browser",
           });
           break;
         case "ask_user.cancel":
           await sessionActionsController.handleAskUserCancel(String(data.id ?? ""), {
             actionId: String(data.actionId ?? ""),
             sessionId: String(data.sessionId ?? ""),
-            source: "browser",
           });
           break;
         case "tool.invoke":
@@ -449,9 +447,8 @@ export function createWsHub({
 }
 
 // A stale hub role is not enough to authorize deleting durable prompt-context
-// data: the current session's live writer lock can belong to a TUI. A session
-// whose lock scope cannot be resolved has no live lock to protect.
-function preferenceMutationLockBlocked(getSessionManager: () => SessionManager): boolean {
+// data: the current session's live writer lock can belong to a TUI.
+export function preferenceMutationLockBlocked(getSessionManager: () => SessionManager): boolean {
   try {
     return shouldBlockFailedCoordinatorAction(getSessionManager());
   } catch {
@@ -489,7 +486,7 @@ function coordinationStateForSession(
     // The local (loopback) runtime never proxies market-state mutations to
     // another process's writer the way the hosted runtime forwards actions
     // to its elected writer -- only chat-run requests are proxied
-    // cross-process (see proxyChatRunToCoordinator in http-routes.ts). The
+    // cross-process (see forwardToCoordinator in http-routes.ts). The
     // browser's shared actionSurfaceRole() helper (built for the hosted
     // proxy case, where every connection reports supportsSessionActions and
     // coordination.marketStateWritable unconditionally true) needs this explicit
