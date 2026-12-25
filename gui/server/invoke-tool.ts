@@ -21,9 +21,9 @@ import { buildToolInvokeAckMessage } from "./tool-invoke-ack.js";
 import {
   acquireWriterLock,
   readWriterLock,
-  refreshWriterLock,
   releaseWriterLock,
   shouldBlockFailedCoordinatorAction,
+  startWriterLockHeartbeat,
   writerLockScopeForSession,
 } from "./writer-lock.js";
 
@@ -141,7 +141,7 @@ export function createToolInvokeController({
         throw new Error("OpenCandle is reconnecting to this session.");
       }
       acquiredLockScope = lockScope;
-      lockHeartbeat = setInterval(() => refreshWriterLock(lockScope), 5000);
+      lockHeartbeat = startWriterLockHeartbeat(lockScope);
     }
 
     try {

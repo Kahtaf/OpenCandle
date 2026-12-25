@@ -59,6 +59,7 @@ export function sessionEntriesToChatEvents(
       const originalAttachments = originalInputAttachments(entry);
       if (lastEntryWasUserMessage && lastUserCompletedEventIndex != null) {
         applyOriginalInput(events[lastUserCompletedEventIndex], originalInput, originalAttachments);
+        if (originalInput) lastRetryPrompt = originalInput;
       } else {
         pendingOriginalInput = originalInput;
         pendingOriginalAttachments = originalAttachments;

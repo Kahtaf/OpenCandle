@@ -189,10 +189,7 @@ describe("market-state API helpers", () => {
       const savedSymbols = getSavedMarketStateSymbols();
       expect(savedSymbols).toEqual(["AAPL", "MSFT"]);
       // The dashboard's known-symbol scope is what later quote requests are built from.
-      expect(projectDashboard([], "session-1", savedSymbols).knownSymbols).toEqual([
-        "AAPL",
-        "MSFT",
-      ]);
+      expect(projectDashboard([], savedSymbols).knownSymbols).toEqual(["AAPL", "MSFT"]);
     } finally {
       try {
         db.close();
@@ -437,6 +434,20 @@ describe("market-state API helpers", () => {
       status: "ok",
       name: "Apple Inc.",
       stale: true,
+    });
+  });
+
+  it("retries an overview that failed instead of serving the failure from the memo", async () => {
+    vi.mocked(getYahooCompanyOverview)
+      .mockRejectedValueOnce(new Error("rate limited"))
+      .mockResolvedValueOnce(companyOverview("AAPL"));
+
+    await expect(getInstrumentOverviewSnapshot("AAPL")).resolves.toMatchObject({
+      status: "unavailable",
+    });
+    await expect(getInstrumentOverviewSnapshot("AAPL")).resolves.toMatchObject({
+      status: "ok",
+      name: "Apple Inc.",
     });
   });
 
