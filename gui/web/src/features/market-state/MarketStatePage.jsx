@@ -21,6 +21,7 @@ import { Sheet, SheetContent } from "../../components/ui/sheet.jsx";
 import { TOOL_INVOKE_TIMEOUT_MESSAGE } from "../../hooks/useGuiConnection.jsx";
 import { useMarketState } from "../../hooks/useMarketState.jsx";
 import { plainUsTickerCurrency } from "../../lib/financial-format.js";
+import { isImeKeyDown } from "../../lib/ime.js";
 import { cn } from "../../lib/utils.js";
 import { useRuntimeTransport } from "../../runtime/runtime-transport-context.js";
 import { getInstrumentQuote } from "../instruments/instrument-api.js";
@@ -1105,6 +1106,7 @@ export function SymbolSearchInput({
         value={query}
         disabled={disabled}
         onKeyDown={(event) => {
+          if (isImeKeyDown(event)) return;
           if (event.key === "ArrowDown") {
             event.preventDefault();
             if (visibleCandidates.length === 0) return;

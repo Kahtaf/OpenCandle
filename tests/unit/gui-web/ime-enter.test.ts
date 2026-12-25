@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatComposer } from "../../../gui/web/src/components/chat/chat-composer.jsx";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { SymbolChips } from "../../../gui/web/src/features/catalog/form-primitives.jsx";
+import { SymbolSearchInput } from "../../../gui/web/src/features/market-state/MarketStatePage.jsx";
 import { RuntimeTransportContext } from "../../../gui/web/src/runtime/runtime-transport-context.js";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -25,12 +26,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function render(element: React.ReactElement) {
+function render(element: React.ReactElement, transportKind = "loopback") {
   act(() =>
     root.render(
       React.createElement(
         RuntimeTransportContext.Provider,
-        { value: { kind: "loopback" } as never },
+        { value: { kind: transportKind } as never },
         React.createElement(TooltipProvider, null, element),
       ),
     ),
@@ -100,5 +101,27 @@ describe("Enter that confirms an IME composition", () => {
 
     pressEnter(input);
     expect(onChange).toHaveBeenCalledWith(["AAPL"]);
+  });
+
+  it.each(IME_ENTERS)("does not pick a ticker in the market search (%s)", (_signal, init) => {
+    const onSelectedChange = vi.fn();
+    render(
+      React.createElement(SymbolSearchInput, {
+        query: "aapl",
+        selected: "",
+        disabled: false,
+        onQueryChange: vi.fn(),
+        onSelectedChange,
+        navigate: vi.fn(),
+      } as never),
+      "hosted",
+    );
+    const input = container.querySelector("input");
+
+    pressEnter(input, init);
+    expect(onSelectedChange).not.toHaveBeenCalled();
+
+    pressEnter(input);
+    expect(onSelectedChange).toHaveBeenCalledWith("AAPL");
   });
 });
