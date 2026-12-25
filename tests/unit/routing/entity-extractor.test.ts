@@ -403,7 +403,42 @@ describe("extractEntities", () => {
       ["3-month MSFT calls", "3 months"],
       ["MSFT calls 3 months out", "3 months"],
       ["MSFT calls 3-6 months out", "3-6 months"],
+      ["3-month nvda calls", "3 months"],
+      ["buy 3-month puts MSFT", "3 months"],
+      ["a 3-month at-the-money put on MSFT", "3 months"],
+      ["6-week MSFT covered call", "6 weeks"],
+      ["MSFT options with a 3-month expiry", "3 months"],
+      ["MSFT puts, expiration around 6 weeks", "6 weeks"],
+      ["MSFT calls 6 weeks out of the money", "6 weeks"],
+      ["MSFT calls under 6 weeks", "under 6 weeks"],
+      ["MSFT calls that expire in 3-4 weeks", "3-4 weeks"],
+      ["My 12-month price target is $600, buy 3-month MSFT calls?", "3 months"],
     ])("keeps the number in %j", (text, dteHint) => {
+      expect(extractEntities(text).dteHint).toBe(dteHint);
+    });
+
+    // A numbered span is an expiry only where the words around it say so;
+    // otherwise only the bare unit is read.
+    it.each([
+      ["Which MSFT calls should I buy? My 12-month price target is $600.", "month"],
+      ["My 12-month PT puts MSFT at $600, which calls?", "month"],
+      ["the 3-month trend puts MSFT at risk, which calls?", "month"],
+      ["My 12-month PT calls for a 20% gain in MSFT, which calls?", "month"],
+      ["MSFT looks strong on the 3-month chart, which calls should I buy?", "month"],
+      ["3-month T-bill yields are 4%, should I sell MSFT puts?", "month"],
+      ["Which MSFT calls suit a 6-month holding period?", "month"],
+      ["The 3-month put/call ratio is high, which MSFT calls?", "month"],
+      ["The 3-month call volume is high, which MSFT calls?", "month"],
+      ["MSFT is down 10% in 3 weeks, which puts should I sell for next month?", "month"],
+      ["MSFT fell in 3-4 weeks, which puts should I sell for next month?", "month"],
+      ["MSFT fell 3-4 weeks ago, which puts should I sell for next month?", "month"],
+      ["MSFT fell 3-4 weeks in a row, which puts should I sell for next month?", "month"],
+      ["MSFT dropped in less than 3 weeks, which puts for next month?", "month"],
+      ["MSFT earnings are 3 weeks out, which calls for next month?", "month"],
+      ["MSFT was up 3 weeks out of 4, which calls for next month?", "month"],
+      ["My calls expired 3 weeks ago, which puts for next month?", "month"],
+      ["MSFT is down 10% in 3 weeks, which puts should I sell?", "week"],
+    ])("does not read an unrelated span as the expiry in %j", (text, dteHint) => {
       expect(extractEntities(text).dteHint).toBe(dteHint);
     });
 

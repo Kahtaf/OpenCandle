@@ -213,7 +213,7 @@ export function extractEntities(input: string): ExtractedEntities {
     shareQuantity: extractShareQuantity(input),
     direction: extractDirection(input),
     riskProfile: extractRiskProfile(input),
-    dteHint: extractDteHint(input),
+    dteHint: extractDteHint(input, symbols),
     optionStrategy: extractOptionStrategy(input),
     heldSymbol,
     catalystSymbols: catalystSymbols.length > 0 ? catalystSymbols : undefined,
@@ -553,20 +553,61 @@ export function parseExpirySpan(hint: string): ExpirySpan | undefined {
   };
 }
 
+/** Words that may stand between "3-month" and "calls", besides a ticker. */
+const OPTION_MODIFIER = String.raw`(?:dated|covered|cash[\s-]+secured|protective|naked|long|short|otm|itm|atm|(?:out[\s-]+of|at|in)[\s-]+the[\s-]+money|iron|stock|equity|index)`;
+/** A traded option, not a market statistic such as "put/call ratio" or "call volume". */
+const OPTION_WORD = String.raw`(?:calls?|puts?|options?|straddles?|strangles?|condors?)\b(?!\s*\/|\s+(?:ratio|skew|volume|open\s+interest|iv|implied)\b)`;
+/** "3 weeks out", "3 weeks to expiry", "3-month expiration"; not "3 weeks out of 4". */
+const EXPIRY_AFTER_SPAN =
+  /^[\s-]+(?:out\b(?!\s+of\b(?!\s+the[\s-]+money))|dte\b|(?:(?:to|until|till)\s+)?expir(?:y|ies|ation|ations|ing)\b)/;
+/** "expiring in", "expiration around", "expiry:". */
+const EXPIRY_BEFORE_SPAN =
+  /\b(?:expir(?:y|ies|e|es|ing|ation|ations)|dte)(?:\s+(?:date|window|of|is|in|at|about|around|roughly))*\s*:?\s*$/;
+/** "earnings are [3 weeks out]": when an event falls, not when an option expires. */
+const EVENT_BEFORE_SPAN =
+  /\b(?:earnings|reports?|results|meeting|event|launch|split|dividend)(?:\s+(?:date|call))?(?:\s+(?:is|are|still|only|just|about|around|roughly))*\s*$/;
+
+/** "3 weeks ago", "3-4 weeks in a row": time that has passed. */
+const ELAPSED_AFTER_SPAN = /^\s+(?:ago|earlier|straight|running|in\s+a\s+row)\b/;
+
+/** Whether the words around a numbered span say it is an option's expiry. */
+function spanNamesExpiry(before: string, after: string, singular: boolean, tickers: string[]) {
+  if (ELAPSED_AFTER_SPAN.test(after)) return false;
+  if (EXPIRY_BEFORE_SPAN.test(before)) return true;
+  if (EXPIRY_AFTER_SPAN.test(after)) return !EVENT_BEFORE_SPAN.test(before);
+  // "3-month MSFT calls"; the plural in "down for 3 months, calls" is not one.
+  // In "3-month trend puts MSFT at risk" and "12-month PT calls for a gain" the
+  // option word is a verb.
+  const ticker = String.raw`\$?(?:${tickers.join("|")})`;
+  const verb = String.raw`puts\s+(?:${ticker}|it|the)|calls\s+for\s+(?:an?|the|\$?\d+)`;
+  const between = [OPTION_MODIFIER];
+  if (tickers.length > 0) between.push(String.raw`${ticker}(?!\s+(?:${verb})\b)`);
+  return (
+    singular &&
+    new RegExp(String.raw`^(?:[\s-]+(?:${between.join("|")}))*[\s-]+${OPTION_WORD}`).test(after)
+  );
+}
+
 /** The user's numbered expiry, in the words `parseExpirySpan` reads back. */
-function extractExpirySpan(lower: string): string | undefined {
+function extractExpirySpan(lower: string, symbols: string[]): string | undefined {
+  const tickers = symbols.map((symbol) => symbol.toLowerCase());
   for (const match of lower.matchAll(new RegExp(EXPIRY_SPAN, "g"))) {
     const [span, bound, low, high, unit, plural] = match;
-    const end = match.index + span.length;
-    if (isLookbackQualifier(lower, end)) continue;
+    const before = lower.slice(0, match.index);
+    const after = lower.slice(match.index + span.length);
+    if (isLookbackQualifier(lower, match.index + span.length)) continue;
     if (bound !== undefined && isNegatedDteQualifier(lower, match.index)) continue;
-    // "6 months" is as often a holding period; "3-month calls" and "3 months
-    // out" are not.
+    // A range of weeks is taken as the expiry unless it reads as elapsed time
+    // ("fell in 3-4 weeks"); "calls under 6 weeks" can only limit the expiry.
     const namesExpiry =
-      unit === "week" ||
-      plural === "" ||
-      /^\s+(?:out|dte|to\s+expir|until\s+expir)/.test(lower.slice(end)) ||
-      /\bexpir\w*\s+(?:in\s+)?$/.test(lower.slice(0, match.index));
+      spanNamesExpiry(before, after, plural === "", tickers) ||
+      (bound !== undefined && /\b(?:calls?|puts?|options?)\s+$/.test(before)) ||
+      (bound === undefined &&
+        unit === "week" &&
+        high !== undefined &&
+        !ELAPSED_AFTER_SPAN.test(after) &&
+        !EVENT_BEFORE_SPAN.test(before) &&
+        !/\b(?:in|over|for|after|since|during)\s+(?:the\s+)?$/.test(before));
     if (!namesExpiry) continue;
     const range = high === undefined ? low : `${low}-${high}`;
     const units = /^(?:1|one)$/.test(range) ? unit : `${unit}s`;
@@ -581,7 +622,7 @@ const PRICE_HISTORY_SPAN = new RegExp(
   "g",
 );
 
-function extractDteHint(input: string): string | undefined {
+function extractDteHint(input: string, symbols: string[]): string | undefined {
   const lower = input.toLowerCase().replace(PRICE_HISTORY_SPAN, " ");
   const withinDaysMatches = lower.matchAll(
     /\b(?:within|up\s+to|no\s+more\s+than|at\s+most|max(?:imum)?)\s+(\d+)\s*(?:dte|days?)\b/g,
@@ -613,7 +654,7 @@ function extractDteHint(input: string): string | undefined {
   // catalyst-derived event_week inference below; a same-day earnings
   // mention otherwise collapses the requested horizon to 0-7 days
   // (historical "1-2 weeks DTE preservation" loss class).
-  const explicitSpan = extractExpirySpan(lower);
+  const explicitSpan = extractExpirySpan(lower, symbols);
   if (explicitSpan) return explicitSpan;
   if (/\bmonth(?:ly)?\b/.test(lower)) return "month";
   if (

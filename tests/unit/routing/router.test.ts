@@ -1385,6 +1385,30 @@ describe("route()", () => {
     });
   });
 
+  it.each([
+    ["Which MSFT calls should I buy? My 12-month price target is $600.", "25_to_45_days"],
+    ["MSFT is down 10% in 3 weeks, which puts should I sell for next month?", "25_to_45_days"],
+    ["Which 3-month MSFT calls should I buy?", "75_to_105_days"],
+  ])("fills dte_target only from the option's own expiry in %j", async (text, value) => {
+    const result = await route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "options_screener",
+          entities: { symbols: ["MSFT"] },
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: [],
+          diagnostics: [],
+          reasoning: "options screener without the dte slot",
+        }),
+      ),
+    );
+    expect(result.slots.dte_target?.value).toBe(value);
+  });
+
   it("fills the options dte_target slot from deterministic extraction when the model omits it", async () => {
     const result = await route(
       {
