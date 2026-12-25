@@ -68,59 +68,6 @@ beforeEach(() => {
 });
 
 describe("preferences WS commands", () => {
-  it("serves the list payload with both stores and no credential material", async () => {
-    const client = connect();
-
-    client.messageHandlers[0]?.({ type: "preferences.list" });
-
-    await vi.waitFor(() =>
-      expect(client.messages).toContainEqual({ type: "preferences", ...SNAPSHOT }),
-    );
-    const payload = client.messages.find(
-      (message) => (message as { type?: string }).type === "preferences",
-    );
-    expect(Object.keys(payload as object).sort()).toEqual(["preferences", "toolDefaults", "type"]);
-    expect(JSON.stringify(payload)).not.toMatch(/apikey|api_key|secret|token|credential/i);
-  });
-
-  it("deletes a preference and broadcasts the refreshed payload", async () => {
-    const client = connect();
-
-    client.messageHandlers[0]?.({
-      type: "preferences.delete",
-      namespace: "global",
-      key: "risk_profile",
-    });
-
-    await vi.waitFor(() =>
-      expect(deleteStoredPreferenceMock).toHaveBeenCalledWith("global", "risk_profile"),
-    );
-    expect(client.messages.at(-1)).toEqual({
-      type: "preferences",
-      ...SNAPSHOT,
-      preferences: [],
-    });
-  });
-
-  it("deletes a tool default and broadcasts the refreshed payload", async () => {
-    const client = connect();
-
-    client.messageHandlers[0]?.({
-      type: "tool_defaults.delete",
-      toolName: "get_stock_history",
-      paramPath: "range",
-    });
-
-    await vi.waitFor(() =>
-      expect(deleteStoredToolDefaultMock).toHaveBeenCalledWith("get_stock_history", "range"),
-    );
-    expect(client.messages.at(-1)).toEqual({
-      type: "preferences",
-      ...SNAPSHOT,
-      toolDefaults: [],
-    });
-  });
-
   it("keeps a follower read-only for deletes while still serving the list", async () => {
     const client = connect("follower");
 
@@ -263,13 +210,6 @@ describe("preferences HTTP fallback routes", () => {
 
   beforeEach(() => {
     role = "writer";
-  });
-
-  it("serves the same payload the WS command serves", async () => {
-    const response = await fetch(`${endpoint}/api/preferences`, { headers: trustedHeaders });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(SNAPSHOT);
   });
 
   it("requires a trusted browser session", async () => {

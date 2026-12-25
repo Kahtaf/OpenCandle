@@ -94,16 +94,16 @@ export const guiReleaseProject: ViteUserConfig = {
 };
 
 // Full-stack deterministic GUI journeys: a real Playwright browser against a
-// real `gui/server/server.ts` child with local external-HTTP fixtures. Serial
-// because the suite owns one server child and one browser.
+// real `gui/server/server.ts` child with local external-HTTP fixtures. Every case
+// owns its server child, browser, ports, and temp home, so the files run in
+// parallel.
 export const guiJourneyProject: ViteUserConfig = {
   test: {
     name: "gui-journey",
     globals: true,
     environment: "node",
-    include: ["tests/e2e/gui-session-journey.test.ts"],
+    include: ["tests/e2e/gui-session-journey*.test.ts"],
     testTimeout: 180_000,
     hookTimeout: 120_000,
-    fileParallelism: false,
   },
 };

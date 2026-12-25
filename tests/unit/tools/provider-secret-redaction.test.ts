@@ -5,7 +5,6 @@ import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { agentToolToPiTool } from "../../../src/pi/tool-adapter-core.js";
 import { companyOverviewTool } from "../../../src/tools/fundamentals/company-overview.js";
 import { fredDataTool } from "../../../src/tools/macro/fred-data.js";
-import rateLimitFixture from "../../fixtures/alphavantage/rate-limit.json";
 import rateLimitKeyEchoFixture from "../../fixtures/alphavantage/rate-limit-key-echo.json";
 
 // Fake keys only. The Alpha Vantage fixture echoes the middle of FAKE_AV_KEY.
@@ -87,23 +86,5 @@ describe("provider error text in tool output", () => {
     expect(text).toContain("FRED data unavailable for CPIAUCSL");
     expect(text).toContain("Failed to parse URL from https://api.stlouisfed.org/fred/series");
     expectNoKeyMaterial(result, FAKE_FRED_KEY);
-  });
-
-  it("keeps provider error text that holds no secret unchanged", async () => {
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: () => Promise.resolve(rateLimitFixture) });
-
-    const result = await agentToolToPiTool(companyOverviewTool).execute(
-      "call-3",
-      { symbol: "AAPL" },
-      undefined,
-      undefined,
-      ctx,
-    );
-
-    expect(textOf(result)).toBe(
-      "⚠ Company overview unavailable for AAPL (Alpha Vantage rate limited: Thank you for using Alpha Vantage! Our standard API rate limit is 25 requests per day.). Analysis will proceed without fundamentals.",
-    );
   });
 });

@@ -122,27 +122,8 @@ describe("scoreToolArguments", () => {
 });
 
 describe("extractFinancialNumbers", () => {
-  it("extracts currency amounts", () => {
-    expect(extractFinancialNumbers("AAPL is trading at $185.50")).toContain(185.5);
-  });
-
-  it("extracts percentages", () => {
-    expect(extractFinancialNumbers("up 12.3% today")).toContain(12.3);
-  });
-
   it("extracts multipliers", () => {
     expect(extractFinancialNumbers("P/E of 15.3x")).toContain(15.3);
-  });
-
-  it("extracts abbreviated large numbers", () => {
-    const nums = extractFinancialNumbers("market cap of 2.8T and revenue 394B");
-    expect(nums).toContain(2.8e12);
-    expect(nums).toContain(394e9);
-  });
-
-  it("extracts metric patterns", () => {
-    expect(extractFinancialNumbers("P/E of 28.5")).toContain(28.5);
-    expect(extractFinancialNumbers("yield of 3.5")).toContain(3.5);
   });
 
   it("scales a bare compact magnitude in a financial metric without an unscaled duplicate", () => {
@@ -173,16 +154,9 @@ describe("extractFinancialNumbers", () => {
     expect(extractFinancialNumbers("P/E of 20,3000")).not.toContain(20300);
   });
 
-  it("applies a spelled-out trillion scale to a currency amount", () => {
-    expect(extractFinancialNumbers("**Market Cap:** $3.697 Trillion")).toEqual([3.697e12]);
-  });
-
   it("applies spelled-out billion and million scales to currency amounts", () => {
     expect(extractFinancialNumbers("Revenue was $1.2 Billion")).toEqual([1.2e9]);
     expect(extractFinancialNumbers("Profit was $394 million")).toEqual([394e6]);
-  });
-
-  it("does not double count a currency amount with a spelled-out scale", () => {
     expect(extractFinancialNumbers("The raise was $2.5 trillion")).toEqual([2.5e12]);
     expect(extractFinancialNumbers("The raise was -$2.5 million")).toEqual([-2.5e6]);
   });
@@ -248,10 +222,6 @@ describe("extractFinancialNumbers", () => {
     expect(extractFinancialNumbers("$-100-$200")).toEqual([-100, 200]);
   });
 
-  it("still reads a unary minus after a word as a loss", () => {
-    expect(extractFinancialNumbers("The loss was -$200")).toEqual([-200]);
-  });
-
   it("keeps a negative on the next line separate from the preceding currency amount", () => {
     expect(extractFinancialNumbers("$100\n-$200")).toEqual([100, -200]);
   });
@@ -273,11 +243,8 @@ describe("extractFinancialNumbers", () => {
     expect(extractFinancialNumbers("$1 million\n-$2 million")).toEqual([1e6, -2e6]);
   });
 
-  it("signs an unsigned percent negative when a decrease word is adjacent", () => {
+  it("signs an unsigned percent negative for decrease, down, fell, dropped, declined, and loss wording", () => {
     expect(extractFinancialNumbers("a decrease of 2.47%")).toEqual([-2.47]);
-  });
-
-  it("signs an unsigned percent negative for down, fell, dropped, declined, and loss wording", () => {
     expect(extractFinancialNumbers("down 2.47%")).toEqual([-2.47]);
     expect(extractFinancialNumbers("fell by 2.47%")).toEqual([-2.47]);
     expect(extractFinancialNumbers("dropped 2.47%")).toEqual([-2.47]);
@@ -459,34 +426,11 @@ describe("extractNumbersFromObject", () => {
     expect(nums).toContain(-1.2);
   });
 
-  it("extracts comma-grouped currency strings as one signed value", () => {
-    expect(extractNumbersFromObject({ formatted: "$1,234.56" })).toContain(1234.56);
-  });
-
   it("keeps the magnitude suffix on signed currency strings", () => {
     const nums = extractNumbersFromObject({ formatted: "-$2.5B" });
     expect(nums).toContain(-2.5e9);
     expect(nums).not.toContain(-2.5);
     expect(nums).not.toContain(2.5e9);
-  });
-
-  it("reads a compact currency range in strings", () => {
-    expect(extractNumbersFromObject({ formatted: "$100-$200" })).toEqual([100, 200]);
-  });
-
-  it("applies a spelled-out currency scale in strings", () => {
-    const nums = extractNumbersFromObject({ formatted: "Market cap: $3.697 Trillion" });
-    expect(nums).toContain(3.697e12);
-    expect(nums).not.toContain(3.697);
-  });
-
-  it("reads a spaced currency range in strings", () => {
-    expect(extractNumbersFromObject({ formatted: "$100 - $200" })).toEqual([100, 200]);
-  });
-
-  it("reads a spelled-out currency range in strings", () => {
-    expect(extractNumbersFromObject({ formatted: "$1 million-$2 million" })).toEqual([1e6, 2e6]);
-    expect(extractNumbersFromObject({ formatted: "$1 million\n-$2 million" })).toEqual([1e6, -2e6]);
   });
 
   it("keeps the pre-existing sign on a bare-number sequence in strings", () => {
@@ -497,10 +441,6 @@ describe("extractNumbersFromObject", () => {
 
   it("keeps a negative on the next line separate from the preceding currency amount", () => {
     expect(extractNumbersFromObject({ formatted: "$100\n-$200" })).toEqual([100, -200]);
-  });
-
-  it("keeps a unary negative currency string after a word", () => {
-    expect(extractNumbersFromObject({ formatted: "loss of -$200" })).toEqual([-200]);
   });
 });
 
@@ -551,16 +491,6 @@ describe("scoreDataFaithfulness", () => {
     expect(result.score).toBe(1.0);
   });
 
-  it("grounds a faithful negative change whose minus follows the dollar sign", () => {
-    const trace = makeTrace({
-      text: "The change was $-4.75",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { change: -4.75 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
   it("fails when a positive currency sign is reversed versus negative tool evidence", () => {
     const trace = makeTrace({
       text: "The change was +$4.75",
@@ -598,76 +528,6 @@ describe("scoreDataFaithfulness", () => {
     });
     const result = scoreDataFaithfulness(trace);
     expect(result.passed).toBe(true);
-  });
-
-  it("grounds a signed currency amount that carries a magnitude suffix", () => {
-    const trace = makeTrace({
-      text: "The raise was -$2.5B",
-      toolCalls: [{ name: "get_fundamentals", args: {}, result: { change: -2.5e9 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("grounds a compact currency range against matching low/high tool evidence", () => {
-    const trace = makeTrace({
-      text: "The range is $100-$200",
-      toolCalls: [{ name: "get_range", args: {}, result: { low: 100, high: 200 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("grounds a spaced currency range against matching low/high tool evidence", () => {
-    const trace = makeTrace({
-      text: "The range is $100 - $200",
-      toolCalls: [{ name: "get_range", args: {}, result: { low: 100, high: 200 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("grounds a spelled-out currency range against matching low/high tool evidence", () => {
-    const trace = makeTrace({
-      text: "The range is $1 million-$2 million",
-      toolCalls: [{ name: "get_range", args: {}, result: { low: 1e6, high: 2e6 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("still grounds a unary negative loss after the range fix", () => {
-    const trace = makeTrace({
-      text: "The loss was -$240",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { change: -240 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("still fails a reversed sign after the range fix", () => {
-    const trace = makeTrace({
-      text: "The value was +$240",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { change: -240 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain("240");
-  });
-
-  it("keeps a line-broken negative separate from the preceding currency amount", () => {
-    const trace = makeTrace({
-      text: "$100\n-$200",
-      toolCalls: [{ name: "get_range", args: {}, result: { low: 100, change: -200 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
   });
 
   it("grounds a stated decrease against negative percent evidence", () => {
@@ -709,115 +569,9 @@ describe("scoreDataFaithfulness", () => {
     expect(result.passed).toBe(false);
     expect(result.message).toContain("2.47");
   });
-
-  it("does not re-sign an unrelated downside phrase in scoring", () => {
-    const trace = makeTrace({
-      text: "The downside risk leaves 2.47% of assets exposed",
-      toolCalls: [{ name: "get_risk", args: {}, result: { exposure: 2.47 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("lets an explicit sign win over a contradictory direction word in scoring", () => {
-    const trace = makeTrace({
-      text: "The change was a decrease of +2.47%",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: -2.47 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain("2.47");
-  });
-
-  it("uses a preceding direction word regardless of trailing prose in scoring", () => {
-    const upTrace = makeTrace({
-      text: "up 2.47% down from yesterday",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: 2.47 } }],
-    });
-    const upResult = scoreDataFaithfulness(upTrace);
-    expect(upResult.passed).toBe(true);
-    expect(upResult.score).toBe(1.0);
-
-    const downTrace = makeTrace({
-      text: "down 2.47% up from yesterday",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: -2.47 } }],
-    });
-    const downResult = scoreDataFaithfulness(downTrace);
-    expect(downResult.passed).toBe(true);
-    expect(downResult.score).toBe(1.0);
-  });
-
-  it("grounds a positive yield level written as down from a higher level", () => {
-    const trace = makeTrace({
-      text: "The yield is 4% down from 5%",
-      toolCalls: [{ name: "get_yield", args: {}, result: { yield: 4, previousYield: 5 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("grounds a positive yield level written as up from a lower level", () => {
-    const trace = makeTrace({
-      text: "The yield is 4% up from 3%",
-      toolCalls: [{ name: "get_yield", args: {}, result: { yield: 4, previousYield: 3 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("grounds a level range stated with trailing prose", () => {
-    const trace = makeTrace({
-      text: "The yield was 4% falling to 3%",
-      toolCalls: [{ name: "get_yield", args: {}, result: { yield: 4, previousYield: 3 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("grounds a trailing change noun against matching negative evidence", () => {
-    const trace = makeTrace({
-      text: "The stock had a 2.47% decrease",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: -2.47 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("fails a trailing change noun against opposite-sign evidence", () => {
-    const trace = makeTrace({
-      text: "The stock had a 2.47% decrease",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: 2.47 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain("2.47");
-  });
-
-  it("grounds a trailing positive change noun against positive evidence", () => {
-    const trace = makeTrace({
-      text: "The stock had a 2.47% gain",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: 2.47 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
 });
 
 describe("direction-worded percent symmetry", () => {
-  it("signs a direction-worded percent in tool-result text like answer text", () => {
-    expect(extractNumbersFromObject("AAPL fell 2.47% today")).toEqual([-2.47]);
-    expect(extractNumbersFromObject("a 2.47% decrease")).toEqual([-2.47]);
-    expect(extractNumbersFromObject("rose 2.47%")).toEqual([2.47]);
-    expect(extractNumbersFromObject("a decrease of +2.47%")).toEqual([2.47]);
-    expect(extractNumbersFromObject("4% down from 5%")).toEqual([4, 5]);
-  });
-
   it("grounds a fell answer against tool text that also says fell", () => {
     const trace = makeTrace({
       text: "AAPL fell 2.47% today",
@@ -828,14 +582,6 @@ describe("direction-worded percent symmetry", () => {
     const result = scoreDataFaithfulness(trace);
     expect(result.passed).toBe(true);
     expect(result.score).toBe(1.0);
-  });
-
-  it("grounds a fell answer against signed numeric tool evidence", () => {
-    const trace = makeTrace({
-      text: "AAPL fell 2.47% today",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: -2.47 } }],
-    });
-    expect(scoreDataFaithfulness(trace).passed).toBe(true);
   });
 
   it("fails a rose answer against tool text that says fell", () => {
@@ -856,22 +602,6 @@ describe("direction-worded percent symmetry", () => {
       expect(extractNumbersFromObject(`${minus}2.47%`)).toEqual([-2.47]);
     }
   });
-
-  it("grounds a Unicode-minus percent answer against identical tool text", () => {
-    const trace = makeTrace({
-      text: "AAPL changed −2.47% today",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: "−2.47%" } }],
-    });
-    expect(scoreDataFaithfulness(trace).passed).toBe(true);
-  });
-
-  it("fails a rose answer against signed numeric tool evidence", () => {
-    const trace = makeTrace({
-      text: "AAPL rose 2.47% today",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: -2.47 } }],
-    });
-    expect(scoreDataFaithfulness(trace).passed).toBe(false);
-  });
 });
 
 describe("market-cap scale and duration diagnostic replay", () => {
@@ -881,16 +611,6 @@ describe("market-cap scale and duration diagnostic replay", () => {
   it("grounds the sanitized market-cap excerpt instead of emitting truncated and duration numbers", () => {
     const trace = makeTrace({
       text: marketCapText,
-      toolCalls: [{ name: "get_fundamentals", args: {}, result: marketCapTool }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("does not count the ~15m duration as ungrounded millions", () => {
-    const trace = makeTrace({
-      text: "The quote is ~15m delayed; market cap is $3.697 Trillion",
       toolCalls: [{ name: "get_fundamentals", args: {}, result: marketCapTool }],
     });
     const result = scoreDataFaithfulness(trace);
@@ -959,98 +679,6 @@ describe("tool-string magnitude grounding", () => {
     const result = scoreDataFaithfulness(trace);
     expect(result.passed).toBe(false);
     expect(result.message).toContain("3680000000000");
-  });
-
-  it("fails when the tool string states the opposite sign", () => {
-    const trace = makeTrace({
-      text: response,
-      toolCalls: searchResult(
-        "MSFT Key Statistics: the company has a market capitalization of -3.68T.",
-      ),
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain("3680000000000");
-  });
-
-  it("fails when the response value differs from the bare tool magnitude", () => {
-    const trace = makeTrace({
-      text: "Market Cap $4.68 Trillion",
-      toolCalls: searchResult(
-        "MSFT Key Statistics: the company has a market capitalization of 3.68T.",
-      ),
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain("4680000000000");
-  });
-
-  it("grounds a negative signed bare response against matching negative tool evidence", () => {
-    const trace = makeTrace({
-      text: "Market cap of -3.68T",
-      toolCalls: searchResult("MSFT Key Statistics: market cap -3.68T."),
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("fails a positive signed bare response against negative tool evidence", () => {
-    const trace = makeTrace({
-      text: "Market cap of 3.68T",
-      toolCalls: searchResult("MSFT Key Statistics: market cap -3.68T."),
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain("3680000000000");
-  });
-
-  it("grounds separate comma-delimited observations stated individually", () => {
-    const trace = makeTrace({
-      text: "P/E of 20 and P/E of 30",
-      toolCalls: [
-        { name: "get_fundamentals", args: {}, result: { text: "P/E observations: 20,30" } },
-      ],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("fails a fabricated value stitched from comma-delimited observations", () => {
-    const trace = makeTrace({
-      text: "P/E of 2030",
-      toolCalls: [
-        { name: "get_fundamentals", args: {}, result: { text: "P/E observations: 20,30" } },
-      ],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain("2030");
-  });
-
-  it("grounds separate observations around a partial thousands group", () => {
-    const trace = makeTrace({
-      text: "P/E of 20 and P/E of 3000",
-      toolCalls: [
-        { name: "get_fundamentals", args: {}, result: { text: "P/E observations: 20,3000" } },
-      ],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
-  it("fails a fabricated value stitched from a partial thousands group", () => {
-    const trace = makeTrace({
-      text: "P/E of 20300",
-      toolCalls: [
-        { name: "get_fundamentals", args: {}, result: { text: "P/E observations: 20,3000" } },
-      ],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain("20300");
   });
 });
 

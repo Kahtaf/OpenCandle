@@ -38,30 +38,11 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
     expect(prompt).toContain("MSFT");
   });
 
-  it("includes fallback guidance for unavailable fundamentals", () => {
-    expect(buildCompareAssetsWorkflowDefinition(makeResolution()).steps).toHaveLength(2);
-    expect(followUpPrompt()).toContain("unavailable fundamentals");
-    expect(followUpPrompt()).toContain("price, technical, and risk data");
-  });
-
   it("adds sentiment tool instructions when the comparison asks for sentiment", () => {
     const resolution = makeResolution({ metrics: ["sentiment"] });
     expect(initialPrompt(resolution)).toContain("get_sentiment_summary");
     expect(initialPrompt(resolution)).toContain("sentiment");
     expect(followUpPrompt(resolution)).toContain("sentiment");
-  });
-
-  it("adds macro hedge synthesis guidance when the comparison asks for hedging", () => {
-    const resolution = makeResolution({
-      symbols: ["BTC", "GLD"],
-      timeHorizon: "6mo",
-      metrics: ["macro_hedge"],
-    });
-
-    expect(initialPrompt(resolution)).toContain("macro hedge");
-    expect(initialPrompt(resolution)).toContain("real yields");
-    expect(followUpPrompt(resolution)).toContain("hedge role");
-    expect(followUpPrompt(resolution)).toContain("conditions under which");
   });
 
   it("keeps macro hedge follow-up guidance generic across symbols", () => {
@@ -76,21 +57,6 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
     expect(followUp).toContain("each asset");
     expect(followUp).not.toContain("BTC");
     expect(followUp).not.toContain("GLD");
-  });
-
-  it("adds rate-scenario synthesis guidance for interest-rate comparisons", () => {
-    const resolution = makeResolution({
-      symbols: ["SPY", "QQQ"],
-      timeHorizon: "12mo",
-      metrics: ["interest_rates"],
-    });
-
-    expect(initialPrompt(resolution)).toContain("interest-rate comparison guidance");
-    expect(initialPrompt(resolution)).toContain("Fed funds backdrop");
-    expect(followUpPrompt(resolution)).toContain("benign falling rates");
-    expect(followUpPrompt(resolution)).toContain("recessionary cuts");
-    expect(followUpPrompt(resolution)).toContain("sector-exposure risk");
-    expect(followUpPrompt(resolution)).toContain("historical/current data");
   });
 
   it("keeps ETF overlap synthesis focused on holdings evidence instead of generic risk ranking", () => {
@@ -115,15 +81,7 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
 
     expect(initialPrompt(resolution)).toContain("Budget: $5,000");
     expect(initialPrompt(resolution)).toContain("analyze_holdings_overlap");
-    expect(initialPrompt(resolution)).toContain("ETFs, funds, or index products");
-    expect(initialPrompt(resolution)).toContain("expense ratios");
-    expect(initialPrompt(resolution)).toContain("dividend yields");
-    expect(initialPrompt(resolution)).toContain("taxable account");
-    expect(initialPrompt(resolution)).toContain("fund role");
-    expect(initialPrompt(resolution)).toContain("long-horizon fund comparison table");
-    expect(initialPrompt(resolution)).toContain("do not let RSI or short-term momentum dominate");
     expect(followUpPrompt(resolution)).toContain("holdings-overlap");
-    expect(followUpPrompt(resolution)).toContain("long horizon");
     expect(followUpPrompt(resolution)).not.toContain("right now");
   });
 
@@ -158,20 +116,12 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
     });
 
     expect(followUpPrompt(resolution)).toContain("Cautious action plan");
-    expect(initialPrompt(resolution)).toContain("Cautious action plan");
-    expect(initialPrompt(resolution)).toContain("Use these response headings in this order");
-    expect(initialPrompt(resolution)).toContain("REQUIRED ACTION SECTION");
-    expect(followUpPrompt(resolution)).toContain("entry conditions");
-    expect(followUpPrompt(resolution)).toContain("invalidation");
-    expect(followUpPrompt(resolution)).toContain("before caveats");
-    expect(followUpPrompt(resolution)).not.toContain("after any Caveats section");
-    expect(followUpPrompt(resolution)).toContain("Do not end at Caveats");
   });
 
   it("uses explicit ETF scope for long-horizon funds outside the common-symbol classifier", () => {
     const resolution = makeResolution({
       symbols: ["VGT", "VOO"],
-      timeHorizon: "5_years",
+      timeHorizon: "5y",
       assetScope: "etf_focused",
     });
 

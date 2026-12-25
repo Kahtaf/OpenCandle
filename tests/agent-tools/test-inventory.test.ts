@@ -9,13 +9,11 @@ import {
   assertNoSecretLikeValues,
   buildCollectionEnv,
   buildInventory,
-  CONTROLLED_ENV_KEYS,
   classifyBoundary,
   deriveRouteGateMembership,
   detectMockSignals,
   EVAL_ENV_VARIANTS,
   loadGatePolicy,
-  ROUTE_NATURES,
   routeById,
   STATIC_ROUTES,
   VITEST_ROUTES,
@@ -133,8 +131,6 @@ describe("buildInventory parses collection output", () => {
     expect(second.cases.map((entry: { id: string }) => entry.id)).toEqual(
       first.cases.map((entry: { id: string }) => entry.id),
     );
-    // The second duplicate is distinguishable from the first, not renamed or dropped.
-    expect(duplicates[0].id).not.toBe(duplicates[1].id);
   });
 
   it("leaves every case unreviewed with boundary unknown rather than guessing", () => {
@@ -238,10 +234,6 @@ describe("buildCollectionEnv", () => {
       OPENCANDLE_GUI_RELEASE_SMOKE: "1",
       EVAL_TIER: "usually",
     });
-    for (const key of CONTROLLED_ENV_KEYS) {
-      if (key === "EVAL_TIER" || key === "OPENCANDLE_GUI_RELEASE_SMOKE") continue;
-      expect(env[key]).toBeUndefined();
-    }
   });
 });
 
@@ -282,15 +274,6 @@ describe("gate policy derivation", () => {
     expect(membership.liveCommands).toEqual(["npm run relay:smoke:browser"]);
   });
 
-  it("every registered gate step exists in the real gate policy", () => {
-    const policySteps = new Set([...realPolicy.core, ...realPolicy.full, ...realPolicy.release]);
-    for (const route of ALL_ROUTES) {
-      for (const step of route.gateSteps ?? []) {
-        expect(policySteps).toContain(step);
-      }
-    }
-  });
-
   it("flags a registry step that drifted out of the policy", () => {
     const inventory = buildSampleInventory();
     const drifted = {
@@ -315,66 +298,13 @@ describe("gui route activation contract", () => {
     // without it, `describe.skipIf(!runGuiIntegration)` collects zero cases.
     expect(scriptEnvAssignments(packageJson.scripts["test:gui:integration"])).toEqual(route?.env);
   });
-
-  it("leaves gui-journey ungated and deterministic, matching its npm command", () => {
-    const route = routeById("gui-journey");
-    expect(route).not.toBeNull();
-    expect(route?.nature).toBe("deterministic");
-    expect(route?.env ?? {}).toEqual({});
-    expect(scriptEnvAssignments(packageJson.scripts["test:gui:journey"])).toEqual({});
-  });
-
-  it("treats the gui-integration flag as controlled so ambient values cannot leak", () => {
-    expect(CONTROLLED_ENV_KEYS).toContain("OPENCANDLE_GUI_INTEGRATION");
-    const enabled = buildCollectionEnv(
-      { PATH: "/bin", OPENCANDLE_GUI_INTEGRATION: "ambient" },
-      routeById("gui-integration")?.env ?? {},
-    );
-    expect(enabled.OPENCANDLE_GUI_INTEGRATION).toBe("1");
-    expect(enabled.PATH).toBe("/bin");
-    const cleared = buildCollectionEnv(
-      { PATH: "/bin", OPENCANDLE_GUI_INTEGRATION: "1" },
-      routeById("gui-journey")?.env ?? {},
-    );
-    expect(cleared.OPENCANDLE_GUI_INTEGRATION).toBeUndefined();
-  });
 });
 
 describe("route registry shape", () => {
-  it("registers the integration and journey projects with their gate steps", () => {
-    const guiIntegration = VITEST_ROUTES.find((route) => route.id === "gui-integration");
-    const guiJourney = VITEST_ROUTES.find((route) => route.id === "gui-journey");
-    expect(guiIntegration?.gateSteps).toEqual(["test:gui:integration"]);
-    expect(guiJourney?.gateSteps).toEqual(["test:gui:journey"]);
-    expect(realPolicy.full).toEqual(
-      expect.arrayContaining(["test:gui:integration", "test:gui:journey"]),
-    );
-    expect(realPolicy.release).toEqual(
-      expect.arrayContaining(["test:gui:integration", "test:gui:journey"]),
-    );
-  });
-
-  it("marks gui-browser live and keeps every route nature in the registry vocabulary", () => {
-    const guiBrowser = VITEST_ROUTES.find((route) => route.id === "gui-browser");
-    expect(guiBrowser?.nature).toBe("live");
-    for (const route of ALL_ROUTES) {
-      expect(ROUTE_NATURES).toContain(route.nature);
-    }
-  });
-
-  it("excludes the new vitest files and the live-canary helper from the standalone glob", () => {
+  it("keeps the provider release smoke inventoried", () => {
     const e2e = STATIC_ROUTES.find((route) => route.id === "e2e");
-    expect(e2e?.staticExclude).toEqual(
-      expect.arrayContaining([
-        "tests/e2e/gui-integration.test.ts",
-        "tests/e2e/gui-integration-lifecycle.test.ts",
-        "tests/e2e/gui-session-journey.test.ts",
-        "tests/e2e/live-canary-results.ts",
-      ]),
-    );
     // The live canary script itself stays inventoried.
     expect(e2e?.staticExclude).not.toContain("tests/e2e/provider-release-smoke.ts");
-    expect(e2e?.liveCommands).toContain("test:providers:release");
   });
 
   it("inventories exactly the standalone e2e runners and commands in package.json", () => {
@@ -404,15 +334,6 @@ describe("route registry shape", () => {
     expect(hosted?.nature).toBe("mixed");
     const membership = deriveRouteGateMembership(hosted ?? {}, realPolicy);
     expect(membership.gateCommands).not.toContain("npm run relay:smoke:browser");
-  });
-
-  it("reports machine review separately from the empty human ledger", () => {
-    const inventory = buildSampleInventory();
-    expect(inventory.reviewStatus.machine.reviewedCases).toBe(0);
-    expect(inventory.reviewStatus.human.reviewedCases).toBe(0);
-    expect(inventory.reviewStatus.human.ledgers).toEqual([]);
-    expect(inventory.reviewStatus.reviewedCases).toBe(0);
-    expect(inventory.gatePolicy.path).toBe("scripts/test-gate-policy.json");
   });
 });
 

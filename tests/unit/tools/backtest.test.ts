@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  BACKTEST_LIMITATIONS,
-  type BacktestResult,
-  DEFAULT_COST_BPS,
-  runBacktest,
-} from "../../../src/tools/technical/backtest.js";
+import { type BacktestResult, runBacktest } from "../../../src/tools/technical/backtest.js";
 import { computeSMA } from "../../../src/tools/technical/indicators.js";
 import type { OHLCV } from "../../../src/types/market.js";
 
@@ -48,39 +43,11 @@ function expectFiniteBacktestResult(result: BacktestResult): void {
 }
 
 describe("runBacktest", () => {
-  it("returns a BacktestResult with required fields", () => {
-    const bars = makeUptrend(100);
-    const result = runBacktest(bars, "sma_crossover");
-    expect(result).toHaveProperty("strategy");
-    expect(result).toHaveProperty("totalReturn");
-    expect(result).toHaveProperty("buyAndHoldReturn");
-    expect(result).toHaveProperty("trades");
-    expect(result).toHaveProperty("forcedClosures");
-    expect(result).toHaveProperty("winRate");
-    expect(result).toHaveProperty("maxDrawdown");
-    expect(result.strategy).toBe("sma_crossover");
-  });
-
   it("buy-and-hold return matches first-to-last price change", () => {
     const bars = makeUptrend(100);
     const result = runBacktest(bars, "sma_crossover");
     const expectedReturn = (bars[bars.length - 1].close - bars[0].close) / bars[0].close;
     expect(result.buyAndHoldReturn).toBeCloseTo(expectedReturn, 4);
-  });
-
-  it("SMA crossover generates trades on a trending market", () => {
-    const bars = makeUptrend(100);
-    const result = runBacktest(bars, "sma_crossover");
-    expect(result.trades).toBeGreaterThanOrEqual(0);
-    expect(typeof result.totalReturn).toBe("number");
-  });
-
-  it("SMA 50/200 crossover supports standard long-term trend backtests", () => {
-    const bars = makeUptrend(260);
-    const result = runBacktest(bars, "sma_50_200_crossover");
-    expect(result.strategy).toBe("sma_50_200_crossover");
-    expect(result.trades).toBeGreaterThanOrEqual(0);
-    expect(typeof result.buyAndHoldReturn).toBe("number");
   });
 
   it("SMA 50/200 crossover requires enough data for the 200-day average", () => {
@@ -90,26 +57,11 @@ describe("runBacktest", () => {
     expect(result.trades).toBe(0);
   });
 
-  it("RSI mean-reversion generates trades on oscillating data", () => {
+  it("counts round trips and wins on oscillating data", () => {
     const bars = makeOscillating(200);
     const result = runBacktest(bars, "rsi_mean_reversion");
-    expect(result.trades).toBeGreaterThan(0);
-    expect(result.strategy).toBe("rsi_mean_reversion");
-  });
-
-  it("win rate is between 0 and 1", () => {
-    const bars = makeOscillating(200);
-    const result = runBacktest(bars, "rsi_mean_reversion");
-    if (result.trades > 0) {
-      expect(result.winRate).toBeGreaterThanOrEqual(0);
-      expect(result.winRate).toBeLessThanOrEqual(1);
-    }
-  });
-
-  it("max drawdown is non-negative", () => {
-    const bars = makeUptrend(100);
-    const result = runBacktest(bars, "sma_crossover");
-    expect(result.maxDrawdown).toBeGreaterThanOrEqual(0);
+    expect(result.trades).toBe(6);
+    expect(result.winRate).toBe(1);
   });
 
   it("returns zero trades when insufficient data", () => {
@@ -294,19 +246,8 @@ describe("runBacktest", () => {
     expect(net.totalReturn).toBeLessThan(gross.totalReturn);
     expect(net.costBpsPerSide).toBe(50);
     expect(gross.costBpsPerSide).toBe(0);
-  });
-
-  it("defaults to the documented flat cost", () => {
-    const result = runBacktest(makeUptrend(120), "sma_crossover");
-    expect(result.costBpsPerSide).toBe(DEFAULT_COST_BPS);
-    expect(DEFAULT_COST_BPS).toBeGreaterThan(0);
-  });
-
-  it("documents excluded effects in the limitations list", () => {
-    const joined = BACKTEST_LIMITATIONS.join(" ").toLowerCase();
-    for (const term of ["dividend", "tax", "slippage", "liquidity", "intrabar"]) {
-      expect(joined).toContain(term);
-    }
+    // Leaving the cost out must not make the backtest free of costs.
+    expect(runBacktest(bars, "rsi_mean_reversion").costBpsPerSide).toBeGreaterThan(0);
   });
 
   it("does not trade RSI mean reversion on a price that never moves", () => {

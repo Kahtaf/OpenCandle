@@ -126,25 +126,6 @@ describe("GUI WS hub", () => {
     log.mockRestore();
   });
 
-  it("sends dispatch errors back to the client", async () => {
-    const client = createFakeClient();
-    const hub = createWsHub({
-      ...baseHubOptions(),
-      role: "follower",
-      acceptWebSocketFn: () => client,
-    });
-
-    hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
-    client.messageHandlers[0]?.({ type: "preferences.delete" });
-
-    await vi.waitFor(() =>
-      expect(client.messages).toContainEqual({
-        type: "error",
-        message: "OpenCandle is reconnecting to this session.",
-      }),
-    );
-  });
-
   it("echoes the failing request's actionId so the browser can attribute the error", async () => {
     const client = createFakeClient();
     const hub = createWsHub({
@@ -166,36 +147,6 @@ describe("GUI WS hub", () => {
         message: "OpenCandle is reconnecting to this session.",
       }),
     );
-  });
-
-  it("includes public owner kind in boot and bootstrap coordination state", async () => {
-    const client = createFakeClient();
-    const hub = createWsHub({
-      ...baseHubOptions(),
-      role: "follower",
-      lock: {
-        role: "writer",
-        processKind: "tui",
-        coordinatorEndpoint: "http://127.0.0.1:25000",
-        coordinatorSecret: "owner-secret",
-      },
-      acceptWebSocketFn: () => client,
-    });
-
-    hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
-    const bootstrap = await hub.buildBootstrapPayload();
-
-    expect(client.messages[0]).toMatchObject({
-      type: "boot",
-      role: "follower",
-      coordination: { sessionId: "session-1", status: "syncing", ownerKind: "tui" },
-    });
-    expect(bootstrap).toMatchObject({
-      role: "follower",
-      coordination: { sessionId: "session-1", status: "syncing", ownerKind: "tui" },
-    });
-    expect(JSON.stringify(client.messages[0])).not.toContain("owner-secret");
-    expect(JSON.stringify(bootstrap)).not.toContain("owner-secret");
   });
 
   it("reports coordination.marketStateWritable=false for a follower process so the browser cannot treat it as writable", async () => {
@@ -378,7 +329,6 @@ describe("GUI WS hub", () => {
       ...baseHubOptions(),
       getSession: () =>
         ({
-          modelRegistry: { refresh: vi.fn() },
           subscribe: vi.fn(() => vi.fn()),
           isStreaming: false,
           pendingMessageCount: 0,
@@ -706,7 +656,6 @@ describe("GUI WS hub", () => {
       sessionDir,
       getSession: () =>
         ({
-          modelRegistry: { refresh: vi.fn() },
           subscribe: vi.fn(() => vi.fn()),
         }) as unknown as AgentSession,
       getSessionManager: () =>

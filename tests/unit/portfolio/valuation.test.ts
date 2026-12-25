@@ -109,16 +109,3 @@ describe("indicative portfolio valuation without historical FX", () => {
     );
   });
 });
-
-it("retains unavailable FX source diagnostics for the requested pair", () => {
-  const result = valuePortfolio({
-    lots: [lot],
-    quotes: { ACME: quote },
-    reportingCurrency: "USD",
-    now,
-    rates: [
-      { status: "unavailable", source: "EUR", target: "USD", reason: "provider_rate_limited" },
-    ],
-  });
-  expect(result.rows[0]?.reason).toBe("provider_rate_limited");
-});

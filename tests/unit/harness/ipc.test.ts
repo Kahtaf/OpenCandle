@@ -18,14 +18,6 @@ describe("IpcChannel", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("setStatus writes status file atomically", () => {
-    ipc.setStatus("running");
-    expect(IpcChannel.readStatus(dir)).toBe("running");
-
-    ipc.setStatus("waiting");
-    expect(IpcChannel.readStatus(dir)).toBe("waiting");
-  });
-
   it("writeQuestion writes question.json and sets status=waiting", () => {
     const q = {
       question: "Risk tolerance?",
@@ -61,22 +53,6 @@ describe("IpcChannel", () => {
 
     const answer = await ipc.pollForAnswer(200);
     expect(answer).toBeNull();
-  });
-
-  it("writeTrace writes trace.json and sets status=done", () => {
-    const trace: AgentTrace = {
-      prompt: "test",
-      turns: [],
-      interactions: [],
-      finalText: "done",
-      toolSequence: [],
-      durationMs: 100,
-    };
-    ipc.writeTrace(trace);
-
-    expect(IpcChannel.readStatus(dir)).toBe("done");
-    const read = IpcChannel.readTrace(dir);
-    expect(read).toEqual(trace);
   });
 
   it("writePromptRequest moves a completed session back to running for send", () => {

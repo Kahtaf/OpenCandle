@@ -170,12 +170,13 @@ export function writeParityEvidence(fileName: string, content: unknown): void {
  * every other external request is aborted and recorded so the lane fails
  * instead of silently depending on an external service or leaking user data.
  */
-const EXTERNAL_ASSET_STUBS: Record<string, { contentType: string; body: string }> = {
+const EXTERNAL_ASSET_STUBS: Record<string, { contentType: string; body: string; path?: string }> = {
   // gui/web/index.html links Inter and JetBrains Mono from Google Fonts.
   "https://fonts.googleapis.com": { contentType: "text/css; charset=utf-8", body: "" },
   "https://fonts.gstatic.com": { contentType: "font/woff2", body: "" },
   // gui/web/src/components/ui/favicon.jsx resolves site icons through Google.
   "https://www.google.com": {
+    path: "/s2/favicons",
     contentType: "image/gif",
     body: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
   },
@@ -193,14 +194,15 @@ export function createExternalTrafficGuard(baseUrl: string) {
           return route.continue();
         }
         let origin = "";
+        let pathname = "";
         try {
-          origin = new URL(requestUrl).origin;
+          ({ origin, pathname } = new URL(requestUrl));
         } catch {
           origin = "";
         }
         if (origin === allowedOrigin) return route.continue();
         const stub = EXTERNAL_ASSET_STUBS[origin];
-        if (stub) {
+        if (stub && (stub.path === undefined || stub.path === pathname)) {
           return route.fulfill({
             status: 200,
             contentType: stub.contentType,

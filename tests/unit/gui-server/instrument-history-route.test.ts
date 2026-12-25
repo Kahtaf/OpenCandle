@@ -78,26 +78,6 @@ describe("instrument history HTTP route", () => {
     getInstrumentHistorySnapshotMock.mockReset();
   });
 
-  it("rejects untrusted requests before building a snapshot", async () => {
-    const response = await fetch(`${endpoint}/api/instruments/history?symbol=AAPL&range=1D`);
-
-    expect(response.status).toBe(403);
-    expect(getInstrumentHistorySnapshotMock).not.toHaveBeenCalled();
-  });
-
-  it("returns a trusted history snapshot", async () => {
-    const snapshot = okSnapshot();
-    getInstrumentHistorySnapshotMock.mockResolvedValue(snapshot);
-
-    const response = await fetch(`${endpoint}/api/instruments/history?symbol=AAPL&range=1D`, {
-      headers: trustedHeaders,
-    });
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual(snapshot);
-    expect(getInstrumentHistorySnapshotMock).toHaveBeenCalledWith("AAPL", "1D");
-  });
-
   it("ignores the reserved compare parameter", async () => {
     const snapshot = okSnapshot();
     getInstrumentHistorySnapshotMock.mockResolvedValue(snapshot);

@@ -65,11 +65,7 @@ describe("generateSessionTitle", () => {
       { userText: "x" },
       stubCompletion("Long Horizon Allocation Review Across Several Accounts And Goals"),
     );
-    expect(title).not.toBeNull();
-    expect(title?.length).toBeLessThanOrEqual(60);
-    expect(title?.endsWith(" ")).toBe(false);
-    // Cut on a word boundary, not mid-word.
-    expect("Long Horizon Allocation Review Across Several Accounts And Goals").toContain(title!);
+    expect(title).toBe("Long Horizon Allocation Review Across Several Accounts And");
   });
 
   it("rejects empty or whitespace-only responses", async () => {

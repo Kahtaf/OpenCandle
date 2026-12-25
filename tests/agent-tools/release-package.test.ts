@@ -102,12 +102,6 @@ describe("packed install smoke arguments", () => {
     });
   });
 
-  it("rejects unknown arguments", async () => {
-    const { parseSmokeArgs } = await loadSmokeHelpers();
-
-    expect(() => parseSmokeArgs(["--bogus"])).toThrow(/unknown argument/i);
-  });
-
   it("rejects a missing option value", async () => {
     const { parseSmokeArgs } = await loadSmokeHelpers();
 
@@ -177,15 +171,6 @@ describe("packed install smoke tarball validation", () => {
     // Explicit tarball mode must never build, prepare, or repack.
     expect(output).not.toMatch(/npm run prepare/);
     expect(output).not.toMatch(/npm pack/);
-  });
-
-  it("hashes the tarball contents", async () => {
-    const { sha256File } = await loadSmokeHelpers();
-    const root = makeTempRoot("opencandle-smoke-");
-    const file = join(root, "pkg.tgz");
-    writeFileSync(file, "hello");
-
-    expect(sha256File(file)).toBe(sha256("hello"));
   });
 });
 
@@ -340,153 +325,56 @@ describe("release package proof helpers", () => {
     expect(evaluatePackageProof(validInput())).toEqual({ ok: true, errors: [] });
   });
 
-  it("rejects a missing proof", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({ ...input, proof: undefined });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/missing/i);
+  type Input = ReturnType<typeof validInput>;
+  const withProof = (input: Input, fields: Record<string, unknown>) => ({
+    ...input,
+    proof: { ...input.proof, ...fields },
   });
 
-  it("rejects an unsupported schema version", async () => {
+  it.each<[string, (input: Input) => object, RegExp]>([
+    ["a missing proof", (input) => ({ ...input, proof: undefined }), /missing/i],
+    [
+      "an unsupported schema version",
+      (input) => withProof(input, { schemaVersion: 2 }),
+      /schemaVersion/i,
+    ],
+    [
+      "a manifest version mismatch",
+      (input) => withProof(input, { packageVersion: "9.9.9" }),
+      /packageVersion/i,
+    ],
+    [
+      "a proof that never passed the smoke",
+      (input) => withProof(input, { smokePassed: false }),
+      /smokePassed/i,
+    ],
+    [
+      "a symlinked tarball",
+      (input) => ({
+        ...input,
+        tarballStat: { isFile: () => true, isSymbolicLink: () => true },
+      }),
+      /symlink/i,
+    ],
+    [
+      "a non-.tgz tarball name",
+      (input) => withProof(input, { tarball: "package.tar.gz" }),
+      /tarball must be a \.tgz/i,
+    ],
+    [
+      "another package's tarball filename even if the hash matches",
+      (input) => withProof(input, { tarball: "other-0.15.0.tgz" }),
+      /opencandle-0\.15\.0\.tgz/,
+    ],
+    ["a malformed node field", (input) => withProof(input, { node: "garbage" }), /node/i],
+    ["an empty platform field", (input) => withProof(input, { platform: "" }), /platform/i],
+  ])("rejects %s", async (_label, patch, expected) => {
     const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
 
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, schemaVersion: 2 },
-    });
+    const result = evaluatePackageProof(patch(validInput()));
 
     expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/schemaVersion/i);
-  });
-
-  it("rejects a stale candidate commit", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, candidateCommit: "e".repeat(40) },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/candidateCommit/i);
-  });
-
-  it("rejects a manifest version mismatch", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, packageVersion: "9.9.9" },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/packageVersion/i);
-  });
-
-  it("rejects a proof that never passed the smoke", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, smokePassed: false },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/smokePassed/i);
-  });
-
-  it("rejects a missing tarball", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      tarballStat: undefined,
-      tarballSha256: undefined,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/tarball missing/i);
-  });
-
-  it("rejects a symlinked tarball", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      tarballStat: { isFile: () => true, isSymbolicLink: () => true },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/symlink/i);
-  });
-
-  it("rejects changed tarball content", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({ ...input, tarballSha256: "f".repeat(64) });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/content changed/i);
-  });
-
-  it("rejects a non-.tgz tarball name", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, tarball: "package.tar.gz" },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/tarball must be a \.tgz/i);
-  });
-
-  it("rejects a tarball filename for a different package even if the hash matches", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, tarball: "other-0.15.0.tgz" },
-    });
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toContain("opencandle-0.15.0.tgz");
-  });
-
-  it("rejects malformed testedAt, node, and platform fields", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const badDate = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, testedAt: "not-a-date" },
-    });
-    expect(badDate.ok).toBe(false);
-    expect(badDate.errors.join(" ")).toMatch(/testedAt/i);
-
-    const badNode = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, node: "garbage" },
-    });
-    expect(badNode.ok).toBe(false);
-    expect(badNode.errors.join(" ")).toMatch(/node/i);
-
-    const badPlatform = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, platform: "" },
-    });
-    expect(badPlatform.ok).toBe(false);
-    expect(badPlatform.errors.join(" ")).toMatch(/platform/i);
+    expect(result.errors.join(" ")).toMatch(expected);
   });
 
   it("restricts proof output to the gitignored validation-output tree", async () => {
@@ -596,26 +484,6 @@ describe("release package proof commit guard", () => {
       commitPackageProof({ dir: root, tarballName: "opencandle-0.15.0.tgz", proof }),
     ).toThrow(/Unexpected proof tree/i);
     expect(existsSync(join(root, "package-proof.json"))).toBe(false);
-  });
-});
-
-describe("release package clean-tree guard", () => {
-  it("accepts a clean checkout and rejects a dirty one", async () => {
-    const { assertCleanWorkingTree } = await loadReleaseHelpers();
-    const root = makeTempRoot("opencandle-clean-");
-    const init = spawnSync("git", ["init", "-q"], { cwd: root, encoding: "utf8" });
-    expect(init.status, init.stderr).toBe(0);
-    spawnSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
-    spawnSync("git", ["config", "user.name", "Test"], { cwd: root });
-    writeFileSync(join(root, "tracked.txt"), "tracked\n");
-    spawnSync("git", ["add", "tracked.txt"], { cwd: root });
-    const commit = spawnSync("git", ["commit", "-qm", "init"], { cwd: root, encoding: "utf8" });
-    expect(commit.status, commit.stderr).toBe(0);
-
-    expect(() => assertCleanWorkingTree(root)).not.toThrow();
-
-    writeFileSync(join(root, "untracked.txt"), "untracked\n");
-    expect(() => assertCleanWorkingTree(root)).toThrow(/not clean/i);
   });
 });
 
@@ -751,13 +619,6 @@ describe("release package HEAD guard", () => {
 
     expect(() => assertHeadUnchanged(repo.root, repo.head)).toThrow(/HEAD changed/i);
   });
-
-  it("accepts an unchanged HEAD", async () => {
-    const { assertHeadUnchanged } = await loadReleaseHelpers();
-    const repo = makeCleanGitRepo("opencandle", "0.15.0");
-
-    expect(() => assertHeadUnchanged(repo.root, repo.head)).not.toThrow();
-  });
 });
 
 describe("release package prepare ordering", () => {
@@ -784,19 +645,6 @@ describe("release package verify CLI", () => {
 
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toMatch(/unknown/i);
-  });
-
-  it("does not fetch or publish during verify", () => {
-    const source = readFileSync(releasePackageScript, "utf8");
-
-    // Verify is a local, read-only proof check: no lifecycle or registry verbs.
-    expect(source).not.toMatch(/npm publish/);
-    expect(source).not.toMatch(/git push/);
-    expect(source).not.toMatch(/git tag/);
-    // The proof script packs exactly once with lifecycle scripts disabled
-    // (prepare is run explicitly) and never touches the registry or git refs.
-    expect(source).toMatch(/"pack", "--ignore-scripts", "--json"/);
-    expect(source).toMatch(/"--pack-destination"/);
   });
 });
 

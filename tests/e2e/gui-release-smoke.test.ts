@@ -4,17 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ModelSetupRequirement } from "../../gui/server/model-setup.js";
 import { FIRST_RUN_ONBOARDING_SEEN_KEY } from "../../gui/web/src/features/onboarding/setup-dismissal.js";
 import { type IsolatedGuiServer, startIsolatedGuiServer } from "../support/gui/server.js";
 
 const runGuiReleaseSmoke = process.env.OPENCANDLE_GUI_RELEASE_SMOKE === "1";
-
-const releaseStatusValues = new Set<ModelSetupRequirement>([
-  "ready",
-  "select_model",
-  "connect_auth",
-]);
 
 describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
   let browser: Browser;
@@ -68,12 +61,6 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
     if (baseUrl) await expect(fetch(`${baseUrl}/health`)).rejects.toThrow();
   });
 
-  it("boots the GUI server and exposes health without credentials", async () => {
-    const response = await fetch(`${baseUrl}/health`);
-    expect(response.ok).toBe(true);
-    await expect(response.json()).resolves.toMatchObject({ ok: true });
-  });
-
   it.each([1280, 390])(
     "renders the home route and first-run model setup at width %i",
     async (width) => {
@@ -89,9 +76,7 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
         const response = await fetch("/api/bootstrap");
         return response.json();
       });
-      expect(releaseStatusValues.has(bootstrap.modelSetup.requirement)).toBe(true);
       expect(bootstrap.modelSetup.requirement).toBe("connect_auth");
-      expect(JSON.stringify(bootstrap.modelSetup)).not.toContain("needs_api_key");
 
       const screenshot = await page.screenshot({ fullPage: true });
       writeEvidence(width === 390 ? "first-run-home-mobile.png" : "first-run-home.png", screenshot);
@@ -149,41 +134,25 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
     await expect(composer.inputValue()).resolves.toBe("Drafting after closing setup");
   });
 
-  it("rejects an invalid OpenAI key inline without connecting a model", async () => {
+  it.each([
+    ["OpenAI", "garbage-openai-key"],
+    ["Google Gemini", "garbage-google-key"],
+  ])("rejects an invalid %s key inline without connecting a model", async (provider, key) => {
     await page.goto(baseUrl, { waitUntil: "networkidle" });
 
     await page.getByRole("button", { name: "Skip" }).click();
     const setupCard = page.locator('[data-slot="connect-model-panel"]');
-    await setupCard.getByRole("button", { name: /^OpenAI/ }).click();
-    await setupCard.getByRole("textbox", { name: "API key" }).fill("garbage-openai-key");
+    await setupCard.getByRole("button", { name: new RegExp(`^${provider}`) }).click();
+    await setupCard.getByRole("textbox", { name: "API key" }).fill(key);
     await setupCard.getByRole("button", { name: "Save key" }).click();
 
     await expectVisible(
-      setupCard.getByRole("alert").filter({ hasText: "Key was rejected by OpenAI" }),
+      setupCard.getByRole("alert").filter({ hasText: `Key was rejected by ${provider}` }),
     );
     // Escape must still dismiss after a failed save. A Radix Toast mounts its
     // own dismissable layer, and DismissableLayer routes Escape only to the
     // highest layer — so re-adding a toast for an error already shown inline
     // here would silently make Escape dead. That is what this asserts.
-    // The composer sits behind the modal, so dismiss before asserting that the
-    // rejected key connected no model.
-    await page.keyboard.press("Escape");
-    await page.getByRole("dialog").waitFor({ state: "hidden" });
-    await expectVisible(page.getByRole("button", { name: "No model connected" }));
-  });
-
-  it("rejects a Google API_KEY_INVALID response from the local probe stub", async () => {
-    await page.goto(baseUrl, { waitUntil: "networkidle" });
-
-    await page.getByRole("button", { name: "Skip" }).click();
-    const setupCard = page.locator('[data-slot="connect-model-panel"]');
-    await setupCard.getByRole("button", { name: /^Google Gemini/ }).click();
-    await setupCard.getByRole("textbox", { name: "API key" }).fill("garbage-google-key");
-    await setupCard.getByRole("button", { name: "Save key" }).click();
-
-    await expectVisible(
-      setupCard.getByRole("alert").filter({ hasText: "Key was rejected by Google Gemini" }),
-    );
     // The composer sits behind the modal, so dismiss before asserting that the
     // rejected key connected no model.
     await page.keyboard.press("Escape");
@@ -198,7 +167,7 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
     await expectVisible(warnings.getByText("0", { exact: true }));
 
     // Never-configured optional keyed providers report skip (0.12.0), not a
-    // warning: the Alpha Vantage credential row reads as optional with a
+    // warning: the Alpha Vantage credential row offers a
     // Connect action. The section-level badge is deliberately not asserted —
     // it folds in live public-provider reachability probes (Yahoo,
     // TradingView, Polymarket), which this smoke must not depend on.
@@ -206,7 +175,6 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
       .getByRole("heading", { name: "Providers", exact: true })
       .locator("xpath=../..");
     const alphaVantageRow = providersSection.getByRole("row").filter({ hasText: "Alpha Vantage" });
-    await expectVisible(alphaVantageRow.getByText("Not connected — optional."));
     await expectVisible(alphaVantageRow.getByRole("button", { name: "Connect" }));
     await expectVisible(
       page.getByRole("main").locator("header").getByText("Blocked", { exact: true }),

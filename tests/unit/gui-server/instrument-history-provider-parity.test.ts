@@ -129,6 +129,5 @@ describe("instrument history provider parity", () => {
     expect(snapshot.bars[0]).toMatchObject({
       time: Date.UTC(2026, 6, 16, 14, 35) / 1_000,
     });
-    expect(Number.isFinite(snapshot.bars[0]?.time)).toBe(true);
   });
 });

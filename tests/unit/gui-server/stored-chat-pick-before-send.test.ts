@@ -1,17 +1,3 @@
-/**
- * HTTP integration proof for issue #386: a message sent while a stored chat's
- * model change is still pending (for example while it waits out a crashed
- * process's writer lock) goes after the change. It runs on the picked model
- * when the change lands, and is not sent when the change fails, so the reply
- * never comes from the model the user just switched away from.
- *
- * Boundary: the same as stored-chat-model-change-admission.test.ts: a real
- * `node:http` server around `createHttpRequestHandler`, the real model-setup
- * controller and run registry, and real Pi `SessionManager`s. The seams are a
- * fake model turn and a one-shot gate that holds the next writer-lock
- * acquisition (the model change's) open.
- */
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";

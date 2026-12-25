@@ -22,28 +22,12 @@ const LOCAL_REPORT = {
 };
 
 function hostedActions() {
-  const calls: string[] = [];
   return {
-    calls,
-    actions: {
-      exportData: vi.fn(async () => {
-        calls.push("export");
-        return { archive: "{}" };
-      }),
-      importData: vi.fn(async () => {
-        calls.push("import");
-      }),
-      clearSecrets: vi.fn(async () => {
-        calls.push("clear_secrets");
-      }),
-      clearAll: vi.fn(async () => {
-        calls.push("clear_all");
-      }),
-      installUpdate: vi.fn(async () => {
-        calls.push("install_update");
-        return true;
-      }),
-    },
+    exportData: vi.fn(async () => ({ archive: "{}" })),
+    importData: vi.fn(async () => {}),
+    clearSecrets: vi.fn(async () => {}),
+    clearAll: vi.fn(async () => {}),
+    installUpdate: vi.fn(async () => true),
   };
 }
 
@@ -89,7 +73,7 @@ describe("DataSection", () => {
   }
 
   it("carries the hosted data actions with the destructive rows last", async () => {
-    const { actions } = hostedActions();
+    const actions = hostedActions();
     await render({ kind: "hosted", hostedData: actions });
 
     const text = container.textContent ?? "";
@@ -105,7 +89,7 @@ describe("DataSection", () => {
   });
 
   it("offers the install update row only while an update is waiting", async () => {
-    const { actions } = hostedActions();
+    const actions = hostedActions();
     Object.defineProperty(navigator, "serviceWorker", {
       configurable: true,
       value: Object.assign(new EventTarget(), {
@@ -152,7 +136,7 @@ describe("DataSection", () => {
   });
 
   it("requires the typed word before clearing everything", async () => {
-    const { actions } = hostedActions();
+    const actions = hostedActions();
     await render({ kind: "hosted", hostedData: actions });
 
     await act(async () => buttonByText(container, "Clear all")?.click());
@@ -171,7 +155,7 @@ describe("DataSection", () => {
   });
 
   it("confirms clearing secrets without a typed word", async () => {
-    const { actions } = hostedActions();
+    const actions = hostedActions();
     await render({ kind: "hosted", hostedData: actions });
 
     await act(async () => buttonByText(container, "Clear secrets")?.click());
@@ -187,7 +171,7 @@ describe("DataSection", () => {
   });
 
   it("disables every mutating row while the tab cannot act, but keeps export", async () => {
-    const { actions } = hostedActions();
+    const actions = hostedActions();
     await render({ kind: "hosted", hostedData: actions }, { role: "offline" });
 
     for (const label of ["Import", "Clear secrets", "Clear all"]) {

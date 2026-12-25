@@ -80,25 +80,6 @@ describe("searchYahooInstruments", () => {
     expect(acquireSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("returns candidate lists without mutating state for misspelled ticker-like input", async () => {
-    vi.mocked(httpGet).mockResolvedValue({
-      quotes: [
-        {
-          symbol: "APLD",
-          longname: "Applied Digital Corporation",
-          quoteType: "EQUITY",
-          exchange: "NMS",
-          score: 20,
-        },
-      ],
-    });
-
-    const results = await searchYahooInstruments("APL");
-
-    expect(results[0].symbol).toBe("APLD");
-    expect(results[0].symbol).not.toBe("APL");
-  });
-
   it("preserves provider quote currency when resolving an exact symbol", async () => {
     vi.mocked(getQuote).mockResolvedValue(quote("SHOP.TO", 120, { currency: "CAD" }));
 

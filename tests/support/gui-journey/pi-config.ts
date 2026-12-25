@@ -17,14 +17,6 @@ export const GUI_JOURNEY_API_KEY = "test-gui-journey-key";
 /** Optional second fixture model, for journeys that switch models per session. */
 export const GUI_JOURNEY_SECOND_MODEL_ID = "oc-gui-journey-model-b";
 
-export interface GuiJourneyPaths {
-  root: string;
-  home: string;
-  openCandleHome: string;
-  agentDir: string;
-  sessionDir: string;
-}
-
 export function writeModelRuntimeConfig(options: {
   agentDir: string;
   modelBaseUrl: string;

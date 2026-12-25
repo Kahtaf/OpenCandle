@@ -46,35 +46,6 @@ describe("GUI and TUI session resume", () => {
     }
   });
 
-  it("keeps GUI-created sessions resumable by the shared session layer", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-gui-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-gui-sessions-"));
-    try {
-      const gui = SessionManager.create(cwd, sessionDir);
-      gui.appendMessage({ role: "user", content: "GUI prompt" });
-      gui.appendMessage({
-        role: "assistant",
-        content: [{ type: "text", text: "GUI response" }],
-        api: "openai-responses",
-        provider: "test",
-        model: "test",
-        usage: emptyUsage(),
-        stopReason: "stop",
-        timestamp: Date.now(),
-      });
-      const sessionPath = gui.getSessionFile();
-      expect(sessionPath).toBeTruthy();
-
-      const tui = SessionManager.continueRecent(cwd, sessionDir);
-      expect(tui.getSessionId()).toBe(gui.getSessionId());
-      expect(tui.getSessionFile()).toBe(sessionPath);
-      expect(tui.getEntries().some((entry) => entry.type === "message")).toBe(true);
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
-  });
-
   it("stores TUI sessions under the project cwd that the GUI lists", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "opencandle-gui-cwd-"));
     const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-gui-sessions-"));

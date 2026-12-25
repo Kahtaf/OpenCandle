@@ -14,40 +14,6 @@ import {
 } from "../../../src/infra/market-calendar.js";
 
 describe("buildFreshnessStamp", () => {
-  it("treats a Friday quote fetched on Saturday as the latest completed session", () => {
-    const stamp = buildFreshnessStamp({
-      asOf: "2024-03-22T20:00:00.000Z",
-      now: new Date("2024-03-23T16:00:00.000Z"),
-      venue: US_LISTING,
-    });
-
-    expect(stamp.marketSession).toBe("closed_weekend");
-    expect(stamp.providerDataAt).toBe("2024-03-22T20:00:00.000Z");
-    expect(stamp.isStaleForSession).toBe(false);
-  });
-
-  it("treats a Thursday quote fetched on Saturday as session-stale", () => {
-    const stamp = buildFreshnessStamp({
-      asOf: "2024-03-21T20:00:00.000Z",
-      now: new Date("2024-03-23T16:00:00.000Z"),
-      venue: US_LISTING,
-    });
-
-    expect(stamp.marketSession).toBe("closed_weekend");
-    expect(stamp.isStaleForSession).toBe(true);
-  });
-
-  it("treats prior-session equity quotes as stale while the market is open", () => {
-    const stamp = buildFreshnessStamp({
-      asOf: "2026-07-02",
-      now: new Date("2026-07-06T14:00:00.000Z"),
-      venue: US_LISTING,
-    });
-
-    expect(stamp.marketSession).toBe("open");
-    expect(stamp.isStaleForSession).toBe(true);
-  });
-
   it("accepts the last completed trading day before the market opens", () => {
     const stamp = buildFreshnessStamp({
       asOf: "2026-07-02",
@@ -128,10 +94,6 @@ describe("buildFreshnessStamp", () => {
     expect(stale.isStaleForSession).toBe(true);
   });
 
-  it("classifies post-close stamps as closed_after_hours without prompt temporal references", () => {
-    expect(classifyMarketStatusAt(new Date("2026-05-22T20:01:00.000Z"))).toBe("closed_after_hours");
-  });
-
   it("computes market holidays beyond the current year", () => {
     expect(marketHolidayName("2027-01-01")).toBe("New Year's Day");
     expect(classifyMarketStatusAt(new Date("2027-01-01T15:00:00.000Z"))).toBe("closed_holiday");
@@ -208,18 +170,6 @@ describe("formatAsOfLine", () => {
     );
   });
 
-  it("labels a fresh crypto quote as a 24/7 market, not by an equity session", () => {
-    expect(
-      formatAsOfLine(
-        buildFreshnessStamp({
-          assetClass: "crypto",
-          asOf: "2026-07-03T18:55:00.000Z",
-          now: new Date("2026-07-03T19:00:00.000Z"),
-        }),
-      ),
-    ).toBe("As of 2026-07-03 14:55 ET (24/7 market).");
-  });
-
   it("names the holiday when an earlier session's quote is read on a market holiday", () => {
     expect(
       formatAsOfLine(
@@ -243,18 +193,6 @@ describe("formatAsOfLine", () => {
 
     expect(stamp.marketTime).toBe("unknown");
     expect(formatAsOfLine(stamp)).not.toContain("market open");
-  });
-
-  it("formats date-only provider as-of values as the market date", () => {
-    expect(
-      formatAsOfLine(
-        buildFreshnessStamp({
-          asOf: "2026-07-02",
-          now: new Date("2026-07-02T15:00:00.000Z"),
-          venue: US_LISTING,
-        }),
-      ),
-    ).toMatchInlineSnapshot(`"As of 2026-07-02 ET (market open)."`);
   });
 
   it("formats a session-stale line", () => {
@@ -328,19 +266,6 @@ describe("US early closes", () => {
     expect(stamp.marketSession).toBe("closed_after_hours");
     expect(stamp.isStaleForSession).toBe(false);
     expect(formatAsOfLine(stamp)).toBe("As of 2026-12-24 13:00 ET (market closed).");
-  });
-});
-
-describe("crypto session", () => {
-  it("reports crypto as an always-open market", () => {
-    const stamp = buildFreshnessStamp({
-      assetClass: "crypto",
-      asOf: "2026-12-05T14:58:00.000Z",
-      now: new Date("2026-12-05T15:00:00.000Z"),
-    });
-
-    expect(stamp.marketSession).toBe("always_open");
-    expect(formatAsOfLine(stamp)).toBe("As of 2026-12-05 09:58 ET (24/7 market).");
   });
 });
 

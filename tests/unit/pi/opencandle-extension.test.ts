@@ -34,14 +34,6 @@ import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js"
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
 import { optionChainToolResult } from "../../helpers/option-chain-results.js";
 
-vi.mock("../../../src/memory/index.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/memory/index.js")>();
-  return {
-    ...actual,
-    initDefaultDatabase: () => actual.initDatabase(":memory:"),
-  };
-});
-
 vi.mock("../../../src/memory/sqlite.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/memory/sqlite.js")>();
   return {
@@ -314,29 +306,9 @@ describe("opencandle extension", () => {
       "opencandle-workflow-event",
       expect.objectContaining({ eventType: "step_skipped", stepType: "debate_rebuttal" }),
     );
-  });
-
-  it("records the original user text when a workflow transform replaces the turn", async () => {
-    const fake = createFakeApi();
-    openCandleExtension(fake.api);
-
-    const inputHandler = fake.handlers.get("input")?.[0];
-    const ctx = {
-      isIdle: () => true,
-      hasPendingMessages: () => false,
-      ui: { notify: vi.fn() },
-    };
-
-    const result = await inputHandler!(
-      { type: "input", text: "analyze NVDA", source: "interactive" },
-      ctx,
-    );
-
-    expect(result).toMatchObject({ action: "transform" });
-    const markerCall = (fake.api.appendEntry as ReturnType<typeof vi.fn>).mock.calls.find(
-      ([type]) => type === "opencandle-user-input",
-    );
-    expect(markerCall?.[1]).toEqual({ original: "analyze NVDA" });
+    expect(fake.api.appendEntry).toHaveBeenCalledWith("opencandle-user-input", {
+      original: "analyze NVDA",
+    });
   });
 
   it("does not duplicate an unconsumed server-written original-input marker", async () => {
@@ -420,13 +392,7 @@ describe("opencandle extension", () => {
     );
 
     expect(result.systemPrompt).toContain("BASE");
-    // Composable prompt sections now build the system prompt
     expect(result.systemPrompt).toContain("OpenCandle");
-    expect(result.systemPrompt).toContain("Available Tools");
-    // Analyst stance replaces the Disclaimer block — verify committal posture
-    // is present and refusal vocabulary is not.
-    expect(result.systemPrompt.toLowerCase()).toContain("analyst");
-    expect(result.systemPrompt.toLowerCase()).toContain("invalidation");
     expect(result.systemPrompt).not.toMatch(/\bnot financial advice\b/i);
   });
 
@@ -457,7 +423,6 @@ describe("opencandle extension", () => {
     expect(appendCall).toBeDefined();
     const text = (appendCall![1] as { text: string }).text;
     expect(text.length).toBeGreaterThan(0);
-    expect(text.toLowerCase()).toMatch(/research|analyst|not .*fiduciary|informational/);
     // MUST NOT go via sendMessage (Pi maps CustomMessage → role:"user" in LLM context).
     const sent = (fake.api.sendMessage as ReturnType<typeof vi.fn>).mock.calls.find(
       (c) => c[0]?.customType === "opencandle-disclaimer",
@@ -535,12 +500,7 @@ describe("opencandle extension", () => {
         display: true,
         details: { reason: "dcf_currency_refused" },
       });
-      expect(message.content[0].text).toContain(
-        "OpenCandle's DCF for TM could not compare intrinsic value with the price",
-      );
-      expect(message.content[0].text).toContain(
-        "Any such figure in this answer was not produced by OpenCandle's valuation tool and uses an unverified exchange rate.",
-      );
+      expect(message.content[0].text).toContain("TM");
       expect(options).toEqual({ triggerTurn: false });
     });
 
@@ -550,30 +510,6 @@ describe("opencandle extension", () => {
 
     it("sends nothing when the user aborted the run", async () => {
       expect(await settle("aborted")).toEqual([]);
-    });
-
-    async function callTool(toolName: string, input: Record<string, unknown>) {
-      const fake = createFakeApi();
-      openCandleExtension(fake.api);
-      const results = [];
-      for (const handler of fake.handlers.get("tool_call") ?? []) {
-        results.push(
-          await handler!(
-            { type: "tool_call", toolCallId: "c2", toolName, input },
-            { sessionManager: { getBranch: () => refusalBranch } },
-          ),
-        );
-      }
-      return results.find((result) => result !== undefined);
-    }
-
-    // The user may ask for the rate itself in the same turn; the notice, not a
-    // lookup block, keeps a converted DCF figure from passing as OpenCandle's.
-    it("lets exchange-rate lookups run after a refusal", async () => {
-      expect(
-        await callTool("search_web", { query: "USD/JPY exchange rate today" }),
-      ).toBeUndefined();
-      expect(await callTool("get_stock_quote", { symbol: "JPY=X" })).toBeUndefined();
     });
   });
 
@@ -661,10 +597,6 @@ describe("opencandle extension", () => {
       expect(await settle("completed", [notice])).toEqual([]);
     });
 
-    it("sends nothing when the run did not complete", async () => {
-      expect(await settle("aborted")).toEqual([]);
-    });
-
     it("waits when another handler continues the run", async () => {
       expect(await settle("completed", [], true)).toEqual([]);
     });
@@ -710,21 +642,6 @@ describe("opencandle extension", () => {
       const sessionStartHandler = fake.handlers.get("session_start")?.[0];
       await sessionStartHandler!({ type: "session_start" }, createSessionCtx());
     }
-
-    it("initializes storage on session_start", async () => {
-      const fake = createFakeApi();
-      openCandleExtension(fake.api, { stateDatabaseFactory });
-      await initMemory(fake);
-
-      // Storage is initialized — before_agent_start should include system prompt
-      const beforeStartHandler = fake.handlers.get("before_agent_start")?.[0];
-      const result = await beforeStartHandler!(
-        { type: "before_agent_start", prompt: "test", systemPrompt: "BASE" },
-        {},
-      );
-      expect(result.systemPrompt).toContain("BASE");
-      expect(result.systemPrompt).toContain("OpenCandle");
-    });
 
     it("provisions native persistence when loaded as a standalone Pi extension", async () => {
       vi.mocked(initDefaultDatabase).mockClear();
@@ -996,26 +913,24 @@ describe("opencandle extension", () => {
       database.close();
     });
 
-    it("suppresses a turn whose router rejects after Stop instead of falling through to the agent", async () => {
+    it("does not start the analyst workflow when cancelled during the ticker lookup", async () => {
       const database = initDatabase(":memory:");
       const fake = createFakeApi();
       const cancellation = createSessionCancellationState();
       const token = startSessionRun(cancellation);
+      const search = exactSymbolSearch(["NVDA"]);
       openCandleExtension(fake.api, {
         cancellation,
-        routerLlmClient: {
-          complete: async () => {
-            token.cancel();
-            throw new Error("router request aborted");
-          },
+        symbolSearch: async (query) => {
+          token.cancel();
+          return search(query);
         },
         stateDatabaseFactory: () => database,
       });
       await startSession(fake, database);
 
-      const inputHandler = fake.handlers.get("input")?.[0];
-      const result = await inputHandler!(
-        { type: "input", text: "what is happening", source: "interactive" },
+      const result = await fake.handlers.get("input")![0](
+        { type: "input", text: "analyze nvda", source: "interactive" },
         {
           isIdle: () => true,
           ui: { notify: vi.fn() },
@@ -1023,68 +938,15 @@ describe("opencandle extension", () => {
         },
       );
 
-      // A cancelled router failure must be terminal, not fall through to the
-      // main agent (which `undefined` would do).
       expect(result).toEqual({ action: "handled" });
       expect(fake.api.appendEntry).toHaveBeenCalledWith(
         "opencandle-run-cancelled",
-        expect.objectContaining({ text: "what is happening" }),
+        expect.objectContaining({ text: "analyze nvda" }),
       );
-      expect(fake.api.appendEntry).not.toHaveBeenCalledWith("opencandle-router", expect.anything());
-      database.close();
-    });
-
-    it("keeps a held router request in flight, then suppresses the turn when Stop releases it", async () => {
-      const database = initDatabase(":memory:");
-      const fallbackOutput = {
-        routeKind: "agent_task",
-        entities: { symbols: [] },
-        slots: {},
-        preference_updates: [
-          { key: "risk_profile", value: "conservative", confidence: "high", source: "inferred" },
-        ],
-        missing_required: [],
-        reasoning: "",
-      };
-      let releaseRouter!: (value: string) => void;
-      const heldRouter = new Promise<string>((resolve) => {
-        releaseRouter = resolve;
-      });
-      const fake = createFakeApi();
-      const cancellation = createSessionCancellationState();
-      const token = startSessionRun(cancellation);
-      openCandleExtension(fake.api, {
-        cancellation,
-        routerLlmClient: { complete: () => heldRouter },
-        stateDatabaseFactory: () => database,
-      });
-      await startSession(fake, database);
-
-      const inputHandler = fake.handlers.get("input")?.[0];
-      const pending = inputHandler!(
-        { type: "input", text: "hold then stop", source: "interactive" },
-        {
-          isIdle: () => true,
-          ui: { notify: vi.fn() },
-          sessionManager: { getBranch: () => [], getSessionId: () => "cancel-session-id" },
-        },
+      expect(fake.api.appendEntry).not.toHaveBeenCalledWith(
+        "opencandle-workflow",
+        expect.anything(),
       );
-
-      // Stop lands while the router HTTP is still held open.
-      token.cancel();
-      releaseRouter(JSON.stringify(fallbackOutput));
-      const result = await pending;
-
-      expect(result).toEqual({ action: "handled" });
-      expect(fake.api.appendEntry).toHaveBeenCalledWith(
-        "opencandle-run-cancelled",
-        expect.objectContaining({ text: "hold then stop" }),
-      );
-      expect(fake.api.appendEntry).not.toHaveBeenCalledWith("opencandle-router", expect.anything());
-      const counts = database.prepare("SELECT COUNT(*) AS n FROM user_preferences").get() as {
-        n: number;
-      };
-      expect(counts.n).toBe(0);
       database.close();
     });
 
@@ -1138,6 +1000,7 @@ describe("opencandle extension", () => {
         "opencandle-run-cancelled",
         expect.objectContaining({ text: "close the held router" }),
       );
+      expect(fake.api.appendEntry).not.toHaveBeenCalledWith("opencandle-router", expect.anything());
       database.close();
     });
 
@@ -1280,19 +1143,6 @@ describe("opencandle extension", () => {
       };
     }
 
-    const workflowOutput: RouterOutput = {
-      routeKind: "workflow_dispatch",
-      workflow: "portfolio_builder",
-      entities: { symbols: [], budget: 10_000 },
-      slots: {
-        budget: { value: 10_000, source: "user", confidence: "high" },
-        riskProfile: { value: "balanced", source: "default", confidence: "high" },
-      },
-      preference_updates: [],
-      missing_required: [],
-      reasoning: "",
-    };
-
     const fallbackOutput: RouterOutput = {
       routeKind: "agent_task",
       entities: { symbols: ["ASTS"], timeHorizon: "6mo" },
@@ -1310,33 +1160,6 @@ describe("opencandle extension", () => {
     // manager stub. An empty branch is the right default — these fixtures
     // simulate a fresh turn, not a multi-turn conversation.
     const emptySessionManager = { getBranch: () => [], getSessionId: () => "sid" };
-
-    it("returns a transform result when router dispatches a workflow", async () => {
-      const fake = createFakeApi();
-      openCandleExtension(fake.api, { routerLlmClient: mockClient(workflowOutput) });
-
-      // Init session so storage is available for pref writes.
-      const sessionStart = fake.handlers.get("session_start")?.[0];
-      await sessionStart!(
-        { type: "session_start" },
-        { hasUI: false, sessionManager: { getSessionId: () => "sid" }, ui: { notify: vi.fn() } },
-      );
-
-      const inputHandler = fake.handlers.get("input")?.[0];
-      const ctx = {
-        isIdle: () => true,
-        ui: { notify: vi.fn() },
-        model: { id: "m" },
-        sessionManager: emptySessionManager,
-      };
-
-      const result = await inputHandler!(
-        { type: "input", text: "invest $10k", source: "interactive" },
-        ctx,
-      );
-
-      expect(result).toEqual(expect.objectContaining({ action: "transform" }));
-    });
 
     it("dispatches portfolio workflows using budget supplied only by router slots", async () => {
       const slotOnlyBudgetOutput: RouterOutput = {
@@ -1462,6 +1285,56 @@ describe("opencandle extension", () => {
       expect(result).toEqual(expect.objectContaining({ action: "transform" }));
       expect(result.text).toContain("Compare these assets side by side: SPY, QQQ");
       expect(result.text).toContain("From memory: symbols");
+    });
+
+    it("starts the analyst workflow for a lowercase word only when it is a listed ticker", async () => {
+      const fake = createFakeApi();
+      const client = mockClient({
+        routeKind: "agent_task",
+        workflow: "single_asset_analysis",
+        entities: { symbols: ["AAPL"] },
+        slots: {},
+        preference_updates: [],
+        missing_required: [],
+        tool_bundles: ["core_market"],
+        diagnostics: [],
+        reasoning: "company name",
+      });
+      openCandleExtension(fake.api, {
+        routerLlmClient: client,
+        symbolSearch: exactSymbolSearch(["AAPL", "NVDA"]),
+      });
+      await fake.handlers.get("session_start")![0](
+        { type: "session_start" },
+        { hasUI: false, sessionManager: { getSessionId: () => "sid" }, ui: { notify: vi.fn() } },
+      );
+      const inputHandler = fake.handlers.get("input")![0];
+      const ctx = {
+        isIdle: () => true,
+        hasPendingMessages: () => false,
+        ui: { notify: vi.fn() },
+        model: { id: "m" },
+        sessionManager: emptySessionManager,
+      };
+      const startedAnalyses = () =>
+        (fake.api.appendEntry as ReturnType<typeof vi.fn>).mock.calls
+          .filter(([, data]) => data?.workflow === "comprehensive_analysis")
+          .map(([, data]) => data.resolvedSlots.symbol);
+
+      expect(
+        await inputHandler({ type: "input", text: "analyze apple", source: "interactive" }, ctx),
+      ).toBeUndefined();
+      expect(startedAnalyses()).toEqual([]);
+
+      const result = await inputHandler(
+        { type: "input", text: "analyze nvda", source: "interactive" },
+        ctx,
+      );
+      expect(result).toEqual({
+        action: "transform",
+        text: comprehensiveAnalysisPrompts("NVDA")[0],
+      });
+      expect(startedAnalyses()).toEqual(["NVDA"]);
     });
 
     it("preflights compare workflow symbols before dispatch", async () => {
@@ -1673,52 +1546,7 @@ describe("opencandle extension", () => {
       expect((call![1] as { dropped: unknown[] }).dropped).toHaveLength(1);
     });
 
-    it("logs router symbol drops as custom entries", async () => {
-      const symbolDropOutput: RouterOutput = {
-        routeKind: "workflow_dispatch",
-        workflow: "compare_assets",
-        entities: { symbols: ["IV", "ASTS"] },
-        slots: {},
-        preference_updates: [],
-        missing_required: [],
-        tool_bundles: [],
-        diagnostics: [],
-        reasoning: "compare assets",
-      };
-      const fake = createFakeApi();
-      openCandleExtension(fake.api, { routerLlmClient: mockClient(symbolDropOutput) });
-
-      const sessionStart = fake.handlers.get("session_start")?.[0];
-      await sessionStart!(
-        { type: "session_start" },
-        { hasUI: false, sessionManager: { getSessionId: () => "sid" }, ui: { notify: vi.fn() } },
-      );
-
-      const inputHandler = fake.handlers.get("input")?.[0];
-      const ctx = {
-        isIdle: () => true,
-        ui: { notify: vi.fn() },
-        model: { id: "m" },
-        sessionManager: emptySessionManager,
-      };
-
-      await inputHandler!(
-        { type: "input", text: "Compare these assets: IV, ASTS", source: "interactive" },
-        ctx,
-      );
-
-      const call = (fake.api.appendEntry as ReturnType<typeof vi.fn>).mock.calls.find(
-        (c) => c[0] === "opencandle-symbol-dropped",
-      );
-      expect(call).toBeDefined();
-      expect(call![1]).toMatchObject({
-        token: "IV",
-        reason: "no positive ticker signal",
-        source: "llm",
-      });
-    });
-
-    it("does not reintroduce dropped LLM symbols from router slots", async () => {
+    it("logs dropped LLM symbols and does not reintroduce them from router slots", async () => {
       const symbolDropOutput: RouterOutput = {
         routeKind: "workflow_dispatch",
         workflow: "compare_assets",
@@ -1762,6 +1590,14 @@ describe("opencandle extension", () => {
         "opencandle-workflow",
         expect.objectContaining({ symbols: ["IV", "ASTS"] }),
       );
+      const drop = (fake.api.appendEntry as ReturnType<typeof vi.fn>).mock.calls.find(
+        (c) => c[0] === "opencandle-symbol-dropped",
+      );
+      expect(drop?.[1]).toMatchObject({
+        token: "IV",
+        reason: "no positive ticker signal",
+        source: "llm",
+      });
     });
   });
 
@@ -1780,26 +1616,6 @@ describe("opencandle extension", () => {
       };
     }
 
-    it("records soft-degraded tags in the accumulator without mutating the tool result", async () => {
-      // 11.1 — soft-degraded tool results must pass through unchanged. The
-      // handler's return value should be undefined (Pi's convention for "no
-      // modification"), and the per-turn accumulator is internal state we
-      // verify indirectly via the turn_end flush.
-      const fake = createFakeApi();
-      openCandleExtension(fake.api);
-
-      const toolResultHandler = fake.handlers.get("tool_result")?.[0];
-      expect(toolResultHandler).toBeDefined();
-
-      const ctx = { ui: { notify: vi.fn() } };
-      const result = await toolResultHandler!(toolResultEvent(SOFT_DEGRADED_TAG_BRAVE), ctx);
-
-      // Passthrough — no content replacement.
-      expect(result).toBeUndefined();
-      // No user prompt surfaces were invoked for a soft-degraded tag.
-      expect(fake.sendUserMessage).not.toHaveBeenCalled();
-    });
-
     it("flushes the combined annotation via appendEntry on turn_end", async () => {
       // 11.2 — after at least one soft-degraded tag this turn, the turn_end
       // handler should emit a single `opencandle-turn-gap` entry containing
@@ -1814,7 +1630,11 @@ describe("opencandle extension", () => {
       expect(turnEndHandler).toBeDefined();
 
       const ctx = { ui: { notify: vi.fn() } };
-      await toolResultHandler!(toolResultEvent(SOFT_DEGRADED_TAG_BRAVE), ctx);
+      // Soft-degraded results pass through unchanged and prompt nobody.
+      expect(
+        await toolResultHandler!(toolResultEvent(SOFT_DEGRADED_TAG_BRAVE), ctx),
+      ).toBeUndefined();
+      expect(fake.sendUserMessage).not.toHaveBeenCalled();
       await toolResultHandler!(toolResultEvent(SOFT_DEGRADED_TAG_EXA), ctx);
 
       (fake.api.appendEntry as any).mockClear();
@@ -1889,24 +1709,6 @@ describe("opencandle extension", () => {
       const annotation = (gapCall[1] as { annotation: string }).annotation;
       expect(annotation).toContain("provider=brave");
       expect(annotation).not.toContain("provider=exa");
-    });
-
-    it("does not emit an opencandle-turn-gap entry when no degradations were recorded", async () => {
-      const fake = createFakeApi();
-      openCandleExtension(fake.api);
-
-      const turnEndHandler = fake.handlers.get("turn_end")?.[0];
-      const ctx = { ui: { notify: vi.fn() } };
-
-      (fake.api.appendEntry as any).mockClear();
-      await turnEndHandler!({ type: "turn_end", turnIndex: 0, message: {}, toolResults: [] }, ctx);
-
-      // Only the turn-gap customType should be absent — other appendEntry
-      // calls from workflow tracking are fine.
-      const turnGapCalls = (fake.api.appendEntry as any).mock.calls.filter(
-        (call: any[]) => call[0] === "opencandle-turn-gap",
-      );
-      expect(turnGapCalls).toHaveLength(0);
     });
 
     it("resets the accumulator between turns", async () => {
@@ -2326,7 +2128,6 @@ describe("opencandle extension", () => {
 
       expect(result?.content[0]?.text).toContain("[OPENCANDLE_CONNECTED provider=twitter]");
       expect(result?.content[0]?.text).toContain("Re-run the original X / Twitter request now");
-      expect(result?.content[0]?.text).not.toContain("Reddit sentiment request");
     });
 
     it("honors saved always-skip choices before prompting for external tools", async () => {

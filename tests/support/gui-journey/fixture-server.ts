@@ -8,9 +8,8 @@ import type { AddressInfo } from "node:net";
  * The child `gui/server/server.ts` process never talks to the real internet:
  * its fetch guard rewrites recognized external data/tool URLs to `/fixture/*`
  * paths on this server. It serves only external HTTP payloads the real product
- * would otherwise fetch (Yahoo quote/search, Ticker Line sparkline, Google
- * Fonts CSS), so failures here are journey failures rather than silent
- * network dependence.
+ * would otherwise fetch (Yahoo quote/search, Ticker Line sparkline), so
+ * failures here are journey failures rather than silent network dependence.
  */
 
 export interface FixtureRequest {
@@ -159,10 +158,6 @@ function handle(
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
   requests.push({ method: req.method ?? "GET", path: url.pathname, query: url.search });
 
-  if (url.pathname.startsWith("/fixture/fonts")) {
-    write(res, 200, "text/css; charset=utf-8", FONT_CSS);
-    return;
-  }
   if (url.pathname.startsWith("/fixture/ticker-line/sparkline")) {
     writeJson(res, 200, {
       dataAsOf: new Date().toISOString(),
@@ -212,10 +207,6 @@ function handle(
   }
   writeJson(res, 404, { error: `No fixture for ${req.method} ${url.pathname}` });
 }
-
-const FONT_CSS = `/* fixture fonts */
-@font-face { font-family: "Inter"; src: local("Arial"); font-display: swap; }
-`;
 
 function write(res: ServerResponse, status: number, contentType: string, body: string): void {
   res.writeHead(status, { "content-type": contentType });

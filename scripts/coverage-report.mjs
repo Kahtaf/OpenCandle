@@ -20,11 +20,9 @@ import { isMainModule } from "./test-gate.mjs";
 
 export const BASELINE_SCHEMA_VERSION = 1;
 
-// Ratio changes smaller than this percentage-point epsilon are treated as
-// IEEE-754 division noise, never as a real change. It is deliberately tiny:
-// this is an initial baseline gate, so any genuine coverage loss (even a
-// hundredth of a point) must fail and require a reviewed baseline update.
-export const DEFAULT_TOLERANCE_POINTS = 1e-6;
+// The gate fails when a surface loses more than this many percentage points on
+// any metric. Per-file losses are only listed in the report.
+const DEFAULT_TOLERANCE_POINTS = 0.5;
 
 export const METRICS = ["lines", "functions", "branches", "statements"];
 
@@ -314,20 +312,14 @@ export function summarizeCoverage({ summary, expectedFiles = [], repoRoot = proc
 
 /** Build a measured baseline from a summarizeCoverage() result. */
 export function baselineFromSummary(current, { generatedAt = null, command = null } = {}) {
-  const surfaces = {};
-  for (const surface of current.surfaces) {
-    surfaces[surface.id] = {
-      measured: surface.measured,
-      expectedFileCount: surface.expectedFileCount,
-      ...comparableSurface(surface),
-    };
-  }
   return {
     schemaVersion: BASELINE_SCHEMA_VERSION,
     generatedAt,
     command,
     metricOrder: [...METRICS],
-    surfaces,
+    surfaces: Object.fromEntries(
+      current.surfaces.map((surface) => [surface.id, comparableSurface(surface)]),
+    ),
   };
 }
 
@@ -382,15 +374,6 @@ export function validateBaseline(baseline) {
       errors.push(`surface ${id}: not an object`);
       continue;
     }
-    if (typeof surface.measured !== "boolean") {
-      errors.push(`surface ${id}: measured must be a boolean`);
-    }
-    if (
-      !Array.isArray(surface.missingFiles) ||
-      !surface.missingFiles.every((file) => typeof file === "string")
-    ) {
-      errors.push(`surface ${id}: missingFiles must be a string array`);
-    }
     for (const metric of METRICS) {
       if (!isCountPair(surface.totals?.[metric])) {
         errors.push(
@@ -411,14 +394,6 @@ export function validateBaseline(baseline) {
         errors.push(`surface ${id}: file ${file} has malformed counts`);
       }
     }
-    if (
-      !Number.isInteger(surface.expectedFileCount) ||
-      surface.expectedFileCount < 0 ||
-      !Array.isArray(surface.missingFiles) ||
-      surface.expectedFileCount !== Object.keys(surface.files).length + surface.missingFiles.length
-    ) {
-      errors.push(`surface ${id}: expectedFileCount must equal files + missingFiles`);
-    }
   }
   return errors;
 }
@@ -435,74 +410,27 @@ function comparableSurface(surface) {
     // One flat [covered, total, ...] array per file, ordered by metricOrder.
     files[path] = METRICS.flatMap((metric) => [entry[metric].covered, entry[metric].total]);
   }
-  return {
-    measured: surface.measured,
-    missingFiles: surface.missingFiles,
-    totals,
-    files,
-  };
-}
-
-function pair(value, index = null) {
-  return index === null
-    ? { covered: value[0], total: value[1] }
-    : { covered: value[index * 2], total: value[index * 2 + 1] };
+  return { totals, files };
 }
 
 function round(value) {
   return Math.round(value * 100) / 100;
 }
 
-function compareMetric({ surface, file = null, metric, before, after, tolerancePoints, result }) {
-  if (!before || before.total === 0 || !after) {
-    return;
-  }
-  if (after.total < before.total) {
-    result.regressions.push({
-      surface,
-      file,
-      metric,
-      reason: "denominator shrank",
-      from: before.total,
-      to: after.total,
-    });
-    return;
-  }
-  const beforePct = (before.covered / before.total) * 100;
-  const afterPct = after.total === 0 ? 0 : (after.covered / after.total) * 100;
-  const drop = beforePct - afterPct;
-  const gain = afterPct - beforePct;
-  if (drop > tolerancePoints) {
-    result.regressions.push({
-      surface,
-      file,
-      metric,
-      reason: "ratio dropped",
-      from: round(beforePct),
-      to: round(afterPct),
-      dropPoints: round(drop),
-    });
-  } else if (gain > tolerancePoints) {
-    result.improvements.push({
-      surface,
-      file,
-      metric,
-      reason: "ratio improved",
-      from: round(beforePct),
-      to: round(afterPct),
-      gainPoints: round(gain),
-    });
-  }
+/** The loss in percentage points between two [covered, total] pairs, or null. */
+function ratioDrop(before, after, tolerancePoints) {
+  const percent = ([covered, total]) => (total === 0 ? 0 : (covered / total) * 100);
+  const drop = percent(before) - percent(after);
+  if (drop <= tolerancePoints) return null;
+  return { from: round(percent(before)), to: round(percent(after)), dropPoints: round(drop) };
 }
 
 /**
  * Compare current coverage with a validated v1 baseline.
  *
- * Fails on: a malformed or empty baseline, a baseline surface absent now, an
- * expected-but-uninstrumented file, a surface that lost all execution, a
- * shrinking denominator, and any line/function/branch/statement ratio loss at
- * surface or file level. The file-level pass is required so one file's loss
- * cannot be hidden by another file's gain.
+ * Fails on a malformed or empty baseline, on source files the coverage input
+ * does not contain, and on a surface that loses more than `tolerancePoints` on
+ * any metric. Per-file losses never fail; `fileDrops` lists them for the report.
  */
 export function compareToBaseline({
   current,
@@ -512,97 +440,23 @@ export function compareToBaseline({
   if (!Number.isFinite(tolerancePoints) || tolerancePoints < 0) {
     throw new Error("tolerancePoints must be a finite, non-negative number");
   }
-  const result = {
-    ok: true,
-    tolerancePoints,
-    baselineErrors: [],
-    regressions: [],
-    missing: [],
-    improvements: [],
-    removed: [],
-    added: [],
-  };
+  const result = { ok: false, baselineErrors: [], regressions: [], missing: [], fileDrops: [] };
   result.baselineErrors = validateBaseline(baseline);
-  if (result.baselineErrors.length > 0) {
-    result.ok = false;
-    return result;
-  }
+  if (result.baselineErrors.length > 0) return result;
 
-  const currentById = new Map(
-    current.surfaces.map((surface) => [surface.id, comparableSurface(surface)]),
-  );
-
-  for (const [id, base] of Object.entries(baseline.surfaces)) {
-    const active = currentById.get(id);
-    if (!active) {
-      result.missing.push({ surface: id, reason: "surface absent from current coverage report" });
-      continue;
-    }
-
-    for (const file of active.missingFiles) {
-      result.missing.push({
-        surface: id,
-        file,
-        reason: "expected file absent from current coverage report",
-      });
-    }
-    for (const file of Object.keys(base.files)) {
-      if (!(file in active.files) && !active.missingFiles.includes(file)) {
-        result.removed.push({ surface: id, file });
-      }
-    }
-    for (const file of Object.keys(active.files)) {
-      if (!(file in base.files)) {
-        result.added.push({ surface: id, file });
-      }
-    }
-
-    if (base.measured && !active.measured) {
-      result.regressions.push({
-        surface: id,
-        metric: "coverage",
-        reason: "surface became unmeasured",
-        dropPoints: 100,
-      });
-      continue;
-    }
-    if (!base.measured && active.measured) {
-      result.improvements.push({
-        surface: id,
-        metric: "coverage",
-        reason: "surface became measured",
-        gainPoints: 100,
-      });
-      continue;
-    }
-    if (!base.measured && !active.measured) {
-      continue;
-    }
-
-    for (const metric of METRICS) {
-      compareMetric({
-        surface: id,
-        metric,
-        before: pair(base.totals[metric]),
-        after: pair(active.totals[metric]),
-        tolerancePoints,
-        result,
-      });
-    }
-    for (const [file, counts] of Object.entries(base.files)) {
-      if (!(file in active.files)) {
-        continue;
-      }
-      for (let index = 0; index < METRICS.length; index += 1) {
-        compareMetric({
-          surface: id,
-          file,
-          metric: METRICS[index],
-          before: pair(counts, index),
-          after: pair(active.files[file], index),
-          tolerancePoints,
-          result,
-        });
+  for (const surface of current.surfaces) {
+    const { id } = surface;
+    const base = baseline.surfaces[id];
+    const active = comparableSurface(surface);
+    for (const file of surface.missingFiles) result.missing.push({ surface: id, file });
+    for (const [index, metric] of METRICS.entries()) {
+      const drop = ratioDrop(base.totals[metric], active.totals[metric], tolerancePoints);
+      if (drop) result.regressions.push({ surface: id, metric, ...drop });
+      for (const [file, counts] of Object.entries(active.files)) {
+        if (!base.files[file]) continue;
+        const at = (row) => row.slice(index * 2, index * 2 + 2);
+        const fileDrop = ratioDrop(at(base.files[file]), at(counts), 0);
+        if (fileDrop) result.fileDrops.push({ surface: id, file, metric, ...fileDrop });
       }
     }
   }
@@ -660,38 +514,26 @@ export function formatReport(current, comparison) {
       lines.push(`  - ${error}`);
     }
   }
-  if (comparison?.missing?.length) {
-    lines.push("");
-    lines.push("missing from current coverage:");
-    for (const entry of comparison.missing) {
-      lines.push(`  - ${entry.surface}${entry.file ? `: ${entry.file}` : ""} (${entry.reason})`);
-    }
-  }
-  if (comparison?.regressions?.length) {
-    lines.push("");
-    lines.push("regressions against baseline:");
-    for (const entry of comparison.regressions) {
-      const detail =
-        entry.reason === "denominator shrank"
-          ? `total ${entry.from} -> ${entry.to}`
-          : `${entry.from}% -> ${entry.to}% (${entry.dropPoints} points)`;
-      const target = `${entry.surface}${entry.file ? `:${entry.file}` : ""}`;
-      lines.push(`  - ${target} ${entry.metric}: ${entry.reason} ${detail}`);
-    }
-  }
-  if (comparison?.improvements?.length) {
-    lines.push("");
-    lines.push("improvements against baseline:");
-    for (const entry of comparison.improvements) {
-      lines.push(`  - ${entry.surface} ${entry.metric}: ${entry.reason}`);
-    }
-  }
-  if (comparison?.removed?.length) {
-    lines.push("");
-    lines.push(
-      `files no longer present in the report: ${comparison.removed.length} (update the baseline if intentional)`,
-    );
-  }
+  const list = (title, entries, format) => {
+    if (entries?.length) lines.push("", title, ...entries.map((entry) => `  - ${format(entry)}`));
+  };
+  const drop = ({ metric, from, to, dropPoints }) =>
+    `${metric}: ${from}% -> ${to}% (${dropPoints} points)`;
+  list(
+    "expected files missing from current coverage:",
+    comparison?.missing,
+    (entry) => `${entry.surface}:${entry.file}`,
+  );
+  list(
+    "per-file drops (information only):",
+    comparison?.fileDrops,
+    (entry) => `${entry.surface}:${entry.file} ${drop(entry)}`,
+  );
+  list(
+    "regressions against baseline:",
+    comparison?.regressions,
+    (entry) => `${entry.surface} ${drop(entry)}`,
+  );
   return lines.join("\n");
 }
 

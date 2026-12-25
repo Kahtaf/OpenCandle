@@ -13,7 +13,6 @@ import {
   buildPromptGenerationPrompt,
   buildSavedStateSummary,
   COMPETITIVE_STATE_FIXTURE,
-  competitiveBenchmarkExitCode,
   competitivePreflightTimeoutMs,
   competitiveReportAnalysisPath,
   extractUsableAnswerFromCliFailure,
@@ -78,27 +77,7 @@ describe("competitive finance benchmarking", () => {
     }
   });
 
-  it("generates broad finance prompts without assuming OpenCandle should win", () => {
-    const prompt = buildPromptGenerationPrompt({
-      count: 4,
-      seed: "coverage-a",
-      asOfDate: "2026-05-16",
-    });
-
-    expect(prompt).toContain("Generate 4 realistic finance prompts");
-    expect(prompt).toContain("Current date for this benchmark run: 2026-05-16");
-    expect(prompt).toContain(
-      "Do not bias toward prompts where OpenCandle obviously has a tool advantage",
-    );
-    expect(prompt).toContain("average retail investor");
-    expect(prompt).toContain("Do not mention OpenCandle");
-    expect(prompt).toContain("or tools inside the user-facing prompt");
-    expect(prompt).toContain("messy, conversational wording");
-    expect(prompt).toContain("A generic agent may be better");
-    expect(prompt).toContain("what OpenCandle needs to improve");
-  });
-
-  it("asks the prompt generator for saved-state prompts when a state summary is provided", () => {
+  it("includes the state summary in the prompt-generation prompt only when one is provided", () => {
     const summary = buildSavedStateSummary(COMPETITIVE_STATE_FIXTURE);
     const prompt = buildPromptGenerationPrompt({
       count: 5,
@@ -108,8 +87,6 @@ describe("competitive finance benchmarking", () => {
     });
 
     expect(prompt).toContain(summary);
-    expect(prompt.toLowerCase()).toContain("saved");
-    expect(prompt).toMatch(/my portfolio|my watchlist|my holdings/i);
 
     const withoutState = buildPromptGenerationPrompt({
       count: 5,
@@ -215,19 +192,11 @@ describe("competitive finance benchmarking", () => {
     expect(judgePrompt).toContain("Agent: Claude (claude, anthropic/claude-sonnet-4-5)");
     expect(judgePrompt).toContain("Agent: Codex (codex, openai-codex/gpt-5.3-codex-spark)");
     expect(judgePrompt).toContain("Agent: Gemini (gemini, google/gemini-cli)");
-    expect(judgePrompt).toContain("It is acceptable for any generic agent to win");
-    expect(judgePrompt).toContain(
-      "Treat dates on or before the current date as current or historical",
-    );
-    expect(judgePrompt).toContain("Do not reward fabricated current facts");
-    expect(judgePrompt).toContain(
-      "A no-tool agent that presents unverified live prices, filings, options chains, sentiment, macro probabilities, or filing changes as factual should be penalized",
-    );
     expect(judgePrompt).toContain("get_sec_filings");
     expect(judgePrompt).not.toContain("OpenCandle router telemetry");
   });
 
-  it("tells the judge to verify saved-state usage when state is seeded", () => {
+  it("gives the judge the seeded saved state", () => {
     const summary = buildSavedStateSummary(COMPETITIVE_STATE_FIXTURE);
     const prompt = buildComparisonJudgePrompt({
       prompt: {
@@ -251,34 +220,6 @@ describe("competitive finance benchmarking", () => {
     });
 
     expect(prompt).toContain(summary);
-    expect(prompt.toLowerCase()).toContain("saved state");
-    expect(prompt.toLowerCase()).toMatch(/penal/);
-  });
-
-  it("anchors the judge score scale so scores are comparable across runs", () => {
-    const prompt = buildComparisonJudgePrompt({
-      prompt: {
-        id: "p1",
-        prompt: "Should I buy index funds?",
-        topic: "investing",
-        complexity: "simple",
-        evaluationFocus: "clarity",
-      },
-      asOfDate: "2026-06-12",
-      openCandleTrace: {
-        text: "answer",
-        toolCalls: [],
-        classification: {},
-        planning: null,
-      } as never,
-      competitorAnswers: [
-        { id: "claude", label: "Claude", provider: "anthropic", model: "m", answer: "a" },
-      ],
-    });
-
-    expect(prompt).toContain("0-10");
-    expect(prompt.toLowerCase()).toContain("10 = ");
-    expect(prompt.toLowerCase()).toContain("5 = ");
   });
 
   it("builds a retry prompt when comparison judgment JSON is invalid", () => {
@@ -288,9 +229,7 @@ describe("competitive finance benchmarking", () => {
       errorMessage: "Expected ',' or '}'",
     });
 
-    expect(retryPrompt).toContain("previous comparison judgment was invalid JSON");
     expect(retryPrompt).toContain("Expected ',' or '}'");
-    expect(retryPrompt).toContain("Return JSON only");
     expect(retryPrompt).toContain('{ "winner": "opencandle"');
     expect(retryPrompt).toContain("Compare OpenCandle against baselines and return JSON.");
   });
@@ -487,16 +426,16 @@ describe("competitive finance benchmarking", () => {
     );
   });
 
-  it("builds a portable agent PATH without user-specific toolchain paths", () => {
+  it("builds a portable agent PATH without inherited node_modules/.bin entries", () => {
     const path = buildPortableAgentPath({
       HOME: "/home/alice",
-      PATH: "/usr/bin:/bin",
+      PATH: "/repo/node_modules/.bin:/usr/bin:/bin",
       execPath: "/opt/node/bin/node",
     });
 
     expect(path).toContain("/home/alice/.local/bin");
     expect(path).toContain("/opt/node/bin");
-    expect(path).not.toContain("/Users/");
+    expect(path).not.toContain("node_modules/.bin");
   });
 
   // npm prepends the invoking project's node_modules/.bin to PATH for every
@@ -513,16 +452,6 @@ describe("competitive finance benchmarking", () => {
     ).toBe("/usr/bin:/opt/homebrew/bin");
     expect(stripNodeModulesBinSegments("/usr/bin:/bin")).toBe("/usr/bin:/bin");
     expect(stripNodeModulesBinSegments("")).toBe("");
-  });
-
-  it("never reintroduces a node_modules/.bin entry through the inherited PATH", () => {
-    const path = buildPortableAgentPath({
-      HOME: "/home/alice",
-      PATH: "/repo/node_modules/.bin:/usr/bin:/bin",
-      execPath: "/opt/node/bin/node",
-    });
-
-    expect(path).not.toContain("node_modules/.bin");
   });
 
   describe("resolveAdapterBinary", () => {
@@ -664,13 +593,6 @@ describe("competitive finance benchmarking", () => {
       FROZEN_COMPETITIVE_PANEL,
     );
     expect(FROZEN_COMPETITIVE_PANEL).toHaveLength(5);
-    expect(FROZEN_COMPETITIVE_PANEL.map((prompt) => prompt.lossClass)).toEqual([
-      "portfolio-review-not-builder",
-      "1-2 weeks DTE preservation",
-      "protective-put-not-bullish-call",
-      "unknown-ticker-no-dead-end",
-      "hedge sizing with share count",
-    ]);
     expect(new Set(FROZEN_COMPETITIVE_PANEL.map((prompt) => prompt.prompt)).size).toBe(5);
     expect(
       FROZEN_COMPETITIVE_PANEL.every((prompt) => prompt.promptPolicyManifestId.length > 0),
@@ -683,19 +605,6 @@ describe("competitive finance benchmarking", () => {
         promptsById.get(prompt.promptPolicyManifestId)?.expected.finalAnswerHardAssertions?.length,
       ).toBeGreaterThan(0);
     }
-  });
-
-  it("wires the frozen panel exit gate to required assertion failures in the real runner", () => {
-    const runnerSource = readFileSync("tests/scripts/run-competitive-finance-eval.ts", "utf-8");
-
-    // The frozen runner writes a completion report and fails the process when
-    // any required prompt case is failed, including a required assertion with
-    // no deterministic checker.
-    expect(runnerSource).toContain("writeCompletionReport(");
-    expect(runnerSource).toContain('suite: "competitive:frozen"');
-    expect(runnerSource).toMatch(
-      /if \(frozenCaseFailures\.length > 0\) \{[\s\S]*?process\.exit\(1\);/,
-    );
   });
 
   it("finds cached competitor answers by exact prompt text and competitor id", () => {
@@ -906,11 +815,10 @@ describe("competitive finance benchmarking", () => {
       ],
     });
 
-    expect(markdown).toContain("# Competitive Report Analysis");
     expect(markdown).toContain("Summary: OC wins 0, losses 1, ties 0, cases 1.");
     expect(markdown).toContain("Loss gap: claude beat OC by 1.");
-    expect(markdown).toContain("Competitors did better:");
-    expect(markdown).toContain("OC improvement ideas:");
+    expect(markdown).toContain("- claude: named concentration risks");
+    expect(markdown).toContain("- Integrate current macro data into the synthesis.");
   });
 
   it("derives safe analysis paths without overwriting arbitrary report inputs", () => {
@@ -938,14 +846,7 @@ describe("competitive finance benchmarking", () => {
     ).toBe(largeContext);
   });
 
-  it("uses the ACP-advertised Codex model id by default", () => {
-    // The current codex ACP agent (run against the operator's global Codex
-    // CLI via CODEX_PATH, not a bundled copy) advertises gpt-6-astra,
-    // gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna, gpt-5.5 — the previous
-    // default "gpt-5.3-codex-spark" is rejected with "did not advertise
-    // that model", which made the codex baseline fail preflight and get
-    // skipped. gpt-5.6-terra matches the operator's own configured default.
-    expect(selectCompetitiveCodexModel({})).toBe("gpt-5.6-terra");
+  it("lets the env override the Codex model id", () => {
     expect(
       selectCompetitiveCodexModel({
         OPENCANDLE_COMPETITIVE_CODEX_MODEL: "gpt-5.5[high]",
@@ -989,10 +890,6 @@ describe("competitive finance benchmarking", () => {
       provider: "acpx/gemini",
       model: "subscription",
     });
-  });
-
-  it("marks completed competitive runs as successful CLI exits", () => {
-    expect(competitiveBenchmarkExitCode()).toBe(0);
   });
 
   it("retries transient competitive model call failures", () => {

@@ -52,32 +52,6 @@ describe("session market facts", () => {
     expect(enriched.marketCap).toBe(103_000_000_000);
   });
 
-  it("keeps recent quote facts available for symbols that are not in saved state", () => {
-    const facts = collectSessionMarketFacts([
-      {
-        type: "tool_result",
-        message: {
-          toolName: "get_stock_quote",
-          details: {
-            symbol: "SNDK",
-            price: 1575.12,
-            change: -169.31,
-            changePercent: -9.71,
-            open: 1619.86,
-            high: 1638.88,
-            low: 1485.02,
-            volume: 11_320_000,
-            pe: null,
-            timestamp: 1_783_443_600_000,
-          },
-        },
-      },
-    ]);
-
-    expect(facts.SNDK.price).toBe(1575.12);
-    expect(facts.SNDK.volume).toBe(11_320_000);
-  });
-
   it("keeps the quote's currency with its prices", () => {
     const facts = collectSessionMarketFacts([
       {

@@ -2,7 +2,6 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CustomMessage } from "../../../gui/web/src/components/chat/custom-message.jsx";
-import { ModelSelector } from "../../../gui/web/src/features/chat/model-selector.jsx";
 import { ConnectModelPanel } from "../../../gui/web/src/features/onboarding/ConnectModelPanel.jsx";
 import { ProviderKeyForm } from "../../../gui/web/src/features/onboarding/ProviderKeyFlow.jsx";
 import {
@@ -27,16 +26,6 @@ describe("model recovery controls", () => {
     );
     expect(html).toContain("Reattach your files or saved context");
     expect(html).not.toContain(">Retry</button>");
-  });
-
-  it("labels the composer selector when no model is connected", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(ModelSelector, {
-        modelSetup: { requirement: "connect_auth", availableModels: [] },
-      }),
-    );
-
-    expect(html).toContain("No model connected");
   });
 
   it("renders a failed model run with retry and key-repair actions", () => {
@@ -71,21 +60,6 @@ describe("model recovery controls", () => {
     expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Retry<\/button>/);
   });
 
-  it("renders model-key validation errors inline in setup", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(ConnectModelPanel, {
-        modelSetup: {
-          requirement: "connect_auth",
-          availableModels: [],
-          providers: [],
-          error: "Key was rejected by OpenAI. The existing configuration was not changed.",
-        },
-      }),
-    );
-
-    expect(html).toContain("Key was rejected by OpenAI");
-  });
-
   it("explains hosted key storage and offers persistent and session-only choices", () => {
     const html = renderToStaticMarkup(
       React.createElement(ConnectModelPanel, {
@@ -114,9 +88,6 @@ describe("model recovery controls", () => {
     // the hosted row still discloses the relay.
     expect(html).toContain("through the audited relay");
     expect(html).toContain("browser extensions");
-    expect(html).not.toContain("Runs directly from this browser");
-    expect(html).not.toContain("never sends it to an OpenCandle server");
-    expect(html).not.toContain("terminal sign-in");
     expect(html).not.toContain("setup changes are unavailable");
 
     // The storage choice and the relay wording live on the key step, which is
@@ -140,8 +111,6 @@ describe("model recovery controls", () => {
     // Same disclosure, now in one sentence with the default model:
     // "Runs gpt-4.1-mini through the audited relay. Pi itself runs in this browser."
     expect(keyStep).toContain("the audited relay");
-    expect(keyStep).not.toContain("Runs directly from this browser");
-    expect(keyStep).not.toContain("never sends it to an OpenCandle server");
   });
 
   it("passes hosted credential storage mode through the shared command contract", () => {

@@ -52,9 +52,9 @@ describe("computeDCF", () => {
 
   it("computes intrinsic value per share", () => {
     const result = computeDCF(baseParams);
-    expect(result.intrinsicValue).toBeGreaterThan(0);
-    expect(typeof result.intrinsicValue).toBe("number");
-    expect(Number.isFinite(result.intrinsicValue)).toBe(true);
+    // Growth equals the discount rate, so each of the five mid-year PVs is
+    // sqrt(1.1) per share, and the discounted terminal value is 1.03 / 0.07.
+    expect(result.intrinsicValue).toBeCloseTo(5 * Math.sqrt(1.1) + 1.03 / 0.07, 8);
   });
 
   it("projected cash flows grow at the specified rate", () => {
@@ -83,31 +83,19 @@ describe("computeDCF", () => {
 
   it("subtracts net debt from enterprise value", () => {
     const withDebt = computeDCF({ ...baseParams, netDebt: 500_000_000 });
-    const noDebt = computeDCF({ ...baseParams, netDebt: 0 });
-    expect(withDebt.intrinsicValue).toBeCloseTo(
-      noDebt.intrinsicValue - 500_000_000 / baseParams.sharesOutstanding,
-      2,
-    );
-  });
-
-  it("computes margin of safety relative to a reference price", () => {
-    const result = computeDCF(baseParams);
-    // Margin of safety = (intrinsic - current) / intrinsic
-    // Without a current price in the pure function, we verify the formula via assumptions
-    expect(result.assumptions.growthRate).toBe(0.1);
-    expect(result.assumptions.discountRate).toBe(0.1);
+    const noDebt = computeDCF(baseParams);
+    // $500M of debt over 1B shares lowers the value by $0.50 a share.
+    expect(withDebt.intrinsicValue).toBeCloseTo(noDebt.intrinsicValue - 0.5, 8);
   });
 
   it("builds a sensitivity table", () => {
     const result = computeDCF(baseParams);
-    expect(result.sensitivityTable.length).toBeGreaterThan(0);
-    // Each entry should have growth, discount, and intrinsic value
-    for (const entry of result.sensitivityTable) {
-      expect(entry).toHaveProperty("growthRate");
-      expect(entry).toHaveProperty("discountRate");
-      expect(entry).toHaveProperty("intrinsicValue");
-      expect(entry.intrinsicValue).toBeGreaterThan(0);
-    }
+    expect(result.sensitivityTable).toHaveLength(25);
+    // The table has its own copy of the formula; the centre cell must agree.
+    const centre = result.sensitivityTable[12];
+    expect(centre.growthRate).toBeCloseTo(baseParams.growthRate, 10);
+    expect(centre.discountRate).toBeCloseTo(baseParams.discountRate, 10);
+    expect(centre.intrinsicValue).toBeCloseTo(result.intrinsicValue, 8);
   });
 
   it("keeps negative growth in the sensitivity table", () => {
@@ -136,12 +124,6 @@ describe("computeDCF", () => {
     expect(low.intrinsicValue).toBeGreaterThan(high.intrinsicValue);
   });
 
-  it("includes validation warnings array in result", () => {
-    const result = computeDCF(baseParams);
-    expect(result).toHaveProperty("warnings");
-    expect(Array.isArray(result.warnings)).toBe(true);
-  });
-
   it("warns when terminal value exceeds 85% of enterprise value", () => {
     // Low growth + low discount → terminal value dominates
     const result = computeDCF({
@@ -150,13 +132,9 @@ describe("computeDCF", () => {
       discountRate: 0.06,
       terminalGrowth: 0.03,
     });
-    const pvTV = result.terminalValue / (1 + 0.06) ** 5;
-    const tvPct = pvTV / result.enterpriseValue;
-    if (tvPct > 0.85) {
-      expect(result.warnings.some((w: string) => w.toLowerCase().includes("terminal value"))).toBe(
-        true,
-      );
-    }
+    expect(result.warnings.some((w: string) => w.toLowerCase().includes("terminal value"))).toBe(
+      true,
+    );
   });
 
   it("warns when terminal growth approaches discount rate", () => {
@@ -168,14 +146,6 @@ describe("computeDCF", () => {
     expect(result.warnings.some((w: string) => w.toLowerCase().includes("terminal growth"))).toBe(
       true,
     );
-  });
-
-  it("uses mid-year convention for discounting", () => {
-    const result = computeDCF(baseParams);
-    // Year 1 PV with mid-year: FCF / (1+r)^0.5, not (1+r)^1.0
-    const fcfY1 = baseParams.freeCashFlow * (1 + baseParams.growthRate);
-    const pvMidYear = fcfY1 / (1 + baseParams.discountRate) ** 0.5;
-    expect(result.projectedCashFlows[0].presentValue).toBeCloseTo(pvMidYear, 0);
   });
 
   it("rejects a terminal growth rate at or above the discount rate", () => {
@@ -480,16 +450,6 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(toolDetails(result)).not.toBeNull();
   });
 
-  it("falls back to fresh Yahoo financial statements when Alpha Vantage is unavailable", async () => {
-    state.lse = "fail";
-    state.av = "fail";
-
-    const result = await dcfTool.execute("t", { symbol: "AAPL" });
-
-    expect(textContent(result)).toContain("Financial statements source: Yahoo Finance");
-    expect(yahooFinancialsCalled()).toBe(true);
-  });
-
   it("reaches Yahoo financial statements when no Alpha Vantage key is configured", async () => {
     vi.stubEnv("ALPHA_VANTAGE_API_KEY", "");
     resetConfigCache();
@@ -521,22 +481,6 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
     expect(textContent(result)).toContain("Alpha Vantage: stale cached financial statements");
-    expect(textContent(result)).toMatch(/from \d{4}-\d{2}-\d{2}T/);
-    expect(textContent(result)).not.toContain("Intrinsic Value:");
-    expect(toolDetails(result)).toBeNull();
-  });
-
-  it("refuses stale cached Yahoo financial statements for the DCF fallback", async () => {
-    state.lse = "fail";
-    state.av = "fail";
-    state.yahooFinancials = "fail";
-    cache.set(YAHOO_FINANCIALS_KEY, [staleStatement], -1);
-
-    const result = await dcfTool.execute("t", { symbol: "AAPL" });
-
-    expect(textContent(result)).toContain(
-      "Yahoo Finance returned stale cached financial statements",
-    );
     expect(textContent(result)).toMatch(/from \d{4}-\d{2}-\d{2}T/);
     expect(textContent(result)).not.toContain("Intrinsic Value:");
     expect(toolDetails(result)).toBeNull();
@@ -902,18 +846,5 @@ describe("computeNetDebt", () => {
       cashAndEquivalents: 30e9,
     };
     expect(computeNetDebt(statement)).toBeCloseTo(81e9, -6);
-  });
-
-  it("returns null when debt/cash fields are missing", () => {
-    expect(computeNetDebt(baseStatement)).toBeNull();
-  });
-
-  it("does NOT return zero for a company with significant debt", () => {
-    const statement: FinancialStatement = {
-      ...baseStatement,
-      totalDebt: 111e9,
-      cashAndEquivalents: 30e9,
-    };
-    expect(computeNetDebt(statement)).not.toBe(0);
   });
 });

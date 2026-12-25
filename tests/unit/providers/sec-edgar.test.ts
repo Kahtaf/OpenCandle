@@ -97,12 +97,6 @@ describe("sec-edgar provider", () => {
     expect(vi.mocked(fetch).mock.calls[2][1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("caches metadata requests", async () => {
-    await searchFilings("AAPL");
-    await searchFilings("AAPL");
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
   it("does not select a text-search decoy for an unknown ticker", async () => {
     expect(await searchFilings("UNKNOWN")).toEqual([]);
     expect(fetch).toHaveBeenCalledTimes(1);

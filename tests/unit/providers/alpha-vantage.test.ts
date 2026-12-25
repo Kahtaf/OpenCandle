@@ -213,43 +213,23 @@ describe("alpha-vantage provider", () => {
       await expect(getFinancials("AAPL", "test-key")).rejects.toThrow(/annual EPS/);
     });
 
-    it("fetches income statement, balance sheet, and cash flow", async () => {
+    it("merges income, balance sheet and cash flow data into one statement", async () => {
       mockThreeStatements();
-      const _statements = await getFinancials("AAPL", "test-key");
+      const [latest] = await getFinancials("AAPL", "test-key");
 
-      expect(globalThis.fetch).toHaveBeenCalledTimes(4);
-
-      const urls = (globalThis.fetch as any).mock.calls.map((c: any) => c[0]);
-      expect(urls.some((u: string) => u.includes("INCOME_STATEMENT"))).toBe(true);
-      expect(urls.some((u: string) => u.includes("BALANCE_SHEET"))).toBe(true);
-      expect(urls.some((u: string) => u.includes("CASH_FLOW"))).toBe(true);
-    });
-
-    it("merges balance sheet data into financial statements", async () => {
-      mockThreeStatements();
-      const statements = await getFinancials("AAPL", "test-key");
-
-      expect(statements[0].totalAssets).toBe(364980000000);
-      expect(statements[0].totalLiabilities).toBe(308030000000);
-      expect(statements[0].totalEquity).toBe(56950000000);
-    });
-
-    it("merges cash flow data into financial statements", async () => {
-      mockThreeStatements();
-      const statements = await getFinancials("AAPL", "test-key");
-
-      expect(statements[0].operatingCashFlow).toBe(118254000000);
-      // freeCashFlow = operatingCashflow - capitalExpenditures
-      expect(statements[0].freeCashFlow).toBe(118254000000 - 9959000000);
-    });
-
-    it("still includes income statement data", async () => {
-      mockThreeStatements();
-      const statements = await getFinancials("AAPL", "test-key");
-
-      expect(statements[0].fiscalDate).toBe("2024-09-30");
-      expect(statements[0].revenue).toBe(391035000000);
-      expect(statements[0].netIncome).toBe(93736000000);
+      expect(latest).toMatchObject({
+        fiscalDate: "2024-09-30",
+        revenue: 391035000000,
+        netIncome: 93736000000,
+        totalAssets: 364980000000,
+        totalLiabilities: 308030000000,
+        totalEquity: 56950000000,
+        totalDebt: 111088000000,
+        cashAndEquivalents: 29943000000,
+        operatingCashFlow: 118254000000,
+        // freeCashFlow = operatingCashflow - capitalExpenditures
+        freeCashFlow: 118254000000 - 9959000000,
+      });
     });
 
     it("matches data across statements by fiscal date", async () => {
@@ -271,14 +251,6 @@ describe("alpha-vantage provider", () => {
       expect(globalThis.fetch).toHaveBeenCalledTimes(4);
     });
 
-    it("parses totalDebt and cashAndEquivalents from balance sheet", async () => {
-      mockThreeStatements();
-      const statements = await getFinancials("AAPL", "test-key");
-
-      expect(statements[0].totalDebt).toBe(111088000000);
-      expect(statements[0].cashAndEquivalents).toBe(29943000000);
-    });
-
     it("throws on Alpha Vantage rate-limit payloads instead of returning empty financials", async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
@@ -289,21 +261,6 @@ describe("alpha-vantage provider", () => {
       });
 
       await expect(getFinancials("AAPL", "test-key")).rejects.toThrow("Alpha Vantage rate limited");
-    });
-  });
-
-  describe("getEarnings", () => {
-    it("throws on Alpha Vantage information payloads instead of returning empty earnings", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            Information:
-              "Thank you for using Alpha Vantage! Our standard API call frequency is 5 calls per minute.",
-          }),
-      });
-
-      await expect(getEarnings("AAPL", "test-key")).rejects.toThrow("Alpha Vantage rate limited");
     });
   });
 
@@ -325,31 +282,6 @@ describe("alpha-vantage provider", () => {
       expect(quote.previousClose).toBe(185.0);
       expect(quote.volume).toBe(54321000);
       expect(quote.asOf).toBe("2026-04-03");
-    });
-
-    it("preserves GLOBAL_QUOTE latest trading day as a date-only as-of value", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            "Global Quote": {
-              "01. symbol": "AAPL",
-              "02. open": "190.00",
-              "03. high": "192.00",
-              "04. low": "189.00",
-              "05. price": "191.00",
-              "06. volume": "1000",
-              "07. latest trading day": "2026-07-02",
-              "08. previous close": "188.00",
-              "09. change": "3.00",
-              "10. change percent": "1.59%",
-            },
-          }),
-      });
-
-      const quote = await getGlobalQuote("AAPL", "test-key");
-
-      expect(quote.asOf).toBe("2026-07-02");
     });
 
     it("sets zero/null for fields not in GLOBAL_QUOTE", async () => {
@@ -492,7 +424,7 @@ describe("alpha-vantage provider", () => {
       });
     });
 
-    it("does not map a price field to avgVolume", async () => {
+    it("maps overview fields without taking avgVolume from a price field", async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: () =>
@@ -518,8 +450,20 @@ describe("alpha-vantage provider", () => {
       });
 
       const overview = await getOverview("AAPL", "test-key");
-      // avgVolume should NOT be 180.50 (the 50DayMovingAverage price)
-      expect(overview.avgVolume).not.toBe(180.5);
+      expect(overview).toMatchObject({
+        marketCap: 3_000_000_000_000,
+        pe: 30,
+        forwardPe: 28,
+        eps: 6.5,
+        dividendYield: 0.005,
+        beta: 1.25,
+        week52High: 200,
+        week52Low: 150,
+        profitMargin: 0.25,
+        revenueGrowth: 0.08,
+        // OVERVIEW has no volume; the 50-day moving average must not stand in for it.
+        avgVolume: null,
+      });
     });
   });
 

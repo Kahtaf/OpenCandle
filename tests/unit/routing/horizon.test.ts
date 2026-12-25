@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { riskLookbackForHorizon } from "../../../src/routing/horizon.js";
+import { isLongInvestmentHorizon, riskLookbackForHorizon } from "../../../src/routing/horizon.js";
 import { correlationTool } from "../../../src/tools/portfolio/correlation.js";
 import { riskAnalysisTool } from "../../../src/tools/portfolio/risk-analysis.js";
 import { RISK_LOOKBACK_PERIODS } from "../../../src/types/portfolio.js";
@@ -9,6 +9,29 @@ function periodLiterals(schema: unknown): string[] {
     .properties.period;
   return period.anyOf.map((option) => option.const);
 }
+
+describe("isLongInvestmentHorizon", () => {
+  it.each([
+    "3y",
+    "10y",
+    "10_years",
+    "5 years",
+    "5y_plus",
+    "10+ years",
+    "36mo",
+    "long",
+    "long_term",
+  ])("treats %s as long", (horizon) => {
+    expect(isLongInvestmentHorizon(horizon)).toBe(true);
+  });
+
+  it.each([undefined, "", "1y", "2y", "1y_plus", "6mo", "medium", "short", "soon"])(
+    "does not treat %s as long",
+    (horizon) => {
+      expect(isLongInvestmentHorizon(horizon)).toBe(false);
+    },
+  );
+});
 
 describe("riskLookbackForHorizon", () => {
   it.each([
@@ -44,11 +67,8 @@ describe("riskLookbackForHorizon", () => {
     },
   );
 
-  it("only returns periods accepted by analyze_risk and analyze_correlation", () => {
+  it("offers analyze_risk and analyze_correlation the same lookback periods", () => {
     expect(periodLiterals(riskAnalysisTool.parameters)).toEqual([...RISK_LOOKBACK_PERIODS]);
     expect(periodLiterals(correlationTool.parameters)).toEqual([...RISK_LOOKBACK_PERIODS]);
-    for (const horizon of ["1mo", "1y", "18mo", "30y", "short", "long"]) {
-      expect(RISK_LOOKBACK_PERIODS).toContain(riskLookbackForHorizon(horizon));
-    }
   });
 });

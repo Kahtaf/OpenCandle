@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   createLocalSessionCoordinator,
@@ -46,14 +45,6 @@ describe("local session coordinator", () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
-  it("routes failed chat admission through a non-deduping sentinel", () => {
-    const source = readHttpRouteSource();
-
-    expect(source).toContain("if (!admitted) throw new SessionActionNotAdmitted();");
-    expect(source).toContain("if (!actionAccepted) clearPendingSessionAction");
-    expect(source).toContain("return actionAccepted;");
-  });
-
   it("rejects a second distinct chat prompt instead of queueing it, and never runs it", async () => {
     const coordinator = createLocalSessionCoordinator();
     let finishFirst!: () => void;
@@ -89,60 +80,36 @@ describe("local session coordinator", () => {
     expect(secondHandler).not.toHaveBeenCalled();
   });
 
-  it("keeps non-chat run actions fail-fast while a chat prompt is active", async () => {
+  it.each([
+    ["chat.prompt", "tool.invoke"],
+    ["tool.invoke", "chat.prompt"],
+  ] as const)("while a %s run is active, rejects a %s action", async (activeType, incomingType) => {
     const coordinator = createLocalSessionCoordinator();
     let finishFirst!: () => void;
     const firstRun = coordinator.runSessionAction(
-      chatAction({ actionId: "action-1" }),
+      chatAction({ actionId: "action-1", actionType: activeType }),
       () =>
         new Promise((resolve) => {
           finishFirst = () => resolve({ accepted: true });
         }),
     );
+    const secondHandler = vi.fn(async () => ({ accepted: true }));
 
-    const toolRun = await coordinator.runSessionAction(
-      chatAction({ actionId: "tool-1", actionType: "tool.invoke" }),
-      async () => ({ accepted: true }),
+    const secondRun = await coordinator.runSessionAction(
+      chatAction({ actionId: "action-2", actionType: incomingType }),
+      secondHandler,
     );
 
-    expect(toolRun).toEqual({
+    expect(secondRun).toEqual({
       ok: false,
       code: "session_busy",
       message: "OpenCandle is still working in this session. Try again when it finishes.",
       // Names the run that owns the session, for a client waiting on its own Stop.
       activeActionId: "action-1",
     });
+    expect(secondHandler).not.toHaveBeenCalled();
     finishFirst();
     await firstRun;
-  });
-
-  it("rejects a chat prompt while a tool.invoke run is active", async () => {
-    const coordinator = createLocalSessionCoordinator();
-    let finishTool!: () => void;
-    const toolRun = coordinator.runSessionAction(
-      chatAction({ actionId: "tool-1", actionType: "tool.invoke" }),
-      () =>
-        new Promise((resolve) => {
-          finishTool = () => resolve({ accepted: true });
-        }),
-    );
-    const chatHandler = vi.fn(async () => ({ accepted: true }));
-
-    const chatRun = await coordinator.runSessionAction(
-      chatAction({ actionId: "action-2" }),
-      chatHandler,
-    );
-
-    expect(chatRun).toEqual({
-      ok: false,
-      code: "session_busy",
-      message: "OpenCandle is still working in this session. Try again when it finishes.",
-      // Names the run that owns the session, for a client waiting on its own Stop.
-      activeActionId: "tool-1",
-    });
-    expect(chatHandler).not.toHaveBeenCalled();
-    finishTool();
-    await toolRun;
   });
 
   it("allows run.cancel while a chat prompt is active", async () => {
@@ -240,8 +207,4 @@ function chatAction(overrides: Partial<SessionActionEnvelope> = {}): SessionActi
     actionType: "chat.prompt",
     ...overrides,
   };
-}
-
-function readHttpRouteSource(): string {
-  return readFileSync("gui/server/http-routes.ts", "utf8");
 }

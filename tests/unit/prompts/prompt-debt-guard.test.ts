@@ -6,8 +6,8 @@ interface PromptPolicyManifest {
     text: string;
     expected?: {
       finalAnswerHardAssertions?: string[];
-      optionalJudgeAssertions?: string[];
     };
+    optionalJudgeAssertions?: string[];
   }>;
 }
 
@@ -59,7 +59,7 @@ function benchmarkSpecificLiterals(manifest: PromptPolicyManifest): string[] {
     for (const assertion of prompt.expected?.finalAnswerHardAssertions ?? []) {
       collectSpecificLiterals(assertion, candidates);
     }
-    for (const assertion of prompt.expected?.optionalJudgeAssertions ?? []) {
+    for (const assertion of prompt.optionalJudgeAssertions ?? []) {
       collectSpecificLiterals(assertion, candidates);
     }
   }

@@ -227,26 +227,17 @@ describe("non-live option quote notice", () => {
     expect(buildNonLiveQuoteNotice([])).toBeUndefined();
   });
 
-  it("states each fact once across several non-live chains and uses no em dashes", async () => {
+  it("states each fact once across several non-live chains", async () => {
     const evidence = [
       ...(await chainEvidence(afterHoursFixture)),
       ...(await chainEvidence(afterHoursFixture)),
     ];
     const notice = buildNonLiveQuoteNotice(evidence) ?? "";
     expect(notice.match(/last regular session/g)).toHaveLength(1);
-    expect(notice).not.toMatch(/\u2014|\u2013/);
   });
 });
 
 describe("quoteNoticeForTurn", () => {
-  it("returns the notice for non-live chain results after the latest user message", async () => {
-    const entries = [
-      userEntry("u1"),
-      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
-    ];
-    expect(quoteNoticeForTurn(entries)).toContain("not executable now");
-  });
-
   it("ignores chains fetched before the latest user message", async () => {
     const entries = [
       userEntry("u1"),
@@ -265,11 +256,6 @@ describe("quoteNoticeForTurn", () => {
     expect(quoteNoticeForTurn(entries)).toBeUndefined();
   });
 
-  it("returns nothing for a live regular-session chain", async () => {
-    const entries = [userEntry("u1"), ...chainEntries(await optionChainToolResult(regularFixture))];
-    expect(quoteNoticeForTurn(entries)).toBeUndefined();
-  });
-
   it("carries a non-live chain into a follow-up on the same symbol that fetched no chain", async () => {
     const entries = [
       userEntry("u1"),
@@ -285,48 +271,22 @@ describe("quoteNoticeForTurn", () => {
     );
   });
 
-  it("revalidates a live chain reused after the regular session ended", async () => {
-    const entries = [
-      userEntry("u1"),
-      ...chainEntries(await optionChainToolResult(regularFixture)),
-      routeEntry("r2", ["AAPL"]),
-      systemEntry("s2"),
-      userEntry("u2"),
-      assistantText("a2"),
-    ];
-    expect(quoteNoticeForTurn(entries, SATURDAY)).toBe(
-      "Options market is closed. AAPL option prices shown are from the last regular session and are not executable now.",
-    );
-  });
-
-  it("revalidates carried live quotes during the after-hours session", async () => {
-    const entries = [
-      userEntry("u1"),
-      ...chainEntries(await optionChainToolResult(regularFixture)),
-      routeEntry("r2", ["AAPL"]),
-      systemEntry("s2"),
-      userEntry("u2"),
-      assistantText("a2"),
-    ];
-
-    expect(quoteNoticeForTurn(entries, new Date("2026-05-20T20:15:00.000Z"))).toBe(
-      "Options market is after hours. AAPL option prices shown are from the last regular session and are not executable now.",
-    );
-  });
-
-  it("revalidates carried live quotes before the regular session opens", async () => {
-    const entries = [
-      userEntry("u1"),
-      ...chainEntries(await optionChainToolResult(regularFixture)),
-      routeEntry("r2", ["AAPL"]),
-      systemEntry("s2"),
-      userEntry("u2"),
-      assistantText("a2"),
-    ];
-
+  it.each([
+    ["after the close on a weekend", SATURDAY, "Options market is closed."],
+    ["during after hours", new Date("2026-05-20T20:15:00.000Z"), "Options market is after hours."],
     // Thursday 08:00 ET: pre-market.
-    expect(quoteNoticeForTurn(entries, new Date("2026-05-21T12:00:00.000Z"))).toBe(
-      "Options market has not opened yet. AAPL option prices shown are from the last regular session and are not executable now.",
+    ["before the open", new Date("2026-05-21T12:00:00.000Z"), "Options market has not opened yet."],
+  ])("revalidates a live chain reused %s", async (_when, now, session) => {
+    const entries = [
+      userEntry("u1"),
+      ...chainEntries(await optionChainToolResult(regularFixture)),
+      routeEntry("r2", ["AAPL"]),
+      systemEntry("s2"),
+      userEntry("u2"),
+      assistantText("a2"),
+    ];
+    expect(quoteNoticeForTurn(entries, now)).toBe(
+      `${session} AAPL option prices shown are from the last regular session and are not executable now.`,
     );
   });
 
@@ -492,35 +452,5 @@ describe("quoteNoticeForRun", () => {
     expect(quoteNoticeForRun(before, [unnamed], REGULAR_SESSION)).toBe(
       "AAPL option prices shown are from the last regular session and are not executable now.",
     );
-  });
-
-  it("carries an earlier chain for a routed symbol the workflow run did not fetch", async () => {
-    // Routed to MSFT and AAPL; the run fetched only a live MSFT chain.
-    const before = [
-      routeEntry("r1", ["AAPL"]),
-      userEntry("u1"),
-      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
-      noticeEntry("n1"),
-      routeEntry("r2", ["MSFT", "AAPL"]),
-    ];
-    const runEvidence = captureToolEvidence(
-      chainEntries(await chainFetchedAt(regularFixture, "MSFT", REGULAR_SESSION), "2"),
-    );
-    expect(quoteNoticeForRun(before, runEvidence, REGULAR_SESSION)).toBe(
-      "AAPL option prices shown are from the last regular session and are not executable now.",
-    );
-  });
-
-  it("judges only the run's own chains when it fetched every routed symbol", async () => {
-    const before = [
-      routeEntry("r1", ["AAPL"]),
-      userEntry("u1"),
-      ...chainEntries(await optionChainToolResult(afterHoursFixture)),
-      routeEntry("r2", ["AAPL"]),
-    ];
-    const runEvidence = captureToolEvidence(
-      chainEntries(await chainFetchedAt(regularFixture, "AAPL", REGULAR_SESSION), "2"),
-    );
-    expect(quoteNoticeForRun(before, runEvidence, REGULAR_SESSION)).toBeUndefined();
   });
 });

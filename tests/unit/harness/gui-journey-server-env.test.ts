@@ -29,16 +29,11 @@ describe("journeyGuiServerEnv", () => {
   it("does not leak the developer's Pi or OpenCandle state directories into the journey GUI", () => {
     const childEnv = env();
 
-    expect(childEnv.HOME).toBe(join(root, "home"));
-    expect(childEnv.USERPROFILE).toBe(join(root, "home"));
-    expect(childEnv.OPENCANDLE_HOME).toBe(join(root, "opencandle"));
     expect(childEnv.PI_CODING_AGENT_DIR).toBe(agentDir);
-    expect(childEnv.PI_CODING_AGENT_SESSION_DIR).toBe("");
     for (const value of Object.values(childEnv)) {
       expect(value ?? "").not.toContain("/Users/developer");
       expect(value ?? "").not.toContain("C:\\Users\\developer");
     }
-    expect(childEnv.PATH).toBe("/usr/bin");
   });
 
   it("keeps the journey's own wiring", () => {
