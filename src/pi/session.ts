@@ -1,13 +1,10 @@
 import { loadEnv } from "../config.js";
-import { initDefaultDatabase } from "../memory/sqlite.js";
-import { getAllDefaults } from "../memory/tool-defaults.js";
-import { getAddonToolDescriptions } from "../tool-kit.js";
+import { nativeServices } from "./opencandle-extension.js";
 import {
   type CreateOpenCandleSessionOptions,
   type CreateOpenCandleSessionResult,
   createOpenCandleSessionCore,
 } from "./session-core.js";
-import { runOpenCandleSetup } from "./setup.js";
 import { getOpenCandleToolDefinitions } from "./tool-adapter.js";
 
 export type { CreateOpenCandleSessionOptions } from "./session-core.js";
@@ -29,12 +26,7 @@ export async function createOpenCandleSession(
         }));
   return createOpenCandleSessionCore({
     ...options,
-    stateDatabaseFactory: options.stateDatabaseFactory ?? initDefaultDatabase,
+    ...nativeServices(options),
     toolDefinitions,
-    setupRunner: options.setupRunner ?? runOpenCandleSetup,
-    addonToolDescriptionsFactory: options.addonToolDescriptionsFactory ?? getAddonToolDescriptions,
-    toolDefaultsFactory:
-      options.toolDefaultsFactory ??
-      ((database) => (database ? getAllDefaults(database) : new Map())),
   });
 }

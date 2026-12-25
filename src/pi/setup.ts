@@ -20,11 +20,8 @@ type OAuthProviderChoice = "openai-codex" | "anthropic" | "advanced";
 type SetupResult = "ready" | "shutdown" | "cancelled";
 
 /**
- * Registry of "fast default" models for each LLM auth provider. After a fresh
- * sign-in we try to activate the default without opening a picker, falling back
- * to the picker if the registry doesn't have a match available. Keys are auth
- * provider ids (as passed to `authStorage.set`); values are `{ provider, id }`
- * tuples matching `Model.provider` / `Model.id` fields in the Pi model registry.
+ * The model to activate after a fresh sign-in, by auth provider id. The model
+ * picker opens only when that model is not available.
  *
  * Models here are intentionally mid-tier (flash/haiku/mini) — the goal is a
  * quick-to-respond first chat, not the flagship. Users can swap models later
@@ -35,17 +32,12 @@ const DEFAULT_LLM_MODELS: Record<string, { provider: string; id: string }> = {
   ...Object.fromEntries(
     modelSetupProviders.map((provider) => [
       provider.id,
-      { provider: provider.defaultProvider, id: provider.defaultModel },
+      { provider: provider.id, id: provider.defaultModel },
     ]),
   ),
   // OAuth providers
   "openai-codex": { provider: "openai-codex", id: "gpt-6-luna" },
 };
-
-/** Human-readable labels for the three API-key providers, used in preamble copy. */
-const API_KEY_PROVIDER_LABELS: Record<ApiKeyProviderId, string> = {
-  ...Object.fromEntries(modelSetupProviders.map((provider) => [provider.id, provider.label])),
-} as Record<ApiKeyProviderId, string>;
 
 function getAvailableModels(ctx: ExtensionContext, preferredProvider?: string): Model<Api>[] {
   ctx.modelRegistry.refresh();
@@ -71,21 +63,11 @@ export function getLlmSetupRequirement(
 async function selectProviderForApiKey(
   ctx: ExtensionContext,
 ): Promise<ApiKeyProviderId | undefined> {
-  const choice = await ctx.ui.select("Connect an AI model", [
-    "Google Gemini API",
-    "OpenAI API",
-    "Anthropic API",
-  ]);
-  switch (choice) {
-    case "Google Gemini API":
-      return "google";
-    case "OpenAI API":
-      return "openai";
-    case "Anthropic API":
-      return "anthropic";
-    default:
-      return undefined;
-  }
+  const choice = await ctx.ui.select(
+    "Connect an AI model",
+    modelSetupProviders.map(({ label }) => `${label} API`),
+  );
+  return modelSetupProviders.find(({ label }) => `${label} API` === choice)?.id;
 }
 
 async function selectProviderForLogin(
@@ -200,7 +182,7 @@ export async function runApiKeySetup(
   provider: ApiKeyProviderId,
   modelRuntime: ModelRuntime,
 ): Promise<boolean> {
-  const label = API_KEY_PROVIDER_LABELS[provider];
+  const label = modelSetupProviders.find(({ id }) => id === provider)?.label ?? provider;
   ctx.ui.notify(
     `OpenCandle stores your ${label} API key locally. After saving it, OpenCandle will select a fast default model when one is available.`,
     "info",
@@ -255,7 +237,6 @@ async function activateDefaultModel(
     return false;
   }
 
-  ctx.modelRegistry.refresh();
   const match = ctx.modelRegistry
     .getAvailable()
     .find(
@@ -307,12 +288,22 @@ async function selectModel(
   return true;
 }
 
-async function runLlmSetup(
+export async function runOpenCandleSetup(
   api: ExtensionAPI,
   ctx: ExtensionContext,
-  mode: SetupMode,
+  { mode }: { mode: SetupMode } = { mode: "startup" },
   modelRuntime?: ModelRuntime,
 ): Promise<SetupResult> {
+  const exitSetup = (): SetupResult => {
+    if (mode === "manual") return "cancelled";
+    ctx.ui.notify("OpenCandle needs an AI model before chat can start.", "warning");
+    ctx.shutdown();
+    return "shutdown";
+  };
+  // The provider's default model avoids the picker entirely when it is available.
+  const chooseModel = async (providerId: string): Promise<boolean> =>
+    (await activateDefaultModel(api, ctx, providerId)) || selectModel(api, ctx, providerId);
+
   while (true) {
     const requirement = getLlmSetupRequirement(ctx);
     // /setup reconfigures a working model, so only startup stops here.
@@ -326,14 +317,7 @@ async function runLlmSetup(
         return "ready";
       }
       const retry = await ctx.ui.select("Model setup", ["Try again", "Exit setup"]);
-      if (retry !== "Try again") {
-        if (mode === "startup") {
-          ctx.ui.notify("OpenCandle needs an AI model before chat can start.", "warning");
-          ctx.shutdown();
-          return "shutdown";
-        }
-        return "cancelled";
-      }
+      if (retry !== "Try again") return exitSetup();
       continue;
     }
 
@@ -345,12 +329,7 @@ async function runLlmSetup(
     );
 
     if (choice !== "Sign in with browser" && choice !== "Paste API key") {
-      if (mode === "startup") {
-        ctx.ui.notify("OpenCandle needs an AI model before chat can start.", "warning");
-        ctx.shutdown();
-        return "shutdown";
-      }
-      return "cancelled";
+      return exitSetup();
     }
 
     if (choice === "Sign in with browser") {
@@ -376,15 +355,7 @@ async function runLlmSetup(
         continue;
       }
 
-      // Try the registered default for the provider we just signed into —
-      // this is the fast path that avoids the model picker entirely.
-      if (await activateDefaultModel(api, ctx, providerId)) {
-        return "ready";
-      }
-      const selected = await selectModel(api, ctx, providerId);
-      if (selected) {
-        return "ready";
-      }
+      if (await chooseModel(providerId)) return "ready";
       continue;
     }
 
@@ -402,26 +373,6 @@ async function runLlmSetup(
       continue;
     }
 
-    // Try the registered default for the provider we just pasted a key for.
-    if (await activateDefaultModel(api, ctx, provider)) {
-      return "ready";
-    }
-    const selected = await selectModel(api, ctx, provider);
-    if (selected) {
-      return "ready";
-    }
+    if (await chooseModel(provider)) return "ready";
   }
-}
-
-export async function runOpenCandleSetup(
-  api: ExtensionAPI,
-  ctx: ExtensionContext,
-  options: { mode: SetupMode } = { mode: "startup" },
-  modelRuntime?: ModelRuntime,
-): Promise<SetupResult> {
-  const initialRequirement = getLlmSetupRequirement(ctx);
-  if (initialRequirement !== "ready" || options.mode === "manual") {
-    return runLlmSetup(api, ctx, options.mode, modelRuntime);
-  }
-  return "ready";
 }
