@@ -89,15 +89,15 @@ export async function getOverview(symbol: string, apiKey: string): Promise<Compa
       exchange: data.Exchange,
       sector: data.Sector,
       industry: data.Industry,
-      marketCap: parseNum(data.MarketCapitalization),
+      marketCap: parseNullableNum(data.MarketCapitalization),
       pe: parseNullableNum(data.PERatio),
       forwardPe: parseNullableNum(data.ForwardPE),
       eps: parseNullableNum(data.EPS),
       dividendYield: parseNullableNum(data.DividendYield),
       beta: parseNullableNum(data.Beta),
-      week52High: parseNum(data["52WeekHigh"]),
-      week52Low: parseNum(data["52WeekLow"]),
-      avgVolume: 0, // Alpha Vantage OVERVIEW does not expose average volume
+      week52High: parseNullableNum(data["52WeekHigh"]),
+      week52Low: parseNullableNum(data["52WeekLow"]),
+      avgVolume: null, // Alpha Vantage OVERVIEW does not expose average volume
       profitMargin: parseNullableNum(data.ProfitMargin),
       revenueGrowth: parseNullableNum(data.QuarterlyRevenueGrowthYOY),
       // Minor units such as GBX stay as reported: the values are in that unit.
@@ -399,10 +399,6 @@ function tradingDaysSinceStartOfYear(date = new Date()): number {
   const start = new Date(date.getFullYear(), 0, 1);
   const calendarDays = Math.max(1, Math.ceil((date.getTime() - start.getTime()) / 86_400_000) + 1);
   return Math.max(1, Math.ceil((calendarDays / 7) * 5));
-}
-
-function parseNum(s: string | undefined): number {
-  return parseFloat(s ?? "0") || 0;
 }
 
 function parseNullableNum(s: string | undefined): number | null {

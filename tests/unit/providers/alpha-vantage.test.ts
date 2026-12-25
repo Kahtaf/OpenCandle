@@ -474,6 +474,24 @@ describe("alpha-vantage provider", () => {
   });
 
   describe("getOverview", () => {
+    it("keeps an unreported market cap, 52-week range, and average volume null", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          Symbol: "TINY",
+          MarketCapitalization: "None",
+          "52WeekHigh": "None",
+          "52WeekLow": "-",
+        }),
+      });
+      expect(await getOverview("TINY", "test-key")).toMatchObject({
+        marketCap: null,
+        week52High: null,
+        week52Low: null,
+        avgVolume: null,
+      });
+    });
+
     it("does not map a price field to avgVolume", async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,

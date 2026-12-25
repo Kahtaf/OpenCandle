@@ -422,17 +422,17 @@ export type InstrumentOverviewSnapshot =
       exchange: string;
       sector: string;
       industry: string;
-      marketCap: number;
+      marketCap: number | null;
       pe: number | null;
       forwardPe: number | null;
       eps: number | null;
       dividendYield: number | null;
       beta: number | null;
-      avgVolume: number;
+      avgVolume: number | null;
       profitMargin: number | null;
       revenueGrowth: number | null;
-      week52High: number;
-      week52Low: number;
+      week52High: number | null;
+      week52Low: number | null;
       /** Major trading currency of market cap and the 52-week range; null when unstated. */
       currency: string | null;
       /** EPS currency; null when Yahoo's EPS currency cannot be told apart. */

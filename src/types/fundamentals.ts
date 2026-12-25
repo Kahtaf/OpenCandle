@@ -5,15 +5,15 @@ export interface CompanyOverview {
   exchange: string;
   sector: string;
   industry: string;
-  marketCap: number;
+  marketCap: number | null;
   pe: number | null;
   forwardPe: number | null;
   eps: number | null;
   dividendYield: number | null;
   beta: number | null;
-  week52High: number;
-  week52Low: number;
-  avgVolume: number;
+  week52High: number | null;
+  week52Low: number | null;
+  avgVolume: number | null;
   profitMargin: number | null;
   revenueGrowth: number | null;
   /** Currency unit of the money values (Alpha Vantage `Currency`); null or absent when unstated. */

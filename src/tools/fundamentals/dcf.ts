@@ -406,9 +406,7 @@ export const dcfTool: AgentTool<typeof params> = {
       const overviewResult = await optionalAlphaVantage(alphaVantageApiKey, (apiKey) =>
         getOverview(symbol, apiKey),
       );
-      if (overviewResult.status === "ok" && overviewResult.data.marketCap > 0) {
-        marketCap = overviewResult.data.marketCap;
-      }
+      if (overviewResult.status === "ok") marketCap = overviewResult.data.marketCap ?? 0;
     }
     if (sharesOutstanding <= 0 && quote.price > 0 && marketCap > 0) {
       sharesOutstanding = marketCap / quote.price;
