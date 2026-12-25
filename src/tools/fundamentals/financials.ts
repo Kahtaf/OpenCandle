@@ -52,7 +52,7 @@ export const financialsTool: AgentTool<
 
       const header = `${symbol} — Annual Income Statement (${statements.length} years)`;
       const rows = statements.map((s) => {
-        const money = (n: number) => formatLargeMoney(n, s.currency);
+        const money = (n: number | null) => (n === null ? "N/A" : formatLargeMoney(n, s.currency));
         return `${s.fiscalDate} | Rev: ${money(s.revenue)} | GP: ${money(s.grossProfit)} | OpInc: ${money(s.operatingIncome)} | Net: ${money(s.netIncome)}`;
       });
       const sourceLine = source ? [`Source: ${source}`] : [];

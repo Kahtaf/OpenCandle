@@ -186,6 +186,31 @@ describe("Polymarket provider", () => {
     expect(quotes[0]).toMatchObject({ outcome: "No", probability: 0.82 });
   });
 
+  it("keeps each outcome with its own price when another outcome is malformed", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          markets: [
+            {
+              id: "sparse-outcomes",
+              question: "Will the Fed cut rates?",
+              slug: "fed-cut",
+              outcomes: '[null,"No"]',
+              outcomePrices: '["0.18","0.82"]',
+              active: true,
+              closed: false,
+            },
+          ],
+        }),
+    });
+
+    const quotes = await searchPredictionMarkets("fed rate cut sparse outcomes", 8);
+
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]).toMatchObject({ outcome: "No", probability: 0.82 });
+  });
+
   it("omits provider as-of when Gamma does not supply an update timestamp", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,

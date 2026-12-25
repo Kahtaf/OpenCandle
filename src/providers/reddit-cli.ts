@@ -1,4 +1,8 @@
-import { normalizeExternalTimestamp, parseCliErrorEnvelope } from "./external-cli-utils.js";
+import {
+  normalizeExternalTimestamp,
+  parseCliErrorEnvelope,
+  redactSensitiveOutput,
+} from "./external-cli-utils.js";
 import { type ExternalToolCommandResult, runExternalToolCommand } from "./external-tool-command.js";
 import { ExternalToolError, ExternalToolNotInstalled } from "./external-tool-error.js";
 import type { RedditComment } from "./reddit.js";
@@ -235,20 +239,6 @@ function stringValue(value: unknown): string {
 
 function numberValue(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-export function redactSensitiveOutput(input: string): string {
-  return input
-    .slice(0, MAX_OUTPUT_CHARS)
-    .replace(
-      /\b([a-z0-9_]*(?:cookie|session|token)[a-z0-9_]*)\b\s*[:=]\s*[^;\s,)]+/gi,
-      "$1=[redacted]",
-    )
-    .replace(/\b([a-z0-9_]*(?:cookie|session|token)[a-z0-9_]*)=([^;\s,)]+)/gi, "$1=[redacted]")
-    .replace(
-      /(?:~|\/Users\/[^/\s]+|\/home\/[^/\s]+)?\/\.config\/rdt-cli\/credential\.json/g,
-      "[redacted-credential-path]",
-    );
 }
 
 function runCommand(command: string, args: readonly string[]): Promise<ExternalToolCommandResult> {

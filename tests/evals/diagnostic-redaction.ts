@@ -1,4 +1,4 @@
-import { redactSensitiveOutput } from "../../src/onboarding/provider-status.js";
+import { redactSensitiveOutput } from "../../src/providers/external-cli-utils.js";
 
 /**
  * A provider can name its own credential inside a natural-language message,

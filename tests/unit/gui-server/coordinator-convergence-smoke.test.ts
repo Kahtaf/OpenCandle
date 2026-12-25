@@ -94,6 +94,19 @@ describe("GUI/TUI coordinator convergence smoke", () => {
       expect(stream).toContain('"type":"run.completed"');
       expect(stream).toContain(prompt);
       expect(stream).toContain("GUI owner accepted the coordinator prompt");
+      // The attached terminal uses these to tell this run's entries from others.
+      const events = stream
+        .split("\n\n")
+        .filter(Boolean)
+        .map((block) => JSON.parse(block.slice("data: ".length)));
+      const entryIds = sessionManager.getEntries().map((entry) => entry.id);
+      const promptIndex = sessionManager
+        .getEntries()
+        .findIndex((entry) => entry.type === "message" && entry.message.role === "user");
+      const startIndex = entryIds.indexOf(events[0].lastEntryId);
+      expect(startIndex).toBeGreaterThanOrEqual(0);
+      expect(startIndex).toBeLessThan(promptIndex);
+      expect(events.at(-1).lastEntryId).toBe(entryIds.at(-1));
 
       const sessionFile = sessionManager.getSessionFile();
       expect(sessionFile).toBeTruthy();

@@ -123,6 +123,20 @@ describe("twitter-cli provider wrapper", () => {
     await expect(searchTweets("$AAPL", 20)).rejects.not.toThrow("secret123");
   });
 
+  it("redacts a bare cookie assignment before surfacing errors", async () => {
+    setTwitterCliCommandRunnerForTests(
+      vi.fn().mockResolvedValue({
+        code: 1,
+        stdout: "",
+        stderr: "request failed: cookie=abc123; other=def456\nretry later",
+      }),
+    );
+
+    await expect(searchTweets("$AAPL", 20)).rejects.toThrow(
+      "request failed: cookie=[redacted]\nretry later",
+    );
+  });
+
   it("throws ExternalToolError for malformed JSON", async () => {
     setTwitterCliCommandRunnerForTests(
       vi.fn().mockResolvedValue({ code: 0, stdout: "<html>nope</html>", stderr: "" }),

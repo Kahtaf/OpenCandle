@@ -23,6 +23,16 @@ describe("external tool command runner", () => {
     expect(candidates).toContain("/Users/alex/.local/bin/twitter");
   });
 
+  it("decodes a character split across output chunks", async () => {
+    const script =
+      "const b=Buffer.from('caf\\u00e9');" +
+      "process.stdout.write(b.subarray(0,4),()=>setTimeout(()=>process.stdout.write(b.subarray(4)),100))";
+
+    const result = await runExternalToolCommand(process.execPath, ["-e", script]);
+
+    expect(result.stdout).toBe("caf\u00e9");
+  });
+
   it("falls back to a uv tool bin directory when the command is not on PATH", async () => {
     const dir = mkdtempSync(join(tmpdir(), "opencandle-external-tool-"));
     const bin = join(dir, "twitter");

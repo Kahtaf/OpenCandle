@@ -1,10 +1,29 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { getUnsupportedNodeVersionMessage } from "../../../scripts/check-node-version-lib.mjs";
 import { ensureNativeDependency } from "../../../src/infra/native-dependencies.js";
+import { getUnsupportedNodeVersionMessage as getRuntimeUnsupportedNodeVersionMessage } from "../../../src/infra/node-version.js";
 
 const staleAbiError = () =>
   new Error(
     "was compiled against a different Node.js version using NODE_MODULE_VERSION 127. This version of Node.js requires NODE_MODULE_VERSION 141.",
   );
+
+describe("repo default Node version", () => {
+  const pinned = (file: string) =>
+    readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8").trim();
+
+  it.each([".nvmrc", ".node-version"])("%s pins a version both guards accept", (file) => {
+    expect(getUnsupportedNodeVersionMessage(pinned(file))).toBeNull();
+    expect(getRuntimeUnsupportedNodeVersionMessage(pinned(file))).toBeNull();
+  });
+
+  it("names the pinned version in both unsupported-version messages", () => {
+    const advice = `the repo default is Node ${pinned(".nvmrc")} via \`nvm use\``;
+    expect(getUnsupportedNodeVersionMessage("20.19.0")).toContain(advice);
+    expect(getRuntimeUnsupportedNodeVersionMessage("20.19.0")).toContain(advice);
+  });
+});
 
 describe("native dependency repair", () => {
   it("rebuilds the named dependency once and retries when a native binding has a stale Node ABI", async () => {

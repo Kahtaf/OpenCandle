@@ -6,7 +6,7 @@ TBD - normalized from existing baseline requirements.
 ## Requirements
 
 ### Requirement: Startup prompts for LLM auth only, then auto-selects a default model when possible
-On `session_start`, if the user has no configured LLM, the setup flow SHALL present the LLM sign-in choices (Google, OpenAI, Anthropic, paste API key, or advanced OAuth). It SHALL NOT prompt for Alpha Vantage, FRED, Finnhub, Brave, Exa, or any other data provider during first run. After a successful sign-in or API-key entry, the flow SHALL look up the connected provider's `defaultModelId` in the LLM-provider registry. If a default is declared AND an exact-match model is present in `ctx.modelRegistry.getAvailable()`, the flow SHALL call `api.setModel(<that model>)` and return ready — no model-picker dialog appears. Only when no default matches (or none is declared) SHALL the existing `selectModel` picker be shown.
+On `session_start`, if the user has no configured LLM, the setup flow SHALL present the LLM sign-in choices (OpenAI, Anthropic, paste API key, or advanced OAuth; Pi has no Google sign-in, so Google connects with an API key). It SHALL NOT prompt for Alpha Vantage, FRED, Finnhub, Brave, Exa, or any other data provider during first run. After a successful sign-in or API-key entry, the flow SHALL look up the connected provider's `defaultModelId` in the LLM-provider registry. If a default is declared AND an exact-match model is present in `ctx.modelRegistry.getAvailable()`, the flow SHALL call `api.setModel(<that model>)` and return ready — no model-picker dialog appears. Only when no default matches (or none is declared) SHALL the existing `selectModel` picker be shown.
 
 #### Scenario: First-ever startup with no LLM, default model available
 - **WHEN** `session_start` fires AND no LLM is configured AND the user completes sign-in for a provider whose registry entry declares a `defaultModelId` AND that model is in `getAvailable()`
@@ -300,7 +300,7 @@ After a successful paste, `runProviderConnect` SHALL make a lightweight validati
 - **AND** `providers.<id>` is NOT marked completed
 
 ### Requirement: API-key entry path uses an OpenCandle-branded dialog, not Pi's LoginDialogComponent
-When the user chooses "paste an API key" during LLM startup, the setup flow SHALL NOT use Pi's `LoginDialogComponent`. Instead, it SHALL use a simple OpenCandle-voiced flow built on `ctx.ui.input`, with a descriptive preamble and OpenCandle-branded copy. `LoginDialogComponent` SHALL remain in use for OAuth sign-in paths (Google, OpenAI, Anthropic) where it handles the callback dance.
+When the user chooses "paste an API key" during LLM startup, the setup flow SHALL NOT use Pi's `LoginDialogComponent`. Instead, it SHALL use a simple OpenCandle-voiced flow built on `ctx.ui.input`, with a descriptive preamble and OpenCandle-branded copy. `LoginDialogComponent` SHALL remain in use for OAuth sign-in paths (OpenAI, Anthropic, and advanced providers) where it handles the callback dance.
 
 #### Scenario: API-key entry uses OpenCandle dialog
 - **WHEN** the user picks "paste an API key" during startup
@@ -308,6 +308,6 @@ When the user chooses "paste an API key" during LLM startup, the setup flow SHAL
 - **AND** the surrounding copy uses OpenCandle voice (not generic "Connect an AI model" wording)
 
 #### Scenario: OAuth still uses LoginDialogComponent
-- **WHEN** the user picks "Sign in with Google/OpenAI/Anthropic" during startup
+- **WHEN** the user picks "Sign in with OpenAI/Anthropic" during startup
 - **THEN** `LoginDialogComponent` is still used for the callback flow
 - **AND** the surrounding title/body chrome uses OpenCandle copy

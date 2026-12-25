@@ -1,8 +1,16 @@
-import { existsSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   acquireWriterLock,
   migrateWriterLockScope,
@@ -11,6 +19,10 @@ import {
   releaseWriterLock,
   writerLockScopeForSession,
 } from "../../../gui/server/writer-lock.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("writer lock", () => {
   it("acquires and releases a lock atomically", async () => {
@@ -135,6 +147,86 @@ describe("writer lock", () => {
       const second = await acquireWriterLock(dir, "gui", { pid: process.pid, staleGraceMs: 1 });
       expect(second.role).toBe("writer");
       expect(readWriterLock(dir)?.pid).toBe(process.pid);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // process.kill(pid, 0) reports EPERM for a live process of another user, for
+  // example a GUI started with sudo.
+  it("does not take over a lock whose live owner belongs to another user", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
+    try {
+      const ownerPid = 424_242;
+      await acquireWriterLock(dir, "gui", { pid: ownerPid, ownerId: "root-gui" });
+      vi.spyOn(process, "kill").mockImplementation(() => {
+        throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      });
+
+      const second = await acquireWriterLock(dir, "tui", { staleGraceMs: 1 });
+
+      expect(second.role).toBe("follower");
+      expect(readWriterLock(dir)?.ownerId).toBe("root-gui");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Root ignores file modes, so the unreadable lock cannot be set up there.
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+    "refuses to take over a lock it cannot read",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
+      try {
+        await acquireWriterLock(dir, "gui", { pid: process.pid, ownerId: "root-gui" });
+        chmodSync(join(dir, "writer.lock"), 0o000);
+
+        await expect(acquireWriterLock(dir, "tui", { staleGraceMs: 1 })).rejects.toThrow(
+          /cannot be read/,
+        );
+
+        chmodSync(join(dir, "writer.lock"), 0o600);
+        expect(readWriterLock(dir)?.ownerId).toBe("root-gui");
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("does not take over the lock of a rival that recovered the stale one first", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
+    try {
+      const stalePid = 99_999_999;
+      const rivalPid = 424_242;
+      await acquireWriterLock(dir, "gui", { pid: stalePid, staleGraceMs: 1 });
+      const rivalLock = {
+        pid: rivalPid,
+        processKind: "tui",
+        acquiredAt: new Date().toISOString(),
+        lastHeartbeat: new Date().toISOString(),
+        ownerId: "rival",
+      };
+
+      // The liveness check runs right after each read of the lock. On the last
+      // one, the rival finishes its own recovery before this process acts.
+      let staleChecks = 0;
+      const second = await acquireWriterLock(dir, "gui", {
+        staleGraceMs: 1,
+        isPidAlive: (pid) => {
+          if (pid !== stalePid) return true;
+          staleChecks += 1;
+          if (staleChecks === 2) {
+            rmSync(join(dir, "writer.lock"));
+            writeFileSync(join(dir, "writer.lock"), JSON.stringify(rivalLock));
+          }
+          return false;
+        },
+      });
+
+      expect(staleChecks).toBe(2);
+      expect(second).toMatchObject({ role: "follower", lock: { ownerId: "rival" } });
+      expect(readWriterLock(dir)?.ownerId).toBe("rival");
+      expect(readdirSync(dir)).toEqual(["writer.lock"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

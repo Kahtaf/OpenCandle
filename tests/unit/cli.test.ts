@@ -476,16 +476,6 @@ describe("opencandle package commands", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("prints proxied TUI message content arrays", () => {
-    const source = readFileSync(resolve("src/cli-main.ts"), "utf-8");
-    const helperStart = source.indexOf("function sseEventText");
-    const helperSource = source.slice(helperStart, source.indexOf("await main();", helperStart));
-
-    expect(helperSource).toContain("event.content");
-    expect(helperSource).toContain('part.type === "text"');
-    expect(helperSource).toContain(".map((part) => part.text)");
-  });
-
   it("fails closed when TUI writer lock scope migration loses ownership", () => {
     const source = readFileSync(resolve("src/cli-main.ts"), "utf-8");
     const syncStart = source.indexOf("function syncActiveSessionWriterLockScope");

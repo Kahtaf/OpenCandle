@@ -247,6 +247,7 @@ interface FetchState {
   quote: "fixture" | "zero-price" | "zero-market-cap" | "london" | "no-currency";
   lseIncome: typeof lseIncome;
   balance: typeof balanceFixture;
+  cashFlow: typeof cashFlowFixture;
   /** Overrides `reportedCurrency` on every Alpha Vantage statement row; null removes it. */
   avReportedCurrency?: string | null;
   /** Yahoo FX chart responses keyed by symbol; a missing symbol answers 404. */
@@ -320,7 +321,7 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
     if (fn === "BALANCE_SHEET")
       return Promise.resolve(jsonResponse(withReportedCurrency(state.balance)));
     if (fn === "CASH_FLOW")
-      return Promise.resolve(jsonResponse(withReportedCurrency(cashFlowFixture)));
+      return Promise.resolve(jsonResponse(withReportedCurrency(state.cashFlow)));
   }
 
   if (url.includes("download.londonstrategicedge.com")) {
@@ -374,6 +375,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       quote: "fixture",
       lseIncome,
       balance: structuredClone(balanceFixture),
+      cashFlow: structuredClone(cashFlowFixture),
       fx: {},
       calls: [],
     };
@@ -419,6 +421,18 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(toolDetails(result)).not.toBeNull();
     expect(alphavantageCalled()).toBe(false);
     expect(yahooFinancialsCalled()).toBe(false);
+  });
+
+  it("says free cash flow is unavailable when the source omits capital expenditure", async () => {
+    state.lse = "fail";
+    state.cashFlow.annualReports[0].capitalExpenditures = "None";
+
+    const result = await dcfTool.execute("t", { symbol: "AAPL" });
+
+    expect(textContent(result)).toContain("free cash flow is unavailable");
+    expect(textContent(result)).toContain("Alpha Vantage");
+    expect(textContent(result)).not.toContain("negative or zero");
+    expect(toolDetails(result)).toBeNull();
   });
 
   it("derives shares from the quote market cap without calling the Alpha Vantage overview", async () => {

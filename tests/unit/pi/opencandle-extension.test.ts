@@ -5,7 +5,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildComprehensiveAnalysisDefinition } from "../../../src/analysts/orchestrator.js";
 import { resetConfigCache } from "../../../src/config.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js";
+import { MemoryStorage } from "../../../src/memory/storage.js";
 import {
   loadOnboardingState,
   markProviderNeverAsk,
@@ -17,6 +19,14 @@ import {
   startSessionRun,
 } from "../../../src/pi/session-cancellation.js";
 import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
+import {
+  resetRdtCommandRunnerForTests,
+  setRdtCommandRunnerForTests,
+} from "../../../src/providers/reddit-cli.js";
+import {
+  resetTwitterCliCommandRunnerForTests,
+  setTwitterCliCommandRunnerForTests,
+} from "../../../src/providers/twitter-cli.js";
 import type { RouterLlmClient, RouterOutput } from "../../../src/routing/router-types.js";
 import { DCF_CURRENCY_NOTICE_TYPE } from "../../../src/runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE } from "../../../src/runtime/quote-notice.js";
@@ -802,6 +812,72 @@ describe("opencandle extension", () => {
       );
       expect(result.systemPrompt).toContain("risk_profile");
       expect(result.systemPrompt).toContain("conservative");
+    });
+  });
+
+  describe("saved preferences and the current request", () => {
+    async function systemPromptsForPortfolioRequest(text: string, riskSource: string) {
+      const database = initDatabase(":memory:");
+      new MemoryStorage(database).upsertPreference({
+        key: "risk_profile",
+        valueJson: JSON.stringify("conservative"),
+        confidence: "high",
+        source: "inferred",
+      });
+      const riskProfile = riskSource === "user" ? "aggressive" : "conservative";
+      const routed = {
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: { symbols: [], budget: 10_000, riskProfile },
+        slots: {
+          budget: { value: 10_000, source: "user", confidence: "high" },
+          risk_profile: { value: riskProfile, source: riskSource, confidence: "high" },
+        },
+        preference_updates: [],
+        missing_required: [],
+        reasoning: "",
+      };
+      const fake = createFakeApi();
+      openCandleExtension(fake.api, {
+        routerLlmClient: { complete: async () => JSON.stringify(routed) },
+        stateDatabaseFactory: () => database,
+      });
+      const ctx = {
+        hasUI: false,
+        isIdle: () => true,
+        ui: { notify: vi.fn() },
+        model: { id: "m" },
+        sessionManager: { getBranch: () => [], getSessionId: () => "sid" },
+      };
+      await fake.handlers.get("session_start")?.[0]({ type: "session_start" }, ctx);
+      await fake.handlers.get("input")?.[0]({ type: "input", text, source: "interactive" }, ctx);
+
+      const prompts: string[] = [];
+      // The routed prompt, then a later step of the same workflow run.
+      for (const prompt of ["first step", "second step"]) {
+        const result = await fake.handlers.get("before_agent_start")?.[0](
+          { type: "before_agent_start", prompt, systemPrompt: "BASE" },
+          {},
+        );
+        prompts.push(result.systemPrompt);
+      }
+      return prompts;
+    }
+
+    it("leaves out a saved risk profile the user overrides, for the whole workflow", async () => {
+      const prompts = await systemPromptsForPortfolioRequest(
+        "build me an aggressive portfolio with $10k",
+        "user",
+      );
+      for (const prompt of prompts) expect(prompt).not.toContain("risk_profile: conservative");
+    });
+
+    it("keeps a saved risk profile that the request itself relies on", async () => {
+      const prompts = await systemPromptsForPortfolioRequest(
+        "build me a portfolio with $10k",
+        "preference",
+      );
+      for (const prompt of prompts) expect(prompt).toContain("risk_profile: conservative");
     });
   });
 
@@ -1991,6 +2067,292 @@ describe("opencandle extension", () => {
           options: expect.arrayContaining([expect.stringMatching(/^Connect now/)]),
         }),
       );
+    });
+
+    describe("hard-provider prompt cap", () => {
+      const ALPHA_VANTAGE_TAG =
+        '[OPENCANDLE_CREDENTIAL_REQUIRED provider=alpha_vantage reason=missing unlocks="fundamentals" fallback=none]';
+      const FRED_TAG =
+        '[OPENCANDLE_CREDENTIAL_REQUIRED provider=fred reason=missing unlocks="macro" fallback=none]';
+
+      function setup() {
+        const askUserHandler = vi.fn().mockResolvedValue({ answer: "Continue without it" });
+        const fake = createFakeApi();
+        openCandleExtension(fake.api, { askUserHandler });
+        const ctx = {
+          hasUI: false,
+          isIdle: () => true,
+          ui: { notify: vi.fn() },
+          sessionManager: { getBranch: () => [], getEntries: () => [] },
+        };
+        const emit = async (name: string, event: unknown) => {
+          for (const handler of fake.handlers.get(name) ?? []) await handler(event, ctx);
+        };
+        // Pi fires turn_start before every model request, not once per prompt.
+        const toolRound = async (tag: string) => {
+          await emit("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 });
+          await emit("tool_result", toolResultEvent(tag));
+        };
+        return { askUserHandler, fake, ctx, emit, toolRound };
+      }
+
+      it("prompts once across the model rounds and step prompts of one request", async () => {
+        const { askUserHandler, emit, toolRound } = setup();
+
+        await toolRound(ALPHA_VANTAGE_TAG);
+        await emit("input", { type: "input", text: "next workflow step", source: "extension" });
+        await toolRound(FRED_TAG);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(1);
+      });
+
+      it("allows a new prompt after the user's next message", async () => {
+        const { askUserHandler, emit, toolRound } = setup();
+
+        await toolRound(ALPHA_VANTAGE_TAG);
+        await emit("input", {
+          type: "input",
+          text: "what is the fed doing",
+          source: "interactive",
+        });
+        await toolRound(FRED_TAG);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+
+      it("allows a new prompt after /analyze, which Pi runs without an input event", async () => {
+        const { askUserHandler, fake, ctx, toolRound } = setup();
+
+        await toolRound(ALPHA_VANTAGE_TAG);
+        await fake.commands.get("analyze")!.handler("NVDA", ctx);
+        await toolRound(FRED_TAG);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it.each([
+      [
+        "Never ask again",
+        "fred",
+        '[OPENCANDLE_CREDENTIAL_REQUIRED provider=fred reason=missing unlocks="macro" fallback=none]',
+        "never_ask",
+      ],
+      [
+        "Snooze 7 days",
+        "fred",
+        '[OPENCANDLE_CREDENTIAL_REQUIRED provider=fred reason=missing unlocks="macro" fallback=none]',
+        "snoozed",
+      ],
+      [
+        "Always skip Reddit",
+        "reddit",
+        '[OPENCANDLE_EXTERNAL_TOOL_REQUIRED provider=reddit reason=not_installed installCmd="uv tool install rdt-cli" fallback=none]',
+        "never_ask",
+      ],
+    ] as const)(
+      "keeps a choice saved while the '%s' prompt was open",
+      async (answer, provider, tag, status) => {
+        const askUserHandler = vi.fn(async () => {
+          saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "twitter"));
+          return { answer };
+        });
+        const fake = createFakeApi();
+        openCandleExtension(fake.api, { askUserHandler });
+
+        await fake.handlers.get("tool_result")![0]!(toolResultEvent(tag), {
+          ui: { notify: vi.fn() },
+        });
+
+        const { providers } = loadOnboardingState();
+        expect(providers[provider]?.status).toBe(status);
+        expect(providers.twitter?.status).toBe("never_ask");
+      },
+    );
+
+    it.each([
+      ["Skip Reddit once", 1],
+      ["Continue after installing Reddit", 2],
+    ])("after '%s', repeated external-tool tags prompt %i time(s)", async (answer, prompts) => {
+      const askUserHandler = vi.fn().mockResolvedValue({ answer });
+      const fake = createFakeApi();
+      openCandleExtension(fake.api, { askUserHandler });
+      const toolResultHandler = fake.handlers.get("tool_result")![0]!;
+      const event = toolResultEvent(
+        '[OPENCANDLE_EXTERNAL_TOOL_REQUIRED provider=reddit reason=not_installed installCmd="uv tool install rdt-cli" fallback=twitter-web-news loginCmd="rdt login"]',
+      );
+      const ctx = { ui: { notify: vi.fn() } };
+
+      await toolResultHandler(event, ctx);
+      const second = await toolResultHandler(event, ctx);
+
+      expect(askUserHandler).toHaveBeenCalledTimes(prompts);
+      if (prompts === 1) {
+        expect(second?.content[0]?.text).toContain("[OPENCANDLE_SKIPPED provider=reddit");
+        expect(second?.content[0]?.text).not.toContain("silenced=true");
+      }
+    });
+
+    it("asks an external-tool tag's question again when Stop dismissed it", async () => {
+      const controller = new AbortController();
+      const askUserHandler = vi.fn(async () => {
+        controller.abort();
+        return { cancelled: true };
+      });
+      const fake = createFakeApi();
+      openCandleExtension(fake.api, { askUserHandler });
+      const toolResultHandler = fake.handlers.get("tool_result")![0]!;
+      const event = toolResultEvent(
+        '[OPENCANDLE_EXTERNAL_TOOL_REQUIRED provider=reddit reason=not_installed installCmd="uv tool install rdt-cli" fallback=twitter-web-news loginCmd="rdt login"]',
+      );
+
+      await toolResultHandler(event, { ui: { notify: vi.fn() }, signal: controller.signal });
+      await toolResultHandler(event, { ui: { notify: vi.fn() } });
+
+      expect(askUserHandler).toHaveBeenCalledTimes(2);
+    });
+
+    describe("setup prompts asked inside the sentiment tools", () => {
+      beforeEach(() => {
+        vi.useRealTimers();
+        vi.spyOn(rateLimiter, "acquire").mockResolvedValue(undefined);
+        const missing = async () => {
+          throw Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+        };
+        setRdtCommandRunnerForTests(missing);
+        setTwitterCliCommandRunnerForTests(missing);
+      });
+
+      afterEach(() => {
+        resetRdtCommandRunnerForTests();
+        resetTwitterCliCommandRunnerForTests();
+      });
+
+      function setup(answer: (question: string) => string | Promise<string>) {
+        const askUserHandler = vi.fn(async ({ question }: { question: string }) => ({
+          answer: await answer(question),
+        }));
+        const fake = createFakeApi();
+        openCandleExtension(fake.api, { askUserHandler });
+        const ctx = { hasUI: false, ui: { notify: vi.fn() } };
+        const run = async (name: string, signal?: AbortSignal): Promise<string> => {
+          const tool = fake.tools.find((candidate) => candidate.name === name);
+          const result = await tool.execute("call", { query: "AAPL" }, signal, undefined, ctx);
+          return result.content[0].text;
+        };
+        return { askUserHandler, fake, run };
+      }
+
+      const startSession = (fake: ReturnType<typeof createFakeApi>, sessionId: string) =>
+        fake.handlers.get("session_start")![0]!(
+          { type: "session_start" },
+          { hasUI: false, sessionManager: { getSessionId: () => sessionId } },
+        );
+
+      const TOOLS = [
+        ["get_reddit_sentiment", "reddit", "Reddit"],
+        ["get_twitter_sentiment", "twitter", "X/Twitter"],
+      ] as const;
+
+      it.each(TOOLS)("%s asks once per session after a one-time skip", async (name, id, label) => {
+        const { askUserHandler, fake, run } = setup(() => `Skip ${label} once`);
+
+        await run(name);
+        const second = await run(name);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(1);
+        expect(second).toContain(`[OPENCANDLE_SKIPPED provider=${id}`);
+        expect(second).not.toContain("silenced=true");
+        expect(second).toContain("chose to skip");
+
+        await startSession(fake, `next-session-${id}`);
+        await run(name);
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+
+      // The GUI builds a new agent session for every message in a reopened chat.
+      it.each(TOOLS)(
+        "%s keeps a skip when the chat's session is rebuilt",
+        async (name, id, label) => {
+          const answer = () => `Skip ${label} once`;
+          const [first, rebuilt, otherChat] = [setup(answer), setup(answer), setup(answer)];
+          await startSession(first.fake, `chat-${id}`);
+          await startSession(rebuilt.fake, `chat-${id}`);
+          await startSession(otherChat.fake, `other-chat-${id}`);
+
+          await first.run(name);
+          await rebuilt.run(name);
+          await otherChat.run(name);
+
+          expect(first.askUserHandler).toHaveBeenCalledTimes(1);
+          expect(rebuilt.askUserHandler).not.toHaveBeenCalled();
+          expect(otherChat.askUserHandler).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it.each(TOOLS)("%s may ask again after 'Continue'", async (name, _id, label) => {
+        const { askUserHandler, run } = setup(() => `Continue after installing ${label}`);
+
+        await run(name);
+        await run(name);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+
+      it.each(TOOLS)(
+        "%s may ask again after 'Always skip' is reversed",
+        async (name, id, label) => {
+          const { askUserHandler, run } = setup(() => `Always skip ${label}`);
+
+          await run(name);
+          await run(name);
+          expect(askUserHandler).toHaveBeenCalledTimes(1);
+
+          saveOnboardingState({ ...loadOnboardingState(), providers: {} });
+          await run(name);
+          expect(askUserHandler).toHaveBeenCalledTimes(2);
+        },
+      );
+
+      it.each(TOOLS)("parallel %s calls share one question", async (name, id, label) => {
+        const { askUserHandler, run } = setup(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return `Skip ${label} once`;
+        });
+
+        const texts = await Promise.all([run(name), run(name)]);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(1);
+        for (const text of texts) expect(text).toContain(`[OPENCANDLE_SKIPPED provider=${id}`);
+      });
+
+      it.each(TOOLS)("%s asks again when Stop dismissed the question", async (name, _id, label) => {
+        const controller = new AbortController();
+        const { askUserHandler, run } = setup(() => {
+          controller.abort();
+          return `Skip ${label} once`;
+        });
+
+        await run(name, controller.signal);
+        await run(name);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+
+      it("the sentiment summary honours skips from the single-source tools", async () => {
+        const { askUserHandler, run } = setup((question) =>
+          question.startsWith("Reddit") ? "Skip Reddit once" : "Skip X/Twitter once",
+        );
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+          async () => new Response("", { status: 404 }),
+        );
+
+        await run("get_reddit_sentiment");
+        await run("get_twitter_sentiment");
+        await run("get_sentiment_summary");
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
     });
 
     it("uses the requested external-tool provider in continue responses", async () => {

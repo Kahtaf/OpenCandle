@@ -331,6 +331,26 @@ describe("provider status probes", () => {
     expect(status.message).not.toContain("twid");
   });
 
+  it.each(["cookie=abc123", "Set-Cookie = abc123; other=def456"])(
+    "redacts a bare %s from probe errors",
+    async (leak) => {
+      const runner: CommandRunner = async () => ({
+        code: 1,
+        stdout: "",
+        stderr: `request failed: ${leak}\nretry later`,
+      });
+
+      const status = await probeProviderStatus("twitter", {
+        mode: "session",
+        commandRunner: runner,
+      });
+
+      expect(status.message).toContain("request failed:");
+      expect(status.message).toContain("[redacted]");
+      expect(status.message).not.toMatch(/abc123|def456/);
+    },
+  );
+
   it("bounds public HTTP reachability and caches the result", async () => {
     const fetchImpl = vi.fn(async () => ({ ok: true, status: 200 }) as Response);
 

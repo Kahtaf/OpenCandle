@@ -121,6 +121,28 @@ describe("tool-tags — parser", () => {
     }
   });
 
+  it.each(["Other sentiment sources (Reddit, X)", "none of the others", 'the "free" tier'])(
+    "roundtrips a multi-word fallback: %s",
+    (fallback) => {
+      const tags = [
+        buildCredentialRequiredTag({
+          provider: "finnhub",
+          reason: "missing",
+          unlocks: ["news"],
+          fallback,
+        }),
+        buildSoftDegradedTag({ provider: "brave", fallback, remediation: "run /connect search" }),
+        buildExternalToolRequiredTag({
+          provider: "reddit",
+          reason: "not_installed",
+          installCmd: "uv tool install rdt-cli",
+          fallback,
+        }),
+      ];
+      for (const tag of tags) expect(parseToolTag(tag)).toMatchObject({ fallback });
+    },
+  );
+
   it("roundtrips a soft-degraded tag with remediation containing spaces", () => {
     const built = buildSoftDegradedTag({
       provider: "brave",

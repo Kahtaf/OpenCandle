@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import { SymbolDataError } from "../../../src/providers/errors.js";
 import {
   clearCrumbCache,
   computeTimeToExpiry,
@@ -250,6 +251,27 @@ describe("yahoo-finance options provider", () => {
       expect(chain.calls.length).toBeGreaterThan(0);
       expect(chain.puts.length).toBeGreaterThan(0);
       expect(chain.expirationDates.length).toBeGreaterThan(0);
+    });
+
+    it.each([
+      ["no option set", (r: any) => ({ optionChain: { result: [{ ...r, options: [] }] } })],
+      ["no result", () => ({ optionChain: { result: [], error: null } })],
+    ])("reports %s as a symbol problem, not a provider crash", async (_name, shape) => {
+      mockCrumbAndOptions(shape(optionsFixture.optionChain.result[0]) as any);
+
+      const error = await getOptionsChain("AAPL").catch((e) => e);
+
+      expect(error).toBeInstanceOf(SymbolDataError);
+      expect(error.message).toContain("AAPL");
+      expect(error.message).toContain("no options listed");
+    });
+
+    it("reports a symbol problem found by the yahoo-finance2 fallback as such", async () => {
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error("blocked"));
+      const [result] = optionsFixture.optionChain.result;
+      yahooFinanceMock.options.mockResolvedValue({ ...result, expirationDates: [], options: [] });
+
+      await expect(getOptionsChain("BRK-A")).rejects.toBeInstanceOf(SymbolDataError);
     });
 
     it("uses timeouts for direct raw Yahoo options fetches", async () => {
