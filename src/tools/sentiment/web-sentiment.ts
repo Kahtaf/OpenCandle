@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { withRejectedCredentialResult } from "../../onboarding/tool-helpers.js";
 import { searchWeb } from "../../providers/web-search.js";
 import { WebAdapter } from "../../sentiment/adapters/web.js";
 import { getSentimentPipeline } from "../../sentiment/index.js";
@@ -23,63 +24,65 @@ export const webSentimentTool: AgentTool<typeof params> = {
     "Analyze sentiment from web and news search results for a ticker or topic. Returns scored results with aggregate sentiment.",
   parameters: params,
   async execute(_toolCallId, args) {
-    const freshness = args.freshness ?? "day";
-    const limit = Math.min(args.limit ?? 10, 20);
+    return withRejectedCredentialResult(async () => {
+      const freshness = args.freshness ?? "day";
+      const limit = Math.min(args.limit ?? 10, 20);
 
-    const providerResult = await searchWeb(args.query, { freshness, limit, category: "news" });
+      const providerResult = await searchWeb(args.query, { freshness, limit, category: "news" });
 
-    if (providerResult.status === "unavailable") {
-      return {
-        content: [
-          {
-            type: "text",
-            text: `⚠ Web sentiment unavailable for "${args.query}" (${providerResult.reason}).`,
-          },
-        ],
-        details: null,
-      };
-    }
-
-    const adapter = new WebAdapter();
-    const records = adapter.mapToRecords(providerResult.data, args.query);
-    const pipeline = getSentimentPipeline();
-    const result = await pipeline.processRecords(records, args.query);
-
-    const lines: string[] = [];
-    if (result.fresh.length === 0) {
-      lines.push(`No web results found for "${args.query}".`);
-    } else {
-      const avgScore =
-        result.fresh.reduce((s, r) => s + r.sentiment.score, 0) / result.fresh.length;
-      const label = sentimentLabel(avgScore);
-      lines.push(
-        `**Web sentiment for "${args.query}"** — ${result.fresh.length} results (${label}, ${avgScore.toFixed(2)})`,
-      );
-      if (result.insight) {
-        lines.push(...formatInsightSection(result.insight));
+      if (providerResult.status === "unavailable") {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `⚠ Web sentiment unavailable for "${args.query}" (${providerResult.reason}).`,
+            },
+          ],
+          details: null,
+        };
       }
-      lines.push("");
-      lines.push(untrustedContentHeader("web sentiment results"));
 
-      for (const rec of result.fresh.slice(0, limit)) {
-        const indicator = rec.sentiment.score > 0 ? "🟢" : rec.sentiment.score < 0 ? "🔴" : "⚪";
-        const title = renderUntrustedText(rec.title ?? rec.text, 150);
-        const titleText = isHttpUrl(rec.url) ? `[${title}](${rec.url})` : title;
-        lines.push(`${indicator} ${titleText} — *${rec.author}*`);
-        lines.push(`  ${renderUntrustedText(rec.text, 150)}`);
+      const adapter = new WebAdapter();
+      const records = adapter.mapToRecords(providerResult.data, args.query);
+      const pipeline = getSentimentPipeline();
+      const result = await pipeline.processRecords(records, args.query);
+
+      const lines: string[] = [];
+      if (result.fresh.length === 0) {
+        lines.push(`No web results found for "${args.query}".`);
+      } else {
+        const avgScore =
+          result.fresh.reduce((s, r) => s + r.sentiment.score, 0) / result.fresh.length;
+        const label = sentimentLabel(avgScore);
         lines.push(
-          `  Score: ${rec.sentiment.score.toFixed(2)} | Confidence: ${rec.sentiment.confidence.toFixed(2)}`,
+          `**Web sentiment for "${args.query}"** — ${result.fresh.length} results (${label}, ${avgScore.toFixed(2)})`,
         );
-      }
-
-      if (result.trend) {
+        if (result.insight) {
+          lines.push(...formatInsightSection(result.insight));
+        }
         lines.push("");
-        const t = result.trend[0];
-        lines.push(`Trend: ${t.sparkline} ${t.direction} (${t.count} records)`);
-      }
-    }
+        lines.push(untrustedContentHeader("web sentiment results"));
 
-    return { content: [{ type: "text", text: lines.join("\n") }], details: result };
+        for (const rec of result.fresh.slice(0, limit)) {
+          const indicator = rec.sentiment.score > 0 ? "🟢" : rec.sentiment.score < 0 ? "🔴" : "⚪";
+          const title = renderUntrustedText(rec.title ?? rec.text, 150);
+          const titleText = isHttpUrl(rec.url) ? `[${title}](${rec.url})` : title;
+          lines.push(`${indicator} ${titleText} — *${rec.author}*`);
+          lines.push(`  ${renderUntrustedText(rec.text, 150)}`);
+          lines.push(
+            `  Score: ${rec.sentiment.score.toFixed(2)} | Confidence: ${rec.sentiment.confidence.toFixed(2)}`,
+          );
+        }
+
+        if (result.trend) {
+          lines.push("");
+          const t = result.trend[0];
+          lines.push(`Trend: ${t.sparkline} ${t.direction} (${t.count} records)`);
+        }
+      }
+
+      return { content: [{ type: "text", text: lines.join("\n") }], details: result };
+    });
   },
 };
 

@@ -14,8 +14,9 @@ vi.mock("ddg-kit", () => ({
 
 import { SearchTimeType, search, searchNews } from "ddg-kit";
 import { getConfig } from "../../../src/config.js";
-import { httpGet } from "../../../src/infra/http-client.js";
+import { HttpError, httpGet } from "../../../src/infra/http-client.js";
 import { exaSearch } from "../../../src/providers/exa-search.js";
+import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import {
   braveSearch,
   ddgSearch,
@@ -607,6 +608,27 @@ describe("searchWeb cascade", () => {
     if (result.status === "ok") {
       expect(result.data.provider).toBe("ddg");
     }
+  });
+
+  it("falls through to DDG when the Exa and Brave keys are both rejected", async () => {
+    mockedGetConfig.mockReturnValue({ braveApiKey: "expired" } as any);
+    mockedExaSearch.mockRejectedValue(new ProviderCredentialError("exa", "stale", 401));
+    mockedHttpGet.mockRejectedValue(new HttpError(401, "Unauthorized"));
+    mockedSearchNews.mockResolvedValue(ddgNewsFixture as any);
+
+    const result = await searchWeb("AAPL", { category: "news", freshness: "day", limit: 10 });
+
+    expect(result).toMatchObject({ status: "ok", data: { provider: "ddg" } });
+  });
+
+  it("hands the rejected key to the tool layer when no other provider answers", async () => {
+    mockedGetConfig.mockReturnValue({} as any);
+    mockedExaSearch.mockRejectedValue(new ProviderCredentialError("exa", "stale", 401));
+    mockedSearchNews.mockRejectedValue(new Error("DDG down"));
+
+    await expect(
+      searchWeb("AAPL", { category: "news", freshness: "day", limit: 10 }),
+    ).rejects.toMatchObject({ name: "ProviderCredentialError", provider: "exa" });
   });
 
   it("restricts the cascade to explicitly allowed hosted providers", async () => {

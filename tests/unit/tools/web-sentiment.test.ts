@@ -27,6 +27,7 @@ vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
   };
 });
 
+import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
 import { webSentimentTool } from "../../../src/tools/sentiment/web-sentiment.js";
 
@@ -57,6 +58,16 @@ afterEach(() => {
 });
 
 describe("get_web_sentiment tool", () => {
+  it("offers key setup when the search fails on a rejected key", async () => {
+    mockedSearchWeb.mockRejectedValue(new ProviderCredentialError("brave", "stale", 401));
+
+    const result = await webSentimentTool.execute("t", { query: "AAPL" });
+
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining("[OPENCANDLE_CREDENTIAL_REQUIRED provider=brave reason=stale"),
+    });
+  });
+
   it("has correct tool name", () => {
     expect(webSentimentTool.name).toBe("get_web_sentiment");
   });

@@ -1,5 +1,9 @@
 import { Type } from "@sinclair/typebox";
 import { hasCredential } from "../../onboarding/providers.js";
+import {
+  type CredentialRequiredDetails,
+  withRejectedCredentialResult,
+} from "../../onboarding/tool-helpers.js";
 import { buildSoftDegradedTag } from "../../onboarding/tool-tags.js";
 import { searchWeb } from "../../providers/web-search.js";
 import type { AgentTool } from "../../types/agent-tool.js";
@@ -112,7 +116,7 @@ function isOfficialFedSource(value: string): boolean {
 
 export function createWebSearchTool(
   allowedProviders?: readonly ("exa" | "brave" | "ddg")[],
-): AgentTool<typeof webSearchParameters, WebSearchEnvelope | null> & {
+): AgentTool<typeof webSearchParameters, WebSearchEnvelope | CredentialRequiredDetails | null> & {
   __hostedAllowedProviders?: readonly string[];
 } {
   return {
@@ -125,76 +129,78 @@ export function createWebSearchTool(
     ...(allowedProviders ? { __hostedAllowedProviders: [...allowedProviders] } : {}),
 
     async execute(_toolCallId, args) {
-      const query = args.query?.trim();
-      if (!query) {
-        return {
-          content: [{ type: "text", text: "⚠ Cannot search with an empty query." }],
-          details: null,
-        };
-      }
+      return withRejectedCredentialResult(async () => {
+        const query = args.query?.trim();
+        if (!query) {
+          return {
+            content: [{ type: "text", text: "⚠ Cannot search with an empty query." }],
+            details: null,
+          };
+        }
 
-      const category = args.category ?? "news";
-      const freshness = args.freshness ?? "day";
-      const limit = Math.max(1, Math.min(args.limit ?? 10, 20));
+        const category = args.category ?? "news";
+        const freshness = args.freshness ?? "day";
+        const limit = Math.max(1, Math.min(args.limit ?? 10, 20));
 
-      const provider = args.provider;
-      const result = await searchWeb(query, {
-        category,
-        freshness,
-        limit,
-        provider,
-        allowedProviders,
-      });
+        const provider = args.provider;
+        const result = await searchWeb(query, {
+          category,
+          freshness,
+          limit,
+          provider,
+          allowedProviders,
+        });
 
-      if (result.status === "unavailable") {
-        return {
-          content: [{ type: "text", text: `⚠ Web search unavailable (${result.reason}).` }],
-          details: null,
-        };
-      }
+        if (result.status === "unavailable") {
+          return {
+            content: [{ type: "text", text: `⚠ Web search unavailable (${result.reason}).` }],
+            details: null,
+          };
+        }
 
-      const data = result.data;
+        const data = result.data;
 
-      if (data.resultCount === 0) {
-        const zeroPrefix = buildSoftDegradedPrefix(data);
+        if (data.resultCount === 0) {
+          const zeroPrefix = buildSoftDegradedPrefix(data);
+          const sourceGapPrefix = buildOfficialSourceGapPrefix(query, data);
+          return {
+            content: [
+              {
+                type: "text",
+                text: `${zeroPrefix}${sourceGapPrefix}No results found for "${query}" (${category}, past ${freshness}).`,
+              },
+            ],
+            details: data,
+          };
+        }
+
+        const stalePrefix = result.stale ? `⚠ Using cached data from ${result.timestamp}\n\n` : "";
+
+        const softDegradedPrefix = buildSoftDegradedPrefix(data);
         const sourceGapPrefix = buildOfficialSourceGapPrefix(query, data);
+        const shouldOmitResults = hasOfficialFedSourceGap(query, data);
+
+        const header = `**Web Search** — ${data.resultCount} results for "${query}" (${category}, past ${freshness}, via ${data.provider})`;
+        const items = data.results.map((r) => {
+          const title = renderUntrustedText(r.title);
+          const snippet = renderUntrustedText(r.snippet);
+          const source = renderUntrustedText(r.source, 120);
+          const url = renderUntrustedUrl(r.url);
+          const published = r.published ? renderUntrustedText(r.published, 80) : "unknown";
+          const heading = url ? `[${title}](${url})` : title;
+          return `• ${heading} — ${source}\n  ${snippet}\n  Published: ${published}`;
+        });
+        const body = shouldOmitResults
+          ? "Non-official results were omitted from assistant-visible evidence for this Fed/FOMC announcement query. Verify against an official Federal Reserve or FOMC source before naming announcements or personnel changes."
+          : `${untrustedContentHeader("web search results")}\n\n${items.join("\n\n")}`;
+
+        const text = `${softDegradedPrefix}${sourceGapPrefix}${stalePrefix}${header}\n\n${body}`;
+
         return {
-          content: [
-            {
-              type: "text",
-              text: `${zeroPrefix}${sourceGapPrefix}No results found for "${query}" (${category}, past ${freshness}).`,
-            },
-          ],
+          content: [{ type: "text", text }],
           details: data,
         };
-      }
-
-      const stalePrefix = result.stale ? `⚠ Using cached data from ${result.timestamp}\n\n` : "";
-
-      const softDegradedPrefix = buildSoftDegradedPrefix(data);
-      const sourceGapPrefix = buildOfficialSourceGapPrefix(query, data);
-      const shouldOmitResults = hasOfficialFedSourceGap(query, data);
-
-      const header = `**Web Search** — ${data.resultCount} results for "${query}" (${category}, past ${freshness}, via ${data.provider})`;
-      const items = data.results.map((r) => {
-        const title = renderUntrustedText(r.title);
-        const snippet = renderUntrustedText(r.snippet);
-        const source = renderUntrustedText(r.source, 120);
-        const url = renderUntrustedUrl(r.url);
-        const published = r.published ? renderUntrustedText(r.published, 80) : "unknown";
-        const heading = url ? `[${title}](${url})` : title;
-        return `• ${heading} — ${source}\n  ${snippet}\n  Published: ${published}`;
       });
-      const body = shouldOmitResults
-        ? "Non-official results were omitted from assistant-visible evidence for this Fed/FOMC announcement query. Verify against an official Federal Reserve or FOMC source before naming announcements or personnel changes."
-        : `${untrustedContentHeader("web search results")}\n\n${items.join("\n\n")}`;
-
-      const text = `${softDegradedPrefix}${sourceGapPrefix}${stalePrefix}${header}\n\n${body}`;
-
-      return {
-        content: [{ type: "text", text }],
-        details: data,
-      };
     },
   };
 }
