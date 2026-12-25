@@ -2890,7 +2890,7 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
     expect(prompt).toContain("Morning watchlist");
   });
 
-  it("caps saved alert rules at eight and report templates at five in prompt context", () => {
+  it("lists every saved alert rule and report template in prompt context", () => {
     openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
     process.env.OPENCANDLE_HOME = openCandleHome;
 
@@ -2932,8 +2932,8 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
 
     const alertsShown = thresholds.filter((value) => prompt.includes(`"threshold":${value}`));
     const reportsShown = thresholds.filter((value) => prompt.includes(`- Report ${value}:`));
-    expect(alertsShown).toHaveLength(8);
-    expect(reportsShown).toHaveLength(5);
+    expect(alertsShown).toEqual(thresholds);
+    expect(reportsShown).toEqual(thresholds);
   });
 
   it("does not inject saved market state into unrelated prompts without route context", () => {
