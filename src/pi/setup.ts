@@ -16,7 +16,7 @@ import {
 type SetupMode = "startup" | "manual";
 type SetupRequirement = "ready" | "select_model" | "connect_auth";
 type ApiKeyProviderId = FirstClassModelProviderId;
-type OAuthProviderChoice = "google-gemini-cli" | "openai-codex" | "anthropic" | "advanced";
+type OAuthProviderChoice = "openai-codex" | "anthropic" | "advanced";
 type SetupResult = "ready" | "shutdown" | "cancelled";
 
 /**
@@ -39,7 +39,6 @@ const DEFAULT_LLM_MODELS: Record<string, { provider: string; id: string }> = {
     ]),
   ),
   // OAuth providers
-  "google-gemini-cli": { provider: "google-gemini-cli", id: "gemini-2.5-flash" },
   "openai-codex": { provider: "openai-codex", id: "gpt-5.1-codex-mini" },
 };
 
@@ -93,14 +92,11 @@ async function selectProviderForLogin(
   ctx: ExtensionContext,
 ): Promise<OAuthProviderChoice | undefined> {
   const choice = await ctx.ui.select("Connect an AI model", [
-    "Google",
     "OpenAI",
     "Anthropic",
     "Advanced setup",
   ]);
   switch (choice) {
-    case "Google":
-      return "google-gemini-cli";
     case "OpenAI":
       return "openai-codex";
     case "Anthropic":
