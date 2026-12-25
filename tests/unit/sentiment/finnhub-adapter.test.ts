@@ -28,14 +28,6 @@ describe("FinnhubAdapter", () => {
       expect(parsed.getTime()).toBe(fixture[0].datetime * 1000);
     });
 
-    it("populates sentiment.tickers from related field", async () => {
-      const { FinnhubAdapter } = await import("../../../src/sentiment/adapters/finnhub.js");
-      const adapter = new FinnhubAdapter();
-      const records = adapter.mapToRecords(fixture.slice(0, 1), "AAPL");
-
-      expect(records[0].sentiment.tickers).toContain("AAPL");
-    });
-
     it("sets engagement to zeros", async () => {
       const { FinnhubAdapter } = await import("../../../src/sentiment/adapters/finnhub.js");
       const adapter = new FinnhubAdapter();

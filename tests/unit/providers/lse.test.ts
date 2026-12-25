@@ -7,9 +7,9 @@ import {
   getLseCandles,
   getLseFinancialReports,
   getLseFinancials,
-  LseHttpError,
   toLseTimeframe,
 } from "../../../src/providers/lse.js";
+import { LseHttpError } from "../../../src/providers/lse-transport.js";
 import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import candlesFixture from "../../fixtures/lse/candles-AAPL-1d.json";
 import balanceFixture from "../../fixtures/lse/financial-reports-AAPL-balance.json";

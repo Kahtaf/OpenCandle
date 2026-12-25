@@ -22,7 +22,6 @@ const cacheMetadataStorage = new AsyncLocalStorage<CacheMetadata>();
 export async function runWithStaleMetadata<T>(fn: () => Promise<T>): Promise<{
   value: T;
   cache?: { status: "cached" | "stale"; cachedAt: number };
-  stale?: { cachedAt: number };
 }> {
   const metadata: CacheMetadata = { status: "none", cachedAt: 0 };
   const value = await cacheMetadataStorage.run(metadata, fn);
@@ -32,7 +31,6 @@ export async function runWithStaleMetadata<T>(fn: () => Promise<T>): Promise<{
       metadata.status === "cached" || metadata.status === "stale"
         ? { status: metadata.status, cachedAt: metadata.cachedAt }
         : undefined,
-    stale: metadata.status === "stale" ? { cachedAt: metadata.cachedAt } : undefined,
   };
 }
 
@@ -75,14 +73,6 @@ export class Cache {
 
   set<T>(key: string, value: T, ttlMs: number): void {
     this.store.set(key, { value, expiresAt: Date.now() + ttlMs, cachedAt: Date.now() });
-  }
-
-  invalidate(pattern: string): void {
-    for (const key of this.store.keys()) {
-      if (key.includes(pattern)) {
-        this.store.delete(key);
-      }
-    }
   }
 
   clear(): void {

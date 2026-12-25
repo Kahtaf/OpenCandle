@@ -14,7 +14,7 @@ import type { FinancialStatement } from "../../src/types/fundamentals.js";
 import type { FredSeries } from "../../src/types/macro.js";
 import type { CryptoPrice, OHLCV, StockQuote } from "../../src/types/market.js";
 import type { PredictionMarketQuote } from "../../src/types/prediction-markets.js";
-import type { FearGreedData, RedditSentimentResult } from "../../src/types/sentiment.js";
+import type { FearGreedData, SubredditPosts } from "../../src/types/sentiment.js";
 import {
   assertCompanyOverview,
   assertCryptoHistory,
@@ -111,8 +111,6 @@ const fearGreed: FearGreedData = {
   label: "Fear",
   timestamp: NOW,
   previousClose: 40,
-  weekAgo: null,
-  monthAgo: null,
   asOf: "2026-12-10T00:00:00.000Z",
 };
 
@@ -138,7 +136,7 @@ const fred: FredSeries = {
   ],
 };
 
-const subreddit: RedditSentimentResult = {
+const subreddit: SubredditPosts = {
   subreddit: "stocks",
   postCount: 1,
   posts: [
@@ -153,10 +151,6 @@ const subreddit: RedditSentimentResult = {
       created: "2026-12-10T10:00:00.000Z",
     },
   ],
-  topMentions: [],
-  sentimentScore: 0,
-  bullishCount: 0,
-  bearishCount: 0,
   fetchedAt: "2026-12-10T14:00:00.000Z",
 };
 

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { WebSearchEnvelope } from "../../types/sentiment.js";
-import type { SentimentAdapter, SentinelRecord } from "../types.js";
+import type { SentinelRecord } from "../types.js";
 
-export class WebAdapter implements SentimentAdapter {
+export class WebAdapter {
   readonly source = "web" as const;
 
   mapToRecords(envelope: WebSearchEnvelope, query: string): SentinelRecord[] {
@@ -27,10 +27,6 @@ export class WebAdapter implements SentimentAdapter {
       sentiment: { score: 0, confidence: 0, method: "keyword" as const, tickers: [] },
       metadata: { category: result.category, provider: envelope.provider },
     }));
-  }
-
-  async fetch(_query: string, _options?: { hours?: number }): Promise<SentinelRecord[]> {
-    throw new Error("Use pipeline.run() instead of adapter.fetch() directly");
   }
 }
 

@@ -585,23 +585,23 @@ describe("yahoo-finance provider", () => {
       ]);
     });
 
-    it("maps annual-prefixed fields returned by yahoo-finance2 fundamentals rows", async () => {
+    it("maps the yahoo-finance2 fundamentals row fields", async () => {
       yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([
         {
           date: "2025-09-27",
-          annualTotalRevenue: 416_161_000_000,
-          annualGrossProfit: 195_061_000_000,
-          annualOperatingIncome: 133_050_000_000,
-          annualNetIncome: 112_010_000_000,
-          annualDilutedEPS: 7.46,
-          annualTotalAssets: 359_241_000_000,
-          annualTotalLiabilitiesNetMinorityInterest: 285_508_000_000,
-          annualStockholdersEquity: 73_733_000_000,
-          annualOperatingCashFlow: 122_333_000_000,
-          annualFreeCashFlow: 108_807_000_000,
-          annualTotalDebt: 98_186_000_000,
-          annualCashAndCashEquivalents: 29_943_000_000,
-          annualOrdinarySharesNumber: 14_948_000_000,
+          totalRevenue: 416_161_000_000,
+          grossProfit: 195_061_000_000,
+          operatingIncome: 133_050_000_000,
+          netIncome: 112_010_000_000,
+          dilutedEPS: 7.46,
+          totalAssets: 359_241_000_000,
+          totalLiabilitiesNetMinorityInterest: 285_508_000_000,
+          stockholdersEquity: 73_733_000_000,
+          operatingCashFlow: 122_333_000_000,
+          freeCashFlow: 108_807_000_000,
+          totalDebt: 98_186_000_000,
+          cashAndCashEquivalents: 29_943_000_000,
+          ordinarySharesNumber: 14_948_000_000,
         },
       ]);
 
@@ -631,7 +631,7 @@ describe("yahoo-finance provider", () => {
       yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([
         {
           date: "2025-09-27",
-          annualOperatingCashFlow: 122_333_000_000,
+          operatingCashFlow: 122_333_000_000,
         },
       ]);
 
@@ -656,9 +656,9 @@ describe("yahoo-finance provider", () => {
       yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValueOnce([
         {
           date: "2025-09-27",
-          annualTotalRevenue: 416_161_000_000,
-          annualOperatingCashFlow: 122_333_000_000,
-          annualFreeCashFlow: 108_807_000_000,
+          totalRevenue: 416_161_000_000,
+          operatingCashFlow: 122_333_000_000,
+          freeCashFlow: 108_807_000_000,
         },
       ]);
 

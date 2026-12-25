@@ -31,7 +31,7 @@ import type { FredSeries } from "../../src/types/macro.js";
 import type { CryptoPrice, OHLCV, StockQuote } from "../../src/types/market.js";
 import type { RiskMetrics } from "../../src/types/portfolio.js";
 import type { PredictionMarketQuote } from "../../src/types/prediction-markets.js";
-import type { FearGreedData, RedditSentimentResult } from "../../src/types/sentiment.js";
+import type { FearGreedData, SubredditPosts } from "../../src/types/sentiment.js";
 import { messageOf, redactReason, verifyHistoryPayload } from "./live-canary-results.js";
 
 /** Allowed clock skew between a provider timestamp and this machine. */
@@ -312,7 +312,7 @@ export function assertFredSeries(
   fresh(dayEpoch(previous), "latest FRED observation", now, maxAgeMs);
 }
 
-export function assertSubredditPosts(result: RedditSentimentResult, subreddit: string): void {
+export function assertSubredditPosts(result: SubredditPosts, subreddit: string): void {
   assert(result && typeof result === "object", "subreddit result is not an object");
   assert.equal(result.subreddit, subreddit, "subreddit does not match request");
   assert(Array.isArray(result.posts) && result.posts.length > 0, "subreddit returned no posts");
@@ -323,11 +323,6 @@ export function assertSubredditPosts(result: RedditSentimentResult, subreddit: s
     finite(post.score, `post ${index} score`);
     assert(Number.isInteger(post.comments) && post.comments >= 0, `post ${index} comments`);
   }
-  finite(result.sentimentScore, "subreddit sentimentScore");
-  assert(
-    result.sentimentScore >= -1 && result.sentimentScore <= 1,
-    "subreddit sentimentScore is outside -1..1",
-  );
 }
 
 export function assertPostComments(comments: RedditComment[], limit: number): void {

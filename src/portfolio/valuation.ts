@@ -130,8 +130,7 @@ export function valuePortfolio(input: {
           base,
         )
       : null;
-  const aggregateReason = included.length > 0 && subtotal === null ? "invalid_aggregate" : null;
-  if (aggregateReason) status = "unavailable";
+  if (included.length > 0 && subtotal === null) status = "unavailable";
   const totalValue = status === "empty" || status === "complete" ? subtotal : null;
   const accountingComplete =
     totalValue !== null &&
@@ -161,14 +160,11 @@ export function valuePortfolio(input: {
       );
   return {
     status,
-    aggregateReason,
     rows,
     totalValue,
     valuedSubtotal: subtotal,
     totalCost,
     totalPnl,
     costSubtotals: [...buckets].map(([currency, amount]) => money(amount, currency)),
-    includedLotIds: included.map((row) => row.lotId),
-    excludedLotIds: rows.filter((row) => !row.reportingValue).map((row) => row.lotId),
   };
 }

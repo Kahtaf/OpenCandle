@@ -11,8 +11,8 @@ import {
   getLseCandles,
   getLseFinancialReports,
   getLseFinancials,
-  getLseUsage,
 } from "../../../src/providers/lse.js";
+import { getLseUsage } from "../../../src/providers/lse-transport.js";
 import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import liveCandles from "../../fixtures/lse/v3-candles-AAPL-1d.json";
 import meteredCandles from "../../fixtures/lse/v3-candles-AAPL-metered.json";

@@ -78,7 +78,6 @@ describe("sentiment insight GUI rendering", () => {
                   publishedAt: "2026-06-16T13:00:00.000Z",
                   engagement: 4,
                   score: 1,
-                  matchedTerms: ["breakout"],
                 },
                 {
                   source: "twitter",
@@ -90,7 +89,6 @@ describe("sentiment insight GUI rendering", () => {
                   publishedAt: "2026-06-16T13:05:00.000Z",
                   engagement: 2,
                   score: -1,
-                  matchedTerms: ["overvalued"],
                 },
               ],
               sourceCoverage: { sources: ["twitter"], counts: { twitter: 14 } },

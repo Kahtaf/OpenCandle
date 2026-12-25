@@ -484,51 +484,28 @@ function toIsoString(value: Date | string | number | undefined): string | undefi
 type YahooFundamentalsRow = {
   date?: Date | string | number;
   totalRevenue?: number;
-  annualTotalRevenue?: number;
   grossProfit?: number;
-  annualGrossProfit?: number;
   operatingIncome?: number;
-  annualOperatingIncome?: number;
   netIncome?: number;
-  annualNetIncome?: number;
   netIncomeCommonStockholders?: number;
-  annualNetIncomeCommonStockholders?: number;
   basicEPS?: number;
-  annualBasicEPS?: number;
   dilutedEPS?: number;
-  annualDilutedEPS?: number;
   totalAssets?: number;
-  annualTotalAssets?: number;
   totalLiabilitiesNetMinorityInterest?: number;
-  annualTotalLiabilitiesNetMinorityInterest?: number;
   totalLiabilities?: number;
-  annualTotalLiabilities?: number;
   stockholdersEquity?: number;
-  annualStockholdersEquity?: number;
   commonStockEquity?: number;
-  annualCommonStockEquity?: number;
   cashFlowFromContinuingOperatingActivities?: number;
-  annualCashFlowFromContinuingOperatingActivities?: number;
   operatingCashFlow?: number;
-  annualOperatingCashFlow?: number;
   freeCashFlow?: number;
-  annualFreeCashFlow?: number;
   capitalExpenditure?: number;
-  annualCapitalExpenditure?: number;
   capitalExpenditures?: number;
-  annualCapitalExpenditures?: number;
   totalDebt?: number;
-  annualTotalDebt?: number;
   cashAndCashEquivalents?: number;
-  annualCashAndCashEquivalents?: number;
   ordinarySharesNumber?: number;
-  annualOrdinarySharesNumber?: number;
   shareIssued?: number;
-  annualShareIssued?: number;
   dilutedAverageShares?: number;
-  annualDilutedAverageShares?: number;
   basicAverageShares?: number;
-  annualBasicAverageShares?: number;
 };
 
 export async function getYahooFinancials(symbol: string): Promise<FinancialStatement[]> {
@@ -600,17 +577,9 @@ function yahooFundamentalsRowToStatement(
   if (!fiscalDate) return null;
 
   const operatingCashFlowValue =
-    row.annualCashFlowFromContinuingOperatingActivities ??
-    row.cashFlowFromContinuingOperatingActivities ??
-    row.annualOperatingCashFlow ??
-    row.operatingCashFlow;
-  const capitalExpenditureValue =
-    row.annualCapitalExpenditure ??
-    row.capitalExpenditure ??
-    row.annualCapitalExpenditures ??
-    row.capitalExpenditures;
+    row.cashFlowFromContinuingOperatingActivities ?? row.operatingCashFlow;
+  const capitalExpenditureValue = row.capitalExpenditure ?? row.capitalExpenditures;
   const freeCashFlow =
-    row.annualFreeCashFlow ??
     row.freeCashFlow ??
     (operatingCashFlowValue != null && capitalExpenditureValue != null
       ? operatingCashFlowValue + capitalExpenditureValue
@@ -618,41 +587,22 @@ function yahooFundamentalsRowToStatement(
 
   return {
     fiscalDate,
-    revenue: row.annualTotalRevenue ?? row.totalRevenue ?? null,
-    grossProfit: row.annualGrossProfit ?? row.grossProfit ?? null,
-    operatingIncome: row.annualOperatingIncome ?? row.operatingIncome ?? null,
-    netIncome:
-      row.annualNetIncome ??
-      row.netIncome ??
-      row.annualNetIncomeCommonStockholders ??
-      row.netIncomeCommonStockholders ??
-      null,
-    eps: row.annualDilutedEPS ?? row.dilutedEPS ?? row.annualBasicEPS ?? row.basicEPS ?? null,
-    totalAssets: row.annualTotalAssets ?? row.totalAssets ?? null,
-    totalLiabilities:
-      row.annualTotalLiabilitiesNetMinorityInterest ??
-      row.totalLiabilitiesNetMinorityInterest ??
-      row.annualTotalLiabilities ??
-      row.totalLiabilities ??
-      null,
-    totalEquity:
-      row.annualStockholdersEquity ??
-      row.stockholdersEquity ??
-      row.annualCommonStockEquity ??
-      row.commonStockEquity ??
-      null,
+    revenue: row.totalRevenue ?? null,
+    grossProfit: row.grossProfit ?? null,
+    operatingIncome: row.operatingIncome ?? null,
+    netIncome: row.netIncome ?? row.netIncomeCommonStockholders ?? null,
+    eps: row.dilutedEPS ?? row.basicEPS ?? null,
+    totalAssets: row.totalAssets ?? null,
+    totalLiabilities: row.totalLiabilitiesNetMinorityInterest ?? row.totalLiabilities ?? null,
+    totalEquity: row.stockholdersEquity ?? row.commonStockEquity ?? null,
     operatingCashFlow: operatingCashFlowValue ?? null,
     freeCashFlow,
-    totalDebt: row.annualTotalDebt ?? row.totalDebt,
-    cashAndEquivalents: row.annualCashAndCashEquivalents ?? row.cashAndCashEquivalents,
+    totalDebt: row.totalDebt,
+    cashAndEquivalents: row.cashAndCashEquivalents,
     sharesOutstanding:
-      row.annualOrdinarySharesNumber ??
       row.ordinarySharesNumber ??
-      row.annualShareIssued ??
       row.shareIssued ??
-      row.annualDilutedAverageShares ??
       row.dilutedAverageShares ??
-      row.annualBasicAverageShares ??
       row.basicAverageShares,
     currency,
   };
@@ -1076,7 +1026,6 @@ interface YahooOptionsResponse {
     result: Array<{
       underlyingSymbol: string;
       expirationDates: number[];
-      strikes: number[];
       quote: Record<string, any>;
       options: Array<{
         expirationDate: number;
@@ -1488,22 +1437,12 @@ function normalizeYahooFinance2OptionsResponse(
     calls: option.calls,
     puts: option.puts,
   }));
-  const strikes = [
-    ...new Set(
-      options
-        .flatMap((option) => [...option.calls, ...option.puts])
-        .map((contract) => Number((contract as { strike?: unknown }).strike))
-        .filter((strike) => Number.isFinite(strike)),
-    ),
-  ].sort((a, b) => a - b);
-
   return {
     optionChain: {
       result: [
         {
           underlyingSymbol: data.underlyingSymbol,
           expirationDates: data.expirationDates.map(toYahooUnixSeconds),
-          strikes,
           quote: data.quote as Record<string, any>,
           options,
         },

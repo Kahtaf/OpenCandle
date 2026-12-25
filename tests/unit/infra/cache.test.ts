@@ -28,16 +28,6 @@ describe("Cache", () => {
     vi.useRealTimers();
   });
 
-  it("invalidates keys matching pattern", () => {
-    cache.set("yahoo:quote:AAPL", 1, 60_000);
-    cache.set("yahoo:quote:MSFT", 2, 60_000);
-    cache.set("coingecko:price:btc", 3, 60_000);
-    cache.invalidate("yahoo:quote");
-    expect(cache.get("yahoo:quote:AAPL")).toBeUndefined();
-    expect(cache.get("yahoo:quote:MSFT")).toBeUndefined();
-    expect(cache.get("coingecko:price:btc")).toBe(3);
-  });
-
   it("clears all entries", () => {
     cache.set("a", 1, 60_000);
     cache.set("b", 2, 60_000);
@@ -93,7 +83,6 @@ describe("Cache", () => {
 
       expect(result.value).toBe("data");
       expect(result.cache).toEqual({ status: "cached", cachedAt });
-      expect(result.stale).toBeUndefined();
       vi.useRealTimers();
     });
 
@@ -109,7 +98,6 @@ describe("Cache", () => {
 
       expect(result.value).toBe("data");
       expect(result.cache).toEqual({ status: "stale", cachedAt });
-      expect(result.stale).toEqual({ cachedAt });
       vi.useRealTimers();
     });
 
@@ -130,8 +118,8 @@ describe("Cache", () => {
 
       const [staleResult, freshResult] = await Promise.all([staleCall, freshCall]);
 
-      expect(staleResult.stale).toBeDefined();
-      expect(freshResult.stale).toBeUndefined();
+      expect(staleResult.cache?.status).toBe("stale");
+      expect(freshResult.cache).toBeUndefined();
       vi.useRealTimers();
     });
 
@@ -140,7 +128,7 @@ describe("Cache", () => {
       cache.set("key", "data", 100);
       vi.advanceTimersByTime(5000);
       const result = await runWithStaleMetadata(async () => cache.getStale("key", 500));
-      expect(result.stale).toBeUndefined();
+      expect(result.cache).toBeUndefined();
       vi.useRealTimers();
     });
   });

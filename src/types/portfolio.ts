@@ -1,14 +1,3 @@
-export interface Position {
-  symbol: string;
-  shares: number;
-  avgCost: number;
-  currency: string;
-  addedAt: string;
-}
-
-export type PortfolioSummary =
-  import("../tools/portfolio/portfolio-view.js").ResolvedPortfolioSummary;
-
 export interface RiskMetrics {
   symbol: string;
   annualizedReturn: number;
@@ -48,16 +37,6 @@ export interface FundOverlapPair {
 export interface FundHoldingsOverlap {
   funds: FundHoldings[];
   pairs: FundOverlapPair[];
-}
-
-export interface TechnicalIndicators {
-  symbol: string;
-  period: string;
-  sma: number[];
-  ema: number[];
-  rsi: number[];
-  macd: { macd: number; signal: number; histogram: number }[];
-  bollingerBands: { upper: number; middle: number; lower: number }[];
 }
 
 /** Historical lookback windows accepted by analyze_risk and analyze_correlation. */

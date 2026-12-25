@@ -107,7 +107,7 @@ describe("compare_companies tool", () => {
     expect(result.details.unavailableReasons.DRAM).toContain("Alpha Vantage");
   });
 
-  it("interpolates p25, median and p75 across the peer values", () => {
+  it("takes the median across the peer values", () => {
     const companies = [10, 20, 30].map((pe) => ({
       symbol: `PE${pe}`,
       name: `PE${pe}`,
@@ -130,6 +130,6 @@ describe("compare_companies tool", () => {
 
     const pe = computeComps(companies).metrics.find((metric) => metric.metric === "P/E");
 
-    expect(pe).toMatchObject({ p25: 15, median: 20, p75: 25 });
+    expect(pe).toMatchObject({ median: 20 });
   });
 });

@@ -5,8 +5,6 @@ import type { FinancialStatement } from "../types/fundamentals.js";
 import { lseCacheKey, lseExport } from "./lse-transport.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
 
-export { getLseUsage, LseHttpError } from "./lse-transport.js";
-
 export type LseTimeframe = "1m" | "5m" | "15m" | "1h" | "1d" | "1w" | "1mo";
 export interface LseCandle {
   ts: string;

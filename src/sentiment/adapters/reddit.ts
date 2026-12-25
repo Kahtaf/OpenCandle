@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { RedditComment } from "../../providers/reddit.js";
-import type { RedditSentimentResult } from "../../types/sentiment.js";
-import type { SentimentAdapter, SentinelRecord } from "../types.js";
+import type { SubredditPosts } from "../../types/sentiment.js";
+import type { SentinelRecord } from "../types.js";
 
-export class RedditAdapter implements SentimentAdapter {
+export class RedditAdapter {
   readonly source = "reddit" as const;
 
-  mapPostsToRecords(result: RedditSentimentResult, query: string): SentinelRecord[] {
+  mapPostsToRecords(result: SubredditPosts, query: string): SentinelRecord[] {
     const fetchedAt = result.fetchedAt;
     return result.posts.map((post) => ({
       id: randomUUID(),
@@ -57,9 +57,5 @@ export class RedditAdapter implements SentimentAdapter {
       sentiment: { score: 0, confidence: 0, method: "keyword" as const, tickers: [] },
       metadata: { isComment: true, parentId, subreddit },
     }));
-  }
-
-  async fetch(_query: string, _options?: { hours?: number }): Promise<SentinelRecord[]> {
-    throw new Error("Use pipeline.run() instead of adapter.fetch() directly");
   }
 }

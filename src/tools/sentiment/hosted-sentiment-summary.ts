@@ -179,8 +179,6 @@ export function createHostedSentimentSummaryTool(
   };
 }
 
-export const hostedSentimentSummaryTool = createHostedSentimentSummaryTool();
-
 async function collectFinnhubCompanyNews(
   tickers: string[],
   from: string,

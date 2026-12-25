@@ -87,11 +87,11 @@ export function createSentimentSummaryTool(
         const { from, to } = finnhubDateRange(newsWindow);
         const arrays = await Promise.all(
           finnhubTickers.map(async (sym) => {
-            const { value, stale } = await runWithStaleMetadata(() =>
+            const { value, cache } = await runWithStaleMetadata(() =>
               getCompanyNews(sym, from, to, finnhubApiKey),
             );
-            if (stale) {
-              const cachedAt = new Date(stale.cachedAt).toISOString();
+            if (cache?.status === "stale") {
+              const cachedAt = new Date(cache.cachedAt).toISOString();
               warnings.push(`Finnhub: stale ${sym} data (cached at ${cachedAt})`);
             }
             return value;

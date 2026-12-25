@@ -71,14 +71,10 @@ export function FearGreedCard({ message, text }) {
         <span className="text-xs text-muted-foreground">/ 100</span>
       </div>
       <RangeBar low={0} high={100} current={d.value} label="Sentiment scale" prefix="" />
-      <div className="grid grid-cols-3 gap-2">
-        <MoneyTile
-          label="Prev close"
-          value={Number.isFinite(d.previousClose) ? d.previousClose : "—"}
-        />
-        <MoneyTile label="Week ago" value={Number.isFinite(d.weekAgo) ? d.weekAgo : "—"} />
-        <MoneyTile label="Month ago" value={Number.isFinite(d.monthAgo) ? d.monthAgo : "—"} />
-      </div>
+      <MoneyTile
+        label="Prev close"
+        value={Number.isFinite(d.previousClose) ? d.previousClose : "—"}
+      />
     </ToolCard>
   );
 }

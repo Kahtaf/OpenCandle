@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { TwitterSentimentResult } from "../../types/sentiment.js";
-import type { SentimentAdapter, SentinelRecord } from "../types.js";
+import type { SentinelRecord } from "../types.js";
 
-export class TwitterAdapter implements SentimentAdapter {
+export class TwitterAdapter {
   readonly source = "twitter" as const;
 
   mapToRecords(result: TwitterSentimentResult, query: string): SentinelRecord[] {
@@ -27,10 +27,5 @@ export class TwitterAdapter implements SentimentAdapter {
       sentiment: { score: 0, confidence: 0, method: "keyword" as const, tickers: [] },
       metadata: {},
     }));
-  }
-
-  async fetch(_query: string, _options?: { hours?: number }): Promise<SentinelRecord[]> {
-    // Actual fetching is done by the pipeline via the provider
-    throw new Error("Use pipeline.run() instead of adapter.fetch() directly");
   }
 }

@@ -7,8 +7,6 @@ export interface FearGreedData {
   timestamp: number;
   /** Null when the provider sends no prior observation. */
   previousClose: number | null;
-  weekAgo: number | null;
-  monthAgo: number | null;
 }
 
 export interface TwitterTweet {
@@ -50,7 +48,6 @@ export interface SentimentRepresentativeItem {
   publishedAt: string | null;
   engagement: number | null;
   score: number;
-  matchedTerms: string[];
   metadata?: Record<string, unknown>;
 }
 
@@ -109,6 +106,12 @@ export interface WebSearchEnvelope {
   fetchedAt: string;
   provider: "ddg" | "brave" | "exa";
 }
+
+/** What the Reddit provider returns; the sentiment tool adds the scores. */
+export type SubredditPosts = Pick<
+  RedditSentimentResult,
+  "subreddit" | "postCount" | "posts" | "fetchedAt"
+>;
 
 export interface RedditSentimentResult {
   subreddit: string;

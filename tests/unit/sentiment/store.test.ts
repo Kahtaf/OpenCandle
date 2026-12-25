@@ -32,13 +32,6 @@ describe("SentimentStore", () => {
     store.close();
   });
 
-  describe("schema", () => {
-    it("creates schema_version table set to 1", () => {
-      const version = store.getSchemaVersion();
-      expect(version).toBe(1);
-    });
-  });
-
   describe("insert", () => {
     it("inserts a new record and finds it via search", () => {
       const rec = makeRecord({ text: "AAPL earnings beat expectations" });

@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   ensureOpenCandleHomeDir,
   getConfigPath,
-  getLogsDir,
   getOnboardingPath,
   getOpenCandleHomeDir,
   getStateDbPath,
@@ -34,7 +33,6 @@ describe("opencandle paths", () => {
     expect(getConfigPath()).toBe(join(homedir(), ".opencandle", "config.json"));
     expect(getOnboardingPath()).toBe(join(homedir(), ".opencandle", "onboarding.json"));
     expect(getStateDbPath()).toBe(join(homedir(), ".opencandle", "state.db"));
-    expect(getLogsDir()).toBe(join(homedir(), ".opencandle", "logs"));
   });
 
   it("honors OPENCANDLE_HOME overrides", () => {

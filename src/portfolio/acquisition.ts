@@ -1,9 +1,4 @@
-import {
-  buildFreshnessStamp,
-  type FreshnessStamp,
-  type QuoteVenue,
-  quoteVenue,
-} from "../infra/freshness.js";
+import { buildFreshnessStamp, type QuoteVenue, quoteVenue } from "../infra/freshness.js";
 import { normalizeCurrencyUnit } from "./currency-unit.js";
 import { type FxResult, resolveFx } from "./fx.js";
 import { type ValuationLot, type ValuationQuote, valuePortfolio } from "./valuation.js";
@@ -35,9 +30,6 @@ type VenueFields = Pick<QuoteVenue, "exchangeTimezone" | "regularSession" | "mar
 
 export interface EligibleSecurity extends ValuationQuote {
   reason: string | null;
-  freshness: FreshnessStamp | null;
-  fetchedAt: string | null;
-  observation: SecurityObservation;
 }
 
 /** Structural mapping for tracker/provider results, before provenance is discarded. */
@@ -115,11 +107,8 @@ export function assessSecurity(observation: SecurityObservation, now: number): E
         observation.asOf && Number.isFinite(Date.parse(observation.asOf))
           ? Date.parse(observation.asOf)
           : null,
-      fetchedAt: observation.fetchedAt ?? null,
       eligible: false,
       reason: observation.reason,
-      freshness: null,
-      observation,
     };
   const freshness = buildFreshnessStamp({
     asOf: observation.asOf,
@@ -145,11 +134,8 @@ export function assessSecurity(observation: SecurityObservation, now: number): E
     price: observation.price,
     currency: observation.currency ?? "",
     observedAt,
-    fetchedAt: observation.fetchedAt,
     eligible: reason === null,
     reason,
-    freshness,
-    observation,
   };
 }
 
@@ -193,5 +179,5 @@ export async function acquirePortfolioValuation(input: {
       return result;
     }),
   );
-  return { securities, valuation: valuePortfolio({ ...input, quotes: securities, rates }) };
+  return { valuation: valuePortfolio({ ...input, quotes: securities, rates }) };
 }

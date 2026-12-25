@@ -16,18 +16,6 @@ export interface LocalDateTimeParts {
   minutesSinceMidnight: number;
 }
 
-export const KNOWN_US_MARKET_HOLIDAYS: Record<string, string> = new Proxy(
-  {} as Record<string, string>,
-  {
-    get(_target, property) {
-      return typeof property === "string" ? marketHolidayName(property) : undefined;
-    },
-    has(_target, property) {
-      return typeof property === "string" && marketHolidayName(property) !== undefined;
-    },
-  },
-);
-
 export function marketHolidayName(key: string): string | undefined {
   const date = dateFromKey(key);
   const year = date.getUTCFullYear();

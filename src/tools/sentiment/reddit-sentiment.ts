@@ -16,7 +16,7 @@ import { RedditAdapter } from "../../sentiment/adapters/reddit.js";
 import { getSentimentPipeline } from "../../sentiment/index.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { AskUserHandler } from "../../types/index.js";
-import type { RedditSentimentResult } from "../../types/sentiment.js";
+import type { RedditSentimentResult, SubredditPosts } from "../../types/sentiment.js";
 import { formatInsightSection } from "./insight-format.js";
 import { recordMatchesSentimentQuery, sentimentQueryTerms } from "./query-match.js";
 import { renderUntrustedText, untrustedContentHeader } from "./untrusted-text.js";
@@ -361,8 +361,8 @@ async function fetchRedditSubreddits(
   subreddits: readonly string[],
   limit: number,
   query: string | undefined,
-): Promise<{ allResults: RedditSentimentResult[]; warnings: string[] }> {
-  const allResults: RedditSentimentResult[] = [];
+): Promise<{ allResults: SubredditPosts[]; warnings: string[] }> {
+  const allResults: SubredditPosts[] = [];
   const warnings: string[] = [];
   for (const sub of subreddits) {
     const providerResult = await wrapProvider("reddit", () => getSubredditPosts(sub, limit, query));

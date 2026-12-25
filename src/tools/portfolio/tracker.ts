@@ -11,7 +11,7 @@ import type { PortfolioPriceResult } from "./portfolio-view.js";
 import { buildPortfolioView, renderPortfolioView } from "./portfolio-view.js";
 import { resolveStatefulInstrument, type StatefulToolOptions } from "./stateful-tool-options.js";
 
-export async function getCurrentPrice(symbol: string): Promise<PortfolioPriceResult> {
+async function getCurrentPrice(symbol: string): Promise<PortfolioPriceResult> {
   const result = await wrapProvider("yahoo", () => getQuote(symbol));
   if (result.status === "unavailable") return { status: "unavailable", reason: result.reason };
   if (result.stale)

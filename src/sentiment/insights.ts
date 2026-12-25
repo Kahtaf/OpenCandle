@@ -155,10 +155,6 @@ function representativeItemsFor(
       publishedAt: record.publishedAt,
       engagement: Number.isFinite(record.engagement.score) ? record.engagement.score : null,
       score: record.sentiment.score,
-      matchedTerms: [
-        ...stringArray(record.metadata.matchedBullishTerms),
-        ...stringArray(record.metadata.matchedBearishTerms),
-      ],
       metadata: record.metadata,
     }));
 }

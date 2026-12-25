@@ -4,7 +4,6 @@ import { getConfig } from "../config.js";
 import { ensureParentDir, resolveOpenCandlePath } from "./opencandle-paths.js";
 
 export const LSE_WEEKLY_BYTE_CAP = 13_421_772_800;
-export const LSE_SOFT_BYTE_THRESHOLD = 10_737_418_240;
 
 export interface LseByteBudgetUsage {
   weekStart: string;

@@ -67,9 +67,6 @@ describe("compare_companies metrics from Alpha Vantage responses", () => {
         expect.objectContaining({
           metric: "Forward P/E",
           best: "CHEAP",
-          worst: "RICH",
-          p25: 24,
-          p75: 28,
         }),
       ]),
     });

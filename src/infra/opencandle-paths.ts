@@ -43,11 +43,3 @@ export function getOnboardingPath(): string {
 export function getStateDbPath(): string {
   return resolveOpenCandlePath("state.db");
 }
-
-export function getLogsDir(): string {
-  return resolveOpenCandlePath("logs");
-}
-
-export function getBrowserProfileDir(): string {
-  return resolveOpenCandlePath("browser-profile");
-}

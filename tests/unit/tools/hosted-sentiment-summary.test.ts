@@ -14,10 +14,9 @@ vi.mock("../../../src/providers/wrap-provider.js", () => ({ wrapProvider: vi.fn(
 import { getCompanyNews } from "../../../src/providers/finnhub.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
-import {
-  createHostedSentimentSummaryTool,
-  hostedSentimentSummaryTool,
-} from "../../../src/tools/sentiment/hosted-sentiment-summary.js";
+import { createHostedSentimentSummaryTool } from "../../../src/tools/sentiment/hosted-sentiment-summary.js";
+
+const hostedSentimentSummaryTool = createHostedSentimentSummaryTool();
 
 describe("hosted sentiment summary", () => {
   beforeEach(() => {

@@ -53,8 +53,6 @@ export async function getFearGreedIndex(): Promise<FearGreedData> {
       timestamp: Date.now(),
       asOf: new Date(Number(current.timestamp) * 1000).toISOString(),
       previousClose: entries[1] ? Number(entries[1].value) : null,
-      weekAgo: null,
-      monthAgo: null,
     };
 
     cache.set(cacheKey, result, TTL.SENTIMENT);

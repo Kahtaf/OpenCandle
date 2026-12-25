@@ -68,8 +68,6 @@ export function presentPortfolioValuation(
           : 0
         : null,
     costSubtotals: valuation.costSubtotals,
-    includedLotIds: valuation.includedLotIds,
-    excludedLotIds: valuation.excludedLotIds,
     excludedFromTotals: positions
       .filter((p) => !p.includedInTotals)
       .map((p) => ({
@@ -81,7 +79,6 @@ export function presentPortfolioValuation(
   };
 }
 export type ResolvedPortfolioSummary = ReturnType<typeof presentPortfolioValuation>;
-export type PortfolioPositionSummary = ResolvedPortfolioSummary["positions"][number];
 export async function buildPortfolioView(
   lots: readonly Lot[],
   baseCurrency: string,
