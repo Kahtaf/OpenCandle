@@ -47,7 +47,7 @@ const CATALOG = {
       status: "absent",
       source: "absent",
       unlocks: ["web search"],
-      onboarding: { status: "snoozed", snoozeUntil: "2026-09-01T00:00:00.000Z" },
+      onboarding: { status: "snoozed", snoozeUntil: "2026-09-01T12:00:00.000Z" },
     },
     {
       id: "twitter",
@@ -85,6 +85,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   document.body.replaceChildren();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -128,6 +129,7 @@ describe("ProvidersSection", () => {
   });
 
   it("states each provider's status in one line", () => {
+    vi.useFakeTimers({ now: new Date("2026-08-25T12:00:00.000Z"), toFake: ["Date"] });
     render();
 
     expect(row("fred")?.textContent).toContain("Configured");
@@ -136,6 +138,14 @@ describe("ProvidersSection", () => {
     expect(row("twitter")?.textContent).toContain("Never ask");
     expect(row("alpha_vantage")?.textContent).toContain("Not configured");
     expect(row("yahoo")?.textContent).toContain("Not verified yet");
+  });
+
+  it("stops reporting a snooze once it has ended", () => {
+    vi.useFakeTimers({ now: new Date("2026-09-01T12:00:00.000Z"), toFake: ["Date"] });
+    render();
+
+    expect(row("brave")?.textContent).not.toContain("Snoozed");
+    expect(row("brave")?.textContent).toContain("Not configured");
   });
 
   it("expands the matching builder inline when a row is activated", () => {

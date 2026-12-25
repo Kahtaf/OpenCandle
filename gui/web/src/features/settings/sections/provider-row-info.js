@@ -24,6 +24,7 @@ function snoozeDate(provider) {
   const raw = provider.onboarding?.snoozeUntil;
   if (!raw) return "";
   const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return "";
+  // NaN and ended snoozes both fail this: the provider prompts again.
+  if (!(parsed.getTime() > Date.now())) return "";
   return parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }

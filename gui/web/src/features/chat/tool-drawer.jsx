@@ -78,10 +78,11 @@ export function MobileToolDrawerContent({
 function DrawerHeader({ run, onClose }) {
   const title = summarizeRunTitle(run.steps.map((s) => s.name));
   // Escape-to-close — installed only while the drawer is open. Lives in the
-  // header so it's mounted alongside the visible UI.
+  // header so it's mounted alongside the visible UI. An Escape another control
+  // already used (the cashtag list, a dialog) is not also a request to close.
   useEffect(() => {
     const onKey = (event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

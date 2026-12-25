@@ -1,4 +1,4 @@
-import { Slot } from "@radix-ui/react-slot";
+import { Slot, Slottable } from "@radix-ui/react-slot";
 import { Children, cloneElement, isValidElement } from "react";
 import { buttonVariants } from "./button-variants.js";
 import { Tooltip } from "./tooltip.jsx";
@@ -22,17 +22,6 @@ export function Button({
 }) {
   const Comp = asChild ? Slot : "button";
   const iconStyle = iconSize ? { "--button-icon-size": `${iconSize}px`, ...style } : style;
-  if (asChild) {
-    return (
-      <Comp
-        className={cn(buttonVariants({ variant, size, rounded }), className)}
-        style={iconStyle}
-        {...props}
-      >
-        {children}
-      </Comp>
-    );
-  }
   const button = (
     <Comp
       className={cn(buttonVariants({ variant, size, rounded }), className)}
@@ -44,9 +33,10 @@ export function Button({
       ) : null}
       {Icon ? (
         <Icon className="button-icon" aria-hidden="true" focusable="false" strokeWidth={2} />
-      ) : (
+      ) : asChild ? null : (
         normalizeIconChildren(children)
       )}
+      {asChild ? <Slottable>{children}</Slottable> : null}
       {SuffixIcon ? (
         <SuffixIcon className="button-icon" aria-hidden="true" focusable="false" strokeWidth={2} />
       ) : null}
