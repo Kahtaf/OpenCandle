@@ -110,7 +110,9 @@ describe("rich text rendering", () => {
     expect(renderRichText("1. Growth\n   Revenue peaked in\n   2025. It fell.\n2. Debt")).toBe(
       "<ol><li>Growth Revenue peaked in 2025. It fell.</li><li>Debt</li></ol>",
     );
-    expect(renderRichText("1. Growth\n2. Debt\n\n## Outlook\nMargins rise in Q\n3. It holds.")).toBe(
+    expect(
+      renderRichText("1. Growth\n2. Debt\n\n## Outlook\nMargins rise in Q\n3. It holds."),
+    ).toBe(
       "<ol><li>Growth</li><li>Debt</li></ol><h3>Outlook</h3><p>Margins rise in Q 3. It holds.</p>",
     );
     expect(renderRichText("1.5 times sales")).toBe("<p>1.5 times sales</p>");
