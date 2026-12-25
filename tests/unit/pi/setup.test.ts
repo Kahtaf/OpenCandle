@@ -433,15 +433,15 @@ describe("OpenCandle setup", () => {
       }
     });
 
-    it.each([["Anthropic", "anthropic"]])(
-      "activates a default model after %s sign-in without a picker",
-      async (label, provider) => {
-        const { result, select, setModel } = await signInWith(label);
-        expect(result).toBe("ready");
-        expect(setModel).toHaveBeenCalledTimes(1);
-        expect(setModel.mock.calls[0]?.[0].provider).toBe(provider);
-        expect(select).not.toHaveBeenCalledWith("Choose a model", expect.anything());
-      },
-    );
+    it.each([
+      ["OpenAI", "openai-codex"],
+      ["Anthropic", "anthropic"],
+    ])("activates a default model after %s sign-in without a picker", async (label, provider) => {
+      const { result, select, setModel } = await signInWith(label);
+      expect(result).toBe("ready");
+      expect(setModel).toHaveBeenCalledTimes(1);
+      expect(setModel.mock.calls[0]?.[0].provider).toBe(provider);
+      expect(select).not.toHaveBeenCalledWith("Choose a model", expect.anything());
+    });
   });
 });

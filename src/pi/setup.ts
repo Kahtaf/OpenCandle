@@ -39,7 +39,7 @@ const DEFAULT_LLM_MODELS: Record<string, { provider: string; id: string }> = {
     ]),
   ),
   // OAuth providers
-  "openai-codex": { provider: "openai-codex", id: "gpt-5.1-codex-mini" },
+  "openai-codex": { provider: "openai-codex", id: "gpt-6-luna" },
 };
 
 /** Human-readable labels for the three API-key providers, used in preamble copy. */
