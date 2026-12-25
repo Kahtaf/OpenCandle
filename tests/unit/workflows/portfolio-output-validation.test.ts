@@ -126,6 +126,15 @@ describe("validatePortfolioOutput", () => {
         constraints,
       ),
     ).toEqual([]);
+    // Either bold marker around the header reads the same.
+    for (const bold of ["**Target**", "__Target__"]) {
+      expect(
+        validatePortfolioOutput(
+          `${table(bold, "| AAPL | 35% |\n| JNJ | 35% |\n| BND | 30% |")}\n\n${table("Volatility", "| AAPL | 22% |")}`,
+          constraints,
+        ),
+      ).toEqual([]);
+    }
     expect(
       validatePortfolioOutput(
         table("Size", "| AAPL | 35% |\n| JNJ | 35% |\n| BND | 30% |"),

@@ -37,20 +37,8 @@ interface WorkflowRunInput {
   resolvedSlotsJson: string;
   defaultsUsedJson: string;
   outputSummary?: string;
-  /**
-   * Router route verbatim. Legacy rows contain `"workflow"` or `"fallback"`;
-   * typed-router rows may contain canonical route kinds. Defaults to
-   * `"workflow"` at the schema layer so legacy callers (rules-mode cascade)
-   * don't need to pass anything. Router-mode callers MUST pass this explicitly.
-   */
+  /** Router route kind; older rows may hold `"fallback"`. Defaults to `"workflow"`. */
   turnType?: string;
-}
-
-interface RecommendationInput {
-  workflowRunId: number;
-  recommendationType: string;
-  symbol?: string;
-  payloadJson?: string;
 }
 
 export class MemoryStorage {
@@ -75,14 +63,6 @@ export class MemoryStorage {
            updated_at = excluded.updated_at`,
       )
       .run(ns, input.key, input.valueJson, confidence, source, now, now);
-  }
-
-  getPreference(namespace: string, key: string): Record<string, string | number | null> | null {
-    return (
-      (this.db
-        .prepare("SELECT * FROM user_preferences WHERE namespace = ? AND key = ?")
-        .get(namespace, key) as Record<string, string | number | null>) ?? null
-    );
   }
 
   getPreferencesByNamespace(namespace: string): Array<Record<string, string | number | null>> {
@@ -201,34 +181,9 @@ export class MemoryStorage {
       .prepare("UPDATE workflow_runs SET output_summary = ? WHERE id = ?")
       .run(outputSummary, workflowRunId);
   }
-
-  // --- Recommendations ---
-
-  insertRecommendation(input: RecommendationInput): number {
-    const now = new Date().toISOString();
-    const result = this.db
-      .prepare(
-        `INSERT INTO recommendations (workflow_run_id, recommendation_type, symbol, payload_json, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(
-        input.workflowRunId,
-        input.recommendationType,
-        input.symbol ?? null,
-        input.payloadJson ?? null,
-        now,
-      );
-    return Number(result.lastInsertRowid);
-  }
-
-  getRecommendationsByRun(workflowRunId: number): Array<Record<string, string | number | null>> {
-    return this.db
-      .prepare("SELECT * FROM recommendations WHERE workflow_run_id = ? ORDER BY id")
-      .all(workflowRunId) as Array<Record<string, string | number | null>>;
-  }
 }
 
-function safeParseJson(json: string): unknown {
+export function safeParseJson(json: string): unknown {
   try {
     return JSON.parse(json);
   } catch {

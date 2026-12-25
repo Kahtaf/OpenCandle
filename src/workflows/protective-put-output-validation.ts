@@ -12,7 +12,7 @@ const COST_HEADERS = [
 ];
 const SCENARIO_COLUMNS =
   "| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |";
-const SCENARIO_HEADERS = cells(SCENARIO_COLUMNS).map((header) => header.toLowerCase());
+const SCENARIO_HEADERS = pipeRowCells(SCENARIO_COLUMNS).map((header) => header.toLowerCase());
 const UNAVAILABLE = "Premium percentage unavailable:";
 // "assuming 100 shares" or "100-share multiplier ... assumption": both orders, within one line.
 const ASSUMPTION_LABEL =
@@ -108,7 +108,8 @@ export interface MarkdownTable {
   rows: Array<{ line: number; cells: string[] }>;
 }
 
-function cells(line: string): string[] {
+/** A markdown pipe row's cells, without bold markers. */
+export function pipeRowCells(line: string): string[] {
   return line
     .trim()
     .replace(/^\|/, "")
@@ -116,12 +117,13 @@ function cells(line: string): string[] {
     .split("|")
     .map((cell) => cell.trim().replace(/\*\*|__/g, ""));
 }
+
 /** Consecutive pipe lines form one table: a lower-cased header row, then body rows. */
 export function markdownTables(lines: string[]): MarkdownTable[] {
   const tables: MarkdownTable[] = [];
   for (let index = 0; index < lines.length; index += 1) {
     if (!lines[index].includes("|")) continue;
-    const labels = cells(lines[index]);
+    const labels = pipeRowCells(lines[index]);
     const table: MarkdownTable = {
       labels,
       headers: labels.map((value) => value.toLowerCase()),
@@ -129,7 +131,7 @@ export function markdownTables(lines: string[]): MarkdownTable[] {
     };
     while (index + 1 < lines.length && lines[index + 1].includes("|")) {
       index += 1;
-      const row = cells(lines[index]);
+      const row = pipeRowCells(lines[index]);
       if (!row.every((value) => /^:?-+:?$/.test(value)))
         table.rows.push({ line: index, cells: row });
     }

@@ -65,7 +65,7 @@ export interface AnalystOutput {
 /** Debate side in bull/bear adversarial debate. */
 export type DebateSide = "bull" | "bear";
 
-/** Structured output from a debate step (eval/test only — not used in live path). */
+/** Structured output from a debate step. */
 export interface DebateOutput {
   side: DebateSide;
   thesis: string;

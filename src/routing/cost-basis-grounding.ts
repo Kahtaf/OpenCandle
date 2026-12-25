@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../infra/escape-regexp.js";
 import { CURRENCY_CODES, extractEntities } from "./entity-extractor.js";
 import type { CostBasisSource } from "./types.js";
 
@@ -334,7 +335,7 @@ function symbolMentions(
   text: string,
   knownSymbols: readonly string[],
   target?: string,
-): Array<{ symbol: string; start: number; end: number }> {
+): Array<{ symbol: string; start: number }> {
   const candidates = new Set([
     ...(target === undefined ? [] : [target]),
     ...knownSymbols,
@@ -359,16 +360,8 @@ function symbolMentions(
           !/^\s*(?:shares?|sh)\b/i.test(text.slice(match.index + match[0].length)),
       );
     if (isCurrency) return [];
-    return mentions.map((match) => ({
-      symbol,
-      start: match.index,
-      end: match.index + match[0].length,
-    }));
+    return mentions.map((match) => ({ symbol, start: match.index }));
   });
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 interface StatedNumber {
@@ -502,7 +495,7 @@ function typedNumbers(text: string, holdings: readonly string[]): TypedNumber[] 
       /^\s*-?\s*(?:days?|weeks?|wks?|months?|mos?|years?|yrs?|dte)\b/i.test(after) ||
       /\d\s*[/-]\s*$/.test(before) ||
       /^\s*[/-]\s*\d/.test(after) ||
-      (/^(?:19|20)\d\d$/.test(digits) && /^\d/.test(digits))
+      /^(?:19|20)\d\d$/.test(digits)
     ) {
       kind = "date";
     }

@@ -1022,7 +1022,7 @@ Implemented in `src/workflows/options-screener.ts`.
 ### Phase 5: Memory refinement — PARTIAL
 
 - Preference extractor: implemented (`src/memory/preference-extractor.ts`)
-- Memory retrieval: implemented (`src/memory/retrieval.ts`) with bounded context injection
+- Memory retrieval: implemented (`src/memory/manager.ts`) with bounded context injection
 - Retention rules: not yet implemented
 - Delete/export commands: not yet implemented
 

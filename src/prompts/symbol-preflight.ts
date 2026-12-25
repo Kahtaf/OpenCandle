@@ -5,7 +5,6 @@ export interface SymbolValidation {
   /** The provider's spelling, when it differs from the one asked for (BRK-B for BRK.B). */
   listedAs?: string;
   reason?: string;
-  checkedAt: number;
 }
 
 export type SymbolValidationCache = Map<string, SymbolValidation>;
@@ -67,17 +66,13 @@ async function validateSymbol(
   const isListed = async (name: string) =>
     (await search(name)).some((candidate) => candidate.symbol.toUpperCase() === name);
   try {
-    if (await isListed(symbol)) return { valid: true, checkedAt: Date.now() };
+    if (await isListed(symbol)) return { valid: true };
     // Yahoo lists share classes with a dash and does not find the dotted form.
     const dashed = symbol.replace(/^([A-Z]{1,5})[./]([A-Z])$/, "$1-$2");
     if (dashed !== symbol && (await isListed(dashed))) {
-      return { valid: true, listedAs: dashed, checkedAt: Date.now() };
+      return { valid: true, listedAs: dashed };
     }
-    return {
-      valid: false,
-      reason: "no matching ticker found via resolver search",
-      checkedAt: Date.now(),
-    };
+    return { valid: false, reason: "no matching ticker found via resolver search" };
   } catch (error) {
     return {
       valid: true,
@@ -85,7 +80,6 @@ async function validateSymbol(
         error instanceof Error
           ? `resolver search unavailable: ${error.message}`
           : "resolver search unavailable",
-      checkedAt: Date.now(),
     };
   }
 }

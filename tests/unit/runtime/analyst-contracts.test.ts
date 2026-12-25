@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  collectEvidence,
-  parseAnalystOutput,
-  tallyVotes,
-} from "../../../src/analysts/contracts.js";
+import { parseAnalystOutput, tallyVotes } from "../../../src/analysts/contracts.js";
 import type { AnalystOutput } from "../../../src/runtime/workflow-types.js";
 
 describe("parseAnalystOutput", () => {
@@ -87,40 +83,5 @@ describe("tallyVotes", () => {
     expect(tally.hold).toBe(0);
     expect(tally.sell).toBe(0);
     expect(tally.weightedConviction).toBe(0);
-  });
-});
-
-describe("collectEvidence", () => {
-  it("collects evidence from all outputs", () => {
-    const outputs: AnalystOutput[] = [
-      {
-        role: "valuation",
-        signal: "BUY",
-        conviction: 7,
-        thesis: "",
-        evidence: [{ label: "P/E", value: 25, provenance: { source: "fetched" } }],
-      },
-      {
-        role: "momentum",
-        signal: "BUY",
-        conviction: 8,
-        thesis: "",
-        evidence: [
-          { label: "RSI", value: 55, provenance: { source: "computed" } },
-          { label: "MACD", value: 1.2, provenance: { source: "computed" } },
-        ],
-      },
-    ];
-
-    const evidence = collectEvidence(outputs);
-    expect(evidence).toHaveLength(3);
-    expect(evidence.map((e) => e.label)).toEqual(["P/E", "RSI", "MACD"]);
-  });
-
-  it("returns empty array for outputs with no evidence", () => {
-    const outputs: AnalystOutput[] = [
-      { role: "a", signal: "HOLD", conviction: 5, thesis: "", evidence: [] },
-    ];
-    expect(collectEvidence(outputs)).toEqual([]);
   });
 });

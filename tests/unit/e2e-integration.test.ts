@@ -13,7 +13,8 @@
 
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { initDatabase, MemoryStorage } from "../../src/memory/index.js";
+import { initDatabase } from "../../src/memory/sqlite.js";
+import { MemoryStorage } from "../../src/memory/storage.js";
 import { extractEntities } from "../../src/routing/entity-extractor.js";
 import {
   resolveOptionsScreenerSlots,

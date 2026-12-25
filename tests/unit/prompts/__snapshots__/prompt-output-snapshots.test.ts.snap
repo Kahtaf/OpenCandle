@@ -135,8 +135,7 @@ exports[`prompt output snapshots > pins workflow prompt builders with representa
 {
   "assumptionsFromRouter": "Assumptions (reproduce this block exactly — do not relabel sources):
   User-specified: budget (10000)
-  Defaults: risk profile (balanced)
-  Workflow constraints: max single position 20%",
+  Defaults: risk profile (balanced)",
   "compareBasic": "Current date: 2026-06-13
 
 Compare these assets side by side: VOO, QQQ

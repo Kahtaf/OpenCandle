@@ -107,77 +107,6 @@ export type CapabilityGapId =
   | "forward_rate_probabilities"
   | "sentiment_sample_depth";
 
-export interface CapabilityGapDefinition {
-  id: CapabilityGapId;
-  label: string;
-  description: string;
-  v1Status: "classified_gap";
-  specialistCompetitive: boolean;
-}
-
-export const CAPABILITY_GAP_REGISTRY: Record<CapabilityGapId, CapabilityGapDefinition> = {
-  market_calendar: {
-    id: "market_calendar",
-    label: "Market calendar",
-    description:
-      "Exchange holiday and session-state data beyond deterministic weekday/known-holiday grounding.",
-    v1Status: "classified_gap",
-    specialistCompetitive: false,
-  },
-  etf_holdings_overlap: {
-    id: "etf_holdings_overlap",
-    label: "ETF holdings overlap",
-    description: "Exact fund holding overlap, weights, and issuer-level exposure calculations.",
-    v1Status: "classified_gap",
-    specialistCompetitive: false,
-  },
-  brokerage_comparison: {
-    id: "brokerage_comparison",
-    label: "Brokerage comparison",
-    description:
-      "Live brokerage fees, platform features, account support, and execution-quality comparison data.",
-    v1Status: "classified_gap",
-    specialistCompetitive: false,
-  },
-  cash_yield_products: {
-    id: "cash_yield_products",
-    label: "Cash-yield products",
-    description: "Live HYSA, money-market, CD, T-bill, and sweep-rate comparison data.",
-    v1Status: "classified_gap",
-    specialistCompetitive: false,
-  },
-  earnings_event_risk: {
-    id: "earnings_event_risk",
-    label: "Earnings-event risk",
-    description:
-      "Upcoming earnings timing, transcript, implied move, and event-specific risk coverage.",
-    v1Status: "classified_gap",
-    specialistCompetitive: false,
-  },
-  fund_tax_efficiency: {
-    id: "fund_tax_efficiency",
-    label: "Fund tax efficiency",
-    description: "Distribution, turnover, asset-location, and after-tax fund comparison data.",
-    v1Status: "classified_gap",
-    specialistCompetitive: false,
-  },
-  forward_rate_probabilities: {
-    id: "forward_rate_probabilities",
-    label: "Forward-rate probabilities",
-    description: "Forward policy-rate probability and curve-derived expectation data.",
-    v1Status: "classified_gap",
-    specialistCompetitive: false,
-  },
-  sentiment_sample_depth: {
-    id: "sentiment_sample_depth",
-    label: "Sentiment sample depth",
-    description:
-      "Coverage, sample-size, source-depth, and low-volume confidence metadata for sentiment evidence.",
-    v1Status: "classified_gap",
-    specialistCompetitive: false,
-  },
-};
-
 export type PlanningBehaviorMode = "observe_only" | "dual_run" | "replacement_active";
 
 export interface PlanningSelection {
@@ -198,19 +127,17 @@ export interface PlanningEnvelope extends PlanningSelection {
   diagnostics: RouterDiagnostic[];
 }
 
-interface PlanningManifestEntry extends PlanningSelection {
+interface PlanningManifestEntry extends Omit<PlanningSelection, "taskFamily"> {
   routeKinds: RouterRouteKind[];
   workflows: Array<Exclude<WorkflowType, "unclassified"> | undefined>;
   compatibleToolBundles: ToolBundleName[];
-  migrated: boolean;
-  migrationStatus?: PlanningBehaviorMode;
+  behaviorMode: PlanningBehaviorMode;
 }
 
 export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
   single_asset_decision: {
     routeKinds: ["agent_task"],
     workflows: ["single_asset_analysis", "general_finance_qa", undefined],
-    taskFamily: "single_asset_decision",
     commitmentMode: "decision",
     policyCardId: "single_asset_decision",
     evidencePlanId: "placeholder_single_asset_decision",
@@ -218,13 +145,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["required_evidence_present", "freshness_disclosed", "data_gap_disclosed"],
     capabilityGapIds: [],
     compatibleToolBundles: ["core_market", "options", "sentiment", "sec", "clarification"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   asset_compare: {
     routeKinds: ["workflow_dispatch", "agent_task"],
     workflows: ["compare_assets"],
-    taskFamily: "asset_compare",
     commitmentMode: "compare_tradeoffs",
     policyCardId: "asset_compare",
     evidencePlanId: "placeholder_asset_compare",
@@ -236,13 +161,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     ],
     capabilityGapIds: ["etf_holdings_overlap"],
     compatibleToolBundles: ["core_market", "macro", "sentiment", "clarification"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   portfolio_build: {
     routeKinds: ["workflow_dispatch"],
     workflows: ["portfolio_builder"],
-    taskFamily: "portfolio_build",
     commitmentMode: "construct",
     policyCardId: "portfolio_build",
     evidencePlanId: "placeholder_portfolio_build",
@@ -250,12 +173,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["required_evidence_present", "commitment_mode_respected"],
     capabilityGapIds: [],
     compatibleToolBundles: ["core_market", "macro", "sentiment", "clarification"],
-    migrated: false,
+    behaviorMode: "observe_only",
   },
   portfolio_review: {
     routeKinds: ["agent_task", "workflow_dispatch"],
     workflows: ["general_finance_qa", "portfolio_builder"],
-    taskFamily: "portfolio_review",
     commitmentMode: "decision",
     policyCardId: "portfolio_review",
     evidencePlanId: "placeholder_portfolio_review",
@@ -267,13 +189,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     ],
     capabilityGapIds: [],
     compatibleToolBundles: ["core_market", "macro", "sentiment", "clarification"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   options_strategy: {
     routeKinds: ["workflow_dispatch", "agent_task"],
     workflows: ["options_screener", "general_finance_qa"],
-    taskFamily: "options_strategy",
     commitmentMode: "decision",
     policyCardId: "options_strategy",
     evidencePlanId: "placeholder_options_strategy",
@@ -281,13 +201,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["required_evidence_present", "freshness_disclosed", "data_gap_disclosed"],
     capabilityGapIds: [],
     compatibleToolBundles: ["core_market", "options", "sentiment", "clarification"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   current_event_explanation: {
     routeKinds: ["agent_task"],
     workflows: ["general_finance_qa", "single_asset_analysis", undefined],
-    taskFamily: "current_event_explanation",
     commitmentMode: "framework",
     policyCardId: "current_event_explanation",
     evidencePlanId: "market_status",
@@ -295,13 +213,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["required_evidence_present", "freshness_disclosed", "data_gap_disclosed"],
     capabilityGapIds: ["market_calendar"],
     compatibleToolBundles: ["core_market", "macro", "sentiment", "sec", "clarification"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   ticker_disambiguation: {
     routeKinds: ["agent_task"],
     workflows: ["general_finance_qa", "single_asset_analysis", undefined],
-    taskFamily: "ticker_disambiguation",
     commitmentMode: "framework",
     policyCardId: "ticker_disambiguation",
     evidencePlanId: "ticker_disambiguation",
@@ -309,12 +225,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["required_evidence_present", "data_gap_disclosed"],
     capabilityGapIds: ["earnings_event_risk"],
     compatibleToolBundles: ["core_market", "clarification"],
-    migrated: true,
+    behaviorMode: "replacement_active",
   },
   filing_thesis_review: {
     routeKinds: ["agent_task"],
     workflows: ["general_finance_qa", "single_asset_analysis"],
-    taskFamily: "filing_thesis_review",
     commitmentMode: "framework",
     policyCardId: "filing_thesis_review",
     evidencePlanId: "placeholder_filing_thesis_review",
@@ -322,13 +237,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["required_evidence_present", "data_gap_disclosed"],
     capabilityGapIds: [],
     compatibleToolBundles: ["core_market", "sec"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   sentiment_snapshot: {
     routeKinds: ["agent_task"],
     workflows: ["general_finance_qa", "single_asset_analysis"],
-    taskFamily: "sentiment_snapshot",
     commitmentMode: "framework",
     policyCardId: "sentiment_snapshot",
     evidencePlanId: "placeholder_sentiment_snapshot",
@@ -340,13 +253,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     ],
     capabilityGapIds: ["sentiment_sample_depth"],
     compatibleToolBundles: ["core_market", "sentiment"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   concept_explainer: {
     routeKinds: ["agent_task"],
     workflows: ["general_finance_qa", undefined],
-    taskFamily: "concept_explainer",
     commitmentMode: "framework",
     policyCardId: "concept_explainer",
     evidencePlanId: "placeholder_concept_explainer",
@@ -354,13 +265,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["commitment_mode_respected"],
     capabilityGapIds: [],
     compatibleToolBundles: [],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   retail_finance_tradeoff: {
     routeKinds: ["agent_task"],
     workflows: ["general_finance_qa", undefined],
-    taskFamily: "retail_finance_tradeoff",
     commitmentMode: "framework",
     policyCardId: "retail_finance_tradeoff",
     evidencePlanId: "placeholder_retail_finance_tradeoff",
@@ -368,13 +277,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["data_gap_disclosed", "capability_gap_disclosure"],
     capabilityGapIds: ["brokerage_comparison", "cash_yield_products", "fund_tax_efficiency"],
     compatibleToolBundles: [],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   stateful_tracking_update: {
     routeKinds: ["agent_task"],
     workflows: ["watchlist_or_tracking"],
-    taskFamily: "stateful_tracking_update",
     commitmentMode: "update_state",
     policyCardId: "stateful_tracking_update",
     evidencePlanId: "placeholder_stateful_tracking_update",
@@ -382,13 +289,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["commitment_mode_respected"],
     capabilityGapIds: [],
     compatibleToolBundles: ["core_market", "clarification"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   backtest_review: {
     routeKinds: ["agent_task"],
     workflows: ["general_finance_qa", "single_asset_analysis"],
-    taskFamily: "backtest_review",
     commitmentMode: "framework",
     policyCardId: "backtest_review",
     evidencePlanId: "placeholder_backtest_review",
@@ -400,13 +305,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     ],
     capabilityGapIds: [],
     compatibleToolBundles: ["core_market", "options", "sentiment", "sec", "clarification"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   macro_allocation_review: {
     routeKinds: ["agent_task"],
     workflows: ["general_finance_qa"],
-    taskFamily: "macro_allocation_review",
     commitmentMode: "decision",
     policyCardId: "macro_allocation_review",
     evidencePlanId: "market_status",
@@ -414,13 +317,11 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["required_evidence_present", "freshness_disclosed", "data_gap_disclosed"],
     capabilityGapIds: ["market_calendar", "forward_rate_probabilities"],
     compatibleToolBundles: ["core_market", "macro", "sentiment", "clarification"],
-    migrated: false,
-    migrationStatus: "replacement_active",
+    behaviorMode: "replacement_active",
   },
   general_fallback: {
     routeKinds: ["agent_task", "clarification", "pass_through"],
     workflows: [undefined, "general_finance_qa"],
-    taskFamily: "general_fallback",
     commitmentMode: "framework",
     policyCardId: "general_fallback",
     evidencePlanId: "placeholder_general_fallback",
@@ -428,7 +329,7 @@ export const PLANNING_MANIFEST: Record<TaskFamily, PlanningManifestEntry> = {
     structuredCheckIds: ["data_gap_disclosed"],
     capabilityGapIds: [],
     compatibleToolBundles: ["core_market", "clarification"],
-    migrated: false,
+    behaviorMode: "observe_only",
   },
 };
 
@@ -438,10 +339,7 @@ export function buildPlanningEnvelope(
 ): PlanningEnvelope {
   const proposed = defaultPlanningSelection(input, output);
   const { selection, diagnostics } = validatePlanningSelection(output, proposed);
-  const manifestEntry = PLANNING_MANIFEST[selection.taskFamily];
-  const behaviorMode: PlanningBehaviorMode =
-    manifestEntry.migrationStatus ??
-    (manifestEntry.migrated ? "replacement_active" : "observe_only");
+  const { behaviorMode } = PLANNING_MANIFEST[selection.taskFamily];
 
   return {
     version: PLANNING_VERSION,
@@ -504,7 +402,7 @@ function defaultPlanningSelection(
 function selectionForTaskFamily(taskFamily: TaskFamily): PlanningSelection {
   const entry = PLANNING_MANIFEST[taskFamily];
   return {
-    taskFamily: entry.taskFamily,
+    taskFamily,
     commitmentMode: entry.commitmentMode,
     policyCardId: entry.policyCardId,
     evidencePlanId: entry.evidencePlanId,
@@ -599,7 +497,7 @@ function refinePlanningSelectionForPrompt(
       return {
         ...selection,
         policyCardId: "concept_options_education",
-        structuredCheckIds: mergeStructuredChecks(selection.structuredCheckIds, [
+        structuredCheckIds: mergeUnique(selection.structuredCheckIds, [
           "tax_caveat_present",
           "when_not_ideal_present",
         ]),
@@ -609,9 +507,7 @@ function refinePlanningSelectionForPrompt(
       return {
         ...selection,
         policyCardId: "concept_inflation_cash_education",
-        structuredCheckIds: mergeStructuredChecks(selection.structuredCheckIds, [
-          "tax_caveat_present",
-        ]),
+        structuredCheckIds: mergeUnique(selection.structuredCheckIds, ["tax_caveat_present"]),
       };
     }
     if (isValuationMetricEducationPrompt(lower)) {
@@ -630,11 +526,11 @@ function refinePlanningSelectionForPrompt(
     return {
       ...selection,
       policyCardId: "portfolio_rebalance_review",
-      structuredCheckIds: mergeStructuredChecks(selection.structuredCheckIds, [
+      structuredCheckIds: mergeUnique(selection.structuredCheckIds, [
         "assumption_disclosed",
         "target_bands_present",
       ]),
-      capabilityGapIds: mergeCapabilityGaps(selection.capabilityGapIds, ["etf_holdings_overlap"]),
+      capabilityGapIds: mergeUnique(selection.capabilityGapIds, ["etf_holdings_overlap"]),
     };
   }
 
@@ -676,7 +572,7 @@ function refinePlanningSelectionForPrompt(
     return {
       ...selection,
       commitmentMode: "framework",
-      capabilityGapIds: mergeCapabilityGaps(selection.capabilityGapIds, ["sentiment_sample_depth"]),
+      capabilityGapIds: mergeUnique(selection.capabilityGapIds, ["sentiment_sample_depth"]),
     };
   }
 
@@ -794,26 +690,8 @@ function isExistingRetirementAllocationReviewPrompt(lower: string): boolean {
   );
 }
 
-function mergeCapabilityGaps(
-  primary: readonly CapabilityGapId[],
-  secondary: readonly CapabilityGapId[],
-): CapabilityGapId[] {
-  const merged: CapabilityGapId[] = [];
-  for (const gap of [...primary, ...secondary]) {
-    if (!merged.includes(gap)) merged.push(gap);
-  }
-  return merged;
-}
-
-function mergeStructuredChecks(
-  primary: readonly StructuredCheckId[],
-  secondary: readonly StructuredCheckId[],
-): StructuredCheckId[] {
-  const merged: StructuredCheckId[] = [];
-  for (const check of [...primary, ...secondary]) {
-    if (!merged.includes(check)) merged.push(check);
-  }
-  return merged;
+function mergeUnique<T>(primary: readonly T[], secondary: readonly NoInfer<T>[]): T[] {
+  return [...new Set([...primary, ...secondary])];
 }
 
 function isAllowedForOutput(entry: PlanningManifestEntry, output: RouterOutput): boolean {

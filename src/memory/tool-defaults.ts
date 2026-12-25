@@ -1,5 +1,6 @@
 import type { StateDatabase } from "../runtime/state-database.js";
 import { initDefaultDatabase } from "./sqlite.js";
+import { safeParseJson } from "./storage.js";
 
 export type ToolDefaults = Record<string, unknown>;
 
@@ -25,9 +26,7 @@ export function assertUserDeletableToolDefaultPath(paramPath: string): void {
 }
 
 export function listAllToolDefaults(db?: StateDatabase): StoredToolDefault[] {
-  const ownedDb = db == null;
-  const connection = db ?? initDefaultDatabase();
-  try {
+  return withDatabase(db, (connection) => {
     const rows = connection
       .prepare(
         // The __enabled rows are stored tool on/off bookkeeping, not
@@ -46,38 +45,18 @@ export function listAllToolDefaults(db?: StateDatabase): StoredToolDefault[] {
     return rows.map((row) => ({
       toolName: row.tool_name,
       paramPath: row.param_path,
-      value: parseStoredValue(row.value_json),
+      value: safeParseJson(row.value_json),
       setAt: String(row.set_at ?? ""),
     }));
-  } finally {
-    if (ownedDb) connection.close();
-  }
+  });
 }
 
 export function getDefaults(toolName: string, db?: StateDatabase): ToolDefaults {
-  const ownedDb = db == null;
-  const connection = db ?? initDefaultDatabase();
-  try {
-    const rows = connection
-      .prepare(
-        `SELECT param_path, value_json FROM tool_defaults WHERE tool_name = ? ORDER BY param_path`,
-      )
-      .all(toolName) as Array<{ param_path: string; value_json: string }>;
-
-    const defaults: ToolDefaults = {};
-    for (const row of rows) {
-      setPath(defaults, row.param_path, parseStoredValue(row.value_json));
-    }
-    return defaults;
-  } finally {
-    if (ownedDb) connection.close();
-  }
+  return getAllDefaults(db).get(toolName) ?? {};
 }
 
 export function getAllDefaults(db?: StateDatabase): Map<string, ToolDefaults> {
-  const ownedDb = db == null;
-  const connection = db ?? initDefaultDatabase();
-  try {
+  return withDatabase(db, (connection) => {
     const rows = connection
       .prepare(
         `SELECT tool_name, param_path, value_json FROM tool_defaults ORDER BY tool_name, param_path`,
@@ -87,13 +66,11 @@ export function getAllDefaults(db?: StateDatabase): Map<string, ToolDefaults> {
     const groups = new Map<string, ToolDefaults>();
     for (const row of rows) {
       const defaults = groups.get(row.tool_name) ?? {};
-      setPath(defaults, row.param_path, parseStoredValue(row.value_json));
+      setPath(defaults, row.param_path, safeParseJson(row.value_json));
       groups.set(row.tool_name, defaults);
     }
     return groups;
-  } finally {
-    if (ownedDb) connection.close();
-  }
+  });
 }
 
 export function setDefault(
@@ -102,9 +79,7 @@ export function setDefault(
   value: unknown,
   db?: StateDatabase,
 ): void {
-  const ownedDb = db == null;
-  const connection = db ?? initDefaultDatabase();
-  try {
+  withDatabase(db, (connection) => {
     connection
       .prepare(
         `INSERT INTO tool_defaults (tool_name, param_path, value_json, set_at)
@@ -114,34 +89,31 @@ export function setDefault(
          set_at = excluded.set_at`,
       )
       .run(toolName, paramPath, JSON.stringify(value), new Date().toISOString());
-  } finally {
-    if (ownedDb) connection.close();
-  }
+  });
 }
 
 /** Removes one stored default. Returns whether a row was actually removed. */
 export function deleteDefault(toolName: string, paramPath: string, db?: StateDatabase): boolean {
-  const ownedDb = db == null;
-  const connection = db ?? initDefaultDatabase();
-  try {
+  return withDatabase(db, (connection) => {
     const result = connection
       .prepare(`DELETE FROM tool_defaults WHERE tool_name = ? AND param_path = ?`)
       .run(toolName, paramPath);
     return result.changes > 0;
-  } finally {
-    if (ownedDb) connection.close();
-  }
+  });
 }
 
 export function clearDefault(toolName: string, paramPath: string, db?: StateDatabase): void {
   deleteDefault(toolName, paramPath, db);
 }
 
-function parseStoredValue(valueJson: string): unknown {
+/** Uses the caller's connection, or opens the default database and closes it after. */
+function withDatabase<T>(db: StateDatabase | undefined, use: (connection: StateDatabase) => T): T {
+  if (db) return use(db);
+  const connection = initDefaultDatabase();
   try {
-    return JSON.parse(valueJson);
-  } catch {
-    return valueJson;
+    return use(connection);
+  } finally {
+    connection.close();
   }
 }
 

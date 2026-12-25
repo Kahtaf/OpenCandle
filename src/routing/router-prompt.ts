@@ -35,17 +35,6 @@ function renderAssetScopes(): string {
   );
 }
 
-/**
- * Privacy note — priorTurns rendering:
- * Conversational text rendered into the router prompt via `priorTurns` is NOT
- * filtered by `src/memory/types.ts::NEVER_TRUST_FROM_MEMORY` (which governs
- * structured market-sensitive memory keys such as `stock_price` and
- * `target_price`). A future `/forget` command is the designated scrubbing
- * primitive for removing or masking matching entries from the session branch
- * so they no longer reach the router. See
- * `openspec/specs/test-harness-observability/` for the follow-up.
- */
-
 function renderCatalog(): string {
   const descriptions: Record<string, string> = {
     portfolio_builder: "user asks to build/allocate a portfolio, invest a budget across positions",
