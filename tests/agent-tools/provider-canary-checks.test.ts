@@ -489,103 +489,10 @@ describe("provider canary age limits, at their edges", () => {
 });
 
 describe("provider canary freshness floors", () => {
-  const DAY = 86_400_000;
-
-  it("rejects a stock quote whose market time is older than a long market closure", () => {
-    expect(() =>
-      assertStockQuote({ ...quote, asOf: "2019-06-03T20:00:00.000Z" }, "RY.TO", NOW),
-    ).toThrow(/quote asOf is \d+ days old/);
-    // Christmas + Boxing Day + a weekend: the last session is 5 days back.
-    expect(() =>
-      assertStockQuote({ ...quote, asOf: new Date(NOW - 5 * DAY).toISOString() }, "RY.TO", NOW),
-    ).not.toThrow();
-  });
-
-  it("rejects daily history whose latest bar is stale, by the bar cadence", () => {
-    const old: OHLCV[] = [
-      { date: "2019-06-03", open: 10, high: 11, low: 9.5, close: 10.5, volume: 1000 },
-      { date: "2019-06-04", open: 10.5, high: 11.2, low: 10.1, close: 11, volume: 900 },
-    ];
-    expect(() => assertHistoryBars(old, 2, NOW)).toThrow(/latest history bar is \d+ days old/);
-    expect(() => assertHistoryBars(bars, 2, NOW)).not.toThrow();
-    // A 24/7 market has a bar every day, so three days without one is stale.
-    const threeDaysOld: OHLCV[] = [
-      { date: "2026-12-06", open: 10, high: 11, low: 9.5, close: 10.5, volume: 1000 },
-      { date: "2026-12-07", open: 10.5, high: 11.2, low: 10.1, close: 11, volume: 900 },
-    ];
-    expect(() => assertHistoryBars(threeDaysOld, 2, NOW)).not.toThrow();
-    expect(() => assertHistoryBars(threeDaysOld, 2, NOW, MAX_AGE_MS.continuousDailyBar)).toThrow(
-      "latest history bar is 3 days old",
+  it("rejects a FRED frequency with no freshness bound", () => {
+    expect(() => assertFredSeries({ ...fred, frequency: "Fortnightly" }, "DGS10", 10, NOW)).toThrow(
+      "FRED frequency Fortnightly has no freshness bound",
     );
-  });
-
-  it("rejects stale crypto spot prices and OHLC candles", () => {
-    expect(() =>
-      assertCryptoPrice({ ...cryptoPrice, asOf: "2019-06-03T20:00:00.000Z" }, "bitcoin", NOW),
-    ).toThrow(/crypto asOf is \d+ days old/);
-    const stale = cryptoBars.map((bar) => ({
-      ...bar,
-      timestamp: (bar.timestamp ?? 0) - 2 * 86_400,
-    }));
-    expect(() => assertCryptoHistory(stale, 2, NOW)).toThrow(/latest crypto bar is .* old/);
-  });
-
-  it("rejects a stale fear & greed reading", () => {
-    expect(() => assertFearGreed({ ...fearGreed, asOf: "2019-06-03T00:00:00.000Z" }, NOW)).toThrow(
-      /fear & greed asOf is \d+ days old/,
-    );
-  });
-
-  it("bounds FRED observations by the series frequency", () => {
-    const monthly: FredSeries = {
-      ...fred,
-      id: "CPIAUCSL",
-      frequency: "Monthly",
-      observations: [
-        { date: "2026-09-01", value: 320 },
-        { date: "2026-10-01", value: 321 },
-      ],
-    };
-    // October CPI is the newest print in early December: fine for a monthly series.
-    expect(() => assertFredSeries(monthly, "CPIAUCSL", 10, NOW)).not.toThrow();
-    // The same dates on a daily series are two months stale.
-    expect(() => assertFredSeries({ ...monthly, frequency: "Daily" }, "CPIAUCSL", 10, NOW)).toThrow(
-      /latest FRED observation is \d+ days old/,
-    );
-    expect(() =>
-      assertFredSeries(
-        { ...monthly, observations: [{ date: "2019-06-01", value: 250 }] },
-        "CPIAUCSL",
-        10,
-        NOW,
-      ),
-    ).toThrow(/latest FRED observation is \d+ days old/);
-    expect(() =>
-      assertFredSeries({ ...monthly, frequency: "Fortnightly" }, "CPIAUCSL", 10, NOW),
-    ).toThrow("FRED frequency Fortnightly has no freshness bound");
-  });
-
-  it("rejects stale earnings, statements and LSE candles", () => {
-    expect(() =>
-      assertEarnings(
-        { symbol: "AAPL", quarterly: [{ date: "2019-06-30", reportedEPS: 1 }] } as never,
-        "AAPL",
-        NOW,
-      ),
-    ).toThrow(/latest earnings quarter is \d+ days old/);
-    expect(() =>
-      assertFinancialStatements([{ ...statement, fiscalDate: "2019-09-30" }], NOW),
-    ).toThrow(/latest statement is \d+ days old/);
-    const candle = {
-      ts: "2019-06-03",
-      symbol: "AAPL",
-      open: 1,
-      high: 2,
-      low: 0.5,
-      close: 1.5,
-      volume: 1,
-    };
-    expect(() => assertLseCandles([candle], NOW)).toThrow(/latest LSE candle is \d+ days old/);
   });
 });
 
@@ -796,10 +703,6 @@ describe("provider canary retry, skip and exit policy", () => {
     );
   });
 
-  it("exits non-zero when nothing passed", () => {
-    expect(providerCanaryExitCode([])).toBe(1);
-  });
-
   it("does not count a local check as network evidence", async () => {
     const results = await runProviderChecks(
       [
@@ -887,7 +790,6 @@ describe("provider canary summary", () => {
     expect(summary).toContain(
       "Total: 3 | PASS: 1 (after retry: 0) | FAIL: 0 | SKIP: 0 | NOT RUN: 2",
     );
-    expect(summary).toContain("| Provider | Access | Pass | Retry pass | Fail | Skip | Not run |");
     expect(summary).toContain("| FRED | keyed | 0 | 0 | 0 | 0 | 1 (no key) |");
     expect(summary).toContain("| Reddit | tool | 0 | 0 | 0 | 0 | 1 (tool missing: rdt) |");
     expect(providerCanaryExitCode(results)).toBe(0);

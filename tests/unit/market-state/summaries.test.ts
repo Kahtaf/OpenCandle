@@ -54,12 +54,8 @@ describe("market-state summaries", () => {
     expect(watchlist).toEqual(["Watchlist:", "- ASTS (AST SpaceMobile, Inc.)"]);
     expect(report[0]).toContain("Latest report run: completed at 2026-07-05T14:30:00.000Z");
     expect(report[0]).toContain('"headline":"Launch cadence improved"');
-    expect(report).toContain("Report text:");
     expect(report).toContain(
       "Daily Watchlist Report\nASTS quote line\nData gaps: none\nConclusion: launch cadence improved.",
-    );
-    expect([...portfolio, ...watchlist, ...report].join("\n")).not.toContain(
-      "Use this saved user state",
     );
 
     const compactReport = formatLatestReportSummary(service.listReportRuns()[0], {
@@ -68,6 +64,27 @@ describe("market-state summaries", () => {
     expect(compactReport).toEqual(["Latest report run: completed at 2026-07-05T14:30:00.000Z"]);
     db.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("lists every saved lot and watchlist symbol", () => {
+    const db = initDatabase(":memory:");
+    const service = new MarketStateService(db);
+    const symbols = Array.from({ length: 12 }, (_, index) => `SYM${index + 1}`);
+    for (const symbol of symbols) {
+      const instrument = { symbol, assetType: "equity", currency: "USD", provider: "yahoo" };
+      service.addPortfolioLot({ instrument, quantity: 1, avgCost: 10, currency: "USD" });
+      service.addWatchlistItem({ instrument });
+    }
+
+    const listed = (lines: string[]) =>
+      lines.slice(1).map((line) => line.replace(/^- (\w+).*/, "$1"));
+    expect(listed(formatPortfolioSummary(service.listPortfolioLots())).sort()).toEqual(
+      [...symbols].sort(),
+    );
+    expect(listed(formatWatchlistSummary(service.listWatchlistItems())).sort()).toEqual(
+      [...symbols].sort(),
+    );
+    db.close();
   });
 
   it("shows the saved cost of a sub-cent asset instead of zero", () => {

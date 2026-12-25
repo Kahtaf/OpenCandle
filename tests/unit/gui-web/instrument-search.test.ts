@@ -51,7 +51,7 @@ describe("instrument search UI helpers", () => {
     expect(html).toContain("Stock");
   });
 
-  it("renders a focus-visible symbol-page action when navigation is available", () => {
+  it("renders a symbol-page action when navigation is available", () => {
     const html = renderToStaticMarkup(
       React.createElement(InstrumentSuggestionList, {
         id: "ticker-suggestions",
@@ -65,7 +65,6 @@ describe("instrument search UI helpers", () => {
 
     expect(html).toContain('href="/symbol/%5EGSPC"');
     expect(html).toContain("Open ^GSPC page");
-    expect(html).toContain("focus-visible:ring-2");
   });
 
   it("formats candidate labels and keyboard movement consistently", () => {

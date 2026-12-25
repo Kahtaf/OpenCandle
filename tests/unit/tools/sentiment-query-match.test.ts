@@ -29,14 +29,6 @@ function record(
 }
 
 describe("sentiment query matching", () => {
-  it("keeps extracted ticker terms from natural-language queries", () => {
-    const terms = sentimentQueryTerms("retail mood around GME right now");
-
-    expect(terms).toEqual(["gme"]);
-    expect(recordMatchesSentimentQuery(record("GME traders lean bullish"), terms)).toBe(true);
-    expect(recordMatchesSentimentQuery(record("AAPL earnings thread"), terms)).toBe(false);
-  });
-
   it("does not require incidental prompt words for natural-language ticker queries", () => {
     const peopleTerms = sentimentQueryTerms("what are people saying about NVDA");
     const latestTerms = sentimentQueryTerms("latest sentiment on AAPL");

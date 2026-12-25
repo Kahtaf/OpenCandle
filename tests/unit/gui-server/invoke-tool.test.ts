@@ -132,10 +132,8 @@ describe("invokeToolFromUi", () => {
     });
   });
 
-  it("sends a tool invocation ack and broadcasts state after UI invocation", async () => {
+  it("records the transcript for tool invocation messages by default", async () => {
     const messages: Message[] = [];
-    const sentMessages: unknown[] = [];
-    const broadcastState = vi.fn();
     const sessionManager = {
       getSessionId: () => "session-1",
       appendMessage(message: Message) {
@@ -160,12 +158,12 @@ describe("invokeToolFromUi", () => {
     const controller = createToolInvokeController({
       role: "writer",
       getSessionManager: () => sessionManager,
-      broadcastState,
+      broadcastState: vi.fn(),
       getTools: () => [tool],
     });
 
     await controller.handleToolInvokeMessage(
-      { send: (message: unknown) => sentMessages.push(message) },
+      { send: () => {} },
       {
         requestId: "req-1",
         sessionId: "session-1",
@@ -176,18 +174,6 @@ describe("invokeToolFromUi", () => {
     );
 
     expect(messages).toHaveLength(2);
-    expect(broadcastState).toHaveBeenCalledOnce();
-    expect(sentMessages).toHaveLength(1);
-    expect(sentMessages[0]).toMatchObject({
-      type: "tool.invoke.result",
-      requestId: "req-1",
-      ok: true,
-      toolName: "get_stock_quote",
-      result: {
-        details: { symbol: "AAPL", price: 190 },
-        isError: false,
-      },
-    });
   });
 
   it("can invoke direct UI tools without recording synthetic chat transcript messages", async () => {

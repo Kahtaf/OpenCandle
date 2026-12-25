@@ -1,4 +1,13 @@
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Page } from "playwright-core";
+import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
+
+/** The events the real GUI server would project from these entries. */
+function chatEvents(entries: unknown, sessionId: unknown) {
+  return sessionEntriesToChatEvents((entries ?? []) as SessionEntry[], {
+    sessionId: String(sessionId),
+  });
+}
 
 export function toolRunEntries(toolCallId: string, symbol: string) {
   return [
@@ -26,7 +35,7 @@ export function toolRunEntries(toolCallId: string, symbol: string) {
         role: "toolResult",
         toolCallId,
         toolName: "get_stock_quote",
-        content: `${symbol} quote`,
+        content: [{ type: "text", text: `${symbol} quote` }],
         details: { symbol },
       },
     },
@@ -44,10 +53,15 @@ export function longTranscriptEntries(count: number) {
       timestamp: new Date().toISOString(),
       message: {
         role,
-        content:
-          role === "user"
-            ? `User turn ${turn}: compare AAPL, MSFT, and NVDA with enough detail for scrolling.`
-            : `Assistant turn ${turn}: here is a concise market summary with valuation, momentum, risk, and data quality notes.`,
+        content: [
+          {
+            type: "text",
+            text:
+              role === "user"
+                ? `User turn ${turn}: compare AAPL, MSFT, and NVDA with enough detail for scrolling.`
+                : `Assistant turn ${turn}: here is a concise market summary with valuation, momentum, risk, and data quality notes.`,
+          },
+        ],
       },
     };
   });
@@ -57,6 +71,20 @@ export async function installMockHttpBootstrap(
   page: Page,
   overrides: Record<string, unknown> = {},
 ): Promise<void> {
+  const sessionId = overrides.sessionId ?? "mock-session";
+  const sessionBootstraps = Object.fromEntries(
+    Object.entries((overrides.sessionBootstraps ?? {}) as Record<string, any>).map(
+      ([id, snapshot]) => [
+        id,
+        { ...snapshot, events: snapshot.events ?? chatEvents(snapshot.entries, id) },
+      ],
+    ),
+  );
+  const prepared = {
+    ...overrides,
+    events: overrides.events ?? chatEvents(overrides.entries, sessionId),
+    sessionBootstraps,
+  };
   await page.addInitScript((mockOverrides) => {
     const bootSessionId = mockOverrides.sessionId ?? "mock-session";
     window.WebSocket = function BrokenWebSocket() {
@@ -116,7 +144,7 @@ export async function installMockHttpBootstrap(
           availableModels: [],
         },
         entries,
-        events: source.events ?? entriesToEvents(entries, sessionId),
+        events: source.events,
         state: source.state ?? {
           watchlist: [],
           activeAnalyses: [],
@@ -125,95 +153,18 @@ export async function installMockHttpBootstrap(
         },
       };
     }
-
-    function entriesToEvents(entries, fallbackSessionId) {
-      let seq = 1;
-      const events = [];
-      const seenToolCalls = new Set();
-      for (const entry of entries) {
-        const sessionId = entry.sessionId ?? fallbackSessionId;
-        if (entry.type !== "message") continue;
-        const message = entry.message || {};
-        if (message.role === "user" || message.role === "assistant") {
-          events.push({
-            type: "message.created",
-            sessionId,
-            messageId: entry.id,
-            role: message.role,
-            seq: seq++,
-          });
-          const content = [];
-          for (const part of Array.isArray(message.content)
-            ? message.content
-            : [{ type: "text", text: String(message.content || "") }]) {
-            if (part.type === "toolCall") {
-              seenToolCalls.add(part.id);
-              content.push({ type: "tool", toolCallId: part.id });
-              events.push({
-                type: "tool.started",
-                sessionId,
-                toolCallId: part.id,
-                messageId: entry.id,
-                name: part.name,
-                input: part.arguments || {},
-                seq: seq++,
-              });
-            } else {
-              content.push(part);
-            }
-          }
-          events.push({
-            type: "message.completed",
-            sessionId,
-            messageId: entry.id,
-            content,
-            seq: seq++,
-          });
-        }
-        if (message.role === "toolResult") {
-          const toolCallId = message.toolCallId || `tool-${entry.id}`;
-          if (!seenToolCalls.has(toolCallId)) {
-            events.push({
-              type: "tool.started",
-              sessionId,
-              toolCallId,
-              messageId: entry.id,
-              name: message.toolName || "tool",
-              input: message.details?.args || {},
-              seq: seq++,
-            });
-          }
-          events.push({
-            type: message.isError ? "tool.failed" : "tool.completed",
-            sessionId,
-            toolCallId,
-            ...(message.isError
-              ? {
-                  error: {
-                    message: String(message.content || ""),
-                    details: message.details,
-                  },
-                }
-              : {
-                  output: {
-                    content: [{ type: "text", text: String(message.content || "") }],
-                    details: message.details,
-                    isError: Boolean(message.isError),
-                  },
-                }),
-            seq: seq++,
-          });
-        }
-      }
-      return events;
-    }
-  }, overrides);
+  }, prepared);
 }
 
 export async function installMockSocket(
   page: Page,
   overrides: Record<string, unknown> = {},
 ): Promise<void> {
+  const prepared = {
+    ...overrides,
+    events:
+      overrides.events ?? chatEvents(overrides.entries, overrides.sessionId ?? "mock-session"),
+  };
   await page.addInitScript((mockOverrides) => {
     const bootSessionId = mockOverrides.sessionId ?? "mock-session";
     class MockWebSocket extends EventTarget {
@@ -275,8 +226,7 @@ export async function installMockSocket(
               dataQuality: { softGaps: [], hardSkips: [] },
             },
             entries: mockOverrides.entries ?? [],
-            events:
-              mockOverrides.events ?? entriesToEvents(mockOverrides.entries ?? [], bootSessionId),
+            events: mockOverrides.events,
           });
           this.emit({ type: "sessions", sessions: this.sessions });
         }, 0);
@@ -319,125 +269,8 @@ export async function installMockSocket(
       }
     }
 
-    function entriesToEvents(entries, fallbackSessionId = bootSessionId) {
-      let seq = 1;
-      const events = [];
-      const seenToolCalls = new Set();
-      for (const entry of entries) {
-        const sessionId = entry.sessionId ?? fallbackSessionId;
-        if (entry.type === "custom_message") {
-          events.push({
-            type: "custom.message",
-            sessionId,
-            messageId: entry.id,
-            customType: entry.customType || "custom",
-            content: normalizeContent(entry.content),
-            seq: seq++,
-          });
-          continue;
-        }
-        if (entry.type !== "message") continue;
-        const message = entry.message || {};
-        if (message.role === "user") {
-          events.push({
-            type: "message.created",
-            sessionId,
-            messageId: entry.id,
-            role: "user",
-            seq: seq++,
-          });
-          events.push({
-            type: "message.completed",
-            sessionId,
-            messageId: entry.id,
-            content: normalizeContent(message.content),
-            seq: seq++,
-          });
-          continue;
-        }
-        if (message.role === "assistant") {
-          events.push({
-            type: "message.created",
-            sessionId,
-            messageId: entry.id,
-            role: "assistant",
-            seq: seq++,
-          });
-          const content = [];
-          for (const part of Array.isArray(message.content)
-            ? message.content
-            : normalizeContent(message.content)) {
-            if (part.type === "toolCall") {
-              seenToolCalls.add(part.id);
-              content.push({ type: "tool", toolCallId: part.id });
-              events.push({
-                type: "tool.started",
-                sessionId,
-                toolCallId: part.id,
-                messageId: entry.id,
-                name: part.name,
-                input: part.arguments || {},
-                seq: seq++,
-              });
-            } else {
-              content.push(part);
-            }
-          }
-          events.push({
-            type: "message.completed",
-            sessionId,
-            messageId: entry.id,
-            content,
-            seq: seq++,
-          });
-          continue;
-        }
-        if (message.role === "toolResult") {
-          const toolCallId = message.toolCallId || `tool-${entry.id}`;
-          if (!seenToolCalls.has(toolCallId)) {
-            events.push({
-              type: "tool.started",
-              sessionId,
-              toolCallId,
-              messageId: entry.id,
-              name: message.toolName || "tool",
-              input: message.details?.args || {},
-              seq: seq++,
-            });
-          }
-          events.push({
-            type: message.isError ? "tool.failed" : "tool.completed",
-            sessionId,
-            toolCallId,
-            ...(message.isError
-              ? { error: { message: textContent(message.content), details: message.details } }
-              : {
-                  output: {
-                    content: normalizeContent(message.content),
-                    details: message.details,
-                    isError: Boolean(message.isError),
-                  },
-                }),
-            seq: seq++,
-          });
-        }
-      }
-      return events;
-    }
-
-    function normalizeContent(content) {
-      if (Array.isArray(content)) return content;
-      return [{ type: "text", text: String(content || "") }];
-    }
-
-    function textContent(content) {
-      return normalizeContent(content)
-        .map((part) => part.text || "")
-        .join("");
-    }
-
     window.WebSocket = MockWebSocket;
-  }, overrides);
+  }, prepared);
 }
 
 export async function installMockMarketState(
@@ -511,200 +344,4 @@ export async function installMockMarketState(
       return Promise.resolve(new Response("Not found", { status: 404, statusText: "Not found" }));
     };
   }, overrides);
-}
-
-export async function installTwoClientCoordinatorMock(
-  page: Page,
-  sessionId: string,
-): Promise<void> {
-  await page.addInitScript((mockSessionId) => {
-    window.__coordinatedRequests = [];
-    window.WebSocket = function BrokenWebSocket() {
-      throw new TypeError("WebSocket is not a constructor");
-    };
-    window.fetch = async (input, init) => {
-      const rawUrl = typeof input === "string" ? input : input.url;
-      const url = new URL(rawUrl, window.location.origin);
-      if (url.pathname === "/api/bootstrap" || url.pathname.endsWith("/bootstrap")) {
-        return jsonResponse({
-          role: "writer",
-          supportsSessionActions: true,
-          sessionId: mockSessionId,
-          sessions: [],
-          catalog: { tools: [], workflows: [], providers: [] },
-          modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-          askUserPrompts: [],
-          coordination: { sessionId: mockSessionId, status: "ready" },
-          snapshot: {
-            sessionId: mockSessionId,
-            entries: [],
-            events: [],
-            state: {
-              watchlist: [],
-              activeAnalyses: [],
-              recentResearch: [],
-              dataQuality: { softGaps: [], hardSkips: [] },
-            },
-          },
-        });
-      }
-      if (url.pathname === `/api/sessions/${mockSessionId}/runs`) {
-        const body = JSON.parse(String(init?.body ?? "{}"));
-        window.__coordinatedRequests.push({
-          url: url.pathname,
-          prompt: body.prompt,
-          actionId: body.actionId,
-        });
-        if (body.prompt === "Second browser prompt") {
-          return jsonResponse(
-            {
-              code: "session_busy",
-              error: "OpenCandle is still working in this session. Try again when it finishes.",
-            },
-            409,
-          );
-        }
-        const encoder = new TextEncoder();
-        return new Response(
-          new ReadableStream({
-            start(controller) {
-              const send = (event) => {
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-              };
-              send({ type: "run.started", sessionId: mockSessionId, runId: "run-1", seq: 1 });
-              send({
-                type: "message.completed",
-                sessionId: mockSessionId,
-                messageId: "assistant-1",
-                role: "assistant",
-                content: [{ type: "text", text: "First browser answer" }],
-                seq: 2,
-              });
-              send({ type: "run.completed", sessionId: mockSessionId, runId: "run-1", seq: 3 });
-              controller.close();
-            },
-          }),
-          {
-            status: 200,
-            headers: { "content-type": "text/event-stream; charset=utf-8" },
-          },
-        );
-      }
-      return new Response("Not found", { status: 404 });
-    };
-
-    function jsonResponse(payload, status = 200) {
-      return Promise.resolve(
-        new Response(JSON.stringify(payload), {
-          status,
-          headers: { "content-type": "application/json" },
-        }),
-      );
-    }
-  }, sessionId);
-}
-
-export async function installConcurrentSessionRunMock(
-  page: Page,
-  options: { sessionId: string; prompt: string; holdOpen: boolean; answer: string },
-): Promise<void> {
-  await page.addInitScript((mockOptions) => {
-    window.__concurrentSessionRequests = [];
-    window.WebSocket = function BrokenWebSocket() {
-      throw new TypeError("WebSocket is not a constructor");
-    };
-    window.fetch = async (input, init = {}) => {
-      const rawUrl = typeof input === "string" ? input : input.url;
-      const url = new URL(rawUrl, window.location.origin);
-      if (url.pathname === "/api/bootstrap" || url.pathname.endsWith("/bootstrap")) {
-        return jsonResponse(buildBootstrap(mockOptions.sessionId));
-      }
-      if (url.pathname === `/api/sessions/${mockOptions.sessionId}/runs`) {
-        const body = JSON.parse(String(init.body ?? "{}"));
-        const request = {
-          sessionId: body.sessionId,
-          prompt: body.prompt,
-          actionId: body.actionId,
-          aborted: false,
-        };
-        window.__concurrentSessionRequests.push(request);
-        const encoder = new TextEncoder();
-        return new Response(
-          new ReadableStream({
-            start(controller) {
-              init.signal?.addEventListener("abort", () => {
-                request.aborted = true;
-                controller.error(new DOMException("Aborted", "AbortError"));
-              });
-              const send = (event) =>
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-              send({
-                type: "run.started",
-                sessionId: mockOptions.sessionId,
-                runId: "run-1",
-                seq: 1,
-              });
-              if (mockOptions.holdOpen) return;
-              send({
-                type: "message.completed",
-                sessionId: mockOptions.sessionId,
-                messageId: "assistant-1",
-                role: "assistant",
-                content: [{ type: "text", text: mockOptions.answer }],
-                seq: 2,
-              });
-              send({
-                type: "run.completed",
-                sessionId: mockOptions.sessionId,
-                runId: "run-1",
-                seq: 3,
-              });
-              controller.close();
-            },
-          }),
-          {
-            status: 200,
-            headers: { "content-type": "text/event-stream; charset=utf-8" },
-          },
-        );
-      }
-      if (url.pathname === "/api/market-state/quotes") {
-        return jsonResponse({ watchlistQuotes: [], portfolioQuotes: [], portfolioSummary: null });
-      }
-      return new Response("Not found", { status: 404 });
-    };
-
-    function buildBootstrap(sessionId) {
-      return {
-        role: "writer",
-        supportsSessionActions: true,
-        sessionId,
-        sessions: [{ id: sessionId, name: sessionId, path: `${sessionId}.jsonl` }],
-        catalog: { tools: [], workflows: [], providers: [] },
-        modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-        askUserPrompts: [],
-        coordination: { sessionId, status: "ready" },
-        snapshot: {
-          sessionId,
-          entries: [],
-          events: [],
-          state: {
-            watchlist: [],
-            activeAnalyses: [],
-            recentResearch: [],
-            dataQuality: { softGaps: [], hardSkips: [] },
-          },
-        },
-      };
-    }
-
-    function jsonResponse(payload, status = 200) {
-      return Promise.resolve(
-        new Response(JSON.stringify(payload), {
-          status,
-          headers: { "content-type": "application/json" },
-        }),
-      );
-    }
-  }, options);
 }

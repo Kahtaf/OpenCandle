@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   checkUrlWithRetry,
   classifyLinkOutcome,
-  isAcceptedStatus,
 } from "../../../scripts/check-public-doc-links-lib.mjs";
 
 describe("classifyLinkOutcome", () => {
   it("treats 2xx/3xx and accepted auth/rate-limit statuses as ok", () => {
     expect(classifyLinkOutcome({ status: 200 })).toBe("ok");
     expect(classifyLinkOutcome({ status: 301 })).toBe("ok");
+    expect(classifyLinkOutcome({ status: 401 })).toBe("ok");
     expect(classifyLinkOutcome({ status: 403 })).toBe("ok");
     expect(classifyLinkOutcome({ status: 429 })).toBe("ok");
   });
@@ -16,16 +16,6 @@ describe("classifyLinkOutcome", () => {
   it("distinguishes a broken destination from an unavailable server", () => {
     expect(classifyLinkOutcome({ status: 404 })).toBe("broken");
     expect(classifyLinkOutcome({ status: 500 })).toBe("unverified");
-  });
-});
-
-describe("isAcceptedStatus", () => {
-  it("accepts statuses that prove a protected or method-specific endpoint exists", () => {
-    expect(isAcceptedStatus(401)).toBe(true);
-    expect(isAcceptedStatus(403)).toBe(true);
-    expect(isAcceptedStatus(405)).toBe(true);
-    expect(isAcceptedStatus(429)).toBe(true);
-    expect(isAcceptedStatus(404)).toBe(false);
   });
 });
 

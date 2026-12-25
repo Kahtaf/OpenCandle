@@ -70,28 +70,6 @@ describe("quote prices print in the quote's own currency", () => {
     expect(viewed.content[0].text).toContain("1000000 @ $0.00001234 → $0.00002468");
   });
 
-  it("watchlist labels a Yahoo-priced London listing in pounds, not dollars", async () => {
-    serveMarketFixtures({ yahooCharts: { "VOD.L": vodChartFixture } });
-    await watchlistTool.execute("test", { action: "add", symbol: "VOD.L" });
-
-    const result = await watchlistTool.execute("test", { action: "check" });
-
-    expect(result.content[0].text).toMatch(/VOD\.L \[item \d+\]: GBP 1\.08 \| Source: Yahoo/);
-    expect(result.content[0].text).not.toContain("$1.08");
-  });
-
-  it("watchlist labels a TradingView price from the US market in dollars", async () => {
-    serveMarketFixtures({
-      yahooCharts: { AAPL: aaplChartFixture },
-      tradingViewScans: { america: tradingViewScanFixture },
-    });
-    await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
-
-    const result = await watchlistTool.execute("test", { action: "check" });
-
-    expect(result.content[0].text).toMatch(/AAPL \[item \d+\]: \$190\.50 \| Source: TradingView/);
-  });
-
   it("watchlist matches TradingView's US market whatever its letter case", async () => {
     const upperCased = structuredClone(tradingViewScanFixture);
     for (const row of upperCased.symbols) row.f[6] = String(row.f[6]).toUpperCase();

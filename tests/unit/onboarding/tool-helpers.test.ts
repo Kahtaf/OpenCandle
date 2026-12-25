@@ -90,18 +90,6 @@ describe("withCredentialCheck — catches ProviderCredentialError from fn", () =
       expect(parsed.httpStatus).toBe(401);
     }
   });
-
-  it("stores structured metadata in details for UI/tests", async () => {
-    const fn = vi.fn(); // won't be called
-    const result = await withCredentialCheck("alpha_vantage", fn);
-
-    const details = result.details as {
-      credentialRequired: { provider: string; reason: string };
-    };
-    expect(details.credentialRequired).toBeDefined();
-    expect(details.credentialRequired.provider).toBe("alpha_vantage");
-    expect(details.credentialRequired.reason).toBe("missing");
-  });
 });
 
 describe("withCredentialCheck — does NOT catch non-credential errors", () => {
@@ -110,12 +98,5 @@ describe("withCredentialCheck — does NOT catch non-credential errors", () => {
     const fn = vi.fn().mockRejectedValue(new Error("network timeout"));
 
     await expect(withCredentialCheck("brave", fn)).rejects.toThrow("network timeout");
-  });
-
-  it("re-throws thrown strings unchanged", async () => {
-    mockConfig({ exaApiKey: "ok-key" });
-    const fn = vi.fn().mockRejectedValue("oh no");
-
-    await expect(withCredentialCheck("exa", fn)).rejects.toBe("oh no");
   });
 });

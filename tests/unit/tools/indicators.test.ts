@@ -39,17 +39,8 @@ describe("computeSMA", () => {
 });
 
 describe("computeEMA", () => {
-  it("first EMA value equals SMA of first period values", () => {
-    const ema = computeEMA([10, 20, 30, 40, 50], 3);
-    expect(ema[0]).toBeCloseTo(20, 5); // SMA(10,20,30) = 20
-  });
-
-  it("EMA reacts faster than SMA to recent prices", () => {
-    const data = [10, 10, 10, 10, 10, 50]; // spike at end
-    const sma = computeSMA(data, 3);
-    const ema = computeEMA(data, 3);
-    // EMA should be higher than SMA at the end because of the spike
-    expect(ema[ema.length - 1]).toBeGreaterThan(sma[sma.length - 1]);
+  it("seeds with the SMA and then smooths by 2 / (period + 1)", () => {
+    expect(computeEMA([10, 20, 30, 20, 60], 3)).toEqual([20, 20, 40]);
   });
 
   it("produces correct number of values", () => {
@@ -59,12 +50,11 @@ describe("computeEMA", () => {
 });
 
 describe("computeRSI", () => {
-  it("returns values between 0 and 100", () => {
-    const rsi = computeRSI(prices, 14);
-    for (const v of rsi) {
-      expect(v).toBeGreaterThanOrEqual(0);
-      expect(v).toBeLessThanOrEqual(100);
-    }
+  it("applies Wilder smoothing after the first average", () => {
+    const rsi = computeRSI([10, 12, 11, 13], 2);
+    expect(rsi).toHaveLength(2);
+    expect(rsi[0]).toBeCloseTo(200 / 3, 10);
+    expect(rsi[1]).toBeCloseTo(600 / 7, 10);
   });
 
   it("trending up prices give RSI above 50", () => {
@@ -73,10 +63,10 @@ describe("computeRSI", () => {
     expect(rsi[rsi.length - 1]).toBeGreaterThan(50);
   });
 
-  it("trending down prices give RSI below 50", () => {
+  it("gives RSI 0 when every move is down", () => {
     const downtrend = Array.from({ length: 30 }, (_, i) => 200 - i);
     const rsi = computeRSI(downtrend, 14);
-    expect(rsi[rsi.length - 1]).toBeLessThan(50);
+    expect(rsi[rsi.length - 1]).toBe(0);
   });
 
   it("matches Wilder's formula at its one-sided limits", () => {
@@ -99,20 +89,19 @@ describe("computeRSI", () => {
 });
 
 describe("computeMACD", () => {
-  it("produces MACD, signal, and histogram", () => {
-    const macd = computeMACD(prices);
-    expect(macd.length).toBeGreaterThan(0);
-    const last = macd[macd.length - 1];
-    expect(last).toHaveProperty("macd");
-    expect(last).toHaveProperty("signal");
-    expect(last).toHaveProperty("histogram");
+  it("subtracts the slow EMA from the fast one and smooths it into the signal", () => {
+    const macd = computeMACD([1, 2, 4, 8, 16], 2, 3, 2);
+    expect(macd).toHaveLength(2);
+    expect(macd[0].macd).toBeCloseTo(11 / 9, 10);
+    expect(macd[0].signal).toBeCloseTo(37 / 36, 10);
+    expect(macd[0].histogram).toBeCloseTo(7 / 36, 10);
+    expect(macd[1].macd).toBeCloseTo(239 / 108, 10);
+    expect(macd[1].signal).toBeCloseTo(589 / 324, 10);
+    expect(macd[1].histogram).toBeCloseTo(32 / 81, 10);
   });
 
-  it("histogram equals macd minus signal", () => {
-    const macd = computeMACD(prices);
-    for (const entry of macd) {
-      expect(entry.histogram).toBeCloseTo(entry.macd - entry.signal, 10);
-    }
+  it("defaults to 12, 26 and 9 periods", () => {
+    expect(computeMACD(prices)).toEqual(computeMACD(prices, 12, 26, 9));
   });
 });
 
@@ -125,19 +114,11 @@ describe("computeBollingerBands", () => {
     }
   });
 
-  it("upper band is above middle, lower is below", () => {
-    const bb = computeBollingerBands(prices, 20, 2);
-    for (const b of bb) {
-      expect(b.upper).toBeGreaterThanOrEqual(b.middle);
-      expect(b.lower).toBeLessThanOrEqual(b.middle);
-    }
-  });
-
-  it("bands are symmetric around middle", () => {
-    const bb = computeBollingerBands(prices, 20, 2);
-    for (const b of bb) {
-      expect(b.upper - b.middle).toBeCloseTo(b.middle - b.lower, 10);
-    }
+  it("sets the bands a multiple of the population standard deviation from the mean", () => {
+    // Mean 5, population standard deviation 2.
+    expect(computeBollingerBands([2, 4, 4, 4, 5, 5, 7, 9], 8, 2)).toEqual([
+      { upper: 9, middle: 5, lower: 1 },
+    ]);
   });
 });
 
@@ -178,13 +159,6 @@ describe("computeOBV", () => {
     ]);
     const obv = computeOBV(bars);
     expect(obv[1]).toBe(0);
-  });
-
-  it("returns single element for single bar", () => {
-    const bars = makeBars([{ close: 100, volume: 1000 }]);
-    const obv = computeOBV(bars);
-    expect(obv).toHaveLength(1);
-    expect(obv[0]).toBe(0);
   });
 });
 

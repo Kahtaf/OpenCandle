@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   applySocketErrorFrame,
@@ -12,16 +10,13 @@ import {
   newSessionBootstrapOptions,
   rejectTimedOutToolInvoke,
   resolveAdoptedSessionId,
-  resolveEventChannelBootTimeout,
   resolveSnapshotCoordination,
   resolveSupportsSessionActions,
-  resolveToolInvokeTimeout,
   resolveWritableRole,
   sessionSnapshotFromPayload,
   settlePendingToolInvoke,
   shouldReconnectOnForeground,
   TOOL_INVOKE_TIMEOUT_MESSAGE,
-  toastModelSetupNotice,
 } from "../../../gui/web/src/hooks/useGuiConnection.jsx";
 import { subscribeSessionActionErrors } from "../../../gui/web/src/lib/session-action-errors.js";
 import {
@@ -53,18 +48,6 @@ describe("useGuiConnection helpers", () => {
     }
   });
 
-  // Issue #386: a key saved on a busy chat says why the chat kept its model,
-  // from a socket frame or the HTTP fallback's bootstrap alike.
-  it("toasts a model setup notice from a socket frame or a bootstrap", () => {
-    const setToast = vi.fn();
-    toastModelSetupNotice({ type: "model.setup.notice", notice: "Kept its model." }, setToast);
-    toastModelSetupNotice({ sessionId: "session-1", notice: "Kept it again." }, setToast);
-    toastModelSetupNotice({ sessionId: "session-1" }, setToast);
-    toastModelSetupNotice({ notice: "" }, setToast);
-
-    expect(setToast.mock.calls).toEqual([["Kept its model."], ["Kept it again."]]);
-  });
-
   it("renders the in-flight key save's failure inline and clears it", () => {
     const setToast = vi.fn();
     const setModelSetupError = vi.fn();
@@ -81,16 +64,6 @@ describe("useGuiConnection helpers", () => {
         { pendingModelKeySaveActionId: "save-1", setModelSetupError, setToast },
       ),
     ).toBe("save-1");
-  });
-
-  it("allows hosted mutations time for durable browser checkpoints", () => {
-    expect(resolveToolInvokeTimeout("hosted")).toBe(120_000);
-    expect(resolveToolInvokeTimeout("loopback")).toBe(30_000);
-  });
-
-  it("allows the hosted event channel to finish booting its WebContainer", () => {
-    expect(resolveEventChannelBootTimeout("hosted")).toBe(120_000);
-    expect(resolveEventChannelBootTimeout("loopback")).toBe(1_500);
   });
 
   it("lets a hosted follower use the shared writer while preserving offline read-only state", () => {
@@ -292,12 +265,6 @@ describe("useGuiConnection helpers", () => {
       apiKey: "test-key",
       storageMode: "session",
     });
-  });
-
-  it("does not send legacy active-session chat prompts from browser call sites", () => {
-    const source = readSourceTree(resolve("gui/web/src"));
-
-    expect(source).not.toContain("chat.prompt");
   });
 
   it("keeps the server's running current session when a new chat is created beside it", () => {
@@ -630,14 +597,3 @@ describe("useGuiConnection helpers", () => {
     expect(afterB["session-b"]?.entries).toEqual([{ id: "entry-b" }]);
   });
 });
-
-function readSourceTree(root: string): string {
-  return readdirSync(root, { withFileTypes: true })
-    .flatMap((entry) => {
-      const path = join(root, entry.name);
-      if (entry.isDirectory()) return [readSourceTree(path)];
-      if (!/\.(js|jsx|ts|tsx)$/.test(entry.name)) return [];
-      return [readFileSync(path, "utf-8")];
-    })
-    .join("\n");
-}

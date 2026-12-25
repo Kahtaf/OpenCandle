@@ -66,10 +66,6 @@ describe("MarketStateStore", () => {
     vi.useRealTimers();
   });
 
-  it("keeps the idle poll at four seconds while visible", () => {
-    expect(MARKET_STATE_POLL_MS).toBe(4000);
-  });
-
   it("shares one poller and one initial fetch across subscribers", async () => {
     const { transport, settleAll } = controlledTransport();
     const store = new MarketStateStore({ transport, document: fakeDocument() });

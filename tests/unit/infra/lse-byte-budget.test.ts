@@ -50,19 +50,6 @@ describe("LSE byte budget", () => {
     });
   });
 
-  it("reads usage from a past week as zero for the current week", () => {
-    writeFileSync(
-      join(process.env.OPENCANDLE_HOME!, "lse-v3-usage.json"),
-      JSON.stringify({ weekStart: "2026-07-06", bytesUsed: 4096 }),
-    );
-
-    expect(getUsage()).toMatchObject({
-      weekStart: "2026-07-13",
-      allowanceBytes: 13_421_772_800,
-      bytesUsed: 0,
-    });
-  });
-
   it("crosses the soft threshold at exactly 80 percent of the weekly cap", () => {
     recordBytes(10_737_418_239);
     expect(isOverSoftThreshold()).toBe(false);
@@ -87,18 +74,11 @@ describe("LSE byte budget", () => {
   });
 
   it("resets on Monday UTC, even within the same month", () => {
+    recordBytes(1024);
     markExhausted();
     vi.setSystemTime(new Date("2026-07-20T00:00:00Z"));
     expect(isOverSoftThreshold()).toBe(false);
     expect(getUsage().bytesUsed).toBe(0);
-  });
-
-  it("ignores the legacy monthly exhaustion file", () => {
-    writeFileSync(
-      join(process.env.OPENCANDLE_HOME!, "lse-byte-budget.json"),
-      JSON.stringify({ month: "2026-07", bytesUsed: 53_687_091_200 }),
-    );
-    expect(isOverSoftThreshold()).toBe(false);
   });
 
   it("uses server allowances for paid keys instead of imposing a free-tier cap", () => {

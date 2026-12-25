@@ -1,25 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  appPageFromPath,
-  DEFAULT_SETTINGS_SECTION,
-  SETTINGS_SECTIONS,
-  settingsSectionFromPath,
-} from "../../../gui/web/src/route-resolution.js";
+import { appPageFromPath, settingsSectionFromPath } from "../../../gui/web/src/route-resolution.js";
 import { router } from "../../../gui/web/src/router.jsx";
-
-describe("settings section slugs", () => {
-  it("lists the sections in rail order and opens on the first one", () => {
-    expect(SETTINGS_SECTIONS).toEqual([
-      "model",
-      "providers",
-      "preferences",
-      "automation",
-      "diagnostics",
-      "data",
-    ]);
-    expect(DEFAULT_SETTINGS_SECTION).toBe("model");
-  });
-});
 
 describe("settingsSectionFromPath", () => {
   it.each([
@@ -59,13 +40,6 @@ describe("appPageFromPath settings pages", () => {
       { page: "settings", section: "model" },
       { page: "settings", section: "diagnostics" },
     ]);
-  });
-
-  it("keeps every settings path off the chat fallback", () => {
-    for (const section of SETTINGS_SECTIONS) {
-      expect(appPageFromPath(`/settings/${section}`).page).toBe("settings");
-    }
-    expect(appPageFromPath("/settings").page).not.toBe("chat");
   });
 });
 

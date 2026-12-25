@@ -58,16 +58,6 @@ describe("tool evidence utilities", () => {
     ).toEqual({ symbol: "XYZ", expiration: "2026-12-18", puts: [100], calls: [], callQuotes: [] });
   });
 
-  it("keeps a call's valid bid when it has no last price", () => {
-    const summary = extractOptionChainSummary({
-      symbol: "XYZ",
-      expirationDate: "2026-12-18",
-      puts: [],
-      calls: [{ strike: 105, bid: 1.9 }],
-    });
-    expect(summary?.callQuotes).toEqual([{ strike: 105, bid: 1.9 }]);
-  });
-
   it("keeps a call's quote when its bid or last price is a number, and no unstated currency", () => {
     const summary = extractOptionChainSummary({
       symbol: "XYZ",

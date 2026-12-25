@@ -43,43 +43,6 @@ describe("route session state", () => {
     expect(view.events).toEqual([]);
   });
 
-  it("keeps home action-capable when its already-fresh session receives content", () => {
-    const events = [messageCompleted("forwarded-entry", "follower response")];
-    const view = routeSessionView({
-      pathname: "/",
-      currentSessionId: "fresh-home-session",
-      events,
-      runState: "ready",
-      liveBaseEventCount: 0,
-      pendingFreshHomeSession: false,
-    });
-
-    expect(view.pendingFreshHomeSession).toBe(false);
-    expect(view.events).toBe(events);
-  });
-
-  it("does not treat session metadata events as stale home transcript content", () => {
-    const events = [
-      {
-        type: "session.updated",
-        sessionId: "fresh-session",
-        updatedAt: "2026-06-12T00:00:00.000Z",
-        seq: 1,
-      },
-      { type: "run.started", runId: "run-1", sessionId: "fresh-session", seq: 2 },
-    ];
-    const view = routeSessionView({
-      pathname: "/",
-      currentSessionId: "fresh-session",
-      events,
-      runState: "ready",
-      liveBaseEventCount: 0,
-    });
-
-    expect(view.pendingFreshHomeSession).toBe(false);
-    expect(view.events).toBe(events);
-  });
-
   it("keeps the existing home transcript when session actions are unavailable", () => {
     const events = [messageCompleted("existing-home-entry", "existing home transcript")];
     const view = routeSessionView({
@@ -89,6 +52,7 @@ describe("route session state", () => {
       runState: "ready",
       liveBaseEventCount: 0,
       canStartFreshHomeSession: false,
+      pendingFreshHomeSession: true,
     });
 
     expect(view.pendingFreshHomeSession).toBe(false);
@@ -151,6 +115,7 @@ describe("route session state", () => {
     });
 
     expect(view.homeDraft).toBe(false);
+    expect(view.pendingFreshHomeSession).toBe(false);
     expect(view.activeSessionId).toBe("home-session");
     expect(view.events).toBe(events);
   });

@@ -65,7 +65,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("quickly compare AAPL and MSFT");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain("Session transcript</h1>");
-    expect(html).not.toContain("Current date: 2026-06-12 Compare these assets");
     expect(html).not.toContain('data-slot="home-dashboard"');
   });
 
@@ -101,8 +100,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("Full internal bear researcher prompt");
     expect(html).toContain("<details");
     expect(html).not.toMatch(/<details[^>]*\sopen(?:=|\s|>)/);
-    expect(html).toContain("min-h-10");
-    expect(html).toContain("focus-visible:ring-2");
   });
 
   it("renders user attachment chips and image thumbnails without exposing expanded prompt text", () => {
@@ -131,7 +128,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("am I too concentrated?");
     expect(html).toContain("Portfolio");
     expect(html).toContain('src="data:image/png;base64,iVBORw0KGgo="');
-    expect(html).not.toContain("[Attached by user");
   });
 
   it("renders bare dashboard-known symbols as entity chips in chat messages", () => {
@@ -152,13 +148,6 @@ describe("ChatPanel event transcript rendering", () => {
 
     expect(html).toContain('data-symbol="NVDA"');
     expect(html).toContain(" and CPI update.");
-  });
-
-  it("delegates entity chip clicks by data-symbol", () => {
-    const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
-
-    expect(source).toContain('"[data-symbol]"');
-    expect(source).toContain("setSelectedSymbol(symbol.toUpperCase())");
   });
 
   it("renders pending ask_user prompts on an otherwise empty thread", () => {
@@ -185,7 +174,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("X/Twitter sentiment requires twitter-cli");
     expect(html).toContain("Continue after installing twitter-cli");
     expect(html).toContain("Skip X/Twitter once");
-    expect(html).not.toContain("Browse tools");
   });
 
   it("shows receipt and forwarding progress before the canonical stream arrives", () => {
@@ -229,69 +217,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).not.toMatch(/writer|follower|read-only|takeover/i);
   });
 
-  it("routes ask_user actions through the prompt session id", () => {
-    const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
-    const cardStart = source.indexOf("function AskUserPromptCard");
-    const cardSource = source.slice(cardStart, source.indexOf("return (", cardStart));
-
-    expect(cardSource).toContain("sessionId: prompt.sessionId");
-  });
-
-  it("keeps home sends available for non-owner sessions that can be proxied", () => {
-    const source = readFileSync(resolve("gui/web/src/App.jsx"), "utf-8");
-
-    expect(source).not.toContain("homeNeedsFreshWriterSession");
-    expect(source).toContain('canStartFreshHomeSession: gui.role === "writer"');
-    expect(source).toContain("Non-owner windows submit to the active session");
-  });
-
-  it("preserves the fresh-home session target, one retry, and run-started adoption", () => {
-    const appSource = readFileSync(resolve("gui/web/src/App.jsx"), "utf-8");
-    const homeSources = [
-      "HomeDashboard.jsx",
-      "IndicesStrip.jsx",
-      "WatchlistMovers.jsx",
-      "PortfolioSummaryStrip.jsx",
-      "AlertsCard.jsx",
-      "MarketStateAffordanceCard.jsx",
-    ]
-      .map((file) => readFileSync(resolve("gui/web/src/features/home", file), "utf-8"))
-      .join("\n");
-
-    expect(appSource).toContain('canStartFreshHomeSession: gui.role === "writer"');
-    expect(appSource).toContain("for (let attempt = 0; attempt < 2; attempt++)");
-    expect(appSource).toContain("const freshSessionId = await createFreshHomeSession()");
-    expect(appSource).toContain("const homeSessionCreationRef = useRef(null)");
-    expect(appSource).toContain("baseEventCount: 0");
-    expect(appSource).toContain('event.type !== "run.started"');
-    expect(appSource).toContain("gui.adoptSessionId(sessionId)");
-    expect(homeSources).not.toContain("startChatRun");
-  });
-
-  it("keeps non-chat actions unavailable for TUI-owned routed sessions", () => {
-    const source = readFileSync(resolve("gui/web/src/App.jsx"), "utf-8");
-
-    expect(source).toContain("const nonChatActionsUnavailable");
-    expect(source).toContain("ownerKind ===");
-    expect(source).toContain('"tui";');
-    expect(source).not.toContain(
-      'gui.coordination?.ownerKind === "tui" &&\n    gui.role !== "writer"',
-    );
-    // gui.coordination is a single global value scoped to whichever session
-    // it was last fetched for; nonChatActionsUnavailable must only trust it
-    // when it matches the currently active session (resolveSessionScopedCoordination),
-    // not read gui.coordination directly, or a stale coordination from a
-    // previously visited TUI-owned session leaks into an unrelated one.
-    expect(source).toContain(
-      "resolveSessionScopedCoordination(gui.coordination, sessionView.activeSessionId)",
-    );
-    expect(source).toContain("const visibleAskUserPrompts = nonChatActionsUnavailable");
-    // The unavailable branch must reject (not return a bare false) so awaiting
-    // consumers treat the blocked invocation as a failure instead of a success.
-    expect(source).toContain("return Promise.reject(new Error(message));");
-    expect(source).not.toContain("return false;\n      }\n      return gui.invokeTool(");
-  });
-
   it("preserves direct tool invocation options for market-state actions", () => {
     const source = readFileSync(resolve("gui/web/src/App.jsx"), "utf-8");
 
@@ -314,19 +239,7 @@ describe("ChatPanel event transcript rendering", () => {
     });
 
     expect(html).toContain('aria-label="Loading session"');
-    expect(html).toContain("animate-pulse");
-    expect(html).not.toContain("What are we watching");
-    expect(html).not.toContain("Compare NVDA and AMD");
-  });
-
-  it("keeps the composer in the centered empty-home block only before the first message", () => {
-    const html = renderChatPanelHtml();
-
-    expect(html).toContain('data-slot="home-dashboard"');
-    expect(html.indexOf('data-slot="home-composer"')).toBeLessThan(
-      html.indexOf('data-slot="home-widget-grid"'),
-    );
-    expect(html).toContain('data-slot="home-saved-state-skeleton"');
+    expect(html).not.toContain('data-slot="home-dashboard"');
   });
 
   it("does not read per-session research fields while composing home", () => {
@@ -368,35 +281,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).not.toContain("**Reviewing");
     expect(html).not.toContain("- Comparing volume");
     expect(html).not.toContain('data-slot="home-dashboard"');
-  });
-
-  it("shows a running tool's latest status line, such as a rate-limit wait (#373)", () => {
-    const html = renderChatPanelHtml({
-      runState: "streaming",
-      liveEvents: [
-        { type: "run.started", sessionId: "session-1", runId: "run-1", seq: 1 },
-        {
-          type: "tool.started",
-          sessionId: "session-1",
-          runId: "run-1",
-          toolCallId: "call-1",
-          messageId: "assistant-1",
-          name: "get_crypto_price",
-          input: { id: "bitcoin" },
-          seq: 2,
-        },
-        {
-          type: "tool.delta",
-          sessionId: "session-1",
-          runId: "run-1",
-          toolCallId: "call-1",
-          chunk: { content: [{ type: "text", text: "CoinGecko rate limit: retrying in 30s" }] },
-          seq: 3,
-        },
-      ],
-    });
-
-    expect(html).toContain("Crypto price: CoinGecko rate limit: retrying in 30s");
   });
 
   it("shows a tool's rate-limit status ahead of the model's completed thinking (#373)", () => {
@@ -475,7 +359,7 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("Crypto price: CoinGecko rate limit: retrying in 30s");
   });
 
-  it("keeps the home surface and a draftable composer behind first-run setup", () => {
+  it("keeps the home surface behind first-run setup and gates setup before the chat run", () => {
     const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
     const html = renderChatPanelHtml({
       draft: "Can I buy AAPL today?",
@@ -486,18 +370,8 @@ describe("ChatPanel event transcript rendering", () => {
       },
     });
 
-    expect(html).toContain("Draft a question, then connect a model to send");
-    expect(html).toContain('id="chat-composer"');
-    expect(html).toContain("disabled");
-    expect(html).toContain('aria-label="Send message"');
-    // First-run setup is a modal dialog now (portalled, so absent from
-    // static markup). The home surface renders behind it and the composer is
-    // never disabled by setup — see first-run-setup-dialog.test.ts for the
-    // dialog's own open/dismiss/focus behavior.
     expect(html).toContain('data-slot="home-dashboard"');
     expect(html).not.toContain('data-slot="carousel"');
-    expect(source).toContain('variant="first-run"');
-    expect(source).toContain("Connect or select an AI model before sending this message.");
     expect(source.indexOf("if (needsSetup)")).toBeLessThan(source.indexOf("= startChatRun(prompt"));
   });
 

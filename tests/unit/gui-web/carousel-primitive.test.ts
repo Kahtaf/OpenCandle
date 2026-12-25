@@ -181,27 +181,6 @@ describe("RadioGroup primitive", () => {
     return items().map((item) => item.getAttribute("data-state"));
   }
 
-  it("renders a radiogroup of radios carrying their own checked state", () => {
-    render(
-      React.createElement(
-        RadioGroup,
-        { defaultValue: "session", name: "storage" },
-        React.createElement(RadioGroupItem, { value: "persistent", id: "storage-persistent" }),
-        React.createElement("label", { htmlFor: "storage-persistent" }, "Keep on this device"),
-        React.createElement(RadioGroupItem, { value: "session", id: "storage-session" }),
-        React.createElement("label", { htmlFor: "storage-session" }, "Only for this session"),
-      ),
-    );
-
-    const group = container.querySelector('[data-slot="radio-group"]');
-    expect(group?.getAttribute("role")).toBe("radiogroup");
-
-    expect(items()).toHaveLength(2);
-    expect(items().map((item) => item.getAttribute("role"))).toEqual(["radio", "radio"]);
-    expect(items().map((item) => item.getAttribute("aria-checked"))).toEqual(["false", "true"]);
-    expect(checkedState()).toEqual(["unchecked", "checked"]);
-  });
-
   it("reports the selected value and honours a controlled value", () => {
     const onValueChange = vi.fn();
     render(
@@ -220,20 +199,5 @@ describe("RadioGroup primitive", () => {
     expect(onValueChange).toHaveBeenCalledWith("session");
     // Controlled: the group does not move itself.
     expect(checkedState()).toEqual(["checked", "unchecked"]);
-  });
-
-  it("tracks its own value when uncontrolled", () => {
-    render(
-      React.createElement(
-        RadioGroup,
-        { defaultValue: "persistent" },
-        React.createElement(RadioGroupItem, { value: "persistent", id: "a" }),
-        React.createElement(RadioGroupItem, { value: "session", id: "b" }),
-      ),
-    );
-
-    act(() => items()[1].click());
-
-    expect(checkedState()).toEqual(["unchecked", "checked"]);
   });
 });

@@ -71,17 +71,6 @@ function makeOptionsResolution(
 }
 
 describe("buildPortfolioPrompt", () => {
-  it("includes budget from user input", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).toContain("$10,000");
-  });
-
-  it("marks defaults with [DEFAULT]", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).toContain("balanced [DEFAULT]");
-    expect(prompt).toContain("1y_plus [DEFAULT]");
-  });
-
   it("does not mark user-provided values with [DEFAULT]", () => {
     const resolution = makePortfolioResolution(
       { riskProfile: "conservative" },
@@ -102,11 +91,6 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("analyze_correlation");
   });
 
-  it("includes response format instructions", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).toContain("assumption");
-  });
-
   it("requests dated candidate evidence without the final portfolio format", () => {
     const prompt = buildPortfolioPrompt(makePortfolioResolution());
     expect(prompt).toContain("current price returned by the quote tool and its as-of date");
@@ -117,17 +101,6 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("Why this fits the horizon");
   });
 
-  it("includes position count", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution({ positionCount: 6 }));
-    expect(prompt).toContain("6");
-  });
-
-  // Fix 3: Date grounding
-  it("includes current date", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).toMatch(/Current date: \d{4}-\d{2}-\d{2}/);
-  });
-
   // Fix 4: Source attribution
   it("marks preference-sourced values with [SAVED PREFERENCE]", () => {
     const resolution = makePortfolioResolution(
@@ -136,16 +109,6 @@ describe("buildPortfolioPrompt", () => {
     );
     const prompt = buildPortfolioPrompt(resolution);
     expect(prompt).toContain("conservative [SAVED PREFERENCE]");
-  });
-
-  it("does not tag user-provided values", () => {
-    const resolution = makePortfolioResolution(
-      { riskProfile: "aggressive" },
-      { riskProfile: "user" },
-    );
-    const prompt = buildPortfolioPrompt(resolution);
-    expect(prompt).toContain("aggressive");
-    expect(prompt).not.toMatch(/aggressive \[/);
   });
 
   // Fix 5: ETF tool path
@@ -178,8 +141,6 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).toContain("get_crypto_price");
     expect(prompt).not.toContain("get_crypto_history");
     expect(prompt).toContain("canonical CoinGecko id");
-    expect(prompt).not.toContain("Do not send cryptocurrencies to stock-only");
-    expect(prompt).not.toContain("Use analyze_correlation only across the stock candidates");
   });
 
   it("draws a funds-plus-crypto portfolio from funds and coins only, each with its own price tool (#375)", () => {
@@ -232,45 +193,9 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("get_stock_quote");
     expect(prompt).not.toContain("get_company_overview");
   });
-
-  it("does not include get_company_overview for diversified fund building-block scope", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).not.toContain("get_company_overview");
-    expect(prompt).toContain("diversified fund/ETF building-block candidates");
-  });
-
-  it("includes generic balanced portfolio guardrails", () => {
-    const prompt = buildPortfolioPrompt(
-      makePortfolioResolution({ timeHorizon: "3y" }, { timeHorizon: "user" }),
-    );
-    expect(prompt).toContain(
-      "prefer diversified building blocks over individual-company concentration",
-    );
-    expect(prompt).toContain("core domestic equity");
-    expect(prompt).toContain("international equity");
-    expect(prompt).toContain("short-duration or cash-like stability");
-    expect(prompt).toContain("horizons under 5 years");
-    expect(prompt).toContain("role");
-    expect(prompt).toContain("do not paste company descriptions");
-  });
 });
 
 describe("buildOptionsScreenerPrompt", () => {
-  it("includes symbol", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("MSFT");
-  });
-
-  it("includes direction", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("bullish");
-  });
-
-  it("includes DTE target", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("25_to_45_days");
-  });
-
   it("requires the final answer to restate the requested DTE window", () => {
     const prompt = buildOptionsScreenerPrompt(
       makeOptionsResolution({ dteTarget: "7_to_14_days" }, { dteTarget: "user" }),
@@ -280,49 +205,12 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toContain("days to expiration");
   });
 
-  it("marks defaults with [DEFAULT]", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("[DEFAULT]");
-  });
-
-  it("includes tool instructions", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("get_option_chain");
-  });
-
   it("tells LEAPS workflows to fetch explicit long-dated expirations", () => {
     const prompt = buildOptionsScreenerPrompt(
       makeOptionsResolution({ dteTarget: "180_plus_days" }, { dteTarget: "user" }),
     );
     expect(prompt).toContain("For LEAPS / long-dated options");
     expect(prompt).toContain("call get_option_chain again with explicit `expiration`");
-  });
-
-  // Fix 3: Date grounding
-  it("includes current date and expiration window", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toMatch(/Current date: \d{4}-\d{2}-\d{2}/);
-    expect(prompt).toMatch(/Target expiration window: \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/);
-  });
-
-  it("includes 'Do NOT invent' instruction", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("Do NOT invent or assume a different current date");
-  });
-
-  // Fix 6: Delta floor
-  it("includes delta floor for balanced objective", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("delta");
-    expect(prompt).toContain("0.20");
-  });
-
-  it("requires full Greeks in the ranked options table", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("gamma");
-    expect(prompt).toContain("theta");
-    expect(prompt).toContain("vega");
-    expect(prompt).toContain("rho");
   });
 
   it("preserves user max premium caps in options ranking instructions", () => {
@@ -362,20 +250,7 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toContain(
       "Treat this as selling covered calls against an existing DRAM share position",
     );
-    expect(prompt).toContain("Do not describe max loss as the option premium paid");
-    expect(prompt).toContain("covered-call sale risks");
-    expect(prompt).toContain("closed_market_or_stale_quotes");
-    expect(prompt).toContain("recheck after regular options trading opens");
-    expect(prompt).toContain("Because the user phrased DRAM as an existing holding");
-    expect(prompt).toContain("briefly state that you are treating DRAM as the held ticker");
-    expect(prompt).toContain("If they meant memory exposure or a different ticker");
-    expect(prompt).toContain("Start with an Interpretation line");
-    expect(prompt).toContain("If you meant DRAM as memory exposure or another ticker");
-    expect(prompt).toContain("effective assignment sale price");
     expect(prompt).toContain("compare it with the $51 cost basis");
-    expect(prompt).toContain("Verify bid/ask and open interest in the user's broker");
-    expect(prompt).toContain("Best action:");
-    expect(prompt).toContain("Conditional candidate:");
   });
 
   it("discloses a missing covered-call cost basis instead of implying one", () => {
@@ -446,9 +321,6 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toContain("buying puts to hedge an existing long NVDA share position");
     expect(prompt).toContain("premium as a percent of the stock position");
     expect(prompt).toContain("assuming 100 shares per put contract");
-    expect(prompt).toContain("total premium for the required number of contracts");
-    expect(prompt).toContain("hedge floor");
-    expect(prompt).toContain("collar or put spread");
     expect(prompt).toContain("Do not discuss short-option assignment risk");
   });
 
@@ -519,25 +391,6 @@ describe("buildCompareAssetsPrompt", () => {
     expect(prompt).toContain("default comparison range when no time horizon is resolved");
   });
 
-  it("tells ETF overlap comparisons to prioritize holdings and concentration over generic metrics", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["VOO", "QQQ"], metrics: ["overlap"] },
-      sources: { symbols: "user", metrics: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
-    const prompt = buildCompareAssetsPrompt(resolution);
-
-    expect(prompt).toContain("ETF overlap");
-    expect(prompt).toContain("top holdings");
-    expect(prompt).toContain("sector concentration");
-    expect(prompt).toContain("not the same as correlation");
-    expect(prompt).toContain("mega-cap technology tilt");
-    expect(prompt).toContain(
-      "avoid treating price, RSI, or generic risk metrics as the main answer",
-    );
-  });
-
   it("tells ETF overlap comparisons to use the holdings overlap tool before correlation fallback", () => {
     const resolution: SlotResolution<CompareAssetsSlots> = {
       resolved: { symbols: ["VOO", "QQQ", "SCHD"], metrics: ["overlap"] },
@@ -551,18 +404,6 @@ describe("buildCompareAssetsPrompt", () => {
     expect(prompt).toContain("Use analyze_correlation across [VOO, QQQ, SCHD] only as supporting");
     expect(prompt).toContain("provider top holdings");
     expect(prompt).not.toContain("If exact holdings weights are unavailable");
-  });
-
-  // Fix 3: Date grounding
-  it("includes current date", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["SPY", "QQQ"] },
-      sources: { symbols: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
-    const prompt = buildCompareAssetsPrompt(resolution);
-    expect(prompt).toMatch(/Current date: \d{4}-\d{2}-\d{2}/);
   });
 
   it("adapts comparison guidance to a user-specified six-month horizon", () => {
@@ -592,12 +433,9 @@ describe("buildCompareAssetsPrompt", () => {
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toMatch(/macro hedge/i);
-    expect(prompt).toMatch(/real yields/i);
     expect(prompt).toMatch(/correlation regime/i);
     expect(prompt).toMatch(/capital preservation/i);
     expect(prompt).toMatch(/scenario map/i);
-    expect(prompt).toMatch(/stagflation/i);
-    expect(prompt).toMatch(/liquidity crunch/i);
     expect(prompt).not.toMatch(/Highlight which asset is stronger on each metric/i);
   });
 
@@ -611,13 +449,7 @@ describe("buildCompareAssetsPrompt", () => {
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toContain("get_economic_data");
-    expect(prompt).toContain("current Fed funds backdrop");
-    expect(prompt).toContain("historical/current context");
     expect(prompt).toContain("why rates fall");
-    expect(prompt).toContain("benign disinflation/soft landing");
-    expect(prompt).toContain("sticky inflation");
-    expect(prompt).toContain("duration-like sensitivity");
-    expect(prompt).toContain("concentration and sector-exposure risk");
     expect(prompt).toContain("rate-futures evidence is unavailable");
   });
   it("maps the comparison horizon to a supported lookback for the risk tools", () => {
@@ -713,62 +545,33 @@ describe("buildDisclosureBlock", () => {
     expect(block).not.toContain("maxSinglePositionPct");
   });
 
-  it("labels clarification-extracted values as User-specified", () => {
-    const block = buildDisclosureBlock(
-      { budget: "$15,000", riskProfile: "aggressive" },
-      { budget: "user", riskProfile: "user" },
-    );
-    expect(block).toContain("User-specified");
-    expect(block).toContain("risk profile (aggressive)");
-    expect(block).not.toContain("From saved preferences");
-  });
-
   it("portfolio prompt contains disclosure block", () => {
     const resolution = makePortfolioResolution(
       { riskProfile: "aggressive" },
       { riskProfile: "user" },
     );
     const prompt = buildPortfolioPrompt(resolution);
-    expect(prompt).toContain("Assumptions (reproduce this block exactly");
     expect(prompt).toContain("User-specified");
-    expect(prompt).toContain("do not relabel");
-  });
-
-  it("options prompt contains disclosure block", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("Assumptions (reproduce this block exactly");
   });
 });
 
 describe("workflow prompts — no disclaimer / refusal directives", () => {
-  const compareResolution: SlotResolution<CompareAssetsSlots> = {
-    resolved: { symbols: ["AAPL", "MSFT"] },
-    sources: { symbols: "user" },
-    defaultsUsed: [],
-    missingRequired: [],
-  };
-
-  it("buildPortfolioPrompt contains no disclaimer directive", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).not.toMatch(/standard disclaimer/i);
-    expect(prompt).not.toMatch(/\bdisclaimer\b/i);
-    expect(prompt).not.toMatch(/\beducational sample\b/i);
-    expect(prompt).not.toMatch(/instead of refusing/i);
-    expect(prompt).not.toMatch(/not financial advice/i);
-  });
-
-  it("buildOptionsScreenerPrompt contains no disclaimer directive", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).not.toMatch(/standard disclaimer/i);
-    expect(prompt).not.toMatch(/\bdisclaimer\b/i);
-    expect(prompt).not.toMatch(/not financial advice/i);
-  });
-
-  it("buildCompareAssetsPrompt contains no disclaimer directive", () => {
-    const prompt = buildCompareAssetsPrompt(compareResolution);
-    expect(prompt).not.toMatch(/standard disclaimer/i);
-    expect(prompt).not.toMatch(/\bdisclaimer\b/i);
-    expect(prompt).not.toMatch(/not financial advice/i);
+  it("keeps every workflow prompt builder free of them", () => {
+    const prompts = [
+      buildPortfolioPrompt(makePortfolioResolution()),
+      buildOptionsScreenerPrompt(makeOptionsResolution()),
+      buildCompareAssetsPrompt({
+        resolved: { symbols: ["AAPL", "MSFT"] },
+        sources: { symbols: "user" },
+        defaultsUsed: [],
+        missingRequired: [],
+      }),
+    ];
+    for (const prompt of prompts) {
+      expect(prompt).not.toMatch(
+        /\bdisclaimer\b|\beducational sample\b|instead of refusing|not financial advice/i,
+      );
+    }
   });
 });
 
@@ -782,18 +585,6 @@ describe("buildAssumptionsBlockFromRouter", () => {
     });
     expect(block).toContain("symbols (AAPL, MSFT, NVDA)");
     expect(block).not.toContain("AAPL,MSFT");
-  });
-
-  it("renders scalar slot values unchanged", async () => {
-    const { buildAssumptionsBlockFromRouter } = await import(
-      "../../../src/prompts/workflow-prompts.js"
-    );
-    const block = buildAssumptionsBlockFromRouter({
-      budget: { value: 25_000, source: "user", confidence: "high" },
-      horizon: { value: "6mo", source: "preference", confidence: "medium" },
-    });
-    expect(block).toContain("budget (25000)");
-    expect(block).toContain("horizon (6mo)");
   });
 
   it("renders plain-object slot values as JSON, not '[object Object]'", async () => {

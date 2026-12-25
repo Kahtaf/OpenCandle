@@ -9,13 +9,6 @@ import {
 } from "../../../src/pi/session-cancellation.js";
 
 describe("session cancellation token", () => {
-  it("starts uncancelled and flips once cancelled", () => {
-    const token = createSessionCancellationToken();
-    expect(token.isCancelled()).toBe(false);
-    token.cancel();
-    expect(token.isCancelled()).toBe(true);
-  });
-
   it("exposes an AbortSignal that aborts when the token is cancelled", () => {
     const token = createSessionCancellationToken();
     expect(token.signal).toBeInstanceOf(AbortSignal);

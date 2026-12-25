@@ -28,6 +28,7 @@ import type { AgentSession, SessionEntry, SessionManager } from "@earendil-works
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
+import { createLocalSessionCoordinator } from "../../../gui/server/local-session-coordinator.js";
 import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
 import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
@@ -162,6 +163,8 @@ describe("chat-run writer-lock failure releases run ownership", () => {
       quoteSnapshotStore: fakeQuoteSnapshotStore(),
       indicesSnapshotStore: fakeIndicesStore(),
       runRegistry,
+      // server.ts always passes one, so a failed admission must not be deduped by it.
+      localSessionCoordinator: createLocalSessionCoordinator(),
     });
     server = createServer((req, res) => {
       void handler(req, res).catch((error: unknown) => {
@@ -318,6 +321,32 @@ describe("chat-run writer-lock failure releases run ownership", () => {
     const recoveredBody = await recovered.text();
     expect(recoveredBody).toContain("run.completed");
     expect(recoveredBody).not.toContain("run.failed");
+    expect(handlerRejections).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      "setup",
+      () => {
+        lockFault.failNextAcquire = true;
+      },
+    ],
+    [
+      "prompt",
+      () => {
+        vi.spyOn(agentSession, "prompt").mockRejectedValueOnce(new Error("provider exploded"));
+      },
+    ],
+  ])("admits a retry of the same action id after a %s failure", async (stage, injectFault) => {
+    const body = { actionId: `chat-retry-after-${stage}-failure`, prompt: "hello", sessionId };
+    injectFault();
+    const failed = await postRun(body);
+    expect(await failed.text()).toContain(stage === "setup" ? "EIO" : "run.failed");
+
+    const retry = await postRun(body);
+
+    expect(retry.status).toBe(200);
+    expect(await retry.text()).toContain("run.completed");
     expect(handlerRejections).toHaveLength(0);
   });
 

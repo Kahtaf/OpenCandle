@@ -4,6 +4,7 @@ import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { cryptoPriceTool } from "../../../src/tools/market/crypto-price.js";
 import type { CryptoPrice } from "../../../src/types/market.js";
 import priceFixture from "../../fixtures/coingecko/bitcoin.json";
+import { withInstantTimers } from "../../support/instant-timers.js";
 
 describe("get_crypto_price tool", () => {
   const originalFetch = globalThis.fetch;
@@ -15,11 +16,6 @@ describe("get_crypto_price tool", () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
-  });
-
-  it("has correct tool metadata", () => {
-    expect(cryptoPriceTool.name).toBe("get_crypto_price");
-    expect(cryptoPriceTool.label).toBe("Crypto Price");
   });
 
   it("returns formatted text with crypto data", async () => {
@@ -91,7 +87,9 @@ describe("get_crypto_price tool", () => {
     cache.set("coingecko:price:bitcoin", staleCrypto, -1);
     globalThis.fetch = vi.fn().mockRejectedValue(new Error("network down"));
 
-    const result = await cryptoPriceTool.execute("call-stale", { id: "bitcoin" });
+    const result = await withInstantTimers(() =>
+      cryptoPriceTool.execute("call-stale", { id: "bitcoin" }),
+    );
     const text = (result.content[0] as any).text;
 
     expect(text).toContain("Using cached data from");

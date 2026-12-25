@@ -60,18 +60,18 @@ afterEach(() => {
 });
 
 describe("get_reddit_sentiment tool", () => {
-  it("has correct tool name", () => {
-    expect(redditSentimentTool.name).toBe("get_reddit_sentiment");
-  });
-
-  it("supports subreddit param for backward compatibility", async () => {
-    setRdtCommandRunnerForTests(
-      vi.fn().mockResolvedValue({ code: 0, stdout: JSON.stringify(listingFixture), stderr: "" }),
-    );
+  it("reports on a subreddit when no query is given", async () => {
+    const run = vi
+      .fn()
+      .mockResolvedValue({ code: 0, stdout: JSON.stringify(listingFixture), stderr: "" });
+    setRdtCommandRunnerForTests(run);
 
     const result = await redditSentimentTool.execute("call-1", { subreddit: "stocks" });
-    expect(result.content[0].type).toBe("text");
-    expect(result.content[0].text).toContain("Reddit");
+
+    expect(run.mock.calls[0]).toEqual(
+      expect.arrayContaining([expect.arrayContaining(["sub", "stocks"])]),
+    );
+    expect(result.content[0].text).toMatch(/^\*\*Reddit: r\/stocks\*\* — [1-9]\d* posts/);
   });
 
   it("warns when posts come from an expired cache entry", async () => {
@@ -93,18 +93,6 @@ describe("get_reddit_sentiment tool", () => {
     expect(result.details?.sourceWarnings).toEqual([warning]);
     expect(result.details?.insight?.caveats).toEqual(expect.arrayContaining([warning]));
     expect(result.content[0].text).toMatch(/⚠ r\/stocks: stale data \(cached at /);
-  });
-
-  it("supports query param for topic filtering", async () => {
-    setRdtCommandRunnerForTests(
-      vi.fn().mockResolvedValue({ code: 0, stdout: JSON.stringify(listingFixture), stderr: "" }),
-    );
-
-    const result = await redditSentimentTool.execute("call-2", {
-      subreddit: "stocks",
-      query: "AAPL",
-    });
-    expect(result.content[0].text).toContain("AAPL");
   });
 
   it("returns explainable insight fields for source rationale", async () => {

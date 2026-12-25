@@ -70,23 +70,16 @@ export type ModelScript = (
 ) => ModelScriptedReply | Promise<ModelScriptedReply>;
 
 /**
- * Per-request lifecycle handle. `settled` resolves on the first of a completed
- * response body or a closed socket, so a caller waiting for a held request to
- * finish does not hang when cancellation physically aborts the HTTP request
- * (the server's write may never complete). `aborted` is the stronger signal
- * that the socket closed before the scripted response finished, i.e. an
- * upstream cancellation actually tore the request down.
+ * Per-request lifecycle handle. `aborted` means the socket closed before the
+ * scripted response finished, i.e. an upstream cancellation actually tore the
+ * request down.
  */
 export interface ModelRequestSettlement {
   request: ModelChatRequest;
   /** Resolves when the scripted response body finished writing. */
   completed: Promise<void>;
-  /** Resolves when the request socket closed (client abort or normal end). */
-  closed: Promise<void>;
   /** Resolves when the socket closed before the response finished (upstream abort). */
   aborted: Promise<void>;
-  /** Resolves on the first of `completed` or `closed`. */
-  settled: Promise<void>;
 }
 
 export interface DeterministicModelServer {
@@ -162,7 +155,7 @@ async function handleRequest(
     state.finishedNormally = true;
   } catch {
     // The socket may have been aborted while the script or a mid-stream pause
-    // was pending; the `closed`/`aborted` acknowledgements already resolved.
+    // was pending; the `aborted` acknowledgement already resolved.
   } finally {
     if (state.finishedNormally) complete();
     else abort();
@@ -182,26 +175,19 @@ function createSettlement(
   const completed = new Promise<void>((resolve) => {
     complete = resolve;
   });
-  let close!: () => void;
-  const closed = new Promise<void>((resolve) => {
-    close = resolve;
-  });
   let abort!: () => void;
   const aborted = new Promise<void>((resolve) => {
     abort = resolve;
   });
   const state = { finishedNormally: false };
   res.once("close", () => {
-    close();
     if (!state.finishedNormally) abort();
   });
   return {
     settlement: {
       request,
       completed,
-      closed,
       aborted,
-      settled: Promise.race([completed, closed]),
     },
     complete,
     abort,

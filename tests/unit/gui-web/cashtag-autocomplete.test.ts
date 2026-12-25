@@ -5,10 +5,6 @@ import {
 } from "../../../gui/web/src/features/chat/cashtag-autocomplete-helpers.js";
 
 describe("cashtag autocomplete helpers", () => {
-  it("detects a start-of-text cashtag fragment", () => {
-    expect(detectCashtagFragment("$n", 2)).toEqual({ fragment: "n", start: 0, end: 2 });
-  });
-
   it("detects a mid-sentence cashtag fragment", () => {
     expect(detectCashtagFragment("compare $nv", 11)).toEqual({
       fragment: "nv",

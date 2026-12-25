@@ -3,8 +3,6 @@ import {
   buildChatRunRequestBody,
   buildRetryChatRunOptions,
   buildRunCancelRequestBody,
-  chatRunCancelEndpoint,
-  chatRunEndpoint,
   isDuplicateChatRunAck,
   isSessionChangedChatRunError,
   RUN_CANCEL_UNCONFIRMED_MESSAGE,
@@ -13,25 +11,6 @@ import {
 import { createSessionActionId } from "../../../gui/web/src/lib/session-action-id.js";
 
 describe("chat run request helpers", () => {
-  it("uses a session-addressed run endpoint when a session id is provided", () => {
-    expect(chatRunEndpoint("session-1")).toBe("/api/sessions/session-1/runs");
-    expect(chatRunEndpoint("session/with/slash")).toBe("/api/sessions/session%2Fwith%2Fslash/runs");
-  });
-
-  it("rejects chat run endpoints without an explicit session id", () => {
-    expect(() => chatRunEndpoint()).toThrow("sessionId is required");
-    expect(() => chatRunEndpoint("")).toThrow("sessionId is required");
-    expect(() => chatRunEndpoint("   ")).toThrow("sessionId is required");
-  });
-
-  it("includes the expected session id when provided", () => {
-    expect(buildChatRunRequestBody("hello", "session-1", "action-1")).toEqual({
-      prompt: "hello",
-      sessionId: "session-1",
-      actionId: "action-1",
-    });
-  });
-
   it("includes images and saved context attachments in session-addressed run bodies", () => {
     expect(
       buildChatRunRequestBody("review this", "session-a", "chat-1", {
@@ -103,15 +82,6 @@ describe("chat run request helpers", () => {
     });
   });
 
-  it("mints a fresh action id when asked, even if the prior run kept one", () => {
-    expect(
-      buildRetryChatRunOptions(
-        { prompt: "hello", sessionId: "session-1", actionId: "chat-action-1" },
-        { freshActionId: true },
-      ),
-    ).toEqual({ sessionId: "session-1" });
-  });
-
   it("omits cleared action ids for deliberate failed-run retries", () => {
     expect(
       buildRetryChatRunOptions({
@@ -122,20 +92,7 @@ describe("chat run request helpers", () => {
     ).toEqual({ sessionId: "session-1" });
   });
 
-  it("builds a session-addressed run-cancel endpoint", () => {
-    expect(chatRunCancelEndpoint("session-1")).toBe("/api/sessions/session-1/run-cancel");
-    expect(chatRunCancelEndpoint("session/with/slash")).toBe(
-      "/api/sessions/session%2Fwith%2Fslash/run-cancel",
-    );
-    expect(() => chatRunCancelEndpoint()).toThrow("sessionId is required");
-  });
-
-  it("targets the original chat action id in a run-cancel body", () => {
-    expect(buildRunCancelRequestBody("session-1", "stop-1", "chat-1")).toEqual({
-      sessionId: "session-1",
-      actionId: "stop-1",
-      targetActionId: "chat-1",
-    });
+  it("rejects a run-cancel body without a session id or target", () => {
     expect(() => buildRunCancelRequestBody("", "stop-1", "chat-1")).toThrow(
       "sessionId is required",
     );

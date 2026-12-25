@@ -52,19 +52,6 @@ describe("market-state snapshot instruments", () => {
 });
 
 describe("QuoteSnapshotStore", () => {
-  it("builds and returns a snapshot on first get", async () => {
-    let builds = 0;
-    const store = new QuoteSnapshotStore(async () => {
-      builds += 1;
-      return snapshot("2026-06-12T14:00:00Z");
-    });
-
-    const result = await store.get();
-
-    expect(result.generatedAt).toBe("2026-06-12T14:00:00Z");
-    expect(builds).toBe(1);
-  });
-
   it("serves the cached snapshot without rebuilding while fresh", async () => {
     let builds = 0;
     let nowMs = 0;

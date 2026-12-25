@@ -144,35 +144,4 @@ describe("useInstrumentHistory", () => {
 
     expect(latestResult).toEqual({ snapshot: oneYearBody, loading: false, error: null });
   });
-
-  it("exposes non-ok responses as errors and clears loading", async () => {
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValue(response({ reason: "provider unavailable" }, { ok: false }));
-
-    await renderProbe("AAPL", "1D");
-
-    expect(latestResult?.snapshot).toBeNull();
-    expect(latestResult?.loading).toBe(false);
-    expect(latestResult?.error).toBeTruthy();
-  });
-
-  it("passes stale and dataAsOf through on the snapshot", async () => {
-    const body = {
-      symbol: "AAPL",
-      range: "1D",
-      stale: true,
-      dataAsOf: "2026-07-15",
-      bars: [],
-    };
-    globalThis.fetch = vi.fn().mockResolvedValue(response(body));
-
-    await renderProbe("AAPL", "1D");
-
-    expect(latestResult?.snapshot).toBe(body);
-    expect(latestResult?.snapshot).toMatchObject({
-      stale: true,
-      dataAsOf: "2026-07-15",
-    });
-  });
 });

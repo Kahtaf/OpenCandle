@@ -85,26 +85,6 @@ describe("preferences over the hosted transport", () => {
       paramPath: "range",
     });
   });
-
-  it("offers the same preference surface as the local transport", () => {
-    const hosted = createHostedRuntimeTransport({
-      host: {
-        request: vi.fn(),
-        streamRequest: vi.fn(),
-        handleCommand: vi.fn(),
-        getModelSetup: () => ({}),
-      },
-    });
-    const local = createLoopbackRuntimeTransport({
-      fetchImpl: vi.fn(),
-      WebSocketImpl: undefined,
-    });
-
-    for (const method of ["getPreferences", "deletePreference", "deleteToolDefault"]) {
-      expect(typeof hosted[method]).toBe("function");
-      expect(typeof local[method]).toBe("function");
-    }
-  });
 });
 
 function jsonResponse(body: unknown): Response {

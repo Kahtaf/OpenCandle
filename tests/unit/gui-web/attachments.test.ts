@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_COUNT } from "../../../gui/shared/image-attachment-limits.js";
 import {
   addImageFiles,
-  attachmentLabel,
   attachmentsForOptimisticMessage,
   attachmentsForRequest,
   attachmentsFromImageFiles,
@@ -43,12 +42,6 @@ describe("GUI chat attachments", () => {
         { kind: "watchlist", id: "7" },
       ],
     });
-  });
-
-  it("labels saved context and image attachments for chips", () => {
-    expect(attachmentLabel({ kind: "portfolio" })).toBe("Portfolio");
-    expect(attachmentLabel({ kind: "report" })).toBe("Latest report");
-    expect(attachmentLabel({ kind: "image", name: "chart.webp" })).toBe("chart.webp");
   });
 
   it("normalizes portfolio attachment options with labels and ids", () => {

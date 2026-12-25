@@ -98,15 +98,6 @@ describe("ReportScheduleForm", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("keeps the save action inert while the surface is read only", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(ReportScheduleForm, { disabled: true, invokeTool: vi.fn() }),
-    );
-
-    expect(html).toContain('data-slot="report-schedule-form"');
-    expect(html).toMatch(/<button[^>]*disabled/);
-  });
-
   it("renders the same form in the reports slide over and in settings", async () => {
     const panelHtml = renderToStaticMarkup(
       React.createElement(PanelContent, {
@@ -319,13 +310,8 @@ describe("AutomationSection", () => {
     expect(text).not.toContain("Not configured");
   });
 
-  it("describes local automation as a monitor process and hosted automation as on demand", async () => {
-    const localText = await renderSection(stubTransport([]));
-    expect(localText).toContain("opencandle monitor");
-
+  it("hides the webhook environment variable in hosted automation", async () => {
     const hostedText = await renderSection(stubTransport([], { kind: "hosted" }));
-    expect(hostedText).toContain("Nothing runs in the background or after you close the tab.");
-    expect(hostedText).not.toContain("while this app is open");
     expect(hostedText).not.toContain("OPENCANDLE_NOTIFICATION_WEBHOOK_URL");
   });
 

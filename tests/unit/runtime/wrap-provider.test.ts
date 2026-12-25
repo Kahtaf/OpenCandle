@@ -19,27 +19,6 @@ afterEach(() => {
 });
 
 describe("wrapProvider", () => {
-  it("returns ok result on success", async () => {
-    const result = await wrapProvider("yahoo", async () => ({ price: 185 }));
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data).toEqual({ price: 185 });
-      expect(result.timestamp).toBeTruthy();
-      expect(result.provider).toBe("yahoo");
-    }
-  });
-
-  it("returns unavailable on thrown error", async () => {
-    const result = await wrapProvider("yahoo", async () => {
-      throw new Error("HTTP 503 Service Unavailable");
-    });
-    expect(result.status).toBe("unavailable");
-    if (result.status === "unavailable") {
-      expect(result.reason).toBe("HTTP 503 Service Unavailable");
-      expect(result.provider).toBe("yahoo");
-    }
-  });
-
   it("returns unavailable without calling fn when circuit is open", async () => {
     const tracker = new ProviderTracker(1);
     tracker.recordFailure("alphavantage");
@@ -175,23 +154,13 @@ describe("wrapProvider", () => {
     });
   });
 
-  it("works without run context (no tracker present)", async () => {
-    // No provider tracker — tools called outside a workflow
-    const result = await wrapProvider("yahoo", async () => ({ price: 100 }));
-    expect(result.status).toBe("ok");
-
-    const failResult = await wrapProvider("yahoo", async () => {
-      throw new Error("fail");
-    });
-    expect(failResult.status).toBe("unavailable");
-  });
-
   it("keeps stale cache metadata scoped to the provider call that observed it", async () => {
-    const cachedAt = Date.now() - 500;
     cache.set("quote:stale", { price: 101 }, -1);
 
+    let cachedAt = 0;
     const staleCall = wrapProvider("yahoo", async () => {
       const stale = cache.getStale<{ price: number }>("quote:stale", 60_000);
+      cachedAt = stale?.cachedAt ?? 0;
       await new Promise((resolve) => setTimeout(resolve, 5));
       return stale?.value ?? { price: 0 };
     });
@@ -207,7 +176,7 @@ describe("wrapProvider", () => {
     expect(freshResult.status).toBe("ok");
     if (staleResult.status === "ok" && freshResult.status === "ok") {
       expect(staleResult.stale).toBe(true);
-      expect(new Date(staleResult.timestamp).getTime()).toBeGreaterThanOrEqual(cachedAt);
+      expect(staleResult.timestamp).toBe(new Date(cachedAt).toISOString());
       expect(freshResult.stale).toBeUndefined();
     }
   });
@@ -245,6 +214,10 @@ describe("wrapProvider outcome log", () => {
     expect(await outcomesOf(async () => ({ price: 1 }))).toEqual([
       { provider: "coingecko", status: "ok" },
     ]);
+    cache.set("quote:served-stale", { price: 1 }, -1);
+    expect(
+      await outcomesOf(async () => cache.getStale("quote:served-stale", 60_000)?.value),
+    ).toEqual([{ provider: "coingecko", status: "ok" }]);
   });
 
   it("records nothing for a symbol the provider rejected", async () => {

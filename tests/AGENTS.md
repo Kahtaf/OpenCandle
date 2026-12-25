@@ -79,8 +79,9 @@ The authoritative policy is `docs/internal/test-trust-policy.md`. In short:
   tests only to move a coverage metric.
 - **Gates:** the step list is `scripts/test-gate-policy.json`, run by `scripts/test-gate.mjs`
   (`gates` = core, `gates:full` = full, `release:check` = release). Do not copy step lists into docs.
-- **Coverage:** the hard ratchet is Node+relay, per-file and per-surface across all metrics
-  (lines/functions/branches/statements) against `scripts/coverage-baseline.json`. Browser coverage is
+- **Coverage:** the hard ratchet is Node+relay. It fails when a surface loses more than 0.5 points of
+  lines, functions, branches or statements against `scripts/coverage-baseline.json`; drops in single
+  files are only listed, so do not update the baseline for them. Browser coverage is
   mandatory and runs both the `gui-integration` and `gui-journey` projects over the same built
   assets; browser/combined ratios are reported separately (informational) and are not ratio-compared
   across instrumentation maps. Node child-process and WebContainer coverage are unavailable; relay

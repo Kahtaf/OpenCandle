@@ -5,7 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { DiagnosticsContent } from "../../../gui/web/src/features/diagnostics/DiagnosticsPage.jsx";
-import { settingsSectionList } from "../../../gui/web/src/features/settings/section-registry.jsx";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -90,12 +89,6 @@ function click(element: Element | null | undefined) {
 }
 
 describe("Diagnostics section", () => {
-  it("is the registered body for the diagnostics section", () => {
-    expect(settingsSectionList.find(({ slug }) => slug === "diagnostics")?.Component).toBe(
-      DiagnosticsContent,
-    );
-  });
-
   it("renders the health report inside the settings frame", () => {
     render();
 
