@@ -225,9 +225,18 @@ function zonedTimeToUtc(
   minute: number,
   timezone: string,
 ): Date {
-  const naiveUtc = new Date(Date.UTC(date.year, date.month - 1, date.day, hour, minute, 0));
-  const offsetMs = timeZoneOffsetMs(naiveUtc, timezone);
-  return new Date(naiveUtc.getTime() - offsetMs);
+  const naiveMs = Date.UTC(date.year, date.month - 1, date.day, hour, minute, 0);
+  const dayMs = 24 * 60 * 60_000;
+  // The offsets either side of any clock change that day. The right one is the
+  // offset in force at the instant it produces.
+  const before = timeZoneOffsetMs(new Date(naiveMs - dayMs), timezone);
+  const after = timeZoneOffsetMs(new Date(naiveMs + dayMs), timezone);
+  for (const offsetMs of [before, after]) {
+    const instant = new Date(naiveMs - offsetMs);
+    if (timeZoneOffsetMs(instant, timezone) === offsetMs) return instant;
+  }
+  // The clock skips this local time; the earlier offset lands just after the gap.
+  return new Date(naiveMs - before);
 }
 
 function timeZoneOffsetMs(date: Date, timezone: string): number {

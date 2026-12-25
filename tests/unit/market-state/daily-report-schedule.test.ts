@@ -16,4 +16,23 @@ describe("nextDailyReportRunAt", () => {
   ])("runs on the next local day in %s from %s", (timezone, now, expected) => {
     expect(nextDailyReportRunAt(timezone, "08:00", new Date(now))).toBe(expected);
   });
+
+  it.each([
+    // Spring forward 2027-03-14: 08:00 is PDT (UTC-7).
+    ["America/Los_Angeles", "08:00", "2027-03-13T17:00:00Z", "2027-03-14T15:00:00.000Z"],
+    // Fall back 2026-11-01: 08:00 is PST (UTC-8).
+    ["America/Los_Angeles", "08:00", "2026-10-31T16:00:00Z", "2026-11-01T16:00:00.000Z"],
+    // Auckland fall back 2026-04-05: 08:00 is NZST (UTC+12).
+    ["Pacific/Auckland", "08:00", "2026-04-04T00:00:00Z", "2026-04-04T20:00:00.000Z"],
+    // 02:30 does not exist on 2027-03-14; run at 03:30 PDT, as Temporal and cron-style clocks do.
+    ["America/Los_Angeles", "02:30", "2027-03-13T17:00:00Z", "2027-03-14T10:30:00.000Z"],
+    // 01:30 happens twice on 2026-11-01; run at the first (PDT), then next at 01:30 PST on 2 Nov.
+    ["America/Los_Angeles", "01:30", "2026-10-31T16:00:00Z", "2026-11-01T08:30:00.000Z"],
+    ["America/Los_Angeles", "01:30", "2026-11-01T08:30:30Z", "2026-11-02T09:30:00.000Z"],
+  ])(
+    "keeps the local time on a clock-change day: %s %s from %s",
+    (timezone, time, now, expected) => {
+      expect(nextDailyReportRunAt(timezone, time, new Date(now))).toBe(expected);
+    },
+  );
 });
