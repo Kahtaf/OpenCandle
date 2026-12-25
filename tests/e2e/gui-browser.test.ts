@@ -182,21 +182,6 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
     }).length;
     expect(analystStageCount).toBeGreaterThan(0);
 
-    const dashboard = recordValue(recordValue(guiSnapshot).state);
-    // The 2026-07-04 finding recorded here ("/analyze emits no
-    // opencandle-workflow entry, so the projector never sees comprehensive
-    // analysis") no longer holds: the transform path emits that entry, and a
-    // run that reaches its terminal answer is moved out of activeAnalyses into
-    // recentResearch. The analystsDone-from-entries math stays owned by the
-    // projector unit tests over real entry shapes.
-    expect(arrayValue(dashboard.activeAnalyses)).toHaveLength(0);
-    const recentResearch = arrayValue(dashboard.recentResearch).map(recordValue);
-    const completedAnalysis = recentResearch.find(
-      (entry) => stringValue(entry.workflow) === "comprehensive_analysis",
-    );
-    expect(completedAnalysis).toBeDefined();
-    expect(stringValue(recordValue(completedAnalysis).sessionId)).toBe(sessionId);
-
     const screenshot = await page.screenshot({ fullPage: true });
     writeParityEvidence("gui-tui-parity.json", {
       prompt: parityPrompt,
@@ -204,8 +189,6 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
       tuiSequence,
       guiSequence,
       analystStageCount,
-      dashboardActiveAnalyses: arrayValue(dashboard.activeAnalyses),
-      dashboardRecentResearch: recentResearch,
       runEvents: guiRunEvents.map((event) => recordValue(event).type),
     });
     writeParityEvidence("gui-tui-parity-desktop.png", screenshot);

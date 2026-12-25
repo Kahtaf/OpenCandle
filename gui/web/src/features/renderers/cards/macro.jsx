@@ -1,6 +1,6 @@
 import { Badge } from "../../../components/ui/badge.jsx";
 import { DeltaChip, MoneyTile, PlainOutput, RangeBar, Sparkline, ToolCard } from "./_shared.jsx";
-import { extractDetails, formatDateShort } from "./card-format.js";
+import { extractDetails, formatDateShort, growthPercent } from "./card-format.js";
 
 export function MacroSeriesCard({ message, header, text }) {
   const d = extractDetails(message);
@@ -30,7 +30,7 @@ export function MacroSeriesCard({ message, header, text }) {
   const latest = numeric[numeric.length - 1];
   const prior = numeric[numeric.length - 2];
   const change = prior ? latest.value - prior.value : null;
-  const pct = prior && prior.value !== 0 ? (change / prior.value) * 100 : null;
+  const pct = growthPercent(latest.value, prior?.value);
   return (
     <ToolCard>
       {header}

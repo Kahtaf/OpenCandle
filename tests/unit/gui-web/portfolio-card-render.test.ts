@@ -96,6 +96,44 @@ it("renders converted portfolio values separately from unavailable P&L", async (
   expect(html).not.toContain("$25");
 });
 
+describe("RiskCard loss figures", () => {
+  // analyze_risk reports drawdown, VaR and volatility as positive magnitudes.
+  const tile = (label: string, details: Record<string, unknown>) => {
+    const html = renderToStaticMarkup(
+      React.createElement(RiskCard, {
+        header: null,
+        text: "",
+        message: {
+          details: {
+            symbol: "AAPL",
+            annualizedReturn: 0.1,
+            annualizedVolatility: 0.2,
+            sharpeRatio: 0.3,
+            maxDrawdown: 0.45,
+            var95: 0.03,
+            ...details,
+          },
+        },
+      }),
+    );
+    return html.split(label)[1]?.split("</div></div>")[0] ?? "";
+  };
+
+  it("shows a severe drawdown as a loss, not a gain", () => {
+    const severe = tile("Max drawdown", { maxDrawdown: 0.45 });
+    expect(severe).toContain("45.00%");
+    expect(severe).toContain("text-destructive");
+    expect(severe).not.toContain("+");
+    expect(tile("Max drawdown", { maxDrawdown: 0.15 })).toContain("text-foreground");
+    expect(tile("Max drawdown", { maxDrawdown: 0.05 })).toContain("text-success");
+  });
+
+  it("prints value at risk and volatility without a gain sign", () => {
+    expect(tile("VaR 95% (daily)", {})).toMatch(/>3\.00%/);
+    expect(tile("Volatility (annl.)", {})).toMatch(/>20\.00%/);
+  });
+});
+
 describe("risk history caveats", () => {
   const caveat = "Stale cache from 2026-12-01T00:00:00.000Z; live yahoo history was unavailable.";
 

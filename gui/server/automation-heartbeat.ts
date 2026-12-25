@@ -61,8 +61,9 @@ export function createLocalAutomationHeartbeat({
   let automationHeartbeat: IntervalHandle | null = null;
 
   async function executeGuiAutomationHeartbeat(checkAlerts: boolean): Promise<void> {
-    const db = initDatabase();
+    let db: ReturnType<typeof initDefaultDatabase> | undefined;
     try {
+      db = initDatabase();
       await runHeartbeat(db, {
         ownerId: `gui:${getSessionId()}`,
         ownerKind: "writer",
@@ -74,7 +75,7 @@ export function createLocalAutomationHeartbeat({
         `Local automation heartbeat failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     } finally {
-      db.close();
+      db?.close();
     }
   }
 

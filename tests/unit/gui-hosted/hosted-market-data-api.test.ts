@@ -72,6 +72,7 @@ describe("hosted market data API", () => {
       name: "Apple Inc.",
       price: 203,
       changePercent: 1.5,
+      previousClose: 200,
       currency: "USD",
     });
   });
@@ -141,6 +142,7 @@ describe("hosted market data API", () => {
       price: 203,
       dayHigh: 204,
       dayLow: 197,
+      previousClose: 200,
     });
     expect(snapshot.portfolioQuotes[0]).toMatchObject({
       lotId: 5,

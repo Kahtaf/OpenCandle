@@ -1,7 +1,10 @@
 import { currencyDigits, epsDigits } from "../../../lib/financial-format.js";
 
 export function extractDetails(message) {
-  return message?.details?.value ?? message?.details ?? {};
+  const details = message?.details;
+  // Only UI-run results are wrapped as { source, args, value }; a tool's own details may have a `value`.
+  const wrapped = details?.source !== undefined ? details.value : undefined;
+  return wrapped ?? details ?? {};
 }
 
 export function formatLargeNumber(n) {
@@ -43,18 +46,38 @@ export function formatPercent(n, decimals = 2) {
   return `${sign}${Math.abs(n).toFixed(decimals)}%`;
 }
 
+/** Percent change, or null when the base is zero or negative and a percent would mislead. */
+export function growthPercent(current, base) {
+  if (!Number.isFinite(current) || !Number.isFinite(base) || base <= 0) return null;
+  return ((current - base) / base) * 100;
+}
+
 function formatDate(value) {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: calendarTimeZone(value),
+  });
+}
+
+/** A date-only value parses as UTC midnight, so it must print in UTC to keep its day. */
+function calendarTimeZone(value) {
+  return isDateOnly(value) ? "UTC" : undefined;
 }
 
 export function formatDateShort(value) {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    timeZone: calendarTimeZone(value),
+  });
 }
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
