@@ -5,6 +5,7 @@ import {
   savedBasisStands,
   scopedHolding,
 } from "./cost-basis-grounding.js";
+import { parseDteTarget } from "./defaults.js";
 import {
   extractCostBasisStatement,
   extractEntities,
@@ -32,7 +33,7 @@ import type {
   RouterSlot,
   ToolBundleName,
 } from "./router-types.js";
-import { mapDteHintToTarget } from "./slot-resolver.js";
+import { keepExpiryNumber, mapDteHintToTarget } from "./slot-resolver.js";
 import { isSplitStatedInText } from "./split-grounding.js";
 import { isStatefulTrackingRequest } from "./stateful-intent.js";
 import { disambiguateSymbols } from "./symbol-disambiguator.js";
@@ -59,12 +60,13 @@ const VALID_SOURCES = new Set(["user", "preference", "default", "prior_context",
 const VALID_CONFIDENCE = new Set(["high", "medium", "low"]);
 
 /**
- * Run the LLM router against the given input context. Retries once on
- * validation failure with a corrective message. Falls back to a minimal
- * `agent_task` output on persistent failure.
+ * Run the LLM router against the given input context. Retries once: an invalid
+ * response with a corrective message, a failed call with the same prompt.
+ * Falls back to a minimal `agent_task` output on persistent failure, whose
+ * diagnostic names the last failure.
  *
  * `signal` carries the run's cancellation through to the client transport. An
- * aborted signal must not open a new request, including the validation retry.
+ * aborted signal must not open a new request, including the retry.
  *
  * The LLM client is injected so unit tests can supply deterministic responses.
  */
@@ -73,32 +75,55 @@ export async function route(
   client: RouterLlmClient,
   signal?: AbortSignal,
 ): Promise<RouterOutput> {
-  const prompt = buildRouterPrompt(input);
-  if (signal?.aborted) throw abortErrorFor(signal);
-
-  let firstError: string | undefined;
-  try {
-    const raw = await client.complete(prompt, signal);
-    return postProcessRouterOutput(input.text, validateRouterOutput(raw), input);
-  } catch (err) {
-    // Never turn an abort into the validation retry: that would open a second
-    // request for a run the user already stopped.
-    if (isAbortLikeError(err, signal)) throw err;
-    firstError = err instanceof Error ? err.message : String(err);
+  const basePrompt = buildRouterPrompt(input);
+  let prompt = basePrompt;
+  let failure: RouterDiagnostic | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (signal?.aborted) throw abortErrorFor(signal);
+    let raw: string | undefined;
+    try {
+      raw = await client.complete(prompt, signal);
+      return postProcessRouterOutput(input.text, validateRouterOutput(raw), input);
+    } catch (err) {
+      // Never turn an abort into the retry: that would open a second request
+      // for a run the user already stopped.
+      if (isAbortLikeError(err, signal)) throw err;
+      const error = err instanceof Error ? err.message : String(err);
+      if (raw === undefined) {
+        prompt = basePrompt;
+        failure = {
+          code: "router_call_failed",
+          message: `router model call failed; emitted minimal fallback: ${error}`,
+        };
+      } else {
+        prompt = `${basePrompt}\n\n(Your previous response failed validation: ${error}. Return a valid JSON object conforming to RouterOutput. Nothing else.)`;
+        failure = {
+          code: "router_validation_failed",
+          message: `router validation failed persistently; emitted minimal fallback: ${error}`,
+        };
+      }
+    }
   }
+  // Persistent failure — return a minimal fallback with regex-extracted symbols.
+  const diagnostics = failure === undefined ? [] : [failure];
+  return postProcessRouterOutput(input.text, minimalFallback(input.text, diagnostics), input);
+}
 
-  if (signal?.aborted) throw abortErrorFor(signal);
+/** The budget the router says the user stated in this turn, if it is a usable amount. */
+function statedRouterBudget({ entities, slots }: RouterOutput): number | undefined {
+  if (slots.budget && slots.budget.source !== "user") return undefined;
+  const value = entities.budget ?? slots.budget?.value;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
 
-  // Retry once with error feedback.
-  try {
-    const retryPrompt = `${prompt}\n\n(Your previous response failed validation: ${firstError}. Return a valid JSON object conforming to RouterOutput. Nothing else.)`;
-    const raw = await client.complete(retryPrompt, signal);
-    return postProcessRouterOutput(input.text, validateRouterOutput(raw), input);
-  } catch (err) {
-    if (isAbortLikeError(err, signal)) throw err;
-    // Persistent failure — return a minimal fallback with regex-extracted symbols.
-    return postProcessRouterOutput(input.text, minimalFallback(input.text), input);
-  }
+/**
+ * Whether an expiry carries a count that "week", "month" and "event_week" lose.
+ * One that ends within two weeks, or is the window "month" already means, does not.
+ */
+function isCountedExpiry(dte: string): boolean {
+  const target = mapDteHintToTarget(dte);
+  const window = target === undefined ? null : parseDteTarget(target);
+  return window !== null && window.maxDays > 14 && target !== mapDteHintToTarget("month");
 }
 
 function isAbortLikeError(error: unknown, signal?: AbortSignal): boolean {
@@ -336,7 +361,7 @@ function validateEntities(raw: unknown): ExtractedEntities {
   if (stockBondSplit) out.stockBondSplit = stockBondSplit;
   if (typeof e.riskProfile === "string") out.riskProfile = e.riskProfile;
   if (e.direction === "bullish" || e.direction === "bearish") out.direction = e.direction;
-  if (typeof e.dteHint === "string") out.dteHint = e.dteHint;
+  if (typeof e.dteHint === "string") out.dteHint = keepExpiryNumber(e.dteHint);
   if (e.optionStrategy === "covered_call" || e.optionStrategy === "protective_put")
     out.optionStrategy = e.optionStrategy;
   if (typeof e.heldSymbol === "string") out.heldSymbol = e.heldSymbol.toUpperCase();
@@ -375,11 +400,28 @@ export function postProcessRouterOutput(
     extracted.dteHint !== undefined &&
     (extracted.dteHint.startsWith("0-") ||
       (userDteTarget === undefined && mapDteHintToTarget(output.entities.dteHint) === undefined));
+  // The router's expiry count, as its hint or else its slot, stands where the
+  // extractor saw none or only a unit or an event. Days the user typed stay.
+  const routerDte =
+    mapDteHintToTarget(output.entities.dteHint) !== undefined
+      ? output.entities.dteHint
+      : userDteTarget && keepExpiryNumber(userDteTarget);
+  const routerDteWindow =
+    routerDte &&
+    /\d/.test(routerDte) &&
+    mapDteHintToTarget(routerDte) !== undefined &&
+    (extracted.dteHint === undefined ||
+      (!/\d days$/.test(extracted.dteHint) && isCountedExpiry(routerDte)))
+      ? routerDte
+      : undefined;
   const authoritativeTimeHorizon = extracted.timeHorizon?.replace(/^(\d+)_years$/, "$1y");
   const normalizedSlots = { ...output.slots };
+  // The amount the router read from this turn wins; the extracted one, which
+  // sees only the first number, stands in for a missing or unusable one.
+  const budget = statedRouterBudget(output) ?? extracted.budget;
   if (extracted.budget !== undefined && output.workflow === "portfolio_builder") {
     normalizedSlots.budget = {
-      value: extracted.budget,
+      value: budget,
       source: "user",
       confidence: "high",
     };
@@ -439,8 +481,9 @@ export function postProcessRouterOutput(
       ...output.entities,
       symbols: symbolsAfterAmbiguousFilter,
       budget:
-        extracted.budget ??
-        (output.workflow === "portfolio_builder" ? output.entities.budget : undefined),
+        output.workflow === "portfolio_builder"
+          ? (budget ?? output.entities.budget)
+          : extracted.budget,
       maxPremium: output.entities.maxPremium ?? extracted.maxPremium,
       timeHorizon: authoritativeTimeHorizon ?? output.entities.timeHorizon,
       riskProfile: resolvedRiskProfile,
@@ -470,9 +513,10 @@ export function postProcessRouterOutput(
       catalystSymbols: output.entities.catalystSymbols ?? extracted.catalystSymbols,
       dteHint:
         output.workflow === "options_screener"
-          ? extractedDteShouldWin
-            ? extracted.dteHint
-            : (output.entities.dteHint ?? extracted.dteHint)
+          ? (routerDteWindow ??
+            (extractedDteShouldWin
+              ? extracted.dteHint
+              : (output.entities.dteHint ?? extracted.dteHint)))
           : output.entities.dteHint,
     },
     diagnostics,
@@ -784,7 +828,7 @@ export function postProcessRouterOutput(
             : undefined,
         shareQuantity:
           extracted.shareQuantity ?? savedPosition?.quantity ?? next.entities.shareQuantity,
-        dteHint: extracted.dteHint ?? next.entities.dteHint,
+        dteHint: routerDteWindow ?? extracted.dteHint ?? next.entities.dteHint,
       },
       slots:
         optionStrategy && !next.slots.strategy
@@ -1543,7 +1587,8 @@ function orderSymbolsByText(text: string, symbols: string[]): string[] {
 
 function symbolPosition(text: string, symbol: string): number {
   const escaped = escapeRegExp(symbol);
-  const match = new RegExp(`\\$?${escaped}\\b`, "i").exec(text);
+  // No match inside a word: "T" is not in "What" or "don't".
+  const match = new RegExp(`(?<![A-Za-z0-9'’])\\$?${escaped}(?![A-Za-z0-9])`, "i").exec(text);
   return match?.index ?? Number.MAX_SAFE_INTEGER;
 }
 
@@ -2059,7 +2104,7 @@ function validateStringArray(raw: unknown, field: string): string[] {
   });
 }
 
-function minimalFallback(text: string): RouterOutput {
+function minimalFallback(text: string, diagnostics: RouterDiagnostic[]): RouterOutput {
   // The extractor's basis is not a router reading: with none here, the
   // checked extractor path in `withCheckedCostBasis` reads the typed words.
   const { costBasis: _unchecked, ...entities } = extractEntities(text);
@@ -2071,12 +2116,7 @@ function minimalFallback(text: string): RouterOutput {
     preference_updates: [],
     missing_required: [],
     tool_bundles: [],
-    diagnostics: [
-      {
-        code: "router_validation_failed",
-        message: "router validation failed persistently; emitted minimal fallback",
-      },
-    ],
-    reasoning: "router validation failed; emitted minimal fallback",
+    diagnostics,
+    reasoning: "router failed; emitted minimal fallback",
   };
 }
