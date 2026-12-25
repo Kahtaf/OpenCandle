@@ -142,6 +142,12 @@ describe("scoreSentiment", () => {
     expect(result.bearish).toBeGreaterThan(0);
   });
 
+  it("does not find sentiment terms inside ordinary words", () => {
+    expect(
+      scoreSentiment([{ title: "FDA approves new drug" }, { title: "New trip description" }]),
+    ).toEqual({ score: 0, bullish: 0, bearish: 0 });
+  });
+
   it("returns 0 for neutral posts with no sentiment words", () => {
     const posts = [
       { title: "Fed decision tomorrow - what are your plays?" },

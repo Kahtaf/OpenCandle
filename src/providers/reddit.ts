@@ -3,7 +3,7 @@ import { rateLimiter } from "../infra/rate-limiter.js";
 import { BEARISH_TERMS, BULLISH_TERMS } from "../sentiment/keywords.js";
 import type { RedditSentimentResult } from "../types/sentiment.js";
 import { listSubredditPosts, readRedditPost, searchRedditPosts } from "./reddit-cli.js";
-import { topCashtagMentions } from "./social-mentions.js";
+import { countTermsMentioned, topCashtagMentions } from "./social-mentions.js";
 
 export async function getSubredditPosts(
   subreddit: string,
@@ -82,9 +82,8 @@ export function scoreSentiment(posts: Array<{ title: string }>): {
   let bullish = 0;
   let bearish = 0;
   for (const post of posts) {
-    const lower = post.title.toLowerCase();
-    bullish += BULLISH_TERMS.filter((t) => lower.includes(t)).length;
-    bearish += BEARISH_TERMS.filter((t) => lower.includes(t)).length;
+    bullish += countTermsMentioned(post.title, BULLISH_TERMS);
+    bearish += countTermsMentioned(post.title, BEARISH_TERMS);
   }
   const total = bullish + bearish;
   return {

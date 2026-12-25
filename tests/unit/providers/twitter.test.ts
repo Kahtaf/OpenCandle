@@ -88,6 +88,20 @@ describe("scoreTwitterSentiment", () => {
     expect(result.score).toBeLessThan(0);
   });
 
+  it("matches sentiment terms as words, not inside other words", () => {
+    expect(
+      scoreTwitterSentiment([
+        { text: "FDA approves new Lilly drug", likes: 5, retweets: 0 },
+        { text: "Nice trip, inputs and outputs, it belongs here", likes: 0, retweets: 0 },
+      ]),
+    ).toEqual({ score: 0, bullish: 0, bearish: 0 });
+    expect(
+      scoreTwitterSentiment([
+        { text: "Buying calls, shorts squeezed, ripping!", likes: 0, retweets: 0 },
+      ]),
+    ).toMatchObject({ bullish: 4, bearish: 1 });
+  });
+
   it("returns 0 for neutral or empty tweets", () => {
     expect(
       scoreTwitterSentiment([{ text: "Fed decision tomorrow", likes: 10, retweets: 2 }]),

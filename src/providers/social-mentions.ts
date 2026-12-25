@@ -18,3 +18,14 @@ export function topCashtagMentions(
     .slice(0, options.limit ?? 10)
     .map(([ticker]) => ticker);
 }
+
+/**
+ * How many of the terms appear in the text as words. Plurals and verb endings
+ * count ("shorts", "ripping"); a term inside another word ("rug" in "drug",
+ * "rip" in "trip") does not.
+ */
+export function countTermsMentioned(text: string, terms: readonly string[]): number {
+  return terms.filter((term) =>
+    new RegExp(`\\b${term}(?:${term.at(-1)}?(?:ed|ing)|e?s|d)?\\b`, "i").test(text),
+  ).length;
+}
