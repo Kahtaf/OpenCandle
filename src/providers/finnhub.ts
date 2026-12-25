@@ -72,24 +72,35 @@ function cacheKey(symbol: string, from: string, to: string): string {
   return `finnhub:news:${symbol}:${from}:${to}`;
 }
 
+/**
+ * Finnhub files loosely related market news under a symbol. When the company
+ * name is known, articles naming neither it nor the ticker are dropped. When it
+ * is not, relevance cannot be judged from the text, so every article is kept
+ * and those spelling the ticker come first.
+ */
 export function filterByRelevance(
   articles: FinnhubArticle[],
   symbol: string,
   limit = 20,
 ): FinnhubArticle[] {
-  const symLower = symbol.toLowerCase();
-  const companyName = TICKER_NAMES[symbol.toUpperCase()];
+  const ticker = symbol.toUpperCase();
+  const companyName = TICKER_NAMES[ticker];
+  const namesTicker = wordPattern(ticker);
+  const namesCompany = companyName ? wordPattern(companyName, "i") : undefined;
+  const isNamed = (article: FinnhubArticle) =>
+    [article.headline, article.summary].some(
+      (text) => namesTicker.test(text) || namesCompany?.test(text),
+    );
 
-  const filtered = articles.filter((a) => {
-    const hl = a.headline.toLowerCase();
-    const sm = a.summary.toLowerCase();
-    if (hl.includes(symLower) || sm.includes(symLower)) return true;
-    if (companyName && (hl.includes(companyName) || sm.includes(companyName))) return true;
-    return false;
-  });
+  const recentFirst = [...articles].sort((a, b) => b.datetime - a.datetime);
+  const named = recentFirst.filter(isNamed);
+  const others = companyName ? [] : recentFirst.filter((article) => !isNamed(article));
+  return [...named, ...others].slice(0, limit);
+}
 
-  // Most recent first, capped
-  return filtered.sort((a, b) => b.datetime - a.datetime).slice(0, limit);
+function wordPattern(word: string, flags = ""): RegExp {
+  const escaped = word.replace(/[^A-Za-z0-9]/g, "\\$&");
+  return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, flags);
 }
 
 export async function getCompanyNews(

@@ -96,6 +96,55 @@ describe("scoreTwitterSentiment", () => {
     expect(result.score).toBeLessThan(0);
   });
 
+  it("matches sentiment terms as words, not inside other words", () => {
+    expect(
+      scoreTwitterSentiment([
+        { text: "FDA approves new Lilly drug", likes: 5, retweets: 0 },
+        { text: "Nice trip, inputs and outputs, it belongs here", likes: 0, retweets: 0 },
+      ]),
+    ).toEqual({ score: 0, bullish: 0, bearish: 0 });
+    expect(
+      scoreTwitterSentiment([
+        { text: "Buying calls, shorts squeezed, ripping!", likes: 0, retweets: 0 },
+      ]),
+    ).toMatchObject({ bullish: 4, bearish: 1 });
+  });
+
+  it("keeps a heavily shared selloff bearish", () => {
+    const result = scoreTwitterSentiment([
+      { text: "$NVDA selloff deepens", likes: 500, retweets: 50 },
+      { text: "time to buy", likes: 0, retweets: 0 },
+    ]);
+    expect(result).toMatchObject({ bullish: 1, bearish: 1 });
+    expect(result.score).toBeLessThan(-0.9);
+  });
+
+  it.each([
+    ["Selloffs everywhere", 0, 1],
+    ["sellers in control", 0, 1],
+    ["another rugpull", 0, 1],
+    ["holders got rugpulled", 0, 1],
+    ["short-sellers and shortsellers", 0, 2],
+    ["bearishness is spreading", 0, 1],
+    ["buyers stepped in", 1, 0],
+    ["dip buyers stepped in", 2, 0],
+    ["new buyback announced", 1, 0],
+    ["buyout offer", 1, 0],
+    ["this is a moonshot", 1, 0],
+    ["#ToTheMoon", 1, 0],
+    ["revenue skyrocketed", 1, 0],
+    ["rocketship", 1, 0],
+    ["bullishness is spreading", 1, 0],
+    ["#ShortSqueeze", 1, 1],
+    ["#BuyTheDip", 1, 0],
+    ["no longer a shorter wait, tankers and drillers, dumpster", 0, 0],
+  ])("counts the market words in %j", (text, bullish, bearish) => {
+    expect(scoreTwitterSentiment([{ text, likes: 0, retweets: 0 }])).toMatchObject({
+      bullish,
+      bearish,
+    });
+  });
+
   it("returns 0 for neutral or empty tweets", () => {
     expect(
       scoreTwitterSentiment([{ text: "Fed decision tomorrow", likes: 10, retweets: 2 }]),

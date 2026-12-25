@@ -5,15 +5,15 @@ export interface CompanyOverview {
   exchange: string;
   sector: string;
   industry: string;
-  marketCap: number;
+  marketCap: number | null;
   pe: number | null;
   forwardPe: number | null;
   eps: number | null;
   dividendYield: number | null;
   beta: number | null;
-  week52High: number;
-  week52Low: number;
-  avgVolume: number;
+  week52High: number | null;
+  week52Low: number | null;
+  avgVolume: number | null;
   profitMargin: number | null;
   revenueGrowth: number | null;
   /** Currency unit of the money values (Alpha Vantage `Currency`); null or absent when unstated. */
@@ -26,25 +26,27 @@ export interface EarningsData {
   symbol: string;
   quarterly: Array<{
     date: string;
-    reportedEPS: number;
-    estimatedEPS: number;
-    surprise: number;
-    surprisePercent: number;
+    /** Null when the provider does not report the figure. */
+    reportedEPS: number | null;
+    estimatedEPS: number | null;
+    surprise: number | null;
+    surprisePercent: number | null;
   }>;
 }
 
+/** A figure the provider does not report is null, never zero. */
 export interface FinancialStatement {
   fiscalDate: string;
-  revenue: number;
-  grossProfit: number;
-  operatingIncome: number;
-  netIncome: number;
-  eps: number;
-  totalAssets: number;
-  totalLiabilities: number;
-  totalEquity: number;
-  operatingCashFlow: number;
-  freeCashFlow: number;
+  revenue: number | null;
+  grossProfit: number | null;
+  operatingIncome: number | null;
+  netIncome: number | null;
+  eps: number | null;
+  totalAssets: number | null;
+  totalLiabilities: number | null;
+  totalEquity: number | null;
+  operatingCashFlow: number | null;
+  freeCashFlow: number | null;
   totalDebt?: number;
   cashAndEquivalents?: number;
   sharesOutstanding?: number;

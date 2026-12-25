@@ -13,8 +13,11 @@ import {
   verifyQuotePayload,
 } from "./live-canary-results.js";
 
-function positive(value: number) {
-  assert(Number.isFinite(value) && value > 0, "expected positive finite source value");
+function positive(value: number | null) {
+  assert(
+    value !== null && Number.isFinite(value) && value > 0,
+    "expected positive finite source value",
+  );
 }
 function dated(value: string | undefined) {
   assert(value && Number.isFinite(Date.parse(value)), "missing source observation date");

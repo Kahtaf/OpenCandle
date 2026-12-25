@@ -51,6 +51,19 @@ describe("get_company_overview currency labels", () => {
     expect(result.details).toMatchObject({ currency: "CAD" });
   });
 
+  it("prints N/A for an unreported market cap and 52-week range", async () => {
+    serve({
+      ...aaplOverview,
+      MarketCapitalization: "None",
+      "52WeekHigh": "None",
+      "52WeekLow": "None",
+    });
+    const output = text(await companyOverviewTool.execute("t", { symbol: "AAPL" }));
+
+    expect(output).toContain("Market Cap: N/A |");
+    expect(output).toContain("52W: N/A");
+  });
+
   it("prints bare numbers when the overview states no currency", async () => {
     const { Currency: _currency, ...noCurrency } = ryOverview;
     serve(noCurrency);

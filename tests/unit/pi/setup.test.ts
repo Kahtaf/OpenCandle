@@ -1,3 +1,4 @@
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../src/infra/open-url.js", async () => ({
@@ -365,5 +366,124 @@ describe("OpenCandle setup", () => {
 
     expect(result).toBe("shutdown");
     expect(shutdown).toHaveBeenCalled();
+  });
+
+  describe("browser sign-in", () => {
+    beforeEach(() => initTheme());
+
+    // Runs the real login dialog against the installed Pi provider catalog; only
+    // the provider's own OAuth exchange is replaced.
+    async function signInWith(label: string) {
+      const { credentials, modelRuntime, modelRegistry } = await createTestModelRuntime();
+      const login = vi.spyOn(modelRuntime, "login").mockImplementation(async (providerId) => {
+        if (!modelRuntime.getProvider(providerId)?.auth.oauth) {
+          throw new Error(`No sign-in for provider: ${providerId}`);
+        }
+        const credential = {
+          type: "oauth" as const,
+          access: "test-access",
+          refresh: "test-refresh",
+          expires: Date.now() + 3_600_000,
+        };
+        await credentials.modify(providerId, async () => credential);
+        await modelRuntime.refresh({ allowNetwork: false });
+        return credential;
+      });
+      const offered: string[] = [];
+      const select = vi.fn(async (title: string, options: string[]) => {
+        if (options.includes("Sign in with browser")) {
+          return select.mock.calls.length === 1 ? "Sign in with browser" : "Exit setup";
+        }
+        if (options.includes("Advanced setup")) {
+          offered.push(...options);
+          return label;
+        }
+        if (title === "Choose a model") return options[0];
+        throw new Error(`Unexpected picker: ${title}`);
+      });
+      const custom = vi.fn(
+        (factory: any) =>
+          new Promise((resolve) => factory({ requestRender: vi.fn() }, {}, {}, resolve)),
+      );
+      const setModel = vi.fn().mockResolvedValue(true);
+      const result = await runOpenCandleSetup(
+        { setModel } as any,
+        {
+          hasUI: true,
+          ui: createUi({ select, custom }),
+          modelRegistry,
+          model: undefined,
+          shutdown: vi.fn(),
+        } as any,
+        { mode: "startup" },
+        modelRuntime,
+      );
+      return { result, offered, login, select, setModel };
+    }
+
+    it("offers only providers the installed Pi can sign in to", async () => {
+      const { offered } = await signInWith("Anthropic");
+      const direct = offered.filter((option) => option !== "Advanced setup");
+      expect(direct.length).toBeGreaterThan(0);
+      for (const label of direct) {
+        const { login } = await signInWith(label);
+        await expect(login.mock.results[0]?.value, label).resolves.toMatchObject({
+          type: "oauth",
+        });
+      }
+    });
+
+    it.each([
+      ["OpenAI", "openai-codex"],
+      ["Anthropic", "anthropic"],
+    ])("activates a default model after %s sign-in without a picker", async (label, provider) => {
+      const { result, select, setModel } = await signInWith(label);
+      expect(result).toBe("ready");
+      expect(setModel).toHaveBeenCalledTimes(1);
+      expect(setModel.mock.calls[0]?.[0].provider).toBe(provider);
+      expect(select).not.toHaveBeenCalledWith("Choose a model", expect.anything());
+    });
+  });
+
+  describe("/setup with a working model", () => {
+    async function reconfigure(ui: ReturnType<typeof createUi>) {
+      const { credentials, modelRuntime, modelRegistry } = await createTestModelRuntime({
+        google: { type: "api_key", key: "old-key" },
+      });
+      guardModelRuntimeApiKeyLogins(modelRuntime);
+      const model = modelRegistry.getAvailable().find((m) => m.provider === "google");
+      const setModel = vi.fn().mockResolvedValue(true);
+      const shutdown = vi.fn();
+      const result = await runOpenCandleSetup(
+        { setModel } as any,
+        { hasUI: true, ui, modelRegistry, model, shutdown } as any,
+        { mode: "manual" },
+        modelRuntime,
+      );
+      return { result, credentials, setModel, shutdown };
+    }
+
+    it("lets the user connect a different provider", async () => {
+      const ui = createUi();
+      ui.select.mockResolvedValueOnce("Paste API key").mockResolvedValueOnce("Anthropic API");
+      ui.input.mockResolvedValueOnce("sk-ant-new");
+
+      const { result, credentials, setModel } = await reconfigure(ui);
+
+      expect(result).toBe("ready");
+      expect(await credentials.read("anthropic")).toEqual({ type: "api_key", key: "sk-ant-new" });
+      expect(setModel.mock.calls[0]?.[0].provider).toBe("anthropic");
+    });
+
+    it("reports cancelled, not complete, when the user exits without changes", async () => {
+      const ui = createUi();
+      ui.select.mockResolvedValueOnce("Exit setup");
+
+      const { result, setModel, shutdown } = await reconfigure(ui);
+
+      expect(result).toBe("cancelled");
+      expect(setModel).not.toHaveBeenCalled();
+      expect(shutdown).not.toHaveBeenCalled();
+    });
   });
 });

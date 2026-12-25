@@ -1,5 +1,6 @@
 import type { ProviderResult } from "../runtime/evidence.js";
 import { getProviderTracker } from "../runtime/run-context.js";
+import { ProviderCredentialError } from "./provider-credential-error.js";
 import { wrapProvider } from "./wrap-provider.js";
 
 export interface FallbackEntry<T> {
@@ -15,21 +16,35 @@ export interface FallbackEntry<T> {
  * Stale cache fallback is NOT managed here — it happens inside each
  * provider function (Level B). By the time a provider throws to wrapProvider,
  * it already tried its own stale cache.
+ *
+ * A rejected key does not stop the chain: the remaining providers still run.
+ * Only when none of them answers is the credential error thrown, so the tool
+ * layer can offer key setup.
  */
 export async function withFallback<T>(entries: FallbackEntry<T>[]): Promise<ProviderResult<T>> {
   const tracker = getProviderTracker();
   const attempted: string[] = [];
   const failures: string[] = [];
+  let credentialError: ProviderCredentialError | undefined;
 
   for (const entry of entries) {
     if (tracker?.isCircuitOpen(entry.provider)) continue;
     attempted.push(entry.provider);
 
-    const result = await wrapProvider(entry.provider, entry.fn);
+    let result: ProviderResult<T>;
+    try {
+      result = await wrapProvider(entry.provider, entry.fn);
+    } catch (error) {
+      if (!(error instanceof ProviderCredentialError)) throw error;
+      credentialError ??= error;
+      continue;
+    }
     if (result.status === "ok") return result;
     failures.push(`${entry.provider}: ${result.reason}`);
     // wrapProvider already called recordFailure on the tracker
   }
+
+  if (credentialError) throw credentialError;
 
   return {
     status: "unavailable",

@@ -329,6 +329,12 @@ describe("hosted provider relay", () => {
       "GET",
       "https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/AAPL?type=annualTotalRevenue",
     ],
+    [
+      "yahoo",
+      "GET",
+      // The host the installed yahoo-finance2 requests (fundamentalsTimeSeries.js).
+      "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/AAPL?type=annualTotalRevenue",
+    ],
   ] as const)("accepts the audited %s policy", async (provider, method, url) => {
     const upstreamFetch = vi.fn(async () => new Response("{}"));
     const relay = createProviderRelay({ fetchImpl: upstreamFetch });

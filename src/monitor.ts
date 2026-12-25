@@ -5,11 +5,10 @@ import { assertSupportedNodeVersion } from "./infra/node-version.js";
 import { runLocalAutomationHeartbeat } from "./market-state/local-automation-service.js";
 import { MarketStateService } from "./market-state/service.js";
 import { initDefaultDatabase } from "./memory/sqlite.js";
+import { normalizeMonitorIntervalMs } from "./monitor-interval.js";
 
 assertSupportedNodeVersion();
 
-const DEFAULT_MONITOR_INTERVAL_MS = 60_000;
-const MIN_MONITOR_INTERVAL_MS = 5_000;
 const MONITOR_OWNER_ID = `monitor:${process.pid}`;
 
 interface MonitorOptions {
@@ -30,14 +29,6 @@ function parseMonitorOptions(argv = process.argv.slice(2)): MonitorOptions {
     once: parsed.values.once === true,
     intervalMs: normalizeMonitorIntervalMs(parsed.values["interval-ms"]),
   };
-}
-
-function normalizeMonitorIntervalMs(raw: string | boolean | undefined): number {
-  if (typeof raw !== "string" || raw.trim() === "") return DEFAULT_MONITOR_INTERVAL_MS;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < MIN_MONITOR_INTERVAL_MS)
-    return DEFAULT_MONITOR_INTERVAL_MS;
-  return Math.floor(parsed);
 }
 
 async function runMonitorHeartbeat(
