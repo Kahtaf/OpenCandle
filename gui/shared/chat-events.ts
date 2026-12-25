@@ -62,8 +62,16 @@ interface RunScopedChatEventBase extends ChatEventBase {
   runId: string;
 }
 
+interface RunBoundaryChatEventBase extends RunScopedChatEventBase {
+  /**
+   * The latest entry in the session file when this event was sent. An attached
+   * terminal uses it to tell this run's entries from the ones around it.
+   */
+  lastEntryId?: string;
+}
+
 export type ChatEvent =
-  | ({ type: "run.started" } & RunScopedChatEventBase)
+  | ({ type: "run.started" } & RunBoundaryChatEventBase)
   | ({ type: "thinking.delta"; text: string } & RunScopedChatEventBase)
   | ({ type: "thinking.completed"; text?: string } & RunScopedChatEventBase)
   | ({ type: "message.created"; messageId: string; role: ChatRole; runId?: string } & ChatEventBase)
@@ -112,8 +120,8 @@ export type ChatEvent =
       error: ToolError;
       runId?: string;
     } & ChatEventBase)
-  | ({ type: "run.completed"; usage?: Usage } & RunScopedChatEventBase)
-  | ({ type: "run.failed"; error: RunError } & RunScopedChatEventBase)
+  | ({ type: "run.completed"; usage?: Usage } & RunBoundaryChatEventBase)
+  | ({ type: "run.failed"; error: RunError } & RunBoundaryChatEventBase)
   | ({ type: "session.updated"; title?: string; updatedAt: string } & ChatEventBase);
 
 export interface RenderMessage {

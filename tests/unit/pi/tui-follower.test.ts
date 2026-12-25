@@ -91,6 +91,99 @@ describe("follower terminal", () => {
     expect(output).not.toContain("earlier answer");
   });
 
+  it("prints what the owner recorded just before the prompt was accepted", async () => {
+    const owner = savedSession();
+    let promptArrived = false;
+    const server = await startTuiSessionCoordinatorServer({
+      getSession: () =>
+        ({
+          isStreaming: false,
+          pendingMessageCount: 0,
+          prompt: async (prompt: string) => {
+            owner.appendMessage({ role: "user", content: prompt, timestamp: 2 });
+            owner.appendMessage(assistant("The new answer."));
+          },
+        }) as never,
+      getSessionManager: () => owner,
+      getModelUnavailableMessage: () => null,
+      // Runs once the request has reached the owner, before the run starts.
+      syncWriterLockScope: () => {
+        if (promptArrived) return;
+        promptArrived = true;
+        owner.appendMessage(assistant("Recorded in flight."));
+      },
+    });
+    const follower = SessionManager.open(owner.getSessionFile() as string, dir, dir);
+    const lines = ["try again", "/exit"];
+    const input = {
+      question: vi.fn(async () => {
+        const line = lines.shift() ?? "/exit";
+        // Sooner than the follower's next transcript poll.
+        if (line === "try again") owner.appendMessage(assistant("Recorded before sending."));
+        // Leave time for a poll, which must not repeat anything.
+        else await new Promise((resolve) => setTimeout(resolve, 1_200));
+        return line;
+      }),
+      close: vi.fn(),
+    };
+    try {
+      await runFollowerLoop(input, lockFor(server.endpoint, server.secret), follower, dir);
+    } finally {
+      await server.close();
+    }
+
+    expect(output.split("\n").filter(Boolean)).toEqual([
+      "assistant: Recorded before sending.",
+      "assistant: Recorded in flight.",
+      "user: try again",
+      "assistant: The new answer.",
+    ]);
+  });
+
+  it("prints what the owner records after the run ends but before the stream closes", async () => {
+    const owner = savedSession();
+    const events = () => {
+      const startEntryId = owner.getEntries().at(-1)?.id;
+      owner.appendMessage(assistant("Streamed answer."));
+      const endEntryId = owner.getEntries().at(-1)?.id;
+      owner.appendMessage(assistant("A later workflow step."));
+      return [
+        { type: "run.started", lastEntryId: startEntryId },
+        {
+          type: "message.completed",
+          role: "assistant",
+          content: [{ type: "text", text: "Streamed answer." }],
+        },
+        { type: "run.completed", lastEntryId: endEntryId },
+      ];
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          events()
+            .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+            .join(""),
+        ),
+    );
+    const follower = SessionManager.open(owner.getSessionFile() as string, dir, dir);
+    const lines = ["go", "/exit"];
+    const input = {
+      question: vi.fn(async () => {
+        const line = lines.shift() ?? "/exit";
+        if (line === "/exit") await new Promise((resolve) => setTimeout(resolve, 1_200));
+        return line;
+      }),
+      close: vi.fn(),
+    };
+
+    await runFollowerLoop(input, lockFor("http://127.0.0.1:1", "secret"), follower, dir);
+
+    expect(output.split("\n").filter(Boolean)).toEqual([
+      "assistant: Streamed answer.",
+      "assistant: A later workflow step.",
+    ]);
+  });
+
   it("explains a lost connection and closes when the owning window is gone", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const owner = savedSession();

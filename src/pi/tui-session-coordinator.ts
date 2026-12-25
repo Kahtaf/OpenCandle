@@ -190,7 +190,15 @@ export async function startTuiSessionCoordinatorServer(
       "cache-control": "no-cache, no-transform",
       connection: "keep-alive",
     });
-    writeSse(res, { type: "run.started", runId, sessionId, seq: seq++ });
+    // The attached terminal uses this to tell this run's entries from the ones around it.
+    const lastEntryId = () => sessionManager.getEntries().at(-1)?.id;
+    writeSse(res, {
+      type: "run.started",
+      runId,
+      sessionId,
+      lastEntryId: lastEntryId(),
+      seq: seq++,
+    });
     res.flushHeaders?.();
     const sendNewEntries = () => {
       const newEntries = sessionManager.getEntries().slice(sentCount);
@@ -228,12 +236,25 @@ export async function startTuiSessionCoordinatorServer(
         }
       }
       sendNewEntries();
-      writeSse(res, { type: "run.completed", runId, sessionId, seq });
+      writeSse(res, {
+        type: "run.completed",
+        runId,
+        sessionId,
+        lastEntryId: lastEntryId(),
+        seq,
+      });
       return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       sendNewEntries();
-      writeSse(res, { type: "run.failed", runId, sessionId, error: { message }, seq });
+      writeSse(res, {
+        type: "run.failed",
+        runId,
+        sessionId,
+        error: { message },
+        lastEntryId: lastEntryId(),
+        seq,
+      });
       return false;
     } finally {
       clearInterval(progress);

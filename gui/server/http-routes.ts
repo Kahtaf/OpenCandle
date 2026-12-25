@@ -1084,7 +1084,14 @@ async function streamAcceptedSseChatRun({
   const beforeEntries = runSessionManager.getEntries();
   const beforeCount = beforeEntries.length;
   const beforeIds = new Set(beforeEntries.map((entry) => entry.id));
-  writeSse(res, { type: "run.started", runId, sessionId, seq: seq++ });
+  const lastEntryId = () => runSessionManager.getEntries().at(-1)?.id;
+  writeSse(res, {
+    type: "run.started",
+    runId,
+    sessionId,
+    lastEntryId: lastEntryId(),
+    seq: seq++,
+  });
   res.flushHeaders?.();
   const liveStartSeq = seq;
   const liveAdapter = createLiveChatEventAdapter({
@@ -1153,6 +1160,7 @@ async function streamAcceptedSseChatRun({
         runId,
         sessionId,
         error: { message: "Run stopped." },
+        lastEntryId: lastEntryId(),
         seq,
       });
       return actionAccepted;
@@ -1244,10 +1252,17 @@ async function streamAcceptedSseChatRun({
         runId,
         sessionId,
         error: { message: "Run stopped." },
+        lastEntryId: lastEntryId(),
         seq,
       });
     } else {
-      writeSse(res, { type: "run.completed", runId, sessionId, seq });
+      writeSse(res, {
+        type: "run.completed",
+        runId,
+        sessionId,
+        lastEntryId: lastEntryId(),
+        seq,
+      });
     }
   } catch (error) {
     if (!actionAccepted) clearPendingSessionAction(runSessionManager, actionId);
@@ -1276,7 +1291,14 @@ async function streamAcceptedSseChatRun({
       }
       await broadcastRunSessionSnapshot(options, runSessionManager, useCurrentSession);
     }
-    writeSse(res, { type: "run.failed", runId, sessionId, error: { message }, seq });
+    writeSse(res, {
+      type: "run.failed",
+      runId,
+      sessionId,
+      error: { message },
+      lastEntryId: lastEntryId(),
+      seq,
+    });
   } finally {
     unsubscribeLive();
     void disposeAfterSettled(createdSession).finally(releaseRunOwnership);
