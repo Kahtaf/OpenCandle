@@ -16,7 +16,7 @@ export interface OptionContract {
   lastPrice: number;
   volume: number;
   openInterest: number;
-  /** Null when the provider reports none (Yahoo omits it or sends 0). */
+  /** Null when the provider reports none (Yahoo omits it or sends a near-zero stub). */
   impliedVolatility: number | null;
   inTheMoney: boolean;
   /** Null when an input they need, such as implied volatility, is missing. */

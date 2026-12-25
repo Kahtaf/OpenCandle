@@ -81,7 +81,7 @@ describe("get_option_chain tool", () => {
     );
   });
 
-  it.each([undefined, 0])(
+  it.each([undefined, 0, 0.00001])(
     "shows n/a for IV and Greeks when Yahoo's implied volatility is %s",
     async (iv) => {
       const fixture = structuredClone(optionsFixture);
