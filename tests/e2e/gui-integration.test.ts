@@ -776,7 +776,11 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
               text: " second chunk",
               seq: 6,
             });
-            await new Promise((resolve) => setTimeout(resolve, 25));
+            // The answer text folds into the steps card once the tool starts, so
+            // hold the tool back until the test has seen the text.
+            await new Promise((resolve) => {
+              releaseRemainder = resolve;
+            });
             send({
               type: "tool.started",
               toolCallId: "call-1",
@@ -826,6 +830,7 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
 
     await mocked.evaluate(() => window.__releaseSseRemainder?.());
     await expectVisible(mocked.getByText("second chunk"));
+    await mocked.evaluate(() => window.__releaseSseRemainder?.());
     await expectVisible(mocked.getByText("Market lookup").first());
     await expectVisible(mocked.getByText("1 of 1 step").first());
   }, 30_000);
