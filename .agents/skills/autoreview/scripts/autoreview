@@ -1161,11 +1161,34 @@ def run_copilot(args: argparse.Namespace, repo: Path, prompt: str) -> str:
     return result.stdout
 
 
-class CodexStreamDisplay:
+class StreamDisplay:
+    engine: str
+
     def __init__(self, *, activity_seconds: int = 20) -> None:
         self.activity_seconds = activity_seconds
         self.hidden_events = 0
         self.last_visible = time.monotonic()
+
+    def hidden_activity(self) -> str | None:
+        self.hidden_events += 1
+        if time.monotonic() - self.last_visible < self.activity_seconds:
+            return None
+        return self.visible(self.flush_hidden())
+
+    def flush_hidden(self) -> str:
+        if not self.hidden_events:
+            return ""
+        count = self.hidden_events
+        self.hidden_events = 0
+        return f"{self.engine} activity: {count} hidden tool/status events\n"
+
+    def visible(self, text: str) -> str:
+        self.last_visible = time.monotonic()
+        return text
+
+
+class CodexStreamDisplay(StreamDisplay):
+    engine = "codex"
 
     def __call__(self, name: str, line: str) -> str | None:
         if name != "stdout":
@@ -1188,29 +1211,12 @@ class CodexStreamDisplay:
             return self.visible(self.flush_hidden() + item["text"].rstrip() + "\n")
         return self.hidden_activity()
 
-    def hidden_activity(self) -> str | None:
-        self.hidden_events += 1
-        if time.monotonic() - self.last_visible < self.activity_seconds:
-            return None
-        return self.visible(self.flush_hidden())
 
-    def flush_hidden(self) -> str:
-        if not self.hidden_events:
-            return ""
-        count = self.hidden_events
-        self.hidden_events = 0
-        return f"codex activity: {count} hidden tool/status events\n"
+class ClaudeStreamDisplay(StreamDisplay):
+    engine = "claude"
 
-    def visible(self, text: str) -> str:
-        self.last_visible = time.monotonic()
-        return text
-
-
-class ClaudeStreamDisplay:
-    def __init__(self, *, activity_seconds: int = 20) -> None:
-        self.activity_seconds = activity_seconds
-        self.hidden_events = 0
-        self.last_visible = time.monotonic()
+    def __init__(self) -> None:
+        super().__init__()
         self.started = False
 
     def __call__(self, name: str, line: str) -> str | None:
@@ -1261,23 +1267,6 @@ class ClaudeStreamDisplay:
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):
             fields.append(f"cost_usd={cost:.6f}")
         return "claude usage: " + " ".join(fields) + "\n" if fields else "claude turn completed\n"
-
-    def hidden_activity(self) -> str | None:
-        self.hidden_events += 1
-        if time.monotonic() - self.last_visible < self.activity_seconds:
-            return None
-        return self.visible(self.flush_hidden())
-
-    def flush_hidden(self) -> str:
-        if not self.hidden_events:
-            return ""
-        count = self.hidden_events
-        self.hidden_events = 0
-        return f"claude activity: {count} hidden tool/status events\n"
-
-    def visible(self, text: str) -> str:
-        self.last_visible = time.monotonic()
-        return text
 
 
 def format_codex_usage(usage: dict[str, Any]) -> str:
@@ -1404,9 +1393,8 @@ def parse_json_candidate(text: str) -> Any | None:
     return parsed
 
 
-def validate_report(report: dict[str, Any], repo: Path, changed_paths: set[str], required: list[str]) -> list[dict[str, Any]]:
-    allowed_top = {"findings", "overall_correctness", "overall_explanation", "overall_confidence"}
-    extra_top = set(report) - allowed_top
+def validate_report(report: dict[str, Any], changed_paths: set[str], required: list[str]) -> list[dict[str, Any]]:
+    extra_top = set(report) - set(SCHEMA["properties"])
     if extra_top:
         raise SystemExit(f"review JSON has unexpected top-level keys: {sorted(extra_top)}")
     for key in SCHEMA["required"]:
@@ -1428,8 +1416,8 @@ def validate_report(report: dict[str, Any], repo: Path, changed_paths: set[str],
     for index, finding in enumerate(report["findings"]):
         if not isinstance(finding, dict):
             raise SystemExit(f"finding {index} must be an object")
-        allowed_finding = {"title", "body", "priority", "confidence", "category", "code_location"}
-        extra_finding = set(finding) - allowed_finding
+        allowed_finding = SCHEMA["properties"]["findings"]["items"]["required"]
+        extra_finding = set(finding) - set(allowed_finding)
         if extra_finding:
             raise SystemExit(f"finding {index} has unexpected keys: {sorted(extra_finding)}")
         for key in allowed_finding:
@@ -1718,15 +1706,15 @@ def run_reviewer(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     raw = run_engine(args, repo, prompt)
     report = extract_json(raw)
-    ignored = validate_report(report, repo, changed_paths, required)
+    ignored = validate_report(report, changed_paths, required)
     return report, ignored
 
 
-def merge_panel_reports(reports: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
-    findings: list[dict[str, Any]] = []
+def merge_findings(findings_by_label: list[tuple[str, list[dict[str, Any]]]]) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
     seen: set[tuple[str, int, str, str]] = set()
-    for label, report in reports:
-        for finding in report["findings"]:
+    for label, findings in findings_by_label:
+        for finding in findings:
             location = finding["code_location"]
             key = (
                 location["file_path"],
@@ -1737,9 +1725,14 @@ def merge_panel_reports(reports: list[tuple[str, dict[str, Any]]]) -> dict[str, 
             if key in seen:
                 continue
             seen.add(key)
-            merged = copy.deepcopy(finding)
-            merged["body"] = bounded_field(f"Reviewer: {label}\n\n{merged['body']}", 2000)
-            findings.append(merged)
+            annotated = copy.deepcopy(finding)
+            annotated["body"] = bounded_field(f"Reviewer: {label}\n\n{annotated['body']}", 2000)
+            merged.append(annotated)
+    return merged
+
+
+def merge_panel_reports(reports: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+    findings = merge_findings([(label, report["findings"]) for label, report in reports])
     incorrect = bool(findings) or any(report["overall_correctness"] == "patch is incorrect" for _, report in reports)
     summary = ", ".join(f"{label}: {len(report['findings'])} finding(s)" for label, report in reports)
     return {
@@ -1748,27 +1741,6 @@ def merge_panel_reports(reports: list[tuple[str, dict[str, Any]]]) -> dict[str, 
         "overall_explanation": f"Panel review complete. {summary}.",
         "overall_confidence": max((report["overall_confidence"] for _, report in reports), default=0.5),
     }
-
-
-def merge_out_of_scope(ignored_by_label: list[tuple[str, list[dict[str, Any]]]]) -> list[dict[str, Any]]:
-    merged: list[dict[str, Any]] = []
-    seen: set[tuple[str, int, str, str]] = set()
-    for label, ignored in ignored_by_label:
-        for finding in ignored:
-            location = finding.get("code_location", {})
-            key = (
-                str(location.get("file_path", "")),
-                int(location.get("line") or 0),
-                str(finding.get("category", "")),
-                " ".join(str(finding.get("title", "")).lower().split()),
-            )
-            if key in seen:
-                continue
-            seen.add(key)
-            annotated = copy.deepcopy(finding)
-            annotated["body"] = bounded_field(f"Reviewer: {label}\n\n{annotated.get('body', '')}", 2000)
-            merged.append(annotated)
-    return merged
 
 
 def run_review_jobs(
@@ -1816,8 +1788,8 @@ def run_review_jobs(
     reports.sort(key=lambda item: item[0])
     ignored_by_label.sort(key=lambda item: item[0])
     report = merge_panel_reports(reports)
-    validate_report(report, repo, changed_paths, args.require_finding)
-    return report, merge_out_of_scope(ignored_by_label)
+    validate_report(report, changed_paths, args.require_finding)
+    return report, merge_findings(ignored_by_label)
 
 
 def main() -> int:

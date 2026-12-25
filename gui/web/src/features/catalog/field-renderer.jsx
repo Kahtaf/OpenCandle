@@ -53,7 +53,7 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
 
     case "symbols":
       return (
-        <Field label={field.label} hint={field.helper} required={field.required}>
+        <Field as="div" label={field.label} hint={field.helper} required={field.required}>
           <SymbolChips
             value={value || []}
             onChange={setValue}
@@ -92,7 +92,7 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
 
     case "number-chips":
       return (
-        <Field label={field.label} hint={field.helper} required={field.required}>
+        <Field as="div" label={field.label} hint={field.helper} required={field.required}>
           <NumberWithChips
             value={value}
             onChange={setValue}
@@ -102,17 +102,19 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
             max={field.max}
             step={field.step}
             placeholder={field.placeholder}
+            ariaLabel={field.label}
           />
         </Field>
       );
 
     case "multi-chips":
       return (
-        <Field label={field.label} hint={field.helper} required={field.required}>
+        <Field as="div" label={field.label} hint={field.helper} required={field.required}>
           <MultiSelectChips
             value={value || []}
             onChange={setValue}
             options={resolveCollection(field.options)}
+            ariaLabel={field.label}
           />
         </Field>
       );

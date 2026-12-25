@@ -6,10 +6,6 @@
  * public surface and carries no runtime code.
  */
 
-export const EVIDENCE_SCHEMA_VERSION: 1;
-
-export const REQUIRED_SUITE_IDS: readonly ["router-live", "cases", "product", "competitive:frozen"];
-
 /** Candidate identity produced by {@link fingerprintCandidate}. */
 export interface ReleaseEvidenceCandidate {
   commit: string;
@@ -21,10 +17,8 @@ export interface ReleaseEvidenceCandidate {
 export interface ReleaseEvidenceValidationOptions {
   /** Expected candidate identity; when supplied it must match exactly. */
   candidate?: ReleaseEvidenceCandidate;
-  /** Validation clock: epoch millis, timestamp string, or Date. Defaults to now. */
-  now?: number | string | Date;
-  /** Maximum evidence age in hours. Defaults to the module's own default. */
-  maxAgeHours?: number;
+  /** Validation clock: epoch millis. Defaults to now. */
+  now?: number;
   /** Caller's independent per-suite expected case ids; required to be complete. */
   expectedCaseIds?: Record<string, string[]>;
 }

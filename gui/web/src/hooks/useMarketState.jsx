@@ -228,6 +228,10 @@ export class MarketStateStore {
     this.document = doc;
     this.now = now;
     this.snapshot = { state: EMPTY_MARKET_STATE, loading: true, error: "" };
+    // The two reads fail and recover separately, so neither may clear the
+    // other's failure.
+    this.stateError = "";
+    this.quotesError = "";
     this.listeners = new Set();
     this.pollTimer = null;
     this.quoteTimer = null;
@@ -264,17 +268,18 @@ export class MarketStateStore {
     return this.transport.getMarketQuotes(request.signal).then(
       (quoteSnapshot) => {
         if (!request.isLatest()) return;
+        this.quotesError = "";
         this.update((current) => ({
           state: {
             ...current.state,
             quoteSnapshot: mergeQuoteRefreshSnapshot(current.state.quoteSnapshot, quoteSnapshot),
           },
-          error: "",
         }));
       },
       (err) => {
         if (!request.isLatest()) return;
-        this.update({ error: err instanceof Error ? err.message : String(err) });
+        this.quotesError = err instanceof Error ? err.message : String(err);
+        this.update({});
       },
     );
   };
@@ -286,12 +291,10 @@ export class MarketStateStore {
     request = (async () => {
       try {
         const data = await this.transport.getMarketState();
-        this.update((current) => ({
-          state: mergeMarketStateSnapshot(current.state, data),
-          error: "",
-        }));
+        this.stateError = "";
+        this.update((current) => ({ state: mergeMarketStateSnapshot(current.state, data) }));
       } catch (err) {
-        this.update({ error: err instanceof Error ? err.message : String(err) });
+        this.stateError = err instanceof Error ? err.message : String(err);
       } finally {
         settled = true;
         if (this.inFlight === request) this.inFlight = null;
@@ -354,7 +357,11 @@ export class MarketStateStore {
 
   update(change) {
     const patch = typeof change === "function" ? change(this.snapshot) : change;
-    this.snapshot = { ...this.snapshot, ...patch };
+    this.snapshot = {
+      ...this.snapshot,
+      ...patch,
+      error: this.stateError || this.quotesError,
+    };
     for (const listener of this.listeners) listener(this.snapshot);
   }
 }

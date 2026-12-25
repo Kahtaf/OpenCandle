@@ -8,7 +8,6 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { type AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BackgroundQuoteRefreshes } from "../../../gui/server/background-quotes.js";
 import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { ModelSetupController } from "../../../gui/server/model-setup.js";
@@ -92,12 +91,10 @@ describe("stored-chat snapshot order", () => {
       sessionDir,
       getSession: () => fakeSession(),
       getSessionManager: () => current,
-      backgroundQuoteRefreshes: new BackgroundQuoteRefreshes(),
       askUserBridge: { getPrompts: () => [] },
       modelSetupController,
       toolInvokeController: {} as ToolInvokeController,
       sessionActionsController: {} as SessionActionsController,
-      onClientCountChanged: vi.fn(),
       acceptWebSocketFn: () => client,
     });
     wsHub.handleUpgrade(

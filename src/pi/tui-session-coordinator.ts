@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import { messageText } from "./message-text.js";
 import {
   clearPendingSessionAction,
   hasAcceptedSessionAction,
@@ -284,7 +285,7 @@ export async function startTuiSessionCoordinatorServer(
       if (record.type !== "message_start") return;
       const message = asRecord(record.message);
       if (message.role !== "user") return;
-      if (messageTextFromContent(message.content).trim() === prompt.trim()) onPromptAdmitted();
+      if (messageText(message.content).trim() === prompt.trim()) onPromptAdmitted();
     });
   }
 }
@@ -336,18 +337,6 @@ function normalizeContent(content: unknown): Array<Record<string, unknown>> {
   const record = asRecord(content);
   if (typeof record.text === "string") return [{ type: "text", text: record.text }];
   return [];
-}
-
-function messageTextFromContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) =>
-      typeof part === "object" && part !== null && "text" in part && typeof part.text === "string"
-        ? part.text
-        : "",
-    )
-    .join("");
 }
 
 function writeJson(res: ServerResponse, value: unknown, status = 200): void {

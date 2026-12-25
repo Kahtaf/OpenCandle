@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import {
-  ensureNativeDependency,
-  getUnsupportedNodeVersionMessage,
-} from "../../../scripts/check-node-version-lib.mjs";
+import { getUnsupportedNodeVersionMessage } from "../../../scripts/check-node-version-lib.mjs";
+import { ensureNativeDependency } from "../../../src/infra/native-dependencies.js";
 import { getUnsupportedNodeVersionMessage as getRuntimeUnsupportedNodeVersionMessage } from "../../../src/infra/node-version.js";
 
 const staleAbiError = () =>
@@ -27,7 +25,7 @@ describe("repo default Node version", () => {
   });
 });
 
-describe("check-node-version native dependency repair", () => {
+describe("native dependency repair", () => {
   it("rebuilds the named dependency once and retries when a native binding has a stale Node ABI", async () => {
     const load = vi
       .fn<() => Promise<void>>()

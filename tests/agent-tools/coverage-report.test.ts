@@ -195,7 +195,7 @@ describe("summarizeCoverage", () => {
       repoRoot: "/repo",
     });
 
-    const report = formatReport(current, compareToBaseline({ current, baseline: null }));
+    const report = formatReport(current, null);
 
     expect(report).toContain("core");
     expect(report).toContain("gui-web");
@@ -393,7 +393,6 @@ describe("compareToBaseline", () => {
 describe("coverage report baseline handling", () => {
   it("only enables baseline writes when explicitly requested", () => {
     expect(parseArgs([]).updateBaseline).toBe(false);
-    expect(parseArgs(["--check"]).updateBaseline).toBe(false);
     expect(parseArgs(["--update-baseline"]).updateBaseline).toBe(true);
     expect(parseArgs(["--tolerance", "1.5"]).tolerancePoints).toBe(1.5);
     expect(parseArgs(["--coverage", "out/cov.json"]).coveragePath).toBe("out/cov.json");
@@ -416,7 +415,7 @@ describe("coverage report baseline handling", () => {
       "--tolerance",
     ]) {
       expect(() => parseArgs([flag]), flag).toThrow(`${flag} requires a value`);
-      expect(() => parseArgs([flag, "--check"]), `${flag} --check`).toThrow(
+      expect(() => parseArgs([flag, "--informational"]), `${flag} --informational`).toThrow(
         `${flag} requires a value`,
       );
     }
@@ -428,10 +427,10 @@ describe("coverage report baseline handling", () => {
     }
   });
 
-  it("exits 2 without a stack trace when --baseline swallows --check", () => {
+  it("exits 2 without a stack trace when --baseline is followed by another flag", () => {
     const result = spawnSync(
       process.execPath,
-      [resolve(repoRoot, "scripts/coverage-report.mjs"), "--baseline", "--check"],
+      [resolve(repoRoot, "scripts/coverage-report.mjs"), "--baseline", "--update-baseline"],
       { encoding: "utf8" },
     );
     expect(result.status).toBe(2);
@@ -478,17 +477,17 @@ describe("coverage report baseline handling", () => {
     expect(created.status, created.stderr).toBe(0);
     expect(existsSync(baselinePath)).toBe(true);
 
-    const clean = run(["--check"]);
+    const clean = run([]);
     expect(clean.status, clean.stderr).toBe(0);
 
     writeSummary(false);
-    const regressed = run(["--check"]);
+    const regressed = run([]);
     expect(regressed.status).toBe(1);
     expect(`${regressed.stdout}${regressed.stderr}`).toMatch(/missing|regression/i);
 
     // A truncated baseline must be rejected, not treated as "no change".
     writeFileSync(baselinePath, "{}\n");
-    const rejected = run(["--check"]);
+    const rejected = run([]);
     expect(rejected.status).toBe(2);
     expect(`${rejected.stdout}${rejected.stderr}`).toMatch(/rejected|schemaVersion|surfaces/i);
   });
@@ -525,7 +524,7 @@ describe("coverage report baseline handling", () => {
 
     // A merged report whose ratio dropped would fail a node-baseline check.
     writeFileSync(summaryPath, JSON.stringify({ [join(root, "src", "a.ts")]: fileEntry([2, 10]) }));
-    expect(run(["--check"]).status).toBe(1);
+    expect(run([]).status).toBe(1);
 
     writeFileSync(
       metadataPath,

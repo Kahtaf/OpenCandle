@@ -4,31 +4,14 @@
 // src/routing/types.ts (PortfolioSlots, OptionsScreenerSlots, CompareAssetsSlots).
 
 const WORKFLOW_SCHEMAS = {
-  // Single-asset multi-analyst breakdown. Slot is just the symbol; the routing
-  // layer fills in defaults for analyst depth from session preferences.
+  // Single-asset multi-analyst breakdown. The only input is the symbol.
   comprehensive_analysis: {
     headline: "Comprehensive analysis",
     description:
       "Run market, fundamentals, technical, sentiment, and macro analysts on one ticker, then synthesize.",
-    fields: [
-      { name: "symbol", kind: "symbol", label: "Symbol", required: true, default: "NVDA" },
-      {
-        name: "depth",
-        kind: "segmented",
-        label: "Depth",
-        default: "standard",
-        options: [
-          { value: "fast", label: "Fast" },
-          { value: "standard", label: "Standard" },
-          { value: "deep", label: "Deep" },
-        ],
-        helper: "Fast: market + fundamentals only. Deep: includes options + macro.",
-      },
-    ],
-    buildPrompt: (values) => {
-      const depth = values.depth && values.depth !== "standard" ? ` (${values.depth} depth)` : "";
-      return `/analyze ${values.symbol}${depth}`;
-    },
+    fields: [{ name: "symbol", kind: "symbol", label: "Symbol", required: true, default: "NVDA" }],
+    // /analyze takes a ticker and nothing else: it rejects any trailing text.
+    buildPrompt: (values) => `/analyze ${values.symbol}`,
   },
 
   // Mirrors PortfolioSlots — budget, risk profile, time horizon, asset scope,

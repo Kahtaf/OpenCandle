@@ -34,23 +34,10 @@ export interface ToolOutput {
   source?: string;
 }
 
-export interface ToolError {
+export interface ChatEventError {
   message: string;
   code?: string;
   details?: unknown;
-}
-
-export interface RunError {
-  message: string;
-  code?: string;
-  details?: unknown;
-}
-
-export interface Usage {
-  input?: number;
-  output?: number;
-  totalTokens?: number;
-  cost?: unknown;
 }
 
 interface ChatEventBase {
@@ -117,11 +104,11 @@ export type ChatEvent =
       type: "tool.failed";
       toolCallId: string;
       name?: string;
-      error: ToolError;
+      error: ChatEventError;
       runId?: string;
     } & ChatEventBase)
-  | ({ type: "run.completed"; usage?: Usage } & RunBoundaryChatEventBase)
-  | ({ type: "run.failed"; error: RunError } & RunBoundaryChatEventBase)
+  | ({ type: "run.completed" } & RunBoundaryChatEventBase)
+  | ({ type: "run.failed"; error: ChatEventError } & RunBoundaryChatEventBase)
   | ({ type: "session.updated"; title?: string; updatedAt: string } & ChatEventBase);
 
 export interface RenderMessage {
@@ -151,7 +138,7 @@ export interface RenderToolCall {
   status: "queued" | "running" | "completed" | "failed";
   chunks: unknown[];
   output?: ToolOutput;
-  error?: ToolError;
+  error?: ChatEventError;
 }
 
 export interface RenderThinking {
@@ -165,34 +152,26 @@ export interface ChatRunState {
   id: string;
   sessionId?: string;
   status: "running" | "completed" | "failed";
-  usage?: Usage;
-  error?: RunError;
+  error?: ChatEventError;
 }
 
 export interface ChatRenderState {
-  lastSeq: number;
   seenSeq: Set<string>;
-  lastSeqBySession: Map<string, number>;
   messages: RenderMessage[];
   messageById: Map<string, RenderMessage>;
   tools: Map<string, RenderToolCall>;
   runs: Map<string, ChatRunState>;
   thinking: Map<string, RenderThinking>;
-  session?: { id: string; title?: string; updatedAt?: string };
-  gaps: Array<{ expected: number; received: number }>;
 }
 
 export function createChatRenderState(): ChatRenderState {
   return {
-    lastSeq: 0,
     seenSeq: new Set(),
-    lastSeqBySession: new Map(),
     messages: [],
     messageById: new Map(),
     tools: new Map(),
     runs: new Map(),
     thinking: new Map(),
-    gaps: [],
   };
 }
 

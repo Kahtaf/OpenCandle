@@ -182,6 +182,7 @@ export function parseGuiRequest(value: unknown): GuiRequest {
         sessionId: parseSessionId(request.sessionId),
         actionId,
         args: request.args as Record<string, unknown>,
+        ...(request.recordTranscript === false ? { recordTranscript: false } : {}),
       };
     }
     default:

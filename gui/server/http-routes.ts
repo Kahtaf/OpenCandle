@@ -30,32 +30,23 @@ import {
   parseChatRunBody,
   shouldPersistOriginalInputMarker,
 } from "../shared/chat-run-input.js";
-
-export {
-  type ChatRunAttachmentInput,
-  type ChatRunImageInput,
-  type ParsedChatRunBody,
-  parseChatRunBody,
-} from "../shared/chat-run-input.js";
-
 import { createLiveChatEventAdapter } from "../shared/live-chat-event-adapter.js";
+import { getInstrumentQuoteSnapshot, searchInstrumentCandidates } from "../shared/market-data.js";
 import { sessionEntriesToChatEvents } from "./chat-event-adapter.js";
 import { persistUnflushedSession } from "./durable-session-persist.js";
 import type { DetachedSessionRegistry } from "./gui-session-manager.js";
 import type { ToolInvokeController } from "./invoke-tool.js";
-import type {
-  LocalSessionCoordinator,
-  SessionActionEnvelope,
-  SessionActionResult,
+import {
+  createLocalSessionCoordinator,
+  type LocalSessionCoordinator,
+  type SessionActionResult,
 } from "./local-session-coordinator.js";
 import type { MarketIndicesSnapshotStore } from "./market-indices-snapshot-store.js";
 import {
   buildMarketStateSnapshot,
   getInstrumentHistorySnapshot,
   getInstrumentOverviewSnapshot,
-  getInstrumentQuoteSnapshot,
   getSavedMarketStateSymbols,
-  searchInstrumentCandidates,
 } from "./market-state-api.js";
 import { buildModelSetupState, type ModelSetupController } from "./model-setup.js";
 import {
@@ -71,7 +62,6 @@ import type { QuoteSnapshotStore } from "./quote-snapshot-store.js";
 import {
   applyGuiRunCancellation,
   createGuiRunRegistry,
-  type GuiRunCancelResult,
   type GuiRunRegistry,
 } from "./run-cancellation.js";
 import { buildRunStoppedMarker, RUN_STOPPED_CUSTOM_TYPE } from "./run-stop-marker.js";
@@ -89,11 +79,11 @@ import {
   isCoordinatorOwnerAlive,
   readWriterLock,
   releaseWriterLock,
-  shouldBlockFailedCoordinatorAction as shouldBlockFailedCoordinatorLockAction,
+  shouldBlockFailedCoordinatorAction,
   startWriterLockHeartbeat,
   writerLockScopeForSession,
 } from "./writer-lock.js";
-import { broadcastModelSetupChange, type WsHub } from "./ws-hub.js";
+import { broadcastModelSetupChange, preferenceMutationLockBlocked, type WsHub } from "./ws-hub.js";
 
 interface GuiHttpRouteOptions {
   host: string;
@@ -112,16 +102,8 @@ interface GuiHttpRouteOptions {
   getSessionManager: () => SessionManager;
   createSessionForManager: (sessionManager: SessionManager) => Promise<{
     session: AgentSession;
-    // Resolves once the session's own idle state AND any workflow it
-    // dispatched (comprehensive_analysis, options_screener, ...) have both
-    // settled -- see coordinator.waitForActiveWorkflow() /
-    // createOpenCandleSession's waitForSettled(). A multi-step workflow's
-    // later steps keep running on this session well after the request's
-    // own SSE settle-wait (promptAndSettle) returns for the first step;
-    // disposing right after that first-step settle tears the session down
-    // out from under the still-running workflow. Optional so a caller that
-    // cannot observe workflow state (e.g. a test double) still disposes
-    // immediately, matching the previous behavior.
+    // Resolves once the session is idle AND any workflow it dispatched has
+    // settled; see disposeAfterSettled. Without it, disposal is immediate.
     waitForSettled?: () => Promise<void>;
   }>;
   wsHub: WsHub;
@@ -130,6 +112,7 @@ interface GuiHttpRouteOptions {
   toolInvokeController: ToolInvokeController;
   quoteSnapshotStore: QuoteSnapshotStore;
   indicesSnapshotStore: MarketIndicesSnapshotStore;
+  /** Defaults to a fresh coordinator (tests). */
   localSessionCoordinator?: LocalSessionCoordinator;
   /** Settles a stopped session's open ask_user questions as cancelled. */
   cancelAskUserPromptsForSession?: (sessionId: string) => void;
@@ -142,6 +125,7 @@ interface GuiHttpRouteOptions {
 export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
   options.runRegistry ??= createGuiRunRegistry();
   const activeGuiRuns = options.runRegistry;
+  const runCoordinator = options.localSessionCoordinator ?? createLocalSessionCoordinator();
 
   // One failing request answers 500 and leaves every other tab and run alone.
   // A rejection here would reach the process guard, which exits the server.
@@ -418,7 +402,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       const snapshot = await getInstrumentHistorySnapshot(
         url.searchParams.get("symbol") ?? "",
         url.searchParams.get("range") ?? "1D",
-        url.searchParams.get("interval") ?? undefined,
       );
       if (snapshot.status === "invalid_request") {
         writeJson(res, snapshot, 400);
@@ -444,19 +427,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       return;
     }
 
-    if (url.pathname === "/api/chat/run" && req.method === "POST") {
-      if (!allowTrustedGuiRequest(req, res, "Chat run API", options)) return;
-      writeJson(
-        res,
-        {
-          error: "Legacy active-session chat runs are no longer supported.",
-          code: "legacy_route_removed",
-        },
-        410,
-      );
-      return;
-    }
-
     if (url.pathname === "/api/local-coordinator/chat-run" && req.method === "POST") {
       if (!allowLocalCoordinatorRequest(req, res, options)) return;
       const body = asRecord(await readJsonBody(req));
@@ -468,7 +438,15 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
         return;
       }
       // allowProxy: false — this endpoint is the proxy target; re-proxying loops.
-      await handleSseChatRun(req, res, options, activeGuiRuns, sessionManager, body, false);
+      await handleSseChatRun(
+        res,
+        options,
+        activeGuiRuns,
+        runCoordinator,
+        sessionManager,
+        body,
+        false,
+      );
       return;
     }
 
@@ -485,7 +463,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
         writeJson(res, { error: "Unknown saved session" }, 404);
         return;
       }
-      await handleRunCancel(res, options, activeGuiRuns, sessionManager, body, false);
+      await handleRunCancel(res, activeGuiRuns, runCoordinator, sessionManager, body, false);
       return;
     }
 
@@ -493,29 +471,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowTrustedGuiRequest(req, res, "Tool invoke API", options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, body)) return;
-      let ack: unknown;
-      await options.toolInvokeController.handleToolInvokeMessage(
-        { send: (message) => (ack = message) },
-        {
-          requestId: "http-tool",
-          actionId: String(body.actionId ?? ""),
-          sessionId: String(body.sessionId ?? ""),
-          toolName: String(body.toolName ?? ""),
-          args: asRecord(body.args),
-          ...(body.recordTranscript === false ? { recordTranscript: false } : {}),
-        },
-      );
-      const message = asRecord(ack);
-      const result = asRecord(message.result);
-      if (message.ok === true && result.toolCallId) {
-        writeJson(res, { result });
-      } else {
-        writeJson(
-          res,
-          { error: String(asRecord(message.error).message ?? "Tool invocation failed") },
-          409,
-        );
-      }
+      await handleToolInvokeRequest(res, options, body, true);
       return;
     }
 
@@ -523,30 +479,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowLocalCoordinatorRequest(req, res, options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, body)) return;
-      let ack: unknown;
-      await options.toolInvokeController.handleToolInvokeMessage(
-        { send: (message) => (ack = message) },
-        {
-          requestId: "local-coordinator-tool",
-          actionId: String(body.actionId ?? ""),
-          sessionId: String(body.sessionId ?? ""),
-          toolName: String(body.toolName ?? ""),
-          args: asRecord(body.args),
-          allowProxy: false,
-          ...(body.recordTranscript === false ? { recordTranscript: false } : {}),
-        },
-      );
-      const message = asRecord(ack);
-      const result = asRecord(message.result);
-      if (message.ok === true && result.toolCallId) {
-        writeJson(res, { result });
-      } else {
-        writeJson(
-          res,
-          { error: String(asRecord(message.error).message ?? "Tool invocation failed") },
-          409,
-        );
-      }
+      await handleToolInvokeRequest(res, options, body, false);
       return;
     }
 
@@ -559,7 +492,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
         const action = {
           actionId: String(body.actionId ?? ""),
           sessionId: String(body.sessionId ?? ""),
-          source: "browser" as const,
           allowProxy: false,
         };
         if (body.actionType === "ask_user.answer") {
@@ -597,8 +529,16 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
         return;
       }
       // allowProxy: true — forward to a live coordinator owned by another
-      // process (0.11.0 authenticated local forwarding).
-      await handleSseChatRun(req, res, options, activeGuiRuns, sessionManager, body, true);
+      // process.
+      await handleSseChatRun(
+        res,
+        options,
+        activeGuiRuns,
+        runCoordinator,
+        sessionManager,
+        body,
+        true,
+      );
       return;
     }
 
@@ -613,7 +553,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
         writeJson(res, { error: "Unknown saved session" }, 404);
         return;
       }
-      await handleRunCancel(res, options, activeGuiRuns, sessionManager, body, true);
+      await handleRunCancel(res, activeGuiRuns, runCoordinator, sessionManager, body, true);
       return;
     }
 
@@ -621,29 +561,55 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
   }
 }
 
+async function handleToolInvokeRequest(
+  res: ServerResponse,
+  options: GuiHttpRouteOptions,
+  body: Record<string, unknown>,
+  // False on the proxy target; re-proxying there would loop.
+  allowProxy: boolean,
+): Promise<void> {
+  let ack: unknown;
+  await options.toolInvokeController.handleToolInvokeMessage(
+    { send: (message) => (ack = message) },
+    {
+      requestId: "http-tool",
+      actionId: String(body.actionId ?? ""),
+      sessionId: String(body.sessionId ?? ""),
+      toolName: String(body.toolName ?? ""),
+      args: asRecord(body.args),
+      allowProxy,
+      ...(body.recordTranscript === false ? { recordTranscript: false } : {}),
+    },
+  );
+  const message = asRecord(ack);
+  const result = asRecord(message.result);
+  if (message.ok === true && result.toolCallId) {
+    writeJson(res, { result });
+  } else {
+    const error = String(asRecord(message.error).message ?? "Tool invocation failed");
+    writeJson(res, { error }, 409);
+  }
+}
+
 async function handleSseChatRun(
-  req: IncomingMessage,
   res: ServerResponse,
   options: GuiHttpRouteOptions,
   activeGuiRuns: GuiRunRegistry,
-  targetSessionManager: SessionManager | undefined,
-  bodyOverride: Record<string, unknown> | undefined,
-  // Explicit because both remaining callers pass a body: the browser-facing
-  // runs route must forward to a live coordinator owned by another process,
-  // while the local-coordinator endpoint IS the proxy target and re-proxying
-  // there would loop.
+  runCoordinator: LocalSessionCoordinator,
+  runSessionManager: SessionManager,
+  body: Record<string, unknown>,
+  // The browser-facing runs route must forward to a live coordinator owned by
+  // another process, while the local-coordinator endpoint IS the proxy target
+  // and re-proxying there would loop.
   allowProxy: boolean,
 ): Promise<void> {
-  const body = bodyOverride ?? asRecord(await readJsonBody(req));
   const parsed = parseChatRunBody(body);
   if (!parsed.ok) {
     writeJson(res, { error: parsed.error }, 400);
     return;
   }
   const currentSessionManager = options.getSessionManager();
-  const bodyRecord = asRecord(body);
-  const requestedSessionId = String(bodyRecord.sessionId ?? "").trim();
-  const runSessionManager = targetSessionManager ?? currentSessionManager;
+  const requestedSessionId = String(body.sessionId ?? "").trim();
   const sessionId = runSessionManager.getSessionId();
   if (requestedSessionId && requestedSessionId !== sessionId) {
     writeJson(
@@ -654,98 +620,67 @@ async function handleSseChatRun(
     return;
   }
 
-  const actionId = String(bodyRecord.actionId ?? "").trim();
+  const actionId = String(body.actionId ?? "").trim();
   const shouldProxyChatRun = allowProxy && canProxyChatRunToCoordinator(runSessionManager);
-  if (shouldProxyChatRun) {
-    if (await proxyChatRunToCoordinator(res, runSessionManager, bodyRecord)) {
-      const useCurrentSession =
-        !targetSessionManager ||
-        currentSessionManager.getSessionFile() === runSessionManager.getSessionFile();
-      await broadcastFreshRunSessionSnapshot(options, runSessionManager, useCurrentSession);
-      return;
-    }
-    if (actionId && hasAcceptedSessionAction(runSessionManager, actionId)) {
-      writeJson(res, { ok: true, duplicate: true });
-      return;
-    }
-    if (actionId && hasPendingSessionAction(runSessionManager, actionId)) {
-      writeJson(
-        res,
-        { error: "OpenCandle is reconnecting to this session.", code: "syncing" },
-        409,
-      );
-      return;
-    }
-    if (shouldBlockFailedCoordinatorAction(runSessionManager, bodyRecord)) {
-      writeJson(
-        res,
-        { error: "OpenCandle is reconnecting to this session.", code: "syncing" },
-        409,
-      );
-      return;
-    }
+  if (
+    shouldProxyChatRun &&
+    (await forwardToCoordinator(res, runSessionManager, "chat-run", body)) === "forwarded"
+  ) {
+    const useCurrentSession =
+      currentSessionManager.getSessionFile() === runSessionManager.getSessionFile();
+    await broadcastFreshRunSessionSnapshot(options, runSessionManager, useCurrentSession);
+    return;
   }
-  if (actionId && hasAcceptedSessionAction(runSessionManager, actionId)) {
+  if (hasAcceptedSessionAction(runSessionManager, actionId)) {
     writeJson(res, { ok: true, duplicate: true });
     return;
   }
-  if (actionId && hasPendingSessionAction(runSessionManager, actionId)) {
+  if (
+    hasPendingSessionAction(runSessionManager, actionId) ||
+    (shouldProxyChatRun && shouldBlockFailedCoordinatorAction(runSessionManager))
+  ) {
     writeJson(res, { error: "OpenCandle is reconnecting to this session.", code: "syncing" }, 409);
     return;
   }
 
-  if (options.localSessionCoordinator) {
-    const action = buildChatRunActionEnvelope(bodyRecord, sessionId);
-    let result: SessionActionResult<{ streamed: boolean }>;
-    try {
-      result = await options.localSessionCoordinator.runSessionAction(action, async () => {
+  let result: SessionActionResult<{ streamed: boolean }>;
+  try {
+    result = await runCoordinator.runSessionAction(
+      { sessionId, actionId, actionType: "chat.prompt" },
+      async () => {
         const admitted = await streamAcceptedSseChatRun({
           res,
           options,
           activeGuiRuns,
-          targetSessionManager,
           currentSessionManager,
           runSessionManager,
           sessionId,
           parsedRun: parsed.value,
-          actionId: action.actionId,
+          actionId,
         });
         if (!admitted) throw new SessionActionNotAdmitted();
         return { streamed: true };
-      });
-    } catch (error) {
-      if (error instanceof SessionActionNotAdmitted) return;
-      throw error;
-    }
-    if (!result.ok) {
-      writeJson(
-        res,
-        {
-          error: result.message,
-          code: result.code,
-          ...(result.activeActionId ? { activeActionId: result.activeActionId } : {}),
-        },
-        409,
-      );
-      return;
-    }
-    if (result.duplicate && !res.headersSent) {
-      writeJson(res, { ok: true, duplicate: true });
-    }
+      },
+    );
+  } catch (error) {
+    if (error instanceof SessionActionNotAdmitted) return;
+    throw error;
+  }
+  if (!result.ok) {
+    writeJson(
+      res,
+      {
+        error: result.message,
+        code: result.code,
+        ...(result.activeActionId ? { activeActionId: result.activeActionId } : {}),
+      },
+      409,
+    );
     return;
   }
-
-  await streamAcceptedSseChatRun({
-    res,
-    options,
-    activeGuiRuns,
-    targetSessionManager,
-    currentSessionManager,
-    runSessionManager,
-    sessionId,
-    parsedRun: parsed.value,
-    actionId,
-  });
+  if (result.duplicate && !res.headersSent) {
+    writeJson(res, { ok: true, duplicate: true });
+  }
 }
 
 export function canProxyChatRunToCoordinator(runSessionManager: SessionManager): boolean {
@@ -753,14 +688,23 @@ export function canProxyChatRunToCoordinator(runSessionManager: SessionManager):
   return hasLiveCoordinatorLock(lock);
 }
 
-async function proxyChatRunToCoordinator(
+/**
+ * Outcome of trying to hand a request to a foreign owner.
+ * - `not_forwarded`: no live foreign owner lock; the caller may handle locally.
+ * - `forwarded`: the owner response was relayed to the client.
+ * - `failed`: a live foreign owner was identified but could not be reached.
+ */
+type CoordinatorForwardOutcome = "not_forwarded" | "forwarded" | "failed";
+
+async function forwardToCoordinator(
   res: ServerResponse,
   runSessionManager: SessionManager,
+  route: "chat-run" | "run-cancel",
   body: Record<string, unknown>,
-): Promise<boolean> {
+): Promise<CoordinatorForwardOutcome> {
   const lock = readWriterLock(writerLockScopeForSession(runSessionManager));
-  if (!hasLiveCoordinatorLock(lock)) return false;
-  const endpoint = new URL("/api/local-coordinator/chat-run", lock.coordinatorEndpoint);
+  if (!hasLiveCoordinatorLock(lock)) return "not_forwarded";
+  const endpoint = new URL(`/api/local-coordinator/${route}`, lock.coordinatorEndpoint);
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -772,7 +716,7 @@ async function proxyChatRunToCoordinator(
       body: JSON.stringify({ ...body, sessionId: runSessionManager.getSessionId() }),
     });
   } catch {
-    return false;
+    return "failed";
   }
   res.writeHead(response.status, Object.fromEntries(response.headers));
   if (response.body) {
@@ -781,7 +725,7 @@ async function proxyChatRunToCoordinator(
     }
   }
   res.end();
-  return true;
+  return "forwarded";
 }
 
 /**
@@ -791,8 +735,8 @@ async function proxyChatRunToCoordinator(
  */
 async function handleRunCancel(
   res: ServerResponse,
-  options: GuiHttpRouteOptions,
   activeGuiRuns: GuiRunRegistry,
+  runCoordinator: LocalSessionCoordinator,
   runSessionManager: SessionManager,
   body: Record<string, unknown>,
   allowProxy: boolean,
@@ -804,7 +748,12 @@ async function handleRunCancel(
   }
   const sessionId = runSessionManager.getSessionId();
   if (allowProxy) {
-    const outcome = await proxyRunCancelToCoordinator(res, runSessionManager, body);
+    // The owner endpoint requires the coordinator action type. Set it after the
+    // spread, so a caller-supplied value can never override it.
+    const outcome = await forwardToCoordinator(res, runSessionManager, "run-cancel", {
+      ...body,
+      actionType: "run.cancel",
+    });
     if (outcome === "forwarded") return;
     if (outcome === "failed") {
       // A live foreign owner could not be reached. Fail closed so the browser
@@ -822,78 +771,20 @@ async function handleRunCancel(
     }
   }
 
-  const actionId = String(body.actionId ?? "").trim();
-  if (options.localSessionCoordinator) {
-    const action: SessionActionEnvelope = {
-      sessionId,
-      actionId,
-      actionType: "run.cancel",
-      payload: { targetActionId },
-      source: "browser",
-    };
-    const result = await options.localSessionCoordinator.runSessionAction(action, async () =>
-      activeGuiRuns.cancel(sessionId, targetActionId),
-    );
-    if (!result.ok) {
-      writeJson(res, { error: result.message, code: result.code }, 409);
-      return;
-    }
-    const outcome = result.result as GuiRunCancelResult;
-    writeJson(res, {
-      ok: true,
-      ...outcome,
-      ...(result.duplicate && outcome.cancelled ? { duplicate: true } : {}),
-    });
+  const result = await runCoordinator.runSessionAction(
+    { sessionId, actionId: String(body.actionId ?? "").trim(), actionType: "run.cancel" },
+    async () => activeGuiRuns.cancel(sessionId, targetActionId),
+  );
+  if (!result.ok) {
+    writeJson(res, { error: result.message, code: result.code }, 409);
     return;
   }
-
-  const outcome = activeGuiRuns.cancel(sessionId, targetActionId);
-  writeJson(res, { ok: true, ...outcome });
-}
-
-/**
- * Outcome of trying to hand a cancellation to a foreign owner.
- * - `not_forwarded`: no live foreign owner lock; the caller may handle locally.
- * - `forwarded`: the owner response was relayed to the client.
- * - `failed`: a live foreign owner was identified but could not be reached.
- */
-type RunCancelForwardOutcome = "not_forwarded" | "forwarded" | "failed";
-
-async function proxyRunCancelToCoordinator(
-  res: ServerResponse,
-  runSessionManager: SessionManager,
-  body: Record<string, unknown>,
-): Promise<RunCancelForwardOutcome> {
-  const lock = readWriterLock(writerLockScopeForSession(runSessionManager));
-  if (!hasLiveCoordinatorLock(lock)) return "not_forwarded";
-  const endpoint = new URL("/api/local-coordinator/run-cancel", lock.coordinatorEndpoint);
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-opencandle-coordinator-secret": lock.coordinatorSecret,
-      },
-      // The owner endpoint requires the coordinator action type. Set it here,
-      // after the spread, so a caller-supplied value can never override it.
-      body: JSON.stringify({
-        ...body,
-        actionType: "run.cancel",
-        sessionId: runSessionManager.getSessionId(),
-      }),
-    });
-  } catch {
-    return "failed";
-  }
-  res.writeHead(response.status, Object.fromEntries(response.headers));
-  if (response.body) {
-    for await (const chunk of response.body) {
-      res.write(chunk);
-    }
-  }
-  res.end();
-  return "forwarded";
+  const outcome = result.result;
+  writeJson(res, {
+    ok: true,
+    ...outcome,
+    ...(result.duplicate && outcome.cancelled ? { duplicate: true } : {}),
+  });
 }
 
 function hasLiveCoordinatorLock(
@@ -915,7 +806,6 @@ async function streamAcceptedSseChatRun({
   res,
   options,
   activeGuiRuns,
-  targetSessionManager,
   currentSessionManager,
   runSessionManager,
   sessionId,
@@ -925,7 +815,6 @@ async function streamAcceptedSseChatRun({
   res: ServerResponse;
   options: GuiHttpRouteOptions;
   activeGuiRuns: GuiRunRegistry;
-  targetSessionManager?: SessionManager;
   currentSessionManager: SessionManager;
   runSessionManager: SessionManager;
   sessionId: string;
@@ -1014,9 +903,8 @@ async function streamAcceptedSseChatRun({
       ...attachmentLabels,
     ];
 
-    const currentSessionFile = currentSessionManager.getSessionFile();
-    const targetSessionFile = runSessionManager.getSessionFile();
-    useCurrentSession = !targetSessionManager || currentSessionFile === targetSessionFile;
+    useCurrentSession =
+      currentSessionManager.getSessionFile() === runSessionManager.getSessionFile();
     const needsWriterLock = !useCurrentSession || options.role !== "writer";
     if (needsWriterLock) {
       const lockScope = writerLockScopeForSession(runSessionManager);
@@ -1176,9 +1064,7 @@ async function streamAcceptedSseChatRun({
       return actionAccepted;
     }
     recordPendingSessionAction(runSessionManager, actionId);
-    if (shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels)) {
-      appendOriginalInputMarker();
-    }
+    appendOriginalInputMarker();
     const modelSetup = buildModelSetupState(
       new ModelRegistry(runSession.modelRuntime),
       runSession.model,
@@ -1319,15 +1205,9 @@ async function streamAcceptedSseChatRun({
 
 // A dispatched multi-step workflow (comprehensive_analysis,
 // options_screener, ...) keeps sending itself further steps on this session
-// well after promptAndSettle returns for the request's own first step --
-// see settleIdleGraceMsForPrompt in session-entry-wait.ts and
-// coordinator.waitForActiveWorkflow(). Disposing the session synchronously
-// in the request's finally block tore that still-running workflow down
-// silently after only its first step, with no error or trace entry
-// recorded, because runner.start()'s own status resolves "cancelled" (not
-// "completed"/"failed") once its session is pulled out from under it. Wait
-// for the session to actually settle before disposing, without blocking
-// this request's own response on a workflow that can run for minutes.
+// well after promptAndSettle returns for the first one, and disposing early
+// cancels it silently, with no error or trace entry. Wait for the session to
+// settle, without blocking this request's response on the workflow.
 //
 // The returned promise resolves only after session.dispose() has run so the
 // caller can keep run ownership -- the busy-session guard, the writer-lock
@@ -1358,9 +1238,6 @@ function trackSessionProgress(session: AgentSession): {
   getToken: () => number;
   stop: () => void;
 } {
-  if (typeof session.subscribe !== "function") {
-    return { getToken: () => 0, stop: () => {} };
-  }
   let token = 0;
   const unsubscribe = session.subscribe(() => {
     token += 1;
@@ -1570,29 +1447,6 @@ export function sessionIdFromRoute(
   }
 }
 
-export function buildChatRunActionEnvelope(
-  body: Record<string, unknown>,
-  sessionId: string,
-): SessionActionEnvelope {
-  const actionId = String(body.actionId ?? "").trim();
-  const parsed = parseChatRunBody(body);
-  const attachments = parsed.ok ? parsed.value.attachments : [];
-  const images = parsed.ok ? parsed.value.images : [];
-  return {
-    sessionId,
-    actionId,
-    actionType: "chat.prompt",
-    payload: {
-      prompt: String(body.prompt ?? ""),
-      ...(images.length > 0 ? { imageCount: images.length } : {}),
-      ...(attachments.length > 0
-        ? { attachments: attachments.map((attachment) => ({ kind: attachment.kind })) }
-        : {}),
-    },
-    source: "browser",
-  };
-}
-
 export async function buildDispatchedPrompt(parsed: ParsedChatRunBody): Promise<string> {
   const db = initDefaultDatabase();
   try {
@@ -1600,10 +1454,6 @@ export async function buildDispatchedPrompt(parsed: ParsedChatRunBody): Promise<
   } finally {
     db.close();
   }
-}
-
-function hasClientActionId(body: Record<string, unknown>): boolean {
-  return typeof body.actionId === "string" && body.actionId.trim().length > 0;
 }
 
 function requireSessionActionFields(
@@ -1622,28 +1472,11 @@ function requireSessionActionFields(
   return true;
 }
 
-function shouldBlockFailedCoordinatorAction(
-  runSessionManager: SessionManager,
-  body: Record<string, unknown>,
-): boolean {
-  return hasClientActionId(body) && shouldBlockFailedCoordinatorLockAction(runSessionManager);
-}
-
 /**
  * Socket-unavailable fallback for the preference deletes. It mirrors the WS
  * commands: writer-only, and it answers with the refreshed list rather than a
  * bootstrap payload, so the caller renders the result of its own mutation.
  */
-function preferenceMutationLockBlocked(options: GuiHttpRouteOptions): boolean {
-  try {
-    return shouldBlockFailedCoordinatorLockAction(options.getSessionManager());
-  } catch {
-    // Fail closed: an unresolvable session lock state is not permission to
-    // delete durable prompt-context data.
-    return true;
-  }
-}
-
 async function handleTrustedPreferencesMutation(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1653,7 +1486,7 @@ async function handleTrustedPreferencesMutation(
   // A stale server role is not enough: the current session's live writer
   // lock can belong to a TUI, and durable prompt-context data must not be
   // deleted out from under it.
-  if (options.role !== "writer" || preferenceMutationLockBlocked(options)) {
+  if (options.role !== "writer" || preferenceMutationLockBlocked(options.getSessionManager)) {
     writeJson(res, { error: "OpenCandle is reconnecting to this session.", code: "syncing" }, 409);
     return;
   }

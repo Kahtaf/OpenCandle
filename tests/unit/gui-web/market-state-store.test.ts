@@ -105,6 +105,26 @@ describe("MarketStateStore", () => {
     stop();
   });
 
+  it("keeps each read's failure until that same read succeeds", async () => {
+    const { transport } = controlledTransport();
+    transport.getMarketState = vi.fn(async () => ({ watchlist: [] }));
+    const store = new MarketStateStore({ transport, document: fakeDocument() });
+
+    transport.getMarketQuotes.mockRejectedValueOnce(new Error("quotes down"));
+    await store.refreshQuotes();
+    await store.fetchMarketState();
+    expect(store.getSnapshot().error).toBe("quotes down");
+    await store.refreshQuotes();
+    expect(store.getSnapshot().error).toBe("");
+
+    transport.getMarketState.mockRejectedValueOnce(new Error("SQLite busy"));
+    await store.fetchMarketState();
+    await store.refreshQuotes();
+    expect(store.getSnapshot().error).toBe("SQLite busy");
+    await store.fetchMarketState();
+    expect(store.getSnapshot().error).toBe("");
+  });
+
   it("skips poll ticks while a request is still in flight (#222)", async () => {
     const { transport, settleAll } = controlledTransport();
     const store = new MarketStateStore({ transport, document: fakeDocument() });

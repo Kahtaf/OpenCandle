@@ -322,6 +322,30 @@ describe("chat-run Stop during setup", () => {
     },
   );
 
+  it("records the typed slash command before the workflow prompt starts", async () => {
+    const manager = SessionManager.create(process.cwd(), sessionDir);
+    realManager = manager;
+    let entriesAtPrompt: SessionEntry[] = [];
+    agentSession.prompt = async () => {
+      entriesAtPrompt = manager.getEntries();
+      throw new Error("model unavailable");
+    };
+
+    const response = await fetch(`${endpoint}/api/sessions/${manager.getSessionId()}/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...trustedHeaders },
+      body: JSON.stringify({ actionId: "chat-slash-marker", prompt: "/analyze AAPL" }),
+    });
+    await expect(response.text()).resolves.toContain("run.failed");
+
+    expect(entriesAtPrompt).toContainEqual(
+      expect.objectContaining({
+        customType: "opencandle-user-input",
+        data: { original: "/analyze AAPL", attachments: [] },
+      }),
+    );
+  });
+
   it("never starts a run whose Stop overtook the run request", async () => {
     const actionId = "chat-stop-overtook-run";
     // Deterministic worst case: the Stop is fully handled before the run
@@ -351,7 +375,6 @@ describe("chat-run Stop during setup", () => {
   function fakeWsHub(): WsHub {
     return {
       handleUpgrade: vi.fn(),
-      getClientCount: () => 0,
       closeClients: vi.fn(),
       sendBoot: vi.fn(),
       buildBootstrapPayload: async () => ({}),
@@ -384,7 +407,6 @@ describe("chat-run Stop during setup", () => {
       handleAskUserAnswer: async () => {},
       handleAskUserCancel: async () => {},
       handleNewSession: async () => {},
-      handleOpenSession: async () => {},
       handleRenameSession: async () => {},
       handleDeleteSession: async () => {},
     };
