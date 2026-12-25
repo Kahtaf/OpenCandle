@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatCryptoPrice,
   formatEps,
   formatLargeMoney,
   formatLargeNumber,
@@ -70,5 +71,12 @@ describe("tool output formatting", () => {
     expect(formatUnitMoney(28, "USD")).toBe("$28.00");
     expect(formatUnitMoney(26.65, "JPY")).toBe("JPY 26.65");
     expect(formatUnitMoney(0, "USD")).toBe("$0.00");
+  });
+
+  it("shows a coin price with decimals that fit its size", () => {
+    expect(formatCryptoPrice(64_250.5)).toBe("64250.50");
+    expect(formatCryptoPrice(0.0725)).toBe("0.0725");
+    expect(formatCryptoPrice(0.00001234)).toBe("0.00001234");
+    expect(formatCryptoPrice(0)).toBe("0.00000000");
   });
 });

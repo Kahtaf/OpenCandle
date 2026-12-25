@@ -45,6 +45,17 @@ export const webSentimentTool: AgentTool<typeof params> = {
     const pipeline = getSentimentPipeline();
     const result = await pipeline.processRecords(records, args.query);
 
+    const insight =
+      result.insight && providerResult.stale
+        ? {
+            ...result.insight,
+            caveats: [
+              ...result.insight.caveats,
+              `Stale data cached at ${providerResult.timestamp}.`,
+            ],
+          }
+        : result.insight;
+
     const lines: string[] = [];
     if (result.fresh.length === 0) {
       lines.push(`No web results found for "${args.query}".`);
@@ -55,8 +66,8 @@ export const webSentimentTool: AgentTool<typeof params> = {
       lines.push(
         `**Web sentiment for "${args.query}"** — ${result.fresh.length} results (${label}, ${avgScore.toFixed(2)})`,
       );
-      if (result.insight) {
-        lines.push(...formatInsightSection(result.insight));
+      if (insight) {
+        lines.push(...formatInsightSection(insight));
       }
       lines.push("");
       lines.push(untrustedContentHeader("web sentiment results"));
@@ -79,7 +90,15 @@ export const webSentimentTool: AgentTool<typeof params> = {
       }
     }
 
-    return { content: [{ type: "text", text: lines.join("\n") }], details: result };
+    if (providerResult.stale) {
+      lines.push("");
+      lines.push(`⚠ Stale data (cached at ${providerResult.timestamp})`);
+    }
+
+    return {
+      content: [{ type: "text", text: lines.join("\n") }],
+      details: { ...result, insight },
+    };
   },
 };
 

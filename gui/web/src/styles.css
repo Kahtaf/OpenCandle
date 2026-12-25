@@ -80,12 +80,12 @@
   .rich-text > * + * {
     margin-top: 0.5rem;
   }
-  .rich-text p,
-  .rich-text ul {
-    margin: 0;
-  }
   .rich-text ul {
     padding-left: 1.125rem;
+  }
+  .rich-text ol {
+    list-style: decimal;
+    padding-left: 1.5rem;
   }
   .rich-text li + li {
     margin-top: 0.25rem;
@@ -146,19 +146,25 @@
   .chat-markdown > * + * {
     margin-top: 1.25rem;
   }
-  .chat-markdown p,
-  .chat-markdown ul {
-    margin: 0;
+  /* A heading's own bottom margin separates it from the text it introduces. */
+  .chat-markdown :is(h3, h4, h5) + :is(p, ul, ol) {
+    margin-top: 0;
   }
   .chat-markdown ul {
     color: hsl(var(--tw-foreground) / 0.82);
     list-style: disc;
     padding-left: 1.75rem;
   }
-  .chat-markdown p + ul {
+  .chat-markdown ol {
+    color: hsl(var(--tw-foreground) / 0.82);
+    padding-left: 1.75rem;
+  }
+  .chat-markdown p + ul,
+  .chat-markdown p + ol {
     margin-top: 1.5rem;
   }
-  .chat-markdown ul + p {
+  .chat-markdown ul + p,
+  .chat-markdown ol + p {
     margin-top: 2rem;
   }
   .chat-markdown .rich-table + p {

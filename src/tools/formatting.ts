@@ -56,3 +56,12 @@ export function formatUnitMoney(value: number, currency: string | null | undefin
   const trimmed = value.toFixed(places).replace(/(\.\d{2}\d*?)0+$/, "$1");
   return `${currencyPrefix(currency)}${trimmed}`;
 }
+
+/** A coin price with enough decimals that a tiny one never reads as zero. */
+export function formatCryptoPrice(price: number): string {
+  if (price >= 1) return price.toFixed(2);
+  if (price >= 0.01) return price.toFixed(4);
+  if (price <= 0) return price.toFixed(8);
+  // Four significant digits once eight decimals would show fewer.
+  return price.toFixed(Math.min(100, Math.max(8, 3 - Math.floor(Math.log10(price)))));
+}

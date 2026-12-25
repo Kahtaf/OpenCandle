@@ -177,18 +177,26 @@ export const screenStocksTool: AgentTool<typeof params, ScreenerRow[]> = {
   },
 };
 
+/** Fields whose values stay text even when they read as numbers (ticker 7203, company 3M). */
+const TEXT_FIELDS = new Set(["name", "description"]);
+
 function normalizeArgs(args: Static<typeof params>) {
   return {
     ...args,
     columns: args.columns
       ?.map(normalizeField)
       .filter((field, index, fields) => fields.indexOf(field) === index),
-    filter: args.filter?.map((clause) => ({
-      ...clause,
-      field: normalizeField(clause.field),
-      op: normalizeFilterOp(clause.op),
-      ...(clause.value !== undefined && { value: normalizeValue(clause.value) }),
-    })),
+    filter: args.filter?.map((clause) => {
+      const field = normalizeField(clause.field);
+      return {
+        ...clause,
+        field,
+        op: normalizeFilterOp(clause.op),
+        ...(clause.value !== undefined && {
+          value: TEXT_FIELDS.has(field) ? clause.value : normalizeValue(clause.value),
+        }),
+      };
+    }),
     sort: args.sort && {
       ...args.sort,
       field: normalizeField(args.sort.field),
@@ -256,6 +264,11 @@ function formatInterpretationNote(args: ReturnType<typeof normalizeArgs>): strin
 }
 
 function normalizeValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    // Range bounds are all numbers; a list with any other text is a text list.
+    const items = value.map(normalizeValue);
+    return items.every((item) => typeof item === "number") ? items : value;
+  }
   if (typeof value !== "string") return value;
   const trimmed = value.trim().replace(/,/g, "");
   if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);

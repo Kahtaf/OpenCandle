@@ -279,6 +279,10 @@ export function createRedditSentimentTool(
         `Sentiment: ${avgScore.toFixed(2)} (${sentimentLabel})`,
       ];
 
+      const insight = pipelineResult.insight && {
+        ...pipelineResult.insight,
+        caveats: [...pipelineResult.insight.caveats, ...warnings],
+      };
       const details: RedditSentimentResult = {
         ...firstResult,
         subreddit: subreddits.length === 1 ? firstResult.subreddit : subreddits.join(","),
@@ -288,12 +292,13 @@ export function createRedditSentimentTool(
         sentimentScore: avgScore,
         bullishCount: sentimentRecords.filter((record) => record.sentiment.score > 0).length,
         bearishCount: sentimentRecords.filter((record) => record.sentiment.score < 0).length,
-        insight: pipelineResult.insight,
+        insight,
+        ...(warnings.length > 0 ? { sourceWarnings: warnings } : {}),
         records: pipelineResult.fresh,
       };
 
-      if (pipelineResult.insight) {
-        lines.push(...formatInsightSection(pipelineResult.insight));
+      if (insight) {
+        lines.push(...formatInsightSection(insight));
       }
 
       if (aggregateTopMentions.length > 0) {
@@ -352,6 +357,9 @@ async function fetchRedditSubreddits(
     if (providerResult.status === "unavailable") {
       warnings.push(`r/${sub}: ${providerResult.reason}`);
       continue;
+    }
+    if (providerResult.stale) {
+      warnings.push(`r/${sub}: stale data (cached at ${providerResult.timestamp})`);
     }
     allResults.push(providerResult.data);
   }

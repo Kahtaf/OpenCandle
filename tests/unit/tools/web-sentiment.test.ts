@@ -78,6 +78,22 @@ describe("get_web_sentiment tool", () => {
     expect(result.details.insight.notableClaims[0]).toContain("Apple Earnings Beat");
   });
 
+  it("warns when results come from an expired cache entry", async () => {
+    mockedSearchWeb.mockResolvedValue({
+      status: "ok",
+      data: successEnvelope,
+      timestamp: "2026-04-11T08:00:00.000Z",
+      stale: true,
+    });
+
+    const result = await webSentimentTool.execute("call-stale", { query: "AAPL" });
+
+    expect(result.content[0].text).toContain("⚠ Stale data (cached at 2026-04-11T08:00:00.000Z)");
+    expect(result.details.insight.caveats).toContain(
+      "Stale data cached at 2026-04-11T08:00:00.000Z.",
+    );
+  });
+
   it("handles unavailable provider", async () => {
     const providerResult: ProviderResult<WebSearchEnvelope> = {
       status: "unavailable",

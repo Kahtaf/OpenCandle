@@ -86,6 +86,8 @@ export interface TwitterSentimentResult {
   topMentions: string[];
   fetchedAt: string;
   insight?: SentimentInsight;
+  /** Gaps the reader must know about: expired cached data, or a part that failed to load. */
+  sourceWarnings?: string[];
 }
 
 export interface WebSearchResult {
@@ -126,5 +128,7 @@ export interface RedditSentimentResult {
   bearishCount: number;
   fetchedAt: string;
   insight?: SentimentInsight;
+  /** Gaps the reader must know about: expired cached data, or a part that failed to load. */
+  sourceWarnings?: string[];
   records?: SentinelRecord[];
 }
