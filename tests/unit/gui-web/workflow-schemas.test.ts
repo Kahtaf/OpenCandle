@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { OPENCANDLE_WORKFLOWS } from "../../../gui/shared/catalog-metadata.js";
 import { schemaForWorkflow } from "../../../gui/web/src/features/catalog/workflow-schemas.js";
 import { normalizeSymbol } from "../../../src/analysts/orchestrator.js";
+
+it("has a form for every workflow in the catalog", () => {
+  for (const workflow of OPENCANDLE_WORKFLOWS) {
+    expect(schemaForWorkflow(workflow.id), workflow.id).not.toBeNull();
+  }
+});
 
 describe("portfolio builder catalog form", () => {
   it("offers an ETFs-plus-crypto asset scope and names it in the prompt (#375)", () => {

@@ -370,7 +370,6 @@
         "gui/web/src/features/catalog/CatalogOverlay.jsx": [41, 192, 19, 76, 37, 184, 49, 220],
         "gui/web/src/features/catalog/field-renderer.jsx": [1, 17, 0, 4, 0, 25, 1, 19],
         "gui/web/src/features/catalog/field-utils.js": [9, 20, 1, 2, 6, 23, 10, 23],
-        "gui/web/src/features/catalog/form-presets.js": [5, 5, 0, 0, 0, 0, 5, 5],
         "gui/web/src/features/catalog/form-primitives.jsx": [0, 125, 0, 54, 0, 156, 0, 148],
         "gui/web/src/features/catalog/schema-form.js": [57, 60, 16, 16, 94, 110, 66, 69],
         "gui/web/src/features/catalog/tool-form-overrides.js": [2, 2, 0, 0, 0, 0, 2, 2],
