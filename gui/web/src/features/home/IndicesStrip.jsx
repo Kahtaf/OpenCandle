@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { MarketSparkline } from "../../components/market-sparkline.jsx";
 import { Skeleton } from "../../components/ui/skeleton.jsx";
-import { formatPercent, formatPrice } from "../../lib/financial-format.js";
+import { formatMoney, formatPercent } from "../../lib/financial-format.js";
 import { instrumentDisplayName } from "../../lib/instrument-display.js";
 import { cn } from "../../lib/utils.js";
 import { symbolPageHref } from "../../route-resolution.js";
@@ -75,7 +75,7 @@ export function IndicesStrip({
                       {quote.symbol}
                     </div>
                     <div className="mt-1 tabular-nums text-base font-semibold text-foreground">
-                      {formatPrice(quote.price, quote.currency)}
+                      {formatMoney(quote.price, quote.currency)}
                     </div>
                     <SignedPercent value={quote.changePercent} />
                   </div>

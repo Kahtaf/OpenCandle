@@ -60,64 +60,19 @@ export function mergeMarketStateSnapshot(current, data) {
 
 export function mergeQuoteRefreshSnapshot(current, refreshed) {
   if (!current || !refreshed) return refreshed ?? current ?? null;
-  const refreshFailedAt = refreshed.generatedAt;
-  const watchlistQuotes = mergeQuoteRows(
-    current.watchlistQuotes,
-    refreshed.watchlistQuotes,
-    "itemId",
-    refreshFailedAt,
-  );
-  const portfolioQuotes = mergeQuoteRows(
-    current.portfolioQuotes,
-    refreshed.portfolioQuotes,
-    "lotId",
-    refreshFailedAt,
-  );
-  const stalePortfolioIds = new Set();
-  for (const quote of portfolioQuotes) {
-    if (quote?.refreshStatus === "unavailable") stalePortfolioIds.add(quote.portfolioId);
-  }
-  for (const quote of refreshed.portfolioQuotes ?? []) {
-    if (quote?.status === "unavailable") stalePortfolioIds.add(quote.portfolioId);
-  }
-  const portfolioSummaries = mergePortfolioSummaries(
-    current.portfolioSummaries,
-    refreshed.portfolioSummaries,
-    portfolioQuotes,
-    stalePortfolioIds,
-    refreshFailedAt,
-  );
-  const portfolioSummary = mergePortfolioSummary(
-    current.portfolioSummary,
-    refreshed.portfolioSummary,
-    portfolioQuotes,
-    stalePortfolioIds,
-    refreshFailedAt,
-  );
-  const retainedUnavailable =
-    watchlistQuotes.some((quote) => quote?.refreshStatus === "unavailable") ||
-    portfolioQuotes.some((quote) => quote?.refreshStatus === "unavailable");
+  if (!Object.hasOwn(refreshed, "watchlistQuotes")) return refreshed;
+  // Only watchlist rows keep their last price when a refresh fails. Valuation
+  // snapshots are authoritative; stale prices must never restore totals.
   return {
     ...refreshed,
-    ...(Object.hasOwn(refreshed, "watchlistQuotes") ? { watchlistQuotes } : {}),
-    ...(Object.hasOwn(refreshed, "portfolioQuotes") ? { portfolioQuotes } : {}),
-    ...(Object.hasOwn(refreshed, "portfolioSummary") ? { portfolioSummary } : {}),
-    ...(Object.hasOwn(refreshed, "portfolioSummaries") ? { portfolioSummaries } : {}),
-    ...(retainedUnavailable
-      ? {
-          lastSuccessfulGeneratedAt:
-            current.lastSuccessfulGeneratedAt ?? current.generatedAt ?? null,
-        }
-      : {}),
+    watchlistQuotes: mergeWatchlistQuotes(current.watchlistQuotes, refreshed),
   };
 }
 
-function mergeQuoteRows(currentRows = [], refreshedRows = [], identityKey, refreshFailedAt) {
-  const currentById = new Map(currentRows.map((quote) => [quote?.[identityKey], quote]));
-  return refreshedRows.map((quote) => {
-    const current = currentById.get(quote?.[identityKey]);
-    // Valuation snapshots are authoritative; stale prices must never restore totals.
-    if (identityKey === "lotId") return quote;
+function mergeWatchlistQuotes(currentRows = [], refreshed) {
+  const currentById = new Map(currentRows.map((quote) => [quote?.itemId, quote]));
+  return (refreshed.watchlistQuotes ?? []).map((quote) => {
+    const current = currentById.get(quote?.itemId);
     if (
       quote?.status !== "unavailable" ||
       current?.status !== "ok" ||
@@ -130,55 +85,13 @@ function mergeQuoteRows(currentRows = [], refreshedRows = [], identityKey, refre
       stale: true,
       refreshStatus: "unavailable",
       refreshReason: quote.reason || "Quote refresh unavailable",
-      refreshFailedAt,
+      refreshFailedAt: refreshed.generatedAt,
     };
   });
 }
 
 function isRetainableQuoteFailure(quote) {
   return !/currency|fx conversion/i.test(String(quote?.reason ?? ""));
-}
-
-function mergePortfolioSummaries(
-  currentSummaries = [],
-  refreshedSummaries = [],
-  portfolioQuotes,
-  stalePortfolioIds,
-  refreshFailedAt,
-) {
-  const currentById = new Map(currentSummaries.map((summary) => [summary.portfolioId, summary]));
-  return refreshedSummaries.map((summary) =>
-    stalePortfolioIds.has(summary.portfolioId)
-      ? retainPortfolioSummary(
-          currentById.get(summary.portfolioId),
-          summary,
-          portfolioQuotes,
-          refreshFailedAt,
-        )
-      : summary,
-  );
-}
-
-function mergePortfolioSummary(
-  current,
-  refreshed,
-  portfolioQuotes,
-  stalePortfolioIds,
-  refreshFailedAt,
-) {
-  if (!refreshed || !stalePortfolioIds.has(refreshed.portfolioId)) return refreshed;
-  return retainPortfolioSummary(current, refreshed, portfolioQuotes, refreshFailedAt);
-}
-
-function retainPortfolioSummary(current, refreshed, _portfolioQuotes, refreshFailedAt) {
-  if (!current || current.status === "unavailable") return refreshed;
-  return {
-    ...refreshed,
-    stale: true,
-    refreshStatus: "unavailable",
-    refreshReason: refreshed?.reason || "Quote refresh unavailable",
-    refreshFailedAt,
-  };
 }
 
 function mergePreservedQuoteSnapshot(current, data) {
@@ -377,15 +290,14 @@ export function getMarketStateStore(transport) {
   return store;
 }
 
-export function useMarketState({ store } = {}) {
-  const transport = useRuntimeTransport();
-  const resolvedStore = store ?? getMarketStateStore(transport);
+export function useMarketState() {
+  const store = getMarketStateStore(useRuntimeTransport());
   const { state, loading, error } = useSyncExternalStore(
-    resolvedStore.subscribe,
-    resolvedStore.getSnapshot,
-    resolvedStore.getSnapshot,
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
   );
-  const { refresh, refreshQuotes } = resolvedStore;
+  const { refresh, refreshQuotes } = store;
 
   // Fetch quotes as soon as a price-aware surface renders; the store keeps
   // long-lived pages fresh on its shared five-minute cadence without surfacing

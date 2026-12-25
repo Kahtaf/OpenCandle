@@ -13,8 +13,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   formatChartPrice,
   formatCompactNumber,
+  formatMoney,
   formatNumber,
-  formatPrice,
 } from "../lib/financial-format.js";
 import { SERIES_COLORS } from "../lib/series-colors.js";
 import { cn } from "../lib/utils.js";
@@ -129,7 +129,7 @@ function toIndexedData(item) {
 }
 
 function formatValue(value) {
-  return formatPrice(value, null);
+  return formatMoney(value, null);
 }
 
 function formatAriaValue(value) {

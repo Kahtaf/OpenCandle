@@ -89,13 +89,6 @@ export function formatEps(value, currency) {
   return formatMoneyWithDigits(value, currency, epsDigits(value, currencyDigits(currency)));
 }
 
-export function formatPrice(value, currency) {
-  if (!isFiniteNumber(value)) return DASH;
-  return currency
-    ? formatMoney(value, currency)
-    : formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
 export function formatCompactMoney(value, currency) {
   if (!isFiniteNumber(value)) return DASH;
   const code = currencyCode(currency);
@@ -146,14 +139,6 @@ export function formatPercent(value, options = {}) {
 export function formatSignedMoney(value, currency) {
   if (!isFiniteNumber(value)) return DASH;
   return `${signFor(value)}${formatMoney(Math.abs(value), currency)}`;
-}
-
-export function formatSignedMoneyChange(value, percent, currency) {
-  if (!isFiniteNumber(value) || !isFiniteNumber(percent)) return DASH;
-  return `${formatSignedMoney(value, currency)} (${formatPercent(percent, {
-    decimals: 1,
-    signed: true,
-  })})`;
 }
 
 export function formatChartPrice(value) {
