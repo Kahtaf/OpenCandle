@@ -98,8 +98,8 @@ export interface SessionActionMeta {
  */
 export class SessionBusyError extends Error {
   readonly code = "session_busy";
-  constructor() {
-    super("Session already has an active run");
+  constructor(message = "Session already has an active run") {
+    super(message);
     this.name = "SessionBusyError";
   }
 }
@@ -216,8 +216,13 @@ export function createSessionActionsController({
     // a session header. A run holds the writer lock only after its setup, and
     // the lock of the current session is always this server's own.
     await deleteSessionFile(cwd, sessionDir, path, (sessionId) => {
-      if (hasActiveRun(sessionId) || (!deletingCurrent && hasLiveWriter(path))) {
-        throw new SessionBusyError();
+      if (hasActiveRun(sessionId)) throw new SessionBusyError();
+      const writerPid = deletingCurrent ? null : liveWriterPid(path);
+      if (writerPid === process.pid) throw new SessionBusyError();
+      if (writerPid !== null) {
+        throw new SessionBusyError(
+          "This chat is open in another OpenCandle window. Close it there, then delete it.",
+        );
       }
     });
     if (deletingCurrent) {
@@ -429,9 +434,9 @@ export async function deleteSessionFile(
   await unlink(target.path);
 }
 
-function hasLiveWriter(sessionPath: string): boolean {
+function liveWriterPid(sessionPath: string): number | null {
   const lock = readWriterLock(sessionPath);
-  return lock !== null && isCoordinatorOwnerAlive(lock.pid);
+  return lock !== null && isCoordinatorOwnerAlive(lock.pid) ? lock.pid : null;
 }
 
 async function resolveListedSession(cwd: string, sessionDir: string, sessionPath: string) {
