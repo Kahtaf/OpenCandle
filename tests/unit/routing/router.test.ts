@@ -1411,6 +1411,25 @@ describe("route()", () => {
     expect(result.diagnostics.map((d) => d.code)).toContain("preference_echo_suppressed");
   });
 
+  it("leaves pass-through chat with a risk word but no preference wording alone", async () => {
+    const result = await route(
+      { ...BASE_INPUT, text: "What is a safe car for a new driver?" },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "pass_through",
+          entities: { symbols: [] },
+          slots: {},
+          preference_updates: [],
+          missing_required: [],
+          reasoning: "non-finance question",
+        }),
+      ),
+    );
+
+    expect(result.routeKind).toBe("pass_through");
+    expect(result.preference_updates).toEqual([]);
+  });
+
   it("recovers a conversational risk preference without duplicating the router's update", async () => {
     const result = await route(
       { ...BASE_INPUT, text: "I'm feeling more conservative about my portfolio lately" },

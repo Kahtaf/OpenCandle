@@ -88,6 +88,20 @@ describe("instrument overview HTTP route", () => {
     expect(getSessionMock).not.toHaveBeenCalled();
   });
 
+  it("returns the unavailable snapshot for a missing symbol", async () => {
+    const snapshot = { symbol: "", status: "unavailable", reason: "symbol is required" };
+    getInstrumentOverviewSnapshotMock.mockResolvedValue(snapshot);
+
+    const response = await fetch(`${endpoint}/api/instruments/overview`, {
+      headers: trustedHeaders,
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(snapshot);
+    expect(getInstrumentOverviewSnapshotMock).toHaveBeenCalledWith("");
+    expect(getSessionMock).not.toHaveBeenCalled();
+  });
+
   it("returns the memoized overview snapshot as JSON", async () => {
     const snapshot = okSnapshot();
     getInstrumentOverviewSnapshotMock.mockResolvedValue(snapshot);

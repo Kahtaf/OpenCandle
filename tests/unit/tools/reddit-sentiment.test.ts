@@ -10,6 +10,7 @@ import {
   setRdtCommandRunnerForTests,
 } from "../../../src/providers/reddit-cli.js";
 import type { AskUserHandler } from "../../../src/types/index.js";
+import listingFixture from "../../fixtures/rdt-cli/sub-stocks.json";
 
 // Mock the sentiment singleton to use :memory:
 vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
@@ -54,6 +55,16 @@ afterEach(() => {
 });
 
 describe("get_reddit_sentiment tool", () => {
+  it("supports subreddit param for backward compatibility", async () => {
+    setRdtCommandRunnerForTests(
+      vi.fn().mockResolvedValue({ code: 0, stdout: JSON.stringify(listingFixture), stderr: "" }),
+    );
+
+    const result = await redditSentimentTool.execute("call-1", { subreddit: "stocks" });
+    expect(result.content[0].type).toBe("text");
+    expect(result.content[0].text).toContain("Reddit");
+  });
+
   it("returns explainable insight fields for source rationale", async () => {
     setRdtCommandRunnerForTests(
       vi.fn().mockResolvedValue({
