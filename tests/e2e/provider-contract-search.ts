@@ -97,6 +97,8 @@ export async function getSearchContractCases(): Promise<CanaryCase[]> {
         const previous = process.env.EXA_API_KEY;
         process.env.EXA_API_KEY = "";
         resetConfigCache();
+        // An empty variable falls back to a saved key, so drop that one too.
+        getConfig().exaApiKey = undefined;
         try {
           const data = await exaSearch(QUERY, { category, freshness: "week", limit: 3 });
           verifySearch(data, "exa");

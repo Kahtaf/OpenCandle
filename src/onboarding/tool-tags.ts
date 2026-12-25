@@ -73,7 +73,8 @@ function quote(value: string): string {
 }
 
 function formatField(key: string, value: string | number | boolean): string {
-  return `${key}=${value}`;
+  const text = String(value);
+  return `${key}=${/[\s,"]/.test(text) ? quote(text) : text}`;
 }
 
 export function buildCredentialRequiredTag(fields: CredentialRequiredTagFields): string {
