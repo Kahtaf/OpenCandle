@@ -122,6 +122,12 @@ describe("validatePortfolioOutput", () => {
     ).toEqual([]);
     expect(
       validatePortfolioOutput(
+        `${table("Allocation", "| AAPL | 35% |\n| JNJ | 35% |")}\n\n${table("Target %", "| BND | 30% |")}\n\n${table("Upside to target %", "| AAPL | 12% |")}`,
+        constraints,
+      ),
+    ).toEqual([]);
+    expect(
+      validatePortfolioOutput(
         table("Size", "| AAPL | 35% |\n| JNJ | 35% |\n| BND | 30% |"),
         constraints,
       ),

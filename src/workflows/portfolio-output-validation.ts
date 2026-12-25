@@ -880,7 +880,7 @@ function extractAllocationRows(rawText: string, assetNames: Map<string, string>)
 }
 
 /** Header names of a column stating each holding's share of the portfolio. */
-const ALLOCATION_COLUMN = /alloc|weight|%\s*of\s*portfolio|portfolio\s*%/i;
+const ALLOCATION_COLUMN = /alloc|weight|%\s*of\s*portfolio|portfolio\s*%|^\W*target\W*$/i;
 
 /** Header names of the columns whose values come from an asset's price. */
 const PRICE_COLUMN = /price|shares|units|quantity|qty/i;
