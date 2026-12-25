@@ -10,6 +10,7 @@ import {
   deriveDoctorStatus,
 } from "../../../src/doctor/report.js";
 import { getUsage, lseCredentialId } from "../../../src/infra/lse-byte-budget.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import {
   type ApiKeyProviderStatus,
   type CommandRunner,
@@ -85,6 +86,7 @@ describe("doctor report", () => {
     useTempOpenCandleHome();
     vi.stubEnv("LSE_API_KEY", "lse-test-key");
     resetConfigCache();
+    rateLimiter.configure("lse", 1, 1);
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       Response.json(
         status === 200

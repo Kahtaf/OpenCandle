@@ -3,6 +3,7 @@
 // without touching the network.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { validateCredential as validate } from "../../../src/onboarding/validation.js";
 import { withInstantTimers } from "../../support/instant-timers.js";
 
@@ -37,6 +38,8 @@ function mockFetchOnce(responseInit: {
 describe("validateCredential", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Each test starts with a full LSE bucket instead of queueing behind the last.
+    rateLimiter.configure("lse", 1, 1);
   });
 
   afterEach(() => {
