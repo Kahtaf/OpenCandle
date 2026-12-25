@@ -245,6 +245,67 @@ describe("AutomationSection", () => {
     expect(text).toContain("Could not read the saved schedule: SQLite busy");
   });
 
+  it("saves a time typed after the saved schedule could not be read", async () => {
+    const invocations: Invocation[] = [];
+    await renderSection(
+      stubTransport(invocations, {
+        async getMarketState() {
+          throw new Error("SQLite busy");
+        },
+      }),
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="time"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        "07:15",
+      );
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("form button")?.click();
+    });
+
+    expect(invocations[0].args).toMatchObject({ action: "configure", local_time: "07:15" });
+    expect(container.textContent).toContain("Schedule saved.");
+    expect(container.textContent).not.toContain("Could not read the saved schedule");
+  });
+
+  it("reports a failed save instead of showing it as saved", async () => {
+    const setToast = vi.fn();
+    await renderSection(
+      stubTransport([], {
+        async invokeTool() {
+          throw new Error("SQLite busy");
+        },
+      }),
+      { setToast },
+    );
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("form button")?.click();
+    });
+
+    expect(setToast).toHaveBeenCalledWith("SQLite busy", {
+      destructive: true,
+      title: "Schedule not saved",
+    });
+    expect(container.textContent).not.toContain("Schedule saved.");
+  });
+
+  it("refuses a submitted schedule in a read-only tab", async () => {
+    const invocations: Invocation[] = [];
+    const setToast = vi.fn();
+    await renderSection(stubTransport(invocations), { role: "follower", setToast });
+    await act(async () => {
+      container
+        .querySelector("form")
+        ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(invocations).toEqual([]);
+    expect(setToast).toHaveBeenCalledTimes(1);
+  });
+
   it("states that a configured webhook is managed by the environment", async () => {
     const text = await renderSection(
       stubTransport([], {
