@@ -21,6 +21,7 @@ export function useInstrumentSearch({
     query: "",
     candidates: [],
     activeIndex: initialActiveIndex,
+    error: "",
   });
   const trimmedQuery = String(query ?? "").trim();
   const resolved = resolveInstrumentSearchState({
@@ -46,14 +47,16 @@ export function useInstrumentSearch({
             query: trimmedQuery,
             candidates: next,
             activeIndex: next.length > 0 ? initialActiveIndex : -1,
+            error: "",
           });
         })
-        .catch(() => {
+        .catch((error) => {
           if (!disposed) {
             setSearchState({
               query: trimmedQuery,
               candidates: [],
               activeIndex: initialActiveIndex,
+              error: error instanceof Error ? error.message : String(error),
             });
           }
         });
@@ -70,6 +73,7 @@ export function useInstrumentSearch({
       setSearchState((current) => ({
         ...current,
         query: trimmedQuery,
+        error: "",
         candidates:
           typeof nextCandidates === "function"
             ? nextCandidates(current.candidates)
@@ -90,6 +94,7 @@ export function useInstrumentSearch({
 
   return {
     candidates: resolved.candidates,
+    error: enabled && searchState.query === trimmedQuery ? searchState.error : "",
     setCandidates,
     activeIndex: resolved.activeIndex,
     setActiveIndex,

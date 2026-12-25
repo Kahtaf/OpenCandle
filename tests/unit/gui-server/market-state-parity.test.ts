@@ -48,12 +48,11 @@ describe("market-state GUI/TUI parity", () => {
   });
 
   it("shares persisted rows between UI-originated tool calls, direct TUI tools, and GUI snapshots", async () => {
-    await invokeToolFromUi(
-      sessionManager,
-      watchlistTool,
-      { action: "add", symbol: "AAPL", watchlist_name: "MAG7" },
-      "ui",
-    );
+    await invokeToolFromUi(sessionManager, watchlistTool, {
+      action: "add",
+      symbol: "AAPL",
+      watchlist_name: "MAG7",
+    });
 
     const tuiWatchlist = await watchlistTool.execute("test", {
       action: "check",
@@ -98,12 +97,11 @@ describe("market-state GUI/TUI parity", () => {
       watchlist_name: "Growth",
     });
 
-    await invokeToolFromUi(
-      sessionManager,
-      watchlistTool,
-      { action: "rename", watchlist_name: "Growth", new_watchlist_name: "AI" },
-      "ui",
-    );
+    await invokeToolFromUi(sessionManager, watchlistTool, {
+      action: "rename",
+      watchlist_name: "Growth",
+      new_watchlist_name: "AI",
+    });
 
     const tuiWatchlist = await watchlistTool.execute("test", {
       action: "check",
@@ -127,17 +125,12 @@ describe("market-state GUI/TUI parity", () => {
   });
 
   it("makes GUI-originated portfolio lots visible to later TUI reads", async () => {
-    await invokeToolFromUi(
-      sessionManager,
-      portfolioTrackerTool,
-      {
-        action: "add",
-        symbol: "VTI",
-        shares: 2,
-        avg_cost: 150,
-      },
-      "ui",
-    );
+    await invokeToolFromUi(sessionManager, portfolioTrackerTool, {
+      action: "add",
+      symbol: "VTI",
+      shares: 2,
+      avg_cost: 150,
+    });
 
     const tuiPortfolio = await portfolioTrackerTool.execute("test", { action: "view" });
 
@@ -171,12 +164,11 @@ describe("market-state GUI/TUI parity", () => {
       avg_cost: 200,
     });
 
-    await invokeToolFromUi(
-      sessionManager,
-      portfolioTrackerTool,
-      { action: "rename", portfolio_name: "Trading", new_portfolio_name: "Speculative" },
-      "ui",
-    );
+    await invokeToolFromUi(sessionManager, portfolioTrackerTool, {
+      action: "rename",
+      portfolio_name: "Trading",
+      new_portfolio_name: "Speculative",
+    });
 
     const tuiPortfolio = await portfolioTrackerTool.execute("test", {
       action: "view",

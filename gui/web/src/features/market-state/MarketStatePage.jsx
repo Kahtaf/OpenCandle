@@ -21,6 +21,7 @@ import { Sheet, SheetContent } from "../../components/ui/sheet.jsx";
 import { TOOL_INVOKE_TIMEOUT_MESSAGE } from "../../hooks/useGuiConnection.jsx";
 import { useMarketState } from "../../hooks/useMarketState.jsx";
 import { plainUsTickerCurrency } from "../../lib/financial-format.js";
+import { isImeKeyDown } from "../../lib/ime.js";
 import { cn } from "../../lib/utils.js";
 import { useRuntimeTransport } from "../../runtime/runtime-transport-context.js";
 import { getInstrumentQuote } from "../instruments/instrument-api.js";
@@ -40,6 +41,7 @@ import {
 } from "./alert-view-model.js";
 import { PortfolioPage } from "./PortfolioPage.jsx";
 import { ReportsPage } from "./ReportsPage.jsx";
+import { savedReportSchedule } from "./report-format.js";
 import { ReportScheduleForm } from "./report-schedule-form.jsx";
 import { StatusBand } from "./shared.jsx";
 import { WatchlistPage } from "./WatchlistPage.jsx";
@@ -572,7 +574,14 @@ export function PanelContent({ state, panel, readOnly, invokeTool, closePanel, n
   }
 
   if (panel.type === "report-configure") {
-    return <ReportScheduleForm disabled={readOnly} invokeTool={invokeTool} onSaved={closePanel} />;
+    return (
+      <ReportScheduleForm
+        savedSchedule={state?.loaded ? savedReportSchedule(state.reportTemplates) : undefined}
+        disabled={readOnly}
+        invokeTool={invokeTool}
+        onSaved={closePanel}
+      />
+    );
   }
 
   return <p className="text-sm text-muted-foreground">Select an action to continue.</p>;
@@ -870,15 +879,18 @@ export function HoldingForm({ disabled, lot, onSubmit, navigate }) {
         selectedSymbol: resolvedSymbol,
         selectedQuote,
       });
+      // Read before the ref moves on: the state updater can run on the next
+      // render, when the ref already holds the new defaults.
+      const previousAutofill = previousAutofillRef.current;
+      previousAutofillRef.current = defaults;
       setValues((current) =>
         getHoldingAutofillValues({
           selectedSymbol: resolvedSymbol,
           currentValues: current,
-          previousAutofill: previousAutofillRef.current,
+          previousAutofill,
           selectedQuote,
         }),
       );
-      previousAutofillRef.current = defaults;
     };
 
     applyAutofill(null);
@@ -1033,15 +1045,17 @@ export function getHoldingAutofillValues({
     currency: String(currentValues?.currency ?? ""),
   };
   const defaults = getHoldingAutofillDefaults({ selectedSymbol, selectedQuote });
-  const replaceableValue = (field) =>
-    current[field] === "" || current[field] === String(previousAutofill?.[field] ?? "");
+  // An auto-filled value leaves with the symbol it came from, even when the new
+  // symbol has no value to put in its place. A typed value is kept.
+  const nextValue = (field) =>
+    current[field] === "" || current[field] === String(previousAutofill?.[field] ?? "")
+      ? defaults[field]
+      : current[field];
 
   return {
-    shares: defaults.shares && replaceableValue("shares") ? defaults.shares : current.shares,
-    avg_cost:
-      defaults.avg_cost && replaceableValue("avg_cost") ? defaults.avg_cost : current.avg_cost,
-    currency:
-      defaults.currency && replaceableValue("currency") ? defaults.currency : current.currency,
+    shares: nextValue("shares"),
+    avg_cost: nextValue("avg_cost"),
+    currency: nextValue("currency"),
   };
 }
 
@@ -1062,7 +1076,13 @@ export function SymbolSearchInput({
   const inputId = useId();
   const listboxId = useId();
   const searchRef = useRef(null);
-  const { candidates, setCandidates, activeIndex, setActiveIndex } = useInstrumentSearch({
+  const {
+    candidates,
+    setCandidates,
+    activeIndex,
+    setActiveIndex,
+    error: searchError,
+  } = useInstrumentSearch({
     query,
     enabled: query.trim().length >= 2 && !selected,
     minLength: 2,
@@ -1085,83 +1105,91 @@ export function SymbolSearchInput({
   };
 
   return (
-    <div ref={searchRef} className="relative">
-      <label className="sr-only" htmlFor={inputId}>
-        Search ticker or company
-      </label>
-      <Search
-        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        aria-hidden="true"
-      />
-      <Input
-        id={inputId}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={visibleCandidates.length > 0}
-        aria-controls={listboxId}
-        aria-activedescendant={activeOptionId}
-        className="pl-9"
-        placeholder="Search ticker or company"
-        value={query}
-        disabled={disabled}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            if (visibleCandidates.length === 0) return;
-            setActiveIndex((index) =>
-              nextInstrumentActiveIndex(index, visibleCandidates.length, "next"),
-            );
-          } else if (event.key === "ArrowUp") {
-            event.preventDefault();
-            if (visibleCandidates.length === 0) return;
-            setActiveIndex((index) =>
-              nextInstrumentActiveIndex(index, visibleCandidates.length, "previous"),
-            );
-          } else if (event.key === "Enter") {
-            if (activeCandidate) {
+    <>
+      <div ref={searchRef} className="relative">
+        <label className="sr-only" htmlFor={inputId}>
+          Search ticker or company
+        </label>
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          id={inputId}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={visibleCandidates.length > 0}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
+          className="pl-9"
+          placeholder="Search ticker or company"
+          value={query}
+          disabled={disabled}
+          onKeyDown={(event) => {
+            if (isImeKeyDown(event)) return;
+            if (event.key === "ArrowDown") {
               event.preventDefault();
-              selectCandidate(activeCandidate);
-              return;
-            }
-            const exactSymbol =
-              transport.kind === "hosted" ? normalizeExactHostedSymbol(query) : "";
-            if (exactSymbol) {
+              if (visibleCandidates.length === 0) return;
+              setActiveIndex((index) =>
+                nextInstrumentActiveIndex(index, visibleCandidates.length, "next"),
+              );
+            } else if (event.key === "ArrowUp") {
               event.preventDefault();
-              onSelectedChange(exactSymbol);
-              onSelectionVerificationChange?.(false);
-              onQueryChange(exactSymbol);
+              if (visibleCandidates.length === 0) return;
+              setActiveIndex((index) =>
+                nextInstrumentActiveIndex(index, visibleCandidates.length, "previous"),
+              );
+            } else if (event.key === "Enter") {
+              if (activeCandidate) {
+                event.preventDefault();
+                selectCandidate(activeCandidate);
+                return;
+              }
+              const exactSymbol =
+                transport.kind === "hosted" ? normalizeExactHostedSymbol(query) : "";
+              if (exactSymbol) {
+                event.preventDefault();
+                onSelectedChange(exactSymbol);
+                onSelectionVerificationChange?.(false);
+                onQueryChange(exactSymbol);
+                setCandidates([]);
+                setActiveIndex(-1);
+              }
+            } else if (event.key === "Escape" && visibleCandidates.length > 0) {
+              event.preventDefault();
               setCandidates([]);
               setActiveIndex(-1);
             }
-          } else if (event.key === "Escape" && visibleCandidates.length > 0) {
-            event.preventDefault();
+          }}
+          onChange={(event) => {
             setCandidates([]);
             setActiveIndex(-1);
-          }
-        }}
-        onChange={(event) => {
-          setCandidates([]);
-          setActiveIndex(-1);
-          onQueryChange(event.target.value);
-          onSelectedChange("");
-          onSelectionVerificationChange?.(undefined);
-        }}
-      />
-      {visibleCandidates.length ? (
-        <InstrumentSuggestionList
-          id={listboxId}
-          optionIdPrefix={listboxId}
-          candidates={visibleCandidates}
-          activeIndex={clampedActiveIndex}
-          portalAnchor={searchRef.current}
-          className="max-h-64 overflow-y-auto rounded-md border border-border bg-card shadow-subtle-md"
-          rowClassName="text-xs"
-          onActiveIndexChange={setActiveIndex}
-          onSelect={selectCandidate}
-          navigate={navigate}
+            onQueryChange(event.target.value);
+            onSelectedChange("");
+            onSelectionVerificationChange?.(undefined);
+          }}
         />
+        {visibleCandidates.length ? (
+          <InstrumentSuggestionList
+            id={listboxId}
+            optionIdPrefix={listboxId}
+            candidates={visibleCandidates}
+            activeIndex={clampedActiveIndex}
+            portalAnchor={searchRef.current}
+            className="max-h-64 overflow-y-auto rounded-md border border-border bg-card shadow-subtle-md"
+            rowClassName="text-xs"
+            onActiveIndexChange={setActiveIndex}
+            onSelect={selectCandidate}
+            navigate={navigate}
+          />
+        ) : null}
+      </div>
+      {searchError ? (
+        <p role="alert" className="text-xs text-destructive">
+          Ticker search failed: {searchError}
+        </p>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -1337,8 +1365,16 @@ export function isAlertDraftValid(draft, fields) {
   ) {
     return false;
   }
-  if (draft.condition.includes("percent_move") && (threshold == null || threshold <= 0))
+  // The server rejects a price, percent or volume level of zero or less. Only
+  // an RSI level can be 0.
+  if (
+    fields.threshold &&
+    !draft.condition.includes("_rsi_") &&
+    threshold != null &&
+    threshold <= 0
+  ) {
     return false;
+  }
   if (
     fields.period &&
     (period == null || period < fields.period.min || period > fields.period.max)

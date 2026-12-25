@@ -1,12 +1,12 @@
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
 import type { TwitterSentimentResult, TwitterTweet } from "../types/sentiment.js";
-import { countTermsMentioned, topCashtagMentions } from "./social-mentions.js";
+import { topCashtagMentions } from "./social-mentions.js";
 import { searchTweets } from "./twitter-cli.js";
 
 // ── Sentiment scoring ────────────────────────────────────
 
-import { BEARISH_TERMS, BULLISH_TERMS } from "../sentiment/keywords.js";
+import { BEARISH_TERMS, BULLISH_TERMS, matchTerms } from "../sentiment/keywords.js";
 
 export function scoreTwitterSentiment(
   tweets: Array<{ text: string; likes: number; retweets: number }>,
@@ -18,8 +18,8 @@ export function scoreTwitterSentiment(
 
   for (const tweet of tweets) {
     const engagement = 1 + (tweet.likes ?? 0) + (tweet.retweets ?? 0);
-    const tweetBullish = countTermsMentioned(tweet.text, BULLISH_TERMS);
-    const tweetBearish = countTermsMentioned(tweet.text, BEARISH_TERMS);
+    const tweetBullish = matchTerms(tweet.text, BULLISH_TERMS).length;
+    const tweetBearish = matchTerms(tweet.text, BEARISH_TERMS).length;
 
     bullishCount += tweetBullish;
     bearishCount += tweetBearish;

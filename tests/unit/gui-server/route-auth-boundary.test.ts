@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => ({
   fetchTickerLineSparkline: vi.fn(),
   getInstrumentHistorySnapshot: vi.fn(),
   getInstrumentOverviewSnapshot: vi.fn(),
+  handleToolInvokeMessage: vi.fn(),
 }));
 
 vi.mock("../../../src/doctor/report.js", () => ({
@@ -264,7 +265,7 @@ describe("GUI route authorization HTTP integration", () => {
   );
 });
 
-describe("model setup HTTP responses", () => {
+describe("direct HTTP responses", () => {
   let server: Server;
   let endpoint: string;
 
@@ -319,12 +320,58 @@ describe("model setup HTTP responses", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ sessionId: "session-1", notice });
   });
+
+  it.each([
+    ["/api/tool-invoke", trustedHeaders, true],
+    [
+      "/api/local-coordinator/tool-invoke",
+      { "x-opencandle-coordinator-secret": "coordinator-secret" },
+      false,
+    ],
+  ])("answers a tool invocation posted to %s", async (path, headers, allowProxy) => {
+    const post = () =>
+      fetch(`${endpoint}${path}`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          sessionId: "session-1",
+          actionId: "tool-1",
+          toolName: "get_stock_quote",
+          args: { symbol: "AAPL" },
+          recordTranscript: false,
+        }),
+      });
+
+    mocks.handleToolInvokeMessage.mockImplementationOnce(async (client) =>
+      client.send({ ok: true, result: { toolCallId: "ui-1", content: [] } }),
+    );
+    const accepted = await post();
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toEqual({ result: { toolCallId: "ui-1", content: [] } });
+    expect(mocks.handleToolInvokeMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        sessionId: "session-1",
+        actionId: "tool-1",
+        toolName: "get_stock_quote",
+        args: { symbol: "AAPL" },
+        recordTranscript: false,
+        allowProxy,
+      }),
+    );
+
+    mocks.handleToolInvokeMessage.mockImplementationOnce(async (client) =>
+      client.send({ ok: false, error: { message: "Unknown tool: get_stock_quote" } }),
+    );
+    const rejected = await post();
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toEqual({ error: "Unknown tool: get_stock_quote" });
+  });
 });
 
 function fakeWsHub(): WsHub {
   return {
     handleUpgrade: vi.fn(),
-    getClientCount: () => 0,
     closeClients: vi.fn(),
     sendBoot: vi.fn(),
     buildBootstrapPayload: mocks.buildBootstrapPayload,
@@ -357,7 +404,6 @@ function fakeSessionActionsController(): SessionActionsController {
     handleAskUserAnswer: async () => {},
     handleAskUserCancel: async () => {},
     handleNewSession: mocks.handleNewSession,
-    handleOpenSession: async () => {},
     handleRenameSession: async () => {},
     handleDeleteSession: async () => {},
   };
@@ -368,6 +414,6 @@ function fakeToolInvokeController(): ToolInvokeController {
     handleToolInvoke: async () => {
       throw new Error("not used by route auth boundary tests");
     },
-    handleToolInvokeMessage: async () => {},
+    handleToolInvokeMessage: mocks.handleToolInvokeMessage,
   };
 }

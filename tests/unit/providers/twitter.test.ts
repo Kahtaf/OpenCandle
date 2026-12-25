@@ -71,6 +71,14 @@ describe("normalizeQuery", () => {
 });
 
 describe("scoreTwitterSentiment", () => {
+  it("does not count sentiment terms inside ordinary words", () => {
+    const tweets = [
+      { text: "New drug approved", likes: 50, retweets: 1 },
+      { text: "Subscription revenue tripled", likes: 3, retweets: 0 },
+    ];
+    expect(scoreTwitterSentiment(tweets)).toEqual({ score: 0, bullish: 0, bearish: 0 });
+  });
+
   it("returns positive score weighted by engagement for bullish tweets", () => {
     const result = scoreTwitterSentiment([
       { text: "So bullish on this breakout! Moon!", likes: 100, retweets: 50 },

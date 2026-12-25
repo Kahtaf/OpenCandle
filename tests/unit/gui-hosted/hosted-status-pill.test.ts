@@ -150,6 +150,28 @@ describe("HostedStatusPill", () => {
     expect(container.textContent).not.toContain("Running on this device");
   });
 
+  it("keeps a failed runtime visible after the browser goes offline and back online", async () => {
+    let online = true;
+    vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+    await render({
+      ...createHost({ phase: "error", message: "" }),
+      getRuntimeProgress: () => ({
+        type: "runtime-progress",
+        phase: "error",
+        error: "WebContainer failed to boot",
+      }),
+    });
+    expect(container.textContent).toContain("WebContainer failed to boot");
+
+    online = false;
+    await act(async () => dispatchEvent(new Event("offline")));
+    expect(container.textContent).toContain("Offline");
+    online = true;
+    await act(async () => dispatchEvent(new Event("online")));
+
+    expect(container.textContent).toContain("WebContainer failed to boot");
+  });
+
   it("installs a waiting update from the pill and returns to nothing", async () => {
     const installUpdate = vi.fn(async () => true);
     const waiting = { state: "installed", postMessage: vi.fn() };
@@ -203,6 +225,27 @@ describe("HostedStatusPill", () => {
 });
 
 describe("hosted runtime status", () => {
+  it.each([
+    [{ phase: "error", error: "Boot failed" }, "Boot failed"],
+    [{ phase: "restoring", message: "Restoring…" }, "Restoring…"],
+    [{ phase: "booting", message: "Preparing…" }, "Preparing…"],
+  ])("reports the writer's own runtime state on a background refresh (%j)", (progress, message) => {
+    const current = { role: "writer", online: false, phase: "offline", message: "Offline" };
+    const environment = { role: "writer", online: true, runtimeProgress: progress };
+    expect(refreshHostedRuntimeStatus(current, { type: "invalidate" }, environment)).toMatchObject({
+      phase: progress.phase,
+      message,
+    });
+    // A follower works through the other tab whatever its own runtime last did.
+    expect(
+      refreshHostedRuntimeStatus(
+        current,
+        { type: "invalidate" },
+        { ...environment, role: "follower" },
+      ),
+    ).toMatchObject({ phase: "ready" });
+  });
+
   it("keeps an action error visible across background coordination refreshes", () => {
     expect(
       refreshHostedRuntimeStatus(
@@ -252,7 +295,11 @@ describe("hosted runtime status", () => {
     };
 
     expect(
-      refreshHostedRuntimeStatus(current, undefined, { role: "writer", online: true }),
+      refreshHostedRuntimeStatus(current, undefined, {
+        role: "writer",
+        online: true,
+        runtimeProgress: { phase: "booting", message: "Preparing browser runtime…" },
+      }),
     ).toMatchObject({ message: "Preparing browser runtime…", phase: "booting" });
     expect(
       refreshHostedRuntimeStatus(

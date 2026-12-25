@@ -61,7 +61,7 @@ describe("invokeToolFromUi", () => {
       },
     };
 
-    await invokeToolFromUi(sessionManager, tool, { action: "add", symbol: "AAPL" }, "ui");
+    await invokeToolFromUi(sessionManager, tool, { action: "add", symbol: "AAPL" });
 
     expect(messages).toHaveLength(2);
     expect(messages[1]).toMatchObject({
@@ -113,7 +113,7 @@ describe("invokeToolFromUi", () => {
       },
     };
 
-    await invokeToolFromUi(sessionManager, tool, { action: "remove", symbol: "VTI" }, "ui");
+    await invokeToolFromUi(sessionManager, tool, { action: "remove", symbol: "VTI" });
 
     expect(messages[1]).toMatchObject({
       role: "toolResult",
@@ -582,7 +582,6 @@ describe("invokeToolFromUi", () => {
         targetSessionManager,
         tool,
         { symbol: "NVDA" },
-        "ui",
         expect.any(Object),
       );
       expect(broadcastState).toHaveBeenCalledOnce();
@@ -717,7 +716,6 @@ describe("invokeToolFromUi", () => {
       targetSessionManager,
       tool,
       { symbol: "MSFT" },
-      "ui",
       expect.any(Object),
     );
     expect(broadcastSessionSnapshot).toHaveBeenCalledWith(targetSessionManager);

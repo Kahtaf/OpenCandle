@@ -441,7 +441,9 @@ async function readBoundedText(
   const aborted = signal
     ? new Promise<symbol>((resolve) => {
         const onAbort = () => {
-          void reader.cancel();
+          // The same abort may already have errored this body, in which case
+          // cancel() rejects; an unhandled rejection would end the runtime.
+          reader.cancel().catch(() => {});
           resolve(ABORTED);
         };
         if (signal.aborted) {

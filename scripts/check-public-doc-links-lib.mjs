@@ -12,9 +12,7 @@ export function isAcceptedStatus(status) {
 
 // Classify the final result after the bounded retry budget. Unreachable endpoints
 // remain unverified, distinct from a broken HTTP response; both block the docs gate.
-export function classifyLinkOutcome({ status, error } = {}) {
-  if (error != null) return "unverified";
-  if (typeof status !== "number") return "unverified";
+export function classifyLinkOutcome({ status }) {
   if (status >= 500 && status < 600) return "unverified";
   return isAcceptedStatus(status) ? "ok" : "broken";
 }

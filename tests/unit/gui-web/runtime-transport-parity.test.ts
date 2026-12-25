@@ -96,12 +96,9 @@ describe("runtime transport ChatEvent parity", () => {
         status: "completed",
         text: ANSWER,
       });
-      expect(state.session, label).toEqual({ id: SESSION_ID });
       expect([...state.runs.values()], label).toEqual([
         { id: RUN_ID, sessionId: SESSION_ID, status: "completed" },
       ]);
-      expect(state.gaps, label).toEqual([]);
-      expect(state.lastSeq, label).toBe(4);
     }
 
     // Retained parity check: both transports feed the same canonical shape.

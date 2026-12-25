@@ -1075,6 +1075,45 @@ describe("BrowserHostedGuiRuntime action safety", () => {
     database.close();
   });
 
+  it("returns the saved chat list with a direct tool action", async () => {
+    // The browser shows this reply and archives it as its offline copy, so an
+    // empty list here would hide every saved chat.
+    const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-tool-sessions-"));
+    const sessionDir = join(root, "sessions");
+    for (const question of ["First saved question", "Second saved question"]) {
+      const manager = SessionManager.create(root, sessionDir);
+      manager.appendMessage({ role: "user", content: question, timestamp: Date.now() });
+      persistUnflushedSession(manager);
+    }
+    const runtime = await BrowserHostedGuiRuntime.create({
+      cwd: root,
+      sessionDir,
+      stateFile: join(root, "state.sqlite3"),
+      marketStateDependencies: {
+        resolveInstrument: async (symbol: string) => ({
+          status: "resolved",
+          instrument: { symbol, assetType: "equity", currency: "USD", provider: "test" },
+        }),
+      } as never,
+    });
+    const { sessionId } = await runtime.bootstrap();
+
+    const response = await runtime.invokeTool(
+      sessionId,
+      "action-sessions",
+      "manage_watchlist",
+      { action: "add", symbol: "AAPL" },
+      false,
+    );
+
+    expect(
+      (response.sessions as Array<{ firstMessage: string }>)
+        .map((item) => item.firstMessage)
+        .sort(),
+    ).toEqual(["First saved question", "Second saved question"]);
+    runtime.dispose();
+  });
+
   it("includes durable market state in persisted bootstraps", async () => {
     const database = await createSqlJsStateDatabase();
     const runtime = createRuntime({}, database);

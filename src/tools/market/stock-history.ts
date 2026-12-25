@@ -206,6 +206,14 @@ export function describeHistorySource(result: ProviderResultOk<OHLCV[]>): Histor
 
 type HistoryRange = (typeof HISTORY_RANGES)[number];
 
+/** Goes back whole months; a day the target month lacks becomes its last day. */
+function subtractMonths(date: Date, months: number): void {
+  const day = date.getUTCDate();
+  date.setUTCMonth(date.getUTCMonth() - months);
+  // 31 March minus a month lands on "31 February", which rolls into March.
+  if (date.getUTCDate() !== day) date.setUTCDate(0);
+}
+
 export function historyRangeToStart(range: HistoryRange, now = new Date()): string | undefined {
   if (range === "max") return undefined;
 
@@ -218,27 +226,27 @@ export function historyRangeToStart(range: HistoryRange, now = new Date()): stri
       start.setUTCDate(start.getUTCDate() - 5);
       break;
     case "1mo":
-      start.setUTCMonth(start.getUTCMonth() - 1);
+      subtractMonths(start, 1);
       break;
     case "3mo":
-      start.setUTCMonth(start.getUTCMonth() - 3);
+      subtractMonths(start, 3);
       break;
     case "6mo":
-      start.setUTCMonth(start.getUTCMonth() - 6);
+      subtractMonths(start, 6);
       break;
     case "ytd":
       return `${start.getUTCFullYear()}-01-01`;
     case "1y":
-      start.setUTCFullYear(start.getUTCFullYear() - 1);
+      subtractMonths(start, 12);
       break;
     case "2y":
-      start.setUTCFullYear(start.getUTCFullYear() - 2);
+      subtractMonths(start, 24);
       break;
     case "5y":
-      start.setUTCFullYear(start.getUTCFullYear() - 5);
+      subtractMonths(start, 60);
       break;
     case "10y":
-      start.setUTCFullYear(start.getUTCFullYear() - 10);
+      subtractMonths(start, 120);
       break;
   }
   return start.toISOString().slice(0, 10);

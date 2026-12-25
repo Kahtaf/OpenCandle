@@ -340,7 +340,6 @@ describe("chat-run writer-lock failure releases run ownership", () => {
   function fakeWsHub(): WsHub {
     return {
       handleUpgrade: vi.fn(),
-      getClientCount: () => 0,
       closeClients: vi.fn(),
       sendBoot: vi.fn(),
       buildBootstrapPayload: async () => ({}),
@@ -373,7 +372,6 @@ describe("chat-run writer-lock failure releases run ownership", () => {
       handleAskUserAnswer: async () => {},
       handleAskUserCancel: async () => {},
       handleNewSession: async () => {},
-      handleOpenSession: async () => {},
       handleRenameSession: async () => {},
       handleDeleteSession: async () => {},
     };

@@ -112,15 +112,9 @@ retry-until-green, and every attempt count/outcome is still shown in the
 Markdown for a passing candidate. A changed candidate requires fresh proof and
 clears the prior evidence because the fingerprint changed; separate CI runs
 whose artifacts are not on this machine remain an explicit limitation.
-Pre-cutover unscoped `validation-output/release-evals/<run-id>/` directories are
-retained untouched and reported as historical history ineligible for current
-proof, so a legacy success never satisfies a release and fresh v2 proof is
-always required. A legacy record provably attributed to the current candidate
-that failed still blocks, so the format cutover is not an escape hatch;
-malformed legacy records are reported as unavailable history rather than
-blocking. Unreadable JSON under a required gate or provider evidence directory
-is still a conservative reject, because it could have been a matching report
-whose outcome would change the verdict.
+Unreadable JSON under a required gate or provider evidence directory is a
+conservative reject, because it could have been a matching report whose outcome
+would change the verdict.
 
 On success it writes exactly one
 `validation-output/release-summary/<timestamp>-<pid>/summary.json` plus a

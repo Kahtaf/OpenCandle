@@ -3,7 +3,7 @@ import type { ApiKeyProviderId } from "../../src/onboarding/providers.js";
 import type { FirstClassModelProviderId } from "../../src/pi/model-provider-metadata.js";
 import type { ChatRunAttachmentInput, ChatRunImageInput } from "./chat-run-input.js";
 
-export const HOSTED_GUI_READ_ACTIONS = [
+const HOSTED_GUI_READ_ACTIONS = new Set<unknown>([
   "bootstrap",
   "market_state",
   "market_quotes",
@@ -16,9 +16,7 @@ export const HOSTED_GUI_READ_ACTIONS = [
   "preferences_list",
   "validate_model_key",
   "validate_provider_key",
-] as const;
-
-export type HostedGuiReadAction = (typeof HOSTED_GUI_READ_ACTIONS)[number];
+]);
 
 export const GUI_HTTP_COMMAND_TYPES: Readonly<Record<string, string>> = Object.freeze({
   "/api/model-setup/refresh": "model.setup.refresh",
@@ -75,8 +73,6 @@ export type GuiRequest =
       attachments: ChatRunAttachmentInput[];
     };
 
-const hostedGuiReadActions = new Set<string>(HOSTED_GUI_READ_ACTIONS);
-
 export function hostedGuiActionBlocksUpdate(action: unknown): boolean {
-  return typeof action !== "string" || !hostedGuiReadActions.has(action);
+  return !HOSTED_GUI_READ_ACTIONS.has(action);
 }

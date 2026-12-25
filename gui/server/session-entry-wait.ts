@@ -2,23 +2,18 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { isAnalysisRequest } from "../../src/analysts/orchestrator.js";
 import type { WorkflowType } from "../../src/routing/types.js";
 
-export interface WaitForEntryCountOptions {
+export interface PollOptions {
   timeoutMs?: number;
   intervalMs?: number;
 }
 
-export interface WaitForSessionTurnSettlementOptions extends WaitForEntryCountOptions {
+export interface WaitForSessionTurnSettlementOptions extends PollOptions {
   idleGraceMs?: number;
   /**
    * True once the user stopped the run. A widened grace waits for a workflow's
    * next step; a stopped workflow sends none, so the default grace applies.
    */
   isCancelled?: () => boolean;
-}
-
-export interface StallBoundedPromiseOptions {
-  timeoutMs?: number;
-  intervalMs?: number;
 }
 
 export interface SessionRunStatus {
@@ -37,27 +32,10 @@ export interface UnresolvedToolCall {
   name: string;
 }
 
-export async function waitForEntryCount(
-  getCount: () => number,
-  previousCount: number,
-  options: WaitForEntryCountOptions = {},
-): Promise<void> {
-  const timeoutMs = options.timeoutMs ?? 2_000;
-  const intervalMs = options.intervalMs ?? 25;
-  const deadline = Date.now() + timeoutMs;
-
-  while (getCount() <= previousCount && Date.now() < deadline) {
-    await delay(intervalMs);
-  }
-  if (getCount() <= previousCount) {
-    throw new Error("Timed out waiting for a new session entry");
-  }
-}
-
 export async function waitForNewEntryId(
   getIds: () => string[],
   previousIds: Set<string>,
-  options: WaitForEntryCountOptions = {},
+  options: PollOptions = {},
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 2_000;
   const intervalMs = options.intervalMs ?? 25;
@@ -183,7 +161,7 @@ export async function waitForSessionTurnSettlement(
 export async function waitWithStallGuard(
   wait: Promise<void>,
   getProgressToken: () => number,
-  options: StallBoundedPromiseOptions = {},
+  options: PollOptions = {},
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 120_000;
   const intervalMs = options.intervalMs ?? 250;
@@ -239,7 +217,7 @@ export function findUnresolvedToolCalls(entries: SessionEntry[]): UnresolvedTool
 
 export async function waitForResolvedToolCalls(
   getEntries: () => SessionEntry[],
-  options: WaitForEntryCountOptions = {},
+  options: PollOptions = {},
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 120_000;
   const intervalMs = options.intervalMs ?? 25;

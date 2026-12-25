@@ -29,8 +29,16 @@ export function refreshHostedRuntimeStatus(current, message, environment) {
   if (message?.error) {
     return { ...next, phase: "error", message: message.error };
   }
-  if (environment.online && environment.role === "writer" && current.phase === "booting") {
-    return next;
+  // Network and coordination events say nothing about this tab's own runtime,
+  // so they must not turn a booting, restoring, or failed one into a ready one.
+  const progress = environment.runtimeProgress;
+  if (
+    environment.online &&
+    environment.role !== "follower" &&
+    progress?.phase &&
+    progress.phase !== "ready"
+  ) {
+    return { ...next, phase: progress.phase, message: progress.error || progress.message };
   }
   return {
     ...next,

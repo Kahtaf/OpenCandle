@@ -83,6 +83,21 @@ describe("hosted GUI request contract", () => {
     });
   });
 
+  it("keeps a direct tool call's request to stay out of the transcript", () => {
+    const request = {
+      action: "tool_invoke",
+      sessionId: "session-1",
+      actionId: "action-1",
+      toolName: "manage_watchlist",
+      args: { action: "view" },
+    };
+    expect(parseGuiRequest({ ...request, recordTranscript: false })).toEqual({
+      ...request,
+      recordTranscript: false,
+    });
+    expect(parseGuiRequest(request)).toEqual(request);
+  });
+
   it("accepts the same ask_user actions as the local GUI", () => {
     expect(
       parseGuiRequest({
