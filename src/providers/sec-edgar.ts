@@ -126,8 +126,13 @@ async function resolveCompanyTicker(ticker: string): Promise<CompanyTickerEntry 
     companies = Object.values(data);
     cache.set(cacheKey, companies, TTL.FUNDAMENTALS);
   }
-  const normalized = ticker.toUpperCase();
-  return companies.find((company) => company.ticker.toUpperCase() === normalized);
+  const wanted = secTicker(ticker);
+  return companies.find((company) => secTicker(company.ticker) === wanted);
+}
+
+/** SEC spells share classes with a hyphen (BRK-B); users also write BRK.B. */
+function secTicker(ticker: string): string {
+  return ticker.toUpperCase().replaceAll(".", "-");
 }
 
 function splitFilingItems(raw: string | undefined): string[] {
