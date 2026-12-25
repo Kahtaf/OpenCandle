@@ -78,6 +78,15 @@ const FILL_HEIGHT_DOMAINS = new Set(["watchlists", "portfolios"]);
 const UNSUPPORTED_MUTATION_FALLBACK_MESSAGE =
   "Market-state mutations require acknowledged tool invocation support. Reconnect the GUI and try again.";
 
+/** Why a mutation saved nothing and is waiting for a choice, or null when it was saved. */
+export function mutationNeedsInputMessage(response) {
+  const acknowledged = response?.result ?? response;
+  const payload = acknowledged?.result?.content ? acknowledged.result : acknowledged;
+  if (!toolOutcomeNeedsInput(payload)) return null;
+  const message = payload?.content?.find?.((item) => item?.type === "text")?.text;
+  return message || "More information is required before this can be saved.";
+}
+
 export async function invokeMarketStateMutation({
   readOnly,
   toolName,
@@ -100,13 +109,9 @@ export async function invokeMarketStateMutation({
       throw new Error(UNSUPPORTED_MUTATION_FALLBACK_MESSAGE);
     }
     const response = await invokeToolRequest(toolName, args, "", { recordTranscript: false });
-    const acknowledged = response?.result ?? response;
-    const payload = acknowledged?.result?.content ? acknowledged.result : acknowledged;
-    if (toolOutcomeNeedsInput(payload)) {
-      const message = payload?.content?.find?.((item) => item?.type === "text")?.text;
-      setToast?.(message || "More information is required before this can be saved.", {
-        destructive: true,
-      });
+    const needsInput = mutationNeedsInputMessage(response);
+    if (needsInput) {
+      setToast?.(needsInput, { destructive: true });
       return false;
     }
     // A hosted direct-tool response is only released after the browser host
