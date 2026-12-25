@@ -11,6 +11,9 @@ const timeoutMs = Number(process.env.OPENCANDLE_LINK_CHECK_TIMEOUT_MS ?? 10_000)
 const attempts = Number(process.env.OPENCANDLE_LINK_CHECK_ATTEMPTS ?? 3);
 const retryDelayMs = Number(process.env.OPENCANDLE_LINK_CHECK_RETRY_DELAY_MS ?? 5_000);
 const skippedHosts = new Set([
+  // Drops connections from GitHub-hosted runners, so the check failed unrelated
+  // PRs. The docs only link its homepage.
+  "duckduckgo.com",
   "opencandle.app",
   "web.opencandle.app",
   "127.0.0.1",
