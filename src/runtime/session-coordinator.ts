@@ -28,6 +28,7 @@ type ReadonlySessionManager = ExtensionContext["sessionManager"];
 import type { FilteredMemoryEntry } from "../memory/manager.js";
 import { MemoryManager } from "../memory/manager.js";
 import { extractPreferences } from "../memory/preference-extractor.js";
+import { userOverriddenSlots } from "../memory/preference-suppression.js";
 import type { MemoryEntry } from "../memory/types.js";
 import { type FallbackContext, PromptContextBuilder } from "../prompts/context-builder.js";
 import type { SymbolValidationCache } from "../prompts/symbol-preflight.js";
@@ -309,6 +310,8 @@ export class SessionCoordinator {
   private activeWorkflowRunRef: ActiveWorkflowRunRef | null = null;
   private activeWorkflowPromise: Promise<void> | null = null;
   private activeWorkflowType: string | undefined;
+  /** Slots the user set in the request that started the run; later steps carry no route context. */
+  private activeWorkflowOverriddenSlots: string[] = [];
   private activeStepCapture: ActiveStepCapture | null = null;
   private workflowEventCaptureInstalled = false;
   /**
@@ -571,6 +574,11 @@ export class SessionCoordinator {
             workflowType ??
             resolvedTurnContext?.routeKind ??
             "unclassified",
+          resolvedTurnContext
+            ? userOverriddenSlots(resolvedTurnContext.slots)
+            : workflowType
+              ? this.activeWorkflowOverriddenSlots
+              : undefined,
         )
       : undefined;
     const savedMarketStateContext =
@@ -689,6 +697,9 @@ export class SessionCoordinator {
     }
     runner.cancel();
     this.activeWorkflowType = definition.workflowType;
+    this.activeWorkflowOverriddenSlots = userOverriddenSlots(
+      this.pendingResolvedTurnContext?.slots,
+    );
     this.outputValidationFailure = null;
 
     const [firstStep] = definition.steps;
