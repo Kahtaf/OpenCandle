@@ -36,9 +36,8 @@ export interface RouterDiagnostic {
  * (`ClassificationResult`, `ExtractedEntities`, `SlotSource`) so downstream
  * consumers can branch without a new vocabulary.
  *
- * `workflow` is only meaningful when `routeKind === "workflow_dispatch"`. For
- * every other route kind, `workflow_type` at the storage layer is the sentinel
- * `"fallback"`.
+ * Turns that are not dispatched to a workflow are stored with the
+ * `workflow_type` sentinel `"fallback"`, whatever `workflow` says.
  */
 export interface RouterOutput {
   routeKind: RouterRouteKind;
@@ -106,8 +105,7 @@ export interface RouterLlmClient {
    * as JSON; the client is not responsible for structured-output parsing.
    *
    * `signal` carries the run's cancellation. Real clients must forward it to
-   * the underlying HTTP request so a stopped run closes the connection; callers
-   * that omit it keep the previous behavior.
+   * the underlying HTTP request so a stopped run closes the connection.
    */
   complete(prompt: string, signal?: AbortSignal): Promise<string>;
 }

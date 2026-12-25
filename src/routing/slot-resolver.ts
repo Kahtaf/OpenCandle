@@ -1,3 +1,4 @@
+import type { WorkflowPreferences } from "../memory/storage.js";
 import { OPTIONS_SCREENER_DEFAULTS, PORTFOLIO_DEFAULTS } from "./defaults.js";
 import { assetScopeHoldsBonds } from "./portfolio-universe.js";
 import type {
@@ -8,18 +9,6 @@ import type {
   SlotSource,
 } from "./types.js";
 import { optionUnderlying } from "./workflow-entities.js";
-
-interface Preferences {
-  riskProfile?: string;
-  timeHorizon?: string;
-  assetScope?: string;
-  positionCount?: number;
-  maxSinglePositionPct?: number;
-  dteTarget?: string;
-  objective?: string;
-  moneynessPreference?: string;
-  liquidityMinimum?: string;
-}
 
 export function mapDteHintToTarget(dteHint: string | undefined): string | undefined {
   const normalized = dteHint?.toLowerCase().trim();
@@ -48,18 +37,7 @@ export function mapDteHintToTarget(dteHint: string | undefined): string | undefi
     return "25_to_45_days";
   }
 
-  switch (normalized) {
-    case "week":
-      return "7_to_14_days";
-    case "event_week":
-      return "0_to_7_days";
-    case "month":
-      return "25_to_45_days";
-    case "leaps":
-      return "180_plus_days";
-    default:
-      return undefined;
-  }
+  return undefined;
 }
 
 const COUNT_WORDS = "one two three four five six seven eight nine ten eleven twelve".split(" ");
@@ -91,6 +69,12 @@ export function keepExpiryNumber(dteHint: string): string {
   return `${low * 30 - 15}_to_${low * 30 + 15}_days`;
 }
 
+/** The slot source a cost basis is shown under. */
+export function costBasisSlotSource(from: ExtractedEntities["costBasisFrom"]): SlotSource {
+  if (from === "saved_position") return "memory";
+  return from === "earlier_turn" ? "prior_context" : "user";
+}
+
 function resolve<T>(
   userValue: T | undefined,
   prefValue: T | undefined,
@@ -103,7 +87,7 @@ function resolve<T>(
 
 export function resolvePortfolioSlots(
   entities: ExtractedEntities,
-  preferences: Preferences = {},
+  preferences: WorkflowPreferences = {},
 ): SlotResolution<PortfolioSlots> {
   const sources = {} as Record<keyof PortfolioSlots, SlotSource>;
   const defaultsUsed: string[] = [];
@@ -178,7 +162,7 @@ export function resolvePortfolioSlots(
 
 export function resolveOptionsScreenerSlots(
   entities: ExtractedEntities,
-  preferences: Preferences = {},
+  preferences: WorkflowPreferences = {},
 ): SlotResolution<OptionsScreenerSlots> {
   const sources = {} as Record<keyof OptionsScreenerSlots, SlotSource>;
   const defaultsUsed: string[] = [];
@@ -232,12 +216,7 @@ export function resolveOptionsScreenerSlots(
 
   if (entities.optionStrategy) sources.optionStrategy = "user";
   if (entities.costBasis !== undefined) {
-    sources.costBasis =
-      entities.costBasisFrom === "saved_position"
-        ? "memory"
-        : entities.costBasisFrom === "earlier_turn"
-          ? "prior_context"
-          : "user";
+    sources.costBasis = costBasisSlotSource(entities.costBasisFrom);
   }
   if (entities.shareQuantity !== undefined) sources.shareQuantity = "user";
   if (entities.catalystSymbols !== undefined) sources.catalystSymbols = "user";

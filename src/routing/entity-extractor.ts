@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../infra/escape-regexp.js";
 import { FINANCE_ACRONYM_DICTIONARY } from "./symbol-disambiguator.js";
 import type { ExtractedEntities } from "./types.js";
 
@@ -58,8 +59,6 @@ const COMMON_WORDS = new Set([
   "BOY",
   "DID",
   "GET",
-  "HAS",
-  "HIM",
   "OUT",
   "PUT",
   "RUN",
@@ -209,7 +208,7 @@ export function extractEntities(input: string): ExtractedEntities {
     symbols,
     budget: extractBudget(input),
     maxPremium: extractMaxPremium(input),
-    costBasis: extractCostBasis(input),
+    costBasis: extractCostBasisStatement(input)?.value,
     shareQuantity: extractShareQuantity(input),
     direction: extractDirection(input),
     riskProfile: extractRiskProfile(input),
@@ -372,7 +371,7 @@ function extractSymbols(input: string): string[] {
 }
 
 export function isCurrencyCodeUsage(input: string, symbol: string): boolean {
-  const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(symbol);
   return new RegExp(
     `\\b(?:average\\s+cost|avg\\s+cost|cost\\s+basis|entry\\s+price|currency|denominated|dollars?|per\\s+share|base\\s+currency|cash)\\b[^.?!]{0,80}\\b${escaped}\\b|\\b${escaped}\\b[^.?!]{0,40}\\b(?:currency|dollars?|cash|base\\s+currency)\\b`,
     "i",
@@ -452,10 +451,6 @@ function extractShareQuantity(input: string): number | undefined {
   if (!match) return undefined;
   const value = parseInt(match[1].replace(/,/g, ""), 10);
   return Number.isFinite(value) ? value : undefined;
-}
-
-function extractCostBasis(input: string): number | undefined {
-  return extractCostBasisStatement(input)?.value;
 }
 
 const TOTAL_BEFORE = /\b(?:total|overall|combined|aggregate)\s+$/i;

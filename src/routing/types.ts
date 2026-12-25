@@ -89,9 +89,6 @@ export interface PortfolioSlots {
   positionCount: number;
   maxSinglePositionPct: number;
   stockBondSplit?: StockBondSplit;
-  excludeSectors?: string[];
-  incomeVsGrowth?: string;
-  accountType?: string;
 }
 
 export interface OptionsScreenerSlots {
@@ -107,7 +104,6 @@ export interface OptionsScreenerSlots {
   costBasis?: number;
   shareQuantity?: number;
   catalystSymbols?: string[];
-  ivPreference?: string;
 }
 
 export interface CompareAssetsSlots {

@@ -30,7 +30,6 @@ export interface MemoryProvenance {
 }
 
 export interface ResolvedTurnContext {
-  userInput: string;
   priorTurns: RouterInputContext["priorTurns"];
   routeKind: RouterRouteKind;
   workflow?: Exclude<WorkflowType, "unclassified">;
@@ -62,7 +61,6 @@ export function buildResolvedTurnContext(
   ];
 
   return {
-    userInput: input.text,
     priorTurns: input.priorTurns,
     routeKind: output.routeKind,
     workflow: output.workflow,

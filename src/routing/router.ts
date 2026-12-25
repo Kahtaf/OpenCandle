@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../infra/escape-regexp.js";
 import { typedInput } from "../runtime/attached-input.js";
 import {
   carryProblem,
@@ -18,6 +19,7 @@ import {
   isDispatchableWorkflow,
   isRouteKind,
   isToolBundleName,
+  isWorkflowName,
   selectToolBundles,
   workflowRequiredSlots,
 } from "./route-manifest.js";
@@ -33,7 +35,7 @@ import type {
   RouterSlot,
   ToolBundleName,
 } from "./router-types.js";
-import { keepExpiryNumber, mapDteHintToTarget } from "./slot-resolver.js";
+import { costBasisSlotSource, keepExpiryNumber, mapDteHintToTarget } from "./slot-resolver.js";
 import { isSplitStatedInText } from "./split-grounding.js";
 import { isStatefulTrackingRequest } from "./stateful-intent.js";
 import { disambiguateSymbols } from "./symbol-disambiguator.js";
@@ -48,14 +50,6 @@ import type {
 } from "./types.js";
 import { optionUnderlying, workflowEntities } from "./workflow-entities.js";
 
-const VALID_WORKFLOWS: ReadonlyArray<Exclude<WorkflowType, "unclassified">> = [
-  "portfolio_builder",
-  "options_screener",
-  "compare_assets",
-  "single_asset_analysis",
-  "watchlist_or_tracking",
-  "general_finance_qa",
-];
 const VALID_SOURCES = new Set(["user", "preference", "default", "prior_context", "memory"]);
 const VALID_CONFIDENCE = new Set(["high", "medium", "low"]);
 
@@ -155,22 +149,11 @@ export function validateRouterOutput(raw: string): RouterOutput {
   }
   const routeKind: RouterRouteKind = rawRouteKind;
 
-  let workflow: RouterOutput["workflow"];
-  if (routeKind === "workflow_dispatch") {
-    if (
-      typeof obj.workflow !== "string" ||
-      !VALID_WORKFLOWS.includes(obj.workflow as Exclude<WorkflowType, "unclassified">)
-    ) {
-      throw new Error(
-        `workflow_dispatch requires a valid workflow; got ${JSON.stringify(obj.workflow)}`,
-      );
-    }
-    workflow = obj.workflow as Exclude<WorkflowType, "unclassified">;
-  } else if (
-    typeof obj.workflow === "string" &&
-    VALID_WORKFLOWS.includes(obj.workflow as Exclude<WorkflowType, "unclassified">)
-  ) {
-    workflow = obj.workflow as Exclude<WorkflowType, "unclassified">;
+  const workflow = isWorkflowName(obj.workflow) ? obj.workflow : undefined;
+  if (routeKind === "workflow_dispatch" && !workflow) {
+    throw new Error(
+      `workflow_dispatch requires a valid workflow; got ${JSON.stringify(obj.workflow)}`,
+    );
   }
 
   const entities = validateEntities(obj.entities);
@@ -295,10 +278,6 @@ function validStockBondSplit(raw: unknown): StockBondSplit | undefined {
 const isPositiveNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
 
-/**
- * The router's citation for its cost basis, or undefined when malformed. A
- * malformed citation drops only the citation (and so the basis), not the route.
- */
 /** A well-formed cost-basis source, or undefined. Also reads sources stored in the session. */
 export function parseCostBasisSource(raw: unknown): CostBasisSource | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
@@ -386,9 +365,6 @@ export function postProcessRouterOutput(
   const diagnostics: RouterDiagnostic[] = [...output.diagnostics];
   const symbolsAfterAmbiguousFilter = output.entities.symbols.filter(
     (symbol) => !isAmbiguousConceptUsage(text, symbol),
-  );
-  const droppedAmbiguousSymbols = output.entities.symbols.filter(
-    (symbol) => !symbolsAfterAmbiguousFilter.includes(symbol),
   );
   const userDteTarget =
     output.workflow === "options_screener" &&
@@ -542,7 +518,6 @@ export function postProcessRouterOutput(
       next = {
         ...next,
         entities: { ...next.entities, symbols: carriedSymbols },
-        diagnostics,
       };
     }
   }
@@ -575,7 +550,6 @@ export function postProcessRouterOutput(
                 },
               }
             : next.slots,
-        diagnostics,
       };
     }
   }
@@ -608,7 +582,6 @@ export function postProcessRouterOutput(
           symbols: orderedSymbols,
         },
         slots: syncSymbolListSlot(next.slots, orderedSymbols),
-        diagnostics,
       };
     }
 
@@ -632,7 +605,6 @@ export function postProcessRouterOutput(
             source: "prior_context",
           },
         },
-        diagnostics,
       };
     }
   }
@@ -672,7 +644,6 @@ export function postProcessRouterOutput(
             confidence: "high",
           },
         },
-        diagnostics,
       };
     }
   }
@@ -701,7 +672,6 @@ export function postProcessRouterOutput(
       preference_updates: next.preference_updates.filter(
         (update) => !echoedUpdates.includes(update),
       ),
-      diagnostics,
     };
   }
 
@@ -727,7 +697,6 @@ export function postProcessRouterOutput(
       },
       slots: removeSymbolSlots(next.slots),
       missing_required: [],
-      diagnostics,
     };
   }
 
@@ -752,7 +721,6 @@ export function postProcessRouterOutput(
           confidence: "high",
         },
       },
-      diagnostics,
     };
   }
 
@@ -786,20 +754,15 @@ export function postProcessRouterOutput(
         confidence: "high",
         source: "inferred",
       }),
-      diagnostics,
     };
   }
 
   if (
     next.workflow === "options_screener" &&
-    isExistingPositionOptionRequest(text, extracted) &&
+    extracted.optionStrategy !== undefined &&
     extracted.heldSymbol
   ) {
-    const trustedSymbols = mergeSymbols([extracted.heldSymbol], extracted.symbols);
-    const reorderedSymbols = [
-      extracted.heldSymbol,
-      ...trustedSymbols.filter((symbol) => symbol !== extracted.heldSymbol),
-    ];
+    const reorderedSymbols = mergeSymbols([extracted.heldSymbol], extracted.symbols);
     if (next.entities.symbols[0] !== extracted.heldSymbol) {
       diagnostics.push({
         code:
@@ -813,7 +776,7 @@ export function postProcessRouterOutput(
       inputContext?.portfolioPositions,
       extracted.heldSymbol,
     );
-    const optionStrategy = extracted.optionStrategy ?? next.entities.optionStrategy;
+    const optionStrategy = extracted.optionStrategy;
     next = {
       ...next,
       entities: {
@@ -837,7 +800,6 @@ export function postProcessRouterOutput(
               strategy: { value: optionStrategy, source: "user", confidence: "high" },
             }
           : next.slots,
-      diagnostics,
     };
   }
 
@@ -857,7 +819,6 @@ export function postProcessRouterOutput(
       workflow: "general_finance_qa",
       missing_required: [],
       slots: removeSymbolSlots(next.slots),
-      diagnostics,
     };
   }
 
@@ -886,7 +847,6 @@ export function postProcessRouterOutput(
         optionStrategy: undefined,
       },
       slots: assetChoice ? removeSymbolSlots(next.slots) : next.slots,
-      diagnostics,
     };
   }
 
@@ -900,7 +860,6 @@ export function postProcessRouterOutput(
     next = {
       ...next,
       routeKind: "agent_task",
-      diagnostics,
     };
   }
 
@@ -920,7 +879,6 @@ export function postProcessRouterOutput(
       ...next,
       routeKind: "workflow_dispatch",
       missing_required: [],
-      diagnostics,
     };
   }
 
@@ -942,8 +900,7 @@ export function postProcessRouterOutput(
         ...next.entities,
         symbols: filterCurrencyUnitSymbols(text, next.entities.symbols),
       },
-      slots: removeCurrencyUnitSymbolSlots(text, next.slots),
-      diagnostics,
+      slots: removeSymbolSlotTokens(next.slots, (token) => isCurrencyCodeUsage(text, token)),
     };
   }
 
@@ -955,43 +912,10 @@ export function postProcessRouterOutput(
     next = {
       ...next,
       routeKind: "workflow_dispatch",
-      diagnostics,
     };
   }
 
-  if (
-    next.workflow === "compare_assets" &&
-    next.entities.symbols.length < 2 &&
-    isExplicitMacroDataRequest(text)
-  ) {
-    diagnostics.push({
-      code: "compare_route_corrected_to_macro_task",
-      message: "macro/source acronyms were not explicit tickers",
-    });
-    next = {
-      ...next,
-      routeKind: "agent_task",
-      workflow: "general_finance_qa",
-      missing_required: [],
-      slots: removeSymbolSlots(next.slots),
-      diagnostics,
-    };
-  }
-
-  if (next.workflow === "compare_assets" && isPortfolioEvaluationRequest(text)) {
-    diagnostics.push({
-      code: "portfolio_evaluation_corrected_to_agent_task",
-      message:
-        "existing portfolio/allocation risk review should not be reduced to asset comparison",
-    });
-    next = {
-      ...next,
-      routeKind: "agent_task",
-      workflow: "general_finance_qa",
-      missing_required: [],
-      diagnostics,
-    };
-  }
+  next = withMacroCompareCorrected(next, text, diagnostics);
 
   if (
     next.routeKind === "agent_task" &&
@@ -1006,7 +930,6 @@ export function postProcessRouterOutput(
     next = {
       ...next,
       workflow: "general_finance_qa",
-      diagnostics,
     };
   }
 
@@ -1021,22 +944,23 @@ export function postProcessRouterOutput(
       routeKind: "agent_task",
       workflow: "general_finance_qa",
       missing_required: [],
-      diagnostics,
     };
   }
 
-  if (next.workflow === "portfolio_builder" && isPortfolioEvaluationRequest(text)) {
+  if (
+    (next.workflow === "compare_assets" || next.workflow === "portfolio_builder") &&
+    isPortfolioEvaluationRequest(text)
+  ) {
     diagnostics.push({
       code: "portfolio_evaluation_corrected_to_agent_task",
       message:
-        "existing portfolio/allocation evaluation does not require portfolio-construction budget",
+        "existing portfolio/allocation evaluation is neither asset comparison nor portfolio construction",
     });
     next = {
       ...next,
       routeKind: "agent_task",
       workflow: "general_finance_qa",
       missing_required: [],
-      diagnostics,
     };
   }
 
@@ -1055,7 +979,6 @@ export function postProcessRouterOutput(
       routeKind: "workflow_dispatch",
       workflow: "compare_assets",
       missing_required: [],
-      diagnostics,
     };
   }
 
@@ -1067,12 +990,12 @@ export function postProcessRouterOutput(
     next = {
       ...next,
       workflow: "general_finance_qa",
-      diagnostics,
     };
   }
 
   const disambiguated = disambiguateSymbols(next.entities.symbols, text);
   if (disambiguated.dropped.length > 0) {
+    const droppedTokens = new Set(disambiguated.dropped.map((drop) => drop.token.toUpperCase()));
     for (const drop of disambiguated.dropped) {
       diagnostics.push({
         code: "symbol_dropped",
@@ -1091,33 +1014,11 @@ export function postProcessRouterOutput(
         ...next.entities,
         symbols: disambiguated.kept,
       },
-      slots: removeDroppedSymbolSlots(
-        next.slots,
-        disambiguated.dropped.map((drop) => drop.token),
-      ),
-      diagnostics,
+      slots: removeSymbolSlotTokens(next.slots, (token) => droppedTokens.has(token)),
     };
   }
 
-  if (
-    next.workflow === "compare_assets" &&
-    (disambiguated.dropped.length > 0 || droppedAmbiguousSymbols.length > 0) &&
-    next.entities.symbols.length < 2 &&
-    isExplicitMacroDataRequest(text)
-  ) {
-    diagnostics.push({
-      code: "compare_route_corrected_to_macro_task",
-      message: "macro/source acronyms were not explicit tickers",
-    });
-    next = {
-      ...next,
-      routeKind: "agent_task",
-      workflow: "general_finance_qa",
-      missing_required: [],
-      slots: removeSymbolSlots(next.slots),
-      diagnostics,
-    };
-  }
+  next = withMacroCompareCorrected(next, text, diagnostics);
 
   if (
     next.routeKind !== "clarification" &&
@@ -1133,7 +1034,6 @@ export function postProcessRouterOutput(
       ...next,
       routeKind: "clarification",
       missing_required: ["symbol"],
-      diagnostics,
     };
   }
 
@@ -1154,7 +1054,6 @@ export function postProcessRouterOutput(
       ...next,
       routeKind: "clarification",
       missing_required: missingRequired,
-      diagnostics,
     };
   }
 
@@ -1193,6 +1092,32 @@ export function postProcessRouterOutput(
   });
 }
 
+/** Moves a comparison left with fewer than two symbols to a macro task when the text asks for macro data. */
+function withMacroCompareCorrected(
+  output: RouterOutput,
+  text: string,
+  diagnostics: RouterDiagnostic[],
+): RouterOutput {
+  if (
+    output.workflow !== "compare_assets" ||
+    output.entities.symbols.length >= 2 ||
+    !isExplicitMacroDataRequest(text)
+  ) {
+    return output;
+  }
+  diagnostics.push({
+    code: "compare_route_corrected_to_macro_task",
+    message: "macro/source acronyms were not explicit tickers",
+  });
+  return {
+    ...output,
+    routeKind: "agent_task",
+    workflow: "general_finance_qa",
+    missing_required: [],
+    slots: removeSymbolSlots(output.slots),
+  };
+}
+
 function isExplicitMacroDataRequest(text: string): boolean {
   return /\b(?:get_economic_data|fred|cpi|inflation|fed\s+funds?|unemployment|gdp|macro|fear\s*(?:&|and)\s*greed)\b/i.test(
     text,
@@ -1222,10 +1147,6 @@ function isForwardLookingMacroContextRequest(text: string): boolean {
       text,
     )
   );
-}
-
-function isCoveredCallRequest(text: string): boolean {
-  return /\bcovered\s+calls?\b/i.test(text);
 }
 
 function isUnresolvedInstrumentReference(text: string): boolean {
@@ -1267,9 +1188,10 @@ function filterCurrencyUnitSymbols(text: string, symbols: string[]): string[] {
   return symbols.filter((symbol) => !isCurrencyCodeUsage(text, symbol));
 }
 
-function removeCurrencyUnitSymbolSlots(
-  text: string,
+/** Removes each `symbol`/`symbols` slot token (upper-cased) that `drops` matches, and a slot left empty. */
+function removeSymbolSlotTokens(
   slots: Record<string, RouterSlot>,
+  drops: (token: string) => boolean,
 ): Record<string, RouterSlot> {
   const next = { ...slots };
   for (const key of ["symbol", "symbols"]) {
@@ -1277,13 +1199,13 @@ function removeCurrencyUnitSymbolSlots(
     if (!slot) continue;
     if (Array.isArray(slot.value)) {
       const value = slot.value.filter(
-        (item) => typeof item !== "string" || !isCurrencyCodeUsage(text, item.toUpperCase()),
+        (item) => typeof item !== "string" || !drops(item.toUpperCase()),
       );
       if (value.length === 0) delete next[key];
       else next[key] = { ...slot, value };
       continue;
     }
-    if (typeof slot.value === "string" && isCurrencyCodeUsage(text, slot.value.toUpperCase())) {
+    if (typeof slot.value === "string" && drops(slot.value.toUpperCase())) {
       delete next[key];
     }
   }
@@ -1319,10 +1241,6 @@ function isSpecializedSingleAssetPolicyRequest(text: string): boolean {
     /\b(?:sentiment|mood|reddit|twitter|x\/twitter)\b/.test(lower) ||
     /\b(?:filing|10-k|10-q|8-k|sec)\b/.test(lower)
   );
-}
-
-function isExistingPositionOptionRequest(text: string, extracted: ExtractedEntities): boolean {
-  return isCoveredCallRequest(text) || extracted.optionStrategy !== undefined;
 }
 
 function isOptionsEducationOrSuitabilityRequest(text: string): boolean {
@@ -1399,18 +1317,11 @@ function isSpecificOptionContractSelectionRequest(text: string): boolean {
 }
 
 function mergeSymbols(primary: string[], secondary: string[]): string[] {
-  const merged: string[] = [];
-  for (const symbol of [...primary, ...secondary]) {
-    if (!merged.includes(symbol)) merged.push(symbol);
-  }
-  return merged;
+  return [...new Set([...primary, ...secondary])];
 }
 
-function mergeStringArrays(primary?: string[], secondary?: string[]): string[] | undefined {
-  const merged: string[] = [];
-  for (const value of [...(primary ?? []), ...(secondary ?? [])]) {
-    if (!merged.includes(value)) merged.push(value);
-  }
+function mergeStringArrays(primary: string[] = [], secondary: string[] = []): string[] | undefined {
+  const merged = mergeSymbols(primary, secondary);
   return merged.length > 0 ? merged : undefined;
 }
 
@@ -1530,13 +1441,6 @@ function canonicalizeAssetScopeVocabulary(output: RouterOutput): RouterOutput {
       },
     };
   }
-  const entityCanonical = canonicalAssetScope(next.entities.assetScope);
-  if (entityCanonical) {
-    next = {
-      ...next,
-      entities: { ...next.entities, assetScope: entityCanonical },
-    };
-  }
   if (
     next.preference_updates.some(
       (update) => update.key === "asset_scope" && canonicalAssetScope(update.value),
@@ -1636,8 +1540,6 @@ type ResolvedCostBasis = {
   costBasis: number | undefined;
   /** Set when the basis is the saved position's, or one the user stated on an earlier turn. */
   from?: ExtractedEntities["costBasisFrom"];
-  /** A basis was read and failed its check, so nothing may stand in for it. */
-  dropped: boolean;
   /** For a basis the user stated: the holding and the words it was cited from. */
   citation?: CostBasisCitation;
 };
@@ -1700,7 +1602,7 @@ function withCheckedCostBasis(
       next.workflow === "options_screener" &&
       extracted.heldSymbol !== undefined &&
       extracted.heldSymbol === targetSymbol &&
-      isExistingPositionOptionRequest(text, extracted),
+      extracted.optionStrategy !== undefined,
     diagnostics,
   });
   const settled: ExtractedEntities = {
@@ -1761,7 +1663,7 @@ function resolveCostBasis({
       message: `dropped ${by} cost basis ${value}: ${problem}`,
       ...(source && by === "router" ? { details: { costBasisSource: source } } : {}),
     });
-    return { costBasis: undefined, dropped: true };
+    return { costBasis: undefined };
   };
   const savedBasis =
     targetSymbol === undefined
@@ -1775,7 +1677,7 @@ function resolveCostBasis({
     savedBasisStands(savedBasis, turns, targetSymbol, knownSymbols);
 
   if (modelCostBasis === undefined) {
-    if (targetSymbol === undefined) return { costBasis: undefined, dropped: false };
+    if (targetSymbol === undefined) return { costBasis: undefined };
     const statement = extractCostBasisStatement(turns[currentTurn].text);
     if (statement !== undefined) {
       const read: CostBasisSource = { turn: currentTurn, span: statement.span, kind: "per_share" };
@@ -1789,16 +1691,15 @@ function resolveCostBasis({
       if (problem !== undefined) return drop(statement.value, problem, "extracted");
       return {
         costBasis: statement.value,
-        dropped: false,
         citation: { symbol: targetSymbol, text: turns[currentTurn].text, source: read },
       };
     }
     const carried = carryCostBasis(latest, targetSymbol, knownSymbols, turns, diagnostics);
     if (carried !== undefined) return carried;
     if (savedFill && savedBasis !== undefined && savedStands(savedBasis)) {
-      return { costBasis: savedBasis, from: "saved_position", dropped: false };
+      return { costBasis: savedBasis, from: "saved_position" };
     }
-    return { costBasis: undefined, dropped: false };
+    return { costBasis: undefined };
   }
   if (targetSymbol === undefined) return drop(modelCostBasis, "no holding to check it against");
   if (!Number.isFinite(modelCostBasis) || modelCostBasis <= 0) {
@@ -1810,7 +1711,7 @@ function resolveCostBasis({
       : undefined;
   if (source?.turn === currentTurn && currentProblem === undefined) {
     const citation = { symbol: targetSymbol, text: turns[currentTurn].text, source };
-    return { costBasis: modelCostBasis, dropped: false, citation };
+    return { costBasis: modelCostBasis, citation };
   }
   const why =
     currentProblem ??
@@ -1828,21 +1729,13 @@ function resolveCostBasis({
     );
   }
   if (savedStands(modelCostBasis)) {
-    return { costBasis: savedBasis, from: "saved_position", dropped: false };
+    return { costBasis: savedBasis, from: "saved_position" };
   }
   return drop(modelCostBasis, `${why}, and no basis was stated for ${targetSymbol} earlier`);
 }
 
 function sameAmount(expected: number, value: number): boolean {
   return Math.abs(expected - value) <= expected * 0.005;
-}
-
-function rememberedCitation(latest: RememberedCostBasis): CostBasisCitation {
-  return {
-    symbol: latest.symbol,
-    text: latest.userTurns[latest.source.turn],
-    source: latest.source,
-  };
 }
 
 /**
@@ -1884,8 +1777,11 @@ function carryCostBasis(
   return {
     costBasis: latest.costBasis,
     from: "earlier_turn",
-    dropped: false,
-    citation: rememberedCitation(latest),
+    citation: {
+      symbol: latest.symbol,
+      text: latest.userTurns[latest.source.turn],
+      source: latest.source,
+    },
   };
 }
 
@@ -1912,12 +1808,7 @@ function costBasisSlotAgreeing(
     cost_basis: {
       ...slot,
       value: entities.costBasis,
-      source:
-        entities.costBasisFrom === "saved_position"
-          ? "memory"
-          : entities.costBasisFrom === "earlier_turn"
-            ? "prior_context"
-            : "user",
+      source: costBasisSlotSource(entities.costBasisFrom),
     },
   };
 }
@@ -1985,10 +1876,6 @@ function ensurePreferenceUpdate(
   return [...updates, update];
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function validatePreferenceUpdates(raw: unknown): RouterPreferenceUpdate[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) {
@@ -2028,36 +1915,6 @@ function validatePreferenceUpdates(raw: unknown): RouterPreferenceUpdate[] {
 function validateToolBundles(raw: unknown): ToolBundleName[] {
   const bundles = validateStringArray(raw, "tool_bundles");
   return bundles.filter(isToolBundleName);
-}
-
-function removeDroppedSymbolSlots(
-  slots: Record<string, RouterSlot>,
-  droppedTokens: string[],
-): Record<string, RouterSlot> {
-  if (droppedTokens.length === 0) return slots;
-  const dropped = new Set(droppedTokens.map((token) => token.toUpperCase()));
-  const next = { ...slots };
-
-  for (const key of ["symbol", "symbols"]) {
-    const slot = next[key];
-    if (!slot) continue;
-    if (Array.isArray(slot.value)) {
-      const value = slot.value.filter(
-        (item) => typeof item !== "string" || !dropped.has(item.toUpperCase()),
-      );
-      if (value.length === 0) {
-        delete next[key];
-      } else {
-        next[key] = { ...slot, value };
-      }
-      continue;
-    }
-    if (typeof slot.value === "string" && dropped.has(slot.value.toUpperCase())) {
-      delete next[key];
-    }
-  }
-
-  return next;
 }
 
 function validateDiagnostics(raw: unknown): RouterDiagnostic[] {
