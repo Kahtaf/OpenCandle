@@ -46,7 +46,6 @@ import type {
   PreferenceAppliesTo,
   SlotSource,
   StockBondSplit,
-  WorkflowType,
 } from "./types.js";
 import { optionUnderlying, workflowEntities } from "./workflow-entities.js";
 
