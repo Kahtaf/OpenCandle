@@ -28,7 +28,6 @@ function currentWeek(): string {
 }
 
 function budgetPath(): string {
-  // The obsolete monthly meter is deliberately not read or migrated.
   return resolveOpenCandlePath("lse-v3-usage.json");
 }
 

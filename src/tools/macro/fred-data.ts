@@ -54,7 +54,6 @@ export const fredDataTool: AgentTool<
       const current = latest ? `Latest: ${latest.value} (${latest.date})` : "No data";
       const derived = formatDerivedChange(series);
 
-      // Show last 10 observations
       const recent = series.observations.slice(-10);
       const table = recent.map((o) => `${o.date}: ${o.value}`).join("\n");
 

@@ -1126,9 +1126,9 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
     }
   }
 
-  // If still failing, fall back to stealth browser (bypasses TLS fingerprinting)
+  // If still failing, fall back to yahoo-finance2
   if (!res?.ok) {
-    let browserError: unknown;
+    let fallbackError: unknown;
     try {
       const fallbackData = await fetchOptionsViaYahooFinance2(symbol, expiration);
       if (fallbackData) {
@@ -1139,22 +1139,22 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
     } catch (error) {
       // The fallback did answer; this is about the symbol, not a failed fetch.
       if (error instanceof InvalidSymbolError || error instanceof SymbolDataError) throw error;
-      browserError = error;
+      fallbackError = error;
     }
     // All fetches failed — try stale cache before giving up
     const stale = cache.getStale<OptionsChain>(cacheKey, STALE_LIMIT.OPTIONS_CHAIN);
     if (stale) return withCurrentOptionsQuoteStatus(stale.value);
     if (res) {
       const message = `Yahoo Finance options: HTTP ${res.status}`;
-      if (browserError instanceof Error) {
-        throw new Error(`${message}; yahoo-finance2 fallback failed: ${browserError.message}`);
+      if (fallbackError instanceof Error) {
+        throw new Error(`${message}; yahoo-finance2 fallback failed: ${fallbackError.message}`);
       }
       throw new Error(message);
     }
-    if (browserError instanceof Error) {
+    if (fallbackError instanceof Error) {
       const message =
         fetchError instanceof Error ? fetchError.message : "Yahoo Finance options: fetch failed";
-      throw new Error(`${message}; yahoo-finance2 fallback failed: ${browserError.message}`);
+      throw new Error(`${message}; yahoo-finance2 fallback failed: ${fallbackError.message}`);
     }
     throw fetchError instanceof Error
       ? fetchError

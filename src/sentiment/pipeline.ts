@@ -28,10 +28,8 @@ export class SentimentPipeline {
     const priorSeries = this.store.getTimeSeries(query, { days: 30, bucketHours: 24 });
     const hadPriorData = priorSeries.length >= 2;
 
-    // Score all records
     const scored = scoreRecords(records);
 
-    // Insert into store
     this.store.insert(scored);
 
     // Compute trend from historical data (only if we had prior data)
@@ -43,7 +41,6 @@ export class SentimentPipeline {
       }
     }
 
-    // Compute divergence from fresh records
     let divergence: DivergenceResult | null = null;
     const sourceGroups = groupBySource(scored);
     const sourceStats: {

@@ -44,8 +44,6 @@ export async function getSubredditPosts(
   }
 }
 
-// ── Comment fetching ────────────────────────────────────
-
 export interface RedditComment {
   id: string;
   body: string;
@@ -71,8 +69,6 @@ export async function getPostComments(
   cache.set(cacheKey, comments, COMMENT_TTL);
   return comments;
 }
-
-// ── Sentiment scoring ───────────────────────────────────
 
 export function scoreSentiment(posts: Array<{ title: string }>): {
   score: number;

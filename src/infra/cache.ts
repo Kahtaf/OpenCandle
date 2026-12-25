@@ -94,10 +94,8 @@ export class Cache {
   }
 }
 
-// Shared cache instance
 export const cache = new Cache();
 
-// Default TTLs
 export const TTL = {
   QUOTE: 60_000, // 1 minute
   HISTORY: 3_600_000, // 1 hour

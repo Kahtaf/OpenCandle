@@ -41,9 +41,7 @@ export function registerAskUserTool(pi: ExtensionAPI, askUserHandler?: AskUserHa
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const { question, question_type: questionType } = params;
 
-      // Preserve the pre-refactor error message for the specific misuse case
-      // where the model asks a select question with no options — this is a
-      // model/caller bug, not a cancellation.
+      // A select question with no options is a model/caller bug, not a cancellation.
       if (questionType === "select" && (!params.options || params.options.length === 0)) {
         return {
           content: [

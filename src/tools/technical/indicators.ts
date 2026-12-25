@@ -6,8 +6,6 @@ import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
 import { formatMoney } from "../formatting.js";
 
-// --- Volume-based indicators ---
-
 export function computeOBV(bars: OHLCV[]): number[] {
   const obv: number[] = [0];
   for (let i = 1; i < bars.length; i++) {
@@ -141,8 +139,6 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
     };
   },
 };
-
-// --- Indicator computations (all pure functions) ---
 
 export function computeSMA(data: number[], period: number): number[] {
   const result: number[] = [];

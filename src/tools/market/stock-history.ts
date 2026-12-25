@@ -322,7 +322,6 @@ export const stockHistoryTool: AgentTool<typeof params, OHLCV[] | StaleStockHist
       ...(result.stale ? [`Data status: Stale cache. ${formatAsOfLine(freshness)}`] : []),
     ];
 
-    // Include last 10 bars as sample
     const recent = bars.slice(-10);
     const table = recent
       .map(

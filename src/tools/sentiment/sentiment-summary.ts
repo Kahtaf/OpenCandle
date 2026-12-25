@@ -170,7 +170,6 @@ export function createSentimentSummaryTool(
         fetchFinnhub(),
       ]);
 
-      // Process Web
       if (webResult.status === "fulfilled" && webResult.value.status === "ok") {
         const records = webAdapter.mapToRecords(webResult.value.data, args.query);
         allRecords.push(...records);
@@ -222,7 +221,6 @@ export function createSentimentSummaryTool(
 
       const summaryWarnings = warnings.map(stripOpenCandleControlLines);
 
-      // Score and index through pipeline
       const pipeline = getSentimentPipeline();
       const result = await pipeline.processRecords(allRecords, args.query);
       const insight =
@@ -291,7 +289,6 @@ export function createSentimentSummaryTool(
         "Source-coverage risk: sentiment can be noisy and missing sources can skew the signal; treat this as supporting evidence, not a standalone buy/sell input.",
       );
 
-      // Divergence
       if (result.divergence?.detected) {
         lines.push("");
         lines.push(result.divergence.message);
@@ -300,7 +297,6 @@ export function createSentimentSummaryTool(
         lines.push(result.divergence.message);
       }
 
-      // Trend
       if (result.trend && result.trend.length > 0) {
         const t = result.trend[0];
         lines.push("");

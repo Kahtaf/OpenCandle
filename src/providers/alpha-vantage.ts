@@ -143,8 +143,7 @@ export async function getEarnings(symbol: string, apiKey: string): Promise<Earni
 }
 
 export async function getFinancials(symbol: string, apiKey: string): Promise<FinancialStatement[]> {
-  // v2: statements carry epsCurrency; older cached rows would label EPS in the statement currency.
-  const cacheKey = `av:financials:v2:${symbol}`;
+  const cacheKey = `av:financials:${symbol}`;
   const cached = cache.get<FinancialStatement[]>(cacheKey);
   if (cached) return cached;
 

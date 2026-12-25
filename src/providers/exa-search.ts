@@ -14,10 +14,6 @@ const CONTEXT_MAX_CHARS = 1_000;
 
 let requestIdCounter = 0;
 
-// ---------------------------------------------------------------------------
-// Freshness helpers
-// ---------------------------------------------------------------------------
-
 function freshnessToMs(freshness: WebSearchOpts["freshness"]): number {
   switch (freshness) {
     case "hours":
@@ -47,10 +43,6 @@ function enrichQueryForMcp(query: string, freshness: WebSearchOpts["freshness"])
 function startPublishedDate(freshness: WebSearchOpts["freshness"]): string {
   return new Date(Date.now() - freshnessToMs(freshness)).toISOString();
 }
-
-// ---------------------------------------------------------------------------
-// MCP response parsing
-// ---------------------------------------------------------------------------
 
 interface McpRpcResponse {
   result?: {
@@ -125,10 +117,6 @@ function parseMcpResultBlocks(text: string): ParsedResult[] {
   return results;
 }
 
-// ---------------------------------------------------------------------------
-// Direct API response mapping
-// ---------------------------------------------------------------------------
-
 interface ExaApiResult {
   title?: string;
   url?: string;
@@ -153,10 +141,6 @@ function mapApiResults(results: ExaApiResult[]): ParsedResult[] {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Freshness post-filter
-// ---------------------------------------------------------------------------
-
 function filterByFreshness(
   results: ParsedResult[],
   freshness: WebSearchOpts["freshness"],
@@ -168,10 +152,6 @@ function filterByFreshness(
     return !Number.isNaN(pubTime) && pubTime >= cutoff;
   });
 }
-
-// ---------------------------------------------------------------------------
-// Common helpers
-// ---------------------------------------------------------------------------
 
 function extractDomain(url: string): string {
   try {
@@ -198,10 +178,6 @@ function toWebSearchResults(
 function exaCacheKey(query: string, opts: WebSearchOpts): string {
   return `web:exa:${query}:${opts.category}:${opts.freshness}:${opts.limit}`;
 }
-
-// ---------------------------------------------------------------------------
-// MCP path
-// ---------------------------------------------------------------------------
 
 async function exaMcpSearch(query: string, opts: WebSearchOpts): Promise<WebSearchEnvelope> {
   const enrichedQuery = `${enrichQueryForMcp(query, opts.freshness)}${opts.category === "news" ? " category:news" : ""}`;
@@ -285,10 +261,6 @@ async function exaMcpSearch(query: string, opts: WebSearchOpts): Promise<WebSear
   };
 }
 
-// ---------------------------------------------------------------------------
-// Direct API path
-// ---------------------------------------------------------------------------
-
 async function exaApiSearch(
   query: string,
   opts: WebSearchOpts,
@@ -335,10 +307,6 @@ async function exaApiSearch(
     provider: "exa",
   };
 }
-
-// ---------------------------------------------------------------------------
-// Public entry point
-// ---------------------------------------------------------------------------
 
 export async function exaSearch(query: string, opts: WebSearchOpts): Promise<WebSearchEnvelope> {
   const key = exaCacheKey(query, opts);

@@ -67,14 +67,8 @@ export async function getSeries(
     cache.set(cacheKey, result, TTL.MACRO);
     return result;
   } catch (error) {
-    // FRED historically returns 400 with a body like "Bad Request. The value
-    // for variable api_key is not registered..." when the key is invalid. A
-    // separate 400 can also indicate a bad series_id, which is NOT a credential
-    // problem. We only reclassify as credential-related on 401/403 here to
-    // avoid surfacing a `/connect` prompt when the user's real mistake is a
-    // typo in a series id. Bad-FRED-key users will still see the raw error
-    // message in v1; a body-string check can be added later if this becomes a
-    // reported friction.
+    // FRED answers 400 both for a bad key and for a bad series id, so only
+    // 401/403 count as credential errors.
     if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
       throw new ProviderCredentialError("fred", "stale", error.status);
     }

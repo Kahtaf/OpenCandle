@@ -81,7 +81,6 @@ export function createRedditSentimentTool(
         );
       }
 
-      // Determine subreddits to search
       let subreddits: string[];
       if (args.subreddits && args.subreddits.length > 0) {
         subreddits = args.subreddits;
@@ -200,7 +199,6 @@ export function createRedditSentimentTool(
       );
       const queryTerms = args.query ? sentimentQueryTerms(args.query) : null;
 
-      // Topic filtering
       if (queryTerms) {
         allRecords = allRecords.filter((record) => recordMatchesSentimentQuery(record, queryTerms));
       }
@@ -240,7 +238,6 @@ export function createRedditSentimentTool(
         }
       }
 
-      // Process through pipeline
       const pipeline = getSentimentPipeline();
       const pipelineResult = await pipeline.processRecords(
         allRecords,

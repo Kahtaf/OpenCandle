@@ -1,12 +1,9 @@
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
+import { BEARISH_TERMS, BULLISH_TERMS, matchTerms } from "../sentiment/keywords.js";
 import type { TwitterSentimentResult, TwitterTweet } from "../types/sentiment.js";
 import { topCashtagMentions } from "./social-mentions.js";
 import { searchTweets } from "./twitter-cli.js";
-
-// ── Sentiment scoring ────────────────────────────────────
-
-import { BEARISH_TERMS, BULLISH_TERMS, matchTerms } from "../sentiment/keywords.js";
 
 export function scoreTwitterSentiment(
   tweets: Array<{ text: string; likes: number; retweets: number }>,
@@ -35,14 +32,10 @@ export function scoreTwitterSentiment(
   };
 }
 
-// ── Query normalization ──────────────────────────────────
-
 export function normalizeQuery(query: string): string {
   if (/^[A-Z]{1,5}$/.test(query)) return `$${query}`;
   return query;
 }
-
-// ── Main provider function ───────────────────────────────
 
 export async function getTwitterSentiment(
   query: string,
