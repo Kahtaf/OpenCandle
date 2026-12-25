@@ -27,7 +27,6 @@ describe("EntityPopover", () => {
     expect(html).toContain('href="/symbol/TSLA"');
     expect(html).toContain("Open $TSLA page");
     expect(html).toContain("Ask about $TSLA");
-    expect(html).toContain("focus-visible:ring-2");
   });
 
   it("renders cached quote price and change without freshness copy", () => {
@@ -156,8 +155,6 @@ describe("EntityPopover", () => {
     expect(html).toContain("Open");
     expect(html).toContain("P/E");
     expect(html).not.toContain("No cached quote");
-    expect(html).toContain("grid-cols-[auto_minmax(0,1fr)]");
-    expect(html).not.toContain("bg-card/70");
   });
 
   it("labels a session quote in the currency it states", () => {

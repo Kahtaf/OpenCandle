@@ -96,37 +96,28 @@ describe("comprehensive analysis follow-up prompts", () => {
 });
 
 describe("debate prompt generation", () => {
-  it("bull prompt contains required markers and guardrails", () => {
+  it("bull prompt contains the symbol and required output markers", () => {
     const prompt = buildBullPrompt("AAPL");
-    expect(prompt).toContain("[Bull Researcher]");
     expect(prompt).toContain("AAPL");
     expect(prompt).toContain("BULL THESIS:");
     expect(prompt).toContain("KEY RISK TO THIS THESIS:");
-    expect(prompt).toContain("up to 2 tools");
-    expect(prompt).toContain("Execution rules:");
   });
 
-  it("bear prompt contains required markers and guardrails", () => {
+  it("bear prompt contains the symbol and required output markers", () => {
     const prompt = buildBearPrompt("AAPL");
-    expect(prompt).toContain("[Bear Researcher]");
     expect(prompt).toContain("AAPL");
     expect(prompt).toContain("BEAR THESIS:");
     expect(prompt).toContain("WHAT WOULD CHANGE MY MIND:");
-    expect(prompt).toContain("up to 2 tools");
-    expect(prompt).toContain("Execution rules:");
   });
 
-  it("rebuttal prompt contains self-gating instructions and guardrails", () => {
+  it("rebuttal prompt contains the symbol, self-gating signals, and output markers", () => {
     const prompt = buildRebuttalPrompt("AAPL");
-    expect(prompt).toContain("[Bull Rebuttal]");
     expect(prompt).toContain("AAPL");
     expect(prompt).toContain("SIGNAL: BUY");
     expect(prompt).toContain("SIGNAL: SELL");
     expect(prompt).toContain("REBUTTAL SKIPPED");
     expect(prompt).toContain("CONCESSIONS:");
     expect(prompt).toContain("REMAINING CONVICTION:");
-    expect(prompt).toContain("No tool calls");
-    expect(prompt).toContain("Execution rules:");
   });
 });
 

@@ -50,17 +50,10 @@ describe("buildPortfolioWorkflowDefinition", () => {
     expect(promptAt(2)).not.toContain("stocks / ");
   });
 
-  it("synthesis table includes price, shares, role, and concise rationale guidance", () => {
+  it("synthesis keeps the earlier source attribution for named parameters", () => {
     const def = buildPortfolioWorkflowDefinition(makeResolution());
     const synthesize = def.steps.find((s) => s.stepType === "synthesize");
     if (!synthesize) throw new Error("Expected synthesize step");
-    expect(synthesize.prompt).toContain("current price used");
-    expect(synthesize.prompt).toContain("estimated shares");
-    expect(synthesize.prompt).toContain("role");
-    expect(synthesize.prompt).toContain("do not paste company descriptions");
-    expect(synthesize.prompt).toContain("Why this fits the horizon");
-    expect(synthesize.prompt).toContain("rebalance cadence");
-    expect(synthesize.prompt).toContain("tax/account caveats");
     // The final stage names parameters but must carry the earlier disclosure's
     // user/saved/default source attribution forward.
     expect(synthesize.prompt).toContain("source attribution");

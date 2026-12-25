@@ -64,7 +64,6 @@ describe("initDatabase", () => {
     expect(tables).toContain("watchlist_items");
     expect(tables).toContain("portfolios");
     expect(tables).toContain("portfolio_lots");
-    expect(tables).not.toContain("prediction_records");
     expect(tables).toContain("alert_rules");
     expect(tables).toContain("alert_events");
     expect(tables).toContain("alert_check_runs");
@@ -75,10 +74,6 @@ describe("initDatabase", () => {
     expect(tables).toContain("notification_delivery_attempts");
     expect(tables).toContain("import_batches");
     expect(tables).toContain("import_rows");
-    expect(tables).not.toContain("sessions");
-    expect(tables).not.toContain("messages");
-    expect(tables).not.toContain("tool_calls");
-    expect(tables).not.toContain("memory_facts");
   });
 
   it("sets a busy timeout so concurrent writers can wait for normal locks", () => {

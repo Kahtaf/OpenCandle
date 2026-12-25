@@ -41,23 +41,12 @@ describe("registerTools", () => {
 
     const toolA = makeTool("duplicate_check_tool");
     registerTools(pi, [toolA]);
+    expect(warnSpy).not.toHaveBeenCalled();
     registerTools(pi, [toolA]);
 
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('"duplicate_check_tool" already registered'),
     );
-    warnSpy.mockRestore();
-  });
-
-  it("does not warn for unique tool names", () => {
-    const pi = makePi();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const tool = makeTool("unique_tool_abc");
-    registerTools(pi, [tool]);
-
-    const calls = warnSpy.mock.calls.filter((c) => String(c[0]).includes("unique_tool_abc"));
-    expect(calls).toHaveLength(0);
     warnSpy.mockRestore();
   });
 });
@@ -82,22 +71,10 @@ describe("createTool", () => {
     expect(tool.execute).toBeInstanceOf(Function);
   });
 
-  it("rejects camelCase name", () => {
+  it.each(["twitterSentiment", "sentiment_twitter"])("rejects invalid name %s", (name) => {
     expect(() =>
       createTool({
-        name: "twitterSentiment",
-        label: "Twitter",
-        description: "desc",
-        parameters: Type.Object({}),
-        execute: async () => ({ content: [{ type: "text" as const, text: "" }], details: {} }),
-      }),
-    ).toThrow(/must be snake_case and start with a verb prefix/);
-  });
-
-  it("rejects name without verb prefix", () => {
-    expect(() =>
-      createTool({
-        name: "sentiment_twitter",
+        name,
         label: "Twitter",
         description: "desc",
         parameters: Type.Object({}),

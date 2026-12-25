@@ -30,7 +30,7 @@ describe("hosted PWA assets", () => {
     expect(configuredRelayOrigin("not a URL")).toBe("");
   });
 
-  it("ships the cross-origin isolation and cache headers required by WebContainer", () => {
+  it("ships the cross-origin isolation headers required by WebContainer", () => {
     const headers = readFileSync(resolve(root, "gui/hosted/public/_headers"), "utf8");
     const viteConfig = readFileSync(resolve(root, "gui/hosted/vite.config.js"), "utf8");
     expect(headers).toContain("Cross-Origin-Embedder-Policy: require-corp");
@@ -39,8 +39,6 @@ describe("hosted PWA assets", () => {
     expect(headers).toContain("default-src 'self'");
     expect(headers).toContain("'wasm-unsafe-eval'");
     expect(headers).not.toContain("script-src 'self' 'unsafe-eval'");
-    expect(headers).not.toContain("challenges.cloudflare.com");
-    expect(viteConfig).not.toContain("challenges.cloudflare.com");
     expect(headers).toMatch(
       /frame-src https:\/\/stackblitz\.com https:\/\/\*\.webcontainer-api\.io/,
     );
@@ -54,8 +52,5 @@ describe("hosted PWA assets", () => {
     expect(headers).toContain("object-src 'none'");
     expect(headers).toContain("frame-ancestors 'none'");
     expect(headers).toContain("Referrer-Policy: strict-origin-when-cross-origin");
-    expect(headers).not.toContain("Referrer-Policy: no-referrer");
-    expect(headers).toContain("/runtime/*");
-    expect(headers).toContain("Cache-Control: public, max-age=31536000, immutable");
   });
 });

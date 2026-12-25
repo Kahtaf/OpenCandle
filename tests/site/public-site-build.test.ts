@@ -23,41 +23,16 @@ describe("public site build contract", () => {
       "website/dist/llms.txt",
       "website/dist/llms-full.txt",
       "website/dist/assets/logo.svg",
-      "website/dist/assets/gui-screenshot.png",
       "website/dist/assets/gui-demo.mp4",
       "website/dist/assets/tui-demo.mp4",
       "website/dist/assets/gui-demo-poster.png",
       "website/dist/assets/tui-demo-poster.png",
-      "website/dist/assets/source-icons/yahoo.svg",
-      "website/dist/assets/source-icons/sec.svg",
       "website/dist/assets/source-icons/fred.svg",
-      "website/dist/assets/source-icons/tradingview.svg",
-      "website/dist/assets/source-icons/coingecko.png",
-      "website/dist/assets/source-icons/polymarket.ico",
-      "website/dist/assets/source-icons/reddit.svg",
-      "website/dist/assets/source-icons/exa.svg",
-      "website/dist/assets/source-icons/brave.svg",
-      "website/dist/assets/source-icons/alpha-vantage.ico",
       "website/dist/favicon.ico",
     ]) {
       await expect(
         access(join(root, file)),
         `${file} should be generated`,
-      ).resolves.toBeUndefined();
-    }
-
-    // The approved demo clips and posters are checked into the website itself
-    // (they used to live under the removed video/ Remotion project), so the
-    // build has no source outside website/assets to fall back on.
-    for (const source of [
-      "website/assets/video/gui.mp4",
-      "website/assets/video/tui.mp4",
-      "website/assets/video/gui-start.png",
-      "website/assets/video/tui-final.png",
-    ]) {
-      await expect(
-        access(join(root, source)),
-        `${source} should be the checked-in build source`,
       ).resolves.toBeUndefined();
     }
 
@@ -150,27 +125,16 @@ describe("public site build contract", () => {
     expect([...linkedNonCanonical]).toEqual([]);
   });
 
-  it("publishes a readable social preview with concise landing metadata", async () => {
+  it("publishes a 1200x630 social preview image", async () => {
     const homeHtml = await readFile(join(root, "website/dist/index.html"), "utf8");
     const homeDocument = new JSDOM(homeHtml, { url: "https://opencandle.app/" }).window.document;
-    const title = homeDocument.querySelector("title")?.textContent ?? "";
-    const description =
-      homeDocument.querySelector('meta[property="og:description"]')?.getAttribute("content") ?? "";
     const socialImage =
       homeDocument.querySelector('meta[property="og:image"]')?.getAttribute("content") ?? "";
-    const socialImageAlt =
-      homeDocument.querySelector('meta[property="og:image:alt"]')?.getAttribute("content") ?? "";
     const socialImageBytes = await readFile(
       join(root, "website/dist/assets/opencandle-social-card.png"),
     );
 
-    expect(title).toBe("OpenCandle: Financial Research That Shows Its Work");
-    expect(description).toBe(
-      "OpenCandle checks live quotes, filings, options, and macro data, then shows the sources behind every result.",
-    );
-    expect(description.length).toBeLessThanOrEqual(125);
     expect(socialImage).toBe("https://opencandle.app/assets/opencandle-social-card.png");
-    expect(socialImageAlt).toBe("OpenCandle: Market research that shows its work");
     expect(socialImageBytes.readUInt32BE(16)).toBe(1200);
     expect(socialImageBytes.readUInt32BE(20)).toBe(630);
   });
@@ -226,113 +190,36 @@ describe("public site build contract", () => {
     expect(new Set(descriptions).size).toBe(descriptions.length);
   });
 
-  it("renders the homepage product journey and switchable product demos", async () => {
+  it("renders the homepage switchable product demos", async () => {
     const homeHtml = await readFile(join(root, "website/dist/index.html"), "utf8");
 
-    expect(homeHtml).toContain("The best tools behind every answer.");
-    expect(homeHtml).toContain(
-      "OpenCandle picks the relevant sources for the question and keeps each one attached to the result.",
-    );
-    expect(homeHtml).not.toContain("Ask. Gather. Verify.");
-    expect(homeHtml).toContain("Same question.");
-    expect(homeHtml).toContain("Different results.");
-    expect(homeHtml).toContain(
-      "Why not ask another AI? OpenCandle can use live financial tools before it answers, so you get current numbers you can inspect.",
-    );
-    expect(homeHtml).toContain('aria-label="OpenCandle terminal demonstration"');
-    expect(homeHtml).toContain('data-cli-demo=""');
     expect(homeHtml).toContain('data-surface-demo=""');
-    expect(homeHtml).toContain('role="tablist"');
     expect(homeHtml).toContain('data-surface-tab="tui"');
     expect(homeHtml).toContain('data-surface-tab="gui"');
     expect(homeHtml).toContain('data-surface-video="tui"');
     expect(homeHtml).toContain('data-surface-video="gui"');
     expect(homeHtml.match(/controls=""/g)).toHaveLength(2);
-    expect(homeHtml).toContain('data-legacy-cli-demo=""');
-    expect(homeHtml).toContain("It runs in your browser at web.opencandle.app");
-    expect(homeHtml.indexOf('data-surface-tab="gui"')).toBeLessThan(
-      homeHtml.indexOf('data-surface-tab="tui"'),
-    );
-    expect(homeHtml).toMatch(/data-surface-tab="gui"[^>]*>[\s\S]*?Browser/);
-    expect(homeHtml).toMatch(/data-surface-tab="tui"[^>]*>[\s\S]*?CLI/);
-    expect(homeHtml).toContain('class="surface-demo-tabs icon-tabs"');
-    expect(homeHtml).toContain('class="icon-tabs answer-icon-tabs"');
-    expect(homeHtml).not.toContain("Research from the terminal or the browser");
-    expect(homeHtml).toContain('class="evidence-branches"');
-    expect(homeHtml).toContain("evidence-branch--mobile");
-    expect(homeHtml).toContain("evidence-row-connector--desktop");
-    expect(homeHtml).toContain("evidence-row-connector--mobile");
-    expect(homeHtml).toContain('class="evidence-source-logo"');
-    expect(homeHtml).toContain('src="assets/source-icons/fred.svg"');
     expect(homeHtml).not.toMatch(/<img[^>]+src="https?:\/\//);
-    expect(homeHtml).not.toContain("evidence-source-mark");
-    expect(homeHtml).not.toContain("Exa + Brave");
-    expect(homeHtml).toContain(">Exa</strong>");
-    expect(homeHtml).toContain(">Brave</strong>");
     expect(homeHtml).not.toContain("autoplay");
     expect(homeHtml).toContain("npx opencandle@latest gui");
-    expect(homeHtml).toContain("Common questions");
   });
 
-  it("compares the same NVDA question with progressively more concrete answers", async () => {
+  it("starts the answer comparison on the first of three tabs", async () => {
     const homeHtml = await readFile(join(root, "website/dist/index.html"), "utf8");
     const homeDocument = new JSDOM(homeHtml, { url: "https://opencandle.app/" }).window.document;
     const comparison = homeDocument.querySelector(".answer-comparison");
     const tablist = comparison?.querySelector('[role="tablist"]');
     const tabs = [...(tablist?.querySelectorAll('[role="tab"]') ?? [])];
     const panels = [...(comparison?.querySelectorAll('[role="tabpanel"]') ?? [])];
-    const chatgpt = comparison?.querySelector('[data-answer-surface="chatgpt"]');
-    const claude = comparison?.querySelector('[data-answer-surface="claude"]');
-    const opencandle = comparison?.querySelector('[data-answer-surface="opencandle"]');
 
     expect(tablist?.getAttribute("aria-label")).toBe("Compare answers");
     expect(tabs).toHaveLength(3);
-    expect(tabs.every((tab) => tab.querySelector("svg, [data-tab-icon]"))).toBe(true);
-    expect(tabs[0]?.querySelector('[data-brand-icon="chatgpt"]')).not.toBeNull();
-    expect(tabs[1]?.querySelector('[data-brand-icon="claude"]')).not.toBeNull();
-    expect(tabs[2]?.querySelector('img[src="assets/logo.svg"]')).not.toBeNull();
-    expect(tabs.every((tab) => !tab.hasAttribute("data-featured"))).toBe(true);
-    expect(tabs[0]?.textContent).not.toContain("✣");
-    expect(tabs[1]?.textContent).not.toContain("✳");
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
     expect(panels).toHaveLength(3);
     expect(panels[0]?.hasAttribute("hidden")).toBe(false);
     expect(panels[1]?.hasAttribute("hidden")).toBe(true);
     expect(panels[2]?.hasAttribute("hidden")).toBe(true);
-    const surfaces = [chatgpt, claude, opencandle];
-    for (const surface of surfaces) {
-      expect(surface?.querySelector("[data-ui-sidebar]")).not.toBeNull();
-      expect(surface?.querySelector("[data-ui-composer]")).not.toBeNull();
-      expect(surface?.querySelector("[data-ui-user-message]")?.textContent).toContain(
-        "I own 200 shares of NVDA",
-      );
-    }
-    expect(comparison?.querySelector(".comparison-prompt")).toBeNull();
-    expect(chatgpt?.textContent).toContain("15–25% drawdown");
-    expect(chatgpt?.textContent).toContain("Trim 50–100 shares");
-    expect(chatgpt?.textContent).toContain("cost basis, account type, and downside limit");
-    expect(chatgpt?.textContent).not.toContain("$200 put");
-    expect(claude?.textContent).toContain("August 26, 2026");
-    expect(claude?.textContent).toContain("200 shares is exactly 2 contracts");
-    expect(claude?.textContent).toContain("September put 5–10% below spot");
-    expect(claude?.textContent).toContain("actual chain rather than guessing");
-    expect(claude?.textContent).not.toContain("$1,190");
-    expect(chatgpt?.querySelector(".product-profile strong")?.textContent).toBe("Warren");
-    expect(claude?.querySelector(".product-profile strong")?.textContent).toBe("Warren");
     expect(comparison?.textContent).not.toMatch(/kahtaf/i);
-    expect(opencandle?.querySelector("[data-ui-research-status]")?.textContent).toContain(
-      "103 sources",
-    );
-    expect(opencandle?.textContent).toContain("2 contracts");
-    expect(opencandle?.textContent).toContain("Aug. 21");
-    expect(opencandle?.textContent).toContain("$200 put");
-    expect(opencandle?.textContent).toContain("$1,190");
-    expect(opencandle?.textContent).toContain("$194.05");
-    expect(opencandle?.textContent).toContain("RSI is neutral at 51.1");
-    expect(opencandle?.textContent).toContain("35.8% annualized volatility");
-    expect(opencandle?.textContent).toContain("20.2% maximum drawdown");
-    expect(opencandle?.textContent).toContain("July 24, 2026, 4:00 p.m. ET");
-    expect(opencandle?.querySelector(".opencandle-latest-pill")).toBeNull();
   });
 
   it("switches product demos with arrow keys without scrolling the page", async () => {

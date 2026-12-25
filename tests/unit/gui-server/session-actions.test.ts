@@ -576,18 +576,11 @@ describe("GUI session actions", () => {
     expect(newSession).not.toHaveBeenCalled();
   });
 
-  it("rejects starting a new session while the current session is streaming", async () => {
-    const session = { isStreaming: true, pendingMessageCount: 0 } as unknown as AgentSession;
-    const { controller, newSession } = makeController({ session });
-
-    await expect(controller.handleNewSession()).rejects.toThrow(
-      "Session already has an active run",
-    );
-    expect(newSession).not.toHaveBeenCalled();
-  });
-
-  it("rejects starting a new session while the current session has pending messages", async () => {
-    const session = { isStreaming: false, pendingMessageCount: 1 } as unknown as AgentSession;
+  it.each([
+    { isStreaming: true, pendingMessageCount: 0 },
+    { isStreaming: false, pendingMessageCount: 1 },
+  ])("rejects starting a new session while the session is busy: %o", async (busy) => {
+    const session = busy as unknown as AgentSession;
     const { controller, newSession } = makeController({ session });
 
     await expect(controller.handleNewSession()).rejects.toThrow(

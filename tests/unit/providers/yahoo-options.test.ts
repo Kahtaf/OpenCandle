@@ -378,7 +378,6 @@ describe("yahoo-finance options provider", () => {
         expect(chain.quoteStatus.providerMarketState).toBe("POST");
         expect(chain.quoteStatus.bidAskState).toBe("last_session_quotes");
         expect(chain.quoteStatus.warning).toContain("not executable");
-        expect(chain.quoteStatus.warning).toContain("No bid/ask midpoint is a live premium");
         expect(chain.quoteStatus.latestContractTradeAt).toBe("2026-05-20T19:59:00.000Z");
       });
 

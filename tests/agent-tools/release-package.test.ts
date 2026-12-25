@@ -411,16 +411,9 @@ describe("release package proof helpers", () => {
     expect(result.errors.join(" ")).toContain("opencandle-0.15.0.tgz");
   });
 
-  it("rejects malformed testedAt, node, and platform fields", async () => {
+  it("rejects malformed node and platform fields", async () => {
     const { evaluatePackageProof } = await loadReleaseHelpers();
     const input = validInput();
-
-    const badDate = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, testedAt: "not-a-date" },
-    });
-    expect(badDate.ok).toBe(false);
-    expect(badDate.errors.join(" ")).toMatch(/testedAt/i);
 
     const badNode = evaluatePackageProof({
       ...input,

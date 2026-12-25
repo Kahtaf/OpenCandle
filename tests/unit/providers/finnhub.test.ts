@@ -29,31 +29,17 @@ describe("finnhubDateRange", () => {
     expect(from).toBe(to);
   });
 
-  it("returns yesterday to today for 'day' freshness", async () => {
+  it.each([
+    ["day", 1],
+    ["week", 7],
+    ["month", 30],
+  ] as const)("returns a range ending today for '%s' freshness", async (freshness, days) => {
     const { finnhubDateRange } = await import("../../../src/providers/finnhub.js");
-    const { from, to } = finnhubDateRange("day");
+    const { from, to } = finnhubDateRange(freshness);
     const fromDate = new Date(from);
     const toDate = new Date(to);
     const diffDays = (toDate.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24);
-    expect(diffDays).toBe(1);
-  });
-
-  it("returns 7-day range for 'week' freshness", async () => {
-    const { finnhubDateRange } = await import("../../../src/providers/finnhub.js");
-    const { from, to } = finnhubDateRange("week");
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
-    const diffDays = (toDate.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24);
-    expect(diffDays).toBe(7);
-  });
-
-  it("returns 30-day range for 'month' freshness", async () => {
-    const { finnhubDateRange } = await import("../../../src/providers/finnhub.js");
-    const { from, to } = finnhubDateRange("month");
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
-    const diffDays = (toDate.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24);
-    expect(diffDays).toBe(30);
+    expect(diffDays).toBe(days);
   });
 });
 
@@ -80,12 +66,12 @@ describe("getCompanyNews", () => {
     expect(articles).toEqual([]);
   });
 
-  it("throws ProviderCredentialError with reason=stale on 401", async () => {
+  it.each([401, 403])("throws ProviderCredentialError with reason=stale on %i", async (status) => {
     const { getCompanyNews } = await import("../../../src/providers/finnhub.js");
     const { ProviderCredentialError } = await import(
       "../../../src/providers/provider-credential-error.js"
     );
-    mockedHttpGet.mockRejectedValueOnce(new HttpError(401, "Unauthorized"));
+    mockedHttpGet.mockRejectedValueOnce(new HttpError(status, "Auth Error"));
 
     try {
       await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "bad-key");
@@ -95,20 +81,8 @@ describe("getCompanyNews", () => {
       const credErr = err as InstanceType<typeof ProviderCredentialError>;
       expect(credErr.provider).toBe("finnhub");
       expect(credErr.reason).toBe("stale");
-      expect(credErr.httpStatus).toBe(401);
+      expect(credErr.httpStatus).toBe(status);
     }
-  });
-
-  it("throws ProviderCredentialError with reason=stale on 403", async () => {
-    const { getCompanyNews } = await import("../../../src/providers/finnhub.js");
-    const { ProviderCredentialError } = await import(
-      "../../../src/providers/provider-credential-error.js"
-    );
-    mockedHttpGet.mockRejectedValueOnce(new HttpError(403, "Forbidden"));
-
-    await expect(
-      getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "bad-key"),
-    ).rejects.toBeInstanceOf(ProviderCredentialError);
   });
 
   it("throws on 429 (rate limited)", async () => {

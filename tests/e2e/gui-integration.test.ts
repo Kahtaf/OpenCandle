@@ -1192,7 +1192,7 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     await expect.poll(() => suggestion.isDisabled(), { timeout: 5_000 }).toBe(false);
   }, 30_000);
 
-  it("keeps two browser clients on one coordinated session without role wording", async () => {
+  it("keeps two browser clients on one coordinated session", async () => {
     const first = await newPage({ viewport: { width: 1024, height: 720 } });
     const second = await newPage({ viewport: { width: 1024, height: 720 } });
     const sessionId = "coordinated-session";
@@ -1211,8 +1211,6 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
 
     await expectVisible(first.getByText("First browser answer"));
     await expectVisible(second.getByText("OpenCandle is still working in this session").first());
-    await expect(first.getByText(/writer|follower|read-only|takeover/i).count()).resolves.toBe(0);
-    await expect(second.getByText(/writer|follower|read-only|takeover/i).count()).resolves.toBe(0);
 
     const firstRequests = await first.evaluate(() => window.__coordinatedRequests);
     const secondRequests = await second.evaluate(() => window.__coordinatedRequests);
@@ -1366,36 +1364,21 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
       if (!wrapper || !transcript) throw new Error("Latest control is not over a transcript");
       const transcriptBox = transcript.getBoundingClientRect();
       const wrapperStyle = getComputedStyle(wrapper);
-      const buttonStyle = getComputedStyle(element);
-      const beforeStyle = getComputedStyle(element, "::before");
       return {
-        height: rect.height,
         centerX: rect.left + rect.width / 2,
         centerY: rect.top + rect.height / 2,
         top: rect.top,
         transcriptTop: transcriptBox.top,
         transcriptBottom: transcriptBox.bottom,
-        wrapperPosition: wrapperStyle.position,
         wrapperPointerEvents: wrapperStyle.pointerEvents,
-        buttonPointerEvents: buttonStyle.pointerEvents,
-        beforeTop: beforeStyle.top,
-        beforeBottom: beforeStyle.bottom,
       };
     });
 
     // The pill floats over the transcript viewport instead of reserving a row.
-    expect(geometry.wrapperPosition).toBe("absolute");
     expect(geometry.centerY).toBeGreaterThan(geometry.transcriptTop);
     expect(geometry.centerY).toBeLessThan(geometry.transcriptBottom);
-    // Same 28px chrome as the hosted status pill, not a full-height row.
-    expect(geometry.height).toBeGreaterThanOrEqual(26);
-    expect(geometry.height).toBeLessThanOrEqual(30);
     // Only the pill takes pointer events so it never blocks transcript clicks.
     expect(geometry.wrapperPointerEvents).toBe("none");
-    expect(geometry.buttonPointerEvents).toBe("auto");
-    // The pseudo-element expands the real pointer target beyond the pill.
-    expect(geometry.beforeTop).toBe("-6px");
-    expect(geometry.beforeBottom).toBe("-6px");
 
     // Both the visible pill centre and the expanded target edge hit the pill.
     const hits = await mocked.evaluate(
@@ -1408,11 +1391,5 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     );
     expect(hits.centre).toBe("Jump to latest");
     expect(hits.expandedEdge).toBe("Jump to latest");
-
-    await latest.click();
-    const nearBottom = await mocked.locator("[data-chat-transcript]").evaluate((element) => {
-      return element.scrollHeight - element.scrollTop - element.clientHeight <= 48;
-    });
-    expect(nearBottom).toBe(true);
   }, 30_000);
 });

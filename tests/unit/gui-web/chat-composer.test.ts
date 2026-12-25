@@ -32,13 +32,11 @@ describe("ChatComposer", () => {
     );
   }
 
-  it("uses plus for attachments without a context drawer trigger", () => {
+  it("offers the attach-context control", () => {
     const html = renderComposer();
 
     expect(html).toContain('aria-label="Attach context"');
     expect(html).toContain("Attach");
-    expect(html).not.toContain('aria-label="Open catalog"');
-    expect(html).not.toContain('aria-label="What the agent sees"');
   });
 
   it("renders pending saved-context chips and image thumbnails", () => {

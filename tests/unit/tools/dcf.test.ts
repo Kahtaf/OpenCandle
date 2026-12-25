@@ -113,13 +113,9 @@ describe("computeDCF", () => {
       discountRate: 0.06,
       terminalGrowth: 0.03,
     });
-    const pvTV = result.terminalValue / (1 + 0.06) ** 5;
-    const tvPct = pvTV / result.enterpriseValue;
-    if (tvPct > 0.85) {
-      expect(result.warnings.some((w: string) => w.toLowerCase().includes("terminal value"))).toBe(
-        true,
-      );
-    }
+    expect(result.warnings.some((w: string) => w.toLowerCase().includes("terminal value"))).toBe(
+      true,
+    );
   });
 
   it("warns when terminal growth approaches discount rate", () => {

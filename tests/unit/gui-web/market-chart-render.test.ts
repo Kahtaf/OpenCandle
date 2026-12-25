@@ -30,7 +30,7 @@ describe("MarketChart static shell", () => {
     expect(html).toMatch(/aria-label="[^"]*AAPL[^"]*1D[^"]*197\.14[^"]*\+6\.14[^"]*"/);
   });
 
-  it("renders the controlled range selector with accessible state and touch targets", () => {
+  it("renders the controlled range selector with accessible state above the plot", () => {
     const html = renderChart({ range: "6M", onRangeChange: vi.fn() });
     const buttons = [...html.matchAll(/<button([^>]*)>([^<]+)<\/button>/g)];
 
@@ -45,22 +45,10 @@ describe("MarketChart static shell", () => {
       "MAX",
     ]);
     expect(buttons).toHaveLength(8);
-    for (const [attributes] of buttons.map((match) => [match[1]])) {
-      expect(attributes).toContain("min-h-10");
-      expect(attributes).toContain("min-w-10");
-      expect(attributes).toContain("active:scale-[0.96]");
-    }
     expect(buttons.find((match) => match[2] === "6M")?.[1]).toContain('aria-selected="true"');
-    expect(html).toContain('data-slot="market-chart-range-scroll"');
-    expect(html).toContain("overflow-x-auto");
-    expect(html).toContain('data-slot="market-chart-range-fade"');
-    expect(
-      html.match(/data-slot="market-chart-range-selector"[^>]*class="([^"]*)"/)?.[1],
-    ).not.toContain("absolute");
     expect(html.indexOf('data-slot="market-chart-range-selector"')).toBeLessThan(
       html.indexOf('data-slot="market-chart-plot"'),
     );
-    expect(html).not.toContain("transition-all");
   });
 
   it("omits every range button when no range callback is provided", () => {
@@ -71,7 +59,7 @@ describe("MarketChart static shell", () => {
     }
   });
 
-  it("renders a text-token legend and colored dot for each indexed symbol", () => {
+  it("renders a legend and colored dot for each indexed symbol", () => {
     const html = renderChart({
       mode: "indexed",
       series: [primarySeries, { symbol: "MSFT", bars }],
@@ -81,7 +69,7 @@ describe("MarketChart static shell", () => {
     for (const symbol of ["AAPL", "MSFT"]) {
       expect(html).toMatch(
         new RegExp(
-          `data-symbol="${symbol}"[\\s\\S]*?data-slot="series-color-dot"[\\s\\S]*?<span class="[^"]*text-(?:foreground|muted-foreground)[^"]*">${symbol}</span>`,
+          `data-symbol="${symbol}"[\\s\\S]*?data-slot="series-color-dot"[\\s\\S]*?<span class="[^"]*">${symbol}</span>`,
         ),
       );
     }

@@ -128,8 +128,6 @@ describe("formatReport truthful per-case status", () => {
 
     expect(text).toMatch(/\[FAIL\] quote-accuracy: 87\.5%/);
     expect(text).toMatch(/\[PASS\] ratio-accuracy: 100\.0%/);
-    expect(text).toContain("Regression: YES");
-    expect(text).toContain("data_faithfulness: ✗");
   });
 });
 

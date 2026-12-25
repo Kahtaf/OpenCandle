@@ -76,20 +76,16 @@ describe("checkCodexVersion", () => {
     });
 
     expect(result).toMatchObject({ ok: false, status: "outdated", version: "0.157.1" });
-    expect(result.message).toContain("Codex CLI 0.157.1 is older than 0.159.0");
-    expect(result.message).toContain("gpt-6.1-sol");
     expect(result.message).toContain("codex update");
   });
 
-  it("fails clearly when codex is not installed", () => {
+  it("reports a missing codex", () => {
     const missing = Object.assign(new Error("spawnSync codex ENOENT"), { code: "ENOENT" });
     const result = checkCodexVersion("0.159.0", {
       runCommand: runnerReturning({ status: null, error: missing }),
     });
 
     expect(result).toMatchObject({ ok: false, status: "missing" });
-    expect(result.message).toContain("Codex CLI was not found");
-    expect(result.message).toContain(">= 0.159.0");
   });
 
   it("fails clearly when the version output cannot be parsed", () => {

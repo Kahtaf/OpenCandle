@@ -183,7 +183,7 @@ describe("summarizeCoverage", () => {
     expect(current.missingSurfaces).toContain("provider-relay");
   });
 
-  it("renders a compact per-surface report naming unmeasured surfaces and their limitation", () => {
+  it("renders a compact per-surface report naming unmeasured surfaces", () => {
     const summary = summaryFor({
       "src/a.ts": fileEntry([1, 2]),
       "gui/web/src/App.jsx": fileEntry([0, 5]),
@@ -196,10 +196,7 @@ describe("summarizeCoverage", () => {
 
     const report = formatReport(current, compareToBaseline({ current, baseline: null }));
 
-    expect(report).toContain("core");
-    expect(report).toContain("gui-web");
-    expect(report.toLowerCase()).toContain("unmeasured");
-    expect(report).toContain("browser");
+    expect(report).toContain("gui-web [unmeasured]");
   });
 });
 

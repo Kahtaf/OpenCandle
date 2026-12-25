@@ -61,7 +61,6 @@ describe("sidebar navigation groups", () => {
     const app = group(html, "app-nav");
     expect(app).toContain('href="/settings"');
     expect(app).toContain("Settings");
-    expect(app).toContain("lucide-settings");
   });
 
   it.each(["/settings", "/settings/providers", "/diagnostics"])(

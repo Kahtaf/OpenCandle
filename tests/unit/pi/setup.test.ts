@@ -250,11 +250,9 @@ describe("OpenCandle setup", () => {
     expect(setModel).not.toHaveBeenCalled();
   });
 
-  it("uses OpenCandle-voiced input flow for API keys without rendering LoginDialogComponent", async () => {
-    // 15.1 + 15.2 — API-key path must use ctx.ui.input directly and never render
-    // LoginDialogComponent (which is instantiated inside ctx.ui.custom). The copy
-    // surfaced to the user must reference OpenCandle so users understand where
-    // the key is stored.
+  it("takes API keys through ctx.ui.input without rendering LoginDialogComponent", async () => {
+    // 15.1 — API-key path must use ctx.ui.input directly and never render
+    // LoginDialogComponent (which is instantiated inside ctx.ui.custom).
     const { modelRuntime, modelRegistry } = await createTestModelRuntime();
     const ui = createUi();
     ui.select.mockResolvedValueOnce("Paste API key").mockResolvedValueOnce("Anthropic API");
@@ -280,12 +278,6 @@ describe("OpenCandle setup", () => {
     // 15.1 — LoginDialogComponent is only invoked via ctx.ui.custom. API-key path
     // must never touch that surface.
     expect(ui.custom).not.toHaveBeenCalled();
-    // 15.2 — OpenCandle-voiced copy surfaces the brand name in the notify/input
-    // strings so users know where their key is being stored.
-    const notifyStrings = ui.notify.mock.calls.map((call: any[]) => String(call[0] ?? ""));
-    const inputStrings = ui.input.mock.calls.map((call: any[]) => String(call[0] ?? ""));
-    const allCopy = [...notifyStrings, ...inputStrings].join("\n").toLowerCase();
-    expect(allCopy).toContain("opencandle");
   });
 
   it("exits startup setup cleanly when the user declines LLM setup", async () => {

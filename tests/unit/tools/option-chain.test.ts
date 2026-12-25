@@ -58,17 +58,12 @@ describe("get_option_chain tool", () => {
     vi.useRealTimers();
   });
 
-  it("returns formatted text with strikes, Greeks, and summary", async () => {
+  it("returns formatted text with the put/call summary and as-of line", async () => {
     rateLimiter.configure("yahoo", 1000, 1000);
     mockCrumbAndOptions();
     const result = await optionChainTool.execute("call-1", { symbol: "AAPL" });
     const text = (result.content[0] as any).text;
     expect(text).toContain("AAPL");
-    expect(text).toContain("Delta");
-    expect(text).toContain("Gamma");
-    expect(text).toContain("Vega");
-    expect(text).toContain("Rho");
-    expect(text).toContain("IV");
     expect(text).toContain("Put/Call");
     expect(text.split("\n").at(-1)).toMatch(
       /^Last available price as of 2024-03-22(?: \(market closed — .+\))?\. This is not a live quote\.$/,

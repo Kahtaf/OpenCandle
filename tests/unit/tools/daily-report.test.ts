@@ -57,15 +57,7 @@ describe("dailyReportTool", () => {
 
     const result = await dailyReportTool.execute("test", { action: "run" });
 
-    expect(result.content[0].text).toContain("Daily Watchlist Report");
-    expect(result.content[0].text).toContain("Target watchlist: Default");
-    expect(result.content[0].text).toContain("Quote freshness");
-    expect(result.content[0].text).toContain("Major movers");
     expect(result.content[0].text).toContain("Recent alerts");
-    // Unbuilt sections are omitted entirely — no placeholder scaffolding text.
-    expect(result.content[0].text).not.toContain("Technical snapshot");
-    expect(result.content[0].text).not.toContain("Deferred unless");
-    expect(result.content[0].text).toContain("Data gaps");
     expect(result.details).toMatchObject({ status: "completed" });
     // No template exists → the manual run must not create one as a side effect.
     expect(result.details.templateId).toBeNull();

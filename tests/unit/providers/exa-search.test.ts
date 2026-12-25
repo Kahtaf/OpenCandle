@@ -517,14 +517,14 @@ describe("exaSearch (API path)", () => {
     expect(body.query).toBe("AAPL"); // not "AAPL past 24 hours"
   });
 
-  it("throws ProviderCredentialError with reason=stale on 401", async () => {
+  it.each([401, 403])("throws ProviderCredentialError with reason=stale on %i", async (status) => {
     const { ProviderCredentialError } = await import(
       "../../../src/providers/provider-credential-error.js"
     );
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
-      status: 401,
-      statusText: "Unauthorized",
+      status,
+      statusText: "Auth Error",
       headers: new Headers({ "content-type": "application/json" }),
       text: () => Promise.resolve('{"error":"Invalid API key"}'),
     });
@@ -537,25 +537,8 @@ describe("exaSearch (API path)", () => {
       const credErr = err as InstanceType<typeof ProviderCredentialError>;
       expect(credErr.provider).toBe("exa");
       expect(credErr.reason).toBe("stale");
-      expect(credErr.httpStatus).toBe(401);
+      expect(credErr.httpStatus).toBe(status);
     }
-  });
-
-  it("throws ProviderCredentialError on 403", async () => {
-    const { ProviderCredentialError } = await import(
-      "../../../src/providers/provider-credential-error.js"
-    );
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 403,
-      statusText: "Forbidden",
-      headers: new Headers({ "content-type": "application/json" }),
-      text: () => Promise.resolve("Forbidden"),
-    });
-
-    await expect(
-      exaSearch("test", { category: "news", freshness: "day", limit: 5 }),
-    ).rejects.toBeInstanceOf(ProviderCredentialError);
   });
 
   it("throws generic Error on non-auth API errors (e.g. 500)", async () => {

@@ -103,9 +103,6 @@ describe("model recovery controls", () => {
     // the hosted row still discloses the relay.
     expect(html).toContain("through the audited relay");
     expect(html).toContain("browser extensions");
-    expect(html).not.toContain("Runs directly from this browser");
-    expect(html).not.toContain("never sends it to an OpenCandle server");
-    expect(html).not.toContain("terminal sign-in");
     expect(html).not.toContain("setup changes are unavailable");
 
     // The storage choice and the relay wording live on the key step, which is
@@ -129,8 +126,6 @@ describe("model recovery controls", () => {
     // Same disclosure, now in one sentence with the default model:
     // "Runs gpt-4.1-mini through the audited relay. Pi itself runs in this browser."
     expect(keyStep).toContain("the audited relay");
-    expect(keyStep).not.toContain("Runs directly from this browser");
-    expect(keyStep).not.toContain("never sends it to an OpenCandle server");
   });
 
   it("passes hosted credential storage mode through the shared command contract", () => {

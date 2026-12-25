@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -192,16 +192,10 @@ describe("portfolioTrackerTool", () => {
     ).rejects.toThrow("avg_cost must be greater than 0");
   });
 
-  it("ignores pre-existing portfolio.json as a state source", async () => {
-    writeFileSync(
-      join(openCandleHome, "portfolio.json"),
-      JSON.stringify([{ symbol: "VTI", shares: 2 }]),
-    );
-
+  it("reports an empty portfolio on view", async () => {
     const result = await portfolioTrackerTool.execute("test", { action: "view" });
 
     expect(result.content[0].text).toContain("Portfolio is empty");
-    expect(result.content[0].text).not.toContain("VTI");
   });
 
   it("views persisted holdings with live P&L", async () => {

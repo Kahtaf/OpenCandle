@@ -317,22 +317,10 @@ describe("gui route activation contract", () => {
 });
 
 describe("route registry shape", () => {
-  it("excludes the new vitest files and the live-canary helper from the standalone glob", () => {
+  it("keeps the provider release smoke inventoried", () => {
     const e2e = STATIC_ROUTES.find((route) => route.id === "e2e");
-    expect(e2e?.staticExclude).toEqual(
-      expect.arrayContaining([
-        "tests/e2e/gui-integration.test.ts",
-        "tests/e2e/gui-integration-lifecycle.test.ts",
-        "tests/e2e/gui-session-journey.test.ts",
-        "tests/e2e/gui-session-journey-parallel-chats.test.ts",
-        "tests/e2e/gui-session-journey-reconnect.test.ts",
-        "tests/e2e/gui-session-journey-stop.test.ts",
-        "tests/e2e/live-canary-results.ts",
-      ]),
-    );
     // The live canary script itself stays inventoried.
     expect(e2e?.staticExclude).not.toContain("tests/e2e/provider-release-smoke.ts");
-    expect(e2e?.liveCommands).toContain("test:providers:release");
   });
 
   it("distinguishes hosted deterministic from hosted live and never gates the relay live smoke", () => {

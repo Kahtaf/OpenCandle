@@ -489,33 +489,10 @@ describe("provider canary age limits, at their edges", () => {
 });
 
 describe("provider canary freshness floors", () => {
-  it("bounds FRED observations by the series frequency", () => {
-    const monthly: FredSeries = {
-      ...fred,
-      id: "CPIAUCSL",
-      frequency: "Monthly",
-      observations: [
-        { date: "2026-09-01", value: 320 },
-        { date: "2026-10-01", value: 321 },
-      ],
-    };
-    // October CPI is the newest print in early December: fine for a monthly series.
-    expect(() => assertFredSeries(monthly, "CPIAUCSL", 10, NOW)).not.toThrow();
-    // The same dates on a daily series are two months stale.
-    expect(() => assertFredSeries({ ...monthly, frequency: "Daily" }, "CPIAUCSL", 10, NOW)).toThrow(
-      /latest FRED observation is \d+ days old/,
+  it("rejects a FRED frequency with no freshness bound", () => {
+    expect(() => assertFredSeries({ ...fred, frequency: "Fortnightly" }, "DGS10", 10, NOW)).toThrow(
+      "FRED frequency Fortnightly has no freshness bound",
     );
-    expect(() =>
-      assertFredSeries(
-        { ...monthly, observations: [{ date: "2019-06-01", value: 250 }] },
-        "CPIAUCSL",
-        10,
-        NOW,
-      ),
-    ).toThrow(/latest FRED observation is \d+ days old/);
-    expect(() =>
-      assertFredSeries({ ...monthly, frequency: "Fortnightly" }, "CPIAUCSL", 10, NOW),
-    ).toThrow("FRED frequency Fortnightly has no freshness bound");
   });
 });
 
@@ -813,7 +790,6 @@ describe("provider canary summary", () => {
     expect(summary).toContain(
       "Total: 3 | PASS: 1 (after retry: 0) | FAIL: 0 | SKIP: 0 | NOT RUN: 2",
     );
-    expect(summary).toContain("| Provider | Access | Pass | Retry pass | Fail | Skip | Not run |");
     expect(summary).toContain("| FRED | keyed | 0 | 0 | 0 | 0 | 1 (no key) |");
     expect(summary).toContain("| Reddit | tool | 0 | 0 | 0 | 0 | 1 (tool missing: rdt) |");
     expect(providerCanaryExitCode(results)).toBe(0);

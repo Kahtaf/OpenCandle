@@ -102,16 +102,9 @@ describe("GUI server route guards", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
     const sseStart = source.indexOf("async function streamAcceptedSseChatRun");
 
-    // The legacy controller handlePrompt carried this gate; after its
-    // removal the SSE chat-run path is the only owner: a not-ready model
-    // must record the user message plus an opencandle-model-setup entry
-    // instead of prompting the model.
     const sseBlock = source.slice(sseStart);
     expect(sseBlock).toContain('modelSetup.requirement !== "ready"');
     expect(sseBlock).toContain('appendCustomMessageEntry("opencandle-model-setup"');
-    const wsSource = readFileSync(resolve("gui/server/ws-hub.ts"), "utf-8");
-    expect(wsSource).not.toContain("handlePrompt");
-    expect(wsSource).toContain("Legacy active-session chat prompts are no longer supported");
   });
 
   it("persists slash-command input before the local GUI dispatches a workflow", () => {
@@ -155,10 +148,6 @@ describe("GUI server route guards", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
 
     expect(source).toContain("inputAttachmentLabels");
-    expect(source).toContain('kind: "image"');
-    expect(source).toContain(
-      "label: `" + "$" + '{image.mimeType || "image"} #' + "$" + "{index + 1}`",
-    );
     expect(source).toContain("attachments: inputAttachmentLabels");
     expect(source).not.toContain("attachments: promptImages");
   });

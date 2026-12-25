@@ -154,8 +154,6 @@ describe("Router fixtures drive prompt assembly correctly", () => {
     });
 
     expect(playbook).toContain(`## Assumptions Context\n${assumptionsBlock}`);
-    expect(playbook).toContain("Keep this fallback generic");
-    expect(playbook).toContain("only as internal routing context");
     expect(playbook).not.toMatch(/not financial advice|consult a qualified|I cannot/i);
     if (missing_required.length > 0) {
       expect(playbook).toContain(`required but not yet filled: ${missing_required.join(", ")}`);

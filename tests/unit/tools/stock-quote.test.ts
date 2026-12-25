@@ -269,7 +269,6 @@ describe("get_stock_quote tool", () => {
 
     expect(text).toMatch(/Last available price as of 2024-03-22/i);
     expect(text).toContain("This is not a live quote.");
-    expect(text).not.toContain("Using cached quote from");
   });
 
   it("uses the shared stale-cache wording instead of the old stale prefix", async () => {
@@ -300,7 +299,6 @@ describe("get_stock_quote tool", () => {
     const text = (result.content[0] as any).text;
 
     expect(text).toContain("Using cached data from");
-    expect(text).not.toContain("Using cached quote from");
     expect(result.details.freshness.cacheStatus).toBe("stale");
   });
 

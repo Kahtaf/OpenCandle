@@ -11,7 +11,7 @@ import { getAllTools } from "../../../src/tools/index.js";
 import { leaksKey, thrownSecretForms } from "../../helpers/thrown-secret-forms.js";
 
 describe("tool adapter", () => {
-  it("maps an OpenCandle tool to a Pi tool with the same public shape", async () => {
+  it("forwards Pi execution to the OpenCandle tool and names it in the prompt snippet", async () => {
     const execute = vi.fn().mockResolvedValue({
       content: [{ type: "text", text: "ok" }],
       details: { symbol: "MSFT" },
@@ -28,15 +28,10 @@ describe("tool adapter", () => {
 
     const adapted = agentToolToPiTool(source);
     const ctx = {} as never;
-    const result = await adapted.execute("tool-1", { symbol: "MSFT" }, undefined, undefined, ctx);
+    await adapted.execute("tool-1", { symbol: "MSFT" }, undefined, undefined, ctx);
 
     expect(execute).toHaveBeenCalledWith("tool-1", { symbol: "MSFT" }, undefined, undefined, ctx);
-    expect(adapted.name).toBe(source.name);
-    expect(adapted.label).toBe(source.label);
-    expect(adapted.description).toBe(source.description);
-    expect(adapted.parameters).toBe(source.parameters);
     expect(adapted.promptSnippet).toContain(source.name);
-    expect(result.content[0].type).toBe("text");
   });
 
   it("exposes every OpenCandle tool as a Pi tool definition", () => {

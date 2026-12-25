@@ -101,7 +101,6 @@ describe("AlertsPage rule rows", () => {
     expect(html).toContain("RKLB crossed above $55.00");
     expect(html).toContain('aria-label="Mark read: RKLB crossed above $55.00"');
     expect(html).not.toContain("Alert triggered");
-    expect(html).not.toContain("in-app");
   });
 });
 

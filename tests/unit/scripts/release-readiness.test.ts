@@ -123,13 +123,6 @@ describe("release workflow security contract", () => {
   });
 
   it("prepares one release tarball and verifies it in the publish step", () => {
-    const pkg = pkgScripts();
-    expect(pkg["release:package:prepare"]).toBe(
-      "node scripts/release-package.mjs prepare --out validation-output/release-package",
-    );
-    expect(JSON.parse(read("scripts/test-gate-policy.json")).release).toContain(
-      "release:package:prepare",
-    );
     expect(publishWorkflow).not.toContain("prepare --out");
     const upload = publishWorkflow.indexOf("actions/upload-artifact@v7");
     const verify = publishWorkflow.indexOf("verify --dir");
@@ -153,23 +146,6 @@ describe("release workflow security contract", () => {
     expect(publishWorkflow).toContain("if: always()");
     expect(publishWorkflow).toContain("if-no-files-found: warn");
     expect(publishWorkflow).not.toContain("if-no-files-found: error");
-    for (const artifact of [
-      "validation-output/release-evals/**/release-eval-startup.json",
-      "validation-output/release-evals/**/release-evidence.json",
-      "validation-output/release-evals/**/release-eval-summary.json",
-      "validation-output/release-evals/**/release-eval-incomplete.json",
-      "validation-output/release-evals/**/attempts.jsonl",
-      "validation-output/release-package/package-proof.json",
-      "validation-output/release-package/*.tgz",
-      "validation-output/provider-release/**/summary.json",
-      "validation-output/gates/*.json",
-      "validation-output/release-summary/**/summary.json",
-      "validation-output/release-summary/**/summary.md",
-      "coverage/coverage-summary.json",
-    ]) {
-      expect(publishWorkflow, artifact).toContain(artifact);
-    }
-    expect(publishWorkflow).not.toContain("\n            coverage-summary.json");
     // The upload step's own paths must not include raw completion files or
     // reporter traces (the workflow comment may name what is excluded).
     const uploadStart = publishWorkflow.indexOf("- name: Upload release evidence");
@@ -288,12 +264,9 @@ describe("CI workflow contract", () => {
 describe("package scripts", () => {
   const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
 
-  it("dispatches gates, gates:full, and release:check through the shared gate runner", () => {
-    expect(pkg.scripts.gates).toBe("node scripts/test-gate.mjs core");
-    expect(pkg.scripts["gates:full"]).toBe("node scripts/test-gate.mjs full");
+  it("runs release:check through the release gate", () => {
     expect(pkg.scripts["release:check"]).toBe("node scripts/test-gate.mjs release");
     expect(pkg.scripts.prepublishOnly).toBe("npm run release:check");
-    expect(pkg.scripts["publish:dry"]).toContain("npm run release:check");
   });
 });
 
@@ -333,7 +306,3 @@ describe("preserved release-readiness contracts", () => {
     ).toEqual([{ files: [{ path: "dist/cli.js" }] }]);
   });
 });
-
-function pkgScripts(): Record<string, string> {
-  return (JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts;
-}

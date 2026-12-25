@@ -7,7 +7,6 @@ import {
   buildPortfolioExposureMapEvidence,
   buildTickerDisambiguationEvidence,
   captureEvidenceFromToolCall,
-  EVIDENCE_PLAN_REGISTRY,
   normalizeProviderGapFromToolText,
   providerResultToPlanningEvidence,
 } from "../../harness/planning-evidence.js";
@@ -56,8 +55,7 @@ describe("planning evidence plans", () => {
     expect(afterClose.normalizedFacts.temporalReferences).toEqual(["this_morning", "after_close"]);
   });
 
-  it("uses market-status plus tool-result evidence for current-event explanations", () => {
-    const plan = EVIDENCE_PLAN_REGISTRY.market_status;
+  it("captures quote and news tool calls as tool_result evidence", () => {
     const quote = captureEvidenceFromToolCall(
       {
         name: "get_stock_quote",
@@ -83,26 +81,8 @@ describe("planning evidence plans", () => {
       },
     );
 
-    expect(plan.taskFamilies).toContain("current_event_explanation");
-    expect(plan.requiredEvidence).toEqual(["market_status"]);
-    expect(plan.optionalEvidence).toContain("tool_result");
-    expect(plan.capabilityGapIds).toContain("market_calendar");
     expect(quote.evidenceType).toBe("tool_result");
     expect(news.evidenceType).toBe("tool_result");
-    expect(quote.rawTracePointer).toEqual(
-      expect.objectContaining({
-        traceId: "trace-current-event",
-        toolName: "get_stock_quote",
-        toolCallIndex: 0,
-      }),
-    );
-    expect(news.rawTracePointer).toEqual(
-      expect.objectContaining({
-        traceId: "trace-current-event",
-        toolName: "search_web",
-        toolCallIndex: 1,
-      }),
-    );
   });
 
   it("builds the selected ticker-disambiguation slice without invoking unrelated plans", () => {

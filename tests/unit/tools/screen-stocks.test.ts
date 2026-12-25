@@ -18,7 +18,7 @@ describe("screen_stocks tool", () => {
     vi.clearAllMocks();
   });
 
-  it("returns formatted rows with the TradingView caveat", async () => {
+  it("returns formatted rows ending with the delayed-data notice", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",
       data: await fn(),
@@ -53,9 +53,7 @@ describe("screen_stocks tool", () => {
     });
     expect(result.content[0]?.type).toBe("text");
     expect((result.content[0] as any).text).toContain("AAPL");
-    expect((result.content[0] as any).text).toContain("TradingView");
     expect((result.content[0] as any).text).toContain("~15m delayed");
-    expect((result.content[0] as any).text).toContain("candidates, not recommendations");
     expect((result.content[0] as any).text.trim().split("\n").at(-1)).toContain("~15m delayed");
     expect(result.details).toHaveLength(1);
     expect((result.details as any).freshness).toBeUndefined();
@@ -172,8 +170,6 @@ describe("screen_stocks tool", () => {
 
     const text = (result.content[0] as any).text;
     expect(text).toContain("Using cached data from");
-    expect(text).not.toContain("cached TradingView screen from");
-    expect(text).not.toContain("Data freshness:");
   });
 
   it("includes freshness disclosure when a stale cached screen has no rows", async () => {
@@ -201,7 +197,6 @@ describe("screen_stocks tool", () => {
     const result = await screenStocksTool.execute("call-2", { market: "america" });
 
     expect((result.content[0] as any).text).toContain("screening unavailable");
-    expect((result.content[0] as any).text).toContain("Manual fallback");
     expect((result.content[0] as any).text).not.toContain("RSI < 30");
     expect(result.details).toEqual([]);
   });

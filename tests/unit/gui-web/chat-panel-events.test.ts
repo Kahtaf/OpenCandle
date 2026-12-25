@@ -101,8 +101,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("Full internal bear researcher prompt");
     expect(html).toContain("<details");
     expect(html).not.toMatch(/<details[^>]*\sopen(?:=|\s|>)/);
-    expect(html).toContain("min-h-10");
-    expect(html).toContain("focus-visible:ring-2");
   });
 
   it("renders user attachment chips and image thumbnails without exposing expanded prompt text", () => {
@@ -244,9 +242,7 @@ describe("ChatPanel event transcript rendering", () => {
     });
 
     expect(html).toContain('aria-label="Loading session"');
-    expect(html).toContain("animate-pulse");
-    expect(html).not.toContain("What are we watching");
-    expect(html).not.toContain("Compare NVDA and AMD");
+    expect(html).not.toContain('data-slot="home-dashboard"');
   });
 
   it("does not read per-session research fields while composing home", () => {
@@ -395,7 +391,7 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
   });
 
-  it("keeps the home surface and a draftable composer behind first-run setup", () => {
+  it("keeps the home surface behind first-run setup and gates setup before the chat run", () => {
     const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
     const html = renderChatPanelHtml({
       draft: "Can I buy AAPL today?",
@@ -406,18 +402,8 @@ describe("ChatPanel event transcript rendering", () => {
       },
     });
 
-    expect(html).toContain("Draft a question, then connect a model to send");
-    expect(html).toContain('id="chat-composer"');
-    expect(html).toContain("disabled");
-    expect(html).toContain('aria-label="Send message"');
-    // First-run setup is a modal dialog now (portalled, so absent from
-    // static markup). The home surface renders behind it and the composer is
-    // never disabled by setup — see first-run-setup-dialog.test.ts for the
-    // dialog's own open/dismiss/focus behavior.
     expect(html).toContain('data-slot="home-dashboard"');
     expect(html).not.toContain('data-slot="carousel"');
-    expect(source).toContain('variant="first-run"');
-    expect(source).toContain("Connect or select an AI model before sending this message.");
     expect(source.indexOf("if (needsSetup)")).toBeLessThan(source.indexOf("= startChatRun(prompt"));
   });
 

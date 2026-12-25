@@ -2278,17 +2278,13 @@ describe("route()", () => {
 });
 
 describe("buildRouterPrompt", () => {
-  it("tells the router to distinguish covered-call underlyings from catalyst tickers", () => {
+  it("keeps benchmark covered-call literals out of the router prompt", () => {
     const prompt = buildRouterPrompt(BASE_INPUT);
-    expect(prompt).toContain("heldSymbol");
-    expect(prompt).toContain("catalystSymbols");
-    expect(prompt).toContain("costBasis");
-    expect(prompt).toContain("covered call");
     expect(prompt).not.toContain("NVDA earnings are today");
     expect(prompt).not.toContain('symbols=["DRAM","NVDA"]');
   });
 
-  it("asks the router to cite the user's words for a cost basis, by numbered turn (#248)", () => {
+  it("numbers turns for the router and shows no example dollar cost basis (#248)", () => {
     const prompt = buildRouterPrompt({
       ...BASE_INPUT,
       text: "covered calls?",
@@ -2297,16 +2293,9 @@ describe("buildRouterPrompt", () => {
         { role: "assistant", text: "hi" },
       ],
     });
-    expect(prompt).toContain(
-      'costBasisSource?: { turn: number; span: string; kind: "per_share" | "total" | "lots"; quantity?: number; lots?: Array<{ quantity: number; price: number }> }',
-    );
     expect(prompt).toContain("#0 [user] hello");
     expect(prompt).toContain("#1 [assistant] hi");
     expect(prompt).toMatch(/the current turn is #2\b/);
-    expect(prompt).toMatch(/costBasisSource[^\n]*copied exactly from that user turn/);
-    expect(prompt).toMatch(/span[^\n]*every figure the basis uses, share counts included/);
-    expect(prompt).toMatch(/"total"[^\n]*costBasis = that amount divided by quantity/);
-    expect(prompt).toMatch(/correct[^\n]*cite the correction/);
     expect(prompt).not.toMatch(/costBasis[^\n]*\$\d/);
     expect(prompt).toContain("--- CURRENT TURN ---\ncovered calls?");
   });

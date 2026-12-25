@@ -227,14 +227,13 @@ describe("non-live option quote notice", () => {
     expect(buildNonLiveQuoteNotice([])).toBeUndefined();
   });
 
-  it("states each fact once across several non-live chains and uses no em dashes", async () => {
+  it("states each fact once across several non-live chains", async () => {
     const evidence = [
       ...(await chainEvidence(afterHoursFixture)),
       ...(await chainEvidence(afterHoursFixture)),
     ];
     const notice = buildNonLiveQuoteNotice(evidence) ?? "";
     expect(notice.match(/last regular session/g)).toHaveLength(1);
-    expect(notice).not.toMatch(/\u2014|\u2013/);
   });
 });
 

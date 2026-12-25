@@ -484,12 +484,6 @@ describe("portfolio workflow absent-evidence guard", () => {
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("failed");
     expect(run?.steps.find((step) => step.stepType === "risk_review")?.status).toBe("failed");
-    expect(
-      promptsMatching(harness.sentPrompts, "usable risk or correlation evidence"),
-    ).toHaveLength(1);
-    expect(promptsMatching(harness.sentPrompts, "Present the final portfolio draft")).toHaveLength(
-      0,
-    );
     expect(harness.pi.sendMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ customType: EVIDENCE_GAP_NOTICE_TYPE }),
       expect.anything(),

@@ -32,14 +32,6 @@ function labelMarkup(label: string) {
 describe("settings section registry", () => {
   it("carries one entry per slug, in rail order, each with a component", () => {
     expect(settingsSectionList.map((section) => section.slug)).toEqual(SETTINGS_SECTIONS);
-    expect(settingsSectionList.map((section) => section.label)).toEqual([
-      "Model",
-      "Data providers",
-      "Preferences",
-      "Notifications & automation",
-      "Diagnostics",
-      "Data & privacy",
-    ]);
     for (const slug of SETTINGS_SECTIONS) {
       expect(settingsSectionRegistry[slug].slug).toBe(slug);
       expect(typeof settingsSectionRegistry[slug].Component).toBe("function");

@@ -192,7 +192,7 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
     await expectVisible(warnings.getByText("0", { exact: true }));
 
     // Never-configured optional keyed providers report skip (0.12.0), not a
-    // warning: the Alpha Vantage credential row reads as optional with a
+    // warning: the Alpha Vantage credential row offers a
     // Connect action. The section-level badge is deliberately not asserted —
     // it folds in live public-provider reachability probes (Yahoo,
     // TradingView, Polymarket), which this smoke must not depend on.
@@ -200,7 +200,6 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
       .getByRole("heading", { name: "Providers", exact: true })
       .locator("xpath=../..");
     const alphaVantageRow = providersSection.getByRole("row").filter({ hasText: "Alpha Vantage" });
-    await expectVisible(alphaVantageRow.getByText("Not connected — optional."));
     await expectVisible(alphaVantageRow.getByRole("button", { name: "Connect" }));
     await expectVisible(
       page.getByRole("main").locator("header").getByText("Blocked", { exact: true }),

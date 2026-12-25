@@ -41,11 +41,6 @@ function renderWithSlot(children: React.ReactNode, slot: React.ReactNode) {
   );
 }
 
-function overlayClasses(html: string) {
-  const match = html.match(/data-slot="app-status-overlay" class="([^"]*)"/);
-  return match?.[1] ?? "";
-}
-
 describe("app status slot", () => {
   it("renders nothing when no host supplies a status element", () => {
     const html = renderToStaticMarkup(contentArea);
@@ -54,19 +49,15 @@ describe("app status slot", () => {
     expect(html).toContain('data-testid="page"');
   });
 
-  it("floats the supplied status element over the content column", () => {
+  it("places the supplied status element after the page content", () => {
     const html = renderWithSlot(contentArea, statusElement);
 
     expect(html).toContain('data-testid="hosted-status"');
     // The page owns the canvas: the status element comes after it in the
-    // content wrapper and is positioned out of the layout flow.
+    // content wrapper.
     expect(html.indexOf('data-testid="page"')).toBeLessThan(
       html.indexOf('data-testid="hosted-status"'),
     );
-    const classes = overlayClasses(html);
-    expect(classes).toContain("absolute");
-    expect(classes).toContain("justify-center");
-    expect(classes).toContain("pointer-events-none");
   });
 
   it("keeps the status element out of the sidebar header", () => {

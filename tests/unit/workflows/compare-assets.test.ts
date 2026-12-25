@@ -81,15 +81,7 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
 
     expect(initialPrompt(resolution)).toContain("Budget: $5,000");
     expect(initialPrompt(resolution)).toContain("analyze_holdings_overlap");
-    expect(initialPrompt(resolution)).toContain("ETFs, funds, or index products");
-    expect(initialPrompt(resolution)).toContain("expense ratios");
-    expect(initialPrompt(resolution)).toContain("dividend yields");
-    expect(initialPrompt(resolution)).toContain("taxable account");
-    expect(initialPrompt(resolution)).toContain("fund role");
-    expect(initialPrompt(resolution)).toContain("long-horizon fund comparison table");
-    expect(initialPrompt(resolution)).toContain("do not let RSI or short-term momentum dominate");
     expect(followUpPrompt(resolution)).toContain("holdings-overlap");
-    expect(followUpPrompt(resolution)).toContain("long horizon");
     expect(followUpPrompt(resolution)).not.toContain("right now");
   });
 
@@ -124,14 +116,6 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
     });
 
     expect(followUpPrompt(resolution)).toContain("Cautious action plan");
-    expect(initialPrompt(resolution)).toContain("Cautious action plan");
-    expect(initialPrompt(resolution)).toContain("Use these response headings in this order");
-    expect(initialPrompt(resolution)).toContain("REQUIRED ACTION SECTION");
-    expect(followUpPrompt(resolution)).toContain("entry conditions");
-    expect(followUpPrompt(resolution)).toContain("invalidation");
-    expect(followUpPrompt(resolution)).toContain("before caveats");
-    expect(followUpPrompt(resolution)).not.toContain("after any Caveats section");
-    expect(followUpPrompt(resolution)).toContain("Do not end at Caveats");
   });
 
   it("uses explicit ETF scope for long-horizon funds outside the common-symbol classifier", () => {

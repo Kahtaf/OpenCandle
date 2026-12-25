@@ -427,14 +427,12 @@ describe("portfolio builder real-session evidence guard", () => {
       const visibleFailures = visibleValidationFailureMessages(sessionManager.getEntries());
       expect(visibleFailures).toHaveLength(1);
       expect(visibleFailures[0]?.display).toBe(true);
-      expect(visibleFailures[0]?.text).toMatch(/failed validation/i);
       expect(visibleFailures[0]?.text).toMatch(/unverified|do not rely/i);
       const failureDetails = visibleFailures[0]?.details as
         | { workflow?: string; reason?: string }
         | undefined;
       expect(failureDetails?.workflow).toBe("portfolio_builder");
       expect(failureDetails?.reason).toBe("output_validation_failed");
-      expect(visibleFailures[0]?.text).not.toMatch(/output_validation_failed|workflow_output/i);
       // No unbacked rollback/write promise, and no implication that market
       // data was fetched when the failure is missing evidence.
       expect(visibleFailures[0]?.text).not.toMatch(/no changes were saved/i);

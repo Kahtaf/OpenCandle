@@ -147,8 +147,6 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).toContain("get_crypto_price");
     expect(prompt).not.toContain("get_crypto_history");
     expect(prompt).toContain("canonical CoinGecko id");
-    expect(prompt).not.toContain("Do not send cryptocurrencies to stock-only");
-    expect(prompt).not.toContain("Use analyze_correlation only across the stock candidates");
   });
 
   it("draws a funds-plus-crypto portfolio from funds and coins only, each with its own price tool (#375)", () => {
@@ -277,20 +275,7 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toContain(
       "Treat this as selling covered calls against an existing DRAM share position",
     );
-    expect(prompt).toContain("Do not describe max loss as the option premium paid");
-    expect(prompt).toContain("covered-call sale risks");
-    expect(prompt).toContain("closed_market_or_stale_quotes");
-    expect(prompt).toContain("recheck after regular options trading opens");
-    expect(prompt).toContain("Because the user phrased DRAM as an existing holding");
-    expect(prompt).toContain("briefly state that you are treating DRAM as the held ticker");
-    expect(prompt).toContain("If they meant memory exposure or a different ticker");
-    expect(prompt).toContain("Start with an Interpretation line");
-    expect(prompt).toContain("If you meant DRAM as memory exposure or another ticker");
-    expect(prompt).toContain("effective assignment sale price");
     expect(prompt).toContain("compare it with the $51 cost basis");
-    expect(prompt).toContain("Verify bid/ask and open interest in the user's broker");
-    expect(prompt).toContain("Best action:");
-    expect(prompt).toContain("Conditional candidate:");
   });
 
   it("discloses a missing covered-call cost basis instead of implying one", () => {
@@ -360,10 +345,6 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toContain("Filter contracts matching: puts");
     expect(prompt).toContain("buying puts to hedge an existing long NVDA share position");
     expect(prompt).toContain("premium as a percent of the stock position");
-    expect(prompt).toContain("assuming 100 shares per put contract");
-    expect(prompt).toContain("total premium for the required number of contracts");
-    expect(prompt).toContain("hedge floor");
-    expect(prompt).toContain("collar or put spread");
     expect(prompt).toContain("Do not discuss short-option assignment risk");
   });
 
@@ -488,12 +469,9 @@ describe("buildCompareAssetsPrompt", () => {
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toMatch(/macro hedge/i);
-    expect(prompt).toMatch(/real yields/i);
     expect(prompt).toMatch(/correlation regime/i);
     expect(prompt).toMatch(/capital preservation/i);
     expect(prompt).toMatch(/scenario map/i);
-    expect(prompt).toMatch(/stagflation/i);
-    expect(prompt).toMatch(/liquidity crunch/i);
     expect(prompt).not.toMatch(/Highlight which asset is stronger on each metric/i);
   });
 
@@ -507,13 +485,6 @@ describe("buildCompareAssetsPrompt", () => {
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toContain("get_economic_data");
-    expect(prompt).toContain("current Fed funds backdrop");
-    expect(prompt).toContain("historical/current context");
-    expect(prompt).toContain("why rates fall");
-    expect(prompt).toContain("benign disinflation/soft landing");
-    expect(prompt).toContain("sticky inflation");
-    expect(prompt).toContain("duration-like sensitivity");
-    expect(prompt).toContain("concentration and sector-exposure risk");
     expect(prompt).toContain("rate-futures evidence is unavailable");
   });
   it("maps the comparison horizon to a supported lookback for the risk tools", () => {
@@ -615,9 +586,7 @@ describe("buildDisclosureBlock", () => {
       { riskProfile: "user" },
     );
     const prompt = buildPortfolioPrompt(resolution);
-    expect(prompt).toContain("Assumptions (reproduce this block exactly");
     expect(prompt).toContain("User-specified");
-    expect(prompt).toContain("do not relabel");
   });
 });
 

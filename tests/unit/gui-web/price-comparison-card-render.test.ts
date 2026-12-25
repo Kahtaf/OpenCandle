@@ -87,11 +87,10 @@ describe("PriceComparisonCard", () => {
     expect(html).toContain("Unavailable: GOOG, META");
   });
 
-  it("labels, bounds, and contains the chart without range controls", async () => {
+  it("labels the chart without range controls", async () => {
     const html = await renderComparison();
 
     expect(html).toContain('aria-label="Indexed price comparison of AAPL, MSFT over 1y"');
-    expect(html).toContain("h-[180px] overflow-hidden sm:h-[220px]");
     expect(html).toContain("1y");
     expect(html).toContain("As of 2026-07-15");
     expect(html).not.toContain('data-slot="market-chart-range-selector"');
@@ -202,7 +201,7 @@ describe("PriceComparisonCard", () => {
     });
   });
 
-  it("uses tabular numerals and no currency symbols in legend, subtitle, or end labels", async () => {
+  it("shows no currency symbols in legend, subtitle, or end labels", async () => {
     const html = await renderComparison();
     const subtitle = html.match(/data-slot="comparison-subtitle"[^>]*>(.*?)<\/div>/)?.[1] ?? "";
     const legend =
@@ -211,7 +210,6 @@ describe("PriceComparisonCard", () => {
       .map((match) => match[1])
       .join(" ");
 
-    expect(html).toContain("tabular-nums");
     expect(`${subtitle}${legend}${endLabels}`).not.toContain("$");
   });
 

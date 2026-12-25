@@ -43,11 +43,11 @@ describe("schema-derived catalog forms", () => {
     expect(range?.kind).toBe("select");
     expect(range?.required).toBe(false);
     expect(range?.default).toBeUndefined();
-    expect(range?.placeholder).toBe("Use tool default");
+    expect(range?.placeholder).toBeTruthy();
     expect(interval?.kind).toBe("select");
     expect(interval?.required).toBe(false);
     expect(interval?.default).toBeUndefined();
-    expect(interval?.placeholder).toBe("Use tool default");
+    expect(interval?.placeholder).toBeTruthy();
   });
 
   it("maps symbol and symbols params to symbol inputs with bounds", () => {

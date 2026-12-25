@@ -192,13 +192,10 @@ ${unavailable}`;
     expect(() => protectivePutCoverage(Number.NaN)).toThrow("positive and finite");
     expect(() => protectivePutCoverage(0)).toThrow("positive and finite");
   });
-  it("has the option-chain tool state each premium percentage for the model to copy", () => {
-    const [fetch, present] = workflow().steps;
-    expect(fetch.prompt).toContain("position_shares: 375");
-    for (const prompt of [fetch.prompt, present.prompt]) {
-      expect(prompt).toMatch(/copy .*premium per share, total premium, stock mark and premium %/i);
-    }
+  it("tells the fetch step to pass the owned shares to the option-chain tool", () => {
+    expect(workflow().steps[0].prompt).toContain("position_shares: 375");
   });
+
   it("shares computed context across both prompts and keeps unrelated strategies unchanged", () => {
     for (const step of workflow().steps) {
       expect(step.prompt).toContain("375 shares");
@@ -322,17 +319,15 @@ describe("protective-put payoff scenarios", () => {
 
   it("names the offending prose and the target table in the dollar P/L error", () => {
     const claim = "Net P/L is -$2,368 if the stock falls to $300.";
-    expect(validate(answer450(`${scenarios}\n\n${claim}`), 450)).toContain(
-      `Dollar profit/loss in prose ("${claim}") is not validated; show it only in the payoff scenarios table with columns ${SCENARIO_COLUMNS}`,
+    expect(validate(answer450(`${scenarios}\n\n${claim}`), 450)).toContainEqual(
+      expect.stringContaining(`prose ("${claim}")`),
     );
     expect(
       validate(
         answer450(`${scenarios}\n\n| Price | Net P/L |\n| --- | --- |\n| $300 | -$2,368 |`),
         450,
       ),
-    ).toContain(
-      `Dollar profit/loss in the "Net P/L" column of the "Price | Net P/L" table is not validated; show it only in the payoff scenarios table with columns ${SCENARIO_COLUMNS}`,
-    );
+    ).toContainEqual(expect.stringContaining('"Price | Net P/L" table'));
   });
 
   it("rejects dollar P/L columns appended to the sizing or cost table", () => {

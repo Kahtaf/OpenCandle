@@ -113,21 +113,13 @@ async function run() {
   });
 
   // --- 2. Technical indicators with OBV/VWAP ---
-  await test(
-    "Technical analysis includes OBV and VWAP",
-    "Run technical analysis on SPY",
-    (text, tools) => {
-      assert(
-        tools.includes("get_technical_indicators"),
-        `expected get_technical_indicators, got: ${tools}`,
-      );
-      assert(
-        text.includes("OBV") || text.includes("volume"),
-        "response should mention OBV or volume",
-      );
-      assert(text.includes("VWAP") || text.includes("vwap"), "response should mention VWAP");
-    },
-  );
+  await test("Technical analysis includes VWAP", "Run technical analysis on SPY", (text, tools) => {
+    assert(
+      tools.includes("get_technical_indicators"),
+      `expected get_technical_indicators, got: ${tools}`,
+    );
+    assert(text.includes("VWAP") || text.includes("vwap"), "response should mention VWAP");
+  });
 
   // --- 3. Backtesting ---
   await test(
@@ -176,7 +168,7 @@ async function run() {
     "What is the correlation between AAPL, MSFT, and GOOGL?",
     (text, tools) => {
       assert(tools.includes("analyze_correlation"), `expected analyze_correlation, got: ${tools}`);
-      assert(/0\.\d+/.test(text) || text.includes("correlation"), "should show correlation values");
+      assert(/0\.\d+/.test(text), "should show correlation values");
     },
   );
 

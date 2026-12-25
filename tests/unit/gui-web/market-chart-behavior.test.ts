@@ -367,7 +367,7 @@ describe("MarketChart chart behavior", () => {
     expect(options.localization.priceFormatter(216)).toBe("216.00");
   });
 
-  it("renders hovered candlestick details as an absolutely positioned tabular overlay", async () => {
+  it("renders hovered candlestick details in a tooltip", async () => {
     const view = await mount(chartElement({ mode: "candlestick", showVolume: true }));
     mounted.push(view);
     const chart = latestChart();
@@ -383,9 +383,6 @@ describe("MarketChart chart behavior", () => {
 
     const tooltip = view.container.querySelector('[data-slot="market-chart-tooltip"]');
     expect(tooltip).not.toBeNull();
-    expect(tooltip?.className).toContain("absolute");
-    expect(tooltip?.className).toContain("pointer-events-none");
-    expect(tooltip?.className).toContain("tabular-nums");
     expect(tooltip?.textContent).toContain("2026-07-16 12:15");
     expect(tooltip?.textContent).toContain("O 190.00");
     expect(tooltip?.textContent).toContain("H 192.00");

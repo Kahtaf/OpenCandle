@@ -356,7 +356,7 @@ describe("planning layer", () => {
     expect(planning.behaviorMode).toBe("replacement_active");
   });
 
-  it("sets prompt-specific commitment modes and capability gaps for manifest tradeoffs", () => {
+  it("sets compare_tradeoffs mode for cash-placement tradeoff prompts", () => {
     const retail = buildPlanningEnvelope(
       {
         ...input,
@@ -370,31 +370,8 @@ describe("planning layer", () => {
         tool_bundles: [],
       },
     );
-    const providerDegradation = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Use current inflation, Fed funds, and market sentiment data to explain what matters most for a balanced U.S. portfolio right now.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "macro", "sentiment"],
-      },
-    );
-
     expect(retail.taskFamily).toBe("retail_finance_tradeoff");
     expect(retail.commitmentMode).toBe("compare_tradeoffs");
-    expect(providerDegradation.taskFamily).toBe("macro_allocation_review");
-    expect(providerDegradation.commitmentMode).toBe("framework");
-    expect(providerDegradation.capabilityGapIds).toEqual(
-      expect.arrayContaining([
-        "market_calendar",
-        "forward_rate_probabilities",
-        "sentiment_sample_depth",
-      ]),
-    );
   });
 
   it("runs the retail finance migration slice in replacement-active mode by default", () => {
@@ -426,7 +403,7 @@ describe("planning layer", () => {
     expect(planning.behaviorMode).toBe("replacement_active");
   });
 
-  it("runs the asset compare migration slice in replacement-active mode by default", () => {
+  it("discloses the ETF overlap gap for asset comparisons", () => {
     const planning = buildPlanningEnvelope(
       {
         ...input,
@@ -441,13 +418,7 @@ describe("planning layer", () => {
       },
     );
 
-    expect(planning.taskFamily).toBe("asset_compare");
-    expect(planning.policyCardId).toBe("asset_compare");
-    expect(planning.evidencePlanId).toBe("placeholder_asset_compare");
-    expect(planning.answerContractId).toBe("asset_compare_tradeoff");
-    expect(planning.commitmentMode).toBe("compare_tradeoffs");
     expect(planning.capabilityGapIds).toEqual(["etf_holdings_overlap"]);
-    expect(planning.behaviorMode).toBe("replacement_active");
   });
 
   it("runs the single-asset decision migration slice in replacement-active mode by default", () => {

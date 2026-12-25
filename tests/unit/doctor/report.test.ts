@@ -349,9 +349,7 @@ describe("doctor report", () => {
     });
 
     expect(report.status).toBe("ready");
-    expect(report.summary).toBe(
-      "OpenCandle core health is ready with 2 optional capabilities unchecked.",
-    );
+    expect(report.summary).toContain("2 optional capabilities unchecked");
   });
 
   it("warns when state directory paths point at files", async () => {

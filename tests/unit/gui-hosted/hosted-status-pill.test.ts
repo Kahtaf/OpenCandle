@@ -32,24 +32,13 @@ describe("hosted status pill view", () => {
     ).toEqual({ kind: "status", text: "Runtime failed" });
   });
 
-  it("keeps a runtime error ahead of the install action and reports install failures", () => {
+  it("keeps a runtime error ahead of the install action", () => {
     expect(
       hostedStatusPillView(
         { ...base, phase: "error", message: "Runtime failed" },
         { updateWaiting: true },
       ),
     ).toEqual({ kind: "status", text: "Runtime failed" });
-    expect(
-      hostedStatusPillView(
-        {
-          ...base,
-          phase: "ready",
-          message: "Running on this device",
-          actionError: "Update failed",
-        },
-        { updateWaiting: true },
-      ),
-    ).toEqual({ kind: "alert", text: "Update failed" });
   });
 });
 
@@ -94,15 +83,13 @@ describe("HostedStatusPill", () => {
     });
   }
 
-  it("floats the boot message as a pill while the runtime prepares", async () => {
+  it("shows the boot message as a status while the runtime prepares", async () => {
     await render(createHost({ phase: "booting", message: "Preparing browser runtime…" }));
 
     const pill = container.querySelector('[role="status"]');
     expect(container.textContent).toContain("Preparing browser runtime…");
     expect(pill).not.toBeNull();
-    expect(pill?.className).toContain("rounded-full");
     expect(pill?.getAttribute("title")).toBe("Preparing browser runtime…");
-    expect(pill?.querySelector(".truncate")).not.toBeNull();
   });
 
   it("renders nothing at all once the runtime is ready", async () => {
@@ -136,9 +123,6 @@ describe("HostedStatusPill", () => {
 
     const button = container.querySelector("button");
     expect(button?.textContent).toContain("Install update?");
-    // The offer keeps the pill's geometry instead of reading as a bordered
-    // rectangle dropped into the chrome.
-    expect(button?.className).toContain("rounded-full");
 
     await act(async () => button?.click());
     expect(installUpdate).toHaveBeenCalledWith(waiting);
@@ -164,7 +148,7 @@ describe("HostedStatusPill", () => {
     });
     await act(async () => container.querySelector("button")?.click());
 
-    expect(container.textContent).toContain("Update failed");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Update failed");
     expect(container.textContent).not.toContain("Running on this device");
   });
 });

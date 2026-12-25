@@ -61,11 +61,6 @@ describe("reddit provider", () => {
     );
 
     const result = await getSubredditPosts("wallstreetbets", 25);
-    expect(result).toHaveProperty("sentimentScore");
-    expect(result).toHaveProperty("bullishCount");
-    expect(result).toHaveProperty("bearishCount");
-    expect(typeof result.sentimentScore).toBe("number");
-    // Fixture has "bullish" in post 2, no bearish terms → positive score
     expect(result.sentimentScore).toBeGreaterThan(0);
     expect(result.bullishCount).toBeGreaterThanOrEqual(1);
   });

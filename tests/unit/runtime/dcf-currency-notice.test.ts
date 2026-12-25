@@ -82,9 +82,10 @@ describe("DCF currency notice", () => {
     const text = buildDcfCurrencyNotice(captureToolEvidence(dcfCall(refused())));
 
     // Reads correctly whether or not the answer above it shows a converted figure.
-    expect(text).toBe(
-      "OpenCandle's DCF for TM could not compare intrinsic value with the price: the London Strategic Edge statements report in JPY and the quote is in USD, and no current JPY→USD exchange rate was available. OpenCandle's valuation tool produced no converted intrinsic value, price target, upside, or rating for TM. Any such figure in this answer was not produced by OpenCandle's valuation tool and uses an unverified exchange rate.",
-    );
+    expect(text).toContain("DCF for TM could not compare");
+    expect(text).toContain(JPY_REFUSAL.reason);
+    expect(text).toContain("no converted intrinsic value");
+    expect(text).toContain("was not produced by OpenCandle's valuation tool");
   });
 
   it("owes nothing when the DCF compared value and price", () => {

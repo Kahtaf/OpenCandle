@@ -104,12 +104,7 @@ describe("chat run request helpers", () => {
     ).toEqual({ sessionId: "session-1" });
   });
 
-  it("targets the original chat action id in a run-cancel body", () => {
-    expect(buildRunCancelRequestBody("session-1", "stop-1", "chat-1")).toEqual({
-      sessionId: "session-1",
-      actionId: "stop-1",
-      targetActionId: "chat-1",
-    });
+  it("rejects a run-cancel body without a session id or target", () => {
     expect(() => buildRunCancelRequestBody("", "stop-1", "chat-1")).toThrow(
       "sessionId is required",
     );

@@ -1569,15 +1569,6 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       conviction: 8,
       thesis: "Revenue growth supports upside.",
     });
-    expect(pi.appendEntry).toHaveBeenCalledWith("opencandle-analyst-step", {
-      stage: "analyst_valuation",
-      role: "valuation",
-      signal: "BUY",
-      conviction: 8,
-      parsed: true,
-      evidenceCount: 0,
-      evidence: [],
-    });
   });
 
   it("re-prompts once on analyst parse failure, records parsed false, and completes the step", async () => {
@@ -2644,7 +2635,6 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
     expect(prompt).toContain("ASTS");
     expect(prompt).toContain("40 @ $28.00");
     expect(prompt).toContain("cost basis $1120.00");
-    expect(prompt).toContain("explicitly mention the saved quantity, average cost, and cost basis");
     expect(prompt).toContain("price_crosses_above");
     expect(prompt).toContain("Morning watchlist");
   });

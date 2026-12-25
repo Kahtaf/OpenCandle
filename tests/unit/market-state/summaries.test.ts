@@ -54,12 +54,8 @@ describe("market-state summaries", () => {
     expect(watchlist).toEqual(["Watchlist:", "- ASTS (AST SpaceMobile, Inc.)"]);
     expect(report[0]).toContain("Latest report run: completed at 2026-07-05T14:30:00.000Z");
     expect(report[0]).toContain('"headline":"Launch cadence improved"');
-    expect(report).toContain("Report text:");
     expect(report).toContain(
       "Daily Watchlist Report\nASTS quote line\nData gaps: none\nConclusion: launch cadence improved.",
-    );
-    expect([...portfolio, ...watchlist, ...report].join("\n")).not.toContain(
-      "Use this saved user state",
     );
 
     const compactReport = formatLatestReportSummary(service.listReportRuns()[0], {

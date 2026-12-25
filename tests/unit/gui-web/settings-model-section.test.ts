@@ -137,7 +137,7 @@ describe("Settings model section", () => {
     );
   });
 
-  it("renders the provider list, model select, and refresh with no dialog around them", () => {
+  it("renders the provider list, model select, and refresh", () => {
     renderSection();
 
     expect(providerOptions().map((option) => option.textContent)).toEqual([
@@ -149,12 +149,6 @@ describe("Settings model section", () => {
     const select = query<HTMLSelectElement>("select");
     expect(select?.value).toBe("openai/gpt-5-mini");
     expect(buttonNamed("Refresh")).toBeTruthy();
-
-    // A page section, not a modal: nothing here may mount dialog chrome.
-    expect(query('[role="dialog"]')).toBe(null);
-    expect(query('[data-slot="dialog-content"]')).toBe(null);
-    expect(query('[data-slot="dialog-overlay"]')).toBe(null);
-    expect(query('[data-slot="carousel-dot"]')).toBe(null);
   });
 
   it("saves a key through the same probe-before-save command with an inline pending state", () => {

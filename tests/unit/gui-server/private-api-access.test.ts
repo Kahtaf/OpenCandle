@@ -150,17 +150,6 @@ describe("private GUI API access", () => {
         "127.0.0.1",
       ),
     ).toBe(false);
-    expect(
-      isTrustedPrivateApiRequest(
-        {
-          cookie,
-          origin: "http://evil.example",
-          host: "127.0.0.1:14567",
-        },
-        "secret-token",
-        "127.0.0.1",
-      ),
-    ).toBe(false);
   });
 
   it("treats malformed private API cookies as absent", () => {

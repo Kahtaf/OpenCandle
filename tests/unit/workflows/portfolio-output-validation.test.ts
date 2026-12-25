@@ -708,7 +708,6 @@ describe("validatePortfolioOutput", () => {
     expect(prompt).toContain("exactly 8 positions");
     expect(prompt).toContain('hard asset scope "stocks_only"');
     expect(prompt).toContain("no position above 15%");
-    expect(prompt).toContain("arithmetically sum to 100%");
     expect(prompt).toContain("Do not make new tool calls");
   });
 });

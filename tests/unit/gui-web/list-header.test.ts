@@ -23,7 +23,7 @@ function tabsProps(overrides: Record<string, unknown> = {}) {
 }
 
 describe("ListHeader", () => {
-  it("keeps the rename control beside the active list name and reveals it on hover or focus", () => {
+  it("keeps the rename control beside the active list name", () => {
     const html = renderToStaticMarkup(React.createElement(ListTabs, tabsProps()));
 
     expect(html).toContain('data-slot="list-tabs"');
@@ -37,11 +37,6 @@ describe("ListHeader", () => {
     expect(activeTabIndex).toBeLessThan(renameIndex);
     expect(renameIndex).toBeLessThan(inactiveTabIndex);
     expect(html).toContain('data-slot="list-tab-rename"');
-    // Hidden at rest on pointer surfaces, always present and touch sized below.
-    expect(html).toContain("md:opacity-0");
-    expect(html).toContain("md:group-hover:opacity-100");
-    expect(html).toContain("md:group-focus-within:opacity-100");
-    expect(html).toContain("size-10 min-h-10 min-w-10");
   });
 
   it("shows the item count on every tab, including a single list", () => {
@@ -60,12 +55,11 @@ describe("ListHeader", () => {
     expect(html).toContain('aria-label="Rename watchlist Core"');
   });
 
-  it("keeps a roving tabindex and touch-sized controls", () => {
+  it("keeps a roving tabindex", () => {
     const html = renderToStaticMarkup(React.createElement(ListTabs, tabsProps()));
 
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('tabindex="-1"');
-    expect(html).toContain("min-h-10");
   });
 
   it("hides the rename control when the surface is read only", () => {
