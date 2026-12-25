@@ -1,6 +1,7 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "../components/ui/use-toast.jsx";
 import { notifySessionActionError } from "../lib/session-action-errors.js";
+import { createSessionActionId } from "../lib/session-action-id.js";
 import { markSessionModelsStale, trackModelAvailability } from "../lib/session-model-setup.js";
 import { useRuntimeTransport } from "../runtime/runtime-transport-context.js";
 
@@ -236,12 +237,6 @@ export function buildToolInvokeHttpFallbackRequest(
       ...(options.recordTranscript === false ? { recordTranscript: false } : {}),
     },
   };
-}
-
-export function createSessionActionId(prefix = "action") {
-  const random =
-    globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return `${prefix}-${random}`;
 }
 
 export function buildSessionActionSocketMessage(type, payload = {}, currentSessionId = "") {

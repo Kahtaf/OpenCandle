@@ -74,7 +74,7 @@ describe("ChatComposer", () => {
 
     expect(source).toContain("onPaste");
     expect(source).toContain("imageFilesFromClipboardData");
-    expect(source).toContain("attachmentsFromImageFiles");
+    expect(source).toContain("addImageFiles");
     expect(source).toContain("onAddAttachment");
   });
 });

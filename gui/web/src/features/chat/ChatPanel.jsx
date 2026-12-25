@@ -21,9 +21,9 @@ import { Input } from "../../components/ui/input.jsx";
 import { Skeleton } from "../../components/ui/skeleton.jsx";
 import { StatusDot } from "../../components/ui/status-dot.jsx";
 import { TextShimmer } from "../../components/ui/text-shimmer.jsx";
-import { createSessionActionId } from "../../hooks/useGuiConnection.jsx";
 import { useMarketState } from "../../hooks/useMarketState.jsx";
 import { subscribeSessionActionErrors } from "../../lib/session-action-errors.js";
+import { createSessionActionId } from "../../lib/session-action-id.js";
 import { cn } from "../../lib/utils.js";
 import { HomeDashboard } from "../home/HomeDashboard.jsx";
 import { DesktopSidebarRestore, MobileHeader } from "../layout/AppShellChrome.jsx";
@@ -33,6 +33,7 @@ import {
   readFirstRunOnboardingSeen,
 } from "../onboarding/setup-dismissal.js";
 import { ToolResultCard } from "../renderers/ToolResultCard.jsx";
+import { toolMeta } from "../renderers/tool-icon.jsx";
 import { placeAskUserPrompts } from "./ask-user-placement.js";
 import { attachmentsForOptimisticMessage, attachmentsForRequest } from "./attachments.js";
 import { chatRowsFromEvents } from "./chat-rows.js";
@@ -44,11 +45,6 @@ import { useToolDrawer } from "./tool-drawer-context.jsx";
 import { groupToolRuns } from "./tool-run-grouper.js";
 import { useSymbolResolution } from "./use-symbol-resolution.js";
 
-const EMPTY_KNOWN_SYMBOLS = [];
-
-// React Doctor still flags this pre-existing shell as a giant component. New
-// async symbol-resolution state lives in a hook while the broader split remains
-// outside this review-focused change.
 export function ChatPanel({
   events = [],
   liveEvents = [],
@@ -59,7 +55,6 @@ export function ChatPanel({
   sessionLoading = false,
   runState,
   lastPrompt = "",
-  catalog,
   send,
   startChatRun,
   stopRun,
@@ -366,8 +361,6 @@ export function ChatPanel({
   const placeholder = needsSetup
     ? "Draft a question, then connect a model to send"
     : "Ask anything";
-  // First-run setup is a dialog now, so the home surface keeps its normal
-  // empty state behind it instead of being replaced by a setup card.
   const isEmptyThread =
     !sessionLoading && visibleRows.length === 0 && !activity && !hasAskUserPrompts;
   const homePrompts = homePromptsForMarketState({
@@ -388,7 +381,7 @@ export function ChatPanel({
       notice={refusedSendSessionId === sessionId ? refusedSendNotice(modelSetup) : ""}
       onSubmit={() => submit()}
       onStop={stop}
-      onOpenCatalog={() => onOpenCommandPalette?.("catalog")}
+      onOpenCatalog={onOpenCommandPalette}
       modelSetup={modelSetup}
       send={send}
       setToast={setToast}
@@ -448,7 +441,6 @@ export function ChatPanel({
                 <Fragment key={entry.id}>
                   <MessageRow
                     entry={entry}
-                    catalog={catalog}
                     autoOpenToolRun={entry.id === autoOpenRunId}
                     anchorRowId={rowAnchorId}
                     anchorRef={transcript.anchorRowRef}
@@ -553,12 +545,7 @@ function useTranscriptScroller({ rows, sessionId, scrollAnchorId, drawerOpen }) 
   const previousLatestUserRef = useRef("");
   const appliedAnchorRef = useRef("");
   const pendingRowAnchorRef = useRef("");
-  const latestUserRowId = useMemo(() => {
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-      if (rows[index].type === "user_message") return rows[index].id;
-    }
-    return "";
-  }, [rows]);
+  const latestUserRowId = useMemo(() => latestUserRowIdFromRows(rows), [rows]);
 
   const updateJumpState = useCallback(() => {
     const viewport = viewportRef.current;
@@ -826,42 +813,32 @@ function AskUserPromptCard({ prompt, send }) {
   );
 }
 
-function AskUserPromptControls({ prompt, draft, setDraft, disabled, onSubmit, onCancel }) {
-  if (prompt.questionType === "confirm") {
-    return (
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" disabled={disabled} onClick={() => onSubmit("Yes")}>
-          Answer yes
-        </Button>
-        <Button size="sm" variant="bordered" disabled={disabled} onClick={() => onSubmit("No")}>
-          Answer no
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
-          onClick={onCancel}
-          aria-label="Cancel question"
-        >
-          <X />
-        </Button>
-      </div>
-    );
-  }
+const CONFIRM_CHOICES = [
+  { label: "Answer yes", answer: "Yes", variant: "default" },
+  { label: "Answer no", answer: "No" },
+];
 
-  if (prompt.questionType === "select") {
-    const options = Array.isArray(prompt.options) ? prompt.options : [];
+function promptChoices(prompt) {
+  if (prompt.questionType === "confirm") return CONFIRM_CHOICES;
+  if (prompt.questionType !== "select") return null;
+  const options = Array.isArray(prompt.options) ? prompt.options : [];
+  return options.map((option) => ({ label: option, answer: option }));
+}
+
+function AskUserPromptControls({ prompt, draft, setDraft, disabled, onSubmit, onCancel }) {
+  const choices = promptChoices(prompt);
+  if (choices) {
     return (
       <div className="mt-3 flex flex-wrap gap-2">
-        {options.map((option) => (
+        {choices.map(({ label, answer, variant = "bordered" }) => (
           <Button
-            key={option}
+            key={answer}
             size="sm"
-            variant="bordered"
+            variant={variant}
             disabled={disabled}
-            onClick={() => onSubmit(option)}
+            onClick={() => onSubmit(answer)}
           >
-            {option}
+            {label}
           </Button>
         ))}
         <Button
@@ -945,11 +922,10 @@ function AgentActivity({ activity }) {
 
 function MessageRow({
   entry,
-  catalog,
   autoOpenToolRun = false,
   anchorRowId = "",
   anchorRef,
-  knownSymbols = EMPTY_KNOWN_SYMBOLS,
+  knownSymbols,
   onRetryToolRun,
   onRetryFailedRun,
   onRetryStoppedRun,
@@ -974,7 +950,6 @@ function MessageRow({
     >
       <MessageRowContent
         entry={entry}
-        catalog={catalog}
         autoOpenToolRun={autoOpenToolRun}
         knownSymbols={knownSymbols}
         onRetryToolRun={onRetryToolRun}
@@ -990,9 +965,8 @@ function MessageRow({
 
 function MessageRowContent({
   entry,
-  catalog,
   autoOpenToolRun = false,
-  knownSymbols = EMPTY_KNOWN_SYMBOLS,
+  knownSymbols,
   onRetryToolRun,
   onRetryFailedRun,
   onRetryStoppedRun,
@@ -1034,8 +1008,7 @@ function MessageRowContent({
         delivery={entry.delivery}
       />
     );
-  if (entry.type === "tool_result")
-    return <ToolResultCard message={entry.message} catalog={catalog} />;
+  if (entry.type === "tool_result") return <ToolResultCard message={entry.message} />;
   if (entry.type === "assistant_message")
     return <AssistantMessage content={entry.content} knownSymbols={knownSymbols} />;
   return (
@@ -1118,7 +1091,9 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
 
   const runs = [...liveState.runs.values()];
   const activeRun = runs.find((run) => run.status === "running") || runs.at(-1);
-  const thinking = activeRun ? thinkingForRun(liveState, activeRun) : undefined;
+  const thinking = activeRun
+    ? liveState.thinking.get(`${activeRun.sessionId || ""}::${activeRun.id}`)
+    : undefined;
   const runningTools = [...liveState.tools.values()].filter((tool) => tool.status === "running");
   const activeTool = runningTools[0];
   const assistantText = liveState.messages.some(
@@ -1134,7 +1109,7 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
   if (statusTool) {
     return {
       status: "pending",
-      label: `${friendlyToolName(statusTool.tool.name)}: ${statusTool.status}`,
+      label: `${toolMeta(statusTool.tool.name).label}: ${statusTool.status}`,
       thinkingText: "",
     };
   }
@@ -1148,7 +1123,7 @@ function buildAgentActivity(liveState, runState, role, elapsedSeconds) {
   if (activeTool) {
     return {
       status: "pending",
-      label: `Running ${friendlyToolName(activeTool.name)}…`,
+      label: `Running ${toolMeta(activeTool.name).label}…`,
       thinkingText: "",
     };
   }
@@ -1184,23 +1159,6 @@ function latestToolStatus(tool) {
     if (text) return text;
   }
   return undefined;
-}
-
-function friendlyToolName(name) {
-  return String(name || "tool")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
-}
-
-function thinkingForRun(liveState, run) {
-  const scopedKey = `${run.sessionId || ""}::${run.id}`;
-  return (
-    liveState.thinking.get(scopedKey) ||
-    liveState.thinking.get(run.id) ||
-    [...liveState.thinking.values()].find(
-      (thinking) => thinking.runId === run.id && thinking.sessionId === run.sessionId,
-    )
-  );
 }
 
 // A send during a run is refused, and the composer keeps it. When a stored

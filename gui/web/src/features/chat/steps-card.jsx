@@ -107,9 +107,7 @@ export function StepsCard({ run, autoOpen = false, onRetry, retryDisabled = fals
 function RunLeadingIcon({ run }) {
   // Show the first tool's icon — gives the card a recognizable face even when
   // multiple tools are involved. Status is conveyed by the eyebrow label
-  // ("Working" / "Answer" / "Tool error") and the shimmer subtitle, so we don't
-  // double up with a dot overlay here (it read as a white blob against the
-  // yellow icon).
+  // ("Working" / "Answer" / "Tool error") and the shimmer subtitle.
   const first = run.steps[0];
   if (!first) return <StatusDot status="pending" />;
   return (

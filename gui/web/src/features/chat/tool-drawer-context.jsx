@@ -12,8 +12,8 @@ const ToolDrawerContext = createContext(null);
 
 // Holds the currently-open tool run (the one whose StepsCard the user
 // clicked). One drawer instance lives at the App level and reads this state
-// to render. We keep the entire run object — not just an id — so the drawer
-// can stream-update as new steps come in without re-querying the entries.
+// to render. The run is a snapshot: ChatPanel reopens the drawer with the latest
+// one as new steps come in.
 export function ToolDrawerProvider({ activeSessionId = "", children }) {
   const [run, setRun] = useState(null);
   // The auto-open trigger: when the assistant starts a new tool run we want

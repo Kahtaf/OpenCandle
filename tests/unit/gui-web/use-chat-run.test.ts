@@ -5,12 +5,12 @@ import {
   buildRunCancelRequestBody,
   chatRunCancelEndpoint,
   chatRunEndpoint,
-  createSessionActionId,
   isDuplicateChatRunAck,
   isSessionChangedChatRunError,
   RUN_CANCEL_UNCONFIRMED_MESSAGE,
   runCancelUnconfirmedMessage,
 } from "../../../gui/web/src/hooks/useChatRun.jsx";
+import { createSessionActionId } from "../../../gui/web/src/lib/session-action-id.js";
 
 describe("chat run request helpers", () => {
   it("uses a session-addressed run endpoint when a session id is provided", () => {

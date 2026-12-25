@@ -1,17 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_COUNT } from "../../../gui/shared/image-attachment-limits.js";
 import {
+  addImageFiles,
   attachmentLabel,
   attachmentsForOptimisticMessage,
   attachmentsForRequest,
   attachmentsFromImageFiles,
   imageFilesFromClipboardData,
-  MAX_IMAGE_ATTACHMENTS,
-  MAX_IMAGE_BYTES,
   validateImageFiles,
 } from "../../../gui/web/src/features/chat/attachments.js";
 import {
-  normalizePortfolioOptions,
-  portfolioAttachmentForOption,
+  attachmentForOption,
+  normalizeNamedOptions,
 } from "../../../gui/web/src/features/chat/watchlist-options.js";
 
 describe("GUI chat attachments", () => {
@@ -21,7 +21,7 @@ describe("GUI chat attachments", () => {
         { name: "quote.gif", type: "image/gif", size: 1024 },
         { name: "huge.png", type: "image/png", size: MAX_IMAGE_BYTES + 1 },
       ],
-      MAX_IMAGE_ATTACHMENTS - 1,
+      MAX_IMAGE_COUNT - 1,
     );
 
     expect(errors).toContain("Attach up to 4 images.");
@@ -52,10 +52,10 @@ describe("GUI chat attachments", () => {
   });
 
   it("normalizes portfolio attachment options with labels and ids", () => {
-    const options = normalizePortfolioOptions([{ id: 3, name: "Trading" }]);
+    const options = normalizeNamedOptions([{ id: 3, name: "Trading" }]);
 
     expect(options).toEqual([{ id: "3", name: "Trading" }]);
-    expect(portfolioAttachmentForOption(options[0])).toEqual({
+    expect(attachmentForOption("portfolio", options[0])).toEqual({
       kind: "portfolio",
       id: "3",
       label: "Portfolio: Trading",
@@ -87,6 +87,24 @@ describe("GUI chat attachments", () => {
     });
 
     expect(files).toEqual([png]);
+  });
+
+  it("adds nothing and shows the first problem when the images are refused", async () => {
+    const png = new File([new Uint8Array([1, 2, 3])], "chart.png", { type: "image/png" });
+    const onAddAttachment = vi.fn();
+    const setToast = vi.fn();
+    const full = Array.from({ length: MAX_IMAGE_COUNT }, () => ({ kind: "image" }));
+
+    expect(
+      await addImageFiles([png], { pendingAttachments: full, onAddAttachment, setToast }),
+    ).toBe(false);
+    expect(onAddAttachment).not.toHaveBeenCalled();
+    expect(setToast).toHaveBeenCalledWith("Attach up to 4 images.", { destructive: true });
+
+    expect(await addImageFiles([png], { pendingAttachments: [], onAddAttachment, setToast })).toBe(
+      true,
+    );
+    expect(onAddAttachment).toHaveBeenCalledWith(expect.objectContaining({ name: "chart.png" }));
   });
 
   it("encodes pasted image files as pending image attachments", async () => {
