@@ -88,7 +88,12 @@ describe("preferences over the hosted transport", () => {
 
   it("offers the same preference surface as the local transport", () => {
     const hosted = createHostedRuntimeTransport({
-      host: { request: vi.fn(), streamRequest: vi.fn(), handleCommand: vi.fn() },
+      host: {
+        request: vi.fn(),
+        streamRequest: vi.fn(),
+        handleCommand: vi.fn(),
+        getModelSetup: () => ({}),
+      },
     });
     const local = createLoopbackRuntimeTransport({
       fetchImpl: vi.fn(),
