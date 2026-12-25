@@ -15,7 +15,11 @@ import {
   promptAndSettle,
   renameSessionFile,
 } from "../../../gui/server/session-actions.js";
-import { acquireWriterLock, writerLockScopeForSession } from "../../../gui/server/writer-lock.js";
+import {
+  acquireWriterLock,
+  releaseWriterLock,
+  writerLockScopeForSession,
+} from "../../../gui/server/writer-lock.js";
 import {
   attachSessionCancellationState,
   createSessionCancellationState,
@@ -779,6 +783,44 @@ describe("GUI session actions", () => {
       await rm(sessionDir, { recursive: true, force: true });
     }
   });
+
+  it.each(["an admitted run", "a live writer lock"])(
+    "refuses to delete a non-current session that has %s",
+    async (holder) => {
+      const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
+      const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
+      try {
+        const currentManager = SessionManager.create(cwd, sessionDir);
+        const targetManager = SessionManager.create(cwd, sessionDir);
+        targetManager.appendMessage({ role: "user", content: "Still running" });
+        targetManager.appendMessage(assistantMessage("First step"));
+        const targetFile = targetManager.getSessionFile();
+        if (!targetFile) throw new Error("Expected target session file");
+        const targetId = targetManager.getSessionId();
+        let admitted = holder === "an admitted run";
+        if (!admitted) await acquireWriterLock(targetFile, "tui");
+        const { controller } = makeController({
+          sessionManager: currentManager,
+          cwd,
+          sessionDir,
+          hasActiveRun: (sessionId) => admitted && sessionId === targetId,
+        });
+
+        await expect(controller.handleDeleteSession({ send: vi.fn() }, targetFile)).rejects.toThrow(
+          "Session already has an active run",
+        );
+        expect(existsSync(targetFile)).toBe(true);
+
+        admitted = false;
+        releaseWriterLock(targetFile);
+        await controller.handleDeleteSession({ send: vi.fn() }, targetFile);
+        expect(existsSync(targetFile)).toBe(false);
+      } finally {
+        await rm(cwd, { recursive: true, force: true });
+        await rm(sessionDir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 async function withNonCurrentSession(
@@ -851,6 +893,7 @@ function makeController(
     cwd?: string;
     sessionDir?: string;
     detachedSessions?: DetachedSessionRegistry;
+    hasActiveRun?: (sessionId: string) => boolean;
   } = {},
 ) {
   const newSession = vi.fn(options.newSession ?? (async () => ({ cancelled: false })));
@@ -870,6 +913,7 @@ function makeController(
     broadcastState: vi.fn(),
     broadcastSessions: vi.fn(),
     detachedSessions: options.detachedSessions,
+    hasActiveRun: options.hasActiveRun,
   });
   return { controller, newSession, switchSession };
 }

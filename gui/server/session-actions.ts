@@ -15,7 +15,11 @@ import {
   waitForResolvedToolCalls,
   waitForSessionTurnSettlement,
 } from "./session-entry-wait.js";
-import { readWriterLock, writerLockScopeForSession } from "./writer-lock.js";
+import {
+  isCoordinatorOwnerAlive,
+  readWriterLock,
+  writerLockScopeForSession,
+} from "./writer-lock.js";
 
 interface AskUserBridge {
   answer(id: string, answer: string): boolean;
@@ -55,6 +59,8 @@ export interface SessionActionsControllerOptions {
   broadcastSessions: () => void;
   localSessionCoordinator?: LocalSessionCoordinator;
   detachedSessions?: DetachedSessionRegistry;
+  /** True while this process has a chat run admitted for the session. */
+  hasActiveRun?: (sessionId: string) => boolean;
   now?: () => number;
 }
 
@@ -111,6 +117,7 @@ export function createSessionActionsController({
   broadcastSessions,
   localSessionCoordinator,
   detachedSessions,
+  hasActiveRun = () => false,
 }: SessionActionsControllerOptions): SessionActionsController {
   function ensureWriter(): void {
     if (role !== "writer") throw new Error("Read-only follower mode");
@@ -205,7 +212,14 @@ export function createSessionActionsController({
     ensureWriter();
     const deletingCurrent = getSessionManager().getSessionFile() === path;
     if (deletingCurrent) assertCurrentSessionIdle();
-    await deleteSessionFile(cwd, sessionDir, path);
+    // Unlinking a file its writer still appends to would recreate it without
+    // a session header. A run holds the writer lock only after its setup, and
+    // the lock of the current session is always this server's own.
+    await deleteSessionFile(cwd, sessionDir, path, (sessionId) => {
+      if (hasActiveRun(sessionId) || (!deletingCurrent && hasLiveWriter(path))) {
+        throw new SessionBusyError();
+      }
+    });
     if (deletingCurrent) {
       await handleNewSession();
       sendBoot(client);
@@ -408,9 +422,16 @@ export async function deleteSessionFile(
   cwd: string,
   sessionDir: string,
   sessionPath: string,
+  assertDeletable: (sessionId: string) => void = () => {},
 ): Promise<void> {
   const target = await resolveListedSession(cwd, sessionDir, sessionPath);
+  assertDeletable(target.id);
   await unlink(target.path);
+}
+
+function hasLiveWriter(sessionPath: string): boolean {
+  const lock = readWriterLock(sessionPath);
+  return lock !== null && isCoordinatorOwnerAlive(lock.pid);
 }
 
 async function resolveListedSession(cwd: string, sessionDir: string, sessionPath: string) {
