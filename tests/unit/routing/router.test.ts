@@ -1389,6 +1389,13 @@ describe("route()", () => {
     ["Which MSFT calls should I buy? My 12-month price target is $600.", "25_to_45_days"],
     ["MSFT is down 10% in 3 weeks, which puts should I sell for next month?", "25_to_45_days"],
     ["Which 3-month MSFT calls should I buy?", "75_to_105_days"],
+    [
+      "I already own 6-month MSFT calls. Which calls should I sell for next month?",
+      "25_to_45_days",
+    ],
+    ["MSFT bought 6-month puts already, want next month calls", "25_to_45_days"],
+    ["MSFT calls, no 3-month options please, weekly", "25_to_45_days"],
+    ["I sold 3-month MSFT calls last quarter; which weekly calls now?", "25_to_45_days"],
   ])("fills dte_target only from the option's own expiry in %j", async (text, value) => {
     const result = await route(
       { ...BASE_INPUT, text },
@@ -2286,15 +2293,21 @@ describe("route()", () => {
     expect(result.slots.budget?.source).toBe("preference");
   });
 
-  it("keeps a budget stated in millions", async () => {
+  it.each([
+    ["$1.5M", 1_500_000],
+    ["$1.5 mil", 1_500_000],
+    ["$2 mln", 2_000_000],
+    ["$2.5 millions", 2_500_000],
+    ["$1.5 trillion", 1_500_000_000_000],
+  ])("keeps a budget stated as %s", async (amount, budget) => {
     const result = await route(
-      { ...BASE_INPUT, text: "Build me a portfolio with $1.5M" },
+      { ...BASE_INPUT, text: `Build me a portfolio with ${amount}` },
       fixedClient(
         JSON.stringify({
           routeKind: "workflow_dispatch",
           workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 1_500_000 },
-          slots: { budget: { value: 1_500_000, source: "user", confidence: "high" } },
+          entities: { symbols: [], budget },
+          slots: { budget: { value: budget, source: "user", confidence: "high" } },
           preference_updates: [],
           missing_required: [],
           tool_bundles: [],
@@ -2304,8 +2317,8 @@ describe("route()", () => {
       ),
     );
 
-    expect(result.entities.budget).toBe(1_500_000);
-    expect(result.slots.budget?.value).toBe(1_500_000);
+    expect(result.entities.budget).toBe(budget);
+    expect(result.slots.budget?.value).toBe(budget);
   });
 
   it("enriches omitted portfolio constraints from deterministic extraction", async () => {

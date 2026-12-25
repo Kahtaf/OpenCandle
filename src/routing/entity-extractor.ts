@@ -225,12 +225,24 @@ export function extractEntities(input: string): ExtractedEntities {
   };
 }
 
+/** The scales an amount may be written in. "$5 M&A" and "$5 b/c" name none. */
+const SCALE = `(?:k|thou(?:sands?)?|grand|mm|mil(?:l|lions?)?|mln|mio|bn|bil(?:lions?)?|bln|[mb](?!&|/c\\b))`;
+/** Any word for a scale, read above or not: "trillion", "hundred", "milion". */
+const SCALE_WORD = String.raw`(?:(?:mil|bil|tril|thou)\w*|mln|mio|bln|trn|tn|bn|mm|grand|hundreds?|dozen|lakhs?|crores?)\b`;
+/**
+ * More of the number after its first digits: "$1.5 [trillion]", "$1 [to 2
+ * million]", "$5[-10k]", "$1 [and a half million]".
+ */
+const UNREAD_SCALE = String.raw`(?:(?:[\s\d,/$–-]|\.(?!\s)|(?:and|a|half|to|or)\b)*${SCALE_WORD}|\s*(?:(?:[-–]|to|or)\s*\$?\s*\d[\d.,]*\s*)?[kmbtg]\b(?!&|\/c\b))`;
 /**
  * A whole amount and its scale, as two capture groups. It never ends inside a
- * longer number or word, so "$1.5xyz" is no amount rather than "$1".
+ * longer number or word, and never drops a scale it cannot read: "$1.5xyz" and
+ * "$1.5 trillion" are no amount rather than "$1" and "$1.5".
  */
-const AMOUNT = String.raw`(\d+(?:,\d+)*(?:\.\d+)?)(?:\s*(k|thousand|m|mm|million|b|bn|billion))?(?!\w|[.,]\d)`;
-const DOLLAR_AMOUNT = new RegExp(String.raw`\$\s*${AMOUNT}`, "i");
+const AMOUNT = String.raw`(\d+(?:,\d+)*(?:\.\d+)?)(?:[\s-]*(${SCALE})|(?!${UNREAD_SCALE}))(?!\w|[.,]\d)`;
+const DOLLAR_AMOUNT = new RegExp(String.raw`^\$\s*${AMOUNT}`, "i");
+/** "$1.5 MIL": an amount whose spaced scale word would read as a ticker. */
+const DOLLAR_SCALE_WORD = new RegExp(String.raw`\$\s*\d[\d.,]*[\s-]*(?![a-z]\b)${SCALE}\b`, "gi");
 const DOLLAR_WORD_AMOUNT = new RegExp(String.raw`(?<![\w.,])${AMOUNT}\s+dollars?\b`, "i");
 const K_AMOUNT = /(?<![\w.,])(\d+(?:,\d+)*(?:\.\d+)?)\s*(k)\b/i;
 /** A word such as "$1.5M" or "10K," whose letters scale a number. */
@@ -239,7 +251,7 @@ const SCALED_NUMBER_WORD = /\d(?:K|M|MM|B|BN)\W*$/;
 function amountValue(digits: string, scale: string | undefined): number {
   const base = parseFloat(digits.replace(/,/g, ""));
   const letter = scale?.[0].toLowerCase();
-  if (letter === "k" || letter === "t") return base * 1_000;
+  if (letter === "k" || letter === "t" || letter === "g") return base * 1_000;
   if (letter === "m") return base * 1_000_000;
   if (letter === "b") return base * 1_000_000_000;
   return base;
@@ -253,10 +265,15 @@ export function extractBudget(input: string): number | undefined {
     return undefined;
   }
 
-  // "$10,000", "$10k", "$1.5M"; then "10k"; then "10,000 dollars".
+  // "$10,000", "$10k", "$1.5M"; then "10k"; then "10,000 dollars". Where the
+  // first dollar amount cannot be read whole, no other number stands in for it.
+  const dollarAt = input.search(/\$\s*\d/);
   const match =
-    input.match(DOLLAR_AMOUNT) ?? input.match(K_AMOUNT) ?? input.match(DOLLAR_WORD_AMOUNT);
-  if (!match || isNonBudgetDollarAmount(input, match.index ?? 0, match[0].length)) {
+    dollarAt >= 0
+      ? input.slice(dollarAt).match(DOLLAR_AMOUNT)
+      : (input.match(K_AMOUNT) ?? input.match(DOLLAR_WORD_AMOUNT));
+  const start = dollarAt >= 0 ? dollarAt : (match?.index ?? 0);
+  if (!match || isNonBudgetDollarAmount(input, start, match[0].length)) {
     return undefined;
   }
   return amountValue(match[1], match[2]);
@@ -351,7 +368,7 @@ function extractSymbols(input: string): string[] {
   }
 
   // Match standalone uppercase tickers (1-5 chars, all caps)
-  const words = input.split(/[\s,]+/);
+  const words = input.replace(DOLLAR_SCALE_WORD, " ").split(/[\s,]+/);
   for (const word of words) {
     if (SCALED_NUMBER_WORD.test(word)) continue;
     const cleaned = word.replace(/[^A-Za-z]/g, "");
@@ -588,32 +605,61 @@ function spanNamesExpiry(before: string, after: string, singular: boolean, ticke
   );
 }
 
-/** The user's numbered expiry, in the words `parseExpirySpan` reads back. */
+/** An expiry stated some other way than by a numbered span. */
+const OTHER_EXPIRY =
+  /\b(?:month(?:ly|lies|s)?|week(?:ly|lies|s)?|days?|dte|leaps?|long[\s-]*dated)\b/;
+/** "earnings this week": when an event falls, so no rival to a stated expiry. */
+const EVENT_DATE = /\bearnings?\s+(?:\w+\s+){0,2}(?:this|next)\s+(?:week|month)\b/g;
+/**
+ * One mention of options, with paired forms ("call options", "calls or puts")
+ * taken together. "put $500 into" is the verb.
+ */
+const OPTION_MENTION = new RegExp(
+  String.raw`\b(?!put\s+(?:\$|\d|(?:my|some|it|money)\b))${OPTION_WORD}(?:\s+(?:(?:and|or|vs\.?|versus)\s+)?${OPTION_WORD})*`,
+  "g",
+);
+
+/**
+ * The user's numbered expiry, in the words `parseExpirySpan` reads back. None
+ * when the text also states another expiry or mentions options again: the span
+ * may then describe a contract already held, sold or ruled out.
+ */
 function extractExpirySpan(lower: string, symbols: string[]): string | undefined {
   const tickers = symbols.map((symbol) => symbol.toLowerCase());
+  const hints = new Set<string>();
+  let rest = lower.replace(EVENT_DATE, " ");
   for (const match of lower.matchAll(new RegExp(EXPIRY_SPAN, "g"))) {
     const [span, bound, low, high, unit, plural] = match;
     const before = lower.slice(0, match.index);
     const after = lower.slice(match.index + span.length);
+    rest = rest.replace(span, " ");
     if (isLookbackQualifier(lower, match.index + span.length)) continue;
     if (bound !== undefined && isNegatedDteQualifier(lower, match.index)) continue;
-    // A range of weeks is taken as the expiry unless it reads as elapsed time
-    // ("fell in 3-4 weeks"); "calls under 6 weeks" can only limit the expiry.
+    const range = high === undefined ? low : `${low}-${high}`;
+    // A range of weeks is taken as the expiry, whatever else the text states,
+    // unless it reads as elapsed time ("fell in 3-4 weeks").
+    if (
+      bound === undefined &&
+      unit === "week" &&
+      high !== undefined &&
+      !ELAPSED_AFTER_SPAN.test(after) &&
+      !EVENT_BEFORE_SPAN.test(before) &&
+      (EXPIRY_BEFORE_SPAN.test(before) ||
+        !/\b(?:in|over|for|after|since|during)\s+(?:the\s+)?$/.test(before))
+    ) {
+      return `${range} weeks`;
+    }
+    // "calls under 6 weeks" can only limit the expiry.
     const namesExpiry =
       spanNamesExpiry(before, after, plural === "", tickers) ||
-      (bound !== undefined && /\b(?:calls?|puts?|options?)\s+$/.test(before)) ||
-      (bound === undefined &&
-        unit === "week" &&
-        high !== undefined &&
-        !ELAPSED_AFTER_SPAN.test(after) &&
-        !EVENT_BEFORE_SPAN.test(before) &&
-        !/\b(?:in|over|for|after|since|during)\s+(?:the\s+)?$/.test(before));
+      (bound !== undefined && /\b(?:calls?|puts?|options?)\s+$/.test(before));
     if (!namesExpiry) continue;
-    const range = high === undefined ? low : `${low}-${high}`;
     const units = /^(?:1|one)$/.test(range) ? unit : `${unit}s`;
-    return `${bound === undefined ? "" : `${bound} `}${range} ${units}`;
+    hints.add(`${bound === undefined ? "" : `${bound} `}${range} ${units}`);
   }
-  return undefined;
+  const contested =
+    hints.size > 1 || OTHER_EXPIRY.test(rest) || [...rest.matchAll(OPTION_MENTION)].length > 1;
+  return contested ? undefined : [...hints][0];
 }
 
 /** "52-week high", "50 day moving average", "the last 6 weeks": price history, not an expiry. */

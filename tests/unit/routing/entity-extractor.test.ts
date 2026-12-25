@@ -150,8 +150,53 @@ describe("extractEntities", () => {
     expect(extractBudget(text)).toBe(budget);
   });
 
-  it("reads no budget from an amount with an unknown suffix", () => {
-    expect(extractBudget("invest $1.5xyz in stocks")).toBeUndefined();
+  it.each([
+    ["Build me a portfolio with $1.5 mil", 1_500_000],
+    ["Build me a portfolio with $1.5mil", 1_500_000],
+    ["invest $1.5 mill in stocks", 1_500_000],
+    ["invest $2 mln in stocks", 2_000_000],
+    ["invest $2 mio in stocks", 2_000_000],
+    ["invest $2.5 millions in stocks", 2_500_000],
+    ["invest $1.5-million in stocks", 1_500_000],
+    ["invest $2 bil in stocks", 2_000_000_000],
+    ["invest $2 bln in stocks", 2_000_000_000],
+    ["invest $2 billions in stocks", 2_000_000_000],
+    ["invest $250 thousands in stocks", 250_000],
+    ["invest $50 thou in stocks", 50_000],
+    ["invest $10 grand in stocks", 10_000],
+    ["invest 1.5 mil dollars in stocks", 1_500_000],
+    ["add $100 to T and VZ", 100],
+    ["invest $10,000 b/c rates fall", 10_000],
+    ["invest $10,000 M&A fund", 10_000],
+    ["I have $10,000. Million dollar question: what to buy?", 10_000],
+    ["invest $5,000 to 10,000 dollars", 5_000],
+    ["invest $500 total", 500],
+    ["invest $500 in military stocks", 500],
+    ["$10,000 mid-cap portfolio", 10_000],
+  ])("reads the scale word in %j", (text, budget) => {
+    expect(extractBudget(text)).toBe(budget);
+  });
+
+  it.each([
+    "invest $1.5xyz in stocks",
+    "invest $1.5 trillion in stocks",
+    "invest $1.5 tn in stocks",
+    "invest $2 milion in stocks",
+    "invest $2 hundred thousand in stocks",
+    "invest $5 lakh in stocks",
+    "invest $5 crore in stocks",
+    "invest $5-10k in stocks",
+    "invest $1 to 2 million in stocks",
+    "invest $1 or $2 million in stocks",
+    "invest $1 1/2 million in stocks",
+    "invest $1 and a half million in stocks",
+  ])("reads no budget rather than an unscaled number in %j", (text) => {
+    expect(extractBudget(text)).toBeUndefined();
+  });
+
+  it("does not read a spaced scale word as a ticker", () => {
+    expect(extractEntities("Invest $1.5 MIL in VOO").symbols).toEqual(["VOO"]);
+    expect(extractEntities("Invest $2 MLN in VOO").symbols).toEqual(["VOO"]);
   });
 
   it("does not read an amount's scale letter as a ticker", () => {
@@ -439,6 +484,34 @@ describe("extractEntities", () => {
       ["My calls expired 3 weeks ago, which puts for next month?", "month"],
       ["MSFT is down 10% in 3 weeks, which puts should I sell?", "week"],
     ])("does not read an unrelated span as the expiry in %j", (text, dteHint) => {
+      expect(extractEntities(text).dteHint).toBe(dteHint);
+    });
+
+    // A span beside another expiry or a second option mention may describe a
+    // contract the user already holds or rejects, so only the unit is read.
+    it.each([
+      ["I already own 6-month MSFT calls. Which calls should I sell for next month?", "month"],
+      ["I already own 6-month MSFT calls. What about next month?", "month"],
+      ["MSFT bought 6-month puts already, want next month calls", "month"],
+      ["MSFT calls, no 3-month options please, weekly", "month"],
+      ["I sold 3-month MSFT calls last quarter; which weekly calls now?", "month"],
+      ["I own 6-month MSFT calls, which calls should I sell now?", "month"],
+      ["I own 6-month MSFT calls and want something 30 days out", "month"],
+      ["I own 6-month MSFT calls, now I want 3-month MSFT puts", "month"],
+      ["I own 6-week MSFT calls, which calls should I sell for next month?", "month"],
+      ["I own 6-week MSFT calls, which weeklies should I sell?", "week"],
+      ["I own 6-month MSFT calls, which ones 3-4 weeks out should I sell?", "3-4 weeks"],
+    ])("does not pick between competing expiries in %j", (text, dteHint) => {
+      expect(extractEntities(text).dteHint).toBe(dteHint);
+    });
+
+    it.each([
+      ["3-month MSFT call options", "3 months"],
+      ["3-month MSFT calls or puts", "3 months"],
+      ["6-week MSFT calls, 6 weeks out", "6 weeks"],
+      ["I want to put $500 into 3-month MSFT calls", "3 months"],
+      ["put my cash into 3-month MSFT calls", "3 months"],
+    ])("still reads a single expiry in %j", (text, dteHint) => {
       expect(extractEntities(text).dteHint).toBe(dteHint);
     });
 

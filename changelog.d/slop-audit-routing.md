@@ -1,4 +1,4 @@
-Budgets written in millions, such as $1.5M, are read at full value instead of as $1.
+Budgets written in millions, such as $1.5M or $1.5 mil, are read at full value instead of as $1.
 Comparisons of funds over several years include the holdings-overlap check again.
 Option requests such as "3-4 weeks out" or "3 months out" keep the requested expiry instead of falling back to 7-14 or 25-45 days.
 A portfolio answer that adds a per-holding risk table no longer fails its allocation check.
