@@ -95,10 +95,11 @@ export function FinancialsCard({ message, header, text }) {
   }
   const latest = statements[0];
   const prior = statements[1];
-  const revGrowth = prior?.revenue
-    ? ((latest.revenue - prior.revenue) / prior.revenue) * 100
-    : null;
-  const epsGrowth = prior?.eps ? ((latest.eps - prior.eps) / prior.eps) * 100 : null;
+  // A figure the provider does not report is null; null minus a number would read as -100%.
+  const growth = (now, before) =>
+    Number.isFinite(now) && before ? ((now - before) / before) * 100 : null;
+  const revGrowth = growth(latest.revenue, prior?.revenue);
+  const epsGrowth = growth(latest.eps, prior?.eps);
   // Statement figures are in the reporting currency; none is shown when it is unknown.
   const prefix = currencyPrefix(latest.currency);
   // EPS from a separate, currency-less source carries its own currency.
@@ -125,7 +126,7 @@ export function FinancialsCard({ message, header, text }) {
         <MoneyTile
           label="Net income"
           value={money(latest.netIncome)}
-          tone={latest.netIncome >= 0 ? "success" : "destructive"}
+          tone={latest.netIncome > 0 ? "success" : latest.netIncome < 0 ? "destructive" : "default"}
         />
         <MoneyTile label="Operating income" value={money(latest.operatingIncome)} />
         <MoneyTile label="EPS" value={formatEps(latest.eps, epsPrefix)} />

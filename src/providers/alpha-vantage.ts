@@ -193,26 +193,24 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
       }
       const balance = balanceByDate.get(r.fiscalDateEnding) ?? {};
       const cf = cashFlowByDate.get(r.fiscalDateEnding) ?? {};
-      const opCashFlow = parseNum(cf.operatingCashflow);
-      const capex = parseNum(cf.capitalExpenditures);
-
-      const totalDebt = parseNum(balance.shortLongTermDebtTotal);
-      const cash = parseNum(balance.cashAndCashEquivalentsAtCarryingValue);
+      const opCashFlow = parseNullableNum(cf.operatingCashflow);
+      const capex = parseNullableNum(cf.capitalExpenditures);
 
       return {
         fiscalDate: r.fiscalDateEnding,
-        revenue: parseNum(r.totalRevenue),
-        grossProfit: parseNum(r.grossProfit),
-        operatingIncome: parseNum(r.operatingIncome),
-        netIncome: parseNum(r.netIncome),
+        revenue: parseNullableNum(r.totalRevenue),
+        grossProfit: parseNullableNum(r.grossProfit),
+        operatingIncome: parseNullableNum(r.operatingIncome),
+        netIncome: parseNullableNum(r.netIncome),
         eps,
-        totalAssets: parseNum(balance.totalAssets),
-        totalLiabilities: parseNum(balance.totalLiabilities),
-        totalEquity: parseNum(balance.totalShareholderEquity),
+        totalAssets: parseNullableNum(balance.totalAssets),
+        totalLiabilities: parseNullableNum(balance.totalLiabilities),
+        totalEquity: parseNullableNum(balance.totalShareholderEquity),
         operatingCashFlow: opCashFlow,
-        freeCashFlow: opCashFlow - capex,
-        totalDebt: totalDebt || undefined,
-        cashAndEquivalents: cash || undefined,
+        freeCashFlow: opCashFlow !== null && capex !== null ? opCashFlow - capex : null,
+        totalDebt: parseNullableNum(balance.shortLongTermDebtTotal) ?? undefined,
+        cashAndEquivalents:
+          parseNullableNum(balance.cashAndCashEquivalentsAtCarryingValue) ?? undefined,
         currency: parseReportingCurrency(r.reportedCurrency),
         // EPS comes from the EARNINGS endpoint, which states no currency.
         epsCurrency: plainUsTickerCurrency(symbol),

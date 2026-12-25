@@ -605,41 +605,39 @@ function yahooFundamentalsRowToStatement(
     row.capitalExpenditure ??
     row.annualCapitalExpenditures ??
     row.capitalExpenditures;
-  const operatingCashFlow = operatingCashFlowValue ?? 0;
-  const capitalExpenditure = capitalExpenditureValue ?? 0;
   const freeCashFlow =
     row.annualFreeCashFlow ??
     row.freeCashFlow ??
-    (operatingCashFlowValue !== undefined && capitalExpenditureValue !== undefined
-      ? operatingCashFlow + capitalExpenditure
-      : 0);
+    (operatingCashFlowValue != null && capitalExpenditureValue != null
+      ? operatingCashFlowValue + capitalExpenditureValue
+      : null);
 
   return {
     fiscalDate,
-    revenue: row.annualTotalRevenue ?? row.totalRevenue ?? 0,
-    grossProfit: row.annualGrossProfit ?? row.grossProfit ?? 0,
-    operatingIncome: row.annualOperatingIncome ?? row.operatingIncome ?? 0,
+    revenue: row.annualTotalRevenue ?? row.totalRevenue ?? null,
+    grossProfit: row.annualGrossProfit ?? row.grossProfit ?? null,
+    operatingIncome: row.annualOperatingIncome ?? row.operatingIncome ?? null,
     netIncome:
       row.annualNetIncome ??
       row.netIncome ??
       row.annualNetIncomeCommonStockholders ??
       row.netIncomeCommonStockholders ??
-      0,
-    eps: row.annualDilutedEPS ?? row.dilutedEPS ?? row.annualBasicEPS ?? row.basicEPS ?? 0,
-    totalAssets: row.annualTotalAssets ?? row.totalAssets ?? 0,
+      null,
+    eps: row.annualDilutedEPS ?? row.dilutedEPS ?? row.annualBasicEPS ?? row.basicEPS ?? null,
+    totalAssets: row.annualTotalAssets ?? row.totalAssets ?? null,
     totalLiabilities:
       row.annualTotalLiabilitiesNetMinorityInterest ??
       row.totalLiabilitiesNetMinorityInterest ??
       row.annualTotalLiabilities ??
       row.totalLiabilities ??
-      0,
+      null,
     totalEquity:
       row.annualStockholdersEquity ??
       row.stockholdersEquity ??
       row.annualCommonStockEquity ??
       row.commonStockEquity ??
-      0,
-    operatingCashFlow,
+      null,
+    operatingCashFlow: operatingCashFlowValue ?? null,
     freeCashFlow,
     totalDebt: row.annualTotalDebt ?? row.totalDebt,
     cashAndEquivalents: row.annualCashAndCashEquivalents ?? row.cashAndCashEquivalents,

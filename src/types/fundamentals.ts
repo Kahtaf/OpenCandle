@@ -34,18 +34,19 @@ export interface EarningsData {
   }>;
 }
 
+/** A figure the provider does not report is null, never zero. */
 export interface FinancialStatement {
   fiscalDate: string;
-  revenue: number;
-  grossProfit: number;
-  operatingIncome: number;
-  netIncome: number;
-  eps: number;
-  totalAssets: number;
-  totalLiabilities: number;
-  totalEquity: number;
-  operatingCashFlow: number;
-  freeCashFlow: number;
+  revenue: number | null;
+  grossProfit: number | null;
+  operatingIncome: number | null;
+  netIncome: number | null;
+  eps: number | null;
+  totalAssets: number | null;
+  totalLiabilities: number | null;
+  totalEquity: number | null;
+  operatingCashFlow: number | null;
+  freeCashFlow: number | null;
   totalDebt?: number;
   cashAndEquivalents?: number;
   sharesOutstanding?: number;

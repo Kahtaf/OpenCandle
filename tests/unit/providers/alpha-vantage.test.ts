@@ -64,6 +64,64 @@ describe("alpha-vantage provider", () => {
       expect(statements[0].eps).toBe(6.08);
     });
 
+    it("keeps missing statement figures null and never derives free cash flow without capex", async () => {
+      const row = (fields: Record<string, string>) => ({
+        annualReports: [{ fiscalDateEnding: "2024-12-31", reportedCurrency: "USD", ...fields }],
+      });
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () => {
+          if (url.includes("EARNINGS"))
+            return {
+              annualEarnings: [{ fiscalDateEnding: "2024-12-31", reportedEPS: "2.5" }],
+              quarterlyEarnings: [],
+            };
+          if (url.includes("INCOME_STATEMENT"))
+            return row({ totalRevenue: "100", grossProfit: "None", netIncome: "0" });
+          if (url.includes("CASH_FLOW"))
+            return row({ operatingCashflow: "50", capitalExpenditures: "None" });
+          return {
+            annualReports: [
+              { fiscalDateEnding: "2023-12-31", totalAssets: "900", shortLongTermDebtTotal: "0" },
+            ],
+          };
+        },
+      }));
+
+      const [statement] = await getFinancials("BANK", "test-key");
+
+      expect(statement).toMatchObject({
+        revenue: 100,
+        grossProfit: null,
+        operatingIncome: null,
+        netIncome: 0,
+        totalAssets: null,
+        totalLiabilities: null,
+        totalEquity: null,
+        operatingCashFlow: 50,
+        freeCashFlow: null,
+      });
+      expect(statement.totalDebt).toBeUndefined();
+    });
+
+    it("keeps a reported zero debt as zero, not missing", async () => {
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url.includes("EARNINGS")
+            ? {
+                annualEarnings: [{ fiscalDateEnding: "2024-12-31", reportedEPS: "2.5" }],
+                quarterlyEarnings: [],
+              }
+            : {
+                annualReports: [{ fiscalDateEnding: "2024-12-31", shortLongTermDebtTotal: "0" }],
+              },
+      }));
+      const [statement] = await getFinancials("NODEBT", "test-key");
+      expect(statement.totalDebt).toBe(0);
+      expect(statement.cashAndEquivalents).toBeUndefined();
+    });
+
     it("states EPS from the currency-less earnings feed in dollars only for a plain US ticker", async () => {
       // TM's statements report in yen, but its annual EPS comes from the
       // EARNINGS endpoint, which states no currency (it is dollars per ADR).

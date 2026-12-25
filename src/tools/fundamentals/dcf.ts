@@ -348,7 +348,18 @@ export const dcfTool: AgentTool<typeof params> = {
     // Every statement-derived value stays in the statements' reporting currency.
     const statementCurrency = financials[0]?.currency ?? null;
     const unit = currencyPrefix(statementCurrency);
-    const latestFCF = financials[0]?.freeCashFlow ?? 0;
+    const latestFCF = financials[0]?.freeCashFlow ?? null;
+    if (latestFCF === null) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `⚠ DCF valuation unavailable for ${symbol}: free cash flow is unavailable in the latest ${financialsSource} statement${financials[0] ? ` (${financials[0].fiscalDate})` : ""}. DCF output requires a reported free cash flow, or operating cash flow and capital expenditure.`,
+          },
+        ],
+        details: null,
+      };
+    }
     if (latestFCF <= 0) {
       return {
         content: [
