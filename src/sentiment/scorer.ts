@@ -12,17 +12,12 @@ interface ScoreResult {
 }
 
 export function keywordScore(record: SentinelRecord): ScoreResult {
-  const engagement = 1 + (record.engagement.score ?? 0);
-
   const bullishTerms: string[] = matchTerms(record.text, BULLISH_TERMS);
   const bearishTerms: string[] = matchTerms(record.text, BEARISH_TERMS);
-  const bullishWeight = bullishTerms.length * engagement;
-  const bearishWeight = bearishTerms.length * engagement;
-
-  const totalWeight = bullishWeight + bearishWeight;
-  const score = totalWeight === 0 ? 0 : (bullishWeight - bearishWeight) / totalWeight;
 
   const totalMatches = bullishTerms.length + bearishTerms.length;
+  const score = totalMatches === 0 ? 0 : (bullishTerms.length - bearishTerms.length) / totalMatches;
+
   let confidence = 0;
   if (totalMatches > 0) {
     // Base confidence from keyword matches

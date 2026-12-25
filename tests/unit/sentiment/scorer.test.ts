@@ -104,6 +104,12 @@ describe("keywordScore", () => {
     expect(result).toMatchObject({ score: -1, bullishTerms: [], bearishTerms: [term] });
   });
 
+  it.each([-2, -1, 0, 5])("scores the same text alike at engagement %i", (score) => {
+    const engagement = { score, replies: null, shares: null, views: null };
+    const text = "this will crash, sell";
+    expect(keywordScore(makeRecord({ source: "reddit", text, engagement })).score).toBe(-1);
+  });
+
   it("extracts tickers from text", () => {
     const rec = makeRecord({ text: "$AAPL is mooning, also watching $TSLA" });
     const result = keywordScore(rec);
