@@ -1130,11 +1130,13 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
     try {
       const fallbackData = await fetchOptionsViaYahooFinance2(symbol, expiration);
       if (fallbackData) {
-        const chain = parseOptionsResponse(fallbackData);
+        const chain = parseOptionsResponse(symbol, fallbackData);
         cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
         return chain;
       }
     } catch (error) {
+      // The fallback did answer; this is about the symbol, not a failed fetch.
+      if (error instanceof InvalidSymbolError || error instanceof SymbolDataError) throw error;
       browserError = error;
     }
     // All fetches failed — try stale cache before giving up
@@ -1158,7 +1160,7 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
   }
 
   const data: YahooOptionsResponse = await res.json();
-  const chain = parseOptionsResponse(data);
+  const chain = parseOptionsResponse(symbol, data);
   cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
   return chain;
 }
@@ -1316,14 +1318,16 @@ function buildOptionsQuoteStatus(
   };
 }
 
-function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
+function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): OptionsChain {
   if (data.optionChain.error) {
     throw new Error(`Yahoo Finance options: ${JSON.stringify(data.optionChain.error)}`);
   }
 
-  const result = data.optionChain.result[0];
+  const result: YahooOptionsResponse["optionChain"]["result"][number] | undefined =
+    data.optionChain.result[0];
+  if (!result) throw new SymbolDataError(symbol, "yahoo", "no options listed");
   const quote = result.quote;
-  const opts = result.options[0];
+  const opts: (typeof result.options)[number] | undefined = result.options[0];
   const units = resolveOptionsUnits(quote.currency, [
     ...(opts?.calls ?? []),
     ...(opts?.puts ?? []),
@@ -1332,6 +1336,7 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
   if (!opts && underlyingPrice === 0) {
     throw new InvalidSymbolError(result.underlyingSymbol, "yahoo");
   }
+  if (!opts) throw new SymbolDataError(symbol, "yahoo", "no options listed");
   const riskFreeRate = 0.05;
 
   const expirationTs = opts.expirationDate;
