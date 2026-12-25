@@ -1360,7 +1360,7 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
       lastPrice: (c.lastPrice ?? c.lastPrice?.raw ?? 0) * scale,
       volume: c.volume ?? c.volume?.raw ?? 0,
       openInterest: c.openInterest ?? c.openInterest?.raw ?? 0,
-      impliedVolatility: iv,
+      impliedVolatility: iv > 0 ? iv : null,
       inTheMoney: c.inTheMoney ?? false,
       greeks,
       ...optionalLastTradeDate(c.lastTradeDate),

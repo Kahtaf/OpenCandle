@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { computeGreeks } from "../../../src/tools/options/greeks.js";
 
 describe("computeGreeks (Black-Scholes)", () => {
+  it.each([{ iv: 0 }, { spot: 0 }, { strike: 0 }])(
+    "has no Greeks before expiry without a positive %o",
+    (missing) => {
+      const input = { spot: 100, strike: 90, timeYears: 0.25, iv: 0.3, riskFreeRate: 0.05 };
+      expect(computeGreeks({ ...input, ...missing, type: "call" })).toBeNull();
+      expect(computeGreeks({ ...input, ...missing, type: "put" })).toBeNull();
+    },
+  );
+
   it("matches Hull's published Greeks for a 20-week call", () => {
     // Hull, Options, Futures, and Other Derivatives, ch. 19: S=49, K=50, r=5%,
     // sigma=20%, T=0.3846. Delta 0.522, gamma 0.066, theta -4.31 per year,

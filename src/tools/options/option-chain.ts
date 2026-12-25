@@ -202,7 +202,11 @@ function formatContract(c: OptionContract, currency: string | null): string {
   const itm = c.inTheMoney ? "*" : " ";
   const lastTrade = c.lastTradeDate ? formatEasternTime(c.lastTradeDate) : "n/a";
   const money = (value: number) => formatMoney(value, currency);
-  return `${itm}${money(c.strike)} | ${money(c.bid)}/${money(c.ask)} | ${money(c.lastPrice)} | ${lastTrade} | ${c.volume} | ${c.openInterest} | ${(c.impliedVolatility * 100).toFixed(1)}% | ${c.greeks.delta.toFixed(3)} | ${c.greeks.gamma.toFixed(3)} | ${c.greeks.theta.toFixed(3)} | ${c.greeks.vega.toFixed(3)} | ${c.greeks.rho.toFixed(3)}`;
+  const iv = c.impliedVolatility ? `${(c.impliedVolatility * 100).toFixed(1)}%` : "n/a";
+  const greeks = (["delta", "gamma", "theta", "vega", "rho"] as const)
+    .map((name) => c.greeks?.[name]?.toFixed(3) ?? "n/a")
+    .join(" | ");
+  return `${itm}${money(c.strike)} | ${money(c.bid)}/${money(c.ask)} | ${money(c.lastPrice)} | ${lastTrade} | ${c.volume} | ${c.openInterest} | ${iv} | ${greeks}`;
 }
 
 /**

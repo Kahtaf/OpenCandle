@@ -10,10 +10,12 @@ interface GreeksInput {
 }
 
 /**
- * Compute option Greeks using the Black-Scholes model.
+ * Compute option Greeks using the Black-Scholes model. Null when an input the
+ * model needs is missing (providers send 0), because the result would be NaN.
  */
-export function computeGreeks(input: GreeksInput): Greeks {
+export function computeGreeks(input: GreeksInput): Greeks | null {
   const { type, spot, strike, timeYears, iv, riskFreeRate: r } = input;
+  if (!(spot > 0 && strike > 0)) return null;
 
   // At expiration: return intrinsic values
   if (timeYears <= 0) {
@@ -27,6 +29,8 @@ export function computeGreeks(input: GreeksInput): Greeks {
       rho: 0,
     };
   }
+
+  if (!(iv > 0)) return null;
 
   const sqrtT = Math.sqrt(timeYears);
   const d1 = (Math.log(spot / strike) + (r + (iv * iv) / 2) * timeYears) / (iv * sqrtT);

@@ -16,9 +16,11 @@ export interface OptionContract {
   lastPrice: number;
   volume: number;
   openInterest: number;
-  impliedVolatility: number;
+  /** Null when the provider reports none (Yahoo omits it or sends 0). */
+  impliedVolatility: number | null;
   inTheMoney: boolean;
-  greeks: Greeks;
+  /** Null when an input they need, such as implied volatility, is missing. */
+  greeks: Greeks | null;
   /** ISO timestamp of the contract's most recent trade, when the provider reports one. */
   lastTradeDate?: string;
 }
