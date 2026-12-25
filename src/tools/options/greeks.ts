@@ -60,7 +60,7 @@ export function computeGreeks(input: GreeksInput): Greeks {
 
 /** Standard normal cumulative distribution function */
 function cdf(x: number): number {
-  // Abramowitz and Stegun approximation 26.2.17
+  // N(x) = (1 + erf(x / sqrt 2)) / 2, with erf from Abramowitz and Stegun 7.1.26
   const a1 = 0.254829592;
   const a2 = -0.284496736;
   const a3 = 1.421413741;
@@ -69,9 +69,9 @@ function cdf(x: number): number {
   const p = 0.3275911;
 
   const sign = x < 0 ? -1 : 1;
-  const absX = Math.abs(x);
-  const t = 1 / (1 + p * absX);
-  const y = 1 - ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * Math.exp((-absX * absX) / 2);
+  const z = Math.abs(x) / Math.SQRT2;
+  const t = 1 / (1 + p * z);
+  const y = 1 - ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * Math.exp(-z * z);
   return 0.5 * (1 + sign * y);
 }
 
