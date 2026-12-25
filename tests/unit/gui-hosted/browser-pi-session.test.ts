@@ -87,14 +87,14 @@ describe("BrowserPiSession model history", () => {
     const database = await createSqlJsStateDatabase();
 
     const previous = SessionManager.create(root, sessionDir);
-    previous.appendModelChange("openai", "gpt-5-mini");
+    previous.appendModelChange("openai", "gpt-6.1-terra");
     previous.appendMessage({ role: "user", content: "Previous hosted turn" });
     previous.appendMessage({
       role: "assistant",
       content: [{ type: "text", text: "Previous hosted answer" }],
       api: "responses",
       provider: "openai",
-      model: "gpt-5-mini",
+      model: "gpt-6.1-terra",
       usage: {
         input: 0,
         output: 0,
@@ -134,7 +134,7 @@ describe("BrowserPiSession model history", () => {
       .split("\n")
       .map((line) => JSON.parse(line));
     expect(entries.filter((entry) => entry.type === "model_change")).toEqual([
-      expect.objectContaining({ provider: "openai", modelId: "gpt-5-mini" }),
+      expect.objectContaining({ provider: "openai", modelId: "gpt-6.1-terra" }),
       expect.objectContaining({ provider: "anthropic", modelId: "claude-haiku-4-5" }),
     ]);
   });
@@ -145,15 +145,17 @@ describe("BrowserPiSession model history", () => {
     const sessionDir = join(root, "sessions");
     const stateFile = join(root, "state.sqlite3");
     const database = await createSqlJsStateDatabase();
-    const manager = SessionManager.create(root, sessionDir);
-    const sessionFile = manager.getSessionFile();
-    const header = manager.getHeader();
+    const created = SessionManager.create(root, sessionDir);
+    const sessionFile = created.getSessionFile();
+    const header = created.getHeader();
     if (!sessionFile || !header) throw new Error("Expected a Pi session header");
     // BrowserHostedGuiRuntime.create makes the session directory; Pi makes it lazily.
     mkdirSync(sessionDir, { recursive: true });
     writeFileSync(sessionFile, `${JSON.stringify(header)}\n`, { flag: "wx" });
-    manager.appendModelChange("openai", "gpt-5-mini");
-    manager.appendThinkingLevelChange("minimal");
+    // Only a manager opened from the file writes entries before the first reply.
+    const manager = SessionManager.open(sessionFile, sessionDir, root);
+    manager.appendModelChange("openai", "gpt-6.1-terra");
+    manager.appendThinkingLevelChange("low");
     const restoredFile = sessionFile;
 
     for (let restart = 0; restart < 2; restart += 1) {
@@ -164,11 +166,11 @@ describe("BrowserPiSession model history", () => {
         stateFile,
         stateDatabase: database,
         providerId: "openai",
-        modelId: "gpt-5-mini",
+        modelId: "gpt-6.1-terra",
         credentials: { openai: "openai-key" },
         toolDefinitions: [],
       });
-      expect(session.getThinkingState().current).toBe("minimal");
+      expect(session.getThinkingState().current).toBe("low");
       session.dispose();
     }
 
@@ -179,7 +181,7 @@ describe("BrowserPiSession model history", () => {
     const thinkingEntries = entries.filter((entry) => entry.type === "thinking_level_change");
     expect(thinkingEntries.length).toBeGreaterThan(0);
     expect(thinkingEntries).not.toContainEqual(expect.objectContaining({ thinkingLevel: "off" }));
-    expect(thinkingEntries.at(-1)).toMatchObject({ thinkingLevel: "minimal" });
+    expect(thinkingEntries.at(-1)).toMatchObject({ thinkingLevel: "low" });
     database.close();
   });
 });
