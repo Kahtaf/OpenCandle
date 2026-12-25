@@ -384,7 +384,6 @@ export function createWsHub({
       sessionPersisted: isSessionPersisted(sessionManager),
       state: projectDashboard(
         backgroundQuoteRefreshes.withEntries(entries),
-        sessionId,
         getSavedMarketStateSymbols(),
       ),
       sessionModel: modelSetupController.buildCurrentSessionModelState?.(),
@@ -418,7 +417,6 @@ export function createWsHub({
       sessionPersisted: isSessionPersisted(sessionManager),
       state: projectDashboard(
         backgroundQuoteRefreshes.withEntries(entries),
-        sessionId,
         getSavedMarketStateSymbols(),
       ),
       sessionModel,

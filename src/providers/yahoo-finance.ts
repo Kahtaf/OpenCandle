@@ -1341,7 +1341,9 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
   const mapContract = (c: any, type: "call" | "put"): OptionContract => {
     const scale = units.contractScale(c);
     const strike = (c.strike ?? c.strike?.raw ?? 0) * scale;
-    const iv = c.impliedVolatility ?? c.impliedVolatility?.raw ?? 0;
+    const quotedIv = c.impliedVolatility ?? c.impliedVolatility?.raw ?? 0;
+    // Yahoo sends 0 or a stub such as 0.00001 when it has no implied volatility.
+    const iv = quotedIv >= 0.001 ? quotedIv : 0;
     const greeks = computeGreeks({
       type,
       spot: underlyingPrice,
@@ -1360,7 +1362,7 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
       lastPrice: (c.lastPrice ?? c.lastPrice?.raw ?? 0) * scale,
       volume: c.volume ?? c.volume?.raw ?? 0,
       openInterest: c.openInterest ?? c.openInterest?.raw ?? 0,
-      impliedVolatility: iv,
+      impliedVolatility: iv || null,
       inTheMoney: c.inTheMoney ?? false,
       greeks,
       ...optionalLastTradeDate(c.lastTradeDate),

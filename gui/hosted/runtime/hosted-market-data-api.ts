@@ -169,6 +169,7 @@ async function fetchHostedQuoteSnapshot(symbol: string) {
     volume: result.data.volume,
     high: result.data.high,
     low: result.data.low,
+    previousClose: result.data.previousClose,
     week52High: result.data.week52High,
     week52Low: result.data.week52Low,
     marketCap: result.data.marketCap,

@@ -1,5 +1,3 @@
-// biome-ignore-all lint/a11y/noStaticElementInteractions: pointer tracking only reveals read-only chart detail.
-
 import { lazy, Suspense, useMemo, useState } from "react";
 import { SERIES_COLORS } from "../../../lib/series-colors.js";
 import { PlainOutput, ToolCard, WarningRow } from "./_shared.jsx";
@@ -37,7 +35,7 @@ export function PriceComparisonCard({ message, header, text }) {
   const unavailableSymbols = Array.isArray(details?.unavailableSymbols)
     ? details.unavailableSymbols
     : [];
-  const [hoverIndex, setHoverIndex] = useState(null);
+  const [hoverTime, setHoverTime] = useState(null);
 
   if (series.length < 2) {
     return (
@@ -57,7 +55,7 @@ export function PriceComparisonCard({ message, header, text }) {
 
   const symbols = series.map((item) => item.symbol);
   const chartLabel = `Indexed price comparison of ${symbols.join(", ")} over ${details.range}`;
-  const hovered = Number.isInteger(hoverIndex) ? tooltipAt(series, hoverIndex) : null;
+  const hovered = hoverTime === null ? null : tooltipAt(series, hoverTime);
   const endLabels = series.length <= 4 ? makeEndLabels(series) : [];
 
   return (
@@ -73,17 +71,15 @@ export function PriceComparisonCard({ message, header, text }) {
       <figure
         aria-label={chartLabel}
         className="relative h-[180px] overflow-hidden sm:h-[220px] [&_[data-slot=market-chart-line-label]]:hidden [&_[data-slot=market-chart-tooltip]]:hidden"
-        onPointerMove={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const length = series[0]?.bars.length ?? 0;
-          if (rect.width <= 0 || length === 0) return;
-          const position = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-          setHoverIndex(Math.round(position * (length - 1)));
-        }}
-        onPointerLeave={() => setHoverIndex(null)}
       >
         <Suspense fallback={null}>
-          <MarketChart className="h-full w-full" height="100%" mode="indexed" series={series} />
+          <MarketChart
+            className="h-full w-full"
+            height="100%"
+            mode="indexed"
+            series={series}
+            onHoverTimeChange={setHoverTime}
+          />
         </Suspense>
         {endLabels.map((label) => (
           <div
@@ -221,7 +217,11 @@ function makeEndLabels(series) {
   });
 }
 
-function tooltipAt(series, index) {
+function tooltipAt(series, time) {
+  // Series are aligned bar for bar, but one day's bars can carry different open times.
+  const index = series
+    .map((item) => item.bars.findIndex((bar) => bar.time === time))
+    .find((position) => position >= 0);
   const primaryBar = series[0]?.bars[index];
   if (!primaryBar) return null;
   const rows = series.flatMap((item) => {

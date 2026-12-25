@@ -7,8 +7,6 @@ import { useRuntimeTransport } from "../runtime/runtime-transport-context.js";
 const EMPTY_DASHBOARD = {
   knownSymbols: [],
   watchlist: [],
-  activeAnalyses: [],
-  recentResearch: [],
   dataQuality: { softGaps: [], hardSkips: [] },
 };
 
