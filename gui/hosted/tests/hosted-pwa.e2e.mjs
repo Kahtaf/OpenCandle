@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +36,7 @@ const relayE2e = live && process.env.OPENCANDLE_PROVIDER_RELAY_E2E === "1";
 
 const port = process.env.OPENCANDLE_HOSTED_TEST_PORT
   ? Number.parseInt(process.env.OPENCANDLE_HOSTED_TEST_PORT, 10)
-  : 30_000 + (process.pid % 20_000);
+  : await freePort();
 const origin = `http://127.0.0.1:${port}`;
 // The real-update stage swaps the preview server's worker script on disk; the
 // original is kept here so the finally block can restore the build output.
@@ -905,6 +906,18 @@ try {
       }
     }
   }
+}
+
+/** A port the OS reports free, instead of a guessed one another process may hold. */
+async function freePort() {
+  const probe = createServer();
+  await new Promise((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const { port: free } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return free;
 }
 
 async function assertInstallable(page) {
