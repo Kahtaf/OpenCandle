@@ -201,6 +201,7 @@ async function printSseResponse(
   const reader = response.body?.getReader();
   if (!reader) return;
   const decoder = new TextDecoder();
+  const roles = new Map<string, string>();
   let buffer = "";
   while (true) {
     const { value, done } = await reader.read();
@@ -210,13 +211,18 @@ async function printSseResponse(
     while (index !== -1) {
       const block = buffer.slice(0, index);
       buffer = buffer.slice(index + 2);
-      printSseBlock(block, follower);
+      printSseBlock(block, follower, roles);
       index = buffer.indexOf("\n\n");
     }
   }
 }
 
-function printSseBlock(block: string, follower: FollowerTranscriptPrinter): void {
+/** `roles` holds each message's role by id: a GUI owner names it only when the message starts. */
+function printSseBlock(
+  block: string,
+  follower: FollowerTranscriptPrinter,
+  roles: Map<string, string>,
+): void {
   const data = block
     .split("\n")
     .filter((line) => line.startsWith("data:"))
@@ -225,9 +231,11 @@ function printSseBlock(block: string, follower: FollowerTranscriptPrinter): void
   if (!data) return;
   const event = JSON.parse(data) as {
     type?: string;
+    messageId?: string;
     role?: string;
     text?: string;
     content?: Array<{ type?: string; text?: string }>;
+    output?: { content?: unknown };
     error?: { message?: string };
     lastEntryId?: string;
   };
@@ -235,9 +243,16 @@ function printSseBlock(block: string, follower: FollowerTranscriptPrinter): void
   if (event.type === "run.completed" || event.type === "run.failed") {
     follower.runEnded(event.lastEntryId);
   }
+  if (event.type === "message.created" && event.messageId && event.role) {
+    roles.set(event.messageId, event.role);
+  }
   const text = sseEventText(event);
   if (event.type === "message.completed" && text) {
-    process.stdout.write(event.role ? `${event.role}: ${text}\n` : `${text}\n`);
+    const role = event.role ?? roles.get(event.messageId ?? "");
+    process.stdout.write(role ? `${role}: ${text}\n` : `${text}\n`);
+  } else if (event.type === "tool.completed" || event.type === "tool.failed") {
+    const result = contentText(event.output?.content) || event.error?.message;
+    if (result) process.stdout.write(`toolResult: ${result}\n`);
   } else if (event.type === "run.failed") {
     process.stderr.write(`${event.error?.message || "Run failed"}\n`);
   }

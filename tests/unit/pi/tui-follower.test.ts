@@ -1,8 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { type AgentSessionEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatEvent } from "../../../gui/shared/chat-events.js";
+import { createLiveChatEventAdapter } from "../../../gui/shared/live-chat-event-adapter.js";
 import type { WriterLock } from "../../../src/pi/session-writer-lock.js";
 import { runFollowerLoop } from "../../../src/pi/tui-follower.js";
 import { startTuiSessionCoordinatorServer } from "../../../src/pi/tui-session-coordinator.js";
@@ -182,6 +186,96 @@ describe("follower terminal", () => {
       "assistant: Streamed answer.",
       "assistant: A later workflow step.",
     ]);
+  });
+
+  it("prints replies and tool results streamed by a GUI window", async () => {
+    const owner = savedSession();
+    const base = { runId: "run-1", sessionId: owner.getSessionId() };
+    const sent: ChatEvent[] = [
+      { ...base, seq: 1, type: "run.started", lastEntryId: owner.getEntries().at(-1)?.id },
+    ];
+    const adapter = createLiveChatEventAdapter({
+      ...base,
+      startSeq: 2,
+      emit: (event) => sent.push(event),
+    });
+    const toolReply = {
+      ...assistant("Checking the quote."),
+      content: [
+        { type: "text" as const, text: "Checking the quote." },
+        { type: "toolCall" as const, id: "call-1", name: "get_quote", arguments: {} },
+        { type: "toolCall" as const, id: "call-2", name: "get_news", arguments: {} },
+      ],
+    };
+    const record = (message: Parameters<SessionManager["appendMessage"]>[0]) => {
+      owner.appendMessage(message);
+      adapter.handle({ type: "message_start", message } as AgentSessionEvent);
+      adapter.handle({ type: "message_end", message } as AgentSessionEvent);
+    };
+    const recordTool = (toolCallId: string, toolName: string, text: string, isError: boolean) => {
+      const content = [{ type: "text" as const, text }];
+      adapter.handle({
+        type: "tool_execution_end",
+        toolCallId,
+        toolName,
+        result: { content },
+        isError,
+      } as AgentSessionEvent);
+      record({ role: "toolResult", toolCallId, toolName, content, isError, timestamp: 2 });
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      record({ role: "user", content: "price of gold?", timestamp: 2 });
+      record(toolReply);
+      recordTool("call-1", "get_quote", "Gold: 4,100", false);
+      recordTool("call-2", "get_news", "News is unavailable", true);
+      record(assistant("The final answer."));
+      sent.push({
+        ...base,
+        seq: adapter.nextSeq(),
+        type: "run.completed",
+        lastEntryId: owner.getEntries().at(-1)?.id,
+      });
+      return new Response(sent.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+    });
+    const follower = SessionManager.open(owner.getSessionFile() as string, dir, dir);
+
+    await runFollowerLoop(
+      typed("price of gold?"),
+      lockFor("http://127.0.0.1:1", "secret"),
+      follower,
+      dir,
+    );
+
+    expect(output.split("\n").filter(Boolean)).toEqual([
+      "user: price of gold?",
+      "assistant: Checking the quote.",
+      "toolResult: Gold: 4,100",
+      "toolResult: News is unavailable",
+      "assistant: The final answer.",
+    ]);
+  });
+
+  it("explains a connection lost in the middle of a run", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const owner = savedSession();
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(`data: ${JSON.stringify({ type: "run.started" })}\n\n`, () => res.destroy());
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const input = typed("price of gold?", "still there?");
+    try {
+      await runFollowerLoop(input, lockFor(`http://127.0.0.1:${port}`, "secret"), owner, dir);
+    } finally {
+      server.close();
+    }
+
+    expect(error).toHaveBeenCalledWith(
+      "Lost the connection to the active OpenCandle window. Start OpenCandle again to continue this session.",
+    );
+    expect(input.question).toHaveBeenCalledTimes(1);
+    expect(process.exitCode).toBe(1);
   });
 
   it("explains a lost connection and closes when the owning window is gone", async () => {
