@@ -52,9 +52,9 @@ function collectFromTool(_name, details) {
       .map((r) => ({
         url: r.url,
         title: r.title,
-        snippet: r.snippet ?? r.summary,
+        snippet: r.snippet ?? r.summary ?? r.text,
         source: r.source ?? r.publisher,
-        published: r.published,
+        published: r.published ?? r.publishedAt,
       }));
   }
 
