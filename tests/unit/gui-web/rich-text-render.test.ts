@@ -46,6 +46,12 @@ describe("rich text rendering", () => {
     expect(html).not.toContain('<th scope="col" class="rich-table__numeric">Metric</th>');
   });
 
+  it("renders nothing for a table made only of separator rows", () => {
+    expect(renderRichText("Before\n\n|---|---|\n|---|---|\n\nAfter")).toBe(
+      "<p>Before</p><p>After</p>",
+    );
+  });
+
   it("renders explicit cashtags as entity chips", () => {
     expect(renderInline("Buy $nvda here")).toContain(
       '<button type="button" class="entity-chip" data-symbol="NVDA">$NVDA</button>',

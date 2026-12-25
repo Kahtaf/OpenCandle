@@ -30,6 +30,10 @@ export function renderRichText(markdown, options = {}) {
     const rows = table.filter(
       (line) => !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line),
     );
+    if (rows.length === 0) {
+      table = [];
+      return;
+    }
     const cells = rows.map(splitTableRow);
     const [head, ...body] = cells;
     const numericColumns = head.map((_, columnIndex) => {
