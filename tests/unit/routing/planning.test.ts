@@ -900,6 +900,31 @@ describe("planning layer", () => {
     expect(planning.answerContractId).toBe("portfolio_review");
   });
 
+  it.each(["401k", "401(k)"])("reviews an existing retirement account written as %s", (account) => {
+    const plan = (text: string, workflow: "portfolio_builder" | "general_finance_qa") =>
+      buildPlanningEnvelope(
+        { ...input, text },
+        {
+          ...compareOutput,
+          routeKind: "agent_task",
+          workflow,
+          entities: { symbols: [] },
+          tool_bundles: ["core_market"],
+        },
+      );
+
+    expect(
+      plan(
+        `I have about $150,000 in my ${account}, mostly in index funds. I'm worried about inflation. Should I diversify?`,
+        "portfolio_builder",
+      ),
+    ).toMatchObject({ taskFamily: "portfolio_review", behaviorMode: "replacement_active" });
+    expect(plan(`Is my ${account} too risky?`, "general_finance_qa")).toMatchObject({
+      taskFamily: "portfolio_review",
+      policyCardId: "portfolio_rebalance_review",
+    });
+  });
+
   it("keeps explicit portfolio construction prompts on portfolio_build", () => {
     const planning = buildPlanningEnvelope(
       {
