@@ -46,8 +46,6 @@ export function runCancelUnconfirmedMessage(result) {
   return RUN_CANCEL_UNCONFIRMED_MESSAGE;
 }
 
-export { createSessionActionId };
-
 export function buildChatRunRequestBody(prompt, sessionId, actionId, extras = {}) {
   const expectedSessionId = normalizeSessionId(sessionId);
   if (!expectedSessionId) throw new Error("sessionId is required");

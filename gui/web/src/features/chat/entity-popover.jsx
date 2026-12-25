@@ -11,8 +11,13 @@ import {
 import { Select } from "../../components/ui/select.jsx";
 import { plainUsTickerCurrency } from "../../lib/financial-format.js";
 import { symbolPageHref } from "../../route-resolution.js";
-import { currencyPrefix, formatPrice } from "../renderers/cards/card-format.js";
-import { normalizeWatchlistOptions } from "./watchlist-options.js";
+import {
+  currencyPrefix,
+  formatLargeNumber,
+  formatPercent,
+  formatPrice,
+} from "../renderers/cards/card-format.js";
+import { normalizeNamedOptions } from "./watchlist-options.js";
 
 export function EntityPopover({
   open,
@@ -26,12 +31,11 @@ export function EntityPopover({
   onAskAbout,
   navigate,
   anchorRect = null,
-  viewportSize = null,
   sessionMarketFacts = {},
 }) {
   const watchlistSelectId = useId();
   const watchlistOptions = useMemo(
-    () => normalizeWatchlistOptions(marketState?.watchlists),
+    () => normalizeNamedOptions(marketState?.watchlists),
     [marketState?.watchlists],
   );
   const [selectedWatchlistId, setSelectedWatchlistId] = useState(
@@ -62,7 +66,7 @@ export function EntityPopover({
     : canAdd
       ? ""
       : resolutionError || "unresolved symbol";
-  const placement = computeEntityPopoverPlacement(anchorRect, viewportSize);
+  const placement = computeEntityPopoverPlacement(anchorRect);
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -227,8 +231,7 @@ function QuoteFact({ label, value }) {
 
 function findSessionQuote(sessionMarketFacts, symbol) {
   const quote = sessionMarketFacts?.[symbol];
-  if (!quote) return null;
-  return Number.isFinite(quote.price ?? quote.currentPrice) ? quote : null;
+  return Number.isFinite(quote?.price) ? quote : null;
 }
 
 function findQuote(marketState, symbol) {
@@ -258,21 +261,6 @@ function formatMarketCap(value, unit) {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? `${unit}${formatLargeNumber(value)}`
     : "--";
-}
-
-function formatLargeNumber(value) {
-  if (!Number.isFinite(value)) return "--";
-  const abs = Math.abs(value);
-  if (abs >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
-  if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
-  if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
-  return value.toLocaleString();
-}
-
-function formatPercent(value) {
-  const sign = value >= 0 ? "+" : "";
-  return `${sign}${value.toFixed(2)}%`;
 }
 
 function defaultViewportSize() {

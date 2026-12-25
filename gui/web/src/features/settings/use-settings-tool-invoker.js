@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { buildToolInvokeHttpFallbackRequest } from "../../hooks/useGuiConnection.jsx";
+import { buildToolInvokeHttpFallbackBody } from "../../hooks/useGuiConnection.jsx";
 import { useRuntimeTransport } from "../../runtime/runtime-transport-context.js";
 
 // Settings sections are rendered outside the chat shell, so they invoke tools
@@ -21,10 +21,9 @@ export function useSettingsToolInvoker() {
       if (coordination?.ownerKind === "tui" || coordination?.writable === false) {
         throw new Error("OpenCandle is reconnecting to this session.");
       }
-      const request = buildToolInvokeHttpFallbackRequest(toolName, args, sessionId, sessionId, {
-        recordTranscript: false,
-      });
-      return transport.invokeTool(request.body);
+      return transport.invokeTool(
+        buildToolInvokeHttpFallbackBody(toolName, args, sessionId, { recordTranscript: false }),
+      );
     },
     [transport],
   );

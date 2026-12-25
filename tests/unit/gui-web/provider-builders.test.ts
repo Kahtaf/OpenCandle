@@ -247,6 +247,25 @@ describe("ExternalToolProviderBuilder", () => {
 });
 
 describe("PublicHttpProviderBuilder", () => {
+  it("says when an unreachable provider was last checked", () => {
+    const html = staticMarkup(
+      React.createElement(PublicHttpProviderBuilder, {
+        provider: {
+          ...PUBLIC_HTTP_PROVIDER,
+          status: "unreachable",
+          statusDetail: {
+            state: "unreachable",
+            checkedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+          },
+        },
+        send: vi.fn(),
+        setToast: vi.fn(),
+      }),
+    );
+    expect(html).toContain("Checked 5m ago");
+    expect(html).toContain("bg-destructive");
+  });
+
   it("checks reachability against the published probe", () => {
     const send = vi.fn();
     mount(

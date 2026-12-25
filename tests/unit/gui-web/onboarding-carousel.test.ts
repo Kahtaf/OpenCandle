@@ -571,26 +571,4 @@ describe("ProviderKeyFlow standalone", () => {
     click(buttonNamed("Back"));
     expect(providerOptions()).toHaveLength(3);
   });
-
-  it("delegates only first-step back navigation to its host", () => {
-    const onBack = vi.fn();
-    act(() => {
-      root.render(
-        React.createElement(ProviderKeyFlow, {
-          providers: LOCAL_PROVIDERS,
-          onSubmit: vi.fn(),
-          onBack,
-          backLabel: "Back",
-        }),
-      );
-    });
-
-    click(buttonNamed("Back"));
-    expect(onBack).toHaveBeenCalledTimes(1);
-
-    chooseProvider("OpenAI");
-    click(buttonNamed("Back"));
-    expect(onBack).toHaveBeenCalledTimes(1);
-    expect(providerOptions()).toHaveLength(3);
-  });
 });

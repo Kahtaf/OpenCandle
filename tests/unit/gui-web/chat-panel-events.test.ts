@@ -317,7 +317,7 @@ describe("ChatPanel event transcript rendering", () => {
       ],
     });
 
-    expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
+    expect(html).toContain("Crypto price: CoinGecko rate limit: retrying in 30s");
   });
 
   it("shows a throttled tool's status ahead of another running tool without one (#373)", () => {
@@ -356,7 +356,7 @@ describe("ChatPanel event transcript rendering", () => {
       ],
     });
 
-    expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
+    expect(html).toContain("Crypto price: CoinGecko rate limit: retrying in 30s");
   });
 
   it("keeps the home surface behind first-run setup and gates setup before the chat run", () => {

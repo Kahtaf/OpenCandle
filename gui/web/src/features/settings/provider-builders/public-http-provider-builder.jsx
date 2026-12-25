@@ -1,16 +1,8 @@
 import { RefreshCw } from "lucide-react";
 import { Button } from "../../../components/ui/button.jsx";
-import { cn } from "../../../lib/utils.js";
-import { ProviderStatusDot } from "./provider-status.jsx";
-import {
-  formatRelativeTime,
-  providerStatus,
-  statusColor,
-  statusLabel,
-} from "./provider-status-info.js";
+import { ProviderStatusHeader } from "./provider-status.jsx";
 
 export function PublicHttpProviderBuilder({ provider, send, setToast }) {
-  const status = providerStatus(provider);
   const detail = provider.statusDetail;
   const checkReachability = () => {
     setToast?.(`Checking ${provider.displayName} reachability...`);
@@ -19,22 +11,10 @@ export function PublicHttpProviderBuilder({ provider, send, setToast }) {
 
   return (
     <div className="grid gap-5 px-4 py-4 sm:px-5">
-      <div className="grid gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <ProviderStatusDot status={status} />
-          <span className={cn("text-xs font-medium", statusColor(status))}>
-            {statusLabel(status)}
-          </span>
-          {detail?.checkedAt ? (
-            <span className="text-[11px] text-muted-foreground">
-              Checked {formatRelativeTime(detail.checkedAt)}
-            </span>
-          ) : null}
-        </div>
-        <p className="text-sm leading-5 text-muted-foreground">
-          {provider.fallbackDescription || "No account or API key is required."}
-        </p>
-      </div>
+      <ProviderStatusHeader
+        provider={provider}
+        description={provider.fallbackDescription || "No account or API key is required."}
+      />
 
       <div className="grid gap-2">
         <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">

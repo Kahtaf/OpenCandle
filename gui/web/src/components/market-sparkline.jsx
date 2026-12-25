@@ -97,7 +97,7 @@ function TickerLineSparkline({ symbol, sparklineUrl, change, dataAsOf, className
 
   let content;
   if (sparkline.status === "loading") {
-    content = <PendingSparkline contained />;
+    content = <PendingSparkline />;
   } else if (view?.status !== "ready" || failureCount > 1) {
     content = <UnavailableSparkline contained kind="provider" />;
   } else {
@@ -106,10 +106,9 @@ function TickerLineSparkline({ symbol, sparklineUrl, change, dataAsOf, className
     const asOf = formatSparklineAsOf(view.dataAsOf);
     const staleNote = view.stale ? " (may be out of date)" : "";
     content = (
-      // The per-row caption is deliberately gone; freshness for a saved list is
-      // stated once by its quote badge. The as-of stays reachable on the chart
-      // itself, by hover as well as by assistive technology, so it is not
-      // available only to one of them. A stale chart is dimmed and says so.
+      // Freshness for a saved list is stated once by its quote badge. The as-of
+      // stays reachable on the chart itself, by hover as well as by assistive
+      // technology. A stale chart is dimmed and says so.
       <div
         data-slot="market-sparkline"
         data-state="ready"
@@ -144,12 +143,12 @@ function TickerLineSparkline({ symbol, sparklineUrl, change, dataAsOf, className
   );
 }
 
-function PendingSparkline({ className = "", contained = false }) {
+function PendingSparkline() {
   return (
     <div
       data-slot="market-sparkline"
       data-state="loading"
-      className={`${contained ? "w-full" : "w-24 max-w-full sm:w-[120px]"} ${className}`.trim()}
+      className="w-full"
       role="status"
       aria-label="Loading price chart"
     >

@@ -6,6 +6,7 @@ import {
   formatWatchlistSummary,
 } from "../../src/market-state/summaries.js";
 import { attachedBlock } from "../../src/runtime/attached-input.js";
+import { IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, MAX_IMAGE_COUNT } from "./image-attachment-limits.js";
 
 export interface ChatRunImageInput {
   data: string;
@@ -26,9 +27,6 @@ export interface ParsedChatRunBody {
 export type ChatRunParseResult =
   { ok: true; value: ParsedChatRunBody } | { ok: false; error: string };
 
-const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-const MAX_IMAGE_COUNT = 4;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_SAVED_STATE_ATTACHMENTS = 8;
 const MAX_DISPATCHED_PROMPT_LENGTH = 64 * 1024;
 // The run route sends this as its 400 error and the composer shows it as the

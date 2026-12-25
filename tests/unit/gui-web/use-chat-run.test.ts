@@ -3,12 +3,12 @@ import {
   buildChatRunRequestBody,
   buildRetryChatRunOptions,
   buildRunCancelRequestBody,
-  createSessionActionId,
   isDuplicateChatRunAck,
   isSessionChangedChatRunError,
   RUN_CANCEL_UNCONFIRMED_MESSAGE,
   runCancelUnconfirmedMessage,
 } from "../../../gui/web/src/hooks/useChatRun.jsx";
+import { createSessionActionId } from "../../../gui/web/src/lib/session-action-id.js";
 
 describe("chat run request helpers", () => {
   it("includes images and saved context attachments in session-addressed run bodies", () => {

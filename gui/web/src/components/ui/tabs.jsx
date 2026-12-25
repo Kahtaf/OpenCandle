@@ -31,17 +31,3 @@ export const TabsTrigger = forwardRef(function TabsTrigger({ className, ...props
     />
   );
 });
-
-export const TabsContent = forwardRef(function TabsContent({ className, ...props }, ref) {
-  return (
-    <TabsPrimitive.Content
-      ref={ref}
-      data-slot="tabs-content"
-      className={cn(
-        "mt-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-        className,
-      )}
-      {...props}
-    />
-  );
-});

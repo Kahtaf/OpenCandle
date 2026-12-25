@@ -24,13 +24,7 @@ import { ONBOARDING_INTRO_STEPS } from "./onboarding-steps.jsx";
 const ARROW_CLASS =
   "pointer-events-auto border-hard shadow-subtle-md md:h-11 md:w-11 hover:bg-secondary";
 
-export function OnboardingCarousel({
-  variant = "first-run",
-  modelSetup,
-  role = "writer",
-  send,
-  className,
-}) {
+export function OnboardingCarousel({ variant = "first-run", modelSetup, role = "writer", send }) {
   // "manage" is a returning user asking for the key form. It shows that step
   // alone: no intro deck, no step dots inviting them into it, and no Back
   // control that would drop them into onboarding they did not ask for.
@@ -95,7 +89,7 @@ export function OnboardingCarousel({
       plugins={plugins}
       itemNoun="Step"
       aria-label={manage ? "Connect a model" : "OpenCandle setup"}
-      className={cn("grid min-h-0 grid-rows-[minmax(0,1fr)_auto]", className)}
+      className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]"
     >
       {/* Row one, and the only box the arrows are positioned against, so they
           land on the middle of the artwork rather than of the whole dialog.

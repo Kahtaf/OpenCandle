@@ -61,21 +61,11 @@ export function useCarousel() {
 }
 
 export const Carousel = forwardRef(function Carousel(
-  {
-    className,
-    children,
-    orientation = "horizontal",
-    opts,
-    plugins,
-    setApi,
-    itemNoun = "Slide",
-    ...props
-  },
+  { className, children, opts, plugins, setApi, itemNoun = "Slide", ...props },
   ref,
 ) {
   const [carouselRef, api] = useEmblaCarousel(
     {
-      axis: orientation === "horizontal" ? "x" : "y",
       watchDrag: allowDragFromTarget,
       ...opts,
     },
@@ -121,7 +111,6 @@ export const Carousel = forwardRef(function Carousel(
       value={{
         carouselRef,
         api,
-        orientation,
         itemNoun,
         selectedIndex,
         scrollSnaps,
@@ -137,7 +126,6 @@ export const Carousel = forwardRef(function Carousel(
         role="region"
         aria-roledescription="carousel"
         data-slot="carousel"
-        data-orientation={orientation}
         className={cn("relative", className)}
         {...props}
       >
@@ -156,7 +144,7 @@ export const CarouselContent = forwardRef(function CarouselContent(
   { className, viewportClassName, children, ...props },
   ref,
 ) {
-  const { carouselRef, orientation } = useCarousel();
+  const { carouselRef } = useCarousel();
   return (
     <div
       ref={carouselRef}
@@ -166,11 +154,7 @@ export const CarouselContent = forwardRef(function CarouselContent(
       <div
         ref={ref}
         data-slot="carousel-track"
-        className={cn(
-          "flex items-start",
-          orientation === "horizontal" ? "flex-row" : "flex-col",
-          className,
-        )}
+        className={cn("flex flex-row items-start", className)}
         {...props}
       >
         <CarouselItems>{children}</CarouselItems>
@@ -279,13 +263,10 @@ export const CarouselNext = forwardRef(function CarouselNext(
 });
 
 export const CarouselDots = forwardRef(function CarouselDots(
-  { className, getItemLabel, onKeyDown, ...props },
+  { className, onKeyDown, ...props },
   ref,
 ) {
-  const { selectedIndex, scrollSnaps, scrollTo, orientation, itemNoun } = useCarousel();
-  const label =
-    getItemLabel ??
-    ((dotIndex, total) => `Go to ${itemNoun.toLowerCase()} ${dotIndex + 1} of ${total}`);
+  const { selectedIndex, scrollSnaps, scrollTo, itemNoun } = useCarousel();
 
   // Arrow keys live here rather than on the carousel root: this is the control
   // that behaves like a tablist, and the content region must keep its own
@@ -293,12 +274,10 @@ export const CarouselDots = forwardRef(function CarouselDots(
   const handleKeyDown = (event) => {
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
-    const prevKey = orientation === "vertical" ? "ArrowUp" : "ArrowLeft";
-    const nextKey = orientation === "vertical" ? "ArrowDown" : "ArrowRight";
-    if (event.key === prevKey) {
+    if (event.key === "ArrowLeft") {
       event.preventDefault();
       scrollTo(selectedIndex - 1);
-    } else if (event.key === nextKey) {
+    } else if (event.key === "ArrowRight") {
       event.preventDefault();
       scrollTo(selectedIndex + 1);
     }
@@ -321,7 +300,7 @@ export const CarouselDots = forwardRef(function CarouselDots(
             type="button"
             data-slot="carousel-dot"
             data-state={active ? "active" : "inactive"}
-            aria-label={label(dotIndex, scrollSnaps.length)}
+            aria-label={`Go to ${itemNoun.toLowerCase()} ${dotIndex + 1} of ${scrollSnaps.length}`}
             aria-current={active ? "step" : undefined}
             onClick={() => scrollTo(dotIndex)}
             // 40px tall so the target clears the touch floor without spreading

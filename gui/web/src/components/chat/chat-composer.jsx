@@ -1,11 +1,7 @@
 import { ArrowUp, Square } from "lucide-react";
 import { useRef, useState } from "react";
 import { AttachMenu, PendingAttachmentRail } from "../../features/chat/attach-menu.jsx";
-import {
-  attachmentsFromImageFiles,
-  imageFilesFromClipboardData,
-  validateImageFiles,
-} from "../../features/chat/attachments.js";
+import { addImageFiles, imageFilesFromClipboardData } from "../../features/chat/attachments.js";
 import {
   CashtagAutocomplete,
   useCashtagAutocomplete,
@@ -44,7 +40,6 @@ export function ChatComposer({
   foregroundSignal = 0,
   sessionId = "",
 }) {
-  const imageCount = pendingAttachments.filter((attachment) => attachment.kind === "image").length;
   const textareaRef = useRef(null);
   const [caretIndex, setCaretIndex] = useState(0);
   const updateCaret = (target) => {
@@ -56,14 +51,7 @@ export function ChatComposer({
     const files = imageFilesFromClipboardData(event.clipboardData);
     if (files.length === 0) return;
     event.preventDefault();
-    const errors = validateImageFiles(files, imageCount);
-    if (errors.length > 0) {
-      setToast?.(errors[0], { destructive: true });
-      return;
-    }
-    for (const attachment of await attachmentsFromImageFiles(files)) {
-      onAddAttachment?.(attachment);
-    }
+    if (!(await addImageFiles(files, { pendingAttachments, onAddAttachment, setToast }))) return;
     setToast?.(files.length === 1 ? "Pasted image attached." : `Pasted ${files.length} images.`);
   }
 

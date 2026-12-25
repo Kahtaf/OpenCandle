@@ -13,21 +13,13 @@ export function Button({
   icon: Icon,
   prefixIcon: PrefixIcon,
   suffixIcon: SuffixIcon,
-  iconSize,
   tooltip,
-  tooltipSide,
   children,
-  style,
   ...props
 }) {
   const Comp = asChild ? Slot : "button";
-  const iconStyle = iconSize ? { "--button-icon-size": `${iconSize}px`, ...style } : style;
   const button = (
-    <Comp
-      className={cn(buttonVariants({ variant, size, rounded }), className)}
-      style={iconStyle}
-      {...props}
-    >
+    <Comp className={cn(buttonVariants({ variant, size, rounded }), className)} {...props}>
       {PrefixIcon ? (
         <PrefixIcon className="button-icon" aria-hidden="true" focusable="false" strokeWidth={2} />
       ) : null}
@@ -42,13 +34,7 @@ export function Button({
       ) : null}
     </Comp>
   );
-  return tooltip ? (
-    <Tooltip content={tooltip} side={tooltipSide}>
-      {button}
-    </Tooltip>
-  ) : (
-    button
-  );
+  return tooltip ? <Tooltip content={tooltip}>{button}</Tooltip> : button;
 }
 
 function normalizeIconChildren(children) {

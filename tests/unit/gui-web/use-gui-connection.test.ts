@@ -4,14 +4,12 @@ import {
   buildGuiToastPayload,
   buildHttpFallbackMessageRequest,
   buildSessionActionSocketMessage,
-  buildToolInvokeHttpFallbackRequest,
+  buildToolInvokeHttpFallbackBody,
   buildToolInvokeSocketMessage,
   mergeSessionSnapshotMap,
   newSessionBootstrapOptions,
   rejectTimedOutToolInvoke,
   resolveAdoptedSessionId,
-  resolveBootstrapRole,
-  resolveBootstrapSessionId,
   resolveSnapshotCoordination,
   resolveSupportsSessionActions,
   resolveWritableRole,
@@ -152,24 +150,22 @@ describe("useGuiConnection helpers", () => {
   });
 
   it("builds trusted HTTP fallback requests for tool invocation", () => {
-    const request = buildToolInvokeHttpFallbackRequest(
+    const body = buildToolInvokeHttpFallbackBody(
       "manage_watchlist",
       { action: "create", watchlist_name: "MAG7" },
       "session-visible",
-      "",
       { recordTranscript: false },
     );
 
-    expect(request.path).toBe("/api/tool-invoke");
-    expect(request.body).toMatchObject({
+    expect(body).toMatchObject({
       sessionId: "session-visible",
       toolName: "manage_watchlist",
       args: { action: "create", watchlist_name: "MAG7" },
       recordTranscript: false,
     });
-    expect(request.body.actionId).toMatch(/^tool-/);
+    expect(body.actionId).toMatch(/^tool-/);
 
-    expect(() => buildToolInvokeHttpFallbackRequest("manage_watchlist", {}, "")).toThrow(
+    expect(() => buildToolInvokeHttpFallbackBody("manage_watchlist", {}, "")).toThrow(
       "sessionId is required",
     );
   });
@@ -212,7 +208,6 @@ describe("useGuiConnection helpers", () => {
     expect(
       buildToolInvokeSocketMessage(
         { requestId: "req-2", toolName: "get_stock_quote", args: { symbol: "AMD" } },
-        "session-from-state-snapshot",
         "session-visible-route",
       ),
     ).toMatchObject({
@@ -270,18 +265,6 @@ describe("useGuiConnection helpers", () => {
       apiKey: "test-key",
       storageMode: "session",
     });
-  });
-
-  it("preserves the global writer role while loading a follower historical session", () => {
-    expect(resolveBootstrapRole("writer", { role: "follower" }, false)).toBe("writer");
-    expect(resolveBootstrapRole("writer", { role: "follower" })).toBe("follower");
-  });
-
-  it("preserves the active writer session id while loading a historical route snapshot", () => {
-    expect(resolveBootstrapSessionId("writer-session", "historical-session", false)).toBe(
-      "writer-session",
-    );
-    expect(resolveBootstrapSessionId("writer-session", "new-session")).toBe("new-session");
   });
 
   it("keeps the server's running current session when a new chat is created beside it", () => {

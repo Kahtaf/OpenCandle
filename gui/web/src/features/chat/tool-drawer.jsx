@@ -1,6 +1,6 @@
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Drawer } from "vaul";
 import { Badge } from "../../components/ui/badge.jsx";
 import { Button } from "../../components/ui/button.jsx";
@@ -10,10 +10,13 @@ import {
   SHEET_OVERLAY_CLASS,
 } from "../../components/ui/sheet.jsx";
 import { SourceGrid } from "../../components/ui/source-grid.jsx";
+import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { ToolDrawerStep } from "../renderers/ToolDrawerStep.jsx";
 import { summarizeRunTitle } from "../renderers/tool-icon.jsx";
 import { extractRunSources } from "./run-sources.js";
 import { useToolDrawer } from "./tool-drawer-context.jsx";
+
+const MOBILE_QUERY = "(max-width: 819px)";
 
 // Desktop inline drawer. Renders as a flex sibling of the chat panel so the
 // chat layout shrinks left when the drawer opens (a side-by-side splitview
@@ -22,7 +25,7 @@ import { useToolDrawer } from "./tool-drawer-context.jsx";
 // `ToolDrawerOverlay` which is rendered outside the flex flow.
 export function ToolDrawerInline() {
   const { run, close } = useToolDrawer();
-  const isMobile = useIsMobile();
+  const isMobile = useMediaQuery(MOBILE_QUERY);
   if (isMobile || !run) return null;
   return (
     <aside
@@ -40,7 +43,7 @@ export function ToolDrawerInline() {
 // `ToolDrawerInline` covers that case.
 export function ToolDrawerOverlay() {
   const { run, close } = useToolDrawer();
-  const isMobile = useIsMobile();
+  const isMobile = useMediaQuery(MOBILE_QUERY);
   if (!isMobile || !run) return null;
   return (
     <Drawer.Root
@@ -137,22 +140,4 @@ function DrawerBody({ run }) {
       </ol>
     </div>
   );
-}
-
-function useIsMobile() {
-  const [matches, setMatches] = useState(() =>
-    typeof window === "undefined" ? false : window.matchMedia("(max-width: 819px)").matches,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined") return undefined;
-    const mq = window.matchMedia("(max-width: 819px)");
-    const onChange = (event) => setMatches(event.matches);
-    if (mq.addEventListener) mq.addEventListener("change", onChange);
-    else mq.addListener(onChange);
-    return () => {
-      if (mq.removeEventListener) mq.removeEventListener("change", onChange);
-      else mq.removeListener(onChange);
-    };
-  }, []);
-  return matches;
 }

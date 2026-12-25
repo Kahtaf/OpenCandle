@@ -1,45 +1,17 @@
-export function normalizeWatchlistOptions(watchlists) {
+export function normalizeNamedOptions(rows) {
   const options = [];
-  for (const watchlist of watchlists ?? []) {
-    const name = String(watchlist?.name ?? "").trim();
+  for (const row of rows ?? []) {
+    const name = String(row?.name ?? "").trim();
     if (!name) continue;
-    options.push({
-      id: watchlist?.id == null ? "default" : String(watchlist.id),
-      name,
-    });
+    options.push({ id: row?.id == null ? "default" : String(row.id), name });
   }
   return options.length > 0 ? options : [{ id: "default", name: "Default" }];
 }
 
-export function watchlistAttachmentForOption(watchlist) {
-  const option = watchlist ?? { id: "default", name: "Default" };
-  return {
-    kind: "watchlist",
-    id: String(option.id ?? "default"),
-    label: `Watchlist: ${option.name || "Default"}`,
-  };
-}
-
-export function normalizePortfolioOptions(portfolios) {
-  const options = [];
-  for (const portfolio of portfolios ?? []) {
-    const name = String(portfolio?.name ?? "").trim();
-    if (!name) continue;
-    options.push({
-      id: portfolio?.id == null ? "default" : String(portfolio.id),
-      name,
-    });
-  }
-  return options.length > 0 ? options : [{ id: "default", name: "Default" }];
-}
-
-export function portfolioAttachmentForOption(portfolio) {
-  const option = portfolio ?? { id: "default", name: "Default" };
-  return {
-    kind: "portfolio",
-    id: String(option.id ?? "default"),
-    label: `Portfolio: ${option.name || "Default"}`,
-  };
+/** The composer attachment for a normalized portfolio or watchlist option. */
+export function attachmentForOption(kind, option) {
+  const prefix = kind === "portfolio" ? "Portfolio" : "Watchlist";
+  return { kind, id: option.id, label: `${prefix}: ${option.name}` };
 }
 
 /**
@@ -56,11 +28,11 @@ export function attachMenuOptions(marketState) {
   const lotCounts = countBy(marketState?.portfolio, "portfolioId");
   const itemCounts = countBy(marketState?.watchlist, "watchlistId");
   return {
-    portfolios: normalizePortfolioOptions(marketState?.portfolios).map((option) => ({
+    portfolios: normalizeNamedOptions(marketState?.portfolios).map((option) => ({
       ...option,
       unavailableReason: reason(lotCounts.get(option.id) ?? 0, "No holdings yet"),
     })),
-    watchlists: normalizeWatchlistOptions(marketState?.watchlists).map((option) => ({
+    watchlists: normalizeNamedOptions(marketState?.watchlists).map((option) => ({
       ...option,
       unavailableReason: reason(itemCounts.get(option.id) ?? 0, "No symbols yet"),
     })),

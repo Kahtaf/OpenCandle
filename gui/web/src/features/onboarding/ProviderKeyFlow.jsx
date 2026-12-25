@@ -3,7 +3,6 @@ import { useId, useState } from "react";
 import { Button } from "../../components/ui/button.jsx";
 import { Input } from "../../components/ui/input.jsx";
 import { RadioGroup, RadioGroupItem } from "../../components/ui/radio-group.jsx";
-import { cn } from "../../lib/utils.js";
 
 const EMPTY_KEY_MESSAGE = "Paste an API key first.";
 
@@ -11,9 +10,7 @@ const EMPTY_KEY_MESSAGE = "Paste an API key first.";
  * Two-step provider credential flow: choose a provider, then enter its key.
  *
  * It owns its own step state and knows nothing about the surface it is mounted
- * in, so a settings screen can render it directly. `onBack` is the host's
- * escape from the first step only. Step two always returns to the provider
- * list on its own.
+ * in, so a settings screen can render it directly.
  */
 export function ProviderKeyFlow({
   providers = [],
@@ -24,9 +21,6 @@ export function ProviderKeyFlow({
   selectedProviderId,
   onSubmit,
   onSelectedProviderChange,
-  onBack,
-  backLabel = "Back",
-  className,
 }) {
   // Controlled when the host needs to know which step is showing. The
   // onboarding dialog does, so one footer can own every Back. Uncontrolled
@@ -44,20 +38,16 @@ export function ProviderKeyFlow({
   if (!selected) {
     return (
       <ProviderList
-        className={className}
         providers={providers}
         hosted={hosted}
         disabled={disabled}
         onSelect={(provider) => select(provider.id)}
-        onBack={onBack}
-        backLabel={backLabel}
       />
     );
   }
 
   return (
     <ProviderKeyForm
-      className={className}
       provider={selected}
       hosted={hosted}
       defaultStorageMode={defaultStorageMode}
@@ -73,17 +63,9 @@ export function ProviderKeyFlow({
   );
 }
 
-export function ProviderList({
-  providers = [],
-  hosted = false,
-  disabled = false,
-  onSelect,
-  onBack,
-  backLabel = "Back",
-  className,
-}) {
+export function ProviderList({ providers = [], hosted = false, disabled = false, onSelect }) {
   return (
-    <div data-slot="provider-list" className={cn("grid gap-3", className)}>
+    <div data-slot="provider-list" className="grid gap-3">
       {/* One bordered group with hairline dividers, never a card inside a card.
           Choosing a provider gates the whole product, so this group carries the
           strong hairline and each row ends in an Ink affordance: it should be
@@ -133,19 +115,6 @@ export function ProviderList({
           </button>
         ))}
       </div>
-      {onBack ? (
-        <div className="flex">
-          <Button
-            type="button"
-            variant="bordered"
-            size="sm"
-            prefixIcon={ChevronLeft}
-            onClick={onBack}
-          >
-            {backLabel}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -158,7 +127,6 @@ export function ProviderKeyForm({
   pending = false,
   onSubmit,
   onBack,
-  className,
 }) {
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
@@ -183,7 +151,7 @@ export function ProviderKeyForm({
   };
 
   return (
-    <div data-slot="provider-key-form" className={cn("grid gap-3", className)}>
+    <div data-slot="provider-key-form" className="grid gap-3">
       <div>
         <h3 className="m-0 mb-0.5 text-[15px] font-semibold leading-5 tracking-tight text-foreground">
           {provider.label}

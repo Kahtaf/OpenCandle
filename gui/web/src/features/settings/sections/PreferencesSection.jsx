@@ -19,7 +19,7 @@ import { useRuntimeTransport } from "../../../runtime/runtime-transport-context.
 /**
  * Settings -> Preferences.
  *
- * The first UI over the two stores the agent writes silently: `user_preferences`
+ * The two stores the agent writes silently: `user_preferences`
  * and `tool_defaults`. Read and delete only. Editing a saved value is out of
  * scope; a wrong value is removed and re-learned from the next conversation.
  */
@@ -316,11 +316,7 @@ function formatValue(value) {
   if (value === null || value === undefined) return "Not set";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
+  return JSON.stringify(value);
 }
 
 function formatTimestamp(value, label) {
