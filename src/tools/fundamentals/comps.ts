@@ -30,11 +30,13 @@ type MetricDef = {
   lowerIsBetter: boolean;
   /** The value is a fraction, shown as a percent. */
   percent?: boolean;
+  /** A price multiple: zero or below means losses, not a cheap valuation, so it is not ranked. */
+  multiple?: boolean;
 };
 
 const METRIC_DEFS: MetricDef[] = [
-  { name: "P/E", extract: (c) => c.pe, lowerIsBetter: true },
-  { name: "Forward P/E", extract: (c) => c.forwardPe, lowerIsBetter: true },
+  { name: "P/E", extract: (c) => c.pe, lowerIsBetter: true, multiple: true },
+  { name: "Forward P/E", extract: (c) => c.forwardPe, lowerIsBetter: true, multiple: true },
   { name: "EPS", extract: (c) => c.eps, lowerIsBetter: false },
   { name: "Profit Margin", extract: (c) => c.profitMargin, lowerIsBetter: false, percent: true },
   { name: "Revenue Growth", extract: (c) => c.revenueGrowth, lowerIsBetter: false, percent: true },
@@ -56,11 +58,13 @@ export function computeComps(companies: CompanyOverview[]): CompsResult {
       values[c.symbol] = def.extract(c);
     }
 
-    const nonNull = Object.entries(values)
-      .filter((entry): entry is [string, number] => entry[1] != null)
+    const ranked = Object.entries(values)
+      .filter(
+        (entry): entry is [string, number] => entry[1] != null && (!def.multiple || entry[1] > 0),
+      )
       .map(([sym, v]) => ({ sym, v }));
 
-    const sorted = [...nonNull].sort((a, b) => a.v - b.v);
+    const sorted = [...ranked].sort((a, b) => a.v - b.v);
     const sortedVals = sorted.map((s) => s.v);
     const median = computeMedian(sortedVals);
     const p25 = computePercentile(sortedVals, 0.25);
@@ -160,7 +164,7 @@ export const compsTool: AgentTool<typeof params> = {
       const rows = result.metrics.map((m) => {
         const vals = availableSymbols.map((s) => formatMetric(m.metric, m.values[s]).padStart(10));
         const medStr = formatMetric(m.metric, m.median);
-        return `  ${m.metric.padEnd(16)} ${vals.join("")}  Med: ${medStr}  Best: ${m.best}`;
+        return `  ${m.metric.padEnd(16)} ${vals.join("")}  Med: ${medStr}  Best: ${m.best || "N/A"}`;
       });
 
       const symHeader = `  ${"Metric".padEnd(16)} ${availableSymbols.map((s) => s.padStart(10)).join("")}`;

@@ -155,4 +155,17 @@ describe("compare_companies tool", () => {
     expect(row("EPS")).toBe("EPS 0.42 0.58 Med: 0.50 Best: PEER");
     expect(row("Revenue Growth")).toBe("Revenue Growth 120.0% 35.0% Med: 77.5% Best: LOW");
   });
+
+  it("ranks only positive earnings multiples", async () => {
+    const { result, row } = await compare({
+      LOSS: { pe: null, forwardPe: -8 },
+      CHEAP: { pe: null, forwardPe: 22 },
+      RICH: { pe: null, forwardPe: 30 },
+    });
+
+    expect(row("Forward P/E")).toBe("Forward P/E -8.00 22.00 30.00 Med: 26.00 Best: CHEAP");
+    const forward = result.details.metrics.find((m: any) => m.metric === "Forward P/E");
+    expect(forward).toMatchObject({ best: "CHEAP", worst: "RICH", p25: 24, p75: 28 });
+    expect(row("P/E")).toBe("P/E N/A N/A N/A Med: N/A Best: N/A");
+  });
 });
