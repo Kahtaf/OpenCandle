@@ -114,6 +114,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     expect(followUp).toContain(
       "Treat this as selling covered calls against an existing DRAM share position",
     );
+    expect(followUp).not.toMatch(/memory/i);
     expect(followUp).toContain("compare it with the $51 cost basis");
   });
 
@@ -170,6 +171,75 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     expect(followUp).not.toContain("Covered-call fallback");
     expect(followUp).not.toContain("premium collected");
     expect(followUp).not.toContain("return-if-assigned");
+  });
+
+  describe("one position decision for both prompts and the validator", () => {
+    const COVERED =
+      /selling covered calls|covered-call|premium collected|existing \w+ share position/i;
+    const contractTable = (type: "call" | "put") =>
+      [
+        "| Role | Underlying | Type | Strike | Expiry |",
+        "|---|---|---|---|---|",
+        `| Primary | MSFT | ${type} | 100 | 2027-01-15 |`,
+      ].join("\n");
+    const build = (overrides: Partial<OptionsScreenerSlots>) => {
+      const [fetchStep, rankStep] = buildOptionsScreenerWorkflowDefinition(
+        makeResolution(overrides),
+        REQUEST,
+      ).steps;
+      return { fetchStep, rankStep };
+    };
+
+    it.each(["bullish", "bearish"] as const)(
+      "keeps a %s screen with only a catalyst ticker a plain buy screen",
+      (direction) => {
+        const { fetchStep, rankStep } = build({ direction, catalystSymbols: ["NVDA"] });
+        const type = direction === "bullish" ? "calls" : "puts";
+        for (const step of [fetchStep, rankStep]) {
+          expect(step.prompt).not.toMatch(COVERED);
+          expect(step.prompt).not.toContain("ost basis");
+          expect(step.prompt).toContain("max loss = premium");
+          expect(step.outputValidation).toBeUndefined();
+        }
+        expect(fetchStep.prompt).toContain(`Filter contracts matching: ${type}`);
+        expect(fetchStep.prompt).toContain("Catalyst/context tickers: NVDA");
+        expect(rankStep.prompt).toContain(`top ${type} for MSFT`);
+      },
+    );
+
+    it.each([
+      ["a cost basis", { costBasis: 51 }],
+      ["a share count and a catalyst", { shareQuantity: 300, catalystSymbols: ["NVDA"] }],
+      ["a held symbol and a catalyst", { heldSymbol: "MSFT", catalystSymbols: ["NVDA"] }],
+      ["an explicit covered-call request", { optionStrategy: "covered_call" as const }],
+      [
+        "an explicit covered-call request with a bearish view",
+        { optionStrategy: "covered_call" as const, direction: "bearish" as const },
+      ],
+    ])("sells covered calls on %s", (_name, overrides) => {
+      const { fetchStep, rankStep } = build(overrides);
+      expect(fetchStep.prompt).toContain("Covered-call sale guidance");
+      expect(fetchStep.prompt).toContain("Filter contracts matching: calls");
+      expect(rankStep.prompt).toContain("top calls for MSFT");
+      const errors = (type: "call" | "put") =>
+        rankStep.outputValidation?.validate(contractTable(type)).join(" ");
+      expect(errors("put")).toContain("must be a call");
+      expect(errors("call")).not.toContain("must be a call");
+    });
+
+    it.each([
+      ["a cost basis", { costBasis: 150 }],
+      ["a share count and a catalyst", { shareQuantity: 300, catalystSymbols: ["NVDA"] }],
+    ])("lets a bearish holder with %s get the puts they asked for", (_name, overrides) => {
+      const { fetchStep, rankStep } = build({ direction: "bearish", ...overrides });
+      expect(fetchStep.prompt).toContain("Filter contracts matching: puts");
+      expect(rankStep.prompt).toContain("top puts for MSFT");
+      for (const step of [fetchStep, rankStep]) {
+        expect(step.prompt).not.toMatch(/covered-call|selling covered calls|premium collected/i);
+        expect(step.prompt).toContain("max loss = premium");
+      }
+      expect(rankStep.outputValidation?.validate(contractTable("put")) ?? []).toEqual([]);
+    });
   });
 
   describe("recommended contract record (#250)", () => {

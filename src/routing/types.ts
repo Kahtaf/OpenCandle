@@ -101,6 +101,7 @@ export interface OptionsScreenerSlots {
   budget?: number;
   maxPremium?: number;
   optionStrategy?: "covered_call" | "protective_put";
+  heldSymbol?: string;
   costBasis?: number;
   shareQuantity?: number;
   catalystSymbols?: string[];

@@ -214,6 +214,8 @@ export function resolveOptionsScreenerSlots(
   sources.liquidityMinimum = liquidity.source;
   if (liquidity.source === "default") defaultsUsed.push("liquidityMinimum");
 
+  if (entities.budget !== undefined) sources.budget = "user";
+  if (entities.maxPremium !== undefined) sources.maxPremium = "user";
   if (entities.optionStrategy) sources.optionStrategy = "user";
   if (entities.costBasis !== undefined) {
     sources.costBasis = costBasisSlotSource(entities.costBasisFrom);
@@ -232,6 +234,7 @@ export function resolveOptionsScreenerSlots(
       budget: entities.budget,
       maxPremium: entities.maxPremium,
       optionStrategy: entities.optionStrategy,
+      heldSymbol: entities.heldSymbol,
       costBasis: entities.costBasis,
       shareQuantity: entities.shareQuantity,
       catalystSymbols: entities.catalystSymbols,

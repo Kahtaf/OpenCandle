@@ -33,7 +33,7 @@ export function buildOptionsScreenerWorkflowDefinition(
   } = {},
 ): WorkflowDefinition {
   const s = resolution.resolved;
-  const { isProtectivePutContext, isCoveredCallContext, strikeGuide, contractType } =
+  const { strategy, isProtectivePutContext, isCoveredCallContext, strikeGuide, contractType } =
     optionContext(s);
   const horizonPhrase = describeDteTarget(s.dteTarget);
   const rankingInstruction = isProtectivePutContext
@@ -54,7 +54,7 @@ export function buildOptionsScreenerWorkflowDefinition(
     ? `
 	Covered-call fallback:
 - Treat this as selling covered calls against an existing ${s.symbol} share position, not buying calls.
-- Briefly state that you are treating ${s.symbol} as the held ticker because the user phrased it as an existing holding. If they meant memory exposure or a different ticker, tell them to clarify and do not silently switch to another underlying.
+- Briefly state that you are treating ${s.symbol} as the held ticker because the user phrased it as an existing holding. If they meant a different ticker, tell them to clarify and do not silently switch to another underlying.
 - If retrieved contracts have zero bid/ask, zero open interest, or otherwise unusable live quotes, do not stop at "cannot rank."
 - This fallback overrides the normal ranking/table requirements and the delta >= 0.20 filter.
 - Do NOT conclude with "I cannot provide a recommendation" in this fallback case.
@@ -70,7 +70,7 @@ export function buildOptionsScreenerWorkflowDefinition(
 - Do not describe max loss as the option premium paid; covered-call sale risk is assignment risk, upside is capped at strike plus premium, share-price downside in the owned stock less premium received, IV/event risk, and poor exit liquidity.
 - If the tool reports closed_market_or_stale_quotes, do not treat zero bid/ask as confirmed live illiquidity; say the chain was checked outside regular options trading and recheck after regular options trading opens.
 - Required fallback format:
-  Interpretation: Treating ${s.symbol} as the held ticker because you phrased it as an existing position. If you meant ${s.symbol} as memory exposure or another ticker, clarify before trading.
+  Interpretation: Treating ${s.symbol} as the held ticker because you phrased it as an existing position. If you meant another ticker, clarify before trading.
   Best action: ...
   Conditional candidate: ...
   Why: ...
@@ -93,26 +93,13 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
     : "";
 
   // A held position (protective put or covered call) gets a validated record
-  // of the recommended contract, grounded in the fetched chains (#250). A
-  // catalyst alone does not show the user owns shares, so a catalyst-only call
-  // screen keeps main's prompt and no record.
-  const holdsShares =
-    s.optionStrategy === "covered_call" ||
-    s.costBasis !== undefined ||
-    s.shareQuantity !== undefined;
-  const recommendationStrategy = isProtectivePutContext
-    ? "protective_put"
-    : isCoveredCallContext && holdsShares
-      ? "covered_call"
-      : undefined;
-  const recommendationContract = recommendationStrategy
-    ? `\n${buildOptionRecommendationContract()}`
-    : "";
+  // of the recommended contract, grounded in the fetched chains (#250).
+  const recommendationContract = strategy ? `\n${buildOptionRecommendationContract()}` : "";
   const validations: PromptOutputValidation[] = [
-    ...(recommendationStrategy
+    ...(strategy
       ? [
           createOptionRecommendationValidation({
-            strategy: recommendationStrategy,
+            strategy,
             ownedSymbol: s.symbol,
             costBasis: assignmentNoticeBasis(s.costBasis, options.routerSlotCostBasis),
           }),
@@ -134,7 +121,7 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
         // A held-position answer is checked against chains fetched in this
         // run, so its fetch step must fetch rather than reuse an earlier turn's,
         // unless the session has no chain tool to call.
-        ...(recommendationStrategy && options.optionChainToolAvailable !== false
+        ...(strategy && options.optionChainToolAvailable !== false
           ? { outputValidation: createOptionChainFetchValidation(s.symbol) }
           : {}),
       }),
