@@ -245,7 +245,6 @@
         "statements": [2065, 2766]
       },
       "files": {
-        "gui/server/ask-user-bridge.ts": [0, 0, 0, 0, 0, 0, 0, 0],
         "gui/server/automation-heartbeat.ts": [29, 30, 8, 9, 17, 21, 32, 34],
         "gui/server/background-quotes.ts": [25, 30, 7, 10, 17, 23, 28, 35],
         "gui/server/chat-event-adapter.ts": [226, 235, 26, 27, 187, 235, 238, 256],
@@ -255,7 +254,6 @@
         "gui/server/http-routes.ts": [428, 646, 58, 80, 371, 633, 462, 712],
         "gui/server/invoke-tool.ts": [118, 131, 22, 22, 123, 158, 129, 148],
         "gui/server/local-session-coordinator.ts": [39, 39, 8, 8, 20, 21, 42, 42],
-        "gui/server/market-indices-api.ts": [1, 1, 1, 1, 0, 0, 1, 1],
         "gui/server/market-indices-snapshot-store.ts": [30, 30, 11, 11, 18, 20, 36, 36],
         "gui/server/market-state-api.ts": [133, 136, 34, 35, 86, 103, 147, 158],
         "gui/server/model-setup.ts": [130, 149, 28, 30, 89, 124, 139, 168],

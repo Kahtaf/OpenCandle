@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMarketIndicesSnapshot } from "../../../gui/server/market-indices-api.js";
+import { fetchQuoteSnapshot } from "../../../gui/server/market-state-api.js";
+import { buildMarketIndicesSnapshot } from "../../../gui/shared/market-quote-snapshot.js";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import fixture from "../../fixtures/yahoo/market-indices-chart.json";
@@ -42,7 +43,7 @@ describe("market indices snapshot", () => {
   });
 
   it("returns the fixed symbols in order with their Ticker Line asset types", async () => {
-    const snapshot = await buildMarketIndicesSnapshot();
+    const snapshot = await buildMarketIndicesSnapshot({ fetchQuote: fetchQuoteSnapshot });
 
     expect(snapshot.generatedAt).toBe("2026-07-16T14:10:00.000Z");
     expect(snapshot.indices.map((index) => index.symbol)).toEqual([
@@ -81,7 +82,7 @@ describe("market indices snapshot", () => {
       return successfulFetch(input, init);
     });
 
-    const snapshot = await buildMarketIndicesSnapshot();
+    const snapshot = await buildMarketIndicesSnapshot({ fetchQuote: fetchQuoteSnapshot });
 
     expect(snapshot.indices[1]).toMatchObject({
       symbol: "^NDX",

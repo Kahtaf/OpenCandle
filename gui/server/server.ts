@@ -8,11 +8,13 @@ import {
   createAgentSessionServices,
   getAgentDir,
   ModelRuntime,
+  SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { createOpenCandleSession } from "../../src/index.js";
 import { assertSupportedNodeVersion } from "../../src/infra/node-version.js";
-import { createAskUserBridge } from "./ask-user-bridge.js";
+import { createAskUserBridge } from "../shared/ask-user-bridge.js";
+import { buildMarketIndicesSnapshot } from "../shared/market-quote-snapshot.js";
 import {
   createLocalAutomationHeartbeat,
   normalizeAutomationHeartbeatMs,
@@ -22,16 +24,12 @@ import {
   BackgroundQuoteRefreshes,
   createBackgroundQuotePoller,
 } from "./background-quotes.js";
-import {
-  createDetachedSessionRegistry,
-  createInitialGuiSessionManager,
-} from "./gui-session-manager.js";
+import { createDetachedSessionRegistry } from "./gui-session-manager.js";
 import { createHttpRequestHandler, resolveSessionManagerById } from "./http-routes.js";
 import { createToolInvokeController } from "./invoke-tool.js";
 import { createLocalSessionCoordinator } from "./local-session-coordinator.js";
-import { buildMarketIndicesSnapshot } from "./market-indices-api.js";
 import { MarketIndicesSnapshotStore } from "./market-indices-snapshot-store.js";
-import { buildMarketStateQuoteSnapshot } from "./market-state-api.js";
+import { buildMarketStateQuoteSnapshot, fetchQuoteSnapshot } from "./market-state-api.js";
 import { createModelSetupController } from "./model-setup.js";
 import { isTrustedPrivateApiRequest } from "./private-api-access.js";
 import { QuoteSnapshotStore } from "./quote-snapshot-store.js";
@@ -71,8 +69,8 @@ const modelRuntime = await ModelRuntime.create({
   modelsPath: resolve(agentDir, "models.json"),
 });
 const settingsManager = SettingsManager.create(cwd, agentDir);
-const initialSessionManager = createInitialGuiSessionManager(cwd);
-let sessionManager = initialSessionManager;
+// The GUI opens on a fresh chat, not the most recent one.
+let sessionManager = SessionManager.create(cwd);
 const sessionDir = sessionManager.getSessionDir();
 const initialWriterLockScope = writerLockScopeForSession(sessionManager);
 const lockResult = await acquireWriterLock(initialWriterLockScope, "gui", {
@@ -131,7 +129,9 @@ const heartbeat = setInterval(() => {
 const backgroundQuoteRefreshes = new BackgroundQuoteRefreshes();
 const localSessionCoordinator = createLocalSessionCoordinator();
 const quoteSnapshotStore = new QuoteSnapshotStore(() => buildMarketStateQuoteSnapshot());
-const indicesSnapshotStore = new MarketIndicesSnapshotStore(() => buildMarketIndicesSnapshot());
+const indicesSnapshotStore = new MarketIndicesSnapshotStore(() =>
+  buildMarketIndicesSnapshot({ fetchQuote: fetchQuoteSnapshot }),
+);
 quotePoller = createBackgroundQuotePoller({
   getClientCount: () => wsHub.getClientCount(),
   getSessionManager: () => sessionManager,

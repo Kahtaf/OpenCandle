@@ -20,7 +20,7 @@ import {
 import { validateCredential } from "../../src/onboarding/validation.js";
 import { previouslyValidatedModelKeyInteraction } from "../../src/pi/model-key-login-guard.js";
 import {
-  findPreferredModel as findPreferredModelFromCatalog,
+  findPreferredModel,
   type ModelSetupProvider,
   modelSetupProviders,
   sortModels,
@@ -29,9 +29,6 @@ import { previewSessionModel } from "../../src/pi/session-core.js";
 import { acquireWriterLock, releaseWriterLock, writerLockScopeForSession } from "./writer-lock.js";
 
 export type ModelSetupRequirement = "ready" | "select_model" | "connect_auth";
-
-export type { ModelSetupProvider } from "../../src/pi/model-provider-catalog.js";
-export { modelSetupProviders, sortModels } from "../../src/pi/model-provider-catalog.js";
 
 export interface ModelSetupState {
   requirement: ModelSetupRequirement;
@@ -190,13 +187,6 @@ export function buildModelSetupState(
         }
       : {}),
   };
-}
-
-export function findPreferredModel(
-  registry: Pick<ModelSetupRegistry, "getAvailable">,
-  provider: ModelSetupProvider,
-): Model<Api> | undefined {
-  return findPreferredModelFromCatalog(registry.getAvailable(), provider);
 }
 
 const SESSION_BUSY_MESSAGES: Record<SessionBusyReason, string> = {
@@ -491,7 +481,7 @@ export function createModelSetupController({
     );
     const modelRegistry = new ModelRegistry(session.modelRuntime);
 
-    const model = findPreferredModel(modelRegistry, provider);
+    const model = findPreferredModel(modelRegistry.getAvailable(), provider);
     if (!model) {
       throw new Error(
         `Saved the ${provider.label} key, but no ${provider.label} models are available yet.`,

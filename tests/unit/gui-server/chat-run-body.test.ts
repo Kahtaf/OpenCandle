@@ -3,12 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
+import { buildDispatchedPrompt, disposeAfterSettled } from "../../../gui/server/http-routes.js";
 import {
-  buildDispatchedPrompt,
-  disposeAfterSettled,
   parseChatRunBody,
-} from "../../../gui/server/http-routes.js";
-import { shouldPersistOriginalInputMarker } from "../../../gui/shared/chat-run-input.js";
+  shouldPersistOriginalInputMarker,
+} from "../../../gui/shared/chat-run-input.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
 

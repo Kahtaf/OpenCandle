@@ -31,13 +31,6 @@ import {
   shouldPersistOriginalInputMarker,
 } from "../shared/chat-run-input.js";
 
-export {
-  type ChatRunAttachmentInput,
-  type ChatRunImageInput,
-  type ParsedChatRunBody,
-  parseChatRunBody,
-} from "../shared/chat-run-input.js";
-
 import { createLiveChatEventAdapter } from "../shared/live-chat-event-adapter.js";
 import { sessionEntriesToChatEvents } from "./chat-event-adapter.js";
 import { persistUnflushedSession } from "./durable-session-persist.js";
