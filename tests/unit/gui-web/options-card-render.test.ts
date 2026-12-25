@@ -32,7 +32,6 @@ function render(details: unknown): string {
   return renderToStaticMarkup(
     React.createElement(OptionsChainCard, {
       message: { toolName: "get_option_chain", details },
-      header: null,
       text: "",
     }),
   );

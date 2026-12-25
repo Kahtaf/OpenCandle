@@ -4,9 +4,7 @@ import { expect, it } from "vitest";
 import { DcfCard } from "../../../gui/web/src/features/renderers/cards/fundamentals.jsx";
 
 function renderDcf(details: Record<string, unknown>): string {
-  return renderToStaticMarkup(
-    React.createElement(DcfCard, { message: { details }, text: "", header: null }),
-  );
+  return renderToStaticMarkup(React.createElement(DcfCard, { message: { details }, text: "" }));
 }
 
 it("shows no upside when the statements and quote use different currencies", () => {

@@ -32,7 +32,6 @@ import {
   markFirstRunOnboardingSeen,
   readFirstRunOnboardingSeen,
 } from "../onboarding/setup-dismissal.js";
-import { ToolResultCard } from "../renderers/ToolResultCard.jsx";
 import { placeAskUserPrompts } from "./ask-user-placement.js";
 import { attachmentsForOptimisticMessage, attachmentsForRequest } from "./attachments.js";
 import { chatRowsFromEvents } from "./chat-rows.js";
@@ -59,7 +58,6 @@ export function ChatPanel({
   sessionLoading = false,
   runState,
   lastPrompt = "",
-  catalog,
   send,
   startChatRun,
   stopRun,
@@ -448,7 +446,6 @@ export function ChatPanel({
                 <Fragment key={entry.id}>
                   <MessageRow
                     entry={entry}
-                    catalog={catalog}
                     autoOpenToolRun={entry.id === autoOpenRunId}
                     anchorRowId={rowAnchorId}
                     anchorRef={transcript.anchorRowRef}
@@ -945,7 +942,6 @@ function AgentActivity({ activity }) {
 
 function MessageRow({
   entry,
-  catalog,
   autoOpenToolRun = false,
   anchorRowId = "",
   anchorRef,
@@ -974,7 +970,6 @@ function MessageRow({
     >
       <MessageRowContent
         entry={entry}
-        catalog={catalog}
         autoOpenToolRun={autoOpenToolRun}
         knownSymbols={knownSymbols}
         onRetryToolRun={onRetryToolRun}
@@ -990,7 +985,6 @@ function MessageRow({
 
 function MessageRowContent({
   entry,
-  catalog,
   autoOpenToolRun = false,
   knownSymbols = EMPTY_KNOWN_SYMBOLS,
   onRetryToolRun,
@@ -1034,8 +1028,6 @@ function MessageRowContent({
         delivery={entry.delivery}
       />
     );
-  if (entry.type === "tool_result")
-    return <ToolResultCard message={entry.message} catalog={catalog} />;
   if (entry.type === "assistant_message")
     return <AssistantMessage content={entry.content} knownSymbols={knownSymbols} />;
   return (

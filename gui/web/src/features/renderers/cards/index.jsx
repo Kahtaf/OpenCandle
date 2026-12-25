@@ -1,7 +1,7 @@
 import { PlainOutput, ToolCard } from "./_shared.jsx";
 import { CompanyOverviewCard, DcfCard, EarningsCard, FinancialsCard } from "./fundamentals.jsx";
 import { FearGreedCard, MacroSeriesCard } from "./macro.jsx";
-import { CompareCard, CryptoPriceCard, HistoryCard, StockQuoteCard } from "./market.jsx";
+import { CryptoPriceCard, HistoryCard, StockQuoteCard } from "./market.jsx";
 import {
   SentimentSummaryCard,
   SocialSentimentCard,
@@ -9,75 +9,54 @@ import {
   WebSentimentCard,
 } from "./news.jsx";
 import { OptionsChainCard } from "./options.jsx";
-import {
-  CorrelationCard,
-  PortfolioCard,
-  RiskCard,
-  SECFilingsCard,
-  WatchlistCard,
-} from "./portfolio.jsx";
+import { CorrelationCard, PortfolioCard, RiskCard, SECFilingsCard } from "./portfolio.jsx";
 import { PriceComparisonCard } from "./price-comparison.jsx";
 import { TechnicalIndicatorsCard } from "./technical.jsx";
 
-const RENDERERS = new Map([
-  ["get_stock_quote", { category: "Stock quote", Component: StockQuoteCard }],
-  ["get_crypto_price", { category: "Crypto price", Component: CryptoPriceCard }],
-  ["compare_companies", { category: "Comparison", Component: CompareCard }],
-  ["get_price_comparison", { category: "Comparison", Component: PriceComparisonCard }],
-  ["get_stock_history", { category: "Price history", Component: HistoryCard }],
-  ["get_crypto_history", { category: "Price history", Component: HistoryCard }],
+const CARDS = new Map([
+  ["get_stock_quote", StockQuoteCard],
+  ["get_crypto_price", CryptoPriceCard],
+  ["get_price_comparison", PriceComparisonCard],
+  ["get_stock_history", HistoryCard],
+  ["get_crypto_history", HistoryCard],
 
-  ["get_company_overview", { category: "Company", Component: CompanyOverviewCard }],
-  ["get_financials", { category: "Financials", Component: FinancialsCard }],
-  ["get_earnings", { category: "Earnings", Component: EarningsCard }],
-  ["compute_dcf", { category: "DCF", Component: DcfCard }],
+  ["get_company_overview", CompanyOverviewCard],
+  ["get_financials", FinancialsCard],
+  ["get_earnings", EarningsCard],
+  ["compute_dcf", DcfCard],
 
-  ["get_option_chain", { category: "Options chain", Component: OptionsChainCard }],
+  ["get_option_chain", OptionsChainCard],
 
-  [
-    "get_technical_indicators",
-    { category: "Technical indicators", Component: TechnicalIndicatorsCard },
-  ],
+  ["get_technical_indicators", TechnicalIndicatorsCard],
 
-  ["get_economic_data", { category: "Macro series", Component: MacroSeriesCard }],
-  ["get_fear_greed", { category: "Fear & greed", Component: FearGreedCard }],
+  ["get_economic_data", MacroSeriesCard],
+  ["get_fear_greed", FearGreedCard],
 
-  ["search_web", { category: "Web search", Component: WebSearchCard }],
-  ["get_web_sentiment", { category: "Web sentiment", Component: WebSentimentCard }],
-  [
-    "get_reddit_sentiment",
-    {
-      category: "Reddit sentiment",
-      Component: (props) => <SocialSentimentCard {...props} sourceLabel="Reddit" />,
-    },
-  ],
+  ["search_web", WebSearchCard],
+  ["get_web_sentiment", WebSentimentCard],
+  ["get_reddit_sentiment", (props) => <SocialSentimentCard {...props} sourceLabel="Reddit" />],
   [
     "get_twitter_sentiment",
-    {
-      category: "Twitter sentiment",
-      Component: (props) => <SocialSentimentCard {...props} sourceLabel="Twitter / X" />,
-    },
+    (props) => <SocialSentimentCard {...props} sourceLabel="Twitter / X" />,
   ],
-  ["get_sentiment_summary", { category: "Sentiment summary", Component: SentimentSummaryCard }],
-  ["get_sentiment_trend", { category: "Sentiment trend", Component: SentimentSummaryCard }],
+  ["get_sentiment_summary", SentimentSummaryCard],
+  ["get_sentiment_trend", SentimentSummaryCard],
 
-  ["get_sec_filings", { category: "SEC filings", Component: SECFilingsCard }],
+  ["get_sec_filings", SECFilingsCard],
 
-  ["track_portfolio", { category: "Portfolio", Component: PortfolioCard }],
-  ["analyze_risk", { category: "Risk", Component: RiskCard }],
-  ["analyze_correlation", { category: "Correlation", Component: CorrelationCard }],
-  ["manage_watchlist", { category: "Watchlist", Component: WatchlistCard }],
+  ["track_portfolio", PortfolioCard],
+  ["analyze_risk", RiskCard],
+  ["analyze_correlation", CorrelationCard],
 ]);
 
-export function rendererFor(toolName) {
-  return RENDERERS.get(toolName) || null;
-}
-
-export function GenericCard({ header, text }) {
+function GenericCard({ text }) {
   return (
     <ToolCard>
-      {header}
       <PlainOutput text={text} />
     </ToolCard>
   );
+}
+
+export function cardFor(toolName) {
+  return CARDS.get(toolName) ?? GenericCard;
 }

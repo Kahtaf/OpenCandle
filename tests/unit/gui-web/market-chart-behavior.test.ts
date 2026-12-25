@@ -443,7 +443,6 @@ describe("MarketChart chart behavior", () => {
     });
     const view = await mount(
       React.createElement(PriceComparisonCard, {
-        header: null,
         text: "",
         message: {
           details: {
@@ -524,7 +523,7 @@ describe("HistoryCard chart tooltip", () => {
   ];
 
   async function hoverFirstBar(message: Record<string, unknown>) {
-    const view = await mount(React.createElement(HistoryCard, { message, header: null }));
+    const view = await mount(React.createElement(HistoryCard, { message }));
     mounted.push(view);
     const chart = latestChart();
     const area = addedByDefinition(chart, mocks.AreaSeries)[0];

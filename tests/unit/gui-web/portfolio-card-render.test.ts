@@ -32,7 +32,6 @@ it.each(["EUR", "GBP", "USD"])("labels aggregate P&L in %s", (baseCurrency) => {
         },
       },
       text: "",
-      header: null,
     }),
   );
   expect(html).toContain(`${baseCurrency} 5.00`);
@@ -43,7 +42,6 @@ describe("CorrelationCard", () => {
   it("marks matrix symbols as row headers", () => {
     const html = renderToStaticMarkup(
       React.createElement(CorrelationCard, {
-        header: React.createElement("h2", null, "Correlation"),
         text: "",
         message: {
           details: {
@@ -88,7 +86,6 @@ it("renders converted portfolio values separately from unavailable P&L", async (
         },
       },
       text: "",
-      header: null,
     }),
   );
   expect(html).toContain("EUR 25");
@@ -101,7 +98,6 @@ describe("RiskCard loss figures", () => {
   const tile = (label: string, details: Record<string, unknown>) => {
     const html = renderToStaticMarkup(
       React.createElement(RiskCard, {
-        header: null,
         text: "",
         message: {
           details: {
@@ -140,7 +136,6 @@ describe("risk history caveats", () => {
   it("shows a stale history caveat on the risk card", () => {
     const html = renderToStaticMarkup(
       React.createElement(RiskCard, {
-        header: null,
         text: "",
         message: {
           details: {
@@ -162,7 +157,6 @@ describe("risk history caveats", () => {
   it("shows a stale history caveat on the correlation card", () => {
     const html = renderToStaticMarkup(
       React.createElement(CorrelationCard, {
-        header: null,
         text: "",
         message: {
           details: {

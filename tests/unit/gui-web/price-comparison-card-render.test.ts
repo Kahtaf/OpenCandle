@@ -2,8 +2,6 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PriceComparisonCard } from "../../../gui/web/src/features/renderers/cards/price-comparison.jsx";
-import { formatRawClose } from "../../../gui/web/src/features/renderers/cards/price-comparison-format.js";
-import { ToolResultCard } from "../../../gui/web/src/features/renderers/ToolResultCard.jsx";
 import { SERIES_COLORS } from "../../../gui/web/src/lib/series-colors.js";
 
 const dates = ["2026-07-14", "2026-07-15"];
@@ -43,7 +41,6 @@ async function renderComparison(
 ) {
   const element = React.createElement(PriceComparisonCard, {
     message: { toolName: "get_price_comparison", details: value },
-    header: React.createElement("div", null, "Price comparison"),
     text: "comparison output",
   });
   renderToStaticMarkup(element);
@@ -217,37 +214,10 @@ describe("PriceComparisonCard", () => {
     expect(`${subtitle}${legend}${endLabels}`).not.toContain("$");
   });
 
-  it("formats raw comparison closes without assuming US dollars", () => {
-    expect(formatRawClose(123.456)).toBe("123.46");
-  });
-
   it("reads details through the wrapper of a UI-run result", async () => {
     const html = await renderComparison({ source: "ui", value: details });
 
     expect(html).toContain("Indexed price comparison of AAPL, MSFT over 1y");
     expect(html).toContain("indexed to 100 at 2026-07-14");
-  });
-
-  it("keeps compare_companies registered to the fundamentals CompareCard", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(ToolResultCard, {
-        message: {
-          toolName: "compare_companies",
-          content: "comparison",
-          details: {
-            quotes: [
-              { symbol: "AAPL", price: 200, change: 10, changePercent: 5.26 },
-              { symbol: "MSFT", price: 410, change: -10, changePercent: -2.38 },
-            ],
-          },
-        },
-      }),
-    );
-
-    expect(html).toContain("AAPL");
-    expect(html).toContain("$200.00");
-    expect(html).toContain("MSFT");
-    expect(html).toContain("$410.00");
-    expect(html).not.toContain("indexed to 100");
   });
 });

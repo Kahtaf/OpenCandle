@@ -1,8 +1,16 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { plainUsTickerCurrency } from "../../../lib/financial-format.js";
-import { enrichStockQuoteDetails } from "../../chat/session-market-facts.js";
-import { DeltaChip, MoneyTile, PlainOutput, RangeBar, ToolCard } from "./_shared.jsx";
 import {
+  Caveats,
+  DeltaChip,
+  MarketChart,
+  MoneyTile,
+  PlainOutput,
+  RangeBar,
+  ToolCard,
+} from "./_shared.jsx";
+import {
+  barTime,
   currencyPrefix,
   extractDetails,
   formatCalendarDate,
@@ -13,47 +21,38 @@ import {
   isDateOnly,
 } from "./card-format.js";
 
-const MarketChart = lazy(() =>
-  import("../../../components/market-chart.jsx").then(({ MarketChart: Component }) => ({
-    default: Component,
-  })),
-);
-
-export function StockQuoteCard({ message, header, sessionMarketFacts }) {
-  const d = enrichStockQuoteDetails(extractDetails(message), sessionMarketFacts);
+export function StockQuoteCard({ message }) {
+  const d = extractDetails(message);
   const observedAt = d?.freshness?.providerDataDate ?? d?.freshness?.providerDataAt ?? d?.asOf;
   const retrievedAt = d?.freshness?.fetchedAt ?? d?.timestamp;
   const unit = currencyPrefix(d?.currency);
   if (!d || !Number.isFinite(d.price)) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text="Quote unavailable." />
       </ToolCard>
     );
   }
   return (
     <ToolCard>
-      {header}
       <div>
         <div className="flex flex-wrap items-baseline gap-3">
           <span className="font-mono text-[13px] tracking-tight text-muted-foreground">
             {d.symbol}
           </span>
           <span className="text-[2rem] font-semibold leading-none tabular-nums tracking-tight text-foreground">
-            {formatPrice(d.price, undefined, unit)}
+            {formatPrice(d.price, unit)}
           </span>
           <DeltaChip value={d.change} percent={d.changePercent} prefix={unit} size="lg" />
         </div>
         <div className="mt-1.5 text-xs text-muted-foreground">
-          Prev close{" "}
-          <span className="tabular-nums">{formatPrice(d.previousClose, undefined, unit)}</span>
+          Prev close <span className="tabular-nums">{formatPrice(d.previousClose, unit)}</span>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Open" value={formatPrice(d.open, undefined, unit)} />
-        <MoneyTile label="High" value={formatPrice(d.high, undefined, unit)} />
-        <MoneyTile label="Low" value={formatPrice(d.low, undefined, unit)} />
+        <MoneyTile label="Open" value={formatPrice(d.open, unit)} />
+        <MoneyTile label="High" value={formatPrice(d.high, unit)} />
+        <MoneyTile label="Low" value={formatPrice(d.low, unit)} />
         <MoneyTile label="Volume" value={formatLargeNumber(d.volume)} />
       </div>
       <RangeBar
@@ -80,19 +79,17 @@ export function StockQuoteCard({ message, header, sessionMarketFacts }) {
   );
 }
 
-export function CryptoPriceCard({ message, header }) {
+export function CryptoPriceCard({ message }) {
   const d = extractDetails(message);
   if (!d || !Number.isFinite(d.price)) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text="Crypto price unavailable." />
       </ToolCard>
     );
   }
   return (
     <ToolCard>
-      {header}
       <div>
         <div className="flex flex-wrap items-baseline gap-3">
           <span className="font-mono text-[13px] tracking-tight text-muted-foreground">
@@ -145,13 +142,12 @@ function historyCurrency(message, raw, text) {
   return plainUsTickerCurrency(symbol);
 }
 
-export function HistoryCard({ message, header, text }) {
+export function HistoryCard({ message, text }) {
   const raw = extractDetails(message);
   const bars = Array.isArray(raw) ? raw : Array.isArray(raw?.bars) ? raw.bars : [];
   if (bars.length === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text="No price history returned." />
       </ToolCard>
     );
@@ -165,20 +161,18 @@ export function HistoryCard({ message, header, text }) {
   const volumes = bars.map((b) => b.volume).filter(Number.isFinite);
   const avgVolume = volumes.length ? volumes.reduce((a, b) => a + b, 0) / volumes.length : 0;
   const volumeAvailable = raw?.volumeAvailable !== false;
-  const caveats = Array.isArray(raw?.caveats) ? raw.caveats : [];
   const symbol = message?.details?.args?.symbol ?? raw?.symbol ?? "Price";
   const unit = currencyPrefix(historyCurrency(message, raw, text));
   const chartBars = bars.map(({ volume, ...bar }) => ({
     ...bar,
     ...(volumeAvailable ? { volume } : {}),
-    time: Number.isFinite(bar.timestamp) ? bar.timestamp : utcMidnightEpochSeconds(bar.date),
+    time: barTime(bar),
   }));
   return (
     <ToolCard>
-      {header}
       <div className="flex flex-wrap items-baseline gap-3">
         <span className="text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-          {formatPrice(last.close, undefined, unit)}
+          {formatPrice(last.close, unit)}
         </span>
         <DeltaChip value={change} percent={changePct} prefix={unit} />
         <span className="text-xs text-muted-foreground">over {bars.length} bars</span>
@@ -199,21 +193,15 @@ export function HistoryCard({ message, header, text }) {
         </Suspense>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Period high" value={formatPrice(high, undefined, unit)} />
-        <MoneyTile label="Period low" value={formatPrice(low, undefined, unit)} />
-        <MoneyTile label="First close" value={formatPrice(first.close, undefined, unit)} />
+        <MoneyTile label="Period high" value={formatPrice(high, unit)} />
+        <MoneyTile label="Period low" value={formatPrice(low, unit)} />
+        <MoneyTile label="First close" value={formatPrice(first.close, unit)} />
         <MoneyTile
           label="Avg volume"
           value={volumeAvailable ? formatLargeNumber(avgVolume) : "Unavailable"}
         />
       </div>
-      {caveats.length > 0 ? (
-        <ul className="grid gap-1 text-xs text-muted-foreground">
-          {caveats.map((caveat) => (
-            <li key={caveat}>{caveat}</li>
-          ))}
-        </ul>
-      ) : null}
+      <Caveats items={raw?.caveats} />
     </ToolCard>
   );
 }
@@ -225,59 +213,6 @@ function DateTime({ value }) {
   return <time dateTime={date.toISOString()}>{formatDateTime(date)}</time>;
 }
 
-function utcMidnightEpochSeconds(date) {
-  const dateOnly = String(date ?? "").slice(0, 10);
-  return Date.parse(`${dateOnly}T00:00:00.000Z`) / 1000;
-}
-
 function epochSecondsToIso(time) {
   return Number.isFinite(time) ? new Date(time * 1000).toISOString() : undefined;
-}
-
-export function CompareCard({ message, header, text }) {
-  const d = extractDetails(message);
-  const rows = Array.isArray(d)
-    ? d
-    : Array.isArray(d?.quotes)
-      ? d.quotes
-      : Array.isArray(d?.symbols)
-        ? d.symbols
-        : null;
-  if (!rows || rows.length === 0) {
-    return (
-      <ToolCard>
-        {header}
-        <PlainOutput text={text} />
-      </ToolCard>
-    );
-  }
-  return (
-    <ToolCard>
-      {header}
-      <div className="grid gap-2">
-        {rows.map((row, index) => {
-          const symbol = row.symbol || row.ticker || row.name || row.id || `#${index + 1}`;
-          const price = row.price ?? row.last ?? row.close;
-          const rowKey = row.symbol || row.ticker || row.id || `${symbol}-${index}`;
-          const unit = currencyPrefix(row.currency ?? plainUsTickerCurrency(symbol));
-          return (
-            <div
-              className="flex items-center justify-between rounded-md bg-secondary px-3 py-2.5"
-              key={rowKey}
-            >
-              <span className="font-mono text-sm font-medium text-foreground">{symbol}</span>
-              <span className="tabular-nums text-sm font-medium text-foreground">
-                {formatPrice(price, undefined, unit)}
-              </span>
-              <DeltaChip
-                value={row.change}
-                percent={row.changePercent ?? row.changePct}
-                prefix={unit}
-              />
-            </div>
-          );
-        })}
-      </div>
-    </ToolCard>
-  );
 }

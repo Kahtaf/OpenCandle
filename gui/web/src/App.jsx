@@ -717,7 +717,6 @@ export function AppShell() {
               sessionLoading={sessionView.pendingSessionSwitch}
               runState={sessionView.homeDraft ? "ready" : chatRun.runState}
               lastPrompt={sessionView.homeDraft ? "" : chatRun.lastPrompt}
-              catalog={gui.catalog}
               send={sendForVisibleSession}
               startChatRun={startRoutedChatRun}
               stopRun={chatRun.stopRun}

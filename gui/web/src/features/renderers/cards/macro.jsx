@@ -2,27 +2,13 @@ import { Badge } from "../../../components/ui/badge.jsx";
 import { DeltaChip, MoneyTile, PlainOutput, RangeBar, Sparkline, ToolCard } from "./_shared.jsx";
 import { extractDetails, formatDateShort, growthPercent } from "./card-format.js";
 
-export function MacroSeriesCard({ message, header, text }) {
+export function MacroSeriesCard({ message, text }) {
   const d = extractDetails(message);
   const observations = Array.isArray(d?.observations) ? d.observations : [];
-  if (observations.length === 0) {
-    return (
-      <ToolCard>
-        {header}
-        <PlainOutput text={text} />
-      </ToolCard>
-    );
-  }
-  const numeric = observations
-    .map((o) => ({
-      date: o.date,
-      value: typeof o.value === "string" ? parseFloat(o.value) : o.value,
-    }))
-    .filter((o) => Number.isFinite(o.value));
+  const numeric = observations.filter((o) => Number.isFinite(o.value));
   if (numeric.length === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
@@ -33,7 +19,6 @@ export function MacroSeriesCard({ message, header, text }) {
   const pct = growthPercent(latest.value, prior?.value);
   return (
     <ToolCard>
-      {header}
       <div>
         <div className="text-base font-medium tracking-tight text-foreground">
           {d.title || d.id || "Series"}
@@ -66,12 +51,11 @@ export function MacroSeriesCard({ message, header, text }) {
   );
 }
 
-export function FearGreedCard({ message, header, text }) {
+export function FearGreedCard({ message, text }) {
   const d = extractDetails(message);
   if (!Number.isFinite(d?.value)) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
@@ -79,7 +63,6 @@ export function FearGreedCard({ message, header, text }) {
   const tone = labelTone(d.label);
   return (
     <ToolCard>
-      {header}
       <div className="flex flex-wrap items-baseline gap-3">
         <span className="text-[3rem] font-semibold leading-none tabular-nums tracking-tight text-foreground">
           {d.value}
@@ -103,9 +86,7 @@ export function FearGreedCard({ message, header, text }) {
 function labelTone(label) {
   if (!label) return "text-foreground";
   const l = String(label).toLowerCase();
-  if (l.includes("extreme fear")) return "text-destructive";
   if (l.includes("fear")) return "text-destructive";
-  if (l.includes("extreme greed")) return "text-success";
   if (l.includes("greed")) return "text-success";
   return "text-foreground";
 }

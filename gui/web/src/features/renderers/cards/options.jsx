@@ -7,12 +7,11 @@ import {
   formatPrice,
 } from "./card-format.js";
 
-export function OptionsChainCard({ message, header, text }) {
+export function OptionsChainCard({ message, text }) {
   const d = extractDetails(message);
   if (!d?.symbol) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
@@ -40,12 +39,11 @@ export function OptionsChainCard({ message, header, text }) {
 
   return (
     <ToolCard>
-      {header}
       <div>
         <div className="flex flex-wrap items-baseline gap-3">
           <span className="font-mono text-base font-medium text-foreground">{d.symbol}</span>
           <span className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatPrice(d.underlyingPrice, undefined, prefix)}
+            {formatPrice(d.underlyingPrice, prefix)}
           </span>
           <span className="text-xs text-muted-foreground">underlying</span>
         </div>
@@ -101,10 +99,8 @@ function ContractList({ title, rows, prefix }) {
             key={c.contractSymbol}
             className="grid grid-cols-3 items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0 text-xs tabular-nums"
           >
-            <span className="text-foreground">{formatPrice(c.strike, undefined, prefix)}</span>
-            <span className="text-muted-foreground">
-              last {formatPrice(c.lastPrice, undefined, prefix)}
-            </span>
+            <span className="text-foreground">{formatPrice(c.strike, prefix)}</span>
+            <span className="text-muted-foreground">last {formatPrice(c.lastPrice, prefix)}</span>
             <span className="text-right text-muted-foreground">
               IV{" "}
               {Number.isFinite(c.impliedVolatility)

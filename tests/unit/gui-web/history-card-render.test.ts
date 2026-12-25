@@ -15,7 +15,6 @@ async function renderHistory(
   const element = React.createElement(HistoryCard, {
     message,
     text,
-    header: React.createElement("div", null, "Price history"),
   });
   renderToStaticMarkup(element);
   await import("../../../gui/web/src/components/market-chart.jsx");
@@ -55,10 +54,9 @@ describe("HistoryCard currency", () => {
 });
 
 describe("HistoryCard", () => {
-  it("renders a MarketChart-backed chart with its header and stat tiles", async () => {
+  it("renders a MarketChart-backed chart with its stat tiles", async () => {
     const html = await renderHistory();
 
-    expect(html).toContain("Price history");
     expect(html).toContain('data-slot="market-chart"');
     expect(html).toContain("$197.00");
     for (const label of ["Period high", "Period low", "First close", "Avg volume"]) {

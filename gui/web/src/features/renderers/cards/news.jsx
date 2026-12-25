@@ -2,23 +2,21 @@ import { Badge } from "../../../components/ui/badge.jsx";
 import { Favicon } from "../../../components/ui/favicon.jsx";
 import { hostFrom } from "../../../components/ui/favicon-utils.js";
 import { SourcePill } from "../../../components/ui/source-pill.jsx";
-import { MoneyTile, PlainOutput, Sparkline, StackBar, ToolCard } from "./_shared.jsx";
+import { MoneyTile, PlainOutput, StackBar, ToolCard } from "./_shared.jsx";
 import { extractDetails, formatLargeNumber, relativeTime } from "./card-format.js";
 
-export function WebSearchCard({ message, header, text }) {
+export function WebSearchCard({ message, text }) {
   const d = extractDetails(message);
   const results = Array.isArray(d?.results) ? d.results : Array.isArray(d) ? d : null;
   if (!results || results.length === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
   }
   return (
     <ToolCard>
-      {header}
       {d.query || results.length ? (
         <div className="text-xs text-muted-foreground">
           {d.query ? (
@@ -79,7 +77,7 @@ export function WebSearchCard({ message, header, text }) {
   );
 }
 
-export function SocialSentimentCard({ message, header, text, sourceLabel }) {
+export function SocialSentimentCard({ message, text, sourceLabel }) {
   const d = extractDetails(message);
   const score = Number.isFinite(d?.sentimentScore) ? d.sentimentScore : null;
   const bullish = d?.bullishCount ?? 0;
@@ -87,25 +85,15 @@ export function SocialSentimentCard({ message, header, text, sourceLabel }) {
   if (score === null && bullish + bearish === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
   }
-  const tone =
-    score === null
-      ? "text-foreground"
-      : score > 0.15
-        ? "text-success"
-        : score < -0.15
-          ? "text-destructive"
-          : "text-foreground";
   const items = (d?.tweets || d?.posts || []).slice(0, 4);
   const subject = d?.query || d?.subreddit;
   const insight = d?.insight || null;
   return (
     <ToolCard>
-      {header}
       {sourceLabel || subject ? (
         <div className="text-xs text-muted-foreground">
           {sourceLabel ? <span>{sourceLabel}</span> : null}
@@ -113,15 +101,7 @@ export function SocialSentimentCard({ message, header, text, sourceLabel }) {
           {subject ? <span className="font-mono text-foreground">{subject}</span> : null}
         </div>
       ) : null}
-      {score !== null ? (
-        <div className="flex flex-wrap items-baseline gap-3">
-          <span className={`text-3xl font-semibold tabular-nums tracking-tight ${tone}`}>
-            {score >= 0 ? "+" : "−"}
-            {Math.abs(score).toFixed(2)}
-          </span>
-          <span className="text-xs text-muted-foreground">{labelForScore(score)}</span>
-        </div>
-      ) : null}
+      <ScoreHeadline score={score} />
       <StackBar
         left={bullish}
         right={bearish}
@@ -192,55 +172,24 @@ export function SocialSentimentCard({ message, header, text, sourceLabel }) {
   );
 }
 
-export function WebSentimentCard({ message, header, text }) {
+export function WebSentimentCard({ message, text }) {
   const d = extractDetails(message);
-  const records = Array.isArray(d?.fresh) ? d.fresh : Array.isArray(d?.records) ? d.records : null;
-  if (!records || records.length === 0) {
+  const records = d?.fresh;
+  if (!Array.isArray(records) || records.length === 0) {
     return (
-      <SocialSentimentCard
-        message={message}
-        header={header}
-        text={text}
-        sourceLabel="Web sentiment"
-      />
+      <ToolCard>
+        <PlainOutput text={text} />
+      </ToolCard>
     );
   }
   const scores = records.map((r) => r.sentiment?.score).filter(Number.isFinite);
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
   const bullish = scores.filter((s) => s > 0.15).length;
   const bearish = scores.filter((s) => s < -0.15).length;
-  const tone =
-    avg === null
-      ? "text-foreground"
-      : avg > 0.15
-        ? "text-success"
-        : avg < -0.15
-          ? "text-destructive"
-          : "text-foreground";
-  const trendValues =
-    Array.isArray(d?.trend) && d.trend[0]?.values
-      ? d.trend[0].values.filter(Number.isFinite)
-      : null;
   return (
     <ToolCard>
-      {header}
-      <div className="text-xs text-muted-foreground">
-        Web sentiment{" "}
-        {d?.query ? (
-          <>
-            for <span className="font-mono text-foreground">{d.query}</span>
-          </>
-        ) : null}
-      </div>
-      {avg !== null ? (
-        <div className="flex flex-wrap items-baseline gap-3">
-          <span className={`text-3xl font-semibold tabular-nums tracking-tight ${tone}`}>
-            {avg >= 0 ? "+" : "−"}
-            {Math.abs(avg).toFixed(2)}
-          </span>
-          <span className="text-xs text-muted-foreground">{labelForScore(avg)}</span>
-        </div>
-      ) : null}
+      <div className="text-xs text-muted-foreground">Web sentiment</div>
+      <ScoreHeadline score={avg} />
       <StackBar
         left={bullish}
         right={bearish}
@@ -249,9 +198,6 @@ export function WebSentimentCard({ message, header, text }) {
         neutral={records.length - bullish - bearish}
         neutralLabel={`Neutral ${records.length - bullish - bearish}`}
       />
-      {trendValues && trendValues.length > 1 ? (
-        <Sparkline values={trendValues} height={48} />
-      ) : null}
       <InsightPanel insight={d?.insight} />
       {/* Source pill row above the detailed list */}
       <div className="flex flex-wrap gap-1.5">
@@ -267,13 +213,6 @@ export function WebSentimentCard({ message, header, text }) {
       <ul className="grid gap-1">
         {records.slice(0, 6).map((r, i) => {
           const score = r.sentiment?.score;
-          const scoreTone = !Number.isFinite(score)
-            ? "text-muted-foreground"
-            : score > 0.15
-              ? "text-success"
-              : score < -0.15
-                ? "text-destructive"
-                : "text-muted-foreground";
           const Tag = r.url ? "a" : "div";
           return (
             <li key={r.id || r.url || i}>
@@ -291,10 +230,10 @@ export function WebSentimentCard({ message, header, text }) {
                     {r.publishedAt ? <span>· {relativeTime(r.publishedAt)}</span> : null}
                   </div>
                 </div>
-                <span className={`shrink-0 text-[11px] tabular-nums ${scoreTone}`}>
-                  {Number.isFinite(score)
-                    ? `${score >= 0 ? "+" : "−"}${Math.abs(score).toFixed(2)}`
-                    : "—"}
+                <span
+                  className={`shrink-0 text-[11px] tabular-nums ${scoreTone(score, "text-muted-foreground")}`}
+                >
+                  {Number.isFinite(score) ? signedScore(score) : "—"}
                 </span>
               </Tag>
             </li>
@@ -305,11 +244,10 @@ export function WebSentimentCard({ message, header, text }) {
   );
 }
 
-export function SentimentSummaryCard({ message, header, text }) {
+export function SentimentSummaryCard({ message, text }) {
   const insight = extractDetails(message)?.insight;
   return (
     <ToolCard>
-      {header}
       <InsightPanel insight={insight} />
       <PlainOutput text={text} />
     </ToolCard>
@@ -377,6 +315,30 @@ function DriverList({ label, drivers }) {
           </Badge>
         ))}
       </div>
+    </div>
+  );
+}
+
+function scoreTone(score, neutralTone) {
+  if (score > 0.15) return "text-success";
+  if (score < -0.15) return "text-destructive";
+  return neutralTone;
+}
+
+function signedScore(score) {
+  return `${score >= 0 ? "+" : "−"}${Math.abs(score).toFixed(2)}`;
+}
+
+function ScoreHeadline({ score }) {
+  if (score === null) return null;
+  return (
+    <div className="flex flex-wrap items-baseline gap-3">
+      <span
+        className={`text-3xl font-semibold tabular-nums tracking-tight ${scoreTone(score, "text-foreground")}`}
+      >
+        {signedScore(score)}
+      </span>
+      <span className="text-xs text-muted-foreground">{labelForScore(score)}</span>
     </div>
   );
 }

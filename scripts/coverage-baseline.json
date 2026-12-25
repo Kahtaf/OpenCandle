@@ -435,7 +435,6 @@
         "gui/web/src/features/onboarding/onboarding-steps.jsx": [16, 16, 9, 9, 9, 10, 16, 16],
         "gui/web/src/features/onboarding/setup-dismissal.js": [17, 19, 3, 3, 9, 10, 19, 22],
         "gui/web/src/features/renderers/ToolDrawerStep.jsx": [21, 28, 7, 7, 29, 58, 26, 37],
-        "gui/web/src/features/renderers/ToolResultCard.jsx": [18, 19, 3, 3, 13, 22, 18, 22],
         "gui/web/src/features/renderers/cards/_shared.jsx": [31, 53, 10, 15, 48, 90, 32, 59],
         "gui/web/src/features/renderers/cards/card-format.js": [17, 40, 7, 11, 18, 50, 21, 57],
         "gui/web/src/features/renderers/cards/fundamentals.jsx": [6, 29, 1, 6, 13, 119, 6, 29],
@@ -445,7 +444,6 @@
         "gui/web/src/features/renderers/cards/news.jsx": [38, 52, 15, 19, 71, 203, 45, 62],
         "gui/web/src/features/renderers/cards/options.jsx": [0, 16, 0, 9, 0, 32, 0, 20],
         "gui/web/src/features/renderers/cards/portfolio.jsx": [18, 48, 7, 13, 38, 157, 19, 49],
-        "gui/web/src/features/renderers/cards/price-comparison-format.js": [1, 1, 1, 1, 0, 0, 1, 1],
         "gui/web/src/features/renderers/cards/price-comparison.jsx": [
           41, 75, 14, 25, 31, 91, 45, 92
         ],

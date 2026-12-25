@@ -5,13 +5,12 @@ import { cn } from "../../lib/utils.js";
 import { textContent } from "../../rendering/text.js";
 import { RawDetails } from "./cards/_shared.jsx";
 import { extractDetails } from "./cards/card-format.js";
-import { GenericCard, rendererFor } from "./cards/index.jsx";
+import { cardFor } from "./cards/index.jsx";
 import { ToolIcon, toolMeta } from "./tool-icon.jsx";
 
 // One row in the drawer timeline. Left rail is a small dot + a dashed vertical
 // connector down to the next step. Right column shows the tool identity, the
-// inputs as compact arg chips, and (when complete) the existing per-tool card
-// — but rendered "headless" since the step row already supplies the identity.
+// inputs as compact arg chips, and (when complete) the per-tool card.
 export function ToolDrawerStep({ step, isLast }) {
   const meta = toolMeta(step.name);
   const isPending = step.status === "pending";
@@ -112,13 +111,7 @@ function StepResultBody({ step }) {
   if (!message) return null;
   const text = textContent(message.content);
   const details = extractDetails(message);
-  const renderer = rendererFor(message.toolName);
-  const Component = renderer?.Component ?? GenericCard;
-
-  // The step row already carries the tool identity, so we pass an empty header
-  // node — the renderer simply skips it. Each card was updated to render
-  // without the redundant `[Category] Title` strip.
-  const empty = null;
+  const Component = cardFor(message.toolName);
 
   return (
     <div
@@ -127,7 +120,7 @@ function StepResultBody({ step }) {
         message.isError && "rounded-md border border-destructive/30 bg-destructive/5 p-2",
       )}
     >
-      <Component message={message} header={empty} text={text} variant="step" />
+      <Component message={message} text={text} />
       {hasAnyDetail(message, details, text) ? (
         <RawDetails message={message} details={details} text={text} />
       ) : null}
