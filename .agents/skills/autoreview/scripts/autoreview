@@ -87,6 +87,8 @@ def run(args: list[str], cwd: Path, *, input_text: str | None = None, check: boo
         cwd=cwd,
         input=input_text,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -215,7 +217,8 @@ def run_with_stream(
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
-    return run([resolve_command("git", repo), *args], repo, check=check).stdout
+    # quotepath=off keeps non-ASCII file names readable instead of octal-escaped.
+    return run([resolve_command("git", repo), "-c", "core.quotepath=off", *args], repo, check=check).stdout
 
 
 def repo_root() -> Path:
@@ -387,6 +390,7 @@ def read_text(path: Path, limit: int = 40_000) -> str:
     try:
         data = path.read_bytes()
     except OSError as exc:
+        notice(f"{path.name} could not be read ({exc.strerror}); review coverage is partial")
         return f"[unreadable: {exc}]"
     if b"\0" in data:
         return "[binary file omitted]"
@@ -410,7 +414,7 @@ def local_parts(repo: Path) -> tuple[str, list[tuple[str, str]]]:
         segments.append((path, f"## Staged: {path}\n{segment}"))
     for path, segment in split_patch_by_file(git(repo, "diff", "--patch", "--find-renames")):
         segments.append((path, f"## Unstaged: {path}\n{segment}"))
-    untracked = [line for line in git(repo, "ls-files", "--others", "--exclude-standard").splitlines() if line]
+    untracked = [name for name in git(repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0") if name]
     if untracked:
         header += "\n\n# Untracked Files\n" + "\n".join(untracked)
         for rel in untracked:
@@ -587,27 +591,24 @@ def review_paths(
     names: set[str] = set()
     if target == "local":
         sources = [
-            git(repo, "diff", "--name-only", "--cached"),
-            git(repo, "diff", "--name-only"),
-            git(repo, "ls-files", "--others", "--exclude-standard"),
+            git(repo, "diff", "--name-only", "-z", "--cached"),
+            git(repo, "diff", "--name-only", "-z"),
+            git(repo, "ls-files", "-z", "--others", "--exclude-standard"),
         ]
     elif target == "branch":
         assert target_ref
-        sources = [git(repo, "diff", "--name-only", f"{target_ref}...HEAD")]
+        sources = [git(repo, "diff", "--name-only", "-z", f"{target_ref}...HEAD")]
     elif target == "range":
         assert target_ref
-        sources = [git(repo, "diff", "--name-only", target_ref, head_ref)]
+        sources = [git(repo, "diff", "--name-only", "-z", target_ref, head_ref)]
     else:
         parents = commit_parents(repo, commit_ref)
         if len(parents) > 1:
-            sources = [git(repo, "diff", "--name-only", parents[0], commit_ref)]
+            sources = [git(repo, "diff", "--name-only", "-z", parents[0], commit_ref)]
         else:
-            sources = [git(repo, "show", "--name-only", "--format=", commit_ref)]
+            sources = [git(repo, "show", "--name-only", "-z", "--format=", commit_ref)]
     for source in sources:
-        for line in source.splitlines():
-            path = line.strip()
-            if path:
-                names.add(path)
+        names.update(name for name in source.split("\0") if name)
     return names
 
 
@@ -1779,26 +1780,28 @@ def run_review_jobs(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if len(reviewers) == 1 and len(prompts) == 1:
         return run_reviewer(reviewers[0], repo, prompts[0], changed_paths, args.require_finding)
-    jobs: list[tuple[str, argparse.Namespace, str]] = []
+    jobs: list[tuple[str, argparse.Namespace, int]] = []
     for reviewer in reviewers:
-        for index, prompt in enumerate(prompts):
+        for index in range(len(prompts)):
             label = reviewer_label(reviewer)
             if len(prompts) > 1:
                 label = f"{label} batch {index + 1}/{len(prompts)}"
-            jobs.append((label, reviewer, prompt))
+            jobs.append((label, reviewer, index))
     reports: list[tuple[str, dict[str, Any]]] = []
     ignored_by_label: list[tuple[str, list[dict[str, Any]]]] = []
     failures: list[str] = []
+    reviewed_batches: set[int] = set()
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(jobs), 4)) as executor:
-        future_by_label = {
-            executor.submit(run_reviewer, reviewer, repo, prompt, changed_paths, []): label
-            for label, reviewer, prompt in jobs
+        job_by_future = {
+            executor.submit(run_reviewer, reviewer, repo, prompts[index], changed_paths, []): (label, index)
+            for label, reviewer, index in jobs
         }
-        for future in concurrent.futures.as_completed(future_by_label):
-            label = future_by_label[future]
+        for future in concurrent.futures.as_completed(job_by_future):
+            label, index = job_by_future[future]
             try:
                 report, ignored = future.result()
                 reports.append((label, report))
+                reviewed_batches.add(index)
                 ignored_by_label.append((label, ignored))
             except SystemExit as exc:
                 failures.append(f"{label}: {exc}")
@@ -1806,11 +1809,10 @@ def run_review_jobs(
                 failures.append(f"{label}: {exc}")
     if failures and not args.allow_partial_panel:
         raise SystemExit("autoreview panel failed\n" + "\n".join(failures))
-    if failures:
-        for failure in failures:
-            print(f"panel reviewer failed: {failure}")
-    if not reports:
-        raise SystemExit("autoreview panel produced no reports")
+    if len(reviewed_batches) < len(prompts):
+        raise SystemExit("autoreview panel left part of the diff unreviewed\n" + "\n".join(failures))
+    for failure in failures:
+        notice(f"panel reviewer failed: {failure}")
     reports.sort(key=lambda item: item[0])
     ignored_by_label.sort(key=lambda item: item[0])
     report = merge_panel_reports(reports)

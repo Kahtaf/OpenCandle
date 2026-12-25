@@ -540,7 +540,9 @@ async function resolveAlertInstrument(
   }
   if (existing?.instrumentId != null) return { status: "ok", id: existing.instrumentId };
   throw new Error(
-    "symbol is required for update when the existing alert is not instrument-scoped.",
+    existing
+      ? "symbol is required for update when the existing alert is not instrument-scoped."
+      : "symbol is required for this alert action.",
   );
 }
 
@@ -561,7 +563,7 @@ function numberInput(
   const existingValue = existing[existingKey];
   if (typeof existingValue === "number") return existingValue;
   if (fallback !== undefined) return fallback;
-  throw new Error(`${label} is required for update.`);
+  throw new Error(`${label} is required for this alert action.`);
 }
 
 function createActionFromRule(rule: AlertRuleRecord): CreateAlertAction | null {

@@ -1,6 +1,5 @@
 import { createServer } from "node:http";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +27,14 @@ function resolvePath(urlPath) {
 }
 
 const server = createServer(async (req, res) => {
-  const candidate = resolvePath(req.url ?? "/");
+  let candidate;
+  try {
+    candidate = resolvePath(req.url ?? "/");
+  } catch {
+    res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Bad request");
+    return;
+  }
   if (!candidate) {
     res.writeHead(403);
     res.end("Forbidden");
@@ -38,10 +44,11 @@ const server = createServer(async (req, res) => {
   try {
     const info = await stat(candidate);
     const file = info.isDirectory() ? join(candidate, "index.html") : candidate;
+    const body = await readFile(file);
     res.writeHead(200, {
       "content-type": types[extname(file)] ?? "application/octet-stream",
     });
-    createReadStream(file).pipe(res);
+    res.end(body);
   } catch {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     res.end("Not found");
@@ -49,5 +56,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`OpenCandle docs site: http://127.0.0.1:${port}`);
+  console.log(`OpenCandle docs site: http://127.0.0.1:${server.address().port}`);
 });

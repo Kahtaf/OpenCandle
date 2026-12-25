@@ -76,7 +76,7 @@ export function createBackgroundQuotePoller({
     quotePollInFlight = true;
     try {
       const sessionManager = getSessionManager();
-      const state = projectDashboard(sessionManager.getEntries(), sessionManager.getSessionId());
+      const state = projectDashboard(sessionManager.getEntries());
       const tool = getTools().find((candidate) => candidate.name === "get_stock_quote");
       if (!tool) return;
       for (const row of state.watchlist.filter((item) => item.pinned || item.quote)) {
