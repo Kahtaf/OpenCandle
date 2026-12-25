@@ -3,6 +3,8 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -110,14 +112,17 @@ export function refreshWriterLock(
       : { pid: holder.pid ?? process.pid, ownerId: holder.ownerId, now: holder.now };
   const lock = readWriterLock(scopePath);
   if (!lock || !isSameLockOwner(lock, identity)) return;
-  writeFileSync(
-    lockPath(scopePath),
-    JSON.stringify(
-      { ...lock, lastHeartbeat: (identity.now?.() ?? new Date()).toISOString() },
-      null,
-      2,
-    ),
-  );
+  const refreshed = { ...lock, lastHeartbeat: (identity.now?.() ?? new Date()).toISOString() };
+  // Replace the file whole: a write that fails halfway, such as on a full disk,
+  // would empty the lock and let another process take the session.
+  const tempPath = `${lockPath(scopePath)}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tempPath, JSON.stringify(refreshed, null, 2), { mode: 0o600 });
+    renameSync(tempPath, lockPath(scopePath));
+  } catch (error) {
+    rmSync(tempPath, { force: true });
+    throw error;
+  }
 }
 
 export function releaseWriterLock(

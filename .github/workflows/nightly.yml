@@ -58,7 +58,7 @@ jobs:
             if [ "$status" -eq 0 ]; then
               echo "All live-agent eval cases passed."
             else
-              echo "Live-model drift was detected; the blocking provider and deterministic test gates still passed."
+              echo "Live-model drift was detected; the blocking provider checks still passed."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"

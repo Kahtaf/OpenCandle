@@ -80,6 +80,7 @@ export function runBacktest(
   const rsiOffset = 14;
   const signalAt = (barIdx: number): Signal => {
     const r = rsi[barIdx - rsiOffset];
+    if (r == null) return null;
     if (r < 30) return "enter";
     if (r > 70) return "exit";
     return null;

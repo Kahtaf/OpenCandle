@@ -8,6 +8,7 @@ import {
   formatLargeNumber,
   formatPercent,
   formatPrice,
+  growthPercent,
 } from "./card-format.js";
 
 export function CompanyOverviewCard({ message, header }) {
@@ -95,10 +96,11 @@ export function FinancialsCard({ message, header, text }) {
   }
   const latest = statements[0];
   const prior = statements[1];
-  const revGrowth = prior?.revenue
-    ? ((latest.revenue - prior.revenue) / prior.revenue) * 100
-    : null;
-  const epsGrowth = prior?.eps ? ((latest.eps - prior.eps) / prior.eps) * 100 : null;
+  // The provider reports a missing figure as 0, so a change to or from 0 is not shown.
+  const reported = (n) => Number.isFinite(n) && n !== 0;
+  const revGrowth = reported(latest.revenue) ? growthPercent(latest.revenue, prior?.revenue) : null;
+  const epsChange = reported(latest.eps) && reported(prior?.eps) ? latest.eps - prior.eps : null;
+  const epsGrowth = growthPercent(latest.eps, prior?.eps);
   // Statement figures are in the reporting currency; none is shown when it is unknown.
   const prefix = currencyPrefix(latest.currency);
   // EPS from a separate, currency-less source carries its own currency.
@@ -137,7 +139,7 @@ export function FinancialsCard({ message, header, text }) {
           value={Number.isFinite(latest.totalDebt) ? money(latest.totalDebt) : "—"}
         />
       </div>
-      {revGrowth !== null || epsGrowth !== null ? (
+      {revGrowth !== null || epsChange !== null ? (
         <div className="grid gap-1.5 rounded-md bg-secondary px-3 py-2">
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             Year over year
@@ -148,10 +150,15 @@ export function FinancialsCard({ message, header, text }) {
               <DeltaChip percent={revGrowth} />
             </div>
           ) : null}
-          {epsGrowth !== null ? (
+          {epsChange !== null ? (
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">EPS</span>
-              <DeltaChip percent={epsGrowth} />
+              {/* From a loss there is no meaningful percent, so show the change itself. */}
+              <DeltaChip
+                value={epsGrowth === null ? epsChange : undefined}
+                percent={epsGrowth}
+                prefix={epsPrefix}
+              />
             </div>
           ) : null}
         </div>

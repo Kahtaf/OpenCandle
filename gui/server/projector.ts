@@ -10,20 +10,6 @@ export interface DashboardState {
     pinned: boolean;
     lastSeen: string;
   }>;
-  activeAnalyses: Array<{
-    workflowId: string;
-    workflow: string;
-    symbol?: string;
-    analystsTotal: number;
-    analystsDone: number;
-    startedAt: string;
-  }>;
-  recentResearch: Array<{
-    sessionId: string;
-    workflow: string;
-    symbol?: string;
-    completedAt: string;
-  }>;
   dataQuality: {
     softGaps: Array<{ provider: string; lastSeen: string }>;
     hardSkips: Array<{ provider: string; lastSeen: string }>;
@@ -55,15 +41,12 @@ export function createEmptyDashboardState(): DashboardState {
   return {
     knownSymbols: [],
     watchlist: [],
-    activeAnalyses: [],
-    recentResearch: [],
     dataQuality: { softGaps: [], hardSkips: [] },
   };
 }
 
 export function projectDashboard(
   entries: SessionEntry[],
-  sessionId = "local",
   savedSymbols: string[] = [],
 ): DashboardState {
   const state = createEmptyDashboardState();
@@ -72,8 +55,8 @@ export function projectDashboard(
 
   for (const entry of parseSessionEntries(entries)) {
     if (entry.type === "message") {
-      projectMessage(state, entry.message as Message, entry.timestamp, sessionId);
       const message = entry.message as Message;
+      if (message.role === "toolResult") projectToolResult(state, message, entry.timestamp);
       if (pendingAttachmentCount !== undefined) {
         if (message.role === "user") pendingAttachmentUserSeen = true;
         else if (pendingAttachmentUserSeen) {
@@ -81,22 +64,6 @@ export function projectDashboard(
           pendingAttachmentUserSeen = false;
         }
       }
-      continue;
-    }
-
-    if (entry.type === "custom" && entry.customType === "opencandle-workflow") {
-      const data = asRecord(entry.data);
-      const workflow = stringValue(data.workflow) ?? stringValue(data.workflowType) ?? "workflow";
-      const slots = asRecord(data.resolvedSlots);
-      const symbol = stringValue(slots.symbol) ?? firstString(slots.symbols);
-      state.activeAnalyses.push({
-        workflowId: stringValue(data.runId) ?? entry.id,
-        workflow,
-        symbol,
-        analystsTotal: numberValue(data.analystsTotal) ?? 0,
-        analystsDone: 0,
-        startedAt: entry.timestamp,
-      });
       continue;
     }
 
@@ -133,18 +100,6 @@ export function projectDashboard(
           passed: data.passed,
           mismatchCount: asArray(data.mismatches).length,
         };
-      }
-      continue;
-    }
-
-    if (entry.type === "custom" && entry.customType === "opencandle-analyst-step") {
-      // debate_* stages share this entry type but are not analysts.
-      const stage = stringValue(asRecord(entry.data).stage) ?? "";
-      const active = state.activeAnalyses[state.activeAnalyses.length - 1];
-      if (active && stage.startsWith("analyst_")) {
-        const nextDone = active.analystsDone + 1;
-        active.analystsDone =
-          active.analystsTotal > 0 ? Math.min(nextDone, active.analystsTotal) : nextDone;
       }
       continue;
     }
@@ -213,30 +168,6 @@ function projectRouteContext(
       : {}),
     ...(attachmentCount !== undefined ? { attachmentCount } : {}),
   };
-}
-
-function projectMessage(
-  state: DashboardState,
-  message: Message,
-  timestamp: string,
-  sessionId: string,
-): void {
-  if (message.role === "toolResult") {
-    projectToolResult(state, message, timestamp);
-    return;
-  }
-
-  if (message.role === "assistant" && message.stopReason === "stop") {
-    const active = state.activeAnalyses.shift();
-    if (active) {
-      state.recentResearch.unshift({
-        sessionId,
-        workflow: active.workflow,
-        symbol: active.symbol,
-        completedAt: timestamp,
-      });
-    }
-  }
 }
 
 function projectToolResult(
@@ -379,16 +310,8 @@ function stringValue(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-function firstString(value: unknown): string | undefined {
-  return Array.isArray(value) ? value.find((item) => typeof item === "string") : undefined;
-}
-
 function stringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
-}
-
-function numberValue(value: unknown): number | undefined {
-  return typeof value === "number" ? value : undefined;
 }

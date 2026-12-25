@@ -77,9 +77,10 @@ Notes:
   (`test:gui:hosted`, in full/release) versus the provider-relay browser
   live-smoke (`relay:smoke:browser`), which is live and is **not** claimed by
   `gates:full`.
-- `e2e` excludes the three new vitest files and the `live-canary-results.ts`
-  helper from its standalone glob. `tests/e2e/provider-release-smoke.ts` remains
-  inventoried and is the `test:providers:release` live canary, outside every
+- `e2e` excludes the vitest files and the helper modules its runners import
+  from its standalone glob. `tests/e2e/provider-release-smoke.ts`
+  (`test:providers:release`) and `tests/e2e/provider-contracts.ts`
+  (`test:providers:contracts`) are inventoried live canaries, outside every
   gate.
 
 Validation fails with `unknown-gate-step:<step>` if a registry `gateStep`

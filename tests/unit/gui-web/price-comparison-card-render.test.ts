@@ -38,7 +38,9 @@ const details = {
   },
 };
 
-async function renderComparison(value: typeof details | { value: typeof details } = details) {
+async function renderComparison(
+  value: typeof details | { source: string; value: typeof details } = details,
+) {
   const element = React.createElement(PriceComparisonCard, {
     message: { toolName: "get_price_comparison", details: value },
     header: React.createElement("div", null, "Price comparison"),
@@ -219,8 +221,8 @@ describe("PriceComparisonCard", () => {
     expect(formatRawClose(123.456)).toBe("123.46");
   });
 
-  it("reads details through the details.value wrapper", async () => {
-    const html = await renderComparison({ value: details });
+  it("reads details through the wrapper of a UI-run result", async () => {
+    const html = await renderComparison({ source: "ui", value: details });
 
     expect(html).toContain("Indexed price comparison of AAPL, MSFT over 1y");
     expect(html).toContain("indexed to 100 at 2026-07-14");

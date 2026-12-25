@@ -95,6 +95,7 @@ vi.mock("lightweight-charts", () => ({
 
 import { MarketChart } from "../../../gui/web/src/components/market-chart.jsx";
 import { HistoryCard } from "../../../gui/web/src/features/renderers/cards/market.jsx";
+import { PriceComparisonCard } from "../../../gui/web/src/features/renderers/cards/price-comparison.jsx";
 
 const bars = [
   { time: 1_784_204_100, open: 190, high: 192, low: 189, close: 191, volume: 10_000 },
@@ -425,12 +426,49 @@ describe("MarketChart chart behavior", () => {
     expect(tooltip?.className).toContain("absolute");
     expect(tooltip?.className).toContain("pointer-events-none");
     expect(tooltip?.className).toContain("tabular-nums");
-    expect(tooltip?.textContent).toContain("2026-07-16 12:15");
+    expect(tooltip?.textContent).toContain("2026-07-16 12:15 UTC");
     expect(tooltip?.textContent).toContain("O 190.00");
     expect(tooltip?.textContent).toContain("H 192.00");
     expect(tooltip?.textContent).toContain("L 189.00");
     expect(tooltip?.textContent).toContain("C 191.00");
     expect(tooltip?.textContent).toContain("Volume 10K");
+  });
+
+  it("shows the price comparison for the bar the chart says is under the pointer", async () => {
+    const dates = ["2026-07-13", "2026-07-14", "2026-07-15"];
+    const comparisonSeries = (symbol: string, closes: number[]) => ({
+      symbol,
+      bars: dates.map((date, index) => ({ date, close: closes[index], volume: 1 })),
+      indexed: closes.map((close) => (close / closes[0]) * 100),
+    });
+    const view = await mount(
+      React.createElement(PriceComparisonCard, {
+        header: null,
+        text: "",
+        message: {
+          details: {
+            range: "1mo",
+            baseDate: dates[0],
+            series: [
+              comparisonSeries("AAPL", [100, 110, 120]),
+              comparisonSeries("MSFT", [200, 210, 190]),
+            ],
+          },
+        },
+      }),
+    );
+    mounted.push(view);
+    await vi.waitFor(() => expect(mocks.charts).toHaveLength(1));
+    const tooltip = () => view.container.querySelector('[data-slot="comparison-tooltip"]');
+    const hover = (param: unknown) => act(async () => latestChart().crosshairCallback?.(param));
+
+    await hover({ point: { x: 640, y: 80 }, time: Date.parse("2026-07-15T00:00:00Z") / 1000 });
+    expect(tooltip()?.textContent).toContain("2026-07-15");
+    expect(tooltip()?.textContent).toContain("AAPL 120.0 (120.00)");
+    expect(tooltip()?.textContent).toContain("MSFT 95.0 (190.00)");
+
+    await hover({ point: undefined, time: undefined });
+    expect(tooltip()).toBeNull();
   });
 
   it("moves range focus with arrows and activates the focused range with Enter", async () => {
