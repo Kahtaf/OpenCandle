@@ -13,6 +13,7 @@ import { RedditAdapter } from "../../sentiment/adapters/reddit.js";
 import { TwitterAdapter } from "../../sentiment/adapters/twitter.js";
 import { WebAdapter } from "../../sentiment/adapters/web.js";
 import { getSentimentPipeline } from "../../sentiment/index.js";
+import { labelForScore } from "../../sentiment/insights.js";
 import type { SentimentSource, SentinelRecord } from "../../sentiment/types.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { AskUserHandler } from "../../types/index.js";
@@ -223,7 +224,7 @@ export function createSentimentSummaryTool(
       let totalCount = 0;
       for (const [source, stats] of Object.entries(bySource)) {
         const avg = stats.count > 0 ? stats.total / stats.count : 0;
-        const label = sentimentLabel(avg);
+        const label = labelForScore(avg);
         const sourceName =
           source === "web" ? "Web/News" : source.charAt(0).toUpperCase() + source.slice(1);
         lines.push(
@@ -236,7 +237,7 @@ export function createSentimentSummaryTool(
       const aggregate = totalCount > 0 ? totalScore / totalCount : 0;
       lines.push("");
       lines.push(
-        `**Aggregate:** ${aggregate >= 0 ? "+" : ""}${aggregate.toFixed(2)} (${sentimentLabel(aggregate)})`,
+        `**Aggregate:** ${aggregate >= 0 ? "+" : ""}${aggregate.toFixed(2)} (${labelForScore(aggregate)})`,
       );
 
       if (insight) {
@@ -306,14 +307,6 @@ async function buildPriceContext(
   } catch {
     return null;
   }
-}
-
-function sentimentLabel(score: number): string {
-  if (score > 0.3) return "Bullish";
-  if (score < -0.3) return "Bearish";
-  if (score > 0) return "Leaning Bullish";
-  if (score < 0) return "Leaning Bearish";
-  return "Neutral";
 }
 
 function toolText(content: ToolTextContent[]): string {

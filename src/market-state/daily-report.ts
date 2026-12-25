@@ -177,7 +177,7 @@ export function nextDailyReportRunAt(
   return candidate.toISOString();
 }
 
-export function targetsDefaultWatchlist(config: unknown): boolean {
+function targetsDefaultWatchlist(config: unknown): boolean {
   if (typeof config !== "object" || config === null) return false;
   const targets = (config as { targets?: unknown }).targets;
   if (typeof targets !== "object" || targets === null) return false;

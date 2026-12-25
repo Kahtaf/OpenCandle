@@ -37,29 +37,20 @@ export function computeGreeks(input: GreeksInput): Greeks | null {
   const d2 = d1 - iv * sqrtT;
 
   const nd1 = cdf(d1);
-  const nd2 = cdf(d2);
   const npd1 = pdf(d1);
 
   const expRT = Math.exp(-r * timeYears);
 
-  if (type === "call") {
-    return {
-      delta: nd1,
-      gamma: npd1 / (spot * iv * sqrtT),
-      theta: (-(spot * npd1 * iv) / (2 * sqrtT) - r * strike * expRT * nd2) / 365,
-      vega: (spot * npd1 * sqrtT) / 100, // per 1% change in IV
-      rho: (strike * timeYears * expRT * nd2) / 100, // per 1% change in rate
-    };
-  } else {
-    const nMinusD2 = cdf(-d2);
-    return {
-      delta: nd1 - 1,
-      gamma: npd1 / (spot * iv * sqrtT),
-      theta: (-(spot * npd1 * iv) / (2 * sqrtT) + r * strike * expRT * nMinusD2) / 365,
-      vega: (spot * npd1 * sqrtT) / 100,
-      rho: -(strike * timeYears * expRT * nMinusD2) / 100,
-    };
-  }
+  const sign = type === "call" ? 1 : -1;
+  // Discounted strike times the probability of finishing in the money.
+  const strikePv = strike * expRT * cdf(sign * d2);
+  return {
+    delta: type === "call" ? nd1 : nd1 - 1,
+    gamma: npd1 / (spot * iv * sqrtT),
+    theta: (-(spot * npd1 * iv) / (2 * sqrtT) - sign * r * strikePv) / 365,
+    vega: (spot * npd1 * sqrtT) / 100, // per 1% change in IV
+    rho: (sign * timeYears * strikePv) / 100, // per 1% change in rate
+  };
 }
 
 /** Standard normal cumulative distribution function */

@@ -25,6 +25,8 @@ export type SecurityObservation =
       venue?: QuoteVenue;
     };
 
+type UnavailableSecurity = Extract<SecurityObservation, { status: "unavailable" }>;
+
 /** Exchange session fields a quote may report for itself. */
 type VenueFields = Pick<QuoteVenue, "exchangeTimezone" | "regularSession" | "marketState">;
 
@@ -35,14 +37,7 @@ export interface EligibleSecurity extends ValuationQuote {
 /** Structural mapping for tracker/provider results, before provenance is discarded. */
 export function securityFromProvider(
   result:
-    | {
-        status: "unavailable";
-        reason: string;
-        provider?: string;
-        asOf?: string;
-        fetchedAt?: string;
-        dataAsOf?: string;
-      }
+    | UnavailableSecurity
     | {
         status: "ok";
         data: VenueFields & { price: number; currency?: string | null; asOf?: string };
@@ -67,14 +62,7 @@ export function securityFromProvider(
 /** Structural mapping for local/hosted snapshots. Fetch time is never observation time. */
 export function securityFromSnapshot(
   result:
-    | {
-        status: "unavailable";
-        reason: string;
-        provider?: string;
-        asOf?: string;
-        fetchedAt?: string;
-        dataAsOf?: string;
-      }
+    | UnavailableSecurity
     | (VenueFields & {
         status: "ok";
         price: number;

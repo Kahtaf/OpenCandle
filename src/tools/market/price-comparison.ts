@@ -12,10 +12,10 @@ import {
   fetchHistorySeriesWithFallback,
   HISTORY_INTERVALS,
   HISTORY_RANGES,
+  type HistoryInterval,
+  type HistoryRange,
 } from "./stock-history.js";
 
-type HistoryRange = (typeof HISTORY_RANGES)[number];
-type HistoryInterval = (typeof HISTORY_INTERVALS)[number];
 type AlignmentKey = string | number;
 
 const DATE_ALIGNED_INTERVALS = new Set<HistoryInterval>(["1d", "1wk", "1mo"]);
@@ -94,28 +94,7 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
       result.status === "unavailable" || result.data.bars.length === 0 ? [symbol] : [],
     );
     if (available.length < 2) {
-      const freshness = buildFreshnessStamp({ venue: UNKNOWN_VENUE });
-      const unavailableText = unavailableSymbols.join(", ") || symbols.join(", ");
-      return {
-        content: [
-          {
-            type: "text",
-            text: [
-              `Price comparison unavailable: fewer than 2 series.`,
-              `Unavailable symbols: ${unavailableText}`,
-              formatAsOfLine(freshness),
-            ].join("\n"),
-          },
-        ],
-        details: {
-          range: args.range,
-          interval,
-          baseDate: "",
-          series: [],
-          unavailableSymbols,
-          freshness,
-        },
-      };
+      return unavailableComparison(args.range, interval, unavailableSymbols);
     }
     let survivingAvailable = available;
     let commonKeys = intersectAlignmentKeys(survivingAvailable, interval);

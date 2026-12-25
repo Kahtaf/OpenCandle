@@ -2,11 +2,8 @@ import { buildFreshnessStamp, quoteVenue } from "../../src/infra/freshness.js";
 import { searchYahooInstruments } from "../../src/market-state/resolve.js";
 import { wrapProvider } from "../../src/providers/wrap-provider.js";
 import { getQuote } from "../../src/providers/yahoo-finance.js";
-import type { HISTORY_INTERVALS, HISTORY_RANGES } from "../../src/tools/market/stock-history.js";
+import type { HistoryInterval, HistoryRange } from "../../src/tools/market/stock-history.js";
 import type { MarketQuoteResult } from "./market-quote-snapshot.js";
-
-type HistoryRange = (typeof HISTORY_RANGES)[number];
-export type HistoryInterval = (typeof HISTORY_INTERVALS)[number];
 
 interface ResolvedHistoryRange {
   range: HistoryRange;

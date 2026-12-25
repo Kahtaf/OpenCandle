@@ -34,14 +34,16 @@ export const HISTORY_RANGES = [
   "max",
 ] as const;
 export const HISTORY_INTERVALS = ["1m", "5m", "15m", "1h", "1d", "1wk", "1mo"] as const;
+export type HistoryRange = (typeof HISTORY_RANGES)[number];
+export type HistoryInterval = (typeof HISTORY_INTERVALS)[number];
 
-function lseFallbackEligible(interval: (typeof HISTORY_INTERVALS)[number]): boolean {
+function lseFallbackEligible(interval: HistoryInterval): boolean {
   return (
     toLseTimeframe(interval) !== undefined && !!getConfig().lseApiKey && !isOverSoftThreshold()
   );
 }
 
-export function hasIntradayHistoryFallback(interval: (typeof HISTORY_INTERVALS)[number]): boolean {
+export function hasIntradayHistoryFallback(interval: HistoryInterval): boolean {
   return !DAILY_INTERVALS.has(interval) && lseFallbackEligible(interval);
 }
 
@@ -92,8 +94,8 @@ export interface HistoryFetchOptions {
 
 export async function fetchHistoryWithFallback(
   symbol: string,
-  range: (typeof HISTORY_RANGES)[number],
-  interval: (typeof HISTORY_INTERVALS)[number],
+  range: HistoryRange,
+  interval: HistoryInterval,
   options: HistoryFetchOptions = {},
 ): Promise<ProviderResult<OHLCV[]>> {
   return fetchHistoryChain(
@@ -109,8 +111,8 @@ export async function fetchHistoryWithFallback(
 /** History with the listing's exchange session, for judging how fresh it is. */
 export async function fetchHistorySeriesWithFallback(
   symbol: string,
-  range: (typeof HISTORY_RANGES)[number],
-  interval: (typeof HISTORY_INTERVALS)[number],
+  range: HistoryRange,
+  interval: HistoryInterval,
   options: HistoryFetchOptions = {},
 ): Promise<ProviderResult<HistorySeries>> {
   return fetchHistoryChain(
@@ -125,8 +127,8 @@ export async function fetchHistorySeriesWithFallback(
 
 async function fetchHistoryChain<T>(
   symbol: string,
-  range: (typeof HISTORY_RANGES)[number],
-  interval: (typeof HISTORY_INTERVALS)[number],
+  range: HistoryRange,
+  interval: HistoryInterval,
   options: HistoryFetchOptions,
   yahoo: () => Promise<T>,
   fromBars: (bars: OHLCV[], venue: QuoteVenue) => T,
@@ -200,8 +202,6 @@ export function describeHistorySource(result: ProviderResultOk<OHLCV[]>): Histor
     : [];
   return { provider, label: source?.label ?? provider, caveats };
 }
-
-type HistoryRange = (typeof HISTORY_RANGES)[number];
 
 /** Goes back whole months; a day the target month lacks becomes its last day. */
 function subtractMonths(date: Date, months: number): void {

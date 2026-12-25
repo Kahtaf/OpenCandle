@@ -61,7 +61,7 @@ export function runBacktest(
     const shortSma = computeSMA(closes, shortWindow);
     const longSma = computeSMA(closes, longWindow);
     if (longSma.length === 0) {
-      return emptyResult(strategy, closes, costBps);
+      return buildResult(strategy, 0, closes, [], 0, costBps, null);
     }
     const signalAt = (barIdx: number): Signal => {
       const sShort = shortSma[barIdx - (shortWindow - 1)];
@@ -75,7 +75,7 @@ export function runBacktest(
 
   const rsi = computeRSI(closes, 14);
   if (rsi.length === 0) {
-    return emptyResult("rsi_mean_reversion", closes, costBps);
+    return buildResult("rsi_mean_reversion", 0, closes, [], 0, costBps, null);
   }
   const rsiOffset = 14;
   const signalAt = (barIdx: number): Signal => {
@@ -199,23 +199,6 @@ function buildResult(
     costBpsPerSide,
     pendingSignal,
     tradeLog,
-  };
-}
-
-function emptyResult(strategy: string, closes: number[], costBpsPerSide: number): BacktestResult {
-  return {
-    strategy,
-    totalReturn: 0,
-    buyAndHoldReturn:
-      closes.length > 1 && closes[0] > 0 ? (closes[closes.length - 1] - closes[0]) / closes[0] : 0,
-    trades: 0,
-    forcedClosures: 0,
-    wins: 0,
-    winRate: 0,
-    maxDrawdown: 0,
-    costBpsPerSide,
-    pendingSignal: null,
-    tradeLog: [],
   };
 }
 

@@ -3,12 +3,14 @@ import { MarketStateService } from "../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../src/memory/sqlite.js";
 import { wrapProvider } from "../../src/providers/wrap-provider.js";
 import { getYahooCompanyOverview } from "../../src/providers/yahoo-finance.js";
-import { fetchHistoryWithFallback } from "../../src/tools/market/stock-history.js";
+import {
+  fetchHistoryWithFallback,
+  type HistoryInterval,
+} from "../../src/tools/market/stock-history.js";
 import type { CompanyOverview } from "../../src/types/fundamentals.js";
 import {
   DAILY_OR_LONGER_INTERVALS,
   fetchQuoteSnapshot,
-  type HistoryInterval,
   historySource,
   type InvalidHistoryRequest,
   resolveHistoryRange,

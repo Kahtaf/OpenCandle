@@ -150,18 +150,19 @@ export const compsTool: AgentTool<typeof params> = {
       });
 
       const symHeader = `  ${"Metric".padEnd(16)} ${availableSymbols.map((s) => s.padStart(10)).join("")}`;
-      const noteLines =
+      const unavailableLines =
         unavailableSymbols.length > 0
-          ? ["", `Unavailable fundamentals: ${unavailableSymbols.join(", ")}`]
+          ? [
+              "",
+              `Unavailable fundamentals: ${unavailableSymbols.join(", ")}`,
+              ...unavailableSymbols.map(
+                (symbol) => `  - ${symbol} (${unavailableReasons[symbol]})`,
+              ),
+            ]
           : [];
-      const reasonLines =
-        unavailableSymbols.length > 0
-          ? unavailableSymbols.map((symbol) => `  - ${symbol} (${unavailableReasons[symbol]})`)
-          : [];
-      const text = [header, "", symHeader, ...rows, ...noteLines].join("\n");
-      const textWithReasons = reasonLines.length > 0 ? `${text}\n${reasonLines.join("\n")}` : text;
+      const text = [header, "", symHeader, ...rows, ...unavailableLines].join("\n");
 
-      return { content: [{ type: "text", text: textWithReasons }], details: result };
+      return { content: [{ type: "text", text }], details: result };
     });
   },
 };
