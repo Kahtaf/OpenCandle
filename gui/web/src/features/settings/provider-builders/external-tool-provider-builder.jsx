@@ -30,8 +30,16 @@ export function ExternalToolProviderBuilder({ provider, send, setToast }) {
     );
     send?.("provider.status.check", { providerId: provider.id, mode: "session", reenable });
   };
-  const copyInstall = () => {
-    void navigator.clipboard?.writeText?.(provider.installCmd);
+  const copyInstall = async () => {
+    try {
+      // Browsers leave navigator.clipboard undefined on insecure origins.
+      await navigator.clipboard.writeText(provider.installCmd);
+    } catch {
+      setToast?.("Could not copy the install command. Select and copy it by hand.", {
+        destructive: true,
+      });
+      return;
+    }
     setToast?.("Install command copied.");
   };
 

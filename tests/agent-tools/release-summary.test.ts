@@ -219,7 +219,6 @@ interface SeedEvalOptions {
   mutateStartup?: (startup: any) => void;
   runId?: string;
   omitStartup?: boolean;
-  omitSummary?: boolean;
 }
 
 /** v2 candidate-scoped run: startup manifest + final summary + evidence. */
@@ -317,67 +316,6 @@ function seedInterruptedV2(
   );
 }
 
-/** Pre-cutover unscoped run, retained untouched for historical reporting. */
-function seedLegacyEvals(repo: CandidateRepo, options: SeedEvalOptions = {}): void {
-  const {
-    exitCode = 0,
-    candidate,
-    startedAt = RECENT,
-    mutateEvidence,
-    mutateSummary,
-    runId = "legacy-run",
-    omitSummary = false,
-  } = options;
-  const runDir = `validation-output/release-evals/${runId}`;
-  const baseIdentity = fingerprintCandidate(repo.root);
-  const identity = candidate === null ? null : { ...baseIdentity, ...(candidate ?? {}) };
-  if (exitCode === 0) {
-    const evidence: any = {
-      schemaVersion: 1,
-      candidate: identity,
-      startedAt,
-      finishedAt: startedAt,
-      suites: {
-        "router-live": requiredSuite(startedAt),
-        cases: requiredSuite(startedAt),
-        product: requiredSuite(startedAt),
-        "competitive:frozen": requiredSuite(startedAt),
-      },
-    };
-    mutateEvidence?.(evidence);
-    writeJson(repo.root, `${runDir}/release-evidence.json`, evidence);
-  } else {
-    const incomplete: any = {
-      candidate: identity,
-      startedAt,
-      finishedAt: startedAt,
-      problems: ["suite failed"],
-    };
-    mutateEvidence?.(incomplete);
-    writeJson(repo.root, `${runDir}/release-eval-incomplete.json`, incomplete);
-  }
-  if (omitSummary) return;
-  const summary: any = {
-    runId,
-    startedAt,
-    finishedAt: startedAt,
-    exitCode,
-    evidencePath: exitCode === 0 ? `${runDir}/release-evidence.json` : null,
-    incompletePath: exitCode === 0 ? null : `${runDir}/release-eval-incomplete.json`,
-    attemptsPath: `${runDir}/attempts.jsonl`,
-    requiredSuites: ["router-live", "cases", "product", "competitive:frozen"],
-    optionalSkips: [],
-    suiteSettings: {
-      cases: { provider: "openai", model: "gpt-6" },
-      "competitive:frozen": { provider: "openai", model: "gpt-6", judge: "openai/gpt-6-luna" },
-    },
-    competitors: null,
-    competitorsKnown: false,
-  };
-  mutateSummary?.(summary);
-  writeJson(repo.root, `${runDir}/release-eval-summary.json`, summary);
-}
-
 function seedPackage(
   repo: CandidateRepo,
   { tamperSha = false, testedAt = RECENT }: { tamperSha?: boolean; testedAt?: string } = {},
@@ -440,7 +378,7 @@ describe("parseSummaryArgs", () => {
   it("defaults to validation-output/release and rejects paths outside it", () => {
     expect(parseSummaryArgs([], { cwd: "/repo" })).toMatchObject({
       ok: true,
-      relativePackageDir: "validation-output/release",
+      packageDir: join("/repo", "validation-output", "release"),
     });
     expect(
       parseSummaryArgs(["--package-dir", "validation-output/release-package"], { cwd: "/repo" }).ok,
@@ -1037,16 +975,13 @@ describe("candidate-scoped v2 eval evidence selection", () => {
     expect(result.errors.join("\n")).toMatch(/run-interrupted|startup|final summary/i);
   });
 
-  it("does not let an interrupted run for another candidate or a legacy interrupted dir block", () => {
+  it("does not let an interrupted run for another candidate block", () => {
     const repo = makeCandidate();
     seedGate(repo);
     seedProvider(repo);
     seedEvals(repo, { startedAt: RECENT });
     seedPackage(repo);
     seedInterruptedV2(repo, { commit: "f".repeat(40), runId: "other-run" });
-    mkdirSync(join(repo.root, "validation-output/release-evals/legacy-interrupted"), {
-      recursive: true,
-    });
 
     const result = build(repo);
 
@@ -1113,11 +1048,37 @@ describe("candidate-scoped v2 eval evidence selection", () => {
     expect(result.errors.join("\n")).toMatch(/startup manifest/i);
   });
 
-  it("requires fresh v2 proof and treats a legacy same-candidate success as ineligible", () => {
+  it("blocks suite attempts that overlap or fall outside the evidence window", () => {
+    const attempt = (startedAt: string, finishedAt: string) => ({
+      exitCode: 0,
+      startedAt,
+      finishedAt,
+    });
+    for (const [attempts, message] of [
+      [[attempt(EARLIER, RECENT), attempt(EARLIER, RECENT)], /overlaps or is out of order/],
+      [[attempt(EARLIER, EARLIER)], /outside the evidence window/],
+    ] as const) {
+      const repo = makeCandidate();
+      seedGate(repo);
+      seedProvider(repo);
+      seedEvals(repo, {
+        mutateEvidence: (evidence: any) => {
+          evidence.suites.cases.attempts = attempts;
+        },
+      });
+      seedPackage(repo);
+
+      const result = build(repo);
+
+      expect(result.ok).toBe(false);
+      expect(result.errors.join("\n")).toMatch(message);
+    }
+  });
+
+  it("requires v2 release eval evidence", () => {
     const repo = makeCandidate();
     seedGate(repo);
     seedProvider(repo);
-    seedLegacyEvals(repo, { startedAt: RECENT });
     seedPackage(repo);
 
     const result = build(repo);
@@ -1125,131 +1086,15 @@ describe("candidate-scoped v2 eval evidence selection", () => {
     expect(result.ok).toBe(false);
     expect(result.errors.join("\n")).toMatch(/v2 release eval evidence/i);
   });
-
-  it("still blocks a legacy same-candidate failed run even with fresh v2 proof", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo);
-    seedEvals(repo, { startedAt: RECENT });
-    seedLegacyEvals(repo, { exitCode: 1, startedAt: EARLIER, runId: "legacy-failed" });
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/legacy/i);
-  });
-
-  it("reports genuinely unattributed legacy records as unavailable history rather than blocking", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo);
-    seedEvals(repo, { startedAt: RECENT });
-    seedPackage(repo);
-    write(
-      repo.root,
-      "validation-output/release-evals/legacy-broken/release-eval-summary.json",
-      "{not json",
-    );
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(true);
-    expect((result.summary as any).releaseEvals.legacyRecords.unavailable).toBeGreaterThan(0);
-  });
-
-  it("blocks an attributed legacy incomplete record even when its summary is missing or malformed", () => {
-    for (const summaryState of ["missing", "malformed"]) {
-      const repo = makeCandidate();
-      seedGate(repo);
-      seedProvider(repo);
-      seedEvals(repo, { startedAt: RECENT });
-      seedPackage(repo);
-      seedLegacyEvals(repo, {
-        exitCode: 1,
-        startedAt: EARLIER,
-        runId: "legacy-incomplete",
-        omitSummary: true,
-      });
-      if (summaryState === "malformed") {
-        write(
-          repo.root,
-          "validation-output/release-evals/legacy-incomplete/release-eval-summary.json",
-          "{not json",
-        );
-      }
-
-      const result = build(repo);
-
-      expect(result.ok, summaryState).toBe(false);
-      expect(result.errors.join("\n")).toMatch(/legacy/i);
-    }
-  });
-
-  it("blocks a same-commit legacy success whose full fingerprint differs or evidence is invalid", () => {
-    for (const mutateEvidence of [
-      (evidence: any) => {
-        evidence.candidate = { ...evidence.candidate, sourceDigest: "sha256:deadbeef" };
-      },
-      (evidence: any) => {
-        evidence.suites.cases.cases[0].status = "failed";
-      },
-      (evidence: any) => {
-        delete evidence.suites.product;
-      },
-    ]) {
-      const repo = makeCandidate();
-      seedGate(repo);
-      seedProvider(repo);
-      seedEvals(repo, { startedAt: RECENT });
-      seedPackage(repo);
-      seedLegacyEvals(repo, {
-        startedAt: EARLIER,
-        runId: "legacy-invalid",
-        mutateEvidence,
-      });
-
-      const result = build(repo);
-
-      expect(result.ok).toBe(false);
-      expect(result.errors.join("\n")).toMatch(/legacy/i);
-    }
-  });
-
-  it("distinguishes other known commit history from unattributed legacy records", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo);
-    seedEvals(repo, { startedAt: RECENT });
-    seedPackage(repo);
-    seedLegacyEvals(repo, {
-      startedAt: EARLIER,
-      runId: "legacy-other",
-      candidate: { commit: "f".repeat(40) },
-    });
-    write(
-      repo.root,
-      "validation-output/release-evals/legacy-broken/release-eval-summary.json",
-      "{not json",
-    );
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(true);
-    const legacyRecords = (result.summary as any).releaseEvals.legacyRecords;
-    expect(legacyRecords.historical).toBeGreaterThanOrEqual(1);
-    expect(legacyRecords.unavailable).toBeGreaterThanOrEqual(1);
-  });
 });
 
 describe("real provider release summary shape", () => {
   // Verbatim copy of the producer artifact at
   // validation-output/provider-release/2026-09-24T18-52-18-889Z-51059/summary.json.
   const NOW_AFTER = Date.parse("2026-09-24T19:00:00.000Z");
-  const WINDOW_MS = 24 * 60 * 60 * 1000;
 
   it("accepts the exact strict core summary the provider smoke emits", () => {
-    expect(providerSummaryProblems(realProviderSummary, NOW_AFTER, WINDOW_MS)).toEqual([]);
+    expect(providerSummaryProblems(realProviderSummary, NOW_AFTER)).toEqual([]);
   });
 
   it("rejects the real shape once a required case or total changes", () => {
@@ -1257,7 +1102,7 @@ describe("real provider release summary shape", () => {
       ...realProviderSummary,
       totals: { ...realProviderSummary.totals, passed: 1, failed: 1 },
     };
-    expect(providerSummaryProblems(failed, NOW_AFTER, WINDOW_MS).length).toBeGreaterThan(0);
+    expect(providerSummaryProblems(failed, NOW_AFTER).length).toBeGreaterThan(0);
 
     const skipped = {
       ...realProviderSummary,
@@ -1265,6 +1110,6 @@ describe("real provider release summary shape", () => {
         index === 0 ? { ...entry, status: "skipped" } : entry,
       ),
     };
-    expect(providerSummaryProblems(skipped, NOW_AFTER, WINDOW_MS).length).toBeGreaterThan(0);
+    expect(providerSummaryProblems(skipped, NOW_AFTER).length).toBeGreaterThan(0);
   });
 });

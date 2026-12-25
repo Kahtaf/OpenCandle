@@ -1,14 +1,7 @@
 #!/usr/bin/env node
 // Phase 1 executable test inventory generator.
 //
-// Usage:
-//   node scripts/test-inventory.mjs                 collect + write validation-output/test-inventory.json
-//   node scripts/test-inventory.mjs --stdout        collect + print JSON, write nothing (read-only)
-//   node scripts/test-inventory.mjs --routes        print the route registry, write nothing (read-only)
-//   node scripts/test-inventory.mjs --check <file>  validate an existing inventory, write nothing (read-only)
-//   node scripts/test-inventory.mjs --from <dir>    read captured per-route JSON instead of spawning vitest
-//   node scripts/test-inventory.mjs --out <file>    override the output path (must stay under validation-output/)
-//   node scripts/test-inventory.mjs --force         allow overwriting a non-inventory JSON under validation-output/
+// Usage: node scripts/test-inventory.mjs --help
 //
 // This script never runs a test body and never calls a live API. Eval, GUI
 // browser, and GUI release suites are collected with `--staticParse=false`

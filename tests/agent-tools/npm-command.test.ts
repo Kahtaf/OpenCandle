@@ -195,7 +195,6 @@ describe("resolveInstalledCli", () => {
 describe("Windows shim consumers", () => {
   const consumers = [
     "scripts/build-gui-server.mjs",
-    "scripts/check-node-version-lib.mjs",
     "scripts/agent-bootstrap.mjs",
     "scripts/packed-install-smoke.mjs",
   ];

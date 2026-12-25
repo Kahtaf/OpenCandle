@@ -45,7 +45,7 @@ not produced by the code or mock under test.
 
 - **Hard ratchet (Node + relay):** `npm run test:coverage` measures the in-process unit lane and the
   relay workspace lane, merges their raw Istanbul maps (`scripts/coverage-merge.mjs`), and checks
-  `scripts/coverage-report.mjs --check` against `scripts/coverage-baseline.json`. The ratchet is
+  `scripts/coverage-report.mjs` against `scripts/coverage-baseline.json`. The ratchet is
   **per-file and per-surface across all metrics** (lines, functions, branches, statements); it fails
   on a shrinking denominator, any ratio loss, or a surface becoming unmeasured. Baseline updates are
   explicit and reviewed (`npm run coverage:baseline`).

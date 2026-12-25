@@ -48,6 +48,13 @@ export function HistoryItem({ session, active, onOpen, onRename, onDelete }) {
     setMenuOpen(true);
   };
 
+  // The menu's own actions close it without onOpenChange, so both paths must
+  // stop suppressing the next click on the chat.
+  const closeMenu = () => {
+    suppressOpenRef.current = false;
+    setMenuOpen(false);
+  };
+
   const startLongPress = (event) => {
     if (!isSessionMenuLongPressPointer(event.pointerType)) return;
     clearLongPressTimer();
@@ -127,8 +134,8 @@ export function HistoryItem({ session, active, onOpen, onRename, onDelete }) {
       <Popover
         open={menuOpen}
         onOpenChange={(nextOpen) => {
-          setMenuOpen(nextOpen);
-          if (!nextOpen) suppressOpenRef.current = false;
+          if (nextOpen) setMenuOpen(true);
+          else closeMenu();
         }}
       >
         <PopoverAnchor className="mr-1 shrink-0">
@@ -154,7 +161,7 @@ export function HistoryItem({ session, active, onOpen, onRename, onDelete }) {
               role="menuitem"
               className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-foreground transition-[background-color,color,transform,scale] duration-150 ease-out hover:bg-secondary active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
-                setMenuOpen(false);
+                closeMenu();
                 setRenaming(true);
               }}
             >
@@ -166,7 +173,7 @@ export function HistoryItem({ session, active, onOpen, onRename, onDelete }) {
               role="menuitem"
               className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-destructive transition-[background-color,color,transform,scale] duration-150 ease-out hover:bg-destructive/10 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
-                setMenuOpen(false);
+                closeMenu();
                 if (window.confirm(`Delete "${title}"?`)) onDelete?.(session);
               }}
             >

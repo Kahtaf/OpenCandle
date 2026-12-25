@@ -1,13 +1,11 @@
 // Preflight for `npm run review:pr`: the autoreview Codex reviewer is pinned to
 // gpt-6.1-sol, which older Codex CLI releases reject with a confusing
 // "model is not supported" error. Fail fast with an actionable message instead.
-//
-// Usage: node scripts/check-codex-version.mjs [min-version]
 
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, readFileSync, realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 /** Minimum Codex CLI that accepts the gpt-6.1-sol reviewer model. */
 export const MIN_CODEX_VERSION = "0.159.0";
@@ -130,8 +128,6 @@ export function getCodexVersion({ runCommand = defaultRunCommand, env = process.
   return version ? { status: "ok", version } : { status: "unknown" };
 }
 
-const REVIEWER_OPTIONS = ["--engine", "--reviewers", "--panel"];
-
 const AUTOREVIEW_SCRIPT = fileURLToPath(
   new URL("../.agents/skills/autoreview/scripts/autoreview", import.meta.url),
 );
@@ -167,16 +163,16 @@ function autoreviewOptionName(name) {
 
 /**
  * Last value of a forwarded `--name value` or `--name=value` option, or
- * undefined. Like argparse, a later occurrence overrides an earlier one.
- * `resolveName` maps a forwarded option name to the option it means.
+ * undefined. Like argparse, a later occurrence overrides an earlier one and an
+ * unambiguous prefix (`--rev`) counts as the option it means.
  */
-function lastOptionValue(args, name, resolveName = (option) => option) {
+function lastOptionValue(args, name) {
   let value;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (!arg.startsWith("--")) continue;
     const equals = arg.indexOf("=");
-    if (resolveName(equals === -1 ? arg : arg.slice(0, equals)) !== name) continue;
+    if (autoreviewOptionName(equals === -1 ? arg : arg.slice(0, equals)) !== name) continue;
     if (equals !== -1) {
       value = arg.slice(equals + 1);
     } else if (index + 1 < args.length) {
@@ -193,19 +189,9 @@ function lastOptionValue(args, name, resolveName = (option) => option) {
  * token, or `all`) wins; otherwise `--panel` adds codex and claude to the
  * engine; otherwise the single engine runs. The engine is the last forwarded
  * `--engine`, else AUTOREVIEW_ENGINE, else codex. Non-Codex engines ignore the
- * keyed `codex=gpt-6.1-sol` model and need no Codex install. Autoreview's
- * argparse also accepts unambiguous option prefixes (`--rev`, `--pan`); those
- * cannot be resolved here, so they run the check.
+ * keyed `codex=gpt-6.1-sol` model and need no Codex install.
  */
 export function reviewUsesCodex(env = process.env, args = []) {
-  const abbreviated = args.some((arg) => {
-    const name = arg.split("=", 1)[0];
-    return (
-      name.length > 2 &&
-      REVIEWER_OPTIONS.some((option) => option !== name && option.startsWith(name))
-    );
-  });
-  if (abbreviated) return true;
   const reviewers = lastOptionValue(args, "--reviewers");
   if (reviewers) {
     const engines = reviewers
@@ -215,7 +201,7 @@ export function reviewUsesCodex(env = process.env, args = []) {
       .map((token) => token.split(":")[0].trim());
     return engines.includes("codex") || (engines.length === 1 && engines[0] === "all");
   }
-  if (args.includes("--panel")) return true;
+  if (args.some((arg) => autoreviewOptionName(arg) === "--panel")) return true;
   const engine = lastOptionValue(args, "--engine") ?? env.AUTOREVIEW_ENGINE;
   return !engine || engine === "codex";
 }
@@ -226,7 +212,7 @@ export function reviewUsesCodex(env = process.env, args = []) {
  * it does in autoreview.
  */
 export function reviewCodexEnv(env = process.env, args = []) {
-  const codexBin = lastOptionValue(args, "--codex-bin", autoreviewOptionName);
+  const codexBin = lastOptionValue(args, "--codex-bin");
   return codexBin === undefined ? env : { ...env, CODEX_BIN: codexBin };
 }
 
@@ -260,21 +246,4 @@ export function checkCodexVersion(minVersion = MIN_CODEX_VERSION, options = {}) 
     };
   }
   return { ok: true, status: "ok", version: detected.version, message: null };
-}
-
-function isMain() {
-  return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
-}
-
-if (isMain() && reviewUsesCodex()) {
-  try {
-    const result = checkCodexVersion(process.argv[2] ?? MIN_CODEX_VERSION);
-    if (!result.ok) {
-      console.error(result.message);
-      process.exit(1);
-    }
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  }
 }
