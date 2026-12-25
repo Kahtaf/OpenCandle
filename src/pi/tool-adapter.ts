@@ -60,9 +60,8 @@ function readToolDefaults(toolName: string): Record<string, unknown> {
   try {
     return getDefaults(toolName);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `OpenCandle could not read which tools are disabled from ${getStateDbPath()}: ${reason}`,
+      `OpenCandle could not read which tools are disabled from ${getStateDbPath()}: ${(error as Error).message}`,
       { cause: error },
     );
   }
