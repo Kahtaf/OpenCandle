@@ -7,7 +7,6 @@ export {
   clampThinkingLevel,
   getSupportedThinkingLevels,
   modelsAreEqual,
-  calculateCost,
 } from "../../../node_modules/@earendil-works/pi-ai/dist/models.js";
 export { lazyStream } from "../../../node_modules/@earendil-works/pi-ai/dist/api/lazy.js";
 export {
@@ -23,7 +22,6 @@ export {
   retryDelayMs,
 } from "../../../node_modules/@earendil-works/pi-ai/dist/utils/retry.js";
 export { EventStream, createAssistantMessageEventStream } from "../../../node_modules/@earendil-works/pi-ai/dist/utils/event-stream.js";
-export { parseStreamingJson } from "../../../node_modules/@earendil-works/pi-ai/dist/utils/json-parse.js";
 export { ToolCallArgumentsStream } from "../../../node_modules/@earendil-works/pi-ai/dist/utils/streaming-json.js";
 export {
   contentText,

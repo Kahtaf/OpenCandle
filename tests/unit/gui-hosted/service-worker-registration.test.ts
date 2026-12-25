@@ -69,10 +69,8 @@ describe("registerHostedServiceWorker", () => {
   it("announces a real update once the new worker is installed and waiting", async () => {
     const workers = fakeServiceWorkers({ controlled: true });
     const dispatch = vi.fn();
-    const runtimeHost = {};
     await registerHostedServiceWorker({
       container: workers.container,
-      runtimeHost,
       dispatch,
       reload: vi.fn(),
     });
@@ -83,7 +81,6 @@ describe("registerHostedServiceWorker", () => {
     const event = dispatch.mock.calls[0][0] as CustomEvent;
     expect(event.type).toBe("opencandle:update-ready");
     expect(event.detail.registration).toBe(workers.registration);
-    expect(event.detail.runtimeHost).toBe(runtimeHost);
   });
 
   it("announces an update that was already waiting at registration", async () => {

@@ -6,24 +6,20 @@ import { BrowserHostedGuiRuntime } from "./browser-hosted-gui-runtime.js";
 import {
   buildHostedMarketIndicesSnapshot,
   buildHostedMarketQuoteSnapshot,
-  buildHostedUnavailableMarketQuoteSnapshot,
   getHostedInstrumentHistorySnapshot,
   getHostedInstrumentOverviewSnapshot,
 } from "./hosted-market-data-api.js";
+import type { GuiRequest } from "../../shared/hosted-gui-protocol.js";
 import { getInstrumentQuoteSnapshot, searchInstrumentCandidates } from "../../shared/market-data.js";
+import { buildUnavailableMarketQuoteSnapshot } from "../../shared/market-quote-snapshot.js";
 import {
   createHostedRelayManifestLoader,
   createHostedRuntimeTokenManager,
   createHostedProviderFetch,
 } from "./provider-relay-fetch.js";
-import {
-  type GuiRequest,
-  parseGuiRequest,
-  serializeProbeError,
-} from "./request-contract.js";
+import { parseGuiRequest, serializeProbeError } from "./request-contract.js";
 import {
   isFirstClassModelProvider,
-  type FirstClassModelProviderId,
   modelSetupProviders,
 } from "../../../src/pi/model-provider-metadata.js";
 
@@ -55,18 +51,16 @@ if (
   throw new Error("OPENCANDLE_PROVIDER_RELAY_TOKEN_EXPIRES_AT is invalid");
 }
 const nativeFetch = globalThis.fetch.bind(globalThis);
-const browserFetchResponses = new Map<
-  string,
-  {
-    resolve: (response: Response) => void;
-    reject: (error: Error) => void;
-    timer: ReturnType<typeof setTimeout>;
-    signal?: AbortSignal;
-    abort?: () => void;
-    controller?: ReadableStreamDefaultController<Uint8Array>;
-    receivedBytes: number;
-  }
->();
+interface PendingBrowserFetch {
+  resolve: (response: Response) => void;
+  reject: (error: Error) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  signal: AbortSignal;
+  abort: () => void;
+  controller?: ReadableStreamDefaultController<Uint8Array>;
+  receivedBytes: number;
+}
+const browserFetchResponses = new Map<string, PendingBrowserFetch>();
 const hostedNetworkFetch = providerRelayUrl
   ? createBrowserRelayFetch(providerRelayUrl, nativeFetch)
   : nativeFetch;
@@ -130,7 +124,7 @@ async function runGuiRequest(request: GuiRequest): Promise<unknown> {
   const runtime = await hostedGuiRuntimePromise;
   switch (request.action) {
     case "bootstrap": {
-      await refreshHostedRelayProviders(runtime);
+      await refreshHostedRelayProviders();
       return runtime.bootstrap();
     }
     case "configure_model":
@@ -179,7 +173,7 @@ async function runGuiRequest(request: GuiRequest): Promise<unknown> {
     case "market_quotes":
       return (await hasRelayProvider("yahoo"))
         ? buildHostedMarketQuoteSnapshot(runtime.marketState())
-        : buildHostedUnavailableMarketQuoteSnapshot(
+        : buildUnavailableMarketQuoteSnapshot(
             runtime.marketState(),
             "Audited provider relay is unavailable",
           );
@@ -205,14 +199,14 @@ async function runGuiRequest(request: GuiRequest): Promise<unknown> {
   }
 }
 
-async function refreshHostedRelayProviders(runtime: BrowserHostedGuiRuntime): Promise<void> {
+async function refreshHostedRelayProviders() {
   const manifest = await loadHostedRelayManifest();
-  runtime.configureRelayProviders(manifest?.providers ?? []);
+  (await hostedGuiRuntimePromise).configureRelayProviders(manifest?.providers ?? []);
+  return manifest;
 }
 
 async function hasRelayProvider(provider: string): Promise<boolean> {
-  const manifest = await loadHostedRelayManifest();
-  (await hostedGuiRuntimePromise).configureRelayProviders(manifest?.providers ?? []);
+  const manifest = await refreshHostedRelayProviders();
   return manifest?.providers.includes(provider) === true;
 }
 
@@ -224,8 +218,7 @@ async function requireRelayProvider(provider: string, capability: string): Promi
 }
 
 async function buildHostedDiagnostics(): Promise<Record<string, unknown>> {
-  const relayManifest = await loadHostedRelayManifest();
-  (await hostedGuiRuntimePromise).configureRelayProviders(relayManifest?.providers ?? []);
+  const relayManifest = await refreshHostedRelayProviders();
   const providers = resolveHostedBrowserCapabilityReport(relayManifest?.providers);
   const relayReady = Boolean(relayManifest);
   return {
@@ -421,35 +414,26 @@ function createBrowserRelayFetch(relayUrl: string, fallbackFetch: typeof fetch):
     }
     const requestId = crypto.randomUUID().replaceAll("-", "");
     return new Promise<Response>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        const pending = browserFetchResponses.get(requestId);
-        writeProcessFrame({ type: "browser-fetch-cancel", runtimeEpoch, requestId });
-        browserFetchResponses.delete(requestId);
-        const failure = new Error("Browser fetch timed out");
-        if (pending?.controller) pending.controller.error(failure);
-        else reject(failure);
-      }, BROWSER_FETCH_INACTIVITY_TIMEOUT_MS);
       const abort = () => {
-        const pending = browserFetchResponses.get(requestId);
-        // Response progress replaces the original deadline with a later one.
-        clearTimeout(pending?.timer ?? timer);
+        clearTimeout(pending.timer);
         writeProcessFrame({ type: "browser-fetch-cancel", runtimeEpoch, requestId });
         browserFetchResponses.delete(requestId);
         const failure = request.signal.reason instanceof Error
           ? request.signal.reason
           : new DOMException("The operation was aborted", "AbortError");
-        if (pending?.controller) pending.controller.error(failure);
+        if (pending.controller) pending.controller.error(failure);
         else reject(failure);
       };
-      request.signal.addEventListener("abort", abort, { once: true });
-      browserFetchResponses.set(requestId, {
+      const pending: PendingBrowserFetch = {
         resolve,
         reject,
-        timer,
         signal: request.signal,
         abort,
         receivedBytes: 0,
-      });
+      };
+      request.signal.addEventListener("abort", abort, { once: true });
+      browserFetchResponses.set(requestId, pending);
+      armBrowserFetchDeadline(requestId, pending);
       writeProcessFrame({
         type: "browser-fetch",
         runtimeEpoch,
@@ -463,24 +447,25 @@ function createBrowserRelayFetch(relayUrl: string, fallbackFetch: typeof fetch):
   };
 }
 
+function armBrowserFetchDeadline(requestId: string, pending: PendingBrowserFetch): void {
+  clearTimeout(pending.timer);
+  pending.timer = setTimeout(() => {
+    writeProcessFrame({ type: "browser-fetch-cancel", runtimeEpoch, requestId });
+    browserFetchResponses.delete(requestId);
+    pending.signal.removeEventListener("abort", pending.abort);
+    const failure = new Error("Browser fetch timed out");
+    if (pending.controller) pending.controller.error(failure);
+    else pending.reject(failure);
+  }, BROWSER_FETCH_INACTIVITY_TIMEOUT_MS);
+}
+
 function settleBrowserFetch(requestId: string, message: Record<string, unknown>): void {
   const pending = browserFetchResponses.get(requestId);
   if (!pending) return;
-  const resetDeadline = () => {
-    clearTimeout(pending.timer);
-    pending.timer = setTimeout(() => {
-      writeProcessFrame({ type: "browser-fetch-cancel", runtimeEpoch, requestId });
-      browserFetchResponses.delete(requestId);
-      pending.signal?.removeEventListener("abort", pending.abort as EventListener);
-      const failure = new Error("Browser fetch timed out");
-      if (pending.controller) pending.controller.error(failure);
-      else pending.reject(failure);
-    }, BROWSER_FETCH_INACTIVITY_TIMEOUT_MS);
-  };
   const finish = () => {
     browserFetchResponses.delete(requestId);
     clearTimeout(pending.timer);
-    pending.signal?.removeEventListener("abort", pending.abort as EventListener);
+    pending.signal.removeEventListener("abort", pending.abort);
   };
   try {
     if (message.type === "browser-fetch-start") {
@@ -505,7 +490,7 @@ function settleBrowserFetch(requestId: string, message: Record<string, unknown>)
             ? (message.headers as Record<string, string>)
             : undefined,
       }));
-      resetDeadline();
+      armBrowserFetchDeadline(requestId, pending);
       return;
     }
     if (message.type === "browser-fetch-chunk") {
@@ -518,7 +503,7 @@ function settleBrowserFetch(requestId: string, message: Record<string, unknown>)
         throw new Error("Browser fetch response is too large");
       }
       pending.controller.enqueue(chunk);
-      resetDeadline();
+      armBrowserFetchDeadline(requestId, pending);
       return;
     }
     if (message.type === "browser-fetch-end") {
@@ -562,7 +547,7 @@ async function runStdioRequest(
       const controller = new AbortController();
       activeStreams.set(requestId, controller);
       const runtime = await hostedGuiRuntimePromise;
-      await refreshHostedRelayProviders(runtime);
+      await refreshHostedRelayProviders();
       await runtime.chatRun(
         parsed.sessionId,
         parsed,

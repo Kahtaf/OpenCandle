@@ -891,9 +891,17 @@ export default function openCandleExtension(
 
     // Check for comprehensive analysis pattern before routing.
     const analysis = isAnalysisRequest(event.text);
-    if (analysis.match && analysis.symbol) {
-      const definition = buildComprehensiveAnalysisDefinition(analysis.symbol);
-      appendComprehensiveAnalysisWorkflowEntry(analysis.symbol, definition);
+    const analysisSymbol =
+      analysis.symbol && analysis.unconfirmed
+        ? await listedSymbol(analysis.symbol)
+        : analysis.symbol;
+    // Stop may have landed during the symbol lookup.
+    if (runToken?.isCancelled()) {
+      return abandonCancelledInput(pi, event.text);
+    }
+    if (analysisSymbol) {
+      const definition = buildComprehensiveAnalysisDefinition(analysisSymbol);
+      appendComprehensiveAnalysisWorkflowEntry(analysisSymbol, definition);
       const prompt = coordinator.transformWorkflowInput(pi, definition, ctx);
       if (prompt) markOriginalInput(event.text, ctx);
       return prompt ? { action: "transform", text: prompt } : { action: "handled" };
@@ -912,6 +920,15 @@ export default function openCandleExtension(
     // main agent, which will run under the router-supplied fallback context.
     return dispatched || undefined;
   });
+
+  /** The symbol as listed, or undefined when no listing has it (a company name, a plain word). */
+  async function listedSymbol(symbol: string): Promise<string | undefined> {
+    const { valid } = await preflightSymbols([symbol], {
+      cache: coordinator.getTickerValidationCache(),
+      search: options?.symbolSearch,
+    });
+    return valid[0];
+  }
 
   function abandonCancelledInput(pi: ExtensionAPI, text: string): { action: "handled" } {
     // Record the interrupted turn as terminal so transcript consumers do not

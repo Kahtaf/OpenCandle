@@ -66,18 +66,6 @@ class BrowserRuntimeHost {
     );
     this.relayClientId = getOrCreateRelayClientId(this.storage);
     this.dataStore = options.dataStore ?? createBrowserDataStore();
-    this.volatileCredential = normalizeCredential(options.sessionCredential);
-    if (this.volatileCredential) {
-      const currentSessionCredentials = parseCredentialStore(
-        this.sessionStorage.getItem(CREDENTIAL_KEY),
-        "session",
-      );
-      const inheritedCredentials = parseCredentialBundle(this.volatileCredential, "session");
-      writeCredentialStore(this.sessionStorage, {
-        ...currentSessionCredentials,
-        ...inheritedCredentials,
-      });
-    }
     this.container = null;
     this.process = null;
     this.processWriter = null;
@@ -262,11 +250,7 @@ class BrowserRuntimeHost {
         return { archive: await this.dataStore.exportAll() };
       case "hosted.data.import": {
         const archive = String(command.archive ?? "");
-        if (this.dataStore.validateImportForRestore) {
-          await this.dataStore.validateImportForRestore(archive);
-        } else {
-          this.dataStore.validateImport(archive);
-        }
+        await this.dataStore.validateImportForRestore(archive);
         await this.stopRuntime();
         const restored = await this.dataStore.importAll(archive);
         this.preserveRecoveryBackupUntilBoot = true;
@@ -406,7 +390,6 @@ class BrowserRuntimeHost {
       this.pendingRequests.set(requestId, {
         resolve,
         reject,
-        operation: operation === "gui" ? payload?.action : operation,
         timer,
         signal: options.signal,
         abort,
@@ -509,7 +492,6 @@ class BrowserRuntimeHost {
       const pending = {
         streamController,
         sseGate: createDurableSseGate(streamController),
-        operation: `${operation}-stream`,
         timer,
         timeoutMs,
         onTimeout,
@@ -799,7 +781,6 @@ class BrowserRuntimeHost {
     for (const [requestId, pending] of this.pendingRequests) {
       globalThis.clearTimeout(pending.timer);
       pending.signal?.removeEventListener("abort", pending.abort);
-      pending.controller?.abort(new Error("Hosted runtime restarted"));
       if (pending.streamController) {
         pending.streamController.error(new Error("Hosted runtime restarted"));
       } else if (pending.reject) {
@@ -883,13 +864,6 @@ class BrowserRuntimeHost {
       pending.sseGate.push(
         new TextEncoder().encode(`data: ${JSON.stringify(message.event)}\n\n`),
       );
-      refreshStreamInactivityTimer(pending);
-      return;
-    }
-    if (message.type === "stream-chunk" && typeof message.requestId === "string") {
-      const pending = this.pendingRequests.get(message.requestId);
-      if (!pending?.streamController || pending.cancelled || !isByteArray(message.value)) return;
-      pending.sseGate.push(Uint8Array.from(message.value));
       refreshStreamInactivityTimer(pending);
       return;
     }
@@ -977,51 +951,46 @@ class BrowserRuntimeHost {
         );
       };
       resetDeadline();
-      let response;
-      try {
-        response = await this.fetchImpl(target, {
-          method,
-          headers,
-          ...(body?.byteLength ? { body } : {}),
-          cache: "no-store",
-          credentials: "omit",
-          redirect: "error",
-          signal: controller.signal,
-        });
-        if (!(await respond("browser-fetch-start", {
-          status: response.status,
-          statusText: response.statusText,
-          headers: Object.fromEntries(response.headers.entries()),
-        }))) {
-          controller.abort();
-          return;
-        }
-        resetDeadline();
-        let responseBytes = 0;
-        if (response.body) {
-          const reader = response.body.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            responseBytes += value.byteLength;
-            if (responseBytes > MAX_BROWSER_FETCH_BYTES) {
-              await reader.cancel("Browser fetch response is too large");
-              throw new Error("Browser fetch response is too large");
+      const response = await this.fetchImpl(target, {
+        method,
+        headers,
+        ...(body?.byteLength ? { body } : {}),
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+        signal: controller.signal,
+      });
+      if (!(await respond("browser-fetch-start", {
+        status: response.status,
+        statusText: response.statusText,
+        headers: Object.fromEntries(response.headers.entries()),
+      }))) {
+        controller.abort();
+        return;
+      }
+      resetDeadline();
+      let responseBytes = 0;
+      if (response.body) {
+        const reader = response.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          responseBytes += value.byteLength;
+          if (responseBytes > MAX_BROWSER_FETCH_BYTES) {
+            await reader.cancel("Browser fetch response is too large");
+            throw new Error("Browser fetch response is too large");
+          }
+          for (let offset = 0; offset < value.byteLength; offset += MAX_BROWSER_FETCH_FRAME_BYTES) {
+            const frame = value.subarray(offset, offset + MAX_BROWSER_FETCH_FRAME_BYTES);
+            if (!(await respond("browser-fetch-chunk", { bodyBase64: encodeBase64Bytes(frame) }))) {
+              controller.abort();
+              return;
             }
-            for (let offset = 0; offset < value.byteLength; offset += MAX_BROWSER_FETCH_FRAME_BYTES) {
-              const frame = value.subarray(offset, offset + MAX_BROWSER_FETCH_FRAME_BYTES);
-              if (!(await respond("browser-fetch-chunk", { bodyBase64: encodeBase64Bytes(frame) }))) {
-                controller.abort();
-                return;
-              }
-              resetDeadline();
-            }
+            resetDeadline();
           }
         }
-        await respond("browser-fetch-end");
-      } finally {
-        globalThis.clearTimeout(timeout);
       }
+      await respond("browser-fetch-end");
     } catch (error) {
       try {
         await respond("browser-fetch-error", {
@@ -1143,8 +1112,7 @@ class BrowserRuntimeHost {
   readModelCredentials() {
     const persistent = parseCredentialStore(this.storage.getItem(CREDENTIAL_KEY), "persistent");
     const session = parseCredentialStore(this.sessionStorage.getItem(CREDENTIAL_KEY), "session");
-    const volatile = parseCredentialBundle(this.volatileCredential, "session");
-    return { ...persistent, ...session, ...volatile };
+    return { ...persistent, ...session };
   }
 
   captureRuntimeState(value) {
@@ -1180,9 +1148,6 @@ class BrowserRuntimeHost {
     };
     writeCredentialStore(this.storage, persistent);
     writeCredentialStore(this.sessionStorage, session);
-    this.volatileCredential = Object.keys(session).length > 0
-      ? { version: 2, credentials: session }
-      : null;
     this.writeModelSelection({ provider: credential.provider, modelId: credential.modelId });
   }
 
@@ -1215,7 +1180,6 @@ class BrowserRuntimeHost {
   }
 
   clearModelCredentials() {
-    this.volatileCredential = null;
     this.runtimeThinking = null;
     this.storage.removeItem(CREDENTIAL_KEY);
     this.sessionStorage.removeItem(CREDENTIAL_KEY);
@@ -1229,13 +1193,6 @@ class BrowserRuntimeHost {
 
   readProviderCredentials() {
     return parseProviderCredentials(this.storage.getItem(PROVIDER_CREDENTIAL_KEY));
-  }
-
-  getSessionCredential() {
-    const credentials = Object.fromEntries(
-      Object.entries(this.readModelCredentials()).filter(([, credential]) => credential.storageMode === "session"),
-    );
-    return Object.keys(credentials).length > 0 ? { version: 2, credentials } : null;
   }
 
   async clearAll() {
@@ -1428,10 +1385,6 @@ function parseCredentialStore(serialized, storageMode) {
   if (!serialized) return {};
   try {
     const value = JSON.parse(serialized);
-    if (value?.version === 1 && value.provider === "openai" && typeof value.apiKey === "string") {
-      const apiKey = value.apiKey.trim();
-      return apiKey && apiKey.length <= 512 ? { openai: { apiKey, storageMode } } : {};
-    }
     return parseCredentialBundle(value, storageMode);
   } catch {
     return {};
@@ -1493,34 +1446,9 @@ function apiKeyProvider(providerId) {
   return listApiKeyProviders().find((provider) => provider.id === providerId);
 }
 
-function normalizeCredential(value) {
-  if (
-    value?.version === 1 &&
-    value.provider === "openai" &&
-    typeof value.apiKey === "string" &&
-    value.apiKey.trim() &&
-    value.storageMode === "session"
-  ) {
-    return {
-      version: 2,
-      credentials: { openai: { apiKey: value.apiKey.trim(), storageMode: "session" } },
-    };
-  }
-  const credentials = parseCredentialBundle(value, "session");
-  return Object.keys(credentials).length > 0 ? { version: 2, credentials } : null;
-}
-
 function randomRequestId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function isByteArray(value) {
-  return (
-    Array.isArray(value) &&
-    value.length <= 131_072 &&
-    value.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)
-  );
 }
 
 function requestBlocksUpdate(operation, payload) {

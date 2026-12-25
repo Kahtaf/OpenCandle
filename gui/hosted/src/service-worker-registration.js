@@ -8,7 +8,6 @@
 // still in the `installed` state.
 export async function registerHostedServiceWorker({
   container = globalThis.navigator?.serviceWorker,
-  runtimeHost,
   dispatch = (event) => globalThis.dispatchEvent(event),
   reload = () => globalThis.location.reload(),
   scriptUrl = "/sw.js",
@@ -29,7 +28,7 @@ export async function registerHostedServiceWorker({
   const announce = () => {
     const waiting = registration.waiting;
     if (!waiting || waiting.state !== "installed" || !container.controller) return;
-    dispatch(new CustomEvent("opencandle:update-ready", { detail: { registration, runtimeHost } }));
+    dispatch(new CustomEvent("opencandle:update-ready", { detail: { registration } }));
   };
   announce();
   registration.addEventListener("updatefound", () => {
