@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, normalize, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1363,7 +1364,7 @@ function AnswerComparisonTabs() {
   );
 }
 
-function HomePage({ buildDate, version }) {
+function HomePage({ version }) {
   const faqs = [
     {
       question: "What is OpenCandle?",
@@ -1486,7 +1487,6 @@ function HomePage({ buildDate, version }) {
             name: brandName,
             url: siteRoot,
             publisher: { "@id": `${siteUrl}/#organization` },
-            dateModified: buildDate,
           },
           {
             "@type": "SoftwareApplication",
@@ -1690,7 +1690,7 @@ function HomePage({ buildDate, version }) {
   );
 }
 
-function DocsPage({ page, content, headings, buildDate }) {
+function DocsPage({ page, content, headings }) {
   const canonicalUrl = absoluteUrl(page.output);
   const toc = headings.filter((heading) => heading.level === 2);
   const relatedPages = sitePages
@@ -1708,8 +1708,7 @@ function DocsPage({ page, content, headings, buildDate }) {
         "@type": "TechArticle",
         headline: `${page.title} - ${brandName}`,
         description: page.description,
-        datePublished: buildDate,
-        dateModified: buildDate,
+        dateModified: page.lastUpdated,
         author: {
           "@type": "Person",
           name: "Kahtaf",
@@ -1730,9 +1729,11 @@ function DocsPage({ page, content, headings, buildDate }) {
       <DocsShell page={page}>
         <main className="mx-auto flex w-full max-w-[1100px] gap-12 px-4 py-10 sm:px-6 lg:px-10">
           <article className="min-w-0 max-w-[720px] flex-1">
-            <p className="mb-6 text-muted-foreground text-xs">
-              Last updated <time dateTime={buildDate}>{buildDate}</time>
-            </p>
+            {page.lastUpdated ? (
+              <p className="mb-6 text-muted-foreground text-xs">
+                Last updated <time dateTime={page.lastUpdated}>{page.lastUpdated}</time>
+              </p>
+            ) : null}
             <div
               className="docs-content"
               // biome-ignore lint/security/noDangerouslySetInnerHtml: Markdown is trusted repo-local content rendered during the static build.
@@ -1787,6 +1788,21 @@ function renderDocument(component) {
   return `<!doctype html>${renderToStaticMarkup(component)}`;
 }
 
+// The UTC date of the last commit that changed a page's source. A shallow clone
+// or a missing repository cannot answer that, so those builds show no date.
+function lastUpdatedDate(source) {
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    if (git("rev-parse", "--is-shallow-repository") !== "false") return undefined;
+    const committedAt = git("log", "-1", "--format=%ct", "--", source);
+    return committedAt
+      ? new Date(Number(committedAt) * 1000).toISOString().slice(0, 10)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function loadPages() {
   const loaded = [];
   for (const page of sourcePages) {
@@ -1796,6 +1812,7 @@ async function loadPages() {
     loaded.push({
       ...page,
       body,
+      lastUpdated: lastUpdatedDate(page.source),
       title: parsed.data.title ?? extractTitle(body, page.source),
       description: parsed.data.description ?? "OpenCandle documentation.",
     });
@@ -1840,12 +1857,10 @@ async function copyStaticAssets() {
   await copyFile(join(root, "AGENTS.md"), join(outDir, "AGENTS.md"));
 }
 
-function renderLlmsTxt(pages, buildDate) {
+function renderLlmsTxt(pages) {
   return `# OpenCandle
 
 > Open source financial investigator for quotes, fundamentals, macro data, filings, options, sentiment, and portfolio workflows.
-
-Last updated: ${buildDate}
 
 ## Start here
 
@@ -1883,15 +1898,13 @@ ${pages.map((page) => `- [${page.title}](${absoluteUrl(page.output)}): ${page.de
 `;
 }
 
-function renderLlmsFullTxt(pages, buildDate) {
+function renderLlmsFullTxt(pages) {
   const sections = pages.map(
     (page) =>
       `# ${page.title}\n\nSource: ${absoluteUrl(page.output)}\n\n${rewriteMarkdownLinksForSite(page.body, page).trim()}`,
   );
 
   return `# OpenCandle Full Documentation
-
-Last updated: ${buildDate}
 
 OpenCandle is an open source financial research agent. It gathers evidence through explicit tools, records provider gaps, and then synthesizes answers from gathered evidence.
 
@@ -1925,26 +1938,25 @@ async function writeLegacyRedirects() {
   }
 }
 
-async function writeSiteMetadata(pages, buildDate) {
-  await writeFile(join(outDir, "llms.txt"), renderLlmsTxt(pages, buildDate));
-  await writeFile(join(outDir, "llms-full.txt"), renderLlmsFullTxt(pages, buildDate));
+async function writeSiteMetadata(pages) {
+  await writeFile(join(outDir, "llms.txt"), renderLlmsTxt(pages));
+  await writeFile(join(outDir, "llms-full.txt"), renderLlmsFullTxt(pages));
   await writeFile(
     join(outDir, "robots.txt"),
     `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`,
   );
   await writeFile(
     join(outDir, "sitemap.xml"),
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${siteUrl}/</loc><lastmod>${buildDate}</lastmod></url>\n${pages
-      .map((page) => page.output)
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${siteUrl}/</loc></url>\n${pages
       .map(
-        (output) => `  <url><loc>${siteUrl}/${output}</loc><lastmod>${buildDate}</lastmod></url>`,
+        ({ output, lastUpdated }) =>
+          `  <url><loc>${siteUrl}/${output}</loc>${lastUpdated ? `<lastmod>${lastUpdated}</lastmod>` : ""}</url>`,
       )
       .join("\n")}\n</urlset>\n`,
   );
 }
 
 async function build() {
-  const buildDate = new Date().toISOString().slice(0, 10);
   const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   await loadManifest();
   await copyStaticAssets();
@@ -1952,11 +1964,8 @@ async function build() {
   const loaded = await loadPages();
   sitePages = loaded;
 
-  await writeFile(
-    join(outDir, "index.html"),
-    renderDocument(<HomePage buildDate={buildDate} version={version} />),
-  );
-  await writeSiteMetadata(loaded, buildDate);
+  await writeFile(join(outDir, "index.html"), renderDocument(<HomePage version={version} />));
+  await writeSiteMetadata(loaded);
   await writeLegacyRedirects();
 
   for (const page of loaded) {
@@ -1965,9 +1974,7 @@ async function build() {
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(
       filePath,
-      renderDocument(
-        <DocsPage page={page} content={html} headings={headings} buildDate={buildDate} />,
-      ),
+      renderDocument(<DocsPage page={page} content={html} headings={headings} />),
     );
   }
 

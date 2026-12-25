@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { access, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -97,6 +98,55 @@ describe("public site build contract", () => {
     expect(docsHtml).not.toContain('type="text/markdown"');
     expect(sitemap).not.toContain(".md");
     await expect(access(join(root, "website/dist/docs/index.md"))).rejects.toThrow();
+  });
+
+  it("dates each docs page by its last source commit, never by the build", async () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, TZ: "UTC" },
+      }).trim();
+    // A shallow checkout cannot tell when a file last changed, so no date is shown.
+    const shallow = git("rev-parse", "--is-shallow-repository") === "true";
+    const sitemap = await readFile(join(root, "website/dist/sitemap.xml"), "utf8");
+
+    for (const [source, output] of [
+      ["SECURITY.md", "docs/security.html"],
+      ["CONTRIBUTING.md", "docs/contributing.html"],
+      ["docs/tui.md", "docs/tui.html"],
+    ]) {
+      const changed = shallow
+        ? undefined
+        : git("log", "-1", "--format=%cd", "--date=format-local:%Y-%m-%d", "--", source);
+      const html = await readFile(join(root, "website/dist", output), "utf8");
+      const { document } = new JSDOM(html).window;
+      const article = JSON.parse(
+        document.querySelector('script[type="application/ld+json"]')?.textContent ?? "{}",
+      );
+      const lastmod = sitemap.match(
+        new RegExp(`/${output}</loc>(?:<lastmod>([^<]*)</lastmod>)?</url>`),
+      );
+
+      expect(document.querySelector("article time")?.textContent, source).toBe(changed);
+      expect(article.dateModified, source).toBe(changed);
+      expect(article.datePublished, source).toBeUndefined();
+      expect(lastmod, source).not.toBeNull();
+      expect(lastmod?.[1], source).toBe(changed);
+    }
+
+    // Nothing records when these change, so they carry no date at all.
+    const home = await readFile(join(root, "website/dist/index.html"), "utf8");
+    expect(home).not.toContain("dateModified");
+    expect(sitemap).toContain("<url><loc>https://opencandle.app/</loc></url>");
+    for (const file of ["llms.txt", "llms-full.txt"]) {
+      const text = await readFile(join(root, "website/dist", file), "utf8");
+      expect(text, file).not.toMatch(/^Last updated:/m);
+    }
+
+    // The deploy needs full history to read those commit dates.
+    const pages = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
+    expect(pages).toMatch(/actions\/checkout@v\d+\s+with:\s+(?:#.*\s+)?fetch-depth: 0/);
   });
 
   it("advertises exactly one canonical URL per page and links only to those URLs", async () => {
