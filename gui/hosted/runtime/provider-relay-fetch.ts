@@ -88,7 +88,7 @@ export async function fetchHostedRuntimeAuthorization(options: {
     serialized = await readBoundedText(response, 4_096, controller.signal);
     if (!response.ok) {
       throw new Error(
-        `Hosted provider relay authorization failed (${response.status}: ${semanticRelayError(serialized)})`,
+        `Hosted provider relay authorization failed (${response.status}: ${relayErrorCode(serialized, "authorization_rejected")})`,
       );
     }
     if (controller.signal.aborted) {
@@ -102,16 +102,7 @@ export async function fetchHostedRuntimeAuthorization(options: {
   } finally {
     clearTimeout(timeout);
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(serialized);
-  } catch {
-    throw new Error("Hosted provider relay returned invalid authorization");
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Hosted provider relay returned invalid authorization");
-  }
-  const value = parsed as Record<string, unknown>;
+  const value = parseRelayObject(serialized, "Hosted provider relay returned invalid authorization");
   if (
     value.version !== RELAY_CONTRACT_VERSION ||
     typeof value.token !== "string" ||
@@ -124,24 +115,6 @@ export async function fetchHostedRuntimeAuthorization(options: {
     throw new Error("Hosted provider relay returned invalid authorization");
   }
   return { token: value.token, expiresAt: value.expiresAt };
-}
-
-function semanticRelayError(serialized: string): string {
-  try {
-    const value = JSON.parse(serialized) as unknown;
-    if (
-      value &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      typeof (value as Record<string, unknown>).error === "string" &&
-      /^[a-z0-9_]{1,80}$/u.test((value as Record<string, string>).error)
-    ) {
-      return (value as Record<string, string>).error;
-    }
-  } catch {
-    // Fall through to the generic bounded reason.
-  }
-  return "authorization_rejected";
 }
 
 export function createHostedRuntimeTokenManager(options: {
@@ -256,16 +229,7 @@ export async function fetchHostedRelayManifest(options: {
   } finally {
     clearTimeout(timeout);
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(serialized);
-  } catch {
-    throw new Error("Hosted provider relay returned an invalid manifest");
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Hosted provider relay returned an invalid manifest");
-  }
-  const value = parsed as Record<string, unknown>;
+  const value = parseRelayObject(serialized, "Hosted provider relay returned an invalid manifest");
   if (
     value.version !== RELAY_CONTRACT_VERSION ||
     !Array.isArray(value.providers) ||
@@ -297,10 +261,6 @@ export function createHostedProviderFetch(options: HostedProviderFetchOptions): 
         throw new Error(`${label} model relay is unavailable or incompatible`);
       }
       const request = new Request(input, init);
-      const relayEndpoint = new URL(options.relayUrl);
-      relayEndpoint.pathname = MODEL_RELAY_PATH;
-      relayEndpoint.search = "";
-      relayEndpoint.hash = "";
       const headers = new Headers(request.headers);
       headers.set(MODEL_RELAY_HEADERS.client, options.clientId);
       const runtimeToken = await options.getRuntimeToken?.();
@@ -309,7 +269,7 @@ export function createHostedProviderFetch(options: HostedProviderFetchOptions): 
       headers.set(MODEL_RELAY_HEADERS.upstreamMethod, request.method);
       headers.set(MODEL_RELAY_HEADERS.upstreamUrl, request.url);
       const body = request.body ? await request.arrayBuffer() : undefined;
-      return fetchImpl(relayEndpoint, {
+      return fetchImpl(relayEndpoint(options.relayUrl, MODEL_RELAY_PATH), {
         method: "POST",
         headers,
         ...(body?.byteLength ? { body } : {}),
@@ -356,7 +316,7 @@ export function createHostedProviderFetch(options: HostedProviderFetchOptions): 
 
     const serialized = await readBoundedText(relayResponse, MAX_RELAY_ENVELOPE_BYTES);
     if (!relayResponse.ok) {
-      throw new Error(`Hosted provider relay failed: ${relayErrorCode(serialized)}`);
+      throw new Error(`Hosted provider relay failed: ${relayErrorCode(serialized, "relay_unavailable")}`);
     }
     const response = parseRelayResponse(serialized);
     const bytes = decodeBase64(response.bodyBase64);
@@ -484,6 +444,17 @@ async function readBoundedText(
   return new TextDecoder().decode(bytes);
 }
 
+function parseRelayObject(serialized: string, message: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(serialized);
+  } catch {
+    throw new Error(message);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(message);
+  return parsed as Record<string, unknown>;
+}
+
 function parseRelayResponse(serialized: string): RelayResponseEnvelope {
   let parsed: unknown;
   try {
@@ -534,7 +505,7 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   );
 }
 
-function relayErrorCode(serialized: string): string {
+function relayErrorCode(serialized: string, fallback: string): string {
   try {
     const parsed = JSON.parse(serialized) as { error?: unknown };
     if (typeof parsed.error === "string" && /^[a-z0-9_]{1,80}$/.test(parsed.error)) {
@@ -543,7 +514,7 @@ function relayErrorCode(serialized: string): string {
   } catch {
     // Return a generic code without reflecting the relay body.
   }
-  return "relay_unavailable";
+  return fallback;
 }
 
 function encodeBase64(bytes: Uint8Array): string {

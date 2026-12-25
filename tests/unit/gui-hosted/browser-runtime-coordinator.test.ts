@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBrowserRuntimeCoordinator } from "../../../gui/hosted/src/runtime/browser-runtime-coordinator.js";
+import { createBrowserRuntimeHost } from "../../../gui/hosted/src/runtime/browser-runtime-host.js";
 
 class FakeBroadcastChannel {
   static channels = new Map<string, Set<FakeBroadcastChannel>>();
@@ -60,13 +61,60 @@ class FakeLockManager {
   }
 }
 
-function createStorage() {
-  const values = new Map<string, string>();
+function createStorage(entries: Record<string, string> = {}) {
+  const values = new Map<string, string>(Object.entries(entries));
   return {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => values.set(key, value),
     removeItem: (key: string) => values.delete(key),
   };
+}
+
+const CREDENTIAL_KEY = "opencandle.hosted.credentials.v1";
+
+function sessionCredential(apiKey: string) {
+  return JSON.stringify({
+    version: 2,
+    credentials: { openai: { apiKey, storageMode: "session" } },
+  });
+}
+
+/** The real host, which reads credentials itself, without booting a WebContainer. */
+function credentialHost(
+  storage: ReturnType<typeof createStorage>,
+  sessionStorage: ReturnType<typeof createStorage>,
+) {
+  return Object.assign(createBrowserRuntimeHost({ storage, sessionStorage, dataStore: {} }), {
+    prewarm: vi.fn(),
+    request: vi.fn(async () => ({})),
+    dispose: vi.fn(),
+  });
+}
+
+/** Two tabs share localStorage and the writer lock but not sessionStorage. */
+async function openCredentialTabs(
+  writerSessionStorage: ReturnType<typeof createStorage>,
+  followerSessionStorage: ReturnType<typeof createStorage>,
+) {
+  const locks = new FakeLockManager();
+  const storage = createStorage();
+  const open = async (sessionStorage: ReturnType<typeof createStorage>) => {
+    const tab = createBrowserRuntimeCoordinator({
+      createHost: () => credentialHost(storage, sessionStorage),
+      lockManager: locks,
+      channelFactory: (name: string) => new FakeBroadcastChannel(name),
+      storage,
+      sessionStorage,
+    });
+    await tab.ready();
+    await settle();
+    return tab;
+  };
+  const writer = await open(writerSessionStorage);
+  const follower = await open(followerSessionStorage);
+  expect(writer.getRole()).toBe("writer");
+  expect(follower.getRole()).toBe("follower");
+  return { writer, follower };
 }
 
 async function settle() {
@@ -272,40 +320,17 @@ describe("browser runtime coordinator", () => {
 
   it("does not hand a session-only credential to an independently opened follower", async () => {
     FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const credential = {
-      version: 1,
-      provider: "openai",
-      modelId: "gpt-4.1-mini",
-      apiKey: "session-only-key",
-      storageMode: "session",
-    };
-    const createHost = vi.fn((options: { sessionCredential?: typeof credential } = {}) => ({
-      request: vi.fn(),
-      handleCommand: vi.fn(),
-      getSessionCredential: () =>
-        options.sessionCredential ?? (createHost.mock.calls.length === 1 ? credential : null),
-      dispose: vi.fn(),
-    }));
-    const options = {
-      createHost,
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    await settle();
-    const writer = first.getRole() === "writer" ? first : second;
-    const follower = writer === first ? second : first;
+    const { writer, follower } = await openCredentialTabs(
+      createStorage({ [CREDENTIAL_KEY]: sessionCredential("session-only-key") }),
+      createStorage(),
+    );
+    expect(writer.getModelSetup().requirement).toBe("ready");
 
     await writer.dispose();
     await settle();
 
     expect(follower.getRole()).toBe("writer");
-    expect(createHost).toHaveBeenLastCalledWith({ sessionCredential: null });
+    expect(follower.getModelSetup().requirement).toBe("api_key");
     expect(JSON.stringify(FakeBroadcastChannel.messages)).not.toContain("session-only-key");
     await follower.dispose();
   });
@@ -318,17 +343,12 @@ describe("browser runtime coordinator", () => {
       createHost: () => ({
         request: vi.fn(),
         handleCommand: vi.fn(),
-        getSessionCredential: () => ({
-          version: 2,
-          credentials: {
-            openai: { apiKey: "session-only-key", storageMode: "session" },
-          },
-        }),
         dispose: vi.fn(),
       }),
       lockManager: locks,
       channelFactory: (name: string) => new FakeBroadcastChannel(name),
       storage,
+      sessionStorage: createStorage({ [CREDENTIAL_KEY]: sessionCredential("session-only-key") }),
     };
     const writer = createBrowserRuntimeCoordinator(options);
     await writer.ready();
@@ -481,96 +501,46 @@ describe("browser runtime coordinator", () => {
 
   it("uses only the promoted tab's own session credential", async () => {
     FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const followerSessionStorage = createStorage();
-    followerSessionStorage.setItem(
-      "opencandle.hosted.credentials.v1",
-      JSON.stringify({
-        version: 2,
-        credentials: {
-          openai: { apiKey: "stale-session-key", storageMode: "session" },
-        },
-      }),
+    const { writer, follower } = await openCredentialTabs(
+      createStorage(),
+      createStorage({ [CREDENTIAL_KEY]: sessionCredential("own-session-key") }),
     );
-    const createHost = vi.fn((options = {}) => ({
-      request: vi.fn(),
-      handleCommand: vi.fn(),
-      getSessionCredential: () => null,
-      dispose: vi.fn(),
-      options,
-    }));
-    const sharedOptions = {
-      createHost,
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-    };
-    const writer = createBrowserRuntimeCoordinator({
-      ...sharedOptions,
-      sessionStorage: createStorage(),
-    });
-    await writer.ready();
-    const follower = createBrowserRuntimeCoordinator({
-      ...sharedOptions,
-      sessionStorage: followerSessionStorage,
-    });
-    await follower.ready();
-    await settle();
+    expect(writer.getModelSetup().requirement).toBe("api_key");
 
-    expect(follower.getRole()).toBe("follower");
     await writer.dispose();
     await settle();
-    expect(follower.getRole()).toBe("writer");
-    expect(createHost).toHaveBeenLastCalledWith({
-      sessionCredential: {
-        version: 2,
-        credentials: {
-          openai: { apiKey: "stale-session-key", storageMode: "session" },
-        },
-      },
-    });
 
+    expect(follower.getRole()).toBe("writer");
+    expect(follower.host.readModelCredentials().openai.apiKey).toBe("own-session-key");
     await follower.dispose();
   });
 
   it("uses a session key replaced since page load when a tab retakes the writer role", async () => {
     FakeBroadcastChannel.channels.clear();
-    const key = "opencandle.hosted.credentials.v1";
-    const credential = (apiKey: string) => ({
-      version: 2,
-      credentials: { openai: { apiKey, storageMode: "session" } },
-    });
-    const sessionStorage = createStorage();
-    sessionStorage.setItem(key, JSON.stringify(credential("first-key")));
-    const createHost = vi.fn((_options: unknown) => ({
-      request: vi.fn(async () => ({ sessionId: "session-1", sessions: [], snapshot: {} })),
-      handleCommand: vi.fn(),
-      dispose: vi.fn(),
-    }));
+    const storage = createStorage();
+    const sessionStorage = createStorage({ [CREDENTIAL_KEY]: sessionCredential("first-key") });
+    const createHost = vi.fn(() => credentialHost(storage, sessionStorage));
     const coordinator = createBrowserRuntimeCoordinator({
       createHost,
       lockManager: new FakeLockManager(),
       channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage: createStorage(),
+      storage,
       sessionStorage,
     });
     await coordinator.ready();
-    expect(createHost).toHaveBeenLastCalledWith({ sessionCredential: credential("first-key") });
+    expect(coordinator.host.readModelCredentials().openai.apiKey).toBe("first-key");
 
     // The host saved a replacement, then another tab asked for the writer role.
-    sessionStorage.setItem(key, JSON.stringify(credential("replacement-key")));
+    sessionStorage.setItem(CREDENTIAL_KEY, sessionCredential("replacement-key"));
     coordinator.releaseWriter?.();
     await vi.waitFor(() => expect(createHost).toHaveBeenCalledTimes(2));
-    expect(createHost).toHaveBeenLastCalledWith({
-      sessionCredential: credential("replacement-key"),
-    });
+    expect(coordinator.host.readModelCredentials().openai.apiKey).toBe("replacement-key");
 
     // A key saved as persistent leaves nothing in session storage to restore.
-    sessionStorage.removeItem(key);
+    sessionStorage.removeItem(CREDENTIAL_KEY);
     coordinator.releaseWriter?.();
     await vi.waitFor(() => expect(createHost).toHaveBeenCalledTimes(3));
-    expect(createHost).toHaveBeenLastCalledWith({ sessionCredential: null });
+    expect(coordinator.host.readModelCredentials()).toEqual({});
     await coordinator.dispose();
   });
 

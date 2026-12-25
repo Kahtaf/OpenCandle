@@ -11,7 +11,6 @@ import {
 import {
   buildMarketQuoteSnapshot,
   buildMarketIndicesSnapshot,
-  buildUnavailableMarketQuoteSnapshot,
   type MarketQuoteState,
 } from "../../shared/market-quote-snapshot.js";
 
@@ -88,11 +87,4 @@ export function buildHostedMarketQuoteSnapshot(state: MarketQuoteState, dependen
     fetchQuote: fetchQuoteSnapshot,
     ...dependencies,
   });
-}
-
-export function buildHostedUnavailableMarketQuoteSnapshot(
-  state: MarketQuoteState,
-  reason: string,
-) {
-  return buildUnavailableMarketQuoteSnapshot(state, reason);
 }

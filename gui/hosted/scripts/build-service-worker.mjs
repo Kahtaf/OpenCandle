@@ -15,9 +15,7 @@ const shellFiles = assetFiles
       !path.endsWith("/sw.js") && !path.startsWith("/runtime/") && path !== "/_headers",
   )
   .sort((left, right) => left.publicPath.localeCompare(right.publicPath));
-const assets = shellFiles
-  .map(({ publicPath }) => publicPath)
-  .sort();
+const assets = shellFiles.map(({ publicPath }) => publicPath);
 if (!assets.includes("/index.html")) throw new Error("Hosted build is missing index.html");
 const fingerprintInput = await Promise.all(
   shellFiles.map(async ({ path, publicPath }) => [
