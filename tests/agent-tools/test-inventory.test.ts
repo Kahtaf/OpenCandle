@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -375,6 +375,26 @@ describe("route registry shape", () => {
     // The live canary script itself stays inventoried.
     expect(e2e?.staticExclude).not.toContain("tests/e2e/provider-release-smoke.ts");
     expect(e2e?.liveCommands).toContain("test:providers:release");
+  });
+
+  it("inventories exactly the standalone e2e runners and commands in package.json", () => {
+    const e2e = STATIC_ROUTES.find((route) => route.id === "e2e");
+    const { scripts } = JSON.parse(readFileSync(resolve("package.json"), "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    const runners = (command: string) =>
+      [...command.matchAll(/\btsx (tests\/e2e\/\S+\.ts)/g)].map((match) => match[1]);
+    const inventoried = readdirSync(resolve("tests/e2e"))
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => `tests/e2e/${name}`)
+      .filter((file) => !e2e?.staticExclude?.includes(file));
+
+    expect(inventoried.sort()).toEqual(Object.values(scripts).flatMap(runners).sort());
+    expect([...(e2e?.manualCommands ?? []), ...(e2e?.liveCommands ?? [])].sort()).toEqual(
+      Object.keys(scripts)
+        .filter((name) => runners(scripts[name]).length > 0)
+        .sort(),
+    );
   });
 
   it("distinguishes hosted deterministic from hosted live and never gates the relay live smoke", () => {
