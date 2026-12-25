@@ -239,10 +239,10 @@
       "expectedFileCount": 30,
       "missingFiles": [],
       "totals": {
-        "lines": [1911, 2324],
-        "functions": [397, 474],
+        "lines": [1901, 2314],
+        "functions": [391, 468],
         "branches": [1517, 1994],
-        "statements": [2116, 2627]
+        "statements": [2105, 2616]
       },
       "files": {
         "gui/server/automation-heartbeat.ts": [29, 30, 8, 9, 17, 21, 32, 34],
@@ -254,7 +254,7 @@
         "gui/server/invoke-tool.ts": [114, 125, 20, 20, 112, 143, 125, 142],
         "gui/server/local-session-coordinator.ts": [39, 39, 8, 8, 20, 21, 42, 42],
         "gui/server/market-indices-snapshot-store.ts": [30, 30, 11, 11, 18, 20, 36, 36],
-        "gui/server/market-state-api.ts": [96, 97, 28, 29, 64, 73, 108, 113],
+        "gui/server/market-state-api.ts": [86, 87, 22, 23, 64, 73, 97, 102],
         "gui/server/model-setup.ts": [130, 149, 28, 30, 89, 124, 139, 168],
         "gui/server/preferences-api.ts": [21, 21, 8, 8, 9, 10, 23, 23],
         "gui/server/private-api-access.ts": [23, 25, 5, 5, 30, 34, 29, 31],
@@ -279,13 +279,13 @@
     },
     "gui-shared": {
       "measured": true,
-      "expectedFileCount": 12,
+      "expectedFileCount": 13,
       "missingFiles": [],
       "totals": {
-        "lines": [495, 534],
-        "functions": [107, 111],
+        "lines": [505, 544],
+        "functions": [114, 118],
         "branches": [416, 502],
-        "statements": [551, 605]
+        "statements": [562, 616]
       },
       "files": {
         "gui/shared/ask-user-bridge.ts": [39, 39, 14, 14, 16, 18, 47, 47],
@@ -297,6 +297,7 @@
         "gui/shared/invoke-tool-from-ui.ts": [18, 18, 2, 2, 9, 9, 18, 18],
         "gui/shared/live-chat-event-adapter.ts": [89, 94, 16, 16, 71, 80, 98, 105],
         "gui/shared/market-quote-snapshot.ts": [58, 58, 27, 27, 48, 52, 67, 67],
+        "gui/shared/market-state-snapshot.ts": [10, 10, 7, 7, 0, 0, 11, 11],
         "gui/shared/ticker-line.ts": [94, 110, 13, 16, 87, 108, 106, 126],
         "gui/shared/tool-argument-validation.ts": [4, 4, 2, 2, 4, 6, 5, 5],
         "gui/shared/tool-output.ts": [8, 8, 3, 3, 21, 26, 8, 8]
@@ -528,16 +529,16 @@
       "expectedFileCount": 26,
       "missingFiles": [],
       "totals": {
-        "lines": [2124, 2920],
-        "functions": [421, 558],
-        "branches": [1545, 2493],
-        "statements": [2258, 3225]
+        "lines": [2112, 2671],
+        "functions": [425, 526],
+        "branches": [1525, 2270],
+        "statements": [2250, 2962]
       },
       "files": {
-        "gui/hosted/runtime/browser-hosted-gui-runtime.ts": [453, 503, 99, 111, 201, 284, 475, 549],
+        "gui/hosted/runtime/browser-hosted-gui-runtime.ts": [430, 464, 95, 101, 188, 256, 451, 507],
         "gui/hosted/runtime/browser-model-runtime.ts": [6, 6, 2, 2, 2, 2, 8, 8],
-        "gui/hosted/runtime/browser-pi-session.ts": [89, 108, 19, 24, 69, 101, 96, 121],
-        "gui/hosted/runtime/hosted-market-data-api.ts": [20, 29, 6, 9, 28, 38, 21, 33],
+        "gui/hosted/runtime/browser-pi-session.ts": [81, 89, 19, 22, 65, 83, 89, 100],
+        "gui/hosted/runtime/hosted-market-data-api.ts": [19, 28, 5, 8, 28, 38, 20, 32],
         "gui/hosted/runtime/hosted-tool-composition.ts": [4, 4, 2, 2, 0, 0, 4, 4],
         "gui/hosted/runtime/node-child-process-browser.ts": [0, 7, 0, 1, 0, 0, 0, 7],
         "gui/hosted/runtime/open-url-browser.ts": [0, 1, 0, 1, 0, 0, 0, 1],
@@ -546,21 +547,21 @@
         "gui/hosted/runtime/pi-child-process-browser.ts": [0, 4, 0, 1, 0, 0, 0, 4],
         "gui/hosted/runtime/pi-coding-agent-browser.ts": [0, 0, 0, 0, 0, 0, 0, 0],
         "gui/hosted/runtime/pi-provider-catalog-browser.ts": [0, 4, 0, 4, 0, 0, 0, 4],
-        "gui/hosted/runtime/provider-relay-fetch.ts": [194, 223, 32, 35, 157, 203, 207, 241],
-        "gui/hosted/runtime/request-contract.ts": [38, 74, 4, 6, 48, 114, 41, 84],
+        "gui/hosted/runtime/provider-relay-fetch.ts": [188, 209, 34, 36, 151, 191, 201, 228],
+        "gui/hosted/runtime/request-contract.ts": [45, 74, 4, 6, 62, 116, 48, 84],
         "gui/hosted/runtime/safer-buffer-browser.ts": [0, 0, 0, 0, 0, 0, 0, 0],
-        "gui/hosted/runtime/server.ts": [0, 239, 0, 36, 0, 198, 0, 255],
+        "gui/hosted/runtime/server.ts": [85, 231, 15, 35, 54, 192, 87, 246],
         "gui/hosted/runtime/sqljs-webcontainer.ts": [0, 2, 0, 0, 0, 0, 0, 2],
         "gui/hosted/runtime/undici-browser.ts": [0, 11, 0, 7, 0, 13, 0, 13],
         "gui/hosted/src/hosted-data-actions.js": [26, 26, 6, 8, 15, 19, 30, 32],
         "gui/hosted/src/hosted-runtime-status.js": [15, 15, 2, 2, 31, 34, 20, 21],
         "gui/hosted/src/hosted-status-pill.jsx": [32, 33, 9, 10, 22, 32, 35, 38],
         "gui/hosted/src/main.jsx": [0, 8, 0, 1, 0, 6, 0, 9],
-        "gui/hosted/src/runtime/browser-data-store.js": [272, 316, 61, 67, 296, 349, 288, 348],
+        "gui/hosted/src/runtime/browser-data-store.js": [239, 281, 60, 66, 259, 308, 255, 313],
         "gui/hosted/src/runtime/browser-runtime-coordinator.js": [
-          388, 505, 75, 92, 277, 411, 413, 562
+          364, 396, 70, 79, 256, 326, 389, 445
         ],
-        "gui/hosted/src/runtime/browser-runtime-host.js": [575, 773, 101, 125, 387, 666, 606, 854],
+        "gui/hosted/src/runtime/browser-runtime-host.js": [566, 749, 99, 120, 380, 631, 599, 829],
         "gui/hosted/src/service-worker-registration.js": [15, 17, 4, 6, 11, 14, 17, 20]
       }
     },
@@ -594,13 +595,13 @@
       "expectedFileCount": 2,
       "missingFiles": [],
       "totals": {
-        "lines": [320, 345],
+        "lines": [317, 338],
         "functions": [66, 71],
-        "branches": [326, 379],
-        "statements": [347, 398]
+        "branches": [315, 365],
+        "statements": [344, 392]
       },
       "files": {
-        "workers/provider-relay/src/relay.ts": [320, 345, 66, 71, 326, 379, 347, 398],
+        "workers/provider-relay/src/relay.ts": [317, 338, 66, 71, 315, 365, 344, 392],
         "workers/provider-relay/src/worker.ts": [0, 0, 0, 0, 0, 0, 0, 0]
       }
     }
