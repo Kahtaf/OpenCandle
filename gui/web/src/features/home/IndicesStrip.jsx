@@ -1,12 +1,18 @@
 import { useMemo } from "react";
 import { MarketSparkline } from "../../components/market-sparkline.jsx";
 import { Skeleton } from "../../components/ui/skeleton.jsx";
-import { formatMoney, formatPercent } from "../../lib/financial-format.js";
+import { formatMoney } from "../../lib/financial-format.js";
 import { instrumentDisplayName } from "../../lib/instrument-display.js";
 import { cn } from "../../lib/utils.js";
 import { symbolPageHref } from "../../route-resolution.js";
 import { degradedQuoteBadge, quoteFreshnessTitle } from "../market-state/format.js";
-import { Badge, Panel, quoteFlashClass, useQuoteChangeFlash } from "../market-state/shared.jsx";
+import {
+  Badge,
+  Panel,
+  quoteFlashClass,
+  SignedPercent,
+  useQuoteChangeFlash,
+} from "../market-state/shared.jsx";
 
 const HEADING_ID = "home-indices-heading";
 const EMPTY_QUOTES = [];
@@ -77,7 +83,7 @@ export function IndicesStrip({
                     <div className="mt-1 tabular-nums text-base font-semibold text-foreground">
                       {formatMoney(quote.price, quote.currency)}
                     </div>
-                    <SignedPercent value={quote.changePercent} />
+                    <SignedPercent value={quote.changePercent} className="mt-0.5 block text-xs" />
                   </div>
                   <MarketSparkline
                     symbol={quote.symbol}
@@ -93,19 +99,5 @@ export function IndicesStrip({
         )}
       </Panel>
     </section>
-  );
-}
-
-function SignedPercent({ value }) {
-  if (!Number.isFinite(value)) return <span className="text-xs text-muted-foreground">—</span>;
-  return (
-    <div
-      className={cn(
-        "mt-0.5 tabular-nums text-xs font-medium",
-        value > 0 ? "text-success" : value < 0 ? "text-destructive" : "text-muted-foreground",
-      )}
-    >
-      {formatPercent(value, { decimals: 2, signed: true })}
-    </div>
   );
 }

@@ -11,7 +11,6 @@ export const DEFAULT_INSTRUMENT_SEARCH_DEBOUNCE_MS = 200;
 export function useInstrumentSearch({
   query,
   enabled = true,
-  minLength = 1,
   limit = 8,
   debounceMs = DEFAULT_INSTRUMENT_SEARCH_DEBOUNCE_MS,
   initialActiveIndex = 0,
@@ -28,12 +27,11 @@ export function useInstrumentSearch({
     state: searchState,
     query: trimmedQuery,
     enabled,
-    minLength,
     initialActiveIndex,
   });
 
   useEffect(() => {
-    if (!enabled || trimmedQuery.length < minLength) {
+    if (!enabled || !trimmedQuery) {
       return undefined;
     }
 
@@ -66,22 +64,11 @@ export function useInstrumentSearch({
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [debounceMs, enabled, initialActiveIndex, limit, minLength, trimmedQuery, transport]);
+  }, [debounceMs, enabled, initialActiveIndex, limit, trimmedQuery, transport]);
 
-  const setCandidates = useCallback(
-    (nextCandidates) => {
-      setSearchState((current) => ({
-        ...current,
-        query: trimmedQuery,
-        error: "",
-        candidates:
-          typeof nextCandidates === "function"
-            ? nextCandidates(current.candidates)
-            : nextCandidates,
-      }));
-    },
-    [trimmedQuery],
-  );
+  const clearCandidates = useCallback(() => {
+    setSearchState((current) => ({ ...current, query: trimmedQuery, error: "", candidates: [] }));
+  }, [trimmedQuery]);
   const setActiveIndex = useCallback((nextActiveIndex) => {
     setSearchState((current) => ({
       ...current,
@@ -95,7 +82,7 @@ export function useInstrumentSearch({
   return {
     candidates: resolved.candidates,
     error: enabled && searchState.query === trimmedQuery ? searchState.error : "",
-    setCandidates,
+    clearCandidates,
     activeIndex: resolved.activeIndex,
     setActiveIndex,
   };

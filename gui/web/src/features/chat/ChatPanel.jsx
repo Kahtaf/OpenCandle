@@ -32,7 +32,6 @@ import {
   markFirstRunOnboardingSeen,
   readFirstRunOnboardingSeen,
 } from "../onboarding/setup-dismissal.js";
-import { ToolResultCard } from "../renderers/ToolResultCard.jsx";
 import { toolMeta } from "../renderers/tool-icon.jsx";
 import { placeAskUserPrompts } from "./ask-user-placement.js";
 import { attachmentsForOptimisticMessage, attachmentsForRequest } from "./attachments.js";
@@ -1008,7 +1007,6 @@ function MessageRowContent({
         delivery={entry.delivery}
       />
     );
-  if (entry.type === "tool_result") return <ToolResultCard message={entry.message} />;
   if (entry.type === "assistant_message")
     return <AssistantMessage content={entry.content} knownSymbols={knownSymbols} />;
   return (

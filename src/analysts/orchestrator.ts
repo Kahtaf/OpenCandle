@@ -1,3 +1,4 @@
+import { isOrdinaryWord } from "../routing/entity-extractor.js";
 import type { WorkflowDefinition } from "../runtime/prompt-step.js";
 import { promptStep } from "../runtime/prompt-step.js";
 import type { AnalystOutput } from "../runtime/workflow-types.js";
@@ -219,7 +220,17 @@ export function buildComprehensiveAnalysisDefinition(symbol: string): WorkflowDe
   };
 }
 
-export function isAnalysisRequest(input: string): { match: boolean; symbol?: string } {
+/**
+ * Whether the input asks for the full analyst workflow on one symbol. A `$`, or
+ * capitals in an input not all in capitals, marks the word as a ticker. Any
+ * other word may be a company name ("apple"), so it comes back `unconfirmed`
+ * for the caller to look up, and an ordinary word ("this") is no request.
+ */
+export function isAnalysisRequest(input: string): {
+  match: boolean;
+  symbol?: string;
+  unconfirmed?: true;
+} {
   const patterns = [
     new RegExp(`^analyze\\s+${SYMBOL_CAPTURE}\\s*$`, "i"),
     new RegExp(`^full\\s+analysis\\s+(?:of\\s+)?${SYMBOL_CAPTURE}\\s*$`, "i"),
@@ -227,10 +238,14 @@ export function isAnalysisRequest(input: string): { match: boolean; symbol?: str
   ];
 
   for (const pattern of patterns) {
-    const match = input.match(pattern);
-    if (match) {
-      return { match: true, symbol: match[1].replace(/\$/g, "").toUpperCase() };
-    }
+    const word = input.match(pattern)?.[1];
+    if (word === undefined) continue;
+    const symbol = word.replace(/\$/g, "").toUpperCase();
+    const markedAsTicker =
+      word.startsWith("$") || (word === symbol && input !== input.toUpperCase());
+    if (markedAsTicker) return { match: true, symbol };
+    if (isOrdinaryWord(word)) return { match: false };
+    return { match: true, symbol, unconfirmed: true };
   }
 
   return { match: false };

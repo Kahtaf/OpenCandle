@@ -535,6 +535,26 @@ describe("planning layer", () => {
     expect(verbPut.policyCardId).not.toBe("options_strategy");
   });
 
+  it.each([
+    "What are puts, and how do they provide downside protection?",
+    "What are calls?",
+    "What is a put?",
+    "Explain puts",
+    "How do puts work?",
+  ])("gives the plain options question %j the options education policy", (text) => {
+    expect(buildPlanningEnvelope({ ...input, text }, minimalFallbackOutput([]))).toMatchObject({
+      taskFamily: "concept_explainer",
+      policyCardId: "concept_options_education",
+    });
+  });
+
+  it("does not read put or call as an option in other explanations", () => {
+    for (const text of ["Explain how to put money to work", "What is a margin call?"]) {
+      const planning = buildPlanningEnvelope({ ...input, text }, minimalFallbackOutput([]));
+      expect(planning.policyCardId).not.toBe("concept_options_education");
+    }
+  });
+
   it("does not route generic macro hedge prompts to options strategy", () => {
     const planning = buildPlanningEnvelope(
       {
@@ -783,6 +803,31 @@ describe("planning layer", () => {
     expect(planning.taskFamily).toBe("portfolio_review");
     expect(planning.policyCardId).toBe("portfolio_review");
     expect(planning.answerContractId).toBe("portfolio_review");
+  });
+
+  it.each(["401k", "401(k)"])("reviews an existing retirement account written as %s", (account) => {
+    const plan = (text: string, workflow: "portfolio_builder" | "general_finance_qa") =>
+      buildPlanningEnvelope(
+        { ...input, text },
+        {
+          ...compareOutput,
+          routeKind: "agent_task",
+          workflow,
+          entities: { symbols: [] },
+          tool_bundles: ["core_market"],
+        },
+      );
+
+    expect(
+      plan(
+        `I have about $150,000 in my ${account}, mostly in index funds. I'm worried about inflation. Should I diversify?`,
+        "portfolio_builder",
+      ),
+    ).toMatchObject({ taskFamily: "portfolio_review", behaviorMode: "replacement_active" });
+    expect(plan(`Is my ${account} too risky?`, "general_finance_qa")).toMatchObject({
+      taskFamily: "portfolio_review",
+      policyCardId: "portfolio_rebalance_review",
+    });
   });
 
   it("keeps explicit portfolio construction prompts on portfolio_build", () => {

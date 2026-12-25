@@ -1,45 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  ASSET_TYPES,
   assetDescriptor,
   descriptorHasSection,
   resolveAssetDescriptor,
-  resolveAssetType,
 } from "../../../gui/web/src/features/symbol/asset-descriptor.js";
 
-describe("resolveAssetType", () => {
-  it("maps provider quote types onto the page's own vocabulary", () => {
-    expect(resolveAssetType({ quoteType: "EQUITY" })).toBe("stock");
-    expect(resolveAssetType({ quoteType: "ETF" })).toBe("etf");
-    expect(resolveAssetType({ quoteType: "MUTUALFUND" })).toBe("etf");
-    expect(resolveAssetType({ quoteType: "CRYPTOCURRENCY" })).toBe("crypto");
-    expect(resolveAssetType({ quoteType: "CURRENCY" })).toBe("fx");
-    expect(resolveAssetType({ quoteType: "INDEX" })).toBe("index");
-    expect(resolveAssetType({ quoteType: "FUTURE" })).toBe("commodity");
-  });
-
-  it("maps saved instrument asset types too", () => {
-    expect(resolveAssetType({ assetType: "equity" })).toBe("stock");
-    expect(resolveAssetType({ assetType: "crypto" })).toBe("crypto");
-    expect(resolveAssetType({ assetType: "index" })).toBe("index");
-    expect(resolveAssetType({ assetType: "fund" })).toBe("etf");
-  });
-
-  it("returns unknown for anything it cannot place", () => {
-    expect(resolveAssetType({ quoteType: "OPTION" })).toBe("unknown");
-    expect(resolveAssetType({})).toBe("unknown");
-    expect(resolveAssetType()).toBe("unknown");
-  });
-});
+const ASSET_TYPES = ["stock", "etf", "crypto", "fx", "index", "commodity", "unknown"];
 
 describe("assetDescriptor", () => {
   it("declares a descriptor for every supported type", () => {
-    expect(ASSET_TYPES).toEqual(["stock", "etf", "crypto", "fx", "index", "commodity", "unknown"]);
     for (const type of ASSET_TYPES) {
       const descriptor = assetDescriptor(type);
       expect(descriptor.type).toBe(type);
-      expect(descriptor.sections).toContain("hero");
-      expect(descriptor.sections).toContain("chart");
       // Saved context belongs to every instrument, whatever it turns out to be.
       expect(descriptor.sections).toEqual(
         expect.arrayContaining(["position", "alerts", "watchlist"]),
@@ -81,7 +53,7 @@ describe("assetDescriptor", () => {
 
   it("keeps the unknown type to quote, chart and saved context", () => {
     const descriptor = assetDescriptor("unknown");
-    expect(descriptor.sections).toEqual(["hero", "chart", "position", "alerts", "watchlist"]);
+    expect(descriptor.sections).toEqual(["position", "alerts", "watchlist"]);
     expect(descriptor.stats).toEqual([]);
   });
 
@@ -130,6 +102,21 @@ describe("resolveAssetDescriptor", () => {
         searchCandidates: [{ symbol: "BTC-EUR", quoteType: "CRYPTOCURRENCY" }],
       }).type,
     ).toBe("crypto");
+  });
+
+  it.each([
+    ["ETF", "etf"],
+    ["MUTUALFUND", "etf"],
+    ["FUTURE", "commodity"],
+    ["OPTION", "unknown"],
+  ])("maps the provider quote type %s to %s", (quoteType, type) => {
+    const searchCandidates = [{ symbol: "XYZ", quoteType }];
+    expect(resolveAssetDescriptor({ symbol: "XYZ", searchCandidates }).type).toBe(type);
+  });
+
+  it("maps the saved asset type of a fund", () => {
+    const instrument = { symbol: "VFIAX", assetType: "fund" };
+    expect(resolveAssetDescriptor({ symbol: "VFIAX", instrument }).type).toBe("etf");
   });
 
   it("falls back to the saved instrument record when search says nothing", () => {

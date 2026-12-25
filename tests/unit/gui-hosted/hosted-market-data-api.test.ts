@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildHostedMarketQuoteSnapshot,
-  buildHostedUnavailableMarketQuoteSnapshot,
   getHostedInstrumentHistorySnapshot,
 } from "../../../gui/hosted/runtime/hosted-market-data-api.js";
 import { getInstrumentQuoteSnapshot } from "../../../gui/shared/market-data.js";
+import { buildUnavailableMarketQuoteSnapshot } from "../../../gui/shared/market-quote-snapshot.js";
 import { cache } from "../../../src/infra/cache.js";
 import { getHistory, getQuote } from "../../../src/providers/yahoo-finance.js";
 
@@ -433,7 +433,7 @@ describe("hosted market data API", () => {
   });
 
   it("preserves saved watchlist and portfolio rows when the relay is unavailable", () => {
-    const snapshot = buildHostedUnavailableMarketQuoteSnapshot(
+    const snapshot = buildUnavailableMarketQuoteSnapshot(
       {
         portfolios: [{ id: 2, name: "Default", isDefault: true, baseCurrency: "CAD" }],
         watchlist: [{ id: 3, instrumentId: 4, symbol: "AAPL", assetType: "equity" }],

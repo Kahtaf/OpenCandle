@@ -6,8 +6,7 @@
 
 export const FIELD_OVERRIDES = {};
 
-// Tool name → primary domain label, matching gui/server/tool-metadata.ts
-// inferDomain(); kept here for quick access without round-tripping.
+// Keys match inferToolDomain in gui/shared/catalog-metadata.ts; their order is the display order.
 export const DOMAIN_LABELS = {
   market: "Market",
   fundamentals: "Fundamentals",

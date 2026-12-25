@@ -46,8 +46,6 @@ import { ReportScheduleForm } from "./report-schedule-form.jsx";
 import { StatusBand } from "./shared.jsx";
 import { WatchlistPage } from "./WatchlistPage.jsx";
 
-export { nextStateTabIndex, StateTabs } from "./shared.jsx";
-
 const PAGE_META = {
   watchlists: {
     title: "Watchlists",
@@ -81,7 +79,7 @@ const UNSUPPORTED_MUTATION_FALLBACK_MESSAGE =
   "Market-state mutations require acknowledged tool invocation support. Reconnect the GUI and try again.";
 
 /** Why a mutation saved nothing and is waiting for a choice, or null when it was saved. */
-export function mutationNeedsInputMessage(response) {
+function mutationNeedsInputMessage(response) {
   const acknowledged = response?.result ?? response;
   const payload = acknowledged?.result?.content ? acknowledged.result : acknowledged;
   if (!toolOutcomeNeedsInput(payload)) return null;
@@ -209,20 +207,16 @@ export function MarketStatePage({
 
   const openPanel = (type, data) => {
     panelOpenerRef.current =
-      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPanel({ type, data });
   };
   const closePanel = () => {
     const opener = panelOpenerRef.current;
     setPanel(null);
     panelOpenerRef.current = null;
-    if (typeof window !== "undefined") {
-      window.setTimeout(() => {
-        if (opener?.isConnected) opener.focus();
-      }, 0);
-    }
+    window.setTimeout(() => {
+      if (opener?.isConnected) opener.focus();
+    }, 0);
   };
 
   const primaryAction = () => {
@@ -235,6 +229,16 @@ export function MarketStatePage({
   const secondaryAction = () => {
     if (activeId === "alerts") invokeTool("manage_alerts", { action: "check" });
   };
+  const renderPageHeader = (tabs) => (
+    <PageHeader
+      meta={active}
+      loading={loading}
+      readOnly={readOnly || mutationPending}
+      onPrimary={primaryAction}
+      onSecondary={secondaryAction}
+      tabs={tabs}
+    />
+  );
 
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
@@ -252,15 +256,7 @@ export function MarketStatePage({
             fillsHeight && "xl:h-full xl:min-h-0",
           )}
         >
-          {activeId !== "watchlists" && activeId !== "portfolios" ? (
-            <PageHeader
-              meta={active}
-              loading={loading}
-              readOnly={readOnly || mutationPending}
-              onPrimary={primaryAction}
-              onSecondary={active.secondaryLabel ? secondaryAction : undefined}
-            />
-          ) : null}
+          {fillsHeight ? null : renderPageHeader()}
           {error ? <StatusBand tone="error">{error}</StatusBand> : null}
           {mutationPending ? (
             <StatusBand>
@@ -280,15 +276,7 @@ export function MarketStatePage({
                 openPanel={openPanel}
                 invokeTool={invokeTool}
                 navigate={navigate}
-                renderPageHeader={(tabs) => (
-                  <PageHeader
-                    meta={active}
-                    loading={loading}
-                    readOnly={readOnly || mutationPending}
-                    onPrimary={primaryAction}
-                    tabs={tabs}
-                  />
-                )}
+                renderPageHeader={renderPageHeader}
               />
             ) : null}
             {activeId === "portfolios" ? (
@@ -301,15 +289,7 @@ export function MarketStatePage({
                 openPanel={openPanel}
                 invokeTool={invokeTool}
                 navigate={navigate}
-                renderPageHeader={(tabs) => (
-                  <PageHeader
-                    meta={active}
-                    loading={loading}
-                    readOnly={readOnly || mutationPending}
-                    onPrimary={primaryAction}
-                    tabs={tabs}
-                  />
-                )}
+                renderPageHeader={renderPageHeader}
               />
             ) : null}
             {activeId === "alerts" ? (
@@ -393,19 +373,22 @@ export function PanelContent({ state, panel, readOnly, invokeTool, closePanel, n
   const alert = panel.data?.alert;
   const watchlist = panel.data?.watchlist;
   const portfolio = panel.data?.portfolio;
+  const saveAndClose = async (tool, args) => {
+    const saved = await invokeTool(tool, args);
+    if (saved) closePanel();
+    return saved;
+  };
 
   if (panel.type === "watchlist-create") {
     return (
       <WatchlistCreateForm
         disabled={readOnly}
-        onSubmit={async (values) => {
-          const saved = await invokeTool("manage_watchlist", {
+        onSubmit={(values) =>
+          saveAndClose("manage_watchlist", {
             action: "create",
             watchlist_name: values.name,
-          });
-          if (saved) closePanel();
-          return saved;
-        }}
+          })
+        }
       />
     );
   }
@@ -416,16 +399,13 @@ export function PanelContent({ state, panel, readOnly, invokeTool, closePanel, n
         key={`${panel.type}:${watchlist?.id ?? "default"}`}
         disabled={readOnly}
         navigate={navigate}
-        onSubmit={async (values) => {
-          const saved = await invokeTool("manage_watchlist", {
+        onSubmit={(values) =>
+          saveAndClose("manage_watchlist", {
             action: "add",
-            symbol: values.symbol,
-            ...(values.unverifiedExact ? { unverified_exact_symbol: true } : {}),
+            ...instrumentArgs(values.symbol, values.unverifiedExact),
             watchlist_name: watchlist?.name,
-          });
-          if (saved) closePanel();
-          return saved;
-        }}
+          })
+        }
       />
     );
   }
@@ -439,23 +419,19 @@ export function PanelContent({ state, panel, readOnly, invokeTool, closePanel, n
         key={`${panel.type}:${watchlist.id}`}
         disabled={readOnly}
         watchlist={watchlist}
-        onSubmit={async (values) => {
-          const saved = await invokeTool("manage_watchlist", {
+        onSubmit={(values) =>
+          saveAndClose("manage_watchlist", {
             action: "rename",
             watchlist_name: watchlist.name,
             new_watchlist_name: values.name,
-          });
-          if (saved) closePanel();
-          return saved;
-        }}
-        onDelete={async () => {
-          const saved = await invokeTool("manage_watchlist", {
+          })
+        }
+        onDelete={() =>
+          saveAndClose("manage_watchlist", {
             action: "delete",
             watchlist_name: watchlist.name,
-          });
-          if (saved) closePanel();
-          return saved;
-        }}
+          })
+        }
       />
     );
   }
@@ -464,15 +440,13 @@ export function PanelContent({ state, panel, readOnly, invokeTool, closePanel, n
     return (
       <PortfolioCreateForm
         disabled={readOnly}
-        onSubmit={async (values) => {
-          const saved = await invokeTool("track_portfolio", {
+        onSubmit={(values) =>
+          saveAndClose("track_portfolio", {
             action: "create",
             portfolio_name: values.name,
             base_currency: values.base_currency,
-          });
-          if (saved) closePanel();
-          return saved;
-        }}
+          })
+        }
       />
     );
   }
@@ -487,29 +461,25 @@ export function PanelContent({ state, panel, readOnly, invokeTool, closePanel, n
           key={`${panel.type}:${portfolio.id}`}
           disabled={readOnly}
           portfolio={portfolio}
-          onSubmit={async (values) => {
-            const saved = await invokeTool("track_portfolio", {
+          onSubmit={(values) =>
+            saveAndClose("track_portfolio", {
               action: "rename",
               portfolio_name: portfolio.name,
               new_portfolio_name: values.name,
-            });
-            if (saved) closePanel();
-            return saved;
-          }}
+            })
+          }
         />
         <PortfolioCurrencyForm
           key={`currency:${portfolio.id}:${portfolio.baseCurrency}`}
           disabled={readOnly}
           portfolio={portfolio}
-          onSubmit={async (values) => {
-            const saved = await invokeTool("track_portfolio", {
+          onSubmit={(values) =>
+            saveAndClose("track_portfolio", {
               action: "set_base_currency",
               portfolio_name: portfolio.name,
               base_currency: values.base_currency,
-            });
-            if (saved) closePanel();
-            return saved;
-          }}
+            })
+          }
         />
       </div>
     );
@@ -522,20 +492,17 @@ export function PanelContent({ state, panel, readOnly, invokeTool, closePanel, n
         disabled={readOnly}
         lot={lot}
         navigate={navigate}
-        onSubmit={async (values) => {
-          const saved = await invokeTool("track_portfolio", {
+        onSubmit={(values) =>
+          saveAndClose("track_portfolio", {
             action: lot ? "update" : "add",
             lot_id: lot?.id,
-            symbol: values.symbol,
+            ...instrumentArgs(values.symbol, values.unverified_exact_symbol),
             shares: Number(values.shares),
             avg_cost: Number(values.avg_cost),
             currency: values.currency || undefined,
-            ...(values.unverified_exact_symbol ? { unverified_exact_symbol: true } : {}),
             portfolio_name: portfolio?.name,
-          });
-          if (saved) closePanel();
-          return saved;
-        }}
+          })
+        }
       />
     );
   }
@@ -597,30 +564,20 @@ export function ContextPanel({ title, onClose, children }) {
       }}
     >
       <SheetContent side="right" handleLabel={title}>
-        <ContextPanelFrame title={title} onClose={onClose}>
-          {children}
-        </ContextPanelFrame>
+        <div className="sticky top-0 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary px-4 py-3">
+          <h2 className="text-balance text-sm font-semibold text-foreground">{title}</h2>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            icon={X}
+            aria-label="Close panel"
+            onClick={onClose}
+          />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
       </SheetContent>
     </Sheet>
-  );
-}
-
-function ContextPanelFrame({ title, onClose, children }) {
-  return (
-    <>
-      <div className="sticky top-0 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary px-4 py-3">
-        <h2 className="text-balance text-sm font-semibold text-foreground">{title}</h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          icon={X}
-          aria-label="Close panel"
-          onClick={onClose}
-        />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
-    </>
   );
 }
 
@@ -632,9 +589,7 @@ export function WatchlistCreateForm({ disabled, onSubmit }) {
     event.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return;
-    const saved = await onSubmit({ name: trimmed });
-    if (saved === false) return;
-    setName("");
+    await onSubmit({ name: trimmed });
   };
 
   return (
@@ -814,14 +769,10 @@ export function SymbolActionPanel({ disabled, onSubmit, navigate }) {
   const submit = async (event) => {
     event.preventDefault();
     if (!resolvedSymbol) return;
-    const saved = await onSubmit({
+    await onSubmit({
       symbol: resolvedSymbol,
       unverifiedExact: unverifiedExactRef.current,
     });
-    if (saved === false) return;
-    setQuery("");
-    setSelected("");
-    unverifiedExactRef.current = false;
   };
 
   return (
@@ -912,7 +863,7 @@ export function HoldingForm({ disabled, lot, onSubmit, navigate }) {
     try {
       await onSubmit({
         ...values,
-        ...holdingInstrumentArgs(resolvedSymbol, unverifiedExactRef.current),
+        ...instrumentArgs(resolvedSymbol, unverifiedExactRef.current),
       });
     } finally {
       setPending(false);
@@ -1078,14 +1029,13 @@ export function SymbolSearchInput({
   const searchRef = useRef(null);
   const {
     candidates,
-    setCandidates,
+    clearCandidates,
     activeIndex,
     setActiveIndex,
     error: searchError,
   } = useInstrumentSearch({
     query,
     enabled: query.trim().length >= 2 && !selected,
-    minLength: 2,
     limit: 5,
     debounceMs: 180,
     initialActiveIndex: -1,
@@ -1100,7 +1050,7 @@ export function SymbolSearchInput({
     onSelectedChange(candidate.symbol);
     onSelectionVerificationChange?.(true);
     onQueryChange(`${candidate.symbol} - ${candidate.name || candidate.quoteType}`);
-    setCandidates([]);
+    clearCandidates();
     setActiveIndex(-1);
   };
 
@@ -1152,17 +1102,17 @@ export function SymbolSearchInput({
                 onSelectedChange(exactSymbol);
                 onSelectionVerificationChange?.(false);
                 onQueryChange(exactSymbol);
-                setCandidates([]);
+                clearCandidates();
                 setActiveIndex(-1);
               }
             } else if (event.key === "Escape" && visibleCandidates.length > 0) {
               event.preventDefault();
-              setCandidates([]);
+              clearCandidates();
               setActiveIndex(-1);
             }
           }}
           onChange={(event) => {
-            setCandidates([]);
+            clearCandidates();
             setActiveIndex(-1);
             onQueryChange(event.target.value);
             onSelectedChange("");
@@ -1199,9 +1149,6 @@ export function normalizeExactHostedSymbol(value) {
     .toUpperCase();
   return /^[A-Z0-9][A-Z0-9.^/=_-]{0,31}$/.test(symbol) ? symbol : "";
 }
-
-export const clampComboboxActiveIndex = clampInstrumentActiveIndex;
-export const nextComboboxActiveIndex = nextInstrumentActiveIndex;
 
 const ALERT_COOLDOWN_OPTIONS = [
   { value: 900, label: "15 minutes" },
@@ -1507,7 +1454,7 @@ export function AlertCreateForm({
             action: isEditing ? "update" : condition,
             id: alert?.id,
             condition_action: isEditing ? condition : undefined,
-            ...alertInstrumentArgs(resolvedSymbol, unverifiedExactRef.current),
+            ...instrumentArgs(resolvedSymbol, unverifiedExactRef.current),
             threshold: fields.threshold && threshold ? Number(threshold) : undefined,
             period: fields.period ? numberOrUndefined(period) : undefined,
             fast_period: fields.fastPeriod ? numberOrUndefined(fast_period) : undefined,
@@ -1517,12 +1464,7 @@ export function AlertCreateForm({
         } finally {
           setPending(false);
         }
-        if (saved) {
-          if (!isEditing) {
-            setDraft((current) => ({ ...current, query: "", selected: "", threshold: "" }));
-          }
-          onSaved?.();
-        }
+        if (saved) onSaved?.();
       }}
     >
       <SymbolSearchInput
@@ -1670,14 +1612,7 @@ export function AlertCreateForm({
   );
 }
 
-export function alertInstrumentArgs(symbol, unverifiedExactSymbol) {
-  return {
-    symbol,
-    ...(unverifiedExactSymbol ? { unverified_exact_symbol: true } : {}),
-  };
-}
-
-export function holdingInstrumentArgs(symbol, unverifiedExactSymbol) {
+export function instrumentArgs(symbol, unverifiedExactSymbol) {
   return {
     symbol,
     ...(unverifiedExactSymbol ? { unverified_exact_symbol: true } : {}),
@@ -1714,12 +1649,7 @@ function initialAlertDraft(alert, symbol, initialThreshold) {
   return {
     query: symbol ?? "",
     selected: symbol ?? "",
-    // A level chosen elsewhere (a key level on the symbol page) opens the form
-    // on that level. It is not recorded as a quote prefill, so the quote that
-    // arrives moments later leaves it alone.
-    threshold: alert
-      ? alertThresholdValue(condition, conditionJson)
-      : (initialThreshold ?? alertThresholdValue(condition, conditionJson)),
+    threshold: initialThreshold ?? alertThresholdValue(condition, conditionJson),
     condition,
     period: alertPeriodValue(condition, conditionJson),
     fast_period: stringifyDraftValue(conditionJson.fast_period ?? 50),

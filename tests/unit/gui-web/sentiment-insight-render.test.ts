@@ -2,7 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { extractRunSources } from "../../../gui/web/src/features/chat/run-sources.js";
-import { ToolResultCard } from "../../../gui/web/src/features/renderers/ToolResultCard.jsx";
+import { ToolDrawerStep } from "../../../gui/web/src/features/renderers/ToolDrawerStep.jsx";
 
 const webRecord = {
   id: "web-1",
@@ -16,6 +16,13 @@ const webRecord = {
   sentiment: { score: 0.4, confidence: 0.8, method: "keyword", tickers: ["AAPL"] },
   metadata: {},
 };
+
+function ToolResultCard({ message }: { message: { toolName: string } }) {
+  return React.createElement(ToolDrawerStep, {
+    step: { name: message.toolName, status: "completed", result: message },
+    isLast: true,
+  });
+}
 
 describe("sentiment insight GUI rendering", () => {
   it("distinguishes full scoring sample from representative evidence preview", () => {

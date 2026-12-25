@@ -101,7 +101,7 @@ export function EntityPopover({
               <div className="rounded-md border border-border bg-secondary px-3 py-2">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-lg font-semibold text-foreground">
-                    {formatPrice(quote.price ?? quote.currentPrice, undefined, unit)}
+                    {formatPrice(quote.price ?? quote.currentPrice, unit)}
                   </span>
                   {typeof quote.changePercent === "number" ? (
                     <span
@@ -116,9 +116,9 @@ export function EntityPopover({
                   ) : null}
                 </div>
                 <div className="mt-2 divide-y divide-border text-[11px]">
-                  <QuoteFact label="Open" value={formatPrice(quote.open, undefined, unit)} />
-                  <QuoteFact label="High" value={formatPrice(quote.high, undefined, unit)} />
-                  <QuoteFact label="Low" value={formatPrice(quote.low, undefined, unit)} />
+                  <QuoteFact label="Open" value={formatPrice(quote.open, unit)} />
+                  <QuoteFact label="High" value={formatPrice(quote.high, unit)} />
+                  <QuoteFact label="Low" value={formatPrice(quote.low, unit)} />
                   <QuoteFact label="Volume" value={formatLargeNumber(quote.volume)} />
                   <QuoteFact label="P/E" value={formatRatio(quote.pe)} />
                   <QuoteFact label="Mkt cap" value={formatMarketCap(quote.marketCap, unit)} />

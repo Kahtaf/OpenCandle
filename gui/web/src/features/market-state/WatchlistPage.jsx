@@ -1,5 +1,5 @@
 import { ArrowUpRight, Bell, BellPlus, ListPlus, MoreHorizontal, Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { MarketSparkline } from "../../components/market-sparkline.jsx";
 import {
   AlertDialog,
@@ -20,7 +20,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.jsx";
+import { ListTabs } from "../../components/ui/list-header.jsx";
 import { Sheet, SheetContent } from "../../components/ui/sheet.jsx";
+import { Skeleton } from "../../components/ui/skeleton.jsx";
 import {
   Table,
   TableBody,
@@ -32,6 +34,7 @@ import {
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import {
   formatCompactNumber,
+  formatMoney,
   formatNumber,
   formatQuantity,
   plainUsTickerCurrency,
@@ -43,20 +46,19 @@ import { degradedQuoteBadge } from "./format.js";
 import { buildHoldingRows } from "./portfolio-view-model.js";
 import {
   Badge,
+  countBy,
   EmptyState,
   ExtendedHoursQuote,
   filterItems,
   groupBy,
   groupByOne,
   InspectorSection,
-  money,
   moneyOrDash,
   Panel,
   PanelSearch,
   quoteFlashClass,
   SignedMoney,
   SignedPercent,
-  StateTabs,
   StatusDot,
   Sym,
   useQuoteChangeFlash,
@@ -91,13 +93,6 @@ export function WatchlistPage({
   const [pendingRemoval, setPendingRemoval] = useState(null);
   const wideInspector = useMediaQuery(WIDE_INSPECTOR_QUERY);
 
-  useEffect(() => {
-    if (!activeWatchlist) return;
-    if (!watchlists.some((watchlist) => watchlist.id === activeWatchlistId)) {
-      setActiveWatchlistId(activeWatchlist.id);
-    }
-  }, [activeWatchlist, activeWatchlistId, watchlists]);
-
   const quotesByItem = useMemo(
     () => groupByOne(state.quoteSnapshot?.watchlistQuotes, "itemId"),
     [state.quoteSnapshot],
@@ -127,7 +122,7 @@ export function WatchlistPage({
   const desktopSelected = selected ?? rows[0] ?? null;
 
   const selectWatchlist = (watchlistId) => {
-    if (watchlistId === activeWatchlistId) return;
+    if (watchlistId === activeWatchlist?.id) return;
     setActiveWatchlistId(watchlistId);
     setSelectedId(null);
     setFilter("");
@@ -147,10 +142,10 @@ export function WatchlistPage({
   return (
     <div className="flex min-w-0 flex-col gap-3 xl:min-h-0 xl:flex-1">
       {renderPageHeader?.(
-        <StateTabs
+        <ListTabs
           items={watchlists}
           activeItem={activeWatchlist}
-          counts={countItemsByWatchlist(state.watchlist ?? [])}
+          counts={countBy(state.watchlist ?? [], "watchlistId")}
           readOnly={readOnly}
           renameLabel="Rename watchlist"
           onSelect={selectWatchlist}
@@ -372,7 +367,7 @@ function MobileQuoteList({
                 />
               </span>
               <span className="flex min-w-0 flex-col items-end tabular-nums">
-                <span>{quote?.status === "ok" ? money(quote.price, currency) : "—"}</span>
+                <span>{quote?.status === "ok" ? formatMoney(quote.price, currency) : "—"}</span>
                 <span className="mt-0.5">
                   <SignedPercent value={quote?.status === "ok" ? quote.changePercent : null} />
                 </span>
@@ -393,6 +388,23 @@ function MobileQuoteList({
   );
 }
 
+function QuoteHeaderRow() {
+  return (
+    <TableRow className="hover:bg-transparent">
+      <TableHead>Symbol</TableHead>
+      <TableHead className="w-[136px] px-1 sm:px-2">
+        <span className="sr-only">Trend</span>
+      </TableHead>
+      <TableHead className="w-[164px] text-right">Price</TableHead>
+      <TableHead className="hidden w-[156px] text-right sm:table-cell">Change</TableHead>
+      <TableHead className={cn("w-[88px] text-right", VOLUME_COLUMN_CLASS)}>Volume</TableHead>
+      <TableHead className="w-11">
+        <span className="sr-only">Actions</span>
+      </TableHead>
+    </TableRow>
+  );
+}
+
 function DesktopQuoteTable({
   rows,
   selected,
@@ -408,22 +420,12 @@ function DesktopQuoteTable({
   return (
     <Table className="min-w-[600px] table-fixed" containerClassName="xl:min-h-0 xl:flex-1">
       <TableHeader className="sticky top-0 z-10 bg-card">
-        <TableRow className="hover:bg-transparent">
-          <TableHead>Symbol</TableHead>
-          <TableHead className="w-[136px] px-1 sm:px-2">
-            <span className="sr-only">Trend</span>
-          </TableHead>
-          <TableHead className="w-[164px] text-right">Price</TableHead>
-          <TableHead className="hidden w-[156px] text-right sm:table-cell">Change</TableHead>
-          <TableHead className={cn("w-[88px] text-right", VOLUME_COLUMN_CLASS)}>Volume</TableHead>
-          <TableHead className="w-11">
-            <span className="sr-only">Actions</span>
-          </TableHead>
-        </TableRow>
+        <QuoteHeaderRow />
       </TableHeader>
       <TableBody>
         {rows.map((item) => {
           const quote = quotesByItem.get(item.id);
+          const currency = quote?.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol);
           const isSelected = selected?.id === item.id;
           return (
             <TableRow
@@ -475,20 +477,8 @@ function DesktopQuoteTable({
               <TableCell className="whitespace-nowrap px-2 py-2.5 text-right align-top tabular-nums sm:px-3">
                 {quote?.status === "ok" ? (
                   <div className="flex flex-col items-end">
-                    <span>
-                      {money(
-                        quote.price,
-                        quote.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol),
-                      )}
-                    </span>
-                    <ExtendedHoursQuote
-                      chip
-                      showChange={false}
-                      quote={quote}
-                      currency={
-                        quote.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol)
-                      }
-                    />
+                    <span>{formatMoney(quote.price, currency)}</span>
+                    <ExtendedHoursQuote chip showChange={false} quote={quote} currency={currency} />
                   </div>
                 ) : (
                   "—"
@@ -499,7 +489,7 @@ function DesktopQuoteTable({
                   value={quote?.status === "ok" ? quote.change : null}
                   percent={quote?.status === "ok" ? quote.changePercent : undefined}
                   percentDecimals={2}
-                  currency={quote?.currency ?? item.currency ?? plainUsTickerCurrency(item.symbol)}
+                  currency={currency}
                 />
               </TableCell>
               <TableCell
@@ -537,16 +527,7 @@ function QuoteBoardSkeleton() {
       aria-label="Loading quotes"
     >
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead>Symbol</TableHead>
-          <TableHead className="w-[136px] px-1 sm:px-2">
-            <span className="sr-only">Trend</span>
-          </TableHead>
-          <TableHead className="w-[164px] text-right">Price</TableHead>
-          <TableHead className="hidden w-[156px] text-right sm:table-cell">Change</TableHead>
-          <TableHead className={cn("w-[88px] text-right", VOLUME_COLUMN_CLASS)}>Volume</TableHead>
-          <TableHead className="w-11" />
-        </TableRow>
+        <QuoteHeaderRow />
       </TableHeader>
       <TableBody>
         {["first", "second", "third", "fourth"].map((key) => (
@@ -576,10 +557,6 @@ function QuoteBoardSkeleton() {
   );
 }
 
-function Skeleton({ className }) {
-  return <div aria-hidden="true" className={cn("animate-pulse rounded bg-secondary", className)} />;
-}
-
 function RowActions({ item, disabled, onRemove, onCreateAlert }) {
   return (
     <DropdownMenu>
@@ -604,14 +581,6 @@ function RowActions({ item, disabled, onRemove, onCreateAlert }) {
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-function countItemsByWatchlist(items) {
-  const counts = new Map();
-  for (const item of items) {
-    counts.set(item.watchlistId, (counts.get(item.watchlistId) ?? 0) + 1);
-  }
-  return counts;
 }
 
 function AlertChip({ alerts, symbol }) {
@@ -695,7 +664,7 @@ function SymbolInspector({
             <span className="sr-only">Open symbol page</span>
           </a>
           <div className="mt-2 text-[28px] font-semibold leading-tight tabular-nums text-foreground">
-            {quote?.status === "ok" ? money(quote.price, currency) : "—"}
+            {quote?.status === "ok" ? formatMoney(quote.price, currency) : "—"}
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
             {quote?.status === "ok" ? (
@@ -804,7 +773,7 @@ function QuoteRanges({ quote, currency }) {
           <div key={label} className="flex items-baseline justify-between gap-3">
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="tabular-nums">
-              {money(low, currency)} – {money(high, currency)}
+              {formatMoney(low, currency)} – {formatMoney(high, currency)}
             </dd>
           </div>
         ))}

@@ -10,8 +10,6 @@ import {
 import { parseChatRunBody } from "../../shared/chat-run-input.js";
 import type { GuiRequest } from "../../shared/hosted-gui-protocol.js";
 
-export type { GuiRequest } from "../../shared/hosted-gui-protocol.js";
-
 const apiKeyProviderIds = new Set<string>(listApiKeyProviders().map((provider) => provider.id));
 const thinkingLevels = new Set<ThinkingLevel>([
   "off",

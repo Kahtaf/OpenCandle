@@ -48,24 +48,16 @@ export function SessionCheckDialog({ open, onOpenChange, onConfirm }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
-        <SessionCheckDialogContent onConfirm={onConfirm} />
+        <AlertDialogHeader>
+          <AlertDialogTitle>Check browser sessions?</AlertDialogTitle>
+          <AlertDialogDescription>{SESSION_CHECK_WARNING}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>Continue</AlertDialogAction>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-export function SessionCheckDialogContent({ onConfirm }) {
-  return (
-    <>
-      <AlertDialogHeader>
-        <AlertDialogTitle>Check browser sessions?</AlertDialogTitle>
-        <AlertDialogDescription>{SESSION_CHECK_WARNING}</AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
-        <AlertDialogAction onClick={onConfirm}>Continue</AlertDialogAction>
-      </AlertDialogFooter>
-    </>
   );
 }
 

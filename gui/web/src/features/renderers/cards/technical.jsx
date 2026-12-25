@@ -8,19 +8,17 @@ import { currencyPrefix, extractDetails, prefixDigits } from "./card-format.js";
 // is useless — but the same arrays make a clean three-pane chart: price + SMA
 // overlays + Bollinger envelope on top, RSI in the middle (with 30/70
 // reference lines), MACD histogram + lines at the bottom.
-export function TechnicalIndicatorsCard({ message, header, text }) {
+export function TechnicalIndicatorsCard({ message, text }) {
   const d = extractDetails(message);
   const series = useMemo(() => projectSeries(d), [d]);
   if (!series)
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
   return (
     <ToolCard>
-      {header}
       <PlainOutput text={text} />
       <PriceChart series={series} />
       <RsiChart series={series} />
@@ -34,17 +32,9 @@ function projectSeries(d) {
   const sma20 = arr(d.sma20);
   const sma50 = arr(d.sma50);
   const rsi = arr(d.rsi);
-  const macd = arr(d.macd)
-    .map((m) => (m && typeof m === "object" ? m : null))
-    .filter(Boolean);
-  const bb = arr(d.bb)
-    .map((b) => (b && typeof b === "object" ? b : null))
-    .filter(Boolean);
-  // Prefer the actual close prices when the tool emits them; older runs that
-  // only carried indicator arrays fall back to the Bollinger middle band
-  // (which is the same SMA20 used as the band's basis).
-  const prices = arr(d.prices).filter(Number.isFinite);
-  const price = prices.length ? prices : bb.map((b) => b.middle);
+  const macd = arr(d.macd);
+  const bb = arr(d.bb);
+  const price = arr(d.prices).filter(Number.isFinite);
   if (price.length < 2) return null;
   return {
     // Every series ends on the latest bar but starts on its own first computable
@@ -75,10 +65,6 @@ function arr(value) {
   return Array.isArray(value) ? value : [];
 }
 
-// ---------------------------------------------------------------------------
-// Price + SMA + Bollinger envelope
-// ---------------------------------------------------------------------------
-
 function PriceChart({ series }) {
   const numeric = [
     ...series.price,
@@ -103,7 +89,6 @@ function PriceChart({ series }) {
   return (
     <ChartFrame
       label="Price"
-      height={height}
       legend={[
         { color: "currentColor", label: "Close" },
         { color: "hsl(var(--tw-info))", label: "SMA(20)" },
@@ -156,10 +141,6 @@ function PriceChart({ series }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// RSI with 30 / 70 reference lines
-// ---------------------------------------------------------------------------
-
 function RsiChart({ series }) {
   // A price that never moved has no RSI, so there is nothing to plot.
   if (series.rsi.filter(Number.isFinite).length < 2) return null;
@@ -173,7 +154,6 @@ function RsiChart({ series }) {
   return (
     <ChartFrame
       label="RSI(14)"
-      height={height}
       valueLabel={
         <span className={cn("tabular-nums", tone)}>
           {Number.isFinite(last) ? last.toFixed(1) : "—"}
@@ -221,10 +201,6 @@ function RsiChart({ series }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// MACD line + signal + histogram
-// ---------------------------------------------------------------------------
-
 function MacdChart({ series }) {
   const histAvail = series.macdHist.length >= 2;
   const lineAvail = series.macdLine.length >= 2;
@@ -244,7 +220,6 @@ function MacdChart({ series }) {
   return (
     <ChartFrame
       label="MACD"
-      height={height}
       legend={[
         { color: "currentColor", label: "MACD" },
         { color: "hsl(var(--tw-warning))", label: "Signal" },
@@ -319,11 +294,7 @@ function MacdChart({ series }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Frame: small uppercase label + optional legend chips + value label on right
-// ---------------------------------------------------------------------------
-
-function ChartFrame({ label, valueLabel, legend, height: _height, children }) {
+function ChartFrame({ label, valueLabel, legend, children }) {
   return (
     <div className="grid gap-1.5 border-t border-border pt-2">
       <div className="flex items-baseline justify-between gap-2">

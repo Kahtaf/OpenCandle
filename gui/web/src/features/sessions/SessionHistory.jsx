@@ -8,7 +8,6 @@ import {
   Search,
   Settings,
   SquarePen,
-  X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { OpenCandleLogo } from "../../components/brand/opencandle-logo.jsx";
@@ -24,12 +23,7 @@ export function SessionSidebar({ collapsed, onCollapse, ...props }) {
   if (collapsed) return null;
   return (
     <aside className="hidden h-full w-[260px] shrink-0 overflow-hidden border-r border-border bg-secondary md:block">
-      <SidebarBody
-        {...props}
-        onClose={onCollapse}
-        closeLabel="Collapse sidebar"
-        closeIcon={PanelLeft}
-      />
+      <SidebarBody {...props} onCollapse={onCollapse} />
     </aside>
   );
 }
@@ -79,9 +73,7 @@ function SidebarBody({
   onDeleteSession,
   onNewSession,
   onOpenHome,
-  onClose,
-  closeLabel = "Close sidebar",
-  closeIcon: CloseIcon = X,
+  onCollapse,
 }) {
   const [query, setQuery] = useState("");
   const filteredSessions = useMemo(() => filterSessions(sessions, query), [sessions, query]);
@@ -106,9 +98,14 @@ function SidebarBody({
           <Button variant="ghost" size="icon-sm" aria-label="New chat" onClick={onNewSession}>
             <SquarePen />
           </Button>
-          {onClose ? (
-            <Button variant="ghost" size="icon-sm" aria-label={closeLabel} onClick={onClose}>
-              <CloseIcon />
+          {onCollapse ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Collapse sidebar"
+              onClick={onCollapse}
+            >
+              <PanelLeft />
             </Button>
           ) : null}
         </div>
@@ -220,10 +217,9 @@ function SearchField({ value, onChange }) {
   );
 }
 
-function SectionLabel({ icon: Icon, children }) {
+function SectionLabel({ children }) {
   return (
     <div className="flex items-center gap-1.5 px-2 pt-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-      {Icon ? <Icon className="h-3 w-3 shrink-0" aria-hidden="true" /> : null}
       {children}
     </div>
   );

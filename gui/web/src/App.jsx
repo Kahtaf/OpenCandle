@@ -720,7 +720,6 @@ export function AppShell() {
             startChatRun={startRoutedChatRun}
             invokeTool={runCatalogTool}
             fillComposer={fillComposer}
-            sessionId={sessionView.activeSessionId}
           />
         ) : null}
       </Suspense>

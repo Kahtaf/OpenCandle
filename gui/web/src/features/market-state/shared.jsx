@@ -3,59 +3,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.jsx";
 import { Card } from "../../components/ui/card.jsx";
 import { Input } from "../../components/ui/input.jsx";
-import { ListTabs } from "../../components/ui/list-header.jsx";
-import { nextListTabIndex } from "../../components/ui/list-header-navigation.js";
-import {
-  formatNumber as formatFinancialNumber,
-  formatMoney,
-  formatPercent,
-  formatSignedMoney,
-} from "../../lib/financial-format.js";
+import { formatMoney, formatPercent, formatSignedMoney } from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
 import { quoteChangeDirections } from "./format.js";
-
-// Two-step inline confirm for destructive actions; arms on first click, resets after 4s.
-export function ConfirmButton({
-  label,
-  confirmLabel = "Confirm?",
-  icon,
-  ariaLabel,
-  disabled,
-  onConfirm,
-  variant = "ghost",
-  size = "xs",
-  className,
-}) {
-  const [armed, setArmed] = useState(false);
-
-  useEffect(() => {
-    if (!armed) return undefined;
-    const timer = window.setTimeout(() => setArmed(false), 4000);
-    return () => window.clearTimeout(timer);
-  }, [armed]);
-
-  return (
-    <Button
-      type="button"
-      variant={armed ? "bordered" : variant}
-      size={size}
-      icon={armed ? undefined : icon}
-      aria-label={armed ? confirmLabel : ariaLabel}
-      className={cn(armed && "border-destructive/40 text-destructive", className)}
-      disabled={disabled}
-      onClick={() => {
-        if (armed) {
-          setArmed(false);
-          onConfirm();
-        } else {
-          setArmed(true);
-        }
-      }}
-    >
-      <span className={cn(icon && !armed && "sr-only")}>{armed ? confirmLabel : label}</span>
-    </Button>
-  );
-}
 
 export function Panel({
   title,
@@ -292,7 +242,7 @@ export function ExtendedHoursQuote({
           chip ? (isPreMarket ? "text-warning" : "text-info") : "text-muted-foreground",
         )}
       >
-        {isPreMarket ? "Pre-market" : "After hours"} {money(quote.extendedPrice, currency)}
+        {isPreMarket ? "Pre-market" : "After hours"} {formatMoney(quote.extendedPrice, currency)}
       </span>
       {hasChange ? (
         <span className="text-muted-foreground" aria-hidden="true">
@@ -311,7 +261,6 @@ export function ExtendedHoursQuote({
 }
 
 function ExtendedHoursChange({ change, changePercent, currency }) {
-  if (!Number.isFinite(change) && !Number.isFinite(changePercent)) return null;
   const signedValue = Number.isFinite(change) ? change : changePercent;
   const tone =
     signedValue > 0
@@ -391,75 +340,14 @@ export function quoteFlashClass(direction) {
   );
 }
 
-// Saved-collection tab strip. The shared list-header primitive owns the
-// anatomy so watchlists, portfolios, and later collection pages stay identical.
-export function StateTabs({
-  items,
-  activeItem,
-  counts,
-  readOnly,
-  renameLabel,
-  onSelect,
-  onRename,
-}) {
-  return (
-    <ListTabs
-      items={items}
-      activeItem={activeItem}
-      counts={counts}
-      readOnly={readOnly}
-      renameLabel={renameLabel}
-      onSelect={onSelect}
-      onRename={onRename}
-    />
-  );
-}
-
-export const nextStateTabIndex = nextListTabIndex;
-
-export function RowActions({ actions, disabled }) {
-  return (
-    <div className="flex flex-wrap justify-end gap-1">
-      {actions.map((action) => (
-        <RowActionButton
-          key={Array.isArray(action) ? action[0] : action.label}
-          action={action}
-          disabled={disabled}
-        />
-      ))}
-    </div>
-  );
-}
-
-export function RowActionButton({ action, disabled }) {
-  const normalized = Array.isArray(action)
-    ? { label: action[0], onClick: action[1], disabled: false }
-    : action;
-  const blockedByReadOnly = disabled && !normalized.readOnlySafe;
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      className="min-h-10"
-      disabled={blockedByReadOnly || normalized.disabled}
-      onClick={normalized.onClick}
-    >
-      {normalized.label}
-    </Button>
-  );
-}
-
-export function money(value, currency) {
-  return formatMoney(value, currency);
-}
-
 export function moneyOrDash(value, currency) {
-  return typeof value === "number" ? money(value, currency) : "—";
+  return typeof value === "number" ? formatMoney(value, currency) : "—";
 }
 
-export function formatNumber(value) {
-  return formatFinancialNumber(value);
+export function countBy(rows, key) {
+  const counts = new Map();
+  for (const row of rows) counts.set(row[key], (counts.get(row[key]) ?? 0) + 1);
+  return counts;
 }
 
 export function groupBy(items, key) {
