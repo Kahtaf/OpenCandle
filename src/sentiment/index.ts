@@ -10,8 +10,7 @@ export function getSentimentStore(): SentimentStore {
   if (!_store) {
     const dbPath = resolveOpenCandlePath("sentinel.db");
     _store = new SentimentStore(dbPath);
-    const config = getConfig();
-    _store.prune(config.sentiment?.retentionDays ?? 30);
+    _store.prune(getConfig().sentiment.retentionDays);
   }
   return _store;
 }
@@ -19,10 +18,7 @@ export function getSentimentStore(): SentimentStore {
 export function getSentimentPipeline(): SentimentPipeline {
   if (!_pipeline) {
     const store = getSentimentStore();
-    const config = getConfig();
-    const sentimentConfig = config.sentiment;
-    if (!sentimentConfig) throw new Error("Sentiment configuration is missing.");
-    _pipeline = new SentimentPipeline(store, sentimentConfig);
+    _pipeline = new SentimentPipeline(store, getConfig().sentiment);
   }
   return _pipeline;
 }

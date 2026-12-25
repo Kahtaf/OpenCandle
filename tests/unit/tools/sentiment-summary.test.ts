@@ -61,13 +61,9 @@ vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/sentiment/index.js")>();
   const { SentimentStore } = await import("../../../src/sentiment/store.js");
   const { SentimentPipeline } = await import("../../../src/sentiment/pipeline.js");
+  const { SENTIMENT_CONFIG } = await import("../../helpers/sentiment-config.js");
   const memStore = new SentimentStore(":memory:");
-  const pipeline = new SentimentPipeline(memStore, {
-    retentionDays: 30,
-    defaultSubreddits: ["stocks"],
-    commentsPerPost: 5,
-    divergenceThreshold: 0.4,
-  });
+  const pipeline = new SentimentPipeline(memStore, SENTIMENT_CONFIG);
   return {
     ...actual,
     getSentimentPipeline: () => pipeline,
@@ -85,6 +81,7 @@ import {
   createSentimentSummaryTool,
   sentimentSummaryTool,
 } from "../../../src/tools/sentiment/sentiment-summary.js";
+import { SENTIMENT_CONFIG } from "../../helpers/sentiment-config.js";
 
 const mockedGetPostComments = vi.mocked(getPostComments);
 const mockedWrapProvider = vi.mocked(wrapProvider);
@@ -184,7 +181,7 @@ function redditResult(title: string) {
 beforeEach(() => {
   cache.clear();
   vi.clearAllMocks();
-  mockedGetConfig.mockReturnValue({ finnhubApiKey: undefined } as any);
+  mockedGetConfig.mockReturnValue({ sentiment: SENTIMENT_CONFIG });
   mockedGetQuote.mockRejectedValue(new Error("quote unavailable"));
 });
 afterEach(() => {
@@ -268,8 +265,12 @@ describe("get_sentiment_summary tool", () => {
   it("carries every source's stale-data and partial-failure warnings", async () => {
     mockedGetConfig.mockReturnValue({
       finnhubApiKey: "test-key",
-      sentiment: { defaultSubreddits: ["stocks", "options"], commentsPerPost: 0 },
-    } as any);
+      sentiment: {
+        ...SENTIMENT_CONFIG,
+        defaultSubreddits: ["stocks", "options"],
+        commentsPerPost: 0,
+      },
+    });
     let redditCalls = 0;
     mockedWrapProvider.mockImplementation(async (provider) => {
       if (provider === "twitter") {
@@ -333,7 +334,7 @@ describe("get_sentiment_summary tool", () => {
     [168, "last 168h", "week"],
     [720, "last 720h", "month"],
   ])("states the window each source really covered for hours=%s", async (hours, twitter, news) => {
-    mockedGetConfig.mockReturnValue({ finnhubApiKey: "test-key" } as any);
+    mockedGetConfig.mockReturnValue({ finnhubApiKey: "test-key", sentiment: SENTIMENT_CONFIG });
     mockedWrapProvider.mockImplementation(async (provider) => {
       const data =
         provider === "twitter" ? twitterResult("AAPL is bullish") : redditResult("AAPL crash");
@@ -733,7 +734,7 @@ describe("get_sentiment_summary tool", () => {
   });
 
   it("includes Finnhub in output when API key is configured and ticker query", async () => {
-    mockedGetConfig.mockReturnValue({ finnhubApiKey: "test-key" } as any);
+    mockedGetConfig.mockReturnValue({ finnhubApiKey: "test-key", sentiment: SENTIMENT_CONFIG });
 
     // Mock Finnhub returning articles
     mockedGetCompanyNews.mockResolvedValue([
@@ -766,7 +767,7 @@ describe("get_sentiment_summary tool", () => {
     // must include a `[OPENCANDLE_SOFT_DEGRADED provider=finnhub ...]` tag
     // in the content so the extension's degradation accumulator picks it
     // up for the turn-end gap note.
-    mockedGetConfig.mockReturnValue({} as any);
+    mockedGetConfig.mockReturnValue({ sentiment: SENTIMENT_CONFIG });
 
     // Mock other sources with some data
     mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
@@ -801,7 +802,7 @@ describe("get_sentiment_summary tool", () => {
   });
 
   it("does not emit a Finnhub soft-degraded tag when the query has no finnhub-mappable ticker", async () => {
-    mockedGetConfig.mockReturnValue({} as any);
+    mockedGetConfig.mockReturnValue({ sentiment: SENTIMENT_CONFIG });
 
     mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
     const webEnvelope: WebSearchEnvelope = {

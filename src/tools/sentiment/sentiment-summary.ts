@@ -119,12 +119,7 @@ export function createSentimentSummaryTool(
           "summary-reddit",
           {
             query: args.query,
-            subreddits: config.sentiment?.defaultSubreddits ?? [
-              "wallstreetbets",
-              "stocks",
-              "investing",
-              "options",
-            ],
+            subreddits: config.sentiment.defaultSubreddits,
           },
           signal,
           undefined,
