@@ -622,6 +622,25 @@ process.exit(0);`,
     expect(result.stdout).toMatch(/notices[\s\S]*dangling\.js[\s\S]*review coverage is partial/);
   });
 
+  it("reviews a diff that contains text in another encoding", () => {
+    dir = initRepo({ "latin1.txt": Buffer.from("caf\xe9 one\n", "latin1") });
+    writeFileSync(join(dir, "latin1.txt"), Buffer.from("caf\xe9 two\n", "latin1"));
+    const fakeCodex = writeCleanEngine(
+      dir,
+      "codex",
+      `if (!stdin.includes("+caf\\ufffd two")) throw new Error("bundle is missing the change");`,
+    );
+
+    const result = spawnSync(
+      helperPath,
+      ["--mode", "local", "--codex-bin", fakeCodex, "--no-web-search"],
+      { cwd: dir, encoding: "utf8" },
+    );
+
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
   it("keeps the loud truncation path when batching is off", () => {
     dir = mkdtempSync(join(tmpdir(), "autoreview-batchoff-"));
     git(dir, "init", "--quiet");
