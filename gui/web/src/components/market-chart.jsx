@@ -174,6 +174,7 @@ export function MarketChart({
   showVolume = false,
   height = 320,
   className,
+  onHoverTimeChange,
 }) {
   const renderedSeries = useMemo(
     () => (mode === "indexed" ? series.slice(0, 6) : series.slice(0, 1)),
@@ -188,7 +189,7 @@ export function MarketChart({
   const colorBySymbolRef = useRef(null);
   const lineLabelElementsRef = useRef(null);
   const updateLineLabelsRef = useRef(() => {});
-  const propsRef = useRef({ mode, renderedSeries });
+  const propsRef = useRef({ mode, renderedSeries, onHoverTimeChange });
   const [tooltip, setTooltip] = useState(null);
 
   priceSeriesRef.current ??= new Map();
@@ -214,7 +215,7 @@ export function MarketChart({
   }
 
   useEffect(() => {
-    propsRef.current = { mode, renderedSeries };
+    propsRef.current = { mode, renderedSeries, onHoverTimeChange };
     updateLineLabelsRef.current = () => {
       const chart = chartRef.current;
       const showLabels =
@@ -241,7 +242,7 @@ export function MarketChart({
       }
     };
     updateLineLabelsRef.current();
-  }, [mode, renderedSeries]);
+  }, [mode, renderedSeries, onHoverTimeChange]);
 
   useEffect(() => {
     const container = chartContainerRef.current;
@@ -253,11 +254,13 @@ export function MarketChart({
     chartRef.current = chart;
 
     const onCrosshairMove = (param) => {
+      const current = propsRef.current;
       if (!param?.point || param.time == null) {
+        current.onHoverTimeChange?.(null);
         setTooltip(null);
         return;
       }
-      const current = propsRef.current;
+      current.onHoverTimeChange?.(param.time);
       const primary = current.renderedSeries[0];
       const intraday = isIntraday(primary?.bars ?? []);
       const lines = [formatTime(param.time, intraday)];
