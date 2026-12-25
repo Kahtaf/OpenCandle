@@ -18,9 +18,6 @@ const DEFAULT_MODEL_TIMEOUT_MS = 5 * 60_000;
 const DEFAULT_MAX_MODEL_REQUEST_BYTES = 32 * 1024 * 1024;
 const DEFAULT_MAX_MODEL_RESPONSE_BYTES = 32 * 1024 * 1024;
 const CLIENT_ID_PATTERN = /^[a-f0-9]{32}$/;
-const WEB_CONTAINER_ORIGIN_PATTERN =
-  /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local-corp\.webcontainer-api\.io$/;
-const STACKBLITZ_WEBCONTAINER_ORIGIN = "https://stackblitz.com";
 const DEFAULT_RUNTIME_TOKEN_TTL_MS = 60 * 60_000;
 const MIN_RUNTIME_TOKEN_SECRET_LENGTH = 32;
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"] as const;
@@ -59,7 +56,6 @@ interface ProviderRelayOptions {
   maxModelResponseBytes?: number;
   timeoutMs?: number;
   modelTimeoutMs?: number;
-  allowedOrigins?: readonly string[];
   now?: () => number;
   runtimeTokenTtlMs?: number;
 }
@@ -73,15 +69,13 @@ interface ProviderPolicy {
 }
 
 interface ModelProviderPolicy {
-  readonly methods: readonly RelayMethod[];
   matches(url: URL, method: RelayMethod): boolean;
   allowsHeader(name: string): boolean;
   hasCredential(headers: Headers): boolean;
 }
 
 const COMMON_GET_HEADERS = new Set(["accept", "user-agent"]);
-const JSON_POST_HEADERS = new Set(["accept", "content-type", "user-agent"]);
-const FORM_POST_HEADERS = new Set([...COMMON_GET_HEADERS, "content-type"]);
+const POST_HEADERS = new Set(["accept", "content-type", "user-agent"]);
 
 const PROVIDER_POLICIES: Readonly<Record<RelayProvider, ProviderPolicy>> = {
   brave: policy(
@@ -93,7 +87,7 @@ const PROVIDER_POLICIES: Readonly<Record<RelayProvider, ProviderPolicy>> = {
   ),
   ddg: policy(
     ["GET", "POST"],
-    FORM_POST_HEADERS,
+    POST_HEADERS,
     (url, method) =>
       (method === "GET" &&
         ((url.hostname === "duckduckgo.com" &&
@@ -105,7 +99,7 @@ const PROVIDER_POLICIES: Readonly<Record<RelayProvider, ProviderPolicy>> = {
   ),
   exa: policy(
     ["POST"],
-    new Set([...JSON_POST_HEADERS, "x-api-key"]),
+    new Set([...POST_HEADERS, "x-api-key"]),
     (url) => exact(url, "api.exa.ai", "/search") || exact(url, "mcp.exa.ai", "/mcp"),
   ),
   fear_greed: policy(["GET"], COMMON_GET_HEADERS, (url) =>
@@ -129,7 +123,7 @@ const PROVIDER_POLICIES: Readonly<Record<RelayProvider, ProviderPolicy>> = {
   ),
   tradingview: policy(
     ["POST"],
-    new Set([...JSON_POST_HEADERS, "origin", "referer"]),
+    new Set([...POST_HEADERS, "origin", "referer"]),
     (url) =>
       pathMatches(url, "scanner.tradingview.com", /^\/(?:america|global)\/scan2$/),
   ),
@@ -235,7 +229,7 @@ export function createProviderRelay(options: ProviderRelayOptions = {}) {
     options.maxModelResponseBytes ?? DEFAULT_MAX_MODEL_RESPONSE_BYTES;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const modelTimeoutMs = options.modelTimeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
-  const allowedOrigins = new Set(options.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS);
+  const allowedOrigins = new Set<string>(DEFAULT_ALLOWED_ORIGINS);
   const now = options.now ?? Date.now;
   const runtimeTokenTtlMs = options.runtimeTokenTtlMs ?? DEFAULT_RUNTIME_TOKEN_TTL_MS;
 
@@ -431,7 +425,7 @@ async function relayModelRequest(options: {
     return options.respondError(403, "provider_request_not_allowed");
   }
   const policy = MODEL_PROVIDER_POLICIES[provider];
-  if (!policy.methods.includes(method) || !policy.matches(url, method)) {
+  if (!policy.matches(url, method)) {
     return options.respondError(403, "provider_request_not_allowed");
   }
 
@@ -490,7 +484,6 @@ async function relayModelRequest(options: {
         headers,
       });
     }
-    clearTimeout(timeout);
     return new Response(
       guardedModelStream(
         upstream.body,
@@ -602,9 +595,6 @@ async function applyRateLimit(
 
 function isCorsCandidateOrigin(origin: string): boolean {
   if (origin === "null") return true;
-  if (origin === STACKBLITZ_WEBCONTAINER_ORIGIN || WEB_CONTAINER_ORIGIN_PATTERN.test(origin)) {
-    return true;
-  }
   try {
     const parsed = new URL(origin);
     return (
@@ -715,7 +705,6 @@ function modelPolicy(
   hasCredential: (headers: Headers) => boolean,
 ): ModelProviderPolicy {
   return {
-    methods: ["GET", "POST"],
     matches,
     allowsHeader: (name) =>
       allowedHeaders.has(name) || allowedPrefixes.some((prefix) => name.startsWith(prefix)),
@@ -794,15 +783,7 @@ function validateProviderRequest(envelope: RelayRequestEnvelope): {
   } catch {
     return null;
   }
-  if (
-    url.protocol !== "https:" ||
-    (url.port !== "" && url.port !== "443") ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.hash !== ""
-  ) {
-    return null;
-  }
+  if (!isSafeHttpsUrl(url)) return null;
 
   const provider = PROVIDER_POLICIES[envelope.provider];
   if (!provider.methods.includes(envelope.method) || !provider.matches(url, envelope.method)) {
