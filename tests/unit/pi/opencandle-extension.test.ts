@@ -996,6 +996,43 @@ describe("opencandle extension", () => {
       database.close();
     });
 
+    it("does not start the analyst workflow when cancelled during the ticker lookup", async () => {
+      const database = initDatabase(":memory:");
+      const fake = createFakeApi();
+      const cancellation = createSessionCancellationState();
+      const token = startSessionRun(cancellation);
+      const search = exactSymbolSearch(["NVDA"]);
+      openCandleExtension(fake.api, {
+        cancellation,
+        symbolSearch: async (query) => {
+          token.cancel();
+          return search(query);
+        },
+        stateDatabaseFactory: () => database,
+      });
+      await startSession(fake, database);
+
+      const result = await fake.handlers.get("input")![0](
+        { type: "input", text: "analyze nvda", source: "interactive" },
+        {
+          isIdle: () => true,
+          ui: { notify: vi.fn() },
+          sessionManager: { getBranch: () => [], getSessionId: () => "cancel-session-id" },
+        },
+      );
+
+      expect(result).toEqual({ action: "handled" });
+      expect(fake.api.appendEntry).toHaveBeenCalledWith(
+        "opencandle-run-cancelled",
+        expect.objectContaining({ text: "analyze nvda" }),
+      );
+      expect(fake.api.appendEntry).not.toHaveBeenCalledWith(
+        "opencandle-workflow",
+        expect.anything(),
+      );
+      database.close();
+    });
+
     it("suppresses a turn whose router rejects after Stop instead of falling through to the agent", async () => {
       const database = initDatabase(":memory:");
       const fake = createFakeApi();
