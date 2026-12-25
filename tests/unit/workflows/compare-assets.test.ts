@@ -118,6 +118,37 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
     expect(followUpPrompt(resolution)).toContain("Cautious action plan");
   });
 
+  it.each([
+    ["3mo", "near-term"],
+    ["6mo", "near-term"],
+    ["1y", "near-term"],
+    ["short", "near-term"],
+    ["1y_plus", "long-term"],
+    ["18mo", "long-term"],
+    ["5y", "long-term"],
+    ["10_years", "long-term"],
+    ["long", "long-term"],
+  ])(
+    "ranks evidence for a %s horizon with %s evidence first in both steps",
+    (timeHorizon, first) => {
+      const resolution = makeResolution({ timeHorizon });
+      const last = first === "near-term" ? "long-term" : "near-term";
+      for (const prompt of [initialPrompt(resolution), followUpPrompt(resolution)]) {
+        const ranking = prompt.match(/prioritize (.+?) before (.+)/i);
+        expect(ranking?.[1]).toContain(first);
+        expect(ranking?.[2]).toContain(last);
+      }
+    },
+  );
+
+  it("does not impose an order when the horizon cannot be read as a length", () => {
+    const resolution = makeResolution({ timeHorizon: "until retirement" });
+    for (const prompt of [initialPrompt(resolution), followUpPrompt(resolution)]) {
+      expect(prompt).toContain("until retirement");
+      expect(prompt).not.toMatch(/prioritize .+ before /i);
+    }
+  });
+
   it("uses explicit ETF scope for long-horizon funds outside the common-symbol classifier", () => {
     const resolution = makeResolution({
       symbols: ["VGT", "VOO"],
