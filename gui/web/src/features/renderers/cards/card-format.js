@@ -1,7 +1,10 @@
 import { currencyDigits, epsDigits } from "../../../lib/financial-format.js";
 
 export function extractDetails(message) {
-  return message?.details?.value ?? message?.details ?? {};
+  const details = message?.details;
+  // Only UI-run results are wrapped as { source, args, value }; a tool's own details may have a `value`.
+  const wrapped = details?.source !== undefined ? details.value : undefined;
+  return wrapped ?? details ?? {};
 }
 
 export function formatLargeNumber(n) {

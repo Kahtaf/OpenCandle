@@ -1,7 +1,10 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MacroSeriesCard } from "../../../gui/web/src/features/renderers/cards/macro.jsx";
+import {
+  FearGreedCard,
+  MacroSeriesCard,
+} from "../../../gui/web/src/features/renderers/cards/macro.jsx";
 
 function render(Card: React.ComponentType<any>, details: unknown): string {
   return renderToStaticMarkup(
@@ -29,5 +32,27 @@ describe("MacroSeriesCard change", () => {
     const html = series(["4.00", "3.00"]);
     expect(html).toContain("↓");
     expect(html).toContain("25.00%");
+  });
+});
+
+describe("FearGreedCard", () => {
+  const observation = {
+    value: 22,
+    label: "Extreme Fear",
+    previousClose: 25,
+    weekAgo: null,
+    monthAgo: null,
+  };
+
+  it("draws the gauge for a model-run result", () => {
+    const html = render(FearGreedCard, observation);
+    expect(html).toContain("Extreme Fear");
+    expect(html).toContain("Sentiment scale");
+  });
+
+  it("draws the gauge for a result run from the UI", () => {
+    const html = render(FearGreedCard, { source: "ui", args: {}, value: observation });
+    expect(html).toContain("Extreme Fear");
+    expect(html).toContain("Sentiment scale");
   });
 });
