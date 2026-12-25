@@ -15,6 +15,7 @@ import {
   buildOptionRecommendationContract,
   createOptionChainFetchValidation,
   createOptionRecommendationValidation,
+  optionPosition,
 } from "./option-recommendation.js";
 import {
   buildProtectivePutSizingContract,
@@ -32,14 +33,10 @@ export function buildOptionsScreenerWorkflowDefinition(
   } = {},
 ): WorkflowDefinition {
   const s = resolution.resolved;
-  const isProtectivePutContext = s.optionStrategy === "protective_put";
-  const contractType = s.direction === "bullish" && !isProtectivePutContext ? "calls" : "puts";
+  const { strategy, contractType } = optionPosition(s);
+  const isProtectivePutContext = strategy === "protective_put";
+  const isCoveredCallContext = strategy === "covered_call";
   const horizonPhrase = describeDteTarget(s.dteTarget);
-  const isCoveredCallContext =
-    !isProtectivePutContext &&
-    (s.optionStrategy === "covered_call" ||
-      s.costBasis !== undefined ||
-      (s.catalystSymbols?.length ?? 0) > 0);
   const strikeGuide =
     s.costBasis !== undefined
       ? "strike above cost basis"
@@ -101,26 +98,13 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
     : "";
 
   // A held position (protective put or covered call) gets a validated record
-  // of the recommended contract, grounded in the fetched chains (#250). A
-  // catalyst alone does not show the user owns shares, so a catalyst-only call
-  // screen keeps main's prompt and no record.
-  const holdsShares =
-    s.optionStrategy === "covered_call" ||
-    s.costBasis !== undefined ||
-    s.shareQuantity !== undefined;
-  const recommendationStrategy = isProtectivePutContext
-    ? "protective_put"
-    : isCoveredCallContext && holdsShares
-      ? "covered_call"
-      : undefined;
-  const recommendationContract = recommendationStrategy
-    ? `\n${buildOptionRecommendationContract()}`
-    : "";
+  // of the recommended contract, grounded in the fetched chains (#250).
+  const recommendationContract = strategy ? `\n${buildOptionRecommendationContract()}` : "";
   const validations: PromptOutputValidation[] = [
-    ...(recommendationStrategy
+    ...(strategy
       ? [
           createOptionRecommendationValidation({
-            strategy: recommendationStrategy,
+            strategy,
             ownedSymbol: s.symbol,
             costBasis: assignmentNoticeBasis(s.costBasis, options.routerSlotCostBasis),
           }),
@@ -142,7 +126,7 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
         // A held-position answer is checked against chains fetched in this
         // run, so its fetch step must fetch rather than reuse an earlier turn's,
         // unless the session has no chain tool to call.
-        ...(recommendationStrategy && options.optionChainToolAvailable !== false
+        ...(strategy && options.optionChainToolAvailable !== false
           ? { outputValidation: createOptionChainFetchValidation(s.symbol) }
           : {}),
       }),

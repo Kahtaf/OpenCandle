@@ -14,6 +14,7 @@ import type {
   SlotResolution,
   SlotSource,
 } from "../routing/types.js";
+import { optionPosition } from "../workflows/option-recommendation.js";
 import { formatStockBondSplit } from "../workflows/portfolio-output-validation.js";
 import { buildProtectivePutSizingContract } from "../workflows/protective-put-output-validation.js";
 
@@ -57,8 +58,8 @@ const DISPLAY_NAMES: Record<string, string> = {
   objective: "objective",
   moneynessPreference: "moneyness",
   liquidityMinimum: "liquidity",
-  optionStrategy: "option strategy",
   maxPremium: "max premium",
+  optionStrategy: "option strategy",
   costBasis: "cost basis",
   shareQuantity: "share quantity",
   symbols: "symbols",
@@ -92,8 +93,8 @@ export function buildDisclosureBlock(
 
   for (const [key, source] of Object.entries(slotSources)) {
     const val = slotValues[key];
-    const label = DISPLAY_NAMES[key] ?? key;
     if (val === undefined) continue;
+    const label = DISPLAY_NAMES[key] ?? key;
     const display = `${label} (${val})`;
     switch (source) {
       case "user":
@@ -256,12 +257,9 @@ export function buildOptionsScreenerPrompt(
   }
 
   const isBalanced = s.objective.includes("balanced");
-  const isProtectivePutContext = s.optionStrategy === "protective_put";
-  const isCoveredCallContext =
-    !isProtectivePutContext &&
-    (s.optionStrategy === "covered_call" ||
-      s.costBasis !== undefined ||
-      (s.catalystSymbols?.length ?? 0) > 0);
+  const { strategy, contractType } = optionPosition(s);
+  const isProtectivePutContext = strategy === "protective_put";
+  const isCoveredCallContext = strategy === "covered_call";
   const isMissingCoveredCallBasis = isCoveredCallContext && s.costBasis === undefined;
   const strikeGuide =
     s.costBasis !== undefined
@@ -296,9 +294,9 @@ For LEAPS / long-dated options:
       direction: s.direction,
       dteTarget: s.dteTarget,
       objective: s.objective,
-      ...(s.budget !== undefined ? { budget: formatBudget(s.budget) } : {}),
       moneynessPreference: s.moneynessPreference,
       liquidityMinimum: s.liquidityMinimum,
+      ...(s.budget !== undefined ? { budget: formatBudget(s.budget) } : {}),
       ...(s.maxPremium !== undefined ? { maxPremium: formatBudget(s.maxPremium) } : {}),
       ...(s.optionStrategy ? { optionStrategy: s.optionStrategy } : {}),
       ...(s.costBasis !== undefined ? { costBasis: formatBudget(s.costBasis) } : {}),
@@ -376,7 +374,7 @@ Screen and rank options contracts for ${s.symbol}:
 Steps:
 1. Use get_stock_quote for ${s.symbol} to get current price and recent movement.
 2. Use get_option_chain for ${s.symbol} to get the full chain with Greeks. If you filter by contract type, pass \`type: "call"\` or \`type: "put"\` in lowercase. Call it in this turn even if a chain was fetched earlier in the conversation; earlier quotes may be stale.
-3. Filter contracts matching: ${s.direction === "bullish" && !isProtectivePutContext ? "calls" : "puts"}, DTE near ${s.dteTarget}, ${s.moneynessPreference} strikes.
+3. Filter contracts matching: ${contractType}, DTE near ${s.dteTarget}, ${s.moneynessPreference} strikes.
 4. ${isProtectivePutContext ? "Rank by hedge quality: protection per dollar of premium, expiration fit, moneyness, liquidity, and hedge floor." : `Rank by ${s.objective}: balance premium cost, delta exposure, and probability of profit.`}${s.maxPremium !== undefined ? ` Do not rank contracts above the user's max premium of ${formatBudget(s.maxPremium)} unless no contracts under that cap are liquid; if so, say the cap could not be met.` : ""}
 5. Filter for ${s.liquidityMinimum}: high open interest and tight bid-ask spread.
 ${

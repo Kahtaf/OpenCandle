@@ -1,3 +1,4 @@
+import type { OptionsScreenerSlots } from "../routing/types.js";
 import type { EvidenceRecord } from "../runtime/evidence.js";
 import type {
   PromptOutputNotice,
@@ -38,6 +39,35 @@ const PRIMARY_TYPE: Readonly<Record<OptionRecommendationStrategy, "put" | "call"
 };
 
 export type OptionRecommendationStrategy = "protective_put" | "covered_call";
+
+/**
+ * The held-position strategy an options request runs on, and the option type it
+ * screens. The one decision both workflow prompts and the answer check read.
+ * Without a stated strategy, only a non-bearish request that shows the user
+ * holds shares sells covered calls; a catalyst ticker says nothing about
+ * holdings.
+ */
+export function optionPosition(slots: OptionsScreenerSlots): {
+  strategy?: OptionRecommendationStrategy;
+  contractType: "calls" | "puts";
+} {
+  const strategy =
+    slots.optionStrategy ??
+    (slots.direction !== "bearish" && showsHeldShares(slots) ? "covered_call" : undefined);
+  const type = strategy ? PRIMARY_TYPE[strategy] : slots.direction === "bullish" ? "call" : "put";
+  return { ...(strategy ? { strategy } : {}), contractType: `${type}s` };
+}
+
+/**
+ * A cost basis always describes held shares. A share count or held symbol
+ * counts only beside a catalyst: alone, "calls on 100 shares" stays a plain
+ * call screen.
+ */
+function showsHeldShares(slots: OptionsScreenerSlots): boolean {
+  if (slots.costBasis !== undefined) return true;
+  const holdsUnderlying = slots.shareQuantity !== undefined || slots.heldSymbol !== undefined;
+  return holdsUnderlying && (slots.catalystSymbols?.length ?? 0) > 0;
+}
 
 export interface RecommendedOptionContract {
   role: "primary" | "alternative";

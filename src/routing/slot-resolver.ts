@@ -226,6 +226,7 @@ export function resolveOptionsScreenerSlots(
       budget: entities.budget,
       maxPremium: entities.maxPremium,
       optionStrategy: entities.optionStrategy,
+      heldSymbol: entities.heldSymbol,
       costBasis: entities.costBasis,
       shareQuantity: entities.shareQuantity,
       catalystSymbols: entities.catalystSymbols,

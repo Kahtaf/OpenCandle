@@ -710,7 +710,7 @@ Ranking constraints:
 - Do NOT rank ultra-cheap near-zero-delta contracts as "best."
 
 Assumptions (reproduce this block exactly — do not relabel sources):
-  User-specified: symbol (NVDA), direction (bullish), option strategy (covered_call), cost basis ($95), share quantity (100 shares), catalystSymbols (AMD), maxPremium ($500)
+  User-specified: symbol (NVDA), direction (bullish), option strategy (covered_call), cost basis ($95), share quantity (100 shares), catalystSymbols (AMD), max premium ($500)
   Defaults: DTE target (25_to_45_days), objective (balanced_leverage_and_probability), moneyness (atm_to_slightly_otm), liquidity (high_open_interest_and_tight_spread)
   Workflow constraints: delta >= 0.20 (balanced objective), prefer ATM to slightly OTM
 

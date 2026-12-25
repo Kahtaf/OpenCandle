@@ -77,6 +77,15 @@ describe("extractEntities", () => {
       expect(buyResult.symbols).toEqual(["NVDA"]);
     });
 
+    it.each([
+      "I want to go long AMD calls ahead of NVDA earnings",
+      "I hold AMD puts into NVDA earnings",
+    ])("does not read an option position as held shares: %s", (text) => {
+      const result = extractEntities(text);
+      expect(result.heldSymbol).toBeUndefined();
+      expect(result.catalystSymbols).toBeUndefined();
+    });
+
     it("does not treat per-share wording as a ticker", () => {
       expect(extractEntities("about $150 per share").symbols).toEqual([]);
       expect(extractEntities("I paid $150 for each share of AAPL").symbols).toEqual(["AAPL"]);
