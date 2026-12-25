@@ -11,6 +11,10 @@ import {
   startDeterministicModelServer,
 } from "../../helpers/deterministic-model-server.js";
 
+// Long enough to outlast the settle grace below, so a run that stops waiting at
+// the first idle moment still fails the backoff case.
+const RETRY_BASE_DELAY_MS = 200;
+
 async function runSession(script: ModelScript, settleGraceMs = 20, timeoutMs = 20_000) {
   const home = mkdtempSync(join(tmpdir(), "oc-empty-answer-"));
   vi.stubEnv("OPENCANDLE_HOME", home);
@@ -70,6 +74,7 @@ async function runSession(script: ModelScript, settleGraceMs = 20, timeoutMs = 2
       defaultModel: "test-model",
       settleGraceMs,
       timeoutMs,
+      retryBaseDelayMs: RETRY_BASE_DELAY_MS,
     });
     expect(guard.unrecognizedUrls).toEqual([]);
     return { ...result, entries: manager.getEntries(), requests: server.requests };
@@ -101,12 +106,22 @@ describe("real session terminal completion contract", () => {
         kind: "text",
         text: "You cancelled the example. Investment outcomes are uncertain and losses are possible.",
       };
-    }, 3_000);
+    }, 100);
     expect(result.agentTrace.finalText).toContain("losses are possible");
     expect(calls).toBe(4);
     expect(result.agentTrace.retryEvents).toEqual([
-      { type: "auto_retry_start", attempt: 1, delayMs: 2000, errorCategory: "provider_error" },
-      { type: "auto_retry_start", attempt: 2, delayMs: 4000, errorCategory: "provider_error" },
+      {
+        type: "auto_retry_start",
+        attempt: 1,
+        delayMs: RETRY_BASE_DELAY_MS,
+        errorCategory: "provider_error",
+      },
+      {
+        type: "auto_retry_start",
+        attempt: 2,
+        delayMs: RETRY_BASE_DELAY_MS * 2,
+        errorCategory: "provider_error",
+      },
       { type: "auto_retry_end", attempt: 2, success: true },
     ]);
     expect(result.agentTrace.toolSequence).toEqual(["ask_user"]);

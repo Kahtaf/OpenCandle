@@ -19,32 +19,6 @@ function createHost() {
       switch (payload.action) {
         case "bootstrap":
           return bootstrap;
-        case "new_session":
-          return { ...bootstrap, sessionId: "session-2" };
-        case "load_session":
-          return { ...bootstrap, sessionId: payload.sessionId };
-        case "chat_run":
-          return {
-            ...bootstrap,
-            events: [
-              {
-                v: 1,
-                seq: 0,
-                type: "run.started",
-                sessionId: payload.sessionId,
-                runId: "run-1",
-                timestamp: "2026-07-30T00:00:00.000Z",
-              },
-              {
-                v: 1,
-                seq: 1,
-                type: "run.completed",
-                sessionId: payload.sessionId,
-                runId: "run-1",
-                timestamp: "2026-07-30T00:00:01.000Z",
-              },
-            ],
-          };
         case "tool_invoke":
           return {
             ...bootstrap,
@@ -180,9 +154,6 @@ describe("hosted runtime transport", () => {
     // { type: "cancel", requestId } frame; this test only proves propagation,
     // not full hosted cancellation (the host is mocked here).
     expect(observedSignal).toBe(controller.signal);
-
-    controller.abort();
-    expect(observedSignal?.aborted).toBe(true);
     await response.body?.cancel().catch(() => {});
   });
 
@@ -389,13 +360,17 @@ describe("hosted runtime transport", () => {
     });
 
     await vi.waitFor(() => expect(messages.some((message) => message.type === "boot")).toBe(true));
-    await transport.startChatRun(
+    const beforeRun = messages.length;
+    const response = await transport.startChatRun(
       "session-1",
       { prompt: "What changed?", sessionId: "session-1", actionId: "chat-1" },
       new AbortController().signal,
     );
+    await response.text();
     await vi.waitFor(() =>
-      expect(messages.some((message) => message.type === "state.snapshot")).toBe(true),
+      expect(messages.slice(beforeRun).some((message) => message.type === "state.snapshot")).toBe(
+        true,
+      ),
     );
 
     expect(channel?.readyState).toBe(1);

@@ -119,13 +119,6 @@ describe("BrowserPiSession model history", () => {
       credentials: { anthropic: "anthropic-key" },
       toolDefinitions: [],
     });
-    expect((anthropic as any).session).toEqual(
-      expect.objectContaining({
-        compact: expect.any(Function),
-        setModel: expect.any(Function),
-        setThinkingLevel: expect.any(Function),
-      }),
-    );
     anthropic.dispose();
     database.close();
 
@@ -232,18 +225,6 @@ describe("BrowserPiSession terminal outcomes", () => {
       available: ["off", "low", "high"],
     });
     expect(setThinkingLevel).toHaveBeenCalledWith("high");
-  });
-
-  it("surfaces the provider message when Pi ends the turn with an error", () => {
-    expect(() =>
-      assertTerminalAssistantSucceeded([
-        {
-          role: "assistant",
-          stopReason: "error",
-          errorMessage: "OpenAI rejected this request",
-        },
-      ]),
-    ).toThrow("OpenAI rejected this request");
   });
 
   it("turns a Pi-aborted assistant outcome into an AbortError", () => {

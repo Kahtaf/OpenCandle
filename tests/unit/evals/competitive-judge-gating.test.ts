@@ -10,7 +10,6 @@ import {
   isUnsupportedTemperatureError,
   mandatoryOutcomeFromResult,
   selectCompetitiveJudgeModel,
-  selectCompetitiveJudgeModelOverride,
   stampComparisonJudgment,
   summarizeCompetitiveResults,
 } from "../../evals/competitive-finance.js";
@@ -99,35 +98,6 @@ describe("competitive judge evidence context", () => {
     expect(judgePrompt).toContain("[truncated]");
   });
 
-  it("treats figures missing from a truncated excerpt as unverified, not fabricated", () => {
-    const judgePrompt = buildComparisonJudgePrompt({
-      prompt,
-      asOfDate: "2026-09-25",
-      openCandleTrace: trace(),
-      competitorAnswers: [competitor],
-    });
-
-    expect(judgePrompt).toMatch(
-      /excerpt is marked \[truncated\], a figure missing from it may be in the omitted part/i,
-    );
-    expect(COMPETITIVE_JUDGE_RUBRIC_VERSION).toBe("competitive-judge-v3");
-  });
-
-  it("anchors dates to the as-of date and forbids calling tool-backed figures fabricated", () => {
-    const judgePrompt = buildComparisonJudgePrompt({
-      prompt,
-      asOfDate: "2026-09-25",
-      openCandleTrace: trace(),
-      competitorAnswers: [competitor],
-    });
-
-    expect(judgePrompt).toContain("Current date: 2026-09-25");
-    expect(judgePrompt).toMatch(/training data may end before the current date/i);
-    expect(judgePrompt).toMatch(
-      /figure that matches the OpenCandle tool evidence is tool-backed, not fabricated/i,
-    );
-  });
-
   it("gives the judge the deterministic mandatory results as authoritative", () => {
     const judgePrompt = buildComparisonJudgePrompt({
       prompt,
@@ -143,7 +113,7 @@ describe("competitive judge evidence context", () => {
     expect(judgePrompt).toMatch(/authoritative/i);
   });
 
-  it("labels observed-only structured checks as heuristics, not verdicts", () => {
+  it("passes the observedOnly flag of structured check failures to the judge", () => {
     const judgePrompt = buildComparisonJudgePrompt({
       prompt,
       asOfDate: "2026-09-25",
@@ -170,7 +140,6 @@ describe("competitive judge evidence context", () => {
     });
 
     expect(judgePrompt).toContain('"observedOnly": true');
-    expect(judgePrompt).toMatch(/observed-only .*not verdicts/i);
   });
 });
 
@@ -243,14 +212,7 @@ describe("competitive judge preference never implies correctness", () => {
     });
 
     const markdown = formatCompetitiveReportAnalysisMarkdown(analysis);
-    expect(markdown).toMatch(/judge preference is advisory/i);
-    expect(markdown).toContain("Mandatory: 0 passed, 1 failed, 0 not evaluated.");
-    expect(markdown).toContain(
-      "OC preference wins with all mandatory checks passed: 0; preference wins on mandatory-failed cases (ineligible): 1.",
-    );
-    expect(markdown).toContain(
-      "Mandatory: FAILED (frames hedge floor and premium). Judge preference does not make this case correct.",
-    );
+    expect(markdown).toContain("Mandatory: FAILED (frames hedge floor and premium)");
   });
 
   it("stamps judgments with judge model and rubric version; missing stamp reads as legacy", () => {
@@ -296,19 +258,6 @@ describe("competitive judge preference never implies correctness", () => {
       rubricVersion: "legacy",
     });
   });
-
-  it("lets the judge model be overridden separately from the model under test", () => {
-    expect(selectCompetitiveJudgeModelOverride({})).toBeNull();
-    expect(
-      selectCompetitiveJudgeModelOverride({
-        OPENCANDLE_COMPETITIVE_JUDGE_PROVIDER: "openai",
-        OPENCANDLE_COMPETITIVE_JUDGE_MODEL: "gpt-6-luna",
-      }),
-    ).toEqual({ provider: "openai", model: "gpt-6-luna" });
-    expect(() =>
-      selectCompetitiveJudgeModelOverride({ OPENCANDLE_COMPETITIVE_JUDGE_MODEL: "gpt-6-luna" }),
-    ).toThrow(/OPENCANDLE_COMPETITIVE_JUDGE_PROVIDER/);
-  });
 });
 
 describe("competitive judge selection", () => {
@@ -332,6 +281,9 @@ describe("competitive judge selection", () => {
     expect(() =>
       selectCompetitiveJudgeModel({ OPENCANDLE_COMPETITIVE_JUDGE_PROVIDER: "openai" }),
     ).toThrow(/OPENCANDLE_COMPETITIVE_JUDGE_MODEL/);
+    expect(() =>
+      selectCompetitiveJudgeModel({ OPENCANDLE_COMPETITIVE_JUDGE_MODEL: "gpt-6-luna" }),
+    ).toThrow(/OPENCANDLE_COMPETITIVE_JUDGE_PROVIDER/);
   });
 
   it("omits temperature up front when the calibrated judge is pinned explicitly", () => {

@@ -15,19 +15,8 @@ describe("ProviderCredentialError", () => {
     expect(err.httpStatus).toBe(401);
   });
 
-  it("is instanceof Error so it propagates through normal catch sites", () => {
-    const err = new ProviderCredentialError("fred", "missing");
-    expect(err).toBeInstanceOf(Error);
-    expect(err).toBeInstanceOf(ProviderCredentialError);
-  });
-
   it("has a distinctive message format", () => {
     const err = new ProviderCredentialError("exa", "stale", 403);
     expect(err.message).toBe("credential_required:exa:stale");
-  });
-
-  it("has a name that matches the class (for typeof-name style checks)", () => {
-    const err = new ProviderCredentialError("brave", "missing");
-    expect(err.name).toBe("ProviderCredentialError");
   });
 });

@@ -22,8 +22,6 @@ export interface FetchRoute {
 export interface DeterministicFetchGuard {
   /** External URLs that matched no route and were rejected. */
   readonly unrecognizedUrls: string[];
-  /** External URLs that matched a denial route (recognized but not fetched). */
-  readonly deniedUrls: string[];
   restore(): void;
 }
 
@@ -32,7 +30,6 @@ export function installDeterministicFetchGuard(
 ): DeterministicFetchGuard {
   const originalFetch = globalThis.fetch;
   const unrecognizedUrls: string[] = [];
-  const deniedUrls: string[] = [];
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -44,8 +41,7 @@ export function installDeterministicFetchGuard(
     if (route) {
       // A route without a fixture body is a deliberate denial (for example the
       // optional extended-hours enrichment). Serve a synthetic response without
-      // touching the network and record it for the caller's assertions.
-      if (route.json === undefined) deniedUrls.push(url);
+      // touching the network.
       return new Response(route.json === undefined ? null : JSON.stringify(route.json), {
         status: route.status ?? 200,
         headers: { "Content-Type": "application/json" },
@@ -58,7 +54,6 @@ export function installDeterministicFetchGuard(
 
   return {
     unrecognizedUrls,
-    deniedUrls,
     restore() {
       globalThis.fetch = originalFetch;
     },

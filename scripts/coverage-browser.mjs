@@ -22,6 +22,7 @@ import {
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { mergeScriptCovs } from "@bcoe/v8-coverage";
 import { createCoverageMap } from "@vitest/istanbul-lib-coverage";
 import { create, createContext } from "@vitest/istanbul-lib-report";
 import { convert } from "ast-v8-to-istanbul";
@@ -130,7 +131,11 @@ function readToolVersions(repoRoot) {
   return versions;
 }
 
-async function remapEntry(entry, { origin, distDir, repoRoot }) {
+/**
+ * Resolve one captured script to its local built asset. Returns null for a
+ * script outside this lane and throws when the capture does not match the build.
+ */
+function resolveCapturedAsset(entry, { origin, distDir }) {
   if (!entry || typeof entry.url !== "string" || !Array.isArray(entry.functions)) {
     return null; // not a script with coverage, so not part of this lane
   }
@@ -148,6 +153,12 @@ async function remapEntry(entry, { origin, distDir, repoRoot }) {
   if (entry.source !== localCode) {
     throw new Error(`captured source does not match the local built asset: ${builtPath}`);
   }
+  return builtPath;
+}
+
+/** Remap one built asset's merged V8 functions back to production sources. */
+async function remapAsset(builtPath, functions, { repoRoot }) {
+  const localCode = readFileSync(builtPath, "utf8");
   const mapPath = `${builtPath}.map`;
   if (!existsSync(mapPath)) {
     throw new Error(`captured asset has no local source map: ${mapPath}`);
@@ -157,10 +168,10 @@ async function remapEntry(entry, { origin, distDir, repoRoot }) {
   const converted = await convert({
     code: localCode,
     ast,
-    coverage: { functions: entry.functions, url: pathToFileURL(builtPath).href },
+    coverage: { functions, url: pathToFileURL(builtPath).href },
     sourceMap,
   });
-  return { builtPath, map: createCoverageMap(filterProductionCoverage(converted, { repoRoot })) };
+  return createCoverageMap(filterProductionCoverage(converted, { repoRoot }));
 }
 
 /** Remap all raw captures and write the browser lane's raw+summary+lcov reports. */
@@ -182,7 +193,10 @@ export async function runBrowserCoverage({
   }
 
   const merged = createCoverageMap({});
-  const mappedAssets = new Set();
+  // Every capture loads the same few built assets, and parsing and remapping one
+  // costs far more than reading it. Sum the raw V8 counts per asset, then remap
+  // each asset once.
+  const capturesByAsset = new Map();
   let mappedScripts = 0;
   let skippedScripts = 0;
   for (const capture of captures) {
@@ -191,15 +205,20 @@ export async function runBrowserCoverage({
       throw new Error(`raw browser capture has no origin: ${capture.file}`);
     }
     for (const entry of capture.entries) {
-      const remapped = await remapEntry(entry, { origin, distDir: distAbs, repoRoot: root });
-      if (!remapped) {
+      const builtPath = resolveCapturedAsset(entry, { origin, distDir: distAbs });
+      if (!builtPath) {
         skippedScripts += 1;
         continue;
       }
       mappedScripts += 1;
-      mappedAssets.add(remapped.builtPath);
-      merged.merge(remapped.map);
+      const scripts = capturesByAsset.get(builtPath) ?? [];
+      scripts.push({ scriptId: "0", url: builtPath, functions: entry.functions });
+      capturesByAsset.set(builtPath, scripts);
     }
+  }
+  for (const [builtPath, scripts] of capturesByAsset) {
+    const { functions } = mergeScriptCovs(scripts);
+    merged.merge(await remapAsset(builtPath, functions, { repoRoot: root }));
   }
   if (mappedScripts === 0) {
     throw new Error(`no built assets with a local source map under ${distAbs}`);
@@ -236,7 +255,7 @@ export async function runBrowserCoverage({
     tools: readToolVersions(root),
     build: {
       distDir: toPosix(relative(root, distAbs)),
-      assets: [...mappedAssets].sort().map((assetPath) => ({
+      assets: [...capturesByAsset.keys()].sort().map((assetPath) => ({
         file: toPosix(relative(root, assetPath)),
         sha256: createHash("sha256").update(readFileSync(assetPath)).digest("hex"),
       })),

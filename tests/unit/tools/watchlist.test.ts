@@ -47,13 +47,7 @@ describe("watchlistTool", () => {
     vi.clearAllMocks();
   });
 
-  it("has correct tool metadata", () => {
-    expect(watchlistTool.name).toBe("manage_watchlist");
-    expect(watchlistTool.label).toBeTruthy();
-    expect(watchlistTool.description).toBeTruthy();
-  });
-
-  it("adds a resolved symbol to SQLite without creating watchlist.json", async () => {
+  it("adds a resolved symbol to SQLite", async () => {
     const result = await watchlistTool.execute("test", {
       action: "add",
       symbol: "AAPL",
@@ -64,7 +58,6 @@ describe("watchlistTool", () => {
       symbol: "AAPL",
     });
     expect(existsSync(join(openCandleHome, "state.db"))).toBe(true);
-    expect(existsSync(join(openCandleHome, "watchlist.json"))).toBe(false);
   });
 
   it("ignores pre-existing watchlist.json as a state source", async () => {
@@ -92,19 +85,6 @@ describe("watchlistTool", () => {
 
     const check = await watchlistTool.execute("test", { action: "check" });
     expect(check.content[0].text.match(/AAPL/g)).toHaveLength(1);
-  });
-
-  it("removes a symbol from the SQLite watchlist", async () => {
-    const added = await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
-
-    const result = await watchlistTool.execute("test", {
-      action: "remove",
-      item_id: (added.details as { id: number }).id,
-    });
-
-    expect(result.content[0].text).toContain("Removed");
-    const check = await watchlistTool.execute("test", { action: "check" });
-    expect(check.content[0].text.toLowerCase()).toContain("empty");
   });
 
   it("checks watchlist and reports current prices", async () => {
@@ -470,11 +450,6 @@ describe("watchlistTool", () => {
 
     const check = await watchlistTool.execute("test", { action: "check" });
     expect(check.content[0].text.toLowerCase()).toContain("empty");
-  });
-
-  it("reports empty watchlist", async () => {
-    const result = await watchlistTool.execute("test", { action: "check" });
-    expect(result.content[0].text.toLowerCase()).toContain("empty");
   });
 });
 

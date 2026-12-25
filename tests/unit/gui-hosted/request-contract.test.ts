@@ -15,7 +15,10 @@ describe("hosted GUI request contract", () => {
   it("uses one action contract to classify durable mutations", () => {
     expect(hostedGuiActionBlocksUpdate("bootstrap")).toBe(false);
     expect(hostedGuiActionBlocksUpdate("instrument_history")).toBe(false);
+    expect(hostedGuiActionBlocksUpdate("preferences_list")).toBe(false);
     expect(hostedGuiActionBlocksUpdate("chat_run")).toBe(true);
+    expect(hostedGuiActionBlocksUpdate("preferences_delete")).toBe(true);
+    expect(hostedGuiActionBlocksUpdate("tool_defaults_delete")).toBe(true);
     expect(hostedGuiActionBlocksUpdate("unknown")).toBe(true);
   });
   it("accepts any installed Pi model from each browser-safe first-class provider", () => {

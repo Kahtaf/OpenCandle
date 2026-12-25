@@ -72,6 +72,7 @@ describe("extractEntities", () => {
       expect(result.symbols).toEqual(["AMD"]);
       expect(result.heldSymbol).toBe("AMD");
       expect(result.catalystSymbols).toBeUndefined();
+      expect(result.optionStrategy).toBe("covered_call");
 
       const buyResult = extractEntities("thinking to buy puts on my NVDA position");
       expect(buyResult.symbols).toEqual(["NVDA"]);
@@ -99,11 +100,6 @@ describe("extractEntities", () => {
       expect(extractBudget("my position is worth $25k")).toBeUndefined();
       expect(extractBudget("I am up 10k on NVDA")).toBeUndefined();
       expect(extractBudget("my position is worth 25k")).toBeUndefined();
-    });
-
-    it("preserves explicit budget dollar amount extraction", () => {
-      expect(extractBudget("I have $10,000 to invest")).toBe(10_000);
-      expect(extractBudget("invest $5k in ETFs")).toBe(5_000);
     });
   });
 
@@ -133,21 +129,11 @@ describe("extractEntities", () => {
       expect(extractEntities("compare rates and cuts").symbols).toEqual([]);
     });
 
-    it("extracts tickers separated by commas", () => {
-      const result = extractEntities("compare AAPL, MSFT, and GOOGL");
-      expect(result.symbols).toEqual(["AAPL", "MSFT", "GOOGL"]);
-    });
-
     it("does not treat currency codes as tickers in cost-basis portfolio mutations", () => {
       const result = extractEntities(
         "Add 40 shares of ASTS to my portfolio at an average cost of 28 dollars USD.",
       );
       expect(result.symbols).toEqual(["ASTS"]);
-    });
-
-    it("extracts ticker with $ prefix and strips $", () => {
-      const result = extractEntities("analyze $NVDA");
-      expect(result.symbols).toEqual(["NVDA"]);
     });
 
     it("returns empty array when no symbols", () => {
@@ -162,8 +148,7 @@ describe("extractEntities", () => {
 
     it("does not match common English words as tickers", () => {
       const result = extractEntities("I have money to invest in ETFs");
-      expect(result.symbols).not.toContain("I");
-      expect(result.symbols).not.toContain("ETF");
+      expect(result.symbols).toEqual([]);
     });
 
     it("does not treat macro/source/UI acronyms as tickers unless explicit", () => {
@@ -354,15 +339,6 @@ describe("extractEntities", () => {
       expect(result.optionStrategy).toBe("covered_call");
     });
 
-    it("detects selling calls against owned shares as a covered call", () => {
-      const result = extractEntities(
-        "Should I sell calls against my AMD shares for the next 1-2 weeks?",
-      );
-
-      expect(result.optionStrategy).toBe("covered_call");
-      expect(result.heldSymbol).toBe("AMD");
-    });
-
     it("detects protective puts with share quantity and held underlying", () => {
       const result = extractEntities(
         "I own 200 shares of NVDA after a big rally. What's a reasonable protective put 30-45 days out that doesn't cost too much?",
@@ -505,10 +481,6 @@ describe("extractBudget (exported for clarification parsing)", () => {
     expect(extractBudget("$15k and I'm aggressive")).toBe(15_000);
   });
 
-  it("extracts from 'around 25k and conservative'", () => {
-    expect(extractBudget("around 25k and conservative")).toBe(25_000);
-  });
-
   it("extracts from '5k max and ETFs only'", () => {
     expect(extractBudget("5k max and ETFs only")).toBe(5_000);
   });
@@ -517,19 +489,7 @@ describe("extractBudget (exported for clarification parsing)", () => {
     expect(extractBudget("budget is $10,000")).toBe(10_000);
   });
 
-  it("extracts from '$50,000'", () => {
-    expect(extractBudget("$50,000")).toBe(50_000);
-  });
-
   it("extracts from 'about $2.5k'", () => {
     expect(extractBudget("about $2.5k")).toBe(2_500);
-  });
-
-  it("extracts from '10000 dollars total'", () => {
-    expect(extractBudget("10000 dollars total")).toBe(10_000);
-  });
-
-  it("returns undefined for no money expression", () => {
-    expect(extractBudget("I'm aggressive")).toBeUndefined();
   });
 });

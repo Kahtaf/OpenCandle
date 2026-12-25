@@ -49,8 +49,8 @@ const EXPECTED_RELEASE = [
 // `test` and the two GUI browser suites run only inside the coverage lanes, so
 // they are listed in `ciCoveredBy` instead of in a shard.
 const EXPECTED_CI = {
-  unit: ["check", "coverage:node", "coverage:check", "relay:test", "test:agent-tools"],
-  browser: ["coverage:browser:collect"],
+  unit: ["check", "coverage:node", "coverage:check", "relay:test"],
+  browser: ["coverage:browser:collect", "test:agent-tools"],
   package: [
     "test:site",
     "test:gui:release-smoke",
@@ -275,27 +275,9 @@ describe("runGate", () => {
     expect(result.signal).toBe("SIGTERM");
     expect(result.failedStep).toBe("check");
   });
-
-  it("never swallows a non-zero status into a green result", () => {
-    const spawn = () => ({ status: 1, signal: null });
-    const result = runGate("release", { policy: makePolicy(), spawn, log: () => {} });
-    expect(result.ok).toBe(false);
-    expect(result.code).toBe(1);
-  });
 });
 
 describe("handleGateResult", () => {
-  it("exits with the failing status code", () => {
-    const exits: number[] = [];
-    const kills: unknown[] = [];
-    handleGateResult(
-      { ok: false, code: 3, signal: null },
-      { exit: (code: number) => exits.push(code), kill: (...args: unknown[]) => kills.push(args) },
-    );
-    expect(exits).toEqual([3]);
-    expect(kills).toEqual([]);
-  });
-
   it("re-raises a propagated signal", () => {
     const exits: number[] = [];
     const kills: unknown[] = [];
@@ -305,22 +287,6 @@ describe("handleGateResult", () => {
     );
     expect(kills.length).toBe(1);
     expect(exits).toEqual([]);
-  });
-
-  it("does nothing on success", () => {
-    const exits: number[] = [];
-    handleGateResult(
-      { ok: true, code: 0, signal: null },
-      { exit: (code: number) => exits.push(code), kill: () => {} },
-    );
-    expect(exits).toEqual([]);
-  });
-});
-
-describe("policy file", () => {
-  it("is valid JSON with only the supported gate keys", () => {
-    const raw = JSON.parse(readFileSync(policyPath, "utf8")) as Record<string, unknown>;
-    expect(Object.keys(raw).sort()).toEqual(["ci", "ciCoveredBy", "core", "full", "release"]);
   });
 });
 

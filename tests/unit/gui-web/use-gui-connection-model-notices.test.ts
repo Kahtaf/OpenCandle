@@ -94,13 +94,6 @@ const BOOT = {
   askUserPrompts: [],
 };
 
-const LIVE_SNAPSHOT = {
-  type: "state.snapshot",
-  sessionId: "live-session",
-  entries: [{ id: "live-entry" }],
-  events: [],
-};
-
 let latest: Connection | undefined;
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;

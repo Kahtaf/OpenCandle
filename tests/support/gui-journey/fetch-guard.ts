@@ -6,7 +6,7 @@ import { appendFileSync } from "node:fs";
  * Installed before `gui/server/server.ts` is imported. Every outbound fetch is
  * routed explicitly:
  *   - the local model fixture and aux fixture server pass through;
- *   - recognized external data/tool/font URLs are rewritten to the aux fixture
+ *   - recognized external data/tool URLs are rewritten to the aux fixture
  *     server, so the real product code paths still run but never touch the
  *     network;
  *   - anything else is recorded to the unexpected-request log and rejected.
@@ -70,12 +70,6 @@ function rewriteExternalUrl(url: string, auxBaseUrl: string): string | null {
   if (url.startsWith("https://ticker-line.com/v1/sparkline")) {
     const query = new URL(url).search;
     return `${auxBaseUrl}/fixture/ticker-line/sparkline${query}`;
-  }
-  if (
-    url.startsWith("https://fonts.googleapis.com/") ||
-    url.startsWith("https://fonts.gstatic.com/")
-  ) {
-    return `${auxBaseUrl}/fixture/fonts`;
   }
   // Other Yahoo hosts are the optional best-effort enrichment paths; serve a
   // synthetic "not found" rather than letting them reach the network.

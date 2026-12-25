@@ -65,12 +65,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # The agent-tools coverage-browser fixture launches real Chromium.
-      - name: Set up Chromium
-        uses: ./.github/actions/setup-chromium
-
-      # check, unit tests with Node+relay coverage, the coverage ratchet,
-      # relay tests, and agent-tool tests.
+      # check, unit tests with Node+relay coverage, the coverage ratchet, and
+      # relay tests.
       - name: Run unit shard
         run: node scripts/test-gate.mjs ci:unit
 
@@ -107,7 +103,8 @@ jobs:
         uses: ./.github/actions/setup-chromium
 
       # One sourcemapped GUI build, then the GUI integration and journey
-      # suites with browser coverage.
+      # suites with browser coverage, then the agent-tool tests, whose
+      # coverage-browser fixture launches real Chromium.
       - name: Run browser shard
         run: node scripts/test-gate.mjs ci:browser
 

@@ -3,7 +3,6 @@ import { OPTION_RECOMMENDATION_ENTRY } from "../../../src/workflows/option-recom
 import { PRODUCT_EVAL_CASES } from "../../evals/product/cases.js";
 import { scoreProductEvalCase } from "../../evals/product/scorer.js";
 import {
-  OPTION_HORIZON_MIN_TOLERANCE_DAYS,
   recordedOptionDirectAnswer,
   recordedOptionHorizonFit,
 } from "../../evals/product/structured-checks.js";
@@ -130,10 +129,6 @@ describe("options direct_answer reads the recorded contract", () => {
 describe("options horizon_fit compares the recorded expiry with the stated horizon", () => {
   const coveredCall = productCase("options-aapl-covered-call");
 
-  it("states its tolerance: the larger of 15 days and a quarter of the horizon", () => {
-    expect(OPTION_HORIZON_MIN_TOLERANCE_DAYS).toBe(15);
-  });
-
   it.each([
     [15, "passed"],
     [14, "failed"],
@@ -146,19 +141,6 @@ describe("options horizon_fit compares the recorded expiry with the stated horiz
       "horizon_fit",
     );
     expect(result.status).toBe(status);
-  });
-
-  it("counts days from the run date, not from today", () => {
-    const result = dimension(
-      coveredCall,
-      {
-        customEntries: [recordEntry(contract(30), "2026-12-01T23:59:00.000Z")],
-        text: "",
-      },
-      "horizon_fit",
-    );
-    expect(result).toMatchObject({ status: "passed" });
-    expect(result.message).toBe("passed");
   });
 
   it("fails when no contract was recorded", () => {

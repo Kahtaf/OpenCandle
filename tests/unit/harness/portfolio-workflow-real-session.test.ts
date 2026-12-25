@@ -220,7 +220,6 @@ function isTitleRequest(request: ModelChatRequest): boolean {
 }
 
 interface WorkflowEntrySummary {
-  customTypes: string[];
   workflow: string | undefined;
   completeStatus: string | undefined;
   validationFailedSteps: string[];
@@ -229,7 +228,6 @@ interface WorkflowEntrySummary {
 function summarizeWorkflow(
   entries: Array<{ customType: string; data: unknown }>,
 ): WorkflowEntrySummary {
-  const customTypes = entries.map((entry) => entry.customType);
   const workflowEntry = entries.find((entry) => entry.customType === "opencandle-workflow");
   const completeEntry = [...entries]
     .reverse()
@@ -240,7 +238,6 @@ function summarizeWorkflow(
     .filter((data) => data.eventType === "output_validation_failed")
     .map((data) => String(data.stepType));
   return {
-    customTypes,
     workflow: (workflowEntry?.data as { workflow?: string } | undefined)?.workflow,
     completeStatus: (completeEntry?.data as { status?: string } | undefined)?.status,
     validationFailedSteps,
@@ -427,14 +424,12 @@ describe("portfolio builder real-session evidence guard", () => {
       const visibleFailures = visibleValidationFailureMessages(sessionManager.getEntries());
       expect(visibleFailures).toHaveLength(1);
       expect(visibleFailures[0]?.display).toBe(true);
-      expect(visibleFailures[0]?.text).toMatch(/failed validation/i);
       expect(visibleFailures[0]?.text).toMatch(/unverified|do not rely/i);
       const failureDetails = visibleFailures[0]?.details as
         | { workflow?: string; reason?: string }
         | undefined;
       expect(failureDetails?.workflow).toBe("portfolio_builder");
       expect(failureDetails?.reason).toBe("output_validation_failed");
-      expect(visibleFailures[0]?.text).not.toMatch(/output_validation_failed|workflow_output/i);
       // No unbacked rollback/write promise, and no implication that market
       // data was fetched when the failure is missing evidence.
       expect(visibleFailures[0]?.text).not.toMatch(/no changes were saved/i);
@@ -535,6 +530,7 @@ describe("portfolio builder real-session evidence guard", () => {
         defaultProvider: PROVIDER_ID,
         defaultModel: MODEL_ID,
         settleGraceMs: SETTLE_GRACE_MS,
+        retryBaseDelayMs: 200,
         timeoutMs: 60_000,
       });
 

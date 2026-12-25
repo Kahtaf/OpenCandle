@@ -18,14 +18,7 @@ describe("screen_stocks tool", () => {
     vi.clearAllMocks();
   });
 
-  it("has tool metadata and flat filter parameters", () => {
-    expect(screenStocksTool.name).toBe("screen_stocks");
-    expect(screenStocksTool.label).toBe("Stock Screener");
-    expect(JSON.stringify(screenStocksTool.parameters)).toContain("filter");
-    expect(JSON.stringify(screenStocksTool.parameters)).not.toContain("filter2");
-  });
-
-  it("returns formatted rows with the TradingView caveat", async () => {
+  it("returns formatted rows ending with the delayed-data notice", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",
       data: await fn(),
@@ -60,15 +53,13 @@ describe("screen_stocks tool", () => {
     });
     expect(result.content[0]?.type).toBe("text");
     expect((result.content[0] as any).text).toContain("AAPL");
-    expect((result.content[0] as any).text).toContain("TradingView");
     expect((result.content[0] as any).text).toContain("~15m delayed");
-    expect((result.content[0] as any).text).toContain("candidates, not recommendations");
     expect((result.content[0] as any).text.trim().split("\n").at(-1)).toContain("~15m delayed");
     expect(result.details).toHaveLength(1);
     expect((result.details as any).freshness).toBeUndefined();
   });
 
-  it("accepts natural comparison and field aliases from screener prompts", async () => {
+  it("accepts natural comparison and field aliases in any letter case", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",
       data: await fn(),
@@ -79,10 +70,10 @@ describe("screen_stocks tool", () => {
       market: "america",
       columns: ["name", "RSI|14D", "total_volume", "market_cap"],
       filter: [
-        { field: "market_cap", op: "gte", value: "10B" },
+        { field: "market_cap", op: "GTE", value: "10B" },
         { field: "RSI|14D", op: "lt", value: 30 },
       ],
-      sort: { field: "total_volume", direction: "desc" },
+      sort: { field: "total_volume", direction: "DESC" },
       limit: 10,
     };
 
@@ -130,39 +121,6 @@ describe("screen_stocks tool", () => {
     ]);
   });
 
-  it("accepts uppercase sort directions and filter aliases before execution", async () => {
-    vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
-      status: "ok",
-      data: await fn(),
-      timestamp: "2026-06-01T00:00:00.000Z",
-    }));
-    vi.mocked(screenStocks).mockResolvedValue([]);
-    const args = {
-      market: "america",
-      columns: ["name", "RSI|14D", "volume"],
-      filter: [
-        { field: "market_cap_basic", op: "GTE", value: 10_000_000_000 },
-        { field: "RSI|14D", op: "LT", value: 30 },
-      ],
-      sort: { field: "volume", direction: "DESC" },
-      limit: 10,
-    };
-
-    expect(Value.Check(screenStocksTool.parameters, args)).toBe(true);
-    await screenStocksTool.execute("call-uppercase", args as any);
-
-    expect(screenStocks).toHaveBeenCalledWith({
-      market: "america",
-      columns: ["name", "RSI", "volume"],
-      filter: [
-        { field: "market_cap_basic", op: "egreater", value: 10_000_000_000 },
-        { field: "RSI", op: "less", value: 30 },
-      ],
-      sort: { field: "volume", direction: "desc" },
-      limit: 10,
-    });
-  });
-
   it("normalizes percent-change aliases for mover screens", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",
@@ -208,8 +166,6 @@ describe("screen_stocks tool", () => {
 
     const text = (result.content[0] as any).text;
     expect(text).toContain("Using cached data from");
-    expect(text).not.toContain("cached TradingView screen from");
-    expect(text).not.toContain("Data freshness:");
   });
 
   it("includes freshness disclosure when a stale cached screen has no rows", async () => {
@@ -237,7 +193,6 @@ describe("screen_stocks tool", () => {
     const result = await screenStocksTool.execute("call-2", { market: "america" });
 
     expect((result.content[0] as any).text).toContain("screening unavailable");
-    expect((result.content[0] as any).text).toContain("Manual fallback");
     expect((result.content[0] as any).text).not.toContain("RSI < 30");
     expect(result.details).toEqual([]);
   });

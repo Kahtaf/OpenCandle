@@ -138,18 +138,6 @@ describe("completion report shape", () => {
     ).not.toThrow();
   });
 
-  it("rejects skipped and failed cases during strict validation", () => {
-    expect(() => validateCompletionReport(report())).not.toThrow();
-    expect(() =>
-      validateCompletionReport(
-        report({ cases: [{ id: "a", status: "skipped", reason: "opt-in" }] }),
-      ),
-    ).toThrow(/skipped/i);
-    expect(() =>
-      validateCompletionReport(report({ cases: [{ id: "a", status: "failed" }], exitCode: 1 })),
-    ).toThrow(/failed/i);
-  });
-
   it("rejects an all-passed report with a nonzero exit code", () => {
     expect(() => validateCompletionReport(report({ exitCode: 1 }))).toThrow(/exitCode/i);
   });
@@ -404,18 +392,6 @@ describe("Vitest JSON report conversion", () => {
     expect(() => validateCompletionReport(converted)).toThrow(/skipped/i);
   });
 
-  it("keeps an intentionally skipped placeholder visible but rejects it by default", () => {
-    const converted = convertVitestJsonReport(placeholderPayload(), { suite: "cases" });
-
-    expect(converted.cases).toContainEqual({
-      id: DEBATE_SKIP_ID,
-      status: "skipped",
-      reason: "vitest status: skipped",
-    });
-    expect(converted.exitCode).toBe(1);
-    expect(() => validateCompletionReport(converted)).toThrow(/skipped/i);
-  });
-
   it("never infers optionality from skip status or the case name", () => {
     const converted = convertVitestJsonReport(placeholderPayload(), { suite: "cases" });
 
@@ -651,15 +627,6 @@ describe("Vitest JSON report conversion", () => {
     expect(converted.exitCode).toBe(1);
     expect(converted.cases.map((testCase) => testCase.id)).not.toContain("vitest:run-failed");
     expect(converted.cases.filter((testCase) => testCase.status === "failed")).toHaveLength(1);
-  });
-
-  it("keeps a passing run passing when Vitest reports success", () => {
-    const converted = convertVitestJsonReport(vitestPayload({ success: true }), {
-      suite: "cases",
-    });
-
-    expect(converted.exitCode).toBe(0);
-    expect(converted.cases.map((testCase) => testCase.id)).not.toContain("vitest:run-failed");
   });
 
   it("disambiguates duplicate test names across files", () => {

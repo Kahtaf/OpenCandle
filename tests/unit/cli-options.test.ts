@@ -30,18 +30,12 @@ describe("CLI front-door options", () => {
     expect(result.stdout).not.toContain("\u001b[");
   });
 
-  it("declares the supported Node range and read-only package positioning", async () => {
+  it("declares the supported Node range", async () => {
     const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
-      description: string;
       engines: { node: string };
-      keywords: string[];
     };
     const semver = await import("semver");
 
-    expect(packageJson.description).toBe(
-      "Open source financial investigator: evidence-first market research agent for your terminal and local GUI",
-    );
-    expect(packageJson.keywords).not.toContain("trading");
     expect(semver.satisfies("22.22.2", packageJson.engines.node)).toBe(true);
     expect(semver.satisfies("22.19.0", packageJson.engines.node)).toBe(false);
     expect(semver.satisfies("23.0.0", packageJson.engines.node)).toBe(false);

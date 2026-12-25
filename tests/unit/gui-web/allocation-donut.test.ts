@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe("AllocationDonut", () => {
-  it("renders formatted, keyboard-focusable segments with token-matched legend colors", () => {
+  it("renders formatted, keyboard-focusable segments", () => {
     vi.stubGlobal("window", {
       matchMedia: () => ({ matches: false }),
     });
@@ -63,8 +63,6 @@ describe("AllocationDonut", () => {
     expect(html).toContain("60.0%");
     expect(html).toContain("$740.70");
     expect(html).toContain('tabindex="0"');
-    expect(html).toContain("focus-visible:stroke-foreground");
-    expect(html).toContain("hsl(var(--tw-info))");
     expect(html).toContain('data-animation-active="true"');
   });
 

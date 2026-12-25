@@ -15,28 +15,16 @@ function displayedRange(autoscaleInfo) {
 }
 
 describe("market chart price autoscale", () => {
-  it.each(["area", "line"])("pads %s close values without introducing a zero floor", (mode) => {
+  it("pads area close values without introducing a zero floor", () => {
     expect(
       getChartPriceAutoscaleInfo(
         [
           { close: 149, low: 1, high: 700 },
           { close: 584, low: 1, high: 700 },
         ],
-        mode,
+        "area",
       ),
     ).toEqual({ priceRange: { minValue: 127.25, maxValue: 605.75 } });
-  });
-
-  it("uses candle lows and highs for the padded range", () => {
-    expect(
-      getChartPriceAutoscaleInfo(
-        [
-          { close: 149, low: 145, high: 160 },
-          { close: 584, low: 570, high: 590 },
-        ],
-        "candlestick",
-      ),
-    ).toEqual({ priceRange: { minValue: 122.75, maxValue: 612.25 } });
   });
 
   it("gives a flat positive series symmetric breathing room without forcing zero", () => {

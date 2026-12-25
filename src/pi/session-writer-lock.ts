@@ -1,5 +1,8 @@
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
+  fstatSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -57,13 +60,31 @@ export async function acquireWriterLock(
   mkdirSync(dirname(lockPath(scopePath)), { recursive: true });
   const identity = lockIdentity(options);
   const staleGraceMs = options.staleGraceMs ?? DEFAULT_STALE_GRACE_MS;
-  const pidAlive = options.isPidAlive ?? isPidAlive;
+  const pidAlive = options.isPidAlive ?? isCoordinatorOwnerAlive;
   const now = options.now ?? (() => new Date());
 
-  const created = tryCreate(scopePath, processKind, identity, now);
-  if (created) return { role: "writer", lock: created };
+  const path = lockPath(scopePath);
+  const buildLock = (): WriterLock => {
+    const timestamp = now().toISOString();
+    return {
+      pid: identity.pid,
+      processKind,
+      acquiredAt: timestamp,
+      lastHeartbeat: timestamp,
+      protocolVersion: WRITER_LOCK_PROTOCOL_VERSION,
+      scope: scopePath,
+      ...(identity.ownerId ? { ownerId: identity.ownerId } : {}),
+      ...(identity.coordinatorEndpoint
+        ? { coordinatorEndpoint: identity.coordinatorEndpoint }
+        : {}),
+      ...(identity.coordinatorSecret ? { coordinatorSecret: identity.coordinatorSecret } : {}),
+    };
+  };
 
-  const existing = readWriterLock(scopePath);
+  const created = buildLock();
+  if (createExclusive(path, created)) return { role: "writer", lock: created };
+
+  const existing = snapshotLock(path)?.lock;
   if (existing) {
     const status = classifyLock(existing, staleGraceMs, pidAlive);
     if (status !== "recoverable")
@@ -71,26 +92,101 @@ export async function acquireWriterLock(
   }
 
   await sleep(staleGraceMs);
-  const afterGrace = readWriterLock(scopePath);
-  if (afterGrace) {
-    const status = classifyLock(afterGrace, staleGraceMs, pidAlive);
+  const stale = snapshotLock(path);
+  if (stale?.lock) {
+    const status = classifyLock(stale.lock, staleGraceMs, pidAlive);
     if (status !== "recoverable") {
-      return { role: "follower", lock: withRecoveryState(afterGrace, status) };
+      return { role: "follower", lock: withRecoveryState(stale.lock, status) };
     }
   }
 
-  try {
-    unlinkSync(lockPath(scopePath));
-  } catch {
-    // Missing or concurrently removed is fine; the next create decides ownership.
-  }
+  const recovered = buildLock();
+  const acquired = stale
+    ? replaceStaleLock(path, stale, recovered, pidAlive)
+    : createExclusive(path, recovered);
+  if (acquired) return { role: "writer", lock: recovered };
 
-  const recovered = tryCreate(scopePath, processKind, identity, now);
-  if (recovered) return { role: "writer", lock: recovered };
-
-  const current = readWriterLock(scopePath) ?? afterGrace ?? existing;
+  const current = readWriterLock(scopePath) ?? stale?.lock ?? existing;
   if (!current) throw new Error("Unable to determine active writer lock");
   return { role: "follower", lock: current };
+}
+
+/** One observed lock file. `id` changes whenever the file is written or replaced. */
+interface LockSnapshot {
+  id: string;
+  /** Null when the content is not a lock, for example after a crash mid-write. */
+  lock: WriterLock | null;
+}
+
+/**
+ * Observe a lock before deciding on recovery; null when there is none. A lock
+ * that exists and cannot be read is an error: its owner may be alive, so it
+ * must not be mistaken for a missing or corrupt lock and taken over.
+ */
+function snapshotLock(path: string): LockSnapshot | null {
+  let raw: string;
+  let id: string;
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const { ino, mtimeNs } = fstatSync(fd, { bigint: true });
+      raw = readFileSync(fd, "utf8");
+      id = createHash("sha256").update(`${ino}:${mtimeNs}:${raw}`).digest("hex").slice(0, 16);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    if (isMissingFileError(error)) return null;
+    throw new Error(
+      `The session lock ${path} exists but cannot be read, so another OpenCandle process may own this session. Close it, or check who owns the file.`,
+      { cause: error },
+    );
+  }
+  try {
+    return { id, lock: JSON.parse(raw) as WriterLock };
+  } catch {
+    return { id, lock: null };
+  }
+}
+
+/**
+ * Replace exactly the stale lock that was observed, or return false.
+ *
+ * Deleting the stale file and creating a new one is unsafe: a rival may have
+ * recovered it since, and the delete would remove the rival's live lock. So
+ * contenders first compete for a claim file named after the stale lock. Only
+ * the claim holder may replace that lock, it checks that the lock is unchanged,
+ * and renaming the claim over it installs the new lock in one step.
+ *
+ * If a claim holder died before the rename, its claim is itself a stale lock,
+ * and contenders compete for a claim named after that one.
+ */
+function replaceStaleLock(
+  path: string,
+  stale: LockSnapshot,
+  next: WriterLock,
+  pidAlive: (pid: number) => boolean,
+): boolean {
+  const abandonedClaims: string[] = [];
+  let claim = `${path}.${stale.id}.claim`;
+  while (!createClaim(claim, next)) {
+    const held = snapshotLock(claim);
+    if (!held?.lock || pidAlive(held.lock.pid)) return false;
+    abandonedClaims.push(claim);
+    claim = `${path}.${held.id}.claim`;
+  }
+  try {
+    if (snapshotLock(path)?.id !== stale.id) return false;
+    renameSync(claim, path);
+    return true;
+  } finally {
+    // The stale lock is gone for good once its id changed, so these claims can
+    // no longer admit anyone. A renamed claim is already gone.
+    const replaced = snapshotLock(path)?.id !== stale.id;
+    for (const file of replaced ? [claim, ...abandonedClaims] : [claim]) {
+      rmSync(file, { force: true });
+    }
+  }
 }
 
 export function readWriterLock(scopePath: string): WriterLock | null {
@@ -348,53 +444,48 @@ function isMissingFileError(error: unknown): boolean {
   );
 }
 
-function tryCreate(
-  scopePath: string,
-  processKind: ProcessKind,
-  identity: {
-    pid: number;
-    ownerId?: string;
-    coordinatorEndpoint?: string;
-    coordinatorSecret?: string;
-  },
-  nowFn: () => Date,
-): WriterLock | null {
-  const now = nowFn().toISOString();
-  const lock: WriterLock = {
-    pid: identity.pid,
-    processKind,
-    acquiredAt: now,
-    lastHeartbeat: now,
-    protocolVersion: WRITER_LOCK_PROTOCOL_VERSION,
-    scope: scopePath,
-    ...(identity.ownerId ? { ownerId: identity.ownerId } : {}),
-    ...(identity.coordinatorEndpoint ? { coordinatorEndpoint: identity.coordinatorEndpoint } : {}),
-    ...(identity.coordinatorSecret ? { coordinatorSecret: identity.coordinatorSecret } : {}),
-  };
+/**
+ * Create a claim that only ever appears complete: written aside, then linked to
+ * its name. Otherwise a process killed mid-write would leave an unreadable
+ * claim that nobody could recover.
+ */
+function createClaim(path: string, lock: WriterLock): boolean {
+  const draft = `${path}.${randomUUID()}.tmp`;
   try {
-    const fd = openSync(lockPath(scopePath), "wx", 0o600);
-    try {
-      writeFileSync(fd, JSON.stringify(lock, null, 2));
-    } finally {
-      closeSync(fd);
-    }
-    return lock;
-  } catch {
-    return null;
+    if (!createExclusive(draft, lock)) return false;
+    linkSync(draft, path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    // Some file systems have no hard links; there the claim is written in place.
+    return createExclusive(path, lock);
+  } finally {
+    rmSync(draft, { force: true });
   }
 }
 
-function isPidAlive(pid: number): boolean {
+/** Create the file with this lock, or return false when it cannot be created. */
+function createExclusive(path: string, lock: WriterLock): boolean {
+  let fd: number;
   try {
-    process.kill(pid, 0);
-    return true;
+    fd = openSync(path, "wx", 0o600);
   } catch {
     return false;
   }
+  try {
+    writeFileSync(fd, JSON.stringify(lock, null, 2));
+    return true;
+  } catch {
+    // Do not leave a half-written file behind that nobody owns.
+    rmSync(path, { force: true });
+    return false;
+  } finally {
+    closeSync(fd);
+  }
 }
 
-// Unlike isPidAlive, EPERM counts as alive: the process exists but belongs to
-// another user, so its coordinator may still be serving the session.
+// EPERM counts as alive: the process exists but belongs to another user, so it
+// may still be serving and writing the session.
 export function isCoordinatorOwnerAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);

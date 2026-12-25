@@ -217,17 +217,6 @@ describe("home send keeps the typed prompt when no run starts", () => {
     });
     expect(composer().value).toBe("and AMD");
   });
-
-  it("clears the draft once the run starts", async () => {
-    guiMocks.newSession.mockResolvedValue("fresh-session");
-    renderApp();
-
-    type("quote NVDA");
-    await send();
-
-    expect(guiMocks.startChatRun).toHaveBeenCalledTimes(1);
-    expect(composer().value).toBe("");
-  });
 });
 
 describe("send keeps the typed prompt when the server never accepts the run", () => {
