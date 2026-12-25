@@ -1,6 +1,7 @@
 import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { EMPTY_ASSISTANT_RESPONSE_MESSAGE } from "../../src/pi/assistant-response-guard.js";
+import { messageText } from "../../src/pi/message-text.js";
 import {
   type ChatEvent,
   customMessageEvent,
@@ -8,6 +9,7 @@ import {
   openCallForResult,
   type ToolOutput,
 } from "../shared/chat-events.js";
+import { userMessageContent } from "../shared/live-chat-event-adapter.js";
 import { normalizeToolOutput } from "../shared/tool-output.js";
 import { RUN_STOPPED_CUSTOM_TYPE, userStoppedAssistantEntries } from "./run-stop-marker.js";
 import { parseSessionEntries } from "./session-entries.js";
@@ -54,7 +56,7 @@ export function sessionEntriesToChatEvents(
   });
 
   for (const entry of entries) {
-    if (isOriginalInputEntry(entry)) {
+    if (isCustomEntry(entry, "opencandle-user-input")) {
       const originalInput = originalInputText(entry);
       const originalAttachments = originalInputAttachments(entry);
       if (lastEntryWasUserMessage && lastUserCompletedEventIndex != null) {
@@ -165,7 +167,10 @@ export function sessionEntriesToChatEvents(
       turnHasTerminalNotice = false;
       const workflowStep = workflowSteps.get(messageId);
       if (!workflowStep || workflowStep.preserveUserTurn) {
-        const content = userMessageContent(message.content, pendingOriginalInput);
+        const content = userMessageContent(
+          message.content,
+          pendingOriginalInput ?? messageText(message.content),
+        );
         events.push({
           type: "message.created",
           sessionId: options.sessionId,
@@ -196,7 +201,7 @@ export function sessionEntriesToChatEvents(
           sessionId: options.sessionId,
           messageId: `workflow-step-${messageId}`,
           customType: "opencandle-workflow-step",
-          content: userMessageContent(message.content, null),
+          content: userMessageContent(message.content, messageText(message.content)),
           details: workflowStep,
           seq: seq++,
         });
@@ -272,9 +277,6 @@ export function sessionEntriesToChatEvents(
             input: part.arguments,
             seq: seq++,
           });
-        }
-        if (part.type === "image") {
-          content.push({ type: "image", url: part.url });
         }
       }
       events.push({
@@ -402,10 +404,7 @@ function isEmptyStopReply(message: Message): boolean {
 function assistantHasVisibleContent(message: Message): boolean {
   if (message.role !== "assistant" || !Array.isArray(message.content)) return false;
   return message.content.some(
-    (part) =>
-      (part.type === "text" && part.text.trim() !== "") ||
-      part.type === "toolCall" ||
-      part.type === "image",
+    (part) => (part.type === "text" && part.text.trim() !== "") || part.type === "toolCall",
   );
 }
 
@@ -488,7 +487,7 @@ function workflowStepMetadata(entries: SessionEntry[]): Map<string, WorkflowStep
       groups.push(activeGroup);
       continue;
     }
-    if (isOriginalInputEntry(entry)) {
+    if (isCustomEntry(entry, "opencandle-user-input")) {
       const previousEntry = entries[index - 1];
       const followsUserMessage =
         previousEntry?.type === "message" && (previousEntry.message as Message).role === "user";
@@ -601,23 +600,14 @@ function applyOriginalInput(
   }
 }
 
-export function isOriginalInputEntry(entry: SessionEntry): boolean {
-  return (
-    entry.type === "custom" &&
-    (entry as { customType?: unknown }).customType === "opencandle-user-input"
-  );
-}
-
-export function originalInputText(entry: SessionEntry): string | null {
+function originalInputText(entry: SessionEntry): string | null {
   const data = (entry as { data?: { original?: unknown } }).data;
   return typeof data?.original === "string" && data.original.trim().length > 0
     ? data.original
     : null;
 }
 
-export function originalInputAttachments(
-  entry: SessionEntry,
-): Array<{ kind: string; label: string }> {
+function originalInputAttachments(entry: SessionEntry): Array<{ kind: string; label: string }> {
   const data = (entry as { data?: { attachments?: unknown } }).data;
   if (!Array.isArray(data?.attachments)) return [];
   return data.attachments
@@ -628,43 +618,6 @@ export function originalInputAttachments(
       return kind && label ? { kind, label } : null;
     })
     .filter((attachment): attachment is { kind: string; label: string } => attachment != null);
-}
-
-function messageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.map((part) => (typeof part.text === "string" ? part.text : "")).join("");
-}
-
-function userMessageContent(content: unknown, originalText: string | null): MessageContent[] {
-  const parts: MessageContent[] = [{ type: "text", text: originalText ?? messageText(content) }];
-  if (!Array.isArray(content)) return parts;
-  for (const part of content) {
-    if (part?.type !== "image") continue;
-    if (typeof part.url === "string") {
-      parts.push({ type: "image", url: part.url, alt: imageAlt(part) });
-      continue;
-    }
-    if (typeof part.data === "string" && typeof part.mimeType === "string") {
-      parts.push({
-        type: "image",
-        url: `data:${part.mimeType};base64,${part.data}`,
-        data: part.data,
-        mimeType: part.mimeType,
-        alt: imageAlt(part),
-      });
-    }
-  }
-  return parts;
-}
-
-function imageAlt(part: unknown): string | undefined {
-  return typeof part === "object" &&
-    part !== null &&
-    "alt" in part &&
-    typeof (part as { alt?: unknown }).alt === "string"
-    ? (part as { alt: string }).alt
-    : undefined;
 }
 
 function toolOutput(message: ToolResultMessage): ToolOutput {

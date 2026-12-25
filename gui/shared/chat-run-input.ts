@@ -1,3 +1,4 @@
+import { normalizeSymbol } from "../../src/analysts/orchestrator.js";
 import type { MarketStateService } from "../../src/market-state/service.js";
 import {
   formatLatestReportSummary,
@@ -38,7 +39,6 @@ const EMPTY_ATTACHMENT_REASON: Record<ChatRunAttachmentInput["kind"], string> = 
   watchlist: "This watchlist has no symbols yet.",
   report: "There is no report yet.",
 };
-const WORKFLOW_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:[./-][A-Z]{1,2})?$/;
 
 export function shouldPersistOriginalInputMarker(
   original: string,
@@ -46,8 +46,7 @@ export function shouldPersistOriginalInputMarker(
 ): boolean {
   if (!original.trim().startsWith("/")) return attachments.length > 0;
   const command = original.trim().match(/^\/analyze(?:\s+(.+))?$/i);
-  const symbol = command?.[1]?.trim().replaceAll("$", "").toUpperCase();
-  return symbol !== undefined && WORKFLOW_SYMBOL_PATTERN.test(symbol);
+  return normalizeSymbol(command?.[1] ?? "") !== undefined;
 }
 
 /** Shared local-GUI and hosted-web chat input contract. */
