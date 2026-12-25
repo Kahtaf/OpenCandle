@@ -135,7 +135,7 @@ export function createRedditSentimentTool(
                 args.query,
               ));
             } else if (!promptResult.cancelled && promptResult.answer === ALWAYS_SKIP_LABEL) {
-              saveOnboardingState(markProviderNeverAsk(state, "reddit"));
+              saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "reddit"));
               return skippedRedditResult(
                 `User chose to always skip ${descriptor.displayName} data. Do not ask about Reddit setup again unless the user explicitly re-enables it.`,
                 "run opencandle doctor --enable reddit to re-enable Reddit sentiment (silenced)",

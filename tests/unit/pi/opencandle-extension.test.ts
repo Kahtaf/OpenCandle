@@ -2005,6 +2005,45 @@ describe("opencandle extension", () => {
       });
     });
 
+    it.each([
+      [
+        "Never ask again",
+        "fred",
+        '[OPENCANDLE_CREDENTIAL_REQUIRED provider=fred reason=missing unlocks="macro" fallback=none]',
+        "never_ask",
+      ],
+      [
+        "Snooze 7 days",
+        "fred",
+        '[OPENCANDLE_CREDENTIAL_REQUIRED provider=fred reason=missing unlocks="macro" fallback=none]',
+        "snoozed",
+      ],
+      [
+        "Always skip Reddit",
+        "reddit",
+        '[OPENCANDLE_EXTERNAL_TOOL_REQUIRED provider=reddit reason=not_installed installCmd="uv tool install rdt-cli" fallback=none]',
+        "never_ask",
+      ],
+    ] as const)(
+      "keeps a choice saved while the '%s' prompt was open",
+      async (answer, provider, tag, status) => {
+        const askUserHandler = vi.fn(async () => {
+          saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "twitter"));
+          return { answer };
+        });
+        const fake = createFakeApi();
+        openCandleExtension(fake.api, { askUserHandler });
+
+        await fake.handlers.get("tool_result")![0]!(toolResultEvent(tag), {
+          ui: { notify: vi.fn() },
+        });
+
+        const { providers } = loadOnboardingState();
+        expect(providers[provider]?.status).toBe(status);
+        expect(providers.twitter?.status).toBe("never_ask");
+      },
+    );
+
     it("uses the requested external-tool provider in continue responses", async () => {
       const home = makeTempHome("opencandle-external-tool-");
       vi.stubEnv("OPENCANDLE_HOME", home);

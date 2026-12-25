@@ -624,7 +624,7 @@ export default function openCandleExtension(
 
         const answer = promptResult.cancelled ? skipLabel : (promptResult.answer ?? skipLabel);
         if (answer.startsWith("Always")) {
-          saveOnboardingState(markProviderNeverAsk(state, parsed.provider));
+          saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), parsed.provider));
         }
 
         if (answer.startsWith("Continue")) {
@@ -806,10 +806,14 @@ export default function openCandleExtension(
 
       if (answer.startsWith("Snooze")) {
         saveOnboardingState(
-          markProviderSnoozed(state, parsed.provider, descriptor.snoozeDurationDays),
+          markProviderSnoozed(
+            loadOnboardingState(),
+            parsed.provider,
+            descriptor.snoozeDurationDays,
+          ),
         );
       } else if (answer.startsWith("Never")) {
-        saveOnboardingState(markProviderNeverAsk(state, parsed.provider));
+        saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), parsed.provider));
       }
       // "Continue" / fallthrough: no state mutation, just skip.
       const silenced = answer.startsWith("Never");
