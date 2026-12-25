@@ -97,7 +97,7 @@ function SectionRail({ activeSlug }) {
               params={{ section: item.slug }}
               aria-current={active ? "page" : undefined}
             >
-              {Icon ? <Icon className="button-icon" aria-hidden="true" /> : null}
+              <Icon className="button-icon" aria-hidden="true" />
               <span className="whitespace-nowrap">{item.label}</span>
             </Link>
           </Button>

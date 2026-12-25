@@ -6,6 +6,7 @@ import {
   formatEps,
   formatMoney,
   formatQuantity,
+  formatSignedMoney,
   plainUsTickerCurrency,
 } from "../../../gui/web/src/lib/financial-format.js";
 
@@ -22,6 +23,12 @@ describe("shared financial formatting", () => {
   it("uses compact notation for large counts and currency values", () => {
     expect(formatCompactNumber(52_700_000)).toBe("52.7M");
     expect(formatCompactMoney(3_000_000_000, "CAD")).toBe("CAD 3.00B");
+  });
+
+  it("puts the sign before the currency", () => {
+    expect(formatSignedMoney(-904, "USD")).toBe("−$904.00");
+    expect(formatSignedMoney(1000, "CAD")).toBe("+CAD 1,000.00");
+    expect(formatSignedMoney(null, "USD")).toBe("—");
   });
 
   it("removes decimal noise from large chart scales", () => {
