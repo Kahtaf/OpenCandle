@@ -365,6 +365,24 @@ describe("extractEntities", () => {
       expect(extractEntities("puts 2–3 weeks out, earnings tonight").dteHint).toBe("2-3 weeks");
     });
 
+    it.each([
+      ["MSFT calls 6 weeks out", "6 weeks"],
+      ["6-week MSFT calls", "6 weeks"],
+      ["MSFT calls expiring in less than 6 weeks", "less than 6 weeks"],
+      ["MSFT calls three weeks out, earnings this week", "three weeks"],
+      ["3-month MSFT calls", "3 months"],
+      ["MSFT calls 3 months out", "3 months"],
+      ["MSFT calls 3-6 months out", "3-6 months"],
+    ])("keeps the number in %j", (text, dteHint) => {
+      expect(extractEntities(text).dteHint).toBe(dteHint);
+    });
+
+    it("does not read a price window or lookback as an expiry", () => {
+      expect(extractEntities("MSFT is at its 52-week high, buy calls?").dteHint).toBeUndefined();
+      expect(extractEntities("MSFT fell for the last 6 weeks, buy puts?").dteHint).toBeUndefined();
+      expect(extractEntities("MSFT calls I have held for 6 months").dteHint).toBeUndefined();
+    });
+
     it("returns undefined when no DTE hint", () => {
       const result = extractEntities("MSFT calls");
       expect(result.dteHint).toBeUndefined();

@@ -503,8 +503,68 @@ function isLookbackQualifier(input: string, qualifierEnd: number): boolean {
   );
 }
 
+const NUMBER_WORDS = "one two three four five six seven eight nine ten eleven twelve".split(" ");
+const COUNT = String.raw`(?:\d+|${NUMBER_WORDS.join("|")})`;
+
+/**
+ * "6 weeks", "3-4 weeks", "within 3 months": an optional upper-bound phrase, a
+ * count, an optional second count, and the unit, as four capture groups.
+ */
+const EXPIRY_SPAN = String.raw`\b(?:(within|up\s+to|no\s+more\s+than|at\s+most|max(?:imum)?|less\s+than|under)\s+)?(${COUNT})(?:\s*(?:[-–]|to|or)\s*(${COUNT}))?[\s-]*(week|month)(s?)\b`;
+
+export interface ExpirySpan {
+  /** The upper-bound phrase before the count ("within", "less than"). */
+  bound?: string;
+  low: number;
+  high: number;
+  unit: "week" | "month";
+}
+
+/** The first span of weeks or months an expiry hint states with a number. */
+export function parseExpirySpan(hint: string): ExpirySpan | undefined {
+  const match = new RegExp(EXPIRY_SPAN).exec(hint.toLowerCase());
+  if (!match) return undefined;
+  const count = (raw: string) => NUMBER_WORDS.indexOf(raw) + 1 || Number(raw);
+  const first = count(match[2]);
+  const second = match[3] === undefined ? first : count(match[3]);
+  return {
+    bound: match[1],
+    low: Math.min(first, second),
+    high: Math.max(first, second),
+    unit: match[4] as ExpirySpan["unit"],
+  };
+}
+
+/** The user's numbered expiry, in the words `parseExpirySpan` reads back. */
+function extractExpirySpan(lower: string): string | undefined {
+  for (const match of lower.matchAll(new RegExp(EXPIRY_SPAN, "g"))) {
+    const [span, bound, low, high, unit, plural] = match;
+    const end = match.index + span.length;
+    if (isLookbackQualifier(lower, end)) continue;
+    if (bound !== undefined && isNegatedDteQualifier(lower, match.index)) continue;
+    // "6 months" is as often a holding period; "3-month calls" and "3 months
+    // out" are not.
+    const namesExpiry =
+      unit === "week" ||
+      plural === "" ||
+      /^\s+(?:out|dte|to\s+expir|until\s+expir)/.test(lower.slice(end)) ||
+      /\bexpir\w*\s+(?:in\s+)?$/.test(lower.slice(0, match.index));
+    if (!namesExpiry) continue;
+    const range = high === undefined ? low : `${low}-${high}`;
+    const units = /^(?:1|one)$/.test(range) ? unit : `${unit}s`;
+    return `${bound === undefined ? "" : `${bound} `}${range} ${units}`;
+  }
+  return undefined;
+}
+
+/** "52-week high", "50 day moving average", "the last 6 weeks": price history, not an expiry. */
+const PRICE_HISTORY_SPAN = new RegExp(
+  String.raw`\b${COUNT}[\s-]*(?:day|week|month)s?\s+(?:highs?|lows?|range|sma|ema|ma|average|moving\s+average)\b|\b(?:last|past|previous|trailing)\s+${COUNT}[\s-]*(?:day|week|month)s?\b`,
+  "g",
+);
+
 function extractDteHint(input: string): string | undefined {
-  const lower = input.toLowerCase();
+  const lower = input.toLowerCase().replace(PRICE_HISTORY_SPAN, " ");
   const withinDaysMatches = lower.matchAll(
     /\b(?:within|up\s+to|no\s+more\s+than|at\s+most|max(?:imum)?)\s+(\d+)\s*(?:dte|days?)\b/g,
   );
@@ -531,14 +591,12 @@ function extractDteHint(input: string): string | undefined {
   }
   const explicitDays = lower.match(/\b(\d+)\s*(?:-|to|or)\s*(\d+)\s*(?:dte|days?)\b/);
   if (explicitDays) return `${explicitDays[1]}-${explicitDays[2]} days`;
-  // An explicit user week range ("1-2 weeks out") must outrank the
+  // An explicit user span ("1-2 weeks out") must outrank the
   // catalyst-derived event_week inference below; a same-day earnings
   // mention otherwise collapses the requested horizon to 0-7 days
   // (historical "1-2 weeks DTE preservation" loss class).
-  const explicitWeeks = lower.match(
-    /\b(\d+|one|two|three|four)\s*(?:[-–]|to|or)\s*(\d+|one|two|three|four)\s*weeks?\b/,
-  );
-  if (explicitWeeks) return `${explicitWeeks[1]}-${explicitWeeks[2]} weeks`;
+  const explicitSpan = extractExpirySpan(lower);
+  if (explicitSpan) return explicitSpan;
   if (/\bmonth(?:ly)?\b/.test(lower)) return "month";
   if (
     /\bearnings?\b.*\b(?:today|tonight|this\s+week)\b|\b(?:today|tonight|this\s+week)\b.*\bearnings?\b/.test(

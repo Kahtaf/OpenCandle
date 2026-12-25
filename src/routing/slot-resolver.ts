@@ -1,4 +1,5 @@
 import { OPTIONS_SCREENER_DEFAULTS, PORTFOLIO_DEFAULTS } from "./defaults.js";
+import { type ExpirySpan, parseExpirySpan } from "./entity-extractor.js";
 import { assetScopeHoldsBonds } from "./portfolio-universe.js";
 import type {
   ExtractedEntities,
@@ -31,9 +32,6 @@ export function mapDteHintToTarget(dteHint: string | undefined): string | undefi
   if (/\bleaps?\b/.test(normalized) || /\blong[\s-]*dated\b/.test(normalized)) {
     return "180_plus_days";
   }
-  if (/\b(?:1|one)\s*(?:-|to|or)\s*(?:2|two)\s*weeks?\b/.test(normalized)) {
-    return "7_to_14_days";
-  }
   if (/\bevent[_\s-]?week\b/.test(normalized)) {
     return "0_to_7_days";
   }
@@ -41,6 +39,8 @@ export function mapDteHintToTarget(dteHint: string | undefined): string | undefi
   if (explicitDays) {
     return `${explicitDays[1]}_to_${explicitDays[2]}_days`;
   }
+  const span = parseExpirySpan(normalized);
+  if (span) return expirySpanTarget(span);
   if (/\b(?:week|weekly|weeks?)\b/.test(normalized)) {
     return "7_to_14_days";
   }
@@ -60,6 +60,21 @@ export function mapDteHintToTarget(dteHint: string | undefined): string | undefi
     default:
       return undefined;
   }
+}
+
+/**
+ * The day window for a numbered expiry. A range or an upper bound is used as
+ * stated. A single count gets the one listing cycle around it, so the window
+ * holds an expiry: the week from it for weekly expiries (as "week" does), and
+ * half a month either side for monthly ones.
+ */
+function expirySpanTarget({ bound, low, high, unit }: ExpirySpan): string {
+  const days = unit === "week" ? 7 : 30;
+  if (bound !== undefined) return `0_to_${high * days}_days`;
+  if (low !== high) return `${low * days}_to_${high * days}_days`;
+  if (unit === "week") return `${low * 7}_to_${(low + 1) * 7}_days`;
+  if (low === 1) return "25_to_45_days";
+  return `${low * 30 - 15}_to_${low * 30 + 15}_days`;
 }
 
 function resolve<T>(
