@@ -5,7 +5,8 @@ export interface FearGreedData {
   value: number;
   label: string; // "Extreme Fear" | "Fear" | "Neutral" | "Greed" | "Extreme Greed"
   timestamp: number;
-  previousClose: number;
+  /** Null when the provider sends no prior observation. */
+  previousClose: number | null;
   weekAgo: number | null;
   monthAgo: number | null;
 }
