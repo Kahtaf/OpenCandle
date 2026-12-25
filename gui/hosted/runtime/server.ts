@@ -431,8 +431,9 @@ function createBrowserRelayFetch(relayUrl: string, fallbackFetch: typeof fetch):
         else reject(failure);
       }, BROWSER_FETCH_INACTIVITY_TIMEOUT_MS);
       const abort = () => {
-        clearTimeout(timer);
         const pending = browserFetchResponses.get(requestId);
+        // Response progress replaces the original deadline with a later one.
+        clearTimeout(pending?.timer ?? timer);
         writeProcessFrame({ type: "browser-fetch-cancel", runtimeEpoch, requestId });
         browserFetchResponses.delete(requestId);
         const failure = request.signal.reason instanceof Error
