@@ -634,6 +634,7 @@ class BrowserRuntimeCoordinator {
       await this.handleForwardedStream(message);
       return;
     }
+    const host = this.host;
     let operation = this.completed.get(message.requestId);
     if (!operation) {
       operation = (async () => {
@@ -649,7 +650,7 @@ class BrowserRuntimeCoordinator {
     }
     try {
       const value = await operation;
-      this.cachedModelSetup = this.host.getModelSetup?.() ?? this.cachedModelSetup;
+      this.cachedModelSetup = host.getModelSetup?.() ?? this.cachedModelSetup;
       this.post({
         type: "response",
         epoch: this.epoch,
@@ -666,6 +667,10 @@ class BrowserRuntimeCoordinator {
       this.broadcastStatus();
       if (forwardedRequestMutates(message)) this.broadcastInvalidation();
     } catch (error) {
+      // Yielding the writer role stops the host, which fails its open requests.
+      // That is not this request's own failure: stay silent, so the follower
+      // settles it as a writer change and retries reads on the next writer.
+      if (!host || this.host !== host) return;
       this.post({
         type: "response",
         epoch: this.epoch,

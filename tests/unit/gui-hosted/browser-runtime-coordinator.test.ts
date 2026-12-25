@@ -657,6 +657,55 @@ describe("browser runtime coordinator", () => {
     await follower.dispose();
   });
 
+  it("retries a forwarded read that the yielding writer's host rejects during teardown", async () => {
+    FakeBroadcastChannel.channels.clear();
+    const locks = new FakeLockManager();
+    const storage = createStorage();
+    let hostNumber = 0;
+    const options = {
+      createHost: () => {
+        const ownHostNumber = ++hostNumber;
+        let rejectPending: (error: Error) => void = () => {};
+        return {
+          request: vi.fn((_operation: string, payload: { action?: string }) =>
+            ownHostNumber === 1
+              ? new Promise((_resolve, reject) => {
+                  rejectPending = reject;
+                })
+              : Promise.resolve(
+                  payload?.action === "market_state"
+                    ? { watchlist: ["AAPL"] }
+                    : { sessionId: "session-1", sessions: [], snapshot: {} },
+                ),
+          ),
+          handleCommand: vi.fn(),
+          // The real host rejects its in-flight requests while it stops.
+          dispose: vi.fn(async () => {
+            rejectPending(new Error("Hosted runtime restarted"));
+            await settle();
+          }),
+        };
+      },
+      lockManager: locks,
+      channelFactory: (name: string) => new FakeBroadcastChannel(name),
+      storage,
+      requestTimeoutMs: 10_000,
+    };
+    const first = createBrowserRuntimeCoordinator(options);
+    const second = createBrowserRuntimeCoordinator(options);
+    await Promise.all([first.ready(), second.ready()]);
+    const follower = first.getRole() === "writer" ? second : first;
+
+    const read = follower.request("gui", { action: "market_state" });
+    void read.catch(() => {});
+    await settle();
+    await follower.request("gui", { action: "new_session" });
+
+    await expect(read).resolves.toEqual({ watchlist: ["AAPL"] });
+    expect(follower.getRole()).toBe("writer");
+    await Promise.all([first.dispose(), second.dispose()]);
+  });
+
   it("recovers first reads forwarded to a stale writer hint when this tab takes the lock", async () => {
     FakeBroadcastChannel.channels.clear();
     const storage = createStorage();
