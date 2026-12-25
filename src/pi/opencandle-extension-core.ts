@@ -12,6 +12,7 @@ import {
 } from "../analysts/orchestrator.js";
 import { RunThrottle, runWithRunThrottle } from "../infra/throttle.js";
 import type { InstrumentCandidate } from "../market-state/resolve.js";
+import { userOverriddenSlots } from "../memory/preference-suppression.js";
 import { runProviderConnect } from "../onboarding/connect.js";
 import { resolveCredentialRequired } from "../onboarding/credential-interceptor.js";
 import { createDegradationAccumulator } from "../onboarding/degradation-accumulator.js";
@@ -956,7 +957,7 @@ export default function openCandleExtension(
     const memory = coordinator.retrieveMemoryForRoute(
       output.routeKind,
       output.workflow,
-      Object.keys(output.slots),
+      userOverriddenSlots(output.slots),
     );
     const resolvedTurnContext = buildResolvedTurnContext(input, output, {
       availableToolNames,

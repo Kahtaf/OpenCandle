@@ -15,7 +15,7 @@ The runtime SHALL persist workflow events to a `workflow_events` table in the ex
 - **THEN** a `step_completed` event is written with the step index and a summary of the step output
 
 ### Requirement: Event types cover the full workflow lifecycle
-The system SHALL support these event types: `workflow_started`, `slot_resolved`, `clarification_asked`, `clarification_answered`, `step_started`, `step_completed`, `step_failed`, `step_skipped`, `tool_called`, `tool_failed`, `validation_passed`, `validation_failed`, `workflow_completed`, `workflow_cancelled`.
+The system SHALL support these event types: `workflow_started`, `slot_resolved`, `clarification_asked`, `clarification_answered`, `step_started`, `step_completed`, `step_failed`, `step_skipped`, `tool_called`, `tool_failed`, `validation_passed`, `validation_failed`, `validation_skipped`, `workflow_completed`, `workflow_cancelled`.
 
 #### Scenario: Tool failure is logged
 - **WHEN** a tool call within a workflow step fails
@@ -24,6 +24,10 @@ The system SHALL support these event types: `workflow_started`, `slot_resolved`,
 #### Scenario: Validation failure is logged
 - **WHEN** deterministic validation finds a number mismatch
 - **THEN** a `validation_failed` event is written with the validation failure details in the payload
+
+#### Scenario: Validation with nothing to compare is not logged as a pass
+- **WHEN** no figure in the output could be compared with a tool result
+- **THEN** a `validation_skipped` event is written instead of `validation_passed`
 
 ### Requirement: Events are append-only
 Events SHALL be insert-only — no updates or deletes to event rows. This ensures a complete audit trail of workflow execution.

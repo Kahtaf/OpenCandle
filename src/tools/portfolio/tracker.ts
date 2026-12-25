@@ -6,7 +6,7 @@ import { securityFromProvider } from "../../portfolio/acquisition.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
-import { formatMoney } from "../formatting.js";
+import { formatUnitMoney } from "../formatting.js";
 import type { PortfolioPriceResult } from "./portfolio-view.js";
 import { buildPortfolioView, renderPortfolioView } from "./portfolio-view.js";
 import { resolveStatefulInstrument, type StatefulToolOptions } from "./stateful-tool-options.js";
@@ -208,7 +208,7 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
             content: [
               {
                 type: "text",
-                text: `Added ${args.shares} shares of ${lot.symbol} at ${formatMoney(lot.avgCost, lot.currency)}`,
+                text: `Added ${args.shares} shares of ${lot.symbol} at ${formatUnitMoney(lot.avgCost, lot.currency)}`,
               },
             ],
             details: lot,
