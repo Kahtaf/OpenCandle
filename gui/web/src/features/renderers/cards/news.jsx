@@ -260,7 +260,7 @@ export function WebSentimentCard({ message, header, text }) {
             key={`wp-${r.url || r.id || i}`}
             url={r.url}
             title={r.title}
-            snippet={r.snippet || r.summary}
+            snippet={r.text}
           />
         ))}
       </div>
@@ -288,7 +288,7 @@ export function WebSentimentCard({ message, header, text }) {
                   <div className="line-clamp-1 text-[12.5px] text-foreground">{r.title}</div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
                     {r.author ? <span>{r.author}</span> : null}
-                    {r.published ? <span>· {relativeTime(r.published)}</span> : null}
+                    {r.publishedAt ? <span>· {relativeTime(r.publishedAt)}</span> : null}
                   </div>
                 </div>
                 <span className={`shrink-0 text-[11px] tabular-nums ${scoreTone}`}>

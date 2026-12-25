@@ -40,7 +40,7 @@ function collectFromTool(_name, details) {
       }));
   }
 
-  // web_sentiment → { fresh: [{ url, title, ... }], records: [...] }
+  // web_sentiment → { fresh: [{ url, title, text, publishedAt, ... }], records: [...] }
   const records = Array.isArray(details.fresh)
     ? details.fresh
     : Array.isArray(details.records)
@@ -52,9 +52,9 @@ function collectFromTool(_name, details) {
       .map((r) => ({
         url: r.url,
         title: r.title,
-        snippet: r.snippet ?? r.summary,
+        snippet: r.text ?? r.snippet ?? r.summary,
         source: r.source ?? r.publisher,
-        published: r.published,
+        published: r.publishedAt ?? r.published,
       }));
   }
 
