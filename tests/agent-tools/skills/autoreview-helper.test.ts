@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -521,6 +529,97 @@ fs.writeFileSync(outputPath, JSON.stringify(report));
     expect(result.stdout).toContain("batches: 2");
     expect(result.stdout).toContain("Issue in alpha.js");
     expect(result.stdout).toContain("Issue in beta.js");
+  });
+
+  // Engine stub: runs `body` with the prompt in `stdin`, then reports a clean patch
+  // (Codex through its output file, Claude on stdout).
+  function writeCleanEngine(repo: string, name: string, body: string): string {
+    const path = join(repo, ".git", `fake-${name}.js`);
+    writeFileSync(
+      path,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const stdin = fs.readFileSync(0, "utf8");
+${body}
+const report = JSON.stringify({
+  findings: [],
+  overall_correctness: "patch is correct",
+  overall_explanation: "Fake reviewer found nothing.",
+  overall_confidence: 0.9
+});
+const outputIndex = args.indexOf("--output-last-message");
+if (outputIndex === -1) process.stdout.write(report);
+else fs.writeFileSync(args[outputIndex + 1], report);
+`,
+    );
+    chmodSync(path, 0o755);
+    return path;
+  }
+
+  function initRepo(files: Record<string, string | Buffer>): string {
+    const repo = mkdtempSync(join(tmpdir(), "autoreview-repo-"));
+    git(repo, "init", "--quiet");
+    git(repo, "checkout", "--quiet", "-B", "main");
+    git(repo, "config", "user.name", "Autoreview Test");
+    git(repo, "config", "user.email", "autoreview-test@example.com");
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(repo, name), content);
+    git(repo, "add", "--all");
+    git(repo, "commit", "--quiet", "-m", "initial");
+    return repo;
+  }
+
+  it("reviews files whose names are not ASCII under their real paths", () => {
+    dir = initRepo({ "naïve.ts": "export const old = 1;\n" });
+    writeFileSync(join(dir, "naïve.ts"), "export const changed = 2;\n");
+    writeFileSync(join(dir, "é.ts"), "export const untracked = 3;\n");
+    const fakeCodex = writeCleanEngine(
+      dir,
+      "codex",
+      `for (const expected of [
+  "## Unstaged: naïve.ts", "changed = 2", "## Untracked: é.ts", "untracked = 3",
+]) {
+  if (!stdin.includes(expected)) throw new Error("bundle is missing " + expected);
+}
+const finding = (file_path) => ({
+  title: "Issue in " + file_path, body: "Fake finding.", priority: "P2", confidence: 0.9,
+  category: "bug", code_location: { file_path, line: 1 },
+});
+fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify({
+  findings: [finding("naïve.ts"), finding("é.ts")],
+  overall_correctness: "patch is incorrect",
+  overall_explanation: "Fake reviewer reported findings.",
+  overall_confidence: 0.9
+}));
+process.exit(0);`,
+    );
+
+    const result = spawnSync(
+      helperPath,
+      ["--mode", "local", "--codex-bin", fakeCodex, "--no-web-search"],
+      { cwd: dir, encoding: "utf8" },
+    );
+
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("Issue in naïve.ts");
+    expect(result.stdout).toContain("Issue in é.ts");
+    expect(result.stdout).not.toContain("out-of-scope");
+    expect(result.status).toBe(1);
+  });
+
+  it("warns when an untracked file cannot be read", () => {
+    dir = initRepo({ "app.js": "export const value = 1;\n" });
+    symlinkSync("missing-target", join(dir, "dangling.js"));
+    const fakeCodex = writeCleanEngine(dir, "codex", "");
+
+    const result = spawnSync(
+      helperPath,
+      ["--mode", "local", "--codex-bin", fakeCodex, "--no-web-search"],
+      { cwd: dir, encoding: "utf8" },
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/notices[\s\S]*dangling\.js[\s\S]*review coverage is partial/);
   });
 
   it("keeps the loud truncation path when batching is off", () => {

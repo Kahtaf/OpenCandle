@@ -215,7 +215,8 @@ def run_with_stream(
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
-    return run([resolve_command("git", repo), *args], repo, check=check).stdout
+    # quotepath=off keeps non-ASCII file names readable instead of octal-escaped.
+    return run([resolve_command("git", repo), "-c", "core.quotepath=off", *args], repo, check=check).stdout
 
 
 def repo_root() -> Path:
@@ -387,6 +388,7 @@ def read_text(path: Path, limit: int = 40_000) -> str:
     try:
         data = path.read_bytes()
     except OSError as exc:
+        notice(f"{path.name} could not be read ({exc.strerror}); review coverage is partial")
         return f"[unreadable: {exc}]"
     if b"\0" in data:
         return "[binary file omitted]"
@@ -410,7 +412,7 @@ def local_parts(repo: Path) -> tuple[str, list[tuple[str, str]]]:
         segments.append((path, f"## Staged: {path}\n{segment}"))
     for path, segment in split_patch_by_file(git(repo, "diff", "--patch", "--find-renames")):
         segments.append((path, f"## Unstaged: {path}\n{segment}"))
-    untracked = [line for line in git(repo, "ls-files", "--others", "--exclude-standard").splitlines() if line]
+    untracked = [name for name in git(repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0") if name]
     if untracked:
         header += "\n\n# Untracked Files\n" + "\n".join(untracked)
         for rel in untracked:
@@ -587,27 +589,24 @@ def review_paths(
     names: set[str] = set()
     if target == "local":
         sources = [
-            git(repo, "diff", "--name-only", "--cached"),
-            git(repo, "diff", "--name-only"),
-            git(repo, "ls-files", "--others", "--exclude-standard"),
+            git(repo, "diff", "--name-only", "-z", "--cached"),
+            git(repo, "diff", "--name-only", "-z"),
+            git(repo, "ls-files", "-z", "--others", "--exclude-standard"),
         ]
     elif target == "branch":
         assert target_ref
-        sources = [git(repo, "diff", "--name-only", f"{target_ref}...HEAD")]
+        sources = [git(repo, "diff", "--name-only", "-z", f"{target_ref}...HEAD")]
     elif target == "range":
         assert target_ref
-        sources = [git(repo, "diff", "--name-only", target_ref, head_ref)]
+        sources = [git(repo, "diff", "--name-only", "-z", target_ref, head_ref)]
     else:
         parents = commit_parents(repo, commit_ref)
         if len(parents) > 1:
-            sources = [git(repo, "diff", "--name-only", parents[0], commit_ref)]
+            sources = [git(repo, "diff", "--name-only", "-z", parents[0], commit_ref)]
         else:
-            sources = [git(repo, "show", "--name-only", "--format=", commit_ref)]
+            sources = [git(repo, "show", "--name-only", "-z", "--format=", commit_ref)]
     for source in sources:
-        for line in source.splitlines():
-            path = line.strip()
-            if path:
-                names.add(path)
+        names.update(name for name in source.split("\0") if name)
     return names
 
 
