@@ -34,12 +34,10 @@ export const DAILY_OR_LONGER_INTERVALS = new Set<HistoryInterval>(["1d", "1wk", 
 export function resolveHistoryRange(
   rangeLabel: string,
 ): ResolvedHistoryRange | InvalidHistoryRequest {
-  return (
-    HISTORY_RANGE_MAP[rangeLabel] ?? {
-      status: "invalid_request",
-      reason: `Unknown history range: ${rangeLabel}`,
-    }
-  );
+  if (!Object.hasOwn(HISTORY_RANGE_MAP, rangeLabel)) {
+    return { status: "invalid_request", reason: `Unknown history range: ${rangeLabel}` };
+  }
+  return HISTORY_RANGE_MAP[rangeLabel];
 }
 
 export function historySource(provider: string | undefined) {

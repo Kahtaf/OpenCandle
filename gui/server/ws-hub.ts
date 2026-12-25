@@ -119,6 +119,7 @@ export function createWsHub({
       client.close();
       return;
     }
+    if (clients.size === 0) return;
     stateRefresh ??= setInterval(() => {
       try {
         broadcastState();

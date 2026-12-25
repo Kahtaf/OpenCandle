@@ -56,7 +56,7 @@ describe("resolveHistoryRange", () => {
     expect(resolveHistoryRange(label)).toEqual({ range, interval });
   });
 
-  it.each(["1d", "7W"])("rejects unknown case-sensitive range %s", (range) => {
+  it.each(["1d", "7W", "constructor"])("rejects unknown case-sensitive range %s", (range) => {
     expect(resolveHistoryRange(range)).toMatchObject({ status: "invalid_request" });
   });
 });

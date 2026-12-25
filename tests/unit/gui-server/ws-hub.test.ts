@@ -262,6 +262,26 @@ describe("GUI WS hub", () => {
     }
   });
 
+  it("does not start the 30-second refresh for a browser that left during boot", () => {
+    vi.useFakeTimers();
+    try {
+      const client = createFakeClient();
+      client.send = () => {
+        for (const close of client.closeHandlers) close();
+      };
+      const hub = createWsHub({ ...baseHubOptions(), acceptWebSocketFn: () => client });
+
+      hub.handleUpgrade(
+        { url: "/ws" } as IncomingMessage,
+        { destroy: vi.fn() } as unknown as Duplex,
+      );
+
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("re-sends session ownership every 30 seconds while a browser is connected", () => {
     vi.useFakeTimers();
     try {
