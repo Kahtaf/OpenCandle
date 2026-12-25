@@ -151,7 +151,8 @@ function PriceChart({ series }) {
 // ---------------------------------------------------------------------------
 
 function RsiChart({ series }) {
-  if (series.rsi.length < 2) return null;
+  // A price that never moved has no RSI, so there is nothing to plot.
+  if (series.rsi.filter(Number.isFinite).length < 2) return null;
   const width = 600;
   const height = 56;
   const toY = (v) => height - ((v - 0) / 100) * (height - 8) - 4;

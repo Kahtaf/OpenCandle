@@ -165,8 +165,9 @@ export function computeEMA(data: number[], period: number): number[] {
   return result;
 }
 
-export function computeRSI(data: number[], period: number = 14): number[] {
-  const result: number[] = [];
+/** RSI per bar; null while the price has not moved at all, where RSI is 0 / 0. */
+export function computeRSI(data: number[], period: number = 14): Array<number | null> {
+  const result: Array<number | null> = [];
   const gains: number[] = [];
   const losses: number[] = [];
 
@@ -181,14 +182,13 @@ export function computeRSI(data: number[], period: number = 14): number[] {
   let avgGain = gains.slice(0, period).reduce((a, b) => a + b, 0) / period;
   let avgLoss = losses.slice(0, period).reduce((a, b) => a + b, 0) / period;
 
-  const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
-  result.push(100 - 100 / (1 + rs));
+  const rsi = () => (avgGain + avgLoss === 0 ? null : (100 * avgGain) / (avgGain + avgLoss));
+  result.push(rsi());
 
   for (let i = period; i < gains.length; i++) {
     avgGain = (avgGain * (period - 1) + gains[i]) / period;
     avgLoss = (avgLoss * (period - 1) + losses[i]) / period;
-    const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
-    result.push(100 - 100 / (1 + rs));
+    result.push(rsi());
   }
 
   return result;
@@ -247,7 +247,7 @@ export function computeBollingerBands(
   return result;
 }
 
-function rsiSignal(rsi: number | undefined): string {
+function rsiSignal(rsi: number | null | undefined): string {
   if (rsi == null) return "";
   if (rsi >= 70) return "(Overbought)";
   if (rsi <= 30) return "(Oversold)";
@@ -258,7 +258,7 @@ function trendSummary(
   price: number,
   sma20: number[],
   sma50: number[],
-  rsi: number | undefined,
+  rsi: number | null | undefined,
   macd: { macd: number; signal: number; histogram: number } | undefined,
   obvTrend?: string,
   vwap?: number,
