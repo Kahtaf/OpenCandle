@@ -202,9 +202,11 @@ describe("computeVWAP", () => {
     expect(vwap[1]).toBeCloseTo(310000 / 3000, 2);
   });
 
-  it("returns 0 for zero volume", () => {
-    const bars = makeBars([{ close: 100, volume: 0 }]);
-    const vwap = computeVWAP(bars);
-    expect(vwap[0]).toBe(0);
+  it("has no value until a bar carries volume", () => {
+    const bars = makeBars([
+      { close: 100, volume: 0 },
+      { close: 100, volume: 10 },
+    ]);
+    expect(computeVWAP(bars)).toEqual([null, 100]);
   });
 });

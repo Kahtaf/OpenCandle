@@ -22,15 +22,16 @@ export function computeOBV(bars: OHLCV[]): number[] {
   return obv;
 }
 
-export function computeVWAP(bars: OHLCV[]): number[] {
-  const vwap: number[] = [];
+/** Cumulative VWAP per bar; null until a bar carries volume. */
+export function computeVWAP(bars: OHLCV[]): Array<number | null> {
+  const vwap: Array<number | null> = [];
   let cumPV = 0;
   let cumVol = 0;
   for (const bar of bars) {
     const tp = (bar.high + bar.low + bar.close) / 3;
     cumPV += tp * bar.volume;
     cumVol += bar.volume;
-    vwap.push(cumVol === 0 ? 0 : cumPV / cumVol);
+    vwap.push(cumVol === 0 ? null : cumPV / cumVol);
   }
   return vwap;
 }
@@ -66,8 +67,8 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
     const bars = result.data.bars;
     // A plain US ticker trades in dollars when the history omits its currency.
     const currency = result.data.currency ?? plainUsTickerCurrency(symbol);
-    const level = (value: number | undefined) =>
-      value === undefined ? "N/A" : formatMoney(value, currency);
+    const level = (value: number | null | undefined) =>
+      value == null ? "N/A" : formatMoney(value, currency);
     const closes = bars.map((b) => b.close);
 
     if (closes.length < 26) {
@@ -87,7 +88,8 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
     const rsi = computeRSI(closes, 14);
     const macd = computeMACD(closes);
     const bb = computeBollingerBands(closes, 20, 2);
-    const obv = computeOBV(bars);
+    // Without volume (FX pairs, rate indices) OBV is a line of zeros, not a trend.
+    const obv = bars.some((b) => b.volume > 0) ? computeOBV(bars) : [];
     const vwap = computeVWAP(bars);
 
     const latest = closes[closes.length - 1];
@@ -95,12 +97,14 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
     const latestMacd = macd[macd.length - 1];
     const latestBB = bb[bb.length - 1];
     const latestVwap = vwap[vwap.length - 1];
-    const obvTrend =
-      obv.length >= 20
-        ? obv[obv.length - 1] > obv[obv.length - 20]
-          ? "Rising"
-          : "Falling"
-        : "N/A";
+    const obvChange = obv[obv.length - 1] - obv[obv.length - 20];
+    const obvTrend = Number.isNaN(obvChange)
+      ? "N/A"
+      : obvChange > 0
+        ? "Rising"
+        : obvChange < 0
+          ? "Falling"
+          : "Flat";
 
     const lines = [
       `**${symbol} Technical Analysis** (${bars[0].date} to ${bars[bars.length - 1].date})`,
@@ -261,7 +265,7 @@ function trendSummary(
   rsi: number | null | undefined,
   macd: { macd: number; signal: number; histogram: number } | undefined,
   obvTrend?: string,
-  vwap?: number,
+  vwap?: number | null,
 ): string {
   const signals: string[] = [];
 
