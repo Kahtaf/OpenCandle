@@ -418,6 +418,25 @@ describe("get_reddit_sentiment tool", () => {
     expect(result.content[0].text).not.toContain("[OPENCANDLE_EXTERNAL_TOOL_REQUIRED");
   });
 
+  it("does not save an answer given after the run was stopped", async () => {
+    setRdtCommandRunnerForTests(
+      vi.fn().mockImplementation(() => {
+        throw Object.assign(new Error("spawn rdt ENOENT"), { code: "ENOENT" });
+      }),
+    );
+    const run = new AbortController();
+    const tool = createRedditSentimentTool({
+      askUserHandler: vi.fn(async () => {
+        run.abort();
+        return { answer: "Always skip Reddit", cancelled: false };
+      }),
+    });
+
+    await tool.execute("call-stopped", { subreddit: "stocks", query: "SPCX" }, run.signal);
+
+    expect(loadOnboardingState().providers.reddit?.status).not.toBe("never_ask");
+  });
+
   it("keeps another provider's choice saved while its own prompt was open", async () => {
     setRdtCommandRunnerForTests(
       vi.fn().mockImplementation(() => {
