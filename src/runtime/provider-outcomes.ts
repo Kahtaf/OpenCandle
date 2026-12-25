@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { redactSecretText } from "../infra/secret-redaction.js";
+import { asRecord } from "../infra/untyped-values.js";
 import { listAllProviders } from "../onboarding/providers.js";
 import { classifyToolOutcome } from "./evidence.js";
 import { EVIDENCE_GAP_NOTICE_TYPE } from "./evidence-gap-notice.js";
@@ -155,10 +156,4 @@ function isEvidenceGapNotice(entry: SessionEntry): boolean {
     entry.type === "custom_message" &&
     (entry as { customType?: unknown }).customType === EVIDENCE_GAP_NOTICE_TYPE
   );
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

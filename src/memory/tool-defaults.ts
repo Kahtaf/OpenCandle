@@ -1,3 +1,4 @@
+import { isPlainObject } from "../infra/untyped-values.js";
 import type { StateDatabase } from "../runtime/state-database.js";
 import { initDefaultDatabase } from "./sqlite.js";
 import { safeParseJson } from "./storage.js";
@@ -130,8 +131,4 @@ function setPath(target: ToolDefaults, path: string, value: unknown): void {
     cursor = cursor[part] as Record<string, unknown>;
   }
   cursor[parts[parts.length - 1]] = value;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

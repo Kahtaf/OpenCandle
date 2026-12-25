@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { asRecord } from "../infra/untyped-values.js";
 import type { WriterLock } from "./session-writer-lock.js";
 
 /** The terminal prompt the follower reads from. */
@@ -260,10 +261,4 @@ function contentText(content: unknown): string {
     .filter((part) => part.type === "text" && part.text)
     .map((part) => part.text)
     .join("");
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

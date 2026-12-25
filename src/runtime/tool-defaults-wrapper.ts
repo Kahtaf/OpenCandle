@@ -1,4 +1,5 @@
 import type { TSchema } from "@sinclair/typebox";
+import { isPlainObject } from "../infra/untyped-values.js";
 import type { AgentTool } from "../types/agent-tool.js";
 
 export function wrapWithDefaults<TParams extends TSchema, TDetails>(
@@ -36,8 +37,4 @@ function mergeDefaults(
     out[key] = isPlainObject(base) && isPlainObject(value) ? mergeDefaults(base, value) : value;
   }
   return out;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

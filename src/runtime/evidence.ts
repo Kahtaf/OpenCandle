@@ -1,3 +1,5 @@
+import { isPlainObject } from "../infra/untyped-values.js";
+
 /** Source of a value flowing through the runtime. */
 export type ProvenanceSource =
   "user" | "preference" | "default" | "fetched" | "computed" | "unavailable" | "stale_cache";
@@ -38,13 +40,13 @@ export function classifyToolOutcome(
   toolName?: string,
 ): ToolEvidenceOutcome {
   if (isError) return "error";
-  if (!isPlainRecord(result)) return "unavailable";
+  if (!isPlainObject(result)) return "unavailable";
   if (toolName === "get_price_comparison") {
     // The comparison tool always returns range/interval/freshness metadata,
     // even when it found fewer than two usable aligned series. Only actual
     // series constitute pricing evidence, and the legacy no-envelope path
     // must not qualify a comparison either.
-    const details = isPlainRecord(result.details) ? result.details : undefined;
+    const details = isPlainObject(result.details) ? result.details : undefined;
     return Array.isArray(details?.series) && details.series.length > 0 ? "ok" : "unavailable";
   }
   // A missing `details` envelope carries no inspected evidence; only non-empty
@@ -54,12 +56,8 @@ export function classifyToolOutcome(
 
 function hasUsableDetails(details: unknown): boolean {
   if (Array.isArray(details)) return details.length > 0;
-  if (isPlainRecord(details)) return Object.keys(details).length > 0;
+  if (isPlainObject(details)) return Object.keys(details).length > 0;
   return false;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Successful provider result. */

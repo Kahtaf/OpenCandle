@@ -1,5 +1,6 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { FreshnessStamp } from "../infra/freshness.js";
+import { asRecord, stringValue } from "../infra/untyped-values.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
 import { extractQuoteStatusSummary } from "./quote-freshness.js";
@@ -305,16 +306,6 @@ export function extractAssistantText(entries: SessionEntry[]): string {
  */
 export function toStepDefinitions(steps: PromptStep[]): Omit<WorkflowStep, "status">[] {
   return steps.map(({ prompt: _prompt, outputValidation: _outputValidation, ...step }) => step);
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 function extractFreshness(value: unknown): FreshnessStamp | undefined {

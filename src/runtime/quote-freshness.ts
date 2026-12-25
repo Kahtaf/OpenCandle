@@ -1,3 +1,4 @@
+import { asRecord, stringValue } from "../infra/untyped-values.js";
 import type { EvidenceRecord } from "./evidence.js";
 
 /**
@@ -161,14 +162,4 @@ function symbolList(symbols: readonly (string | undefined)[]): string | undefine
   const names = [...byKey.values()].sort();
   if (names.length <= 2) return names.join(" and ");
   return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
 }

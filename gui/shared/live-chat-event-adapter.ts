@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { asRecord } from "../../src/infra/untyped-values.js";
 import { messageText } from "../../src/pi/message-text.js";
 import {
   type ChatEvent,
@@ -277,10 +278,4 @@ export function userMessageContent(content: unknown, text: string): MessageConte
     }
   }
   return parts;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

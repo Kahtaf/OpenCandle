@@ -1,5 +1,6 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { classifyMarketStatusAt, localDateTimeParts } from "../infra/market-calendar.js";
+import { asRecord } from "../infra/untyped-values.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { captureToolEvidence } from "./prompt-step.js";
 import {
@@ -187,10 +188,4 @@ function revalidateForSession(
 
 function etDate(date: Date): string {
   return localDateTimeParts(date, "America/New_York").date;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

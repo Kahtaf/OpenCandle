@@ -1,5 +1,6 @@
 import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { asRecord, stringValue } from "../../src/infra/untyped-values.js";
 import { parseSessionEntries } from "./session-entries.js";
 
 export interface DashboardState {
@@ -144,16 +145,6 @@ function normalizeSymbol(value: unknown): string | null {
   return normalized ? normalized : null;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
 }

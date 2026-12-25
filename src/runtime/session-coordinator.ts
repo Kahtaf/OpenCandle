@@ -8,6 +8,7 @@ import type {
 import { isAnalystSplit, parseAnalystOutput, parseDebateOutput } from "../analysts/contracts.js";
 import { buildAnalystVoteTallyBlock } from "../analysts/orchestrator.js";
 import type { FreshnessStamp } from "../infra/freshness.js";
+import { isPlainObject } from "../infra/untyped-values.js";
 import { MarketStateService } from "../market-state/service.js";
 import {
   formatJsonSummary,
@@ -1649,10 +1650,6 @@ function shouldIncludeSavedMarketStateContext(
   // A pending fallback context only exists for routed finance turns (rules-mode
   // general finance or LLM-router fallback), never for pass-through prompts.
   return workflowType != null || fallbackContext != null;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Every user/assistant turn on the branch, oldest first; see `buildPriorTurns` for the rules. */
