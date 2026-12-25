@@ -1599,7 +1599,7 @@ function buildSavedMarketStateContext(db: StateDatabase): string {
 
     if (alerts.length > 0) {
       lines.push("Alert rules:");
-      for (const rule of alerts.slice(0, 8)) {
+      for (const rule of alerts) {
         const instrument =
           rule.instrumentId == null ? null : service.getInstrument(rule.instrumentId);
         lines.push(
@@ -1610,7 +1610,7 @@ function buildSavedMarketStateContext(db: StateDatabase): string {
 
     if (reports.length > 0) {
       lines.push("Report templates:");
-      for (const report of reports.slice(0, 5)) {
+      for (const report of reports) {
         lines.push(
           `- ${report.name}: ${report.reportType}, ${report.cadence} at ${report.localTime} ${report.timezone} (${report.enabled ? "enabled" : "disabled"})`,
         );

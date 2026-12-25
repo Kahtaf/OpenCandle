@@ -1,9 +1,9 @@
 import type { PortfolioLotRecord, ReportRunRecord, WatchlistItemRecord } from "./service.js";
 
-export function formatPortfolioSummary(lots: PortfolioLotRecord[], limit = 8): string[] {
+export function formatPortfolioSummary(lots: PortfolioLotRecord[]): string[] {
   if (lots.length === 0) return [];
   const lines = ["Portfolio lots:"];
-  for (const lot of lots.slice(0, limit)) {
+  for (const lot of lots) {
     const costBasis = formatMoney(lot.quantity * lot.avgCost, lot.currency);
     const name = lot.name ? ` (${lot.name})` : "";
     lines.push(
@@ -13,10 +13,10 @@ export function formatPortfolioSummary(lots: PortfolioLotRecord[], limit = 8): s
   return lines;
 }
 
-export function formatWatchlistSummary(items: WatchlistItemRecord[], limit = 8): string[] {
+export function formatWatchlistSummary(items: WatchlistItemRecord[]): string[] {
   if (items.length === 0) return [];
   const lines = ["Watchlist:"];
-  for (const item of items.slice(0, limit)) {
+  for (const item of items) {
     lines.push(`- ${item.symbol}${item.name ? ` (${item.name})` : ""}`);
   }
   return lines;
