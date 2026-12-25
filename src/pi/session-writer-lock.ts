@@ -37,8 +37,7 @@ export interface AcquireOptions {
 }
 
 export type AcquireResult =
-  | { role: "writer"; lock: WriterLock }
-  | { role: "follower"; lock: WriterLock };
+  { role: "writer"; lock: WriterLock } | { role: "follower"; lock: WriterLock };
 
 export interface SessionLockScopeSource {
   getSessionFile(): string | undefined;

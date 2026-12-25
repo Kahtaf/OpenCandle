@@ -40,14 +40,7 @@ export interface CustomEntryTrace {
 
 /** Normalized Pi `stopReason` values, plus `unknown` for anything unexpected. */
 export type TerminalStopReason =
-  | "pending"
-  | "stop"
-  | "length"
-  | "toolUse"
-  | "error"
-  | "aborted"
-  | "deferred"
-  | "unknown";
+  "pending" | "stop" | "length" | "toolUse" | "error" | "aborted" | "deferred" | "unknown";
 
 /**
  * Bounded, non-sensitive classification of the terminal assistant error.

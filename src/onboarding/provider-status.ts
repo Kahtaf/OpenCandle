@@ -61,9 +61,7 @@ export interface PublicHttpProviderStatus extends ProviderStatusBase {
 }
 
 export type ProviderStatus =
-  | ApiKeyProviderStatus
-  | ExternalToolProviderStatus
-  | PublicHttpProviderStatus;
+  ApiKeyProviderStatus | ExternalToolProviderStatus | PublicHttpProviderStatus;
 
 export interface ProbeProviderStatusOptions {
   readonly mode?: "install" | "session";

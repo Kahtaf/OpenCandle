@@ -1,9 +1,5 @@
 export type SessionActionType =
-  | "chat.prompt"
-  | "tool.invoke"
-  | "ask_user.answer"
-  | "ask_user.cancel"
-  | "run.cancel";
+  "chat.prompt" | "tool.invoke" | "ask_user.answer" | "ask_user.cancel" | "run.cancel";
 
 export interface SessionActionEnvelope {
   sessionId: string;

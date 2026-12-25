@@ -144,8 +144,7 @@ export async function readTickerLineSparkline(response: Response): Promise<Ticke
 
 /** What one tile draws: its chart in the colour of its change, or nothing usable. */
 export type SparklineView =
-  | { status: "ready"; svg: string; dataAsOf: string; stale: boolean }
-  | { status: "unavailable" };
+  { status: "ready"; svg: string; dataAsOf: string; stale: boolean } | { status: "unavailable" };
 
 /**
  * The tile's own quote decides how its chart is drawn. The line takes the sign

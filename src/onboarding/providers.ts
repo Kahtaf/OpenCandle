@@ -13,22 +13,11 @@ import { getConfig, loadFileConfig } from "../config.js";
 export type ApiKeyProviderId = "alpha_vantage" | "fred" | "finnhub" | "brave" | "exa" | "lse";
 export type ExternalToolProviderId = "twitter" | "reddit";
 export type PublicHttpProviderId =
-  | "coingecko"
-  | "ddg"
-  | "fear_greed"
-  | "polymarket"
-  | "sec_edgar"
-  | "tradingview"
-  | "yahoo";
+  "coingecko" | "ddg" | "fear_greed" | "polymarket" | "sec_edgar" | "tradingview" | "yahoo";
 export type ProviderId = ApiKeyProviderId | ExternalToolProviderId | PublicHttpProviderId;
 
 export type ProviderCategory =
-  | "fundamentals"
-  | "macro"
-  | "news"
-  | "web_search"
-  | "sentiment"
-  | "market";
+  "fundamentals" | "macro" | "news" | "web_search" | "sentiment" | "market";
 
 export type ProviderTier = "hard" | "soft";
 
@@ -102,9 +91,7 @@ export interface PublicHttpProviderDescriptor extends BaseProviderDescriptor {
 }
 
 export type ProviderDescriptor =
-  | ApiKeyProviderDescriptor
-  | ExternalToolProviderDescriptor
-  | PublicHttpProviderDescriptor;
+  ApiKeyProviderDescriptor | ExternalToolProviderDescriptor | PublicHttpProviderDescriptor;
 
 // Declaration order matters: picker display order, per-workflow prompt priority,
 // getProvidersByCategory/getProvidersByTier iteration order.
