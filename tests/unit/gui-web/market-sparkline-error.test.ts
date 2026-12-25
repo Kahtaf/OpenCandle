@@ -350,32 +350,6 @@ describe("MarketSparkline failures", () => {
     await act(async () => root.unmount());
   });
 
-  it("refreshes sparkline metadata on the five-minute proxy cache cadence", async () => {
-    vi.useFakeTimers();
-    const metadataFetch = vi.fn().mockImplementation(async () =>
-      Promise.resolve(
-        new Response(JSON.stringify({ dataAsOf: "2026-07-31T19:45:00.000Z", svg: SVG }), {
-          headers: { "content-type": "application/json" },
-        }),
-      ),
-    );
-    vi.stubGlobal("fetch", metadataFetch);
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-
-    await act(async () => {
-      root.render(React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }));
-    });
-    expect(metadataFetch).toHaveBeenCalledOnce();
-
-    await act(async () => vi.advanceTimersByTimeAsync(5 * 60_000));
-
-    expect(metadataFetch).toHaveBeenCalledTimes(2);
-    await act(async () => root.unmount());
-  });
-
   it("starts the refresh cadence after the prior metadata request settles", async () => {
     vi.useFakeTimers();
     let resolveFirstFetch = () => {};

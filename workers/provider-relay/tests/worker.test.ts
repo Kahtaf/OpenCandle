@@ -57,35 +57,6 @@ describe("hosted provider relay", () => {
     expect(unsigned.headers.get("access-control-allow-origin")).toBeNull();
   });
 
-  it("accepts the actual StackBlitz WebContainer execution origin", async () => {
-    const relay = createProviderRelay({
-      fetchImpl: vi.fn(),
-      now: () => 1_000_000,
-    });
-
-    const issued = await relay.fetch(
-      runtimeTokenRequest({
-        origin: hostedOrigin,
-      }),
-      environment(),
-    );
-
-    expect(issued.status).toBe(200);
-    const { token } = (await issued.json()) as { token: string };
-    const health = await relay.fetch(
-      new Request("https://relay.test/v1/health", {
-        headers: {
-          origin: stackblitzRuntimeOrigin,
-          [MODEL_RELAY_HEADERS.client]: clientId,
-          [MODEL_RELAY_HEADERS.runtimeToken]: token,
-        },
-      }),
-      environment(),
-    );
-    expect(health.status).toBe(200);
-    expect(health.headers.get("access-control-allow-origin")).toBe("*");
-  });
-
   it("authorizes an embedded runtime from token issuance through health and provider fetch", async () => {
     const upstreamFetch = vi.fn(async () => new Response('{"quotes":[{"symbol":"AAPL"}]}'));
     const relay = createProviderRelay({
@@ -125,7 +96,9 @@ describe("hosted provider relay", () => {
       "X-OpenCandle-Runtime-Token",
     );
     const health = await relay.fetch(
-      new Request("https://relay.test/v1/health", { headers: runtimeHeaders }),
+      new Request("https://relay.test/v1/health", {
+        headers: { ...runtimeHeaders, origin: stackblitzRuntimeOrigin },
+      }),
       env,
     );
     expect(health.status).toBe(200);
@@ -171,6 +144,9 @@ describe("hosted provider relay", () => {
     );
     expect(health.status).toBe(403);
     expect(health.headers.get("access-control-allow-origin")).toBeNull();
+
+    const selfIssued = await relay.fetch(runtimeTokenRequest({ origin: runtimeOrigin }), env);
+    expect(selfIssued.status).toBe(403);
 
     for (const candidate of [undefined, `${token}tampered`]) {
       const response = await relay.fetch(
@@ -227,34 +203,6 @@ describe("hosted provider relay", () => {
       env,
     );
     expect(expired.status).toBe(403);
-  });
-
-  it("issues a client-bound authorization without a browser challenge", async () => {
-    const relay = createProviderRelay({
-      fetchImpl: vi.fn(),
-      now: () => 1_000_000,
-    });
-    const env = environment();
-
-    expect((await relay.fetch(runtimeTokenRequest({ origin: hostedOrigin }), env)).status).toBe(200);
-    expect((await relay.fetch(runtimeTokenRequest({ origin: runtimeOrigin }), env)).status).toBe(403);
-
-    const issued = await relay.fetch(
-      runtimeTokenRequest({ origin: hostedOrigin }),
-      env,
-    );
-    const { token } = (await issued.json()) as { token: string };
-    const response = await relay.fetch(
-      new Request("https://relay.test/v1/health", {
-        headers: {
-          origin: "https://runtime-456.local-corp.webcontainer-api.io",
-          [MODEL_RELAY_HEADERS.client]: clientId,
-          [MODEL_RELAY_HEADERS.runtimeToken]: token,
-        },
-      }),
-      env,
-    );
-    expect(response.status).toBe(200);
   });
 
   it("requires a valid client identity for token issuance", async () => {
@@ -316,12 +264,13 @@ describe("hosted provider relay", () => {
     expect(response.headers.get("vary")).toBe("Origin");
   });
 
-  it.each([
+  it.each<[string, string, string, Record<string, string>?]>([
     ["brave", "GET", "https://api.search.brave.com/res/v1/web/search?q=markets"],
-    ["exa", "POST", "https://api.exa.ai/search"],
+    ["exa", "POST", "https://api.exa.ai/search", { "content-type": "application/json" }],
     ["fear_greed", "GET", "https://api.alternative.me/fng/?limit=1"],
     ["fred", "GET", "https://api.stlouisfed.org/fred/series?series_id=GDP"],
-    ["tradingview", "POST", "https://scanner.tradingview.com/america/scan2"],
+    ["tradingview", "POST", "https://scanner.tradingview.com/america/scan2", { "content-type": "application/json" }],
+    ["tradingview", "POST", "https://scanner.tradingview.com/global/scan2?label-product=screener-stock", { "content-type": "application/json" }],
     ["yahoo", "GET", "https://query1.finance.yahoo.com/v8/finance/chart/AAPL"],
     ["yahoo", "GET", "https://query2.finance.yahoo.com/v7/finance/quote?symbols=AAPL"],
     [
@@ -330,12 +279,43 @@ describe("hosted provider relay", () => {
       "https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/AAPL?type=annualTotalRevenue",
     ],
     [
+      "finnhub",
+      "GET",
+      "https://finnhub.io/api/v1/company-news?symbol=AAPL&from=2026-08-01&to=2026-08-02&token=test",
+      {},
+    ],
+    [
+      "finnhub",
+      "GET",
+      "https://finnhub.io/api/v1/quote?symbol=AAPL&token=test",
+      { accept: "application/json" },
+    ],
+    ["ddg", "GET", "https://duckduckgo.com/?q=AAPL&ia=news", { "user-agent": "OpenCandle/1.0" }],
+    ["ddg", "GET", "https://duckduckgo.com/news.js?q=AAPL&vqd=1-1", {}],
+    ["ddg", "GET", "https://links.duckduckgo.com/d.js?q=AAPL&vqd=1-1", {}],
+    [
+      "lse",
+      "GET",
+      "https://download.londonstrategicedge.com/v3/export?market=us_stocks&symbol=AAPL&timeframe=1d&from=2026-10-01&to=2026-10-14&format=csv&adjusted=1",
+      { "x-api-key": "test" },
+    ],
+    [
+      "lse",
+      "GET",
+      "https://download.londonstrategicedge.com/v3/reference/export?dataset=financial_reports&symbol=AAPL&format=csv",
+      { "x-api-key": "test" },
+    ],
+    ["lse", "GET", "https://download.londonstrategicedge.com/v3/usage", { "x-api-key": "test" }],
+    ["lse", "GET", "https://download.londonstrategicedge.com/v3/reference/estimate?dataset=financial_reports&symbol=AAPL", { "x-api-key": "test" }],
+    ["ddg", "POST", "https://html.duckduckgo.com/html/", { "content-type": "application/x-www-form-urlencoded" }],
+    ["ddg", "POST", "https://lite.duckduckgo.com/lite/", { "content-type": "application/x-www-form-urlencoded" }],
+    [
       "yahoo",
       "GET",
       // The host the installed yahoo-finance2 requests (fundamentalsTimeSeries.js).
       "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/AAPL?type=annualTotalRevenue",
     ],
-  ] as const)("accepts the audited %s policy", async (provider, method, url) => {
+  ])("forwards the audited %s %s %s", async (provider, method, url, headers = {}) => {
     const upstreamFetch = vi.fn(async () => new Response("{}"));
     const relay = createProviderRelay({ fetchImpl: upstreamFetch });
     const response = await relay.fetch(
@@ -343,7 +323,7 @@ describe("hosted provider relay", () => {
         provider,
         method,
         url,
-        headers: method === "POST" ? { "content-type": "application/json" } : {},
+        headers,
         ...(method === "POST" ? { bodyBase64: Buffer.from("{}").toString("base64") } : {}),
       }),
       environment(),
@@ -592,45 +572,6 @@ describe("hosted provider relay", () => {
     expect(cancelled).toBe(true);
   });
 
-  it.each(["america", "global"])(
-    "accepts the complete hosted TradingView market contract for %s",
-    async (market) => {
-      const upstreamFetch = vi.fn(async () => new Response("{}"));
-      const relay = createProviderRelay({ fetchImpl: upstreamFetch });
-      const response = await relay.fetch(
-        relayRequest({
-          provider: "tradingview",
-          method: "POST",
-          url: `https://scanner.tradingview.com/${market}/scan2?label-product=screener-stock`,
-          headers: { "content-type": "application/json" },
-          bodyBase64: Buffer.from("{}").toString("base64"),
-        }),
-        environment(),
-      );
-
-      expect(response.status).toBe(200);
-      expect(upstreamFetch).toHaveBeenCalledOnce();
-    },
-  );
-
-  it("rejects TradingView market paths outside the hosted screener contract", async () => {
-    const upstreamFetch = vi.fn();
-    const relay = createProviderRelay({ fetchImpl: upstreamFetch });
-    const response = await relay.fetch(
-      relayRequest({
-        provider: "tradingview",
-        method: "POST",
-        url: "https://scanner.tradingview.com/germany/scan2?label-product=screener-stock",
-        headers: { "content-type": "application/json" },
-        bodyBase64: Buffer.from("{}").toString("base64"),
-      }),
-      environment(),
-    );
-
-    expect(response.status).toBe(403);
-    expect(upstreamFetch).not.toHaveBeenCalled();
-  });
-
   it.each([
     ["alpha_vantage", "https://www.alphavantage.co/query?function=GLOBAL_QUOTE"],
     ["coingecko", "https://api.coingecko.com/api/v3/coins/bitcoin"],
@@ -646,45 +587,6 @@ describe("hosted provider relay", () => {
 
     expect(response.status).toBe(400);
     expect(upstreamFetch).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [
-      "finnhub",
-      "https://finnhub.io/api/v1/company-news?symbol=AAPL&from=2026-08-01&to=2026-08-02&token=test",
-      {},
-    ],
-    [
-      "finnhub",
-      "https://finnhub.io/api/v1/quote?symbol=AAPL&token=test",
-      { accept: "application/json" },
-    ],
-    ["ddg", "https://duckduckgo.com/?q=AAPL&ia=news", { "user-agent": "OpenCandle/1.0" }],
-    ["ddg", "https://duckduckgo.com/news.js?q=AAPL&vqd=1-1", {}],
-    ["ddg", "https://links.duckduckgo.com/d.js?q=AAPL&vqd=1-1", {}],
-    [
-      "lse",
-      "https://download.londonstrategicedge.com/v3/export?market=us_stocks&symbol=AAPL&timeframe=1d&from=2026-10-01&to=2026-10-14&format=csv&adjusted=1",
-      { "x-api-key": "test" },
-    ],
-    [
-      "lse",
-      "https://download.londonstrategicedge.com/v3/reference/export?dataset=financial_reports&symbol=AAPL&format=csv",
-      { "x-api-key": "test" },
-    ],
-    ["lse", "https://download.londonstrategicedge.com/v3/usage", { "x-api-key": "test" }],
-    ["lse", "https://download.londonstrategicedge.com/v3/reference/estimate?dataset=financial_reports&symbol=AAPL", { "x-api-key": "test" }],
-  ])("forwards the audited %s provider endpoint", async (provider, url, headers) => {
-    const upstreamFetch = vi.fn(async () => new Response("[]"));
-    const relay = createProviderRelay({ fetchImpl: upstreamFetch });
-
-    const response = await relay.fetch(
-      relayRequest({ provider, method: "GET", url, headers }),
-      environment(),
-    );
-
-    expect(response.status).toBe(200);
-    expect(upstreamFetch).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -722,57 +624,26 @@ describe("hosted provider relay", () => {
     expect(body.headers).toMatchObject({ "x-lse3-adjusted": "1", "x-checksum-sha256": "a".repeat(64), "x-export-rows": "1" });
   });
 
-  it.each([
-    ["https://html.duckduckgo.com/html/", "q=AAPL"],
-    ["https://lite.duckduckgo.com/lite/", "q=AAPL"],
-  ])("forwards the audited DDG fallback %s endpoint", async (url, body) => {
-    const upstreamFetch = vi.fn(async () => new Response("[]"));
-    const relay = createProviderRelay({ fetchImpl: upstreamFetch });
-
-    const response = await relay.fetch(
-      relayRequest({
-        provider: "ddg",
-        method: "POST",
-        url,
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        bodyBase64: Buffer.from(body).toString("base64"),
-      }),
-      environment(),
-    );
-
-    expect(response.status).toBe(200);
-    expect(upstreamFetch).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    ["finnhub", "https://finnhub.io/api/v1/profile2?symbol=AAPL&token=test"],
-    ["ddg", "https://duckduckgo.com/settings"],
-    ["lse", "https://download.londonstrategicedge.com/v3/admin"],
-    ["lse", "https://download.londonstrategicedge.com/v3/export/extra"],
-    ["lse", "https://download.londonstrategicedge.com.evil.test/v3/export"],
-  ])("rejects %s paths outside its audited contract", async (provider, url) => {
+  it.each<[string, string, string, Record<string, string>?]>([
+    ["finnhub", "GET", "https://finnhub.io/api/v1/profile2?symbol=AAPL&token=test"],
+    ["ddg", "GET", "https://duckduckgo.com/settings"],
+    ["lse", "GET", "https://download.londonstrategicedge.com/v3/admin"],
+    ["lse", "GET", "https://download.londonstrategicedge.com/v3/export/extra"],
+    ["lse", "GET", "https://download.londonstrategicedge.com.evil.test/v3/export"],
+    ["yahoo", "GET", "https://attacker.example/private"],
+    ["ddg", "POST", "https://duckduckgo.com/"],
+    ["tradingview", "POST", "https://scanner.tradingview.com/germany/scan2?label-product=screener-stock", { "content-type": "application/json" }],
+  ])("rejects %s %s %s outside its audited contract", async (provider, method, url, headers = {}) => {
     const upstreamFetch = vi.fn();
     const relay = createProviderRelay({ fetchImpl: upstreamFetch });
 
     const response = await relay.fetch(
-      relayRequest({ provider, method: "GET", url }),
+      relayRequest({ provider, method, url, headers }),
       environment(),
     );
 
     expect(response.status).toBe(403);
-    expect(upstreamFetch).not.toHaveBeenCalled();
-  });
-
-  it("rejects DDG methods outside its audited request shapes", async () => {
-    const upstreamFetch = vi.fn();
-    const relay = createProviderRelay({ fetchImpl: upstreamFetch });
-
-    const response = await relay.fetch(
-      relayRequest({ provider: "ddg", method: "POST", url: "https://duckduckgo.com/" }),
-      environment(),
-    );
-
-    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ error: "provider_request_not_allowed" });
     expect(upstreamFetch).not.toHaveBeenCalled();
   });
 
@@ -871,26 +742,6 @@ describe("hosted provider relay", () => {
     expect(upstreamFetch).not.toHaveBeenCalled();
   });
 
-  it("rejects an arbitrary destination before fetch", async () => {
-    const upstreamFetch = vi.fn();
-    const relay = createProviderRelay({ fetchImpl: upstreamFetch });
-
-    const response = await relay.fetch(
-      relayRequest({
-        provider: "yahoo",
-        url: "https://attacker.example/private",
-        method: "GET",
-      }),
-      environment(),
-    );
-
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toEqual({
-      error: "provider_request_not_allowed",
-    });
-    expect(upstreamFetch).not.toHaveBeenCalled();
-  });
-
   it.each([
     ["GET", "/v1/provider-fetch", 405],
     ["GET", "/v1/model-fetch", 405],
@@ -904,22 +755,25 @@ describe("hosted provider relay", () => {
     expect(response.status).toBe(status);
   });
 
-  it("strips unapproved headers and denies provider/header mismatches", async () => {
-    const upstreamFetch = vi.fn();
-    const relay = createProviderRelay({ fetchImpl: upstreamFetch });
-    const response = await relay.fetch(
-      relayRequest({
-        provider: "brave",
-        url: "https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=AAPL&apikey=test",
-        method: "GET",
-        headers: { Cookie: "secret", Authorization: "Bearer secret" },
-      }),
-      environment(),
-    );
+  it.each(["Cookie", "Authorization"])(
+    "rejects the unapproved %s header on an allowed provider URL",
+    async (header) => {
+      const upstreamFetch = vi.fn();
+      const relay = createProviderRelay({ fetchImpl: upstreamFetch });
+      const response = await relay.fetch(
+        relayRequest({
+          provider: "brave",
+          url: "https://api.search.brave.com/res/v1/web/search?q=markets",
+          method: "GET",
+          headers: { [header]: "secret" },
+        }),
+        environment(),
+      );
 
-    expect(response.status).toBe(403);
-    expect(upstreamFetch).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(403);
+      expect(upstreamFetch).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns a bounded client error for an invalid allowed header value", async () => {
     const upstreamFetch = vi.fn();

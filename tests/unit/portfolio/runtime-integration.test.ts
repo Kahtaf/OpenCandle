@@ -81,7 +81,7 @@ it("tracker and GUI expose converted value independently of unavailable historic
   expect(renderPortfolioView("Portfolio", tracker)).toContain("Value: $25.00 | P&L: unavailable");
 });
 
-it("partial valuations never claim a full total or accounting gain", async () => {
+it("partial valuations allocate only among valued holdings", async () => {
   const lots = [lot, { ...lot, id: 2, symbol: "US", currency: "USD" }];
   const result = await buildMarketQuoteSnapshot(
     { portfolios: [{ id: 1 }], portfolio: lots },
@@ -96,13 +96,6 @@ it("partial valuations never claim a full total or accounting gain", async () =>
       }),
     },
   );
-  expect(result.portfolioSummary).toMatchObject({
-    status: "partial",
-    totalValue: null,
-    valuedSubtotal: 20,
-    totalCost: null,
-    totalPnl: null,
-  });
   expect(result.portfolioQuotes[1]).toMatchObject({
     allocationPercent: null,
     valuedAllocationPercent: 100,

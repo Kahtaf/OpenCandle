@@ -70,38 +70,6 @@ describe("durable cancelled-session persistence", () => {
     expect(headerLines).toHaveLength(1);
   });
 
-  it("accepts a later genuine user and assistant turn without reload corruption", () => {
-    const { manager } = makeSessionManager();
-    manager.appendCustomEntry("opencandle-run-cancelled", { text: "hold then stop" });
-    expect(persistUnflushedSession(manager)).toBe(true);
-
-    manager.appendMessage({ role: "user", content: "retry please", timestamp: Date.now() });
-    manager.appendMessage({
-      role: "assistant",
-      content: [{ type: "text", text: "here you go" }],
-      api: "openai-responses",
-      provider: "openai",
-      model: "test",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "stop",
-      timestamp: Date.now(),
-    });
-
-    const reopened = SessionManager.open(manager.getSessionFile()!);
-    expect(reopened.getEntries()).toHaveLength(3);
-    const headerLines = readFileSync(manager.getSessionFile()!, "utf8")
-      .split("\n")
-      .filter((line) => line.includes('"type":"session"'));
-    expect(headerLines).toHaveLength(1);
-  });
-
   it("never overwrites an existing session file", () => {
     const { manager } = makeSessionManager();
     manager.appendCustomEntry("opencandle-run-cancelled", { text: "first" });

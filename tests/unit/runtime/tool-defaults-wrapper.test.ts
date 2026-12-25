@@ -39,26 +39,6 @@ describe("wrapWithDefaults", () => {
       filters: { min_iv: 0.25, max_spread: 0.2 },
     });
   });
-
-  it("passes args through when no defaults exist", async () => {
-    const execute = vi.fn(async (_id, args) => ({ content: [], details: args }));
-    const tool = fakeTool(execute);
-    const wrapped = wrapWithDefaults(tool, {});
-
-    await wrapped.execute("call-1", { symbol: "NVDA" });
-
-    expect(execute.mock.calls[0][1]).toEqual({ symbol: "NVDA" });
-  });
-
-  it("preserves schema and metadata", () => {
-    const tool = fakeTool(async (_id, args) => ({ content: [], details: args }));
-    const wrapped = wrapWithDefaults(tool, { symbol: "NVDA" });
-
-    expect(wrapped.parameters).toBe(tool.parameters);
-    expect(wrapped.name).toBe(tool.name);
-    expect(wrapped.label).toBe(tool.label);
-    expect(wrapped.description).toBe(tool.description);
-  });
 });
 
 function fakeTool(

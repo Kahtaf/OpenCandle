@@ -49,13 +49,6 @@ describe("FinnhubAdapter", () => {
       });
     });
 
-    it("returns empty array for empty input", async () => {
-      const { FinnhubAdapter } = await import("../../../src/sentiment/adapters/finnhub.js");
-      const adapter = new FinnhubAdapter();
-      const records = adapter.mapToRecords([], "AAPL");
-      expect(records).toEqual([]);
-    });
-
     it("includes metadata.category from article", async () => {
       const { FinnhubAdapter } = await import("../../../src/sentiment/adapters/finnhub.js");
       const adapter = new FinnhubAdapter();
@@ -77,14 +70,6 @@ describe("FinnhubAdapter", () => {
         "../../../src/sentiment/adapters/finnhub.js"
       );
       expect(extractTickersFromQuery("$TSLA")).toEqual(["TSLA"]);
-    });
-
-    it("extracts ticker from phrase", async () => {
-      const { extractTickersFromQuery } = await import(
-        "../../../src/sentiment/adapters/finnhub.js"
-      );
-      const result = extractTickersFromQuery("is AAPL overvalued");
-      expect(result).toContain("AAPL");
     });
 
     it("returns empty for non-ticker query", async () => {

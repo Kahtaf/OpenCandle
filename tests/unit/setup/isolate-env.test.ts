@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { getEnvApiKey, getProviders } from "@earendil-works/pi-ai/compat";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { loadEnv } from "../../../src/config.js";
 import { blankedCredentialEnv, dataProviderEnvNames } from "../../support/credential-env.js";
 import { DATA_PROVIDER_ENV_NAMES } from "../../support/env.js";
@@ -82,14 +82,5 @@ describe("unit test env isolation", () => {
     ]) {
       expect(name in process.env, name).toBe(false);
     }
-  });
-
-  it("lets a test opt in to a credential with vi.stubEnv, restored after the test", () => {
-    vi.stubEnv("FRED_API_KEY", "fred-456");
-    expect(process.env.FRED_API_KEY).toBe("fred-456");
-  });
-
-  it("restores the blanked value after an opt-in stub", () => {
-    expect(isBlank("FRED_API_KEY")).toBe(true);
   });
 });

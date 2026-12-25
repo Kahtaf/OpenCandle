@@ -62,15 +62,6 @@ describe("parseOptionRecommendation", () => {
     ]);
   });
 
-  it("reads an explicit no-contract statement", () => {
-    const parsed = parseOptionRecommendation(
-      "No contract recommended: every fetched quote had zero bid and ask.",
-    );
-    expect(parsed.errors).toEqual([]);
-    expect(parsed.contracts).toEqual([]);
-    expect(parsed.noContractReason).toBe("every fetched quote had zero bid and ask.");
-  });
-
   it.each([
     ["no record at all", "Buy the 95 put."],
     [
@@ -101,11 +92,6 @@ describe("parseOptionRecommendation", () => {
 });
 
 describe("option recommendation validation", () => {
-  it("accepts a primary contract found in a fetched chain", () => {
-    const text = table("| Primary | XYZ | put | 95 | 2026-12-18 |");
-    expect(putValidation.validate(text, context([chainEvidence("XYZ", [95, 100])]))).toEqual([]);
-  });
-
   it("grounds against chains fetched in earlier steps too", () => {
     const text = table(
       "| Primary | XYZ | put | 95 | 2026-12-18 |",

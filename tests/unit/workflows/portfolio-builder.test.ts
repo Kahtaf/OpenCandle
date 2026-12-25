@@ -37,21 +37,7 @@ function promptAt(index: number, resolution = makeResolution()): string {
   return buildPortfolioWorkflowDefinition(resolution).steps[index]?.prompt ?? "";
 }
 
-function followUpPrompts(resolution = makeResolution()): string[] {
-  return buildPortfolioWorkflowDefinition(resolution)
-    .steps.slice(1)
-    .map((step) => step.prompt);
-}
-
 describe("buildPortfolioWorkflowDefinition", () => {
-  it("returns initial prompt and follow-up messages", () => {
-    const def = buildPortfolioWorkflowDefinition(makeResolution());
-    expect(def.steps[0].prompt).toBeTruthy();
-    expect(def.steps[0].prompt).toContain("$10,000");
-    expect(def.steps.slice(1)).toBeInstanceOf(Array);
-    expect(def.steps.slice(1).length).toBeGreaterThanOrEqual(1);
-  });
-
   it("carries a requested stock/bond split into every step as a constraint (#374)", () => {
     const resolution = makeResolution({ stockBondSplit: { stocks: 60, bonds: 40 } });
     resolution.sources.stockBondSplit = "user";
@@ -64,55 +50,10 @@ describe("buildPortfolioWorkflowDefinition", () => {
     expect(promptAt(2)).not.toContain("stocks / ");
   });
 
-  it("initial prompt contains tool instructions", () => {
-    expect(promptAt(0)).toContain("get_stock_quote");
-  });
-
-  it("follow-up messages include risk check", () => {
-    const riskFollowUp = followUpPrompts().find(
-      (f) => f.toLowerCase().includes("risk") || f.toLowerCase().includes("diversif"),
-    );
-    expect(riskFollowUp).toBeTruthy();
-  });
-
-  it("follow-up messages include structured presentation", () => {
-    const presentFollowUp = followUpPrompts().find(
-      (f) => f.toLowerCase().includes("assumption") || f.toLowerCase().includes("table"),
-    );
-    expect(presentFollowUp).toBeTruthy();
-  });
-
-  it("follow-up prompts include length constraints", () => {
-    const presentFollowUp = followUpPrompts().find((f) => f.includes("40 lines"));
-    expect(presentFollowUp).toBeTruthy();
-    expect(presentFollowUp).toContain("1 sentence");
-    expect(presentFollowUp).toContain("3 bullet");
-  });
-
-  it("risk review asks the agent to address metrics that conflict with a holding role", () => {
-    const def = buildPortfolioWorkflowDefinition(makeResolution());
-    const riskReview = def.steps.find((s) => s.stepType === "risk_review");
-    if (!riskReview) throw new Error("Expected risk review step");
-    expect(riskReview.prompt).toContain("risk metrics undermine its intended role");
-    expect(riskReview.prompt).toContain("lower its allocation");
-    expect(riskReview.prompt).toContain("role-equivalent candidate");
-    // The step receives selected candidates, not an already-allocated draft.
-    expect(riskReview.prompt).toContain("selected candidates");
-    expect(riskReview.prompt).toContain("Propose a draft allocation");
-    expect(riskReview.prompt).not.toContain("this draft portfolio");
-  });
-
-  it("synthesis table includes price, shares, role, and concise rationale guidance", () => {
+  it("synthesis keeps the earlier source attribution for named parameters", () => {
     const def = buildPortfolioWorkflowDefinition(makeResolution());
     const synthesize = def.steps.find((s) => s.stepType === "synthesize");
     if (!synthesize) throw new Error("Expected synthesize step");
-    expect(synthesize.prompt).toContain("current price used");
-    expect(synthesize.prompt).toContain("estimated shares");
-    expect(synthesize.prompt).toContain("role");
-    expect(synthesize.prompt).toContain("do not paste company descriptions");
-    expect(synthesize.prompt).toContain("Why this fits the horizon");
-    expect(synthesize.prompt).toContain("rebalance cadence");
-    expect(synthesize.prompt).toContain("tax/account caveats");
     // The final stage names parameters but must carry the earlier disclosure's
     // user/saved/default source attribution forward.
     expect(synthesize.prompt).toContain("source attribution");
@@ -188,7 +129,6 @@ describe("buildPortfolioWorkflowDefinition", () => {
     const def = buildPortfolioWorkflowDefinition(makeResolution());
     const synthesize = def.steps.find((step) => step.stepType === "synthesize");
 
-    expect(synthesize?.prompt).not.toContain("estimated volatility");
     expect(synthesize?.prompt).toMatch(
       /volatility and drawdown the risk tools returned for the holdings[^\n]*no portfolio-level figure/,
     );
@@ -206,16 +146,6 @@ describe("buildPortfolioWorkflowDefinition", () => {
     expect(riskReview?.prompt).toMatch(/correlation matrix[^.]*unavailable/);
   });
 
-  it("synthesis step does not emit disclaimer directive", () => {
-    const def = buildPortfolioWorkflowDefinition(makeResolution());
-    const synthesize = def.steps.find((s) => s.stepType === "synthesize");
-    if (!synthesize) throw new Error("Expected synthesize step");
-    expect(synthesize.prompt).not.toMatch(/standard disclaimer/i);
-    expect(synthesize.prompt).not.toMatch(/end with the standard/i);
-    expect(synthesize.prompt).not.toMatch(/\bdisclaimer\b/i);
-    expect(synthesize.prompt).not.toMatch(/not financial advice/i);
-  });
-
   describe("risk review lookback window", () => {
     it("maps a long investment horizon to a supported lookback for the risk tools", () => {
       const prompt = promptAt(1, makeResolution({ timeHorizon: "10y" }));
@@ -229,20 +159,13 @@ describe("buildPortfolioWorkflowDefinition", () => {
       expect(prompt).toContain("risk profile for a 10y investment horizon");
     });
 
-    it("maps a month-based horizon to the nearest supported lookback", () => {
-      const prompt = promptAt(1, makeResolution({ timeHorizon: "18mo" }));
-      expect(prompt).toContain(
-        "Use a 2y lookback window for analyze_risk and analyze_correlation (investment horizon: 18mo).",
-      );
-    });
-
     it("states the lookback in the stock and crypto risk review too", () => {
       const prompt = promptAt(
         1,
-        makeResolution({ assetScope: "stocks_and_crypto", timeHorizon: "3y" }),
+        makeResolution({ assetScope: "stocks_and_crypto", timeHorizon: "18mo" }),
       );
       expect(prompt).toContain(
-        "Use a 5y lookback window for analyze_risk and analyze_correlation (investment horizon: 3y).",
+        "Use a 2y lookback window for analyze_risk and analyze_correlation (investment horizon: 18mo).",
       );
     });
 

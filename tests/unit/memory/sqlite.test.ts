@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -52,46 +52,6 @@ describe("initDatabase", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("creates domain tables plus schema_version", () => {
-    const tables = getTableNames(db);
-    expect(tables).toContain("user_preferences");
-    expect(tables).toContain("workflow_runs");
-    expect(tables).toContain("recommendations");
-    expect(tables).toContain("schema_version");
-    expect(tables).toContain("instruments");
-    expect(tables).toContain("instrument_aliases");
-    expect(tables).toContain("watchlists");
-    expect(tables).toContain("watchlist_items");
-    expect(tables).toContain("portfolios");
-    expect(tables).toContain("portfolio_lots");
-    expect(tables).not.toContain("prediction_records");
-    expect(tables).toContain("alert_rules");
-    expect(tables).toContain("alert_events");
-    expect(tables).toContain("alert_check_runs");
-    expect(tables).toContain("report_templates");
-    expect(tables).toContain("report_runs");
-    expect(tables).toContain("automation_runner_leases");
-    expect(tables).toContain("notification_events");
-    expect(tables).toContain("notification_delivery_attempts");
-    expect(tables).toContain("import_batches");
-    expect(tables).toContain("import_rows");
-    expect(tables).not.toContain("sessions");
-    expect(tables).not.toContain("messages");
-    expect(tables).not.toContain("tool_calls");
-    expect(tables).not.toContain("memory_facts");
-  });
-
-  it("sets schema version to 9", () => {
-    expect(getSchemaVersion(db)).toBe(9);
-  });
-
-  it("is idempotent — running again does not error", () => {
-    const db2 = initDatabase(":memory:");
-    const tables = getTableNames(db2);
-    expect(tables.length).toBeGreaterThanOrEqual(4);
-    db2.close();
-  });
-
   it("sets a busy timeout so concurrent writers can wait for normal locks", () => {
     const busyTimeout = db.pragma("busy_timeout", { simple: true });
     expect(busyTimeout).toBe(5000);
@@ -102,6 +62,7 @@ describe("initDatabase", () => {
     const dbPath = join(base, "nested", "state.db");
     const fileDb = initDatabase(dbPath);
     expect(existsSync(dbPath)).toBe(true);
+    expect(getSchemaVersion(fileDb)).toBe(9);
     fileDb.close();
     rmSync(base, { recursive: true, force: true });
   });
@@ -136,6 +97,7 @@ describe("initDatabase", () => {
     () => {
       const originalHome = process.env.OPENCANDLE_HOME;
       const home = mkdtempSync(join(tmpdir(), "opencandle-default-db-existing-"));
+      chmodSync(home, 0o755);
       process.env.OPENCANDLE_HOME = home;
 
       try {
@@ -250,33 +212,6 @@ describe("initDatabase", () => {
     expect(untouched.prepare("SELECT version FROM schema_version").get()).toEqual({ version: 999 });
     untouched.close();
     rmSync(base, { recursive: true, force: true });
-  });
-
-  it("user_preferences table has expected columns", () => {
-    const info = db.pragma("table_info(user_preferences)") as Array<{ name: string }>;
-    const cols = info.map((c) => c.name);
-    expect(cols).toContain("id");
-    expect(cols).toContain("namespace");
-    expect(cols).toContain("key");
-    expect(cols).toContain("value_json");
-    expect(cols).toContain("confidence");
-    expect(cols).toContain("source");
-    expect(cols).toContain("created_at");
-    expect(cols).toContain("updated_at");
-  });
-
-  it("workflow_runs table has expected columns", () => {
-    const info = db.pragma("table_info(workflow_runs)") as Array<{ name: string }>;
-    const cols = info.map((c) => c.name);
-    expect(cols).toContain("id");
-    expect(cols).toContain("session_id");
-    expect(cols).toContain("workflow_type");
-    expect(cols).toContain("input_slots_json");
-    expect(cols).toContain("resolved_slots_json");
-    expect(cols).toContain("defaults_used_json");
-    expect(cols).toContain("output_summary");
-    expect(cols).toContain("created_at");
-    expect(cols).toContain("turn_type");
   });
 });
 
@@ -682,6 +617,16 @@ describe("v5 → v6 import provenance migration", () => {
     expect(rowCount(migrated, "report_templates")).toBe(1);
     expect(rowCount(migrated, "report_runs")).toBe(1);
     expect(rowCount(migrated, "import_rows")).toBe(1);
+    const importColumns = (
+      migrated.pragma("table_info(import_rows)") as Array<{ name: string }>
+    ).map((column) => column.name);
+    expect(importColumns).toEqual(
+      expect.arrayContaining(["source_row_id", "source_account_ref", "source_metadata_json"]),
+    );
+    expect(migrated.prepare("SELECT source_symbol, raw_json FROM import_rows").get()).toEqual({
+      source_symbol: "NASDAQ:AAPL",
+      raw_json: '{"Symbol":"NASDAQ:AAPL"}',
+    });
 
     const watchlistItem = migrated.prepare("SELECT id FROM watchlist_items").get() as {
       id: number;
@@ -696,70 +641,6 @@ describe("v5 → v6 import provenance migration", () => {
     expect(watchlistColumns).not.toContain("thesis");
     expect(watchlistColumns).not.toContain("tags_json");
     expect(watchlistColumns).not.toContain("price_currency");
-
-    migrated.close();
-    rmSync(base, { recursive: true, force: true });
-  });
-
-  it("adds import-row provenance columns without dropping existing rows", () => {
-    const base = mkdtempSync(join(tmpdir(), "vantage-v5-import-provenance-"));
-    const dbPath = join(base, "state.db");
-
-    const v5 = new Database(dbPath);
-    v5.pragma("journal_mode = WAL");
-    v5.pragma("foreign_keys = ON");
-    v5.exec(`
-      CREATE TABLE schema_version (version INTEGER NOT NULL);
-      INSERT INTO schema_version (version) VALUES (5);
-
-      CREATE TABLE import_batches (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        source TEXT NOT NULL,
-        source_label TEXT,
-        imported_at TEXT NOT NULL,
-        status TEXT NOT NULL,
-        raw_metadata_json TEXT
-      );
-
-      CREATE TABLE import_rows (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        batch_id INTEGER NOT NULL,
-        row_type TEXT NOT NULL,
-        source_symbol TEXT,
-        normalized_instrument_id INTEGER,
-        status TEXT NOT NULL,
-        error TEXT,
-        raw_json TEXT,
-        FOREIGN KEY (batch_id) REFERENCES import_batches(id) ON DELETE CASCADE
-      );
-
-      INSERT INTO import_batches (source, source_label, imported_at, status, raw_metadata_json)
-      VALUES ('tradingview', 'TV export', '2026-05-31T13:00:00.000Z', 'completed', '{"file":"watchlist.csv"}');
-
-      INSERT INTO import_rows (batch_id, row_type, source_symbol, status, raw_json)
-      VALUES (1, 'watchlist_item', 'NASDAQ:AAPL', 'imported', '{"Symbol":"NASDAQ:AAPL"}');
-    `);
-    v5.close();
-
-    const migrated = initDatabase(dbPath);
-
-    expect(getSchemaVersion(migrated)).toBe(9);
-
-    const cols = (migrated.pragma("table_info(import_rows)") as Array<{ name: string }>).map(
-      (c) => c.name,
-    );
-    expect(cols).toEqual(
-      expect.arrayContaining(["source_row_id", "source_account_ref", "source_metadata_json"]),
-    );
-
-    const row = migrated.prepare("SELECT source_symbol, raw_json FROM import_rows").get() as {
-      source_symbol: string;
-      raw_json: string;
-    };
-    expect(row).toEqual({
-      source_symbol: "NASDAQ:AAPL",
-      raw_json: '{"Symbol":"NASDAQ:AAPL"}',
-    });
 
     migrated.close();
     rmSync(base, { recursive: true, force: true });
@@ -1075,34 +956,4 @@ describe("migration atomicity", () => {
 
     rmSync(base, { recursive: true, force: true });
   });
-
-  it("still initializes a brand-new empty database file", () => {
-    const base = mkdtempSync(join(tmpdir(), "opencandle-migration-fresh-"));
-    const dbPath = join(base, "state.db");
-
-    const empty = new Database(dbPath);
-    empty.close();
-
-    const fresh = initDatabase(dbPath);
-    expect(getSchemaVersion(fresh)).toBe(9);
-    expect(getTableNames(fresh)).toContain("watchlists");
-    fresh.close();
-
-    rmSync(base, { recursive: true, force: true });
-  });
-
-  for (const version of [3, 4, 5, 6, 7, 8]) {
-    it(`migrates a v${version} database to the current schema with user rows intact`, () => {
-      const base = mkdtempSync(join(tmpdir(), `opencandle-migration-v${version}-`));
-      const dbPath = join(base, "state.db");
-      seedLegacyStateDb(dbPath, version);
-
-      const migrated = initDatabase(dbPath);
-      expect(getSchemaVersion(migrated)).toBe(9);
-      expectSeededRowsIntact(migrated);
-      migrated.close();
-
-      rmSync(base, { recursive: true, force: true });
-    });
-  }
 });

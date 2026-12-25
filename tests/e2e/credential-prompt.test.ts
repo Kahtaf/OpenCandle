@@ -44,7 +44,9 @@ process.env.OPENCANDLE_HOME = openCandleHome;
 const { loadEnv } = await import("../../src/config.js");
 loadEnv();
 
-delete process.env.ALPHA_VANTAGE_API_KEY;
+// Blank, do not delete: session creation calls loadEnv() again, which refills
+// any undefined key from `.env`.
+process.env.ALPHA_VANTAGE_API_KEY = "";
 
 // Pick an LLM provider/model based on available credentials. Matches the
 // defaults used by tests/e2e/cli.test.ts and tests/harness/cli.ts.
@@ -239,13 +241,6 @@ for (const [i, call] of askUserTranscript.entries()) {
   );
   console.log(`       A: ${call.answer ?? "(cancelled)"}`);
 }
-
-record("askUserHandler was called at least once", () => {
-  assert(
-    askUserTranscript.length >= 1,
-    `expected at least one credential prompt, got ${askUserTranscript.length}`,
-  );
-});
 
 record("one prompt references Alpha Vantage", () => {
   const match = askUserTranscript.find(

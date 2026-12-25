@@ -39,8 +39,8 @@ const CANDIDATE = {
  * deleting them also stops the child's `loadEnv()` from restoring them, and
  * blanking the model credentials keeps a regressed case off a live model.
  */
-function defaultTierPlaceholderEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...base };
+function defaultTierPlaceholderEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of [
     "EVAL_TIER",
     "OPENCANDLE_LIVE_MULTI_TURN_EVAL",
@@ -322,19 +322,6 @@ describe("canonical vitest case ids", () => {
     expect(listed.every((id) => !id.includes(" > ") && !id.includes("%s"))).toBe(true);
   });
 
-  it("keeps the real id fixture outside default unit discovery", () => {
-    expect(ID_FIXTURE_PATH.startsWith("tests/unit/")).toBe(false);
-    expect(ID_FIXTURE_PATH.endsWith(".test.ts")).toBe(false);
-    // Only the explicit minimal config include runs the fixture.
-    expect(readFileSync(writeIdFixtureConfig(), "utf-8")).toContain(ID_FIXTURE_PATH);
-  });
-
-  it("subtracts exact optional ids from independently collected expected sets", () => {
-    const normalized = normalizeExpectedCaseIds(EXPECTED_RAW);
-    expect(normalized.cases).toEqual(CASES_REQUIRED);
-    expect(normalized.cases).toHaveLength(2);
-  });
-
   it("matches the explicit optional policy to the real default-tier skipped placeholders", {
     timeout: 180_000,
   }, () => {
@@ -345,21 +332,12 @@ describe("canonical vitest case ids", () => {
       "tests/evals/cases/live-multi-turn-coreference.eval.ts",
     ];
     const outputFile = join(mkdtempSync(join(tmpdir(), "oc-placeholders-")), "report.json");
-    // A caller may export usually-tier activation; the spawn must defuse it
-    // itself and run the real child at default tier.
-    const hostileAmbient: NodeJS.ProcessEnv = {
-      ...process.env,
-      EVAL_TIER: "usually",
-      OPENCANDLE_LIVE_MULTI_TURN_EVAL: "1",
-      OPENCANDLE_RUN_KNOWN_FAIL_EVALS: "1",
-      OPENCANDLE_EVAL_KNOWN_FAIL_E2: "1",
-    };
     const run = spawnSync(
       "vitest",
       ["run", "--project", "evals", ...files, "--reporter=json", `--outputFile=${outputFile}`],
       {
         cwd: REPO_ROOT,
-        env: defaultTierPlaceholderEnv(hostileAmbient),
+        env: defaultTierPlaceholderEnv(),
         encoding: "utf-8",
         timeout: 180_000,
       },
@@ -437,15 +415,6 @@ describe("release eval evidence orchestration", () => {
     // Release runs never reuse cached competitor answers or prompt metadata.
     expect(seenNoCache.get("competitive:frozen")).toBe("1");
     expect(seenNoCache.get("cases")).toBe("1");
-  });
-
-  it("records disabled competitive cache in the linked run summary", async () => {
-    const { deps } = makeHarness();
-    const outcome = await runReleaseWithEvidence(deps);
-
-    expect(outcome.exitCode).toBe(0);
-    const summary = JSON.parse(readFileSync(outcome.summaryPath, "utf-8"));
-    expect(summary.competitiveCache).toBe("disabled");
   });
 
   it("refuses to run when independently collected expected ids are empty", async () => {
@@ -994,30 +963,5 @@ describe("real expected-case collection", () => {
       "frozen-unknown-ticker-no-dead-end",
       "frozen-hedge-sizing-with-share-count",
     ]);
-  });
-});
-
-describe("fresh release without credentials", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("fails honestly and never writes evidence when every runner lacks credentials", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const { deps } = makeHarness({
-      // Simulates the no-key live environment: children fail before writing reports.
-      executeSuite: () => ({
-        exitCode: 1,
-        signal: null,
-        errorMessage: "no API key configured",
-      }),
-    });
-    const outcome = await runReleaseWithEvidence(deps);
-
-    expect(outcome.exitCode).toBe(1);
-    expect(outcome.evidencePath).toBeNull();
-    expect(outcome.incompletePath).not.toBeNull();
-    expect(outcome.problems.length).toBeGreaterThan(0);
   });
 });

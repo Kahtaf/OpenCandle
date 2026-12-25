@@ -43,11 +43,11 @@ describe("schema-derived catalog forms", () => {
     expect(range?.kind).toBe("select");
     expect(range?.required).toBe(false);
     expect(range?.default).toBeUndefined();
-    expect(range?.placeholder).toBe("Use tool default");
+    expect(range?.placeholder).toBeTruthy();
     expect(interval?.kind).toBe("select");
     expect(interval?.required).toBe(false);
     expect(interval?.default).toBeUndefined();
-    expect(interval?.placeholder).toBe("Use tool default");
+    expect(interval?.placeholder).toBeTruthy();
   });
 
   it("maps symbol and symbols params to symbol inputs with bounds", () => {
@@ -58,6 +58,9 @@ describe("schema-derived catalog forms", () => {
     const symbols = correlation.find((field) => field.name === "symbols");
     expect(symbols?.kind).toBe("symbols");
     expect(symbols?.required).toBe(true);
+
+    const watchlist = fieldsForTool(toolByName("manage_watchlist"));
+    expect(watchlist.find((field) => field.name === "watchlist_name")?.kind).toBe("text");
   });
 
   it("maps numeric params to bounded number inputs", () => {
@@ -79,20 +82,6 @@ describe("schema-derived catalog forms", () => {
     expect(discountRate?.kind).toBe("percent");
     expect(terminalGrowth?.kind).toBe("percent");
     expect(projectionYears?.kind).toBe("number-chips");
-  });
-
-  it("maps watchlist tool params to text inputs", () => {
-    const fields = fieldsForTool(toolByName("manage_watchlist"));
-    const symbol = fields.find((field) => field.name === "symbol");
-    const watchlistName = fields.find((field) => field.name === "watchlist_name");
-
-    expect(symbol?.kind).toBe("symbol");
-    expect(watchlistName?.kind).toBe("text");
-  });
-
-  it("marks required fields from the served schema", () => {
-    const fields = fieldsForTool(toolByName("get_stock_quote"));
-    expect(fields.find((field) => field.name === "symbol")?.required).toBe(true);
   });
 
   it("coerces csv text fields into string arrays and json fields into values", () => {

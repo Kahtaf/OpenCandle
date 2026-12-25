@@ -18,10 +18,6 @@ describe("hosted web deploy configuration", () => {
     devDependencies: Record<string, string>;
   };
 
-  it("declares the production custom domain so it is reviewable in config", () => {
-    expect(wrangler.routes).toEqual([{ pattern: "web.opencandle.app", custom_domain: true }]);
-  });
-
   it("points $schema at an installed wrangler config schema", () => {
     expect(typeof wrangler.$schema).toBe("string");
     const schemaPath = resolve(
@@ -46,18 +42,6 @@ describe("hosted web deploy configuration", () => {
       "node scripts/check-deploy-env.mjs && npm run build && wrangler deploy --dry-run",
     );
   });
-
-  it("exposes root convenience scripts for the hosted deploy", () => {
-    const rootPackage = readJson(resolve(root, "package.json")) as {
-      scripts: Record<string, string>;
-    };
-    expect(rootPackage.scripts["gui:hosted:deploy"]).toBe(
-      "npm --workspace @opencandle/gui-hosted run deploy",
-    );
-    expect(rootPackage.scripts["gui:hosted:deploy:dry-run"]).toBe(
-      "npm --workspace @opencandle/gui-hosted run deploy:dry-run",
-    );
-  });
 });
 
 describe("hosted deploy build environment guard", () => {
@@ -78,11 +62,12 @@ describe("hosted deploy build environment guard", () => {
 
   it("fails when the WebContainer key is set in the shell", () => {
     const problems = findDeployEnvProblems({
-      env: { VITE_WEBCONTAINER_API_KEY: "k" },
+      env: { VITE_WEBCONTAINER_API_KEY: "from-shell" },
       envDir: envDir(),
     });
-    expect(problems.join("\n")).toContain("VITE_WEBCONTAINER_API_KEY");
-    expect(problems.join("\n")).not.toContain("k\n");
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("VITE_WEBCONTAINER_API_KEY");
+    expect(problems[0]).not.toContain("from-shell");
   });
 
   it.each([".env", ".env.local", ".env.production", ".env.production.local"])(

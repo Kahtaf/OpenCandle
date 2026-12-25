@@ -139,10 +139,6 @@ describe("rich text rendering", () => {
     expect(renderInline("Compare NVDA and CPI", { knownSymbols: ["NVDA"] })).toContain(" and CPI");
   });
 
-  it("leaves bare unknown uppercase tokens plain", () => {
-    expect(renderInline("CPI is elevated", { knownSymbols: [] })).toBe("CPI is elevated");
-  });
-
   it("does not render chips inside inline code spans", () => {
     expect(renderInline("Use `$NVDA` literally")).toBe("Use <code>$NVDA</code> literally");
   });

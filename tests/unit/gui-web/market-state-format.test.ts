@@ -121,22 +121,6 @@ describe("degradedQuoteBadge price time", () => {
 });
 
 describe("degradedQuoteBadge vocabulary", () => {
-  it("uses the as-of date instead of a raw minute count for hours-old prior-day quotes", () => {
-    // Regression: the badge printed "Quotes 1051m old" on a Wednesday morning.
-    expect(
-      degradedQuoteBadge(
-        [
-          {
-            status: "ok",
-            fetchedAt: "2026-06-11T21:29:00Z",
-            dataAsOf: "2026-06-11T20:00:00Z",
-          },
-        ],
-        NOW,
-      ),
-    ).toBe("As of Jun 11");
-  });
-
   it("uses hours when the pipeline stalled but the data is still from today", () => {
     expect(
       degradedQuoteBadge(

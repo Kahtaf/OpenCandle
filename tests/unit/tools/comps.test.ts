@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { compsTool } from "../../../src/tools/fundamentals/comps.js";
+import { compsTool, computeComps } from "../../../src/tools/fundamentals/comps.js";
 
 const { mockGetOverview, mockGetYahooCompanyOverview } = vi.hoisted(() => ({
   mockGetOverview: vi.fn(),
@@ -105,5 +105,31 @@ describe("compare_companies tool", () => {
     expect(result.details.companies.map((company: any) => company.symbol)).toEqual(["MU"]);
     expect(result.details.unavailableSymbols).toEqual(["DRAM"]);
     expect(result.details.unavailableReasons.DRAM).toContain("Alpha Vantage");
+  });
+
+  it("interpolates p25, median and p75 across the peer values", () => {
+    const companies = [10, 20, 30].map((pe) => ({
+      symbol: `PE${pe}`,
+      name: `PE${pe}`,
+      description: "",
+      exchange: "",
+      sector: "",
+      industry: "",
+      marketCap: 1e9,
+      pe,
+      forwardPe: null,
+      eps: null,
+      dividendYield: null,
+      beta: null,
+      week52High: 0,
+      week52Low: 0,
+      avgVolume: 0,
+      profitMargin: null,
+      revenueGrowth: null,
+    }));
+
+    const pe = computeComps(companies).metrics.find((metric) => metric.metric === "P/E");
+
+    expect(pe).toMatchObject({ p25: 15, median: 20, p75: 25 });
   });
 });

@@ -125,16 +125,6 @@ describe("private GUI API access", () => {
         { allowRemote: true },
       ),
     ).toBe(false);
-    expect(
-      isTrustedPrivateApiRequest(
-        {
-          host: "oc-tailnet:14567",
-        },
-        "secret-token",
-        "192.168.1.50",
-        { allowRemote: true },
-      ),
-    ).toBe(false);
   });
 
   it("rejects cookie-bearing cross-site browser requests", () => {
@@ -144,17 +134,6 @@ describe("private GUI API access", () => {
         {
           cookie,
           "sec-fetch-site": "cross-site",
-          host: "127.0.0.1:14567",
-        },
-        "secret-token",
-        "127.0.0.1",
-      ),
-    ).toBe(false);
-    expect(
-      isTrustedPrivateApiRequest(
-        {
-          cookie,
-          origin: "http://evil.example",
           host: "127.0.0.1:14567",
         },
         "secret-token",

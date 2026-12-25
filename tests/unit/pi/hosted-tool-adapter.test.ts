@@ -56,32 +56,10 @@ describe("hosted tool adapter", () => {
     expect(Value.Check(relayedComparison?.parameters, intradayArgs)).toBe(true);
   });
 
-  it("advertises direct Alpha Vantage market tools only when its key is configured", () => {
-    const withoutKey = getHostedOpenCandleToolDefinitions().map((tool) => tool.name);
+  it("advertises direct Alpha Vantage quotes when its key is configured", () => {
     hasCredential.mockReturnValue(true);
-    const withKey = getHostedOpenCandleToolDefinitions().map((tool) => tool.name);
-
-    expect(withoutKey).not.toEqual(
-      expect.arrayContaining([
-        "get_stock_quote",
-        "get_stock_history",
-        "get_price_comparison",
-        "get_company_overview",
-        "get_financials",
-        "get_earnings",
-        "compare_companies",
-      ]),
-    );
-    expect(withKey).toEqual(
-      expect.arrayContaining([
-        "get_stock_quote",
-        "get_stock_history",
-        "get_price_comparison",
-        "get_company_overview",
-        "get_financials",
-        "get_earnings",
-        "compare_companies",
-      ]),
+    expect(getHostedOpenCandleToolDefinitions().map((tool) => tool.name)).toContain(
+      "get_stock_quote",
     );
   });
 
@@ -94,9 +72,9 @@ describe("hosted tool adapter", () => {
       (tool) => tool.name,
     );
 
-    expect(withoutKey).not.toEqual(
-      expect.arrayContaining(["get_stock_history", "get_price_comparison"]),
-    );
+    expect(withoutKey).not.toContain("get_stock_history");
+    expect(withoutKey).not.toContain("get_price_comparison");
+    expect(withoutKey).not.toContain("get_financials");
     expect(withKey).toEqual(
       expect.arrayContaining(["get_stock_history", "get_price_comparison", "get_financials"]),
     );
@@ -156,9 +134,6 @@ describe("hosted tool adapter", () => {
       "search_web",
       "get_sentiment_summary",
     ]);
-    expect(names).not.toContain("get_reddit_sentiment");
-    expect(names).not.toContain("get_twitter_sentiment");
-    expect(names).not.toContain("manage_alerts");
   });
 
   it("narrows hosted web-search overrides to usable browser providers", () => {

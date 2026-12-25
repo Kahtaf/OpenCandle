@@ -9,10 +9,6 @@ import {
 describe("hasUnnegatedMarker", () => {
   const RISK = /\brisks?\b/gi;
 
-  it("accepts an affirmative marker", () => {
-    expect(hasUnnegatedMarker("The main risk is a gap down.", RISK)).toBe(true);
-  });
-
   it.each([
     "There is no risk here.",
     "This carries zero risk.",

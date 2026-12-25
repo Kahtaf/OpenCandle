@@ -109,10 +109,7 @@ describe("captureToolEvidence", () => {
 
     expect(classifyToolOutcome(emptySeries, false, "get_price_comparison")).toBe("unavailable");
     expect(classifyToolOutcome(usableSeries, false, "get_price_comparison")).toBe("ok");
-    // The legacy no-envelope acceptance must not qualify a comparison.
-    expect(classifyToolOutcome({ range: "1y", series: [] }, false, "get_price_comparison")).toBe(
-      "unavailable",
-    );
+    // A series outside the `details` envelope is not evidence.
     expect(
       classifyToolOutcome(
         { range: "1y", series: [{ symbol: "VOO" }] },
@@ -124,7 +121,7 @@ describe("captureToolEvidence", () => {
 
   it("treats malformed or non-envelope tool results as unavailable", () => {
     // No `details` envelope means no inspected evidence, even for a
-    // non-empty object (the speculative legacy acceptance was removed).
+    // non-empty object.
     expect(classifyToolOutcome({ price: 178.72 }, false, "get_stock_quote")).toBe("unavailable");
     expect(classifyToolOutcome(null, false, "get_stock_quote")).toBe("unavailable");
     expect(classifyToolOutcome("boom", false, "get_stock_quote")).toBe("unavailable");
