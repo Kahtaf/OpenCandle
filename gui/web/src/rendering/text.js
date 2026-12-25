@@ -9,6 +9,8 @@ export function renderRichText(markdown, options = {}) {
   const html = [];
   let paragraph = [];
   let list = null;
+  let afterBlank = false;
+  const itemNumbers = new Set();
   let table = [];
 
   const flushParagraph = () => {
@@ -23,12 +25,15 @@ export function renderRichText(markdown, options = {}) {
     html.push(`<${list.tag}${start}>${items}</${list.tag}>`);
     list = null;
   };
-  const pushListItem = (tag, item, start) => {
+  const pushListItem = (tag, item, indent, start) => {
     flushParagraph();
-    if (list?.tag !== tag) {
+    // Lists are not nested, so a numbered list at another depth is its own list;
+    // otherwise its items would renumber the outer ones.
+    if (list?.tag !== tag || (tag === "ol" && list.indent !== indent)) {
       flushList();
       list = { tag, start, items: [] };
     }
+    list.indent = indent;
     list.items.push(item);
   };
   const flushTable = () => {
@@ -64,6 +69,9 @@ export function renderRichText(markdown, options = {}) {
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
+    const indent = rawLine.length - rawLine.trimStart().length;
+    const followsBlank = afterBlank;
+    afterBlank = !line;
     if (!line) {
       // A list stays open: its items may be separated by blank lines.
       flushTable();
@@ -93,14 +101,25 @@ export function renderRichText(markdown, options = {}) {
     }
     const bullet = line.match(/^[-*]\s+(.+)$/);
     if (bullet) {
-      pushListItem("ul", bullet[1]);
+      pushListItem("ul", bullet[1], indent);
       continue;
     }
-    // As in CommonMark, only "1." starts a list in the middle of a paragraph,
-    // so a wrapped sentence that begins a line with "2025." stays prose.
+    // In the middle of a paragraph, a number starts an item only when it is "1."
+    // or follows an earlier item's number, so a wrapped sentence that begins a
+    // line with "2025." stays prose.
     const numbered = line.match(/^(\d{1,9})[.)]\s+(.+)$/);
-    if (numbered && (paragraph.length === 0 || Number(numbered[1]) === 1)) {
-      pushListItem("ol", numbered[2], Number(numbered[1]));
+    const number = Number(numbered?.[1]);
+    const inListItem = list && !followsBlank && indent > list.indent;
+    if (
+      numbered &&
+      ((!inListItem && !paragraph.length) || number === 1 || itemNumbers.has(number - 1))
+    ) {
+      itemNumbers.add(number);
+      pushListItem("ol", numbered[2], indent, number);
+      continue;
+    }
+    if (inListItem) {
+      list.items[list.items.length - 1] += ` ${line}`;
       continue;
     }
     flushList();

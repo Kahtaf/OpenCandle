@@ -68,13 +68,42 @@ describe("rich text rendering", () => {
       "1. Valuation\n   - P/E\n   - EV/EBITDA\n2) Growth",
       '<ol><li>Valuation</li></ol><ul><li>P/E</li><li>EV/EBITDA</li></ul><ol start="2"><li>Growth</li></ol>',
     ],
+    [
+      "items whose text continues on an indented line",
+      "1. **Valuation**\n   Compare P/E.\n2. **Growth**\n   Check revenue.\n3. **Debt**\n   Look at leverage.",
+      "<ol><li><strong>Valuation</strong> Compare P/E.</li><li><strong>Growth</strong> Check revenue.</li><li><strong>Debt</strong> Look at leverage.</li></ol>",
+    ],
+    [
+      "items followed by unindented detail lines",
+      "1. Valuation\nCompare P/E.\n2. Growth\nCheck revenue.",
+      '<ol><li>Valuation</li></ol><p>Compare P/E.</p><ol start="2"><li>Growth</li></ol><p>Check revenue.</p>',
+    ],
+    [
+      "items followed by an indented paragraph after a blank line",
+      "1. Valuation\n\n   Compare P/E.\n2. Growth",
+      '<ol><li>Valuation</li></ol><p>Compare P/E.</p><ol start="2"><li>Growth</li></ol>',
+    ],
+    [
+      "a nested numbered list, without renumbering the outer one",
+      "1. Valuation\n   1. P/E\n   2. EV/EBITDA\n\n   Compare both.\n2. Growth",
+      '<ol><li>Valuation</li></ol><ol><li>P/E</li><li>EV/EBITDA</li></ol><p>Compare both.</p><ol start="2"><li>Growth</li></ol>',
+    ],
   ])("renders numbered lists: %s", (_case, markdown, html) => {
     expect(renderRichText(markdown)).toBe(html);
+  });
+
+  it("keeps an indented continuation line inside its bullet", () => {
+    expect(renderRichText("- Valuation is\n  elevated\n- Growth\nOverall, hold.")).toBe(
+      "<ul><li>Valuation is elevated</li><li>Growth</li></ul><p>Overall, hold.</p>",
+    );
   });
 
   it("leaves numbers that only look like list markers in the prose", () => {
     expect(renderRichText("Revenue peaked in\n2025. It fell after that.")).toBe(
       "<p>Revenue peaked in 2025. It fell after that.</p>",
+    );
+    expect(renderRichText("1. Growth\n   Revenue peaked in\n   2025. It fell.\n2. Debt")).toBe(
+      "<ol><li>Growth Revenue peaked in 2025. It fell.</li><li>Debt</li></ol>",
     );
     expect(renderRichText("1.5 times sales")).toBe("<p>1.5 times sales</p>");
   });
