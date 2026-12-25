@@ -39,6 +39,14 @@ function typeCharacters(input: HTMLInputElement, text: string) {
   }
 }
 
+function clickText(text: string) {
+  const target = [...container.querySelectorAll("span")].find(
+    (element) => element.textContent?.replace(/ \*$/, "") === text,
+  );
+  expect(target).toBeTruthy();
+  act(() => target?.click());
+}
+
 function clickButton(text: string) {
   const target = [...container.querySelectorAll("button")].find(
     (element) => element.textContent === text,
@@ -78,5 +86,29 @@ describe("number field with presets", () => {
 
     expect(current).toBe(5);
     expect(input.value).toBe("");
+  });
+});
+
+describe("fields made of buttons", () => {
+  it.each([
+    ["compare_assets", "symbols", ["NVDA", "AMD"]],
+    ["portfolio_builder", "positionCount", 8],
+    ["portfolio_builder", "excludeSectors", undefined],
+    ["compare_assets", "metrics", undefined],
+  ])("leaves %s %s unchanged when its label or hint is clicked", (workflow, name, initial) => {
+    const field = renderField(workflow, name, initial);
+
+    clickText(field.label);
+    if (field.helper) clickText(field.helper);
+
+    expect(current).toEqual(initial);
+  });
+
+  it("still names the custom number input and the option group", () => {
+    renderField("portfolio_builder", "positionCount", 8);
+    expect(container.querySelector("input")?.getAttribute("aria-label")).toBe("Positions");
+
+    renderField("compare_assets", "metrics", undefined);
+    expect(container.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Focus on");
   });
 });

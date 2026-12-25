@@ -9,6 +9,8 @@ import { cn } from "../../lib/utils.js";
 // Field — wraps every input with a hairline-spaced label, hint, and required mark
 // ---------------------------------------------------------------------------
 
+// A field whose control starts with a button must pass as="div": a <label>
+// forwards a click on its text to the first button inside it.
 export function Field({ label, hint, required = false, children, className, as = "label" }) {
   const content = (
     <>
@@ -353,13 +355,14 @@ export function SymbolChips({
 // MultiSelectChips — fixed option set, click to toggle (filing types, source filters)
 // ---------------------------------------------------------------------------
 
-export function MultiSelectChips({ value = [], onChange, options }) {
+export function MultiSelectChips({ value = [], onChange, options, ariaLabel }) {
   const toggle = (key) => {
     if (value.includes(key)) onChange(value.filter((entry) => entry !== key));
     else onChange([...value, key]);
   };
   return (
-    <div className="flex flex-wrap gap-1.5">
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset would bring its own layout box.
+    <div role="group" aria-label={ariaLabel} className="flex flex-wrap gap-1.5">
       {options.map((option) => {
         const selected = value.includes(option.value);
         return (
