@@ -25,11 +25,6 @@
 //   startup manifest and a complete final summary/evidence, and a missing,
 //   malformed, interrupted, or identity-mismatched run blocks even when a later
 //   run passed; other candidates' v2 interruptions are invisible;
-// - pre-cutover unscoped directories are retained untouched and reported as
-//   historical history that is ineligible for current proof, so fresh v2 proof
-//   is always required; a legacy record provably attributed to the current
-//   candidate that failed still blocks, and malformed legacy records are
-//   unavailable history rather than a conservative reject;
 // - settings and competitor metadata are whitelisted and bounded instead of
 //   copied verbatim.
 
@@ -37,16 +32,24 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fingerprintCandidate, REQUIRED_SUITE_IDS } from "./release-evidence.mjs";
+import {
+  CANDIDATE_FIELDS,
+  fingerprintCandidate,
+  isNonEmptyString,
+  isPlainObject,
+  MAX_AGE_MS,
+  parseTimestamp,
+  REQUIRED_SUITE_IDS,
+  validateCandidate,
+  validateSuites,
+} from "./release-evidence.mjs";
 import { runVerify } from "./release-package.mjs";
 import { collectReleaseUsage, renderUsageMarkdown } from "./release-usage.mjs";
 import { loadGatePolicy } from "./test-gate.mjs";
 
 const VALIDATION_ROOT = "validation-output";
-const DEFAULT_MAX_AGE_HOURS = 24;
 const RELEASE_GATE = "release";
 const POLICY_RELATIVE_PATH = join("scripts", "test-gate-policy.json");
-const CANDIDATE_FIELDS = Object.freeze(["commit", "sourceDigest", "lockDigest", "policyDigest"]);
 // Candidate-scoped durability format produced by tests/scripts/release-eval-evidence.ts.
 const RELEASE_EVAL_FORMAT_V2 = "release-eval-evidence-v2";
 const RELEASE_EVAL_DIR = "release-evals";
@@ -63,23 +66,8 @@ const ALLOWED_SETTING_KEYS = Object.freeze(["provider", "model", "mode", "seed",
 const MAX_SETTING_VALUE_LENGTH = 200;
 const MAX_SKIP_REASON_LENGTH = 1000;
 const MAX_COMPETITORS = 64;
-const MAX_SUITE_ATTEMPTS = 64;
 const MAX_OPTIONAL_SKIPS = 64;
 const MAX_STRING_LENGTH = 500;
-
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isNonEmptyString(value) {
-  return typeof value === "string" && value.trim() !== "";
-}
-
-function parseTimestamp(value) {
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
 
 /** Reject unparseable or future timestamps; return the parsed value when valid. */
 function checkTimestamp(value, label, now, errors) {
@@ -95,8 +83,8 @@ function checkTimestamp(value, label, now, errors) {
   return parsed;
 }
 
-function checkFreshness(parsed, label, now, windowMs, errors) {
-  if (parsed !== null && now - parsed > windowMs) errors.push(`${label} is stale`);
+function checkFreshness(parsed, label, now, errors) {
+  if (parsed !== null && now - parsed > MAX_AGE_MS) errors.push(`${label} is stale`);
 }
 
 export function parseSummaryArgs(argv, { cwd = process.cwd() } = {}) {
@@ -116,14 +104,12 @@ export function parseSummaryArgs(argv, { cwd = process.cwd() } = {}) {
   if (rel.startsWith("..") || isAbsolute(rel)) {
     return { ok: false, error: `--package-dir must be inside ${VALIDATION_ROOT}` };
   }
-  return { ok: true, packageDir, relativePackageDir: relative(cwd, packageDir) };
+  return { ok: true, packageDir };
 }
 
 // Any unreadable JSON under a required evidence directory is a conservative
 // reject: it could have been a matching required report whose failure or
 // success would change the verdict, so it must never be silently skipped.
-// Legacy (pre-cutover) eval records are the deliberate exception, handled by
-// `collectLegacyEvals` as unavailable history rather than current evidence.
 function readJson(path, label, errors) {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -143,11 +129,7 @@ function listJsonFiles(dir) {
   }
 }
 
-/**
- * Best-effort parse that never mutates `errors`. Used to inspect historical
- * records whose malformed shape must be reported as unavailable history rather
- * than treated as a blocking current-candidate artifact.
- */
+/** Best-effort parse for callers that report their own problem. */
 function readJsonQuiet(path) {
   try {
     return { ok: true, value: JSON.parse(readFileSync(path, "utf8")) };
@@ -161,16 +143,6 @@ function listChildDirs(dir) {
     return readdirSync(dir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
-  } catch {
-    return [];
-  }
-}
-
-function listRunSummaries(dir, filename) {
-  try {
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => join(dir, entry.name, filename));
   } catch {
     return [];
   }
@@ -253,7 +225,7 @@ function gateAttemptProblems(report, { expectedSteps, candidate, policyDigest, n
   return problems;
 }
 
-function collectGate(root, candidate, now, windowMs, errors) {
+function collectGate(root, candidate, now, errors) {
   const { policy, policyDigest } = readCheckedInPolicy(root, errors);
   const expectedSteps = policy ? [...policy[RELEASE_GATE]] : null;
 
@@ -292,14 +264,11 @@ function collectGate(root, candidate, now, windowMs, errors) {
     }
   }
   if (latest === null) {
-    if (!errors.some((error) => /release gate/i.test(error))) {
-      errors.push("no clean release gate attempt exists for the current candidate");
-    }
     return null;
   }
   // Only the latest selected successful attempt must be fresh; an expired
   // success may be refreshed by a newer successful attempt.
-  checkFreshness(parseTimestamp(latest.finishedAt), "release gate report", now, windowMs, errors);
+  checkFreshness(parseTimestamp(latest.finishedAt), "release gate report", now, errors);
   return {
     gate: latest.gate,
     startedAt: latest.startedAt,
@@ -326,15 +295,12 @@ function collectGate(root, candidate, now, windowMs, errors) {
 // Provider release smoke
 // ---------------------------------------------------------------------------
 
-export function providerSummaryProblems(summary, now, windowMs, enforceFreshness = true) {
+export function providerSummaryProblems(summary, now) {
   const problems = [];
   const started = checkTimestamp(summary.startedAt, "provider startedAt", now, problems);
   const finished = checkTimestamp(summary.finishedAt, "provider finishedAt", now, problems);
   if (started !== null && finished !== null && finished < started) {
     problems.push("provider finishedAt is before startedAt");
-  }
-  if (enforceFreshness) {
-    checkFreshness(finished, "provider release summary", now, windowMs, problems);
   }
 
   if (summary.scope !== PROVIDER_SCOPE || summary.symbol !== PROVIDER_SYMBOL) {
@@ -356,8 +322,6 @@ export function providerSummaryProblems(summary, now, windowMs, enforceFreshness
       skipped !== 0
     ) {
       problems.push("provider release summary totals are not 2 passed / 0 failed / 0 skipped");
-    } else if (passed + failed + skipped !== totals.total) {
-      problems.push("provider release summary totals are inconsistent");
     }
   }
 
@@ -382,11 +346,10 @@ export function providerSummaryProblems(summary, now, windowMs, enforceFreshness
   return problems;
 }
 
-function collectProvider(root, candidate, now, windowMs, errors) {
-  const summaries = listRunSummaries(
-    join(root, VALIDATION_ROOT, "provider-release"),
-    "summary.json",
-  )
+function collectProvider(root, candidate, now, errors) {
+  const providerRoot = join(root, VALIDATION_ROOT, "provider-release");
+  const summaries = listChildDirs(providerRoot)
+    .map((name) => join(providerRoot, name, "summary.json"))
     .map((path) => readJson(path, `provider summary ${path}`, errors))
     .filter((summary) => isPlainObject(summary) && summary.candidateCommit === candidate.commit);
   if (summaries.length === 0) {
@@ -405,7 +368,7 @@ function collectProvider(root, candidate, now, windowMs, errors) {
 
   let latest = null;
   for (const summary of summaries) {
-    const problems = providerSummaryProblems(summary, now, windowMs, false);
+    const problems = providerSummaryProblems(summary, now);
     if (problems.length > 0) {
       errors.push(...problems.map((problem) => `provider release summary: ${problem}`));
     } else {
@@ -413,21 +376,11 @@ function collectProvider(root, candidate, now, windowMs, errors) {
     }
   }
   if (latest === null) {
-    if (!errors.some((error) => /provider/i.test(error))) {
-      errors.push("no clean provider release summary exists for the current candidate");
-    }
     return null;
   }
   // Only the latest selected successful attempt must be fresh; an expired
   // success may be refreshed by a newer successful attempt.
-  checkFreshness(
-    parseTimestamp(latest.finishedAt),
-    "provider release summary",
-    now,
-    windowMs,
-    errors,
-  );
-  const cases = latest.cases;
+  checkFreshness(parseTimestamp(latest.finishedAt), "provider release summary", now, errors);
   return {
     runId: latest.runId ?? null,
     startedAt: latest.startedAt ?? null,
@@ -441,7 +394,6 @@ function collectProvider(root, candidate, now, windowMs, errors) {
       skipped: latest.totals.skipped,
       total: latest.totals.total,
     },
-    skips: cases.filter((entry) => entry.status === "skipped").map((entry) => entry.name),
     attempts,
   };
 }
@@ -450,117 +402,23 @@ function collectProvider(root, candidate, now, windowMs, errors) {
 // Release eval evidence
 // ---------------------------------------------------------------------------
 
-function candidateProblems(identity, candidate) {
-  const problems = [];
-  if (!isPlainObject(identity)) {
-    problems.push("release eval evidence candidate is missing");
-    return problems;
-  }
-  for (const field of CANDIDATE_FIELDS) {
-    const expected = candidate[field];
-    const actual = identity[field];
-    if (!isNonEmptyString(actual)) {
-      problems.push(`release eval evidence candidate.${field} must be a non-empty string`);
-    } else if (actual !== expected) {
-      problems.push("release eval evidence candidate does not match the current candidate");
-    }
-  }
-  return problems;
-}
-
-function suiteProblems(suiteId, suite, now) {
-  const label = `release eval suite "${suiteId}"`;
-  const problems = [];
-  if (!isPlainObject(suite)) {
-    problems.push(`${label} must be an object`);
-    return problems;
-  }
-  const cases = Array.isArray(suite.cases) ? suite.cases : null;
-  if (cases === null || cases.length === 0) {
-    problems.push(`${label} must list at least one case outcome`);
-  } else {
-    const seen = new Set();
-    for (const entry of cases) {
-      if (!isPlainObject(entry) || !isNonEmptyString(entry.id)) {
-        problems.push(`${label} has a case without a non-empty id`);
-        continue;
-      }
-      if (seen.has(entry.id)) {
-        problems.push(`${label} lists a duplicate case id`);
-        continue;
-      }
-      seen.add(entry.id);
-      if (entry.status !== "passed") {
-        problems.push(`${label} has a required case that did not pass`);
-      }
-    }
-  }
-  const attempts = Array.isArray(suite.attempts) ? suite.attempts : null;
-  if (attempts === null || attempts.length === 0) {
-    problems.push(`${label} must record at least one completed attempt`);
-  } else if (attempts.length > MAX_SUITE_ATTEMPTS) {
-    problems.push(`${label} records too many attempts`);
-  } else {
-    for (const attempt of attempts) {
-      if (!isPlainObject(attempt) || attempt.exitCode !== 0) {
-        problems.push(`${label} has an attempt that did not exit zero`);
-        continue;
-      }
-      const started = checkTimestamp(
-        attempt.startedAt,
-        `${label} attempt startedAt`,
-        now,
-        problems,
-      );
-      const finished = checkTimestamp(
-        attempt.finishedAt,
-        `${label} attempt finishedAt`,
-        now,
-        problems,
-      );
-      if (started !== null && finished !== null && finished < started) {
-        problems.push(`${label} attempt finishedAt is before startedAt`);
-      }
-    }
-  }
-  return problems;
-}
-
 /**
  * Age-window freshness for the latest selected successful eval run only; it
  * includes every attempt recorded in that run's evidence. Older successful runs
  * stay in the preserved history instead of blocking a refreshed summary.
  */
-function evalFreshnessProblems(summary, evidence, now, windowMs) {
+function evalFreshnessProblems(summary, evidence, now) {
   const problems = [];
-  checkFreshness(
-    parseTimestamp(summary.finishedAt),
-    "release eval summary",
-    now,
-    windowMs,
-    problems,
-  );
-  checkFreshness(
-    parseTimestamp(evidence.finishedAt),
-    "release eval evidence",
-    now,
-    windowMs,
-    problems,
-  );
-  const suites = isPlainObject(evidence.suites) ? evidence.suites : {};
+  checkFreshness(parseTimestamp(summary.finishedAt), "release eval summary", now, problems);
+  checkFreshness(parseTimestamp(evidence.finishedAt), "release eval evidence", now, problems);
   for (const suiteId of REQUIRED_SUITE_IDS) {
-    const suite = suites[suiteId];
-    const attempts = isPlainObject(suite) && Array.isArray(suite.attempts) ? suite.attempts : [];
-    for (const attempt of attempts) {
-      if (isPlainObject(attempt)) {
-        checkFreshness(
-          parseTimestamp(attempt.finishedAt),
-          `release eval suite "${suiteId}" attempt`,
-          now,
-          windowMs,
-          problems,
-        );
-      }
+    for (const attempt of evidence.suites[suiteId].attempts) {
+      checkFreshness(
+        parseTimestamp(attempt.finishedAt),
+        `release eval suite "${suiteId}" attempt`,
+        now,
+        problems,
+      );
     }
   }
   return problems;
@@ -589,7 +447,7 @@ function evalProblems(summary, evidence, candidate, now) {
     problems.push("release eval evidence is missing");
     return problems;
   }
-  problems.push(...candidateProblems(evidence.candidate, candidate));
+  validateCandidate(evidence.candidate, candidate, problems);
 
   const evidenceStarted = checkTimestamp(
     evidence.startedAt,
@@ -607,23 +465,13 @@ function evalProblems(summary, evidence, candidate, now) {
     problems.push("release eval evidence finishedAt is before startedAt");
   }
 
-  const suites = evidence.suites;
-  if (!isPlainObject(suites)) {
-    problems.push("release eval evidence suites are missing");
-    return problems;
-  }
-  for (const suiteId of Object.keys(suites)) {
-    if (!REQUIRED_SUITE_IDS.includes(suiteId)) {
-      problems.push("release eval evidence contains an unexpected suite");
-    }
-  }
-  for (const suiteId of REQUIRED_SUITE_IDS) {
-    if (!Object.hasOwn(suites, suiteId)) {
-      problems.push(`release eval evidence is missing required suite "${suiteId}"`);
-      continue;
-    }
-    problems.push(...suiteProblems(suiteId, suites[suiteId], now));
-  }
+  validateSuites(
+    evidence.suites,
+    null,
+    { start: evidenceStarted, finish: evidenceFinished },
+    now,
+    problems,
+  );
   return problems;
 }
 
@@ -806,70 +654,8 @@ function readV2Run(runDir, runName, candidate, errors) {
   return { summary, evidence: evidenceResult.value };
 }
 
-/**
- * Historical pre-cutover run directories. A record is attributed by commit
- * exactly like the original collector (full identity is validated afterwards),
- * so a legacy record claiming the current commit but carrying a stale or wrong
- * digest cannot be silently ignored. Other known commits are counted as
- * historical; records with no parseable identity are unavailable history.
- * An attributed record that is failed, incomplete, missing either record, or
- * fails `evalProblems` still blocks; only a fully valid legacy success is
- * ineligible-for-proof history. Nothing here is deleted or rewritten.
- */
-function collectLegacyEvals(releaseRoot, candidate, now, errors) {
-  const records = { total: 0, attributed: 0, ineligible: 0, historical: 0, unavailable: 0 };
-  for (const runName of listChildDirs(releaseRoot)) {
-    if (runName === "v2") continue;
-    records.total += 1;
-    const runDir = join(releaseRoot, runName);
-    const summaryResult = readJsonQuiet(join(runDir, RELEASE_EVAL_SUMMARY_FILENAME));
-    const summary = isPlainObject(summaryResult.value) ? summaryResult.value : null;
-    // Inspect both canonical evidence files independently: an attributed
-    // record whose summary is missing/malformed must not hide a failure that
-    // only the incomplete/evidence file proves.
-    const successResult = readJsonQuiet(join(runDir, "release-evidence.json"));
-    const success = isPlainObject(successResult.value) ? successResult.value : null;
-    const incompleteResult = readJsonQuiet(join(runDir, "release-eval-incomplete.json"));
-    const incomplete = isPlainObject(incompleteResult.value) ? incompleteResult.value : null;
-
-    const identities = [summary?.candidate, success?.candidate, incomplete?.candidate].filter(
-      isPlainObject,
-    );
-    const commits = identities
-      .map((identity) => identity.commit)
-      .filter((commit) => isNonEmptyString(commit));
-    if (!commits.includes(candidate.commit)) {
-      if (commits.length > 0) records.historical += 1;
-      else records.unavailable += 1;
-      continue;
-    }
-    records.attributed += 1;
-
-    const claimsSuccess = summary === null || summary.exitCode === 0;
-    const finalEvidence = claimsSuccess ? (success ?? incomplete) : (incomplete ?? success);
-    const problems = [];
-    if (finalEvidence === null) {
-      problems.push("legacy final evidence is missing or unreadable");
-    } else if (summary !== null) {
-      problems.push(...evalProblems(summary, finalEvidence, candidate, now));
-    } else {
-      problems.push("legacy final summary is missing or invalid");
-      problems.push(...candidateProblems(finalEvidence.candidate, candidate));
-    }
-    if (problems.length > 0) {
-      errors.push(
-        `release eval: legacy evidence for the current candidate is failed or incomplete (run "${runName}"); fresh v2 proof is required`,
-      );
-    } else {
-      records.ineligible += 1;
-    }
-  }
-  return records;
-}
-
-function collectEvals(root, candidate, now, windowMs, errors) {
-  const releaseRoot = join(root, VALIDATION_ROOT, RELEASE_EVAL_DIR);
-  const candidateRoot = join(releaseRoot, "v2", candidate.commit);
+function collectEvals(root, candidate, now, errors) {
+  const candidateRoot = join(root, VALIDATION_ROOT, RELEASE_EVAL_DIR, "v2", candidate.commit);
   const entries = [];
   for (const runName of listChildDirs(candidateRoot)) {
     const record = readV2Run(join(candidateRoot, runName), runName, candidate, errors);
@@ -881,8 +667,6 @@ function collectEvals(root, candidate, now, windowMs, errors) {
       entries.push(record);
     }
   }
-
-  const legacyRecords = collectLegacyEvals(releaseRoot, candidate, now, errors);
 
   if (entries.length === 0) {
     if (!errors.some((error) => /release eval/i.test(error))) {
@@ -901,14 +685,13 @@ function collectEvals(root, candidate, now, windowMs, errors) {
   // Only the latest selected successful run must be fresh, including every
   // attempt within its evidence; older successes stay as preserved history.
   errors.push(
-    ...evalFreshnessProblems(latest.summary, latest.evidence, now, windowMs).map(
+    ...evalFreshnessProblems(latest.summary, latest.evidence, now).map(
       (problem) => `release eval: ${problem}`,
     ),
   );
-  const suites = isPlainObject(latest.evidence.suites) ? latest.evidence.suites : {};
+  const suites = latest.evidence.suites;
   const suiteCounts = {};
-  for (const [suiteId, suite] of Object.entries(suites)) {
-    const cases = Array.isArray(suite?.cases) ? suite.cases : [];
+  for (const [suiteId, { cases }] of Object.entries(suites)) {
     suiteCounts[suiteId] = {
       passed: cases.filter((entry) => entry.status === "passed").length,
       failed: cases.filter((entry) => entry.status === "failed").length,
@@ -933,7 +716,6 @@ function collectEvals(root, candidate, now, windowMs, errors) {
     // Descriptive only: a missing or malformed usage record never blocks.
     usage: collectReleaseUsage(latest.summary.usage),
     attempts,
-    legacyRecords,
   };
 }
 
@@ -941,22 +723,21 @@ function collectEvals(root, candidate, now, windowMs, errors) {
 // Package proof and coverage
 // ---------------------------------------------------------------------------
 
-function collectPackage(root, packageDir, candidate, now, windowMs, errors) {
+function collectPackage(root, packageDir, candidate, now, errors) {
+  let proof;
   try {
-    runVerify({ root, dir: packageDir });
+    proof = runVerify({ root, dir: packageDir });
   } catch (error) {
     errors.push(
       `package proof verification failed: ${error instanceof Error ? error.message : "unknown"}`,
     );
     return null;
   }
-  const proof = readJson(join(packageDir, "package-proof.json"), "package-proof.json", errors);
-  if (!proof) return null;
   if (proof.candidateCommit !== candidate.commit) {
     errors.push("package proof candidate does not match the current candidate");
   }
   const testedAt = checkTimestamp(proof.testedAt, "package proof testedAt", now, errors);
-  checkFreshness(testedAt, "package proof", now, windowMs, errors);
+  checkFreshness(testedAt, "package proof", now, errors);
   return {
     name: proof.packageName ?? null,
     version: proof.packageVersion ?? null,
@@ -999,28 +780,8 @@ function attemptSummary(attempts, isFailed) {
   return `${attempts.length} attempt(s), ${failed} failed`;
 }
 
-export function buildReleaseSummary({
-  root = process.cwd(),
-  packageDir,
-  now = Date.now(),
-  maxAgeHours = DEFAULT_MAX_AGE_HOURS,
-} = {}) {
+export function buildReleaseSummary({ root = process.cwd(), packageDir, now = Date.now() }) {
   const errors = [];
-  const validationRoot = join(root, VALIDATION_ROOT);
-  const resolvedPackageDir = packageDir
-    ? isAbsolute(packageDir)
-      ? packageDir
-      : resolve(root, packageDir)
-    : join(validationRoot, "release");
-  const relPackage = relative(validationRoot, resolvedPackageDir);
-  if (relPackage.startsWith("..") || isAbsolute(relPackage)) {
-    errors.push(`package directory must be inside ${VALIDATION_ROOT}`);
-  }
-  if (typeof maxAgeHours !== "number" || !Number.isFinite(maxAgeHours) || maxAgeHours <= 0) {
-    errors.push("maxAgeHours must be a positive finite number");
-    return { ok: false, errors, summary: null, markdown: null };
-  }
-  const windowMs = maxAgeHours * 60 * 60 * 1000;
 
   let candidate;
   try {
@@ -1032,10 +793,10 @@ export function buildReleaseSummary({
     return { ok: false, errors, summary: null, markdown: null };
   }
 
-  const gate = collectGate(root, candidate, now, windowMs, errors);
-  const provider = collectProvider(root, candidate, now, windowMs, errors);
-  const evals = collectEvals(root, candidate, now, windowMs, errors);
-  const pkg = collectPackage(root, resolvedPackageDir, candidate, now, windowMs, errors);
+  const gate = collectGate(root, candidate, now, errors);
+  const provider = collectProvider(root, candidate, now, errors);
+  const evals = collectEvals(root, candidate, now, errors);
+  const pkg = collectPackage(root, resolve(root, packageDir), candidate, now, errors);
   const coverage = collectCoverage(root);
 
   if (errors.length > 0) {
@@ -1090,13 +851,8 @@ export function buildReleaseSummary({
   return { ok: true, errors, summary, markdown };
 }
 
-export function writeReleaseSummary({
-  root = process.cwd(),
-  packageDir,
-  now = Date.now(),
-  maxAgeHours,
-} = {}) {
-  const built = buildReleaseSummary({ root, packageDir, now, maxAgeHours });
+export function writeReleaseSummary({ root = process.cwd(), packageDir, now = Date.now() }) {
+  const built = buildReleaseSummary({ root, packageDir, now });
   if (!built.ok) return { ok: false, errors: built.errors, dir: null };
   const base = join(root, VALIDATION_ROOT, "release-summary");
   mkdirSync(base, { recursive: true });

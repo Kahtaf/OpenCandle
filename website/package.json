@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build --config vite.config.js && tsx scripts/prerender.jsx",
-    "serve": "node serve.mjs"
+    "serve": "vite preview --config vite.config.js --host 127.0.0.1 --port 4173 --strictPort"
   },
   "dependencies": {
     "@opencandle/ui": "file:../packages/ui",
