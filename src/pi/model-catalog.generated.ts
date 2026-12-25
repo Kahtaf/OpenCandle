@@ -104,6 +104,11 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "google",
+    id: "gemini-helium",
+    label: "google/gemini-helium",
+  },
+  {
+    provider: "google",
     id: "gemini-pro-latest",
     label: "google/gemini-pro-latest",
   },
@@ -156,26 +161,6 @@ export const firstClassModelCatalog = [
     provider: "openai",
     id: "gpt-4o-mini",
     label: "openai/gpt-4o-mini",
-  },
-  {
-    provider: "openai",
-    id: "gpt-5",
-    label: "openai/gpt-5",
-  },
-  {
-    provider: "openai",
-    id: "gpt-5-mini",
-    label: "openai/gpt-5-mini",
-  },
-  {
-    provider: "openai",
-    id: "gpt-5-nano",
-    label: "openai/gpt-5-nano",
-  },
-  {
-    provider: "openai",
-    id: "gpt-5-pro",
-    label: "openai/gpt-5-pro",
   },
   {
     provider: "openai",
@@ -269,6 +254,11 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "openai",
+    id: "gpt-6-luna-healthcare",
+    label: "openai/gpt-6-luna-healthcare",
+  },
+  {
+    provider: "openai",
     id: "gpt-6-sol",
     label: "openai/gpt-6-sol",
   },
@@ -286,6 +276,11 @@ export const firstClassModelCatalog = [
     provider: "openai",
     id: "gpt-6.1-terra",
     label: "openai/gpt-6.1-terra",
+  },
+  {
+    provider: "openai",
+    id: "gpt-6.1-terra-healthcare",
+    label: "openai/gpt-6.1-terra-healthcare",
   },
   {
     provider: "openai",
@@ -309,6 +304,16 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "openai",
+    id: "gpt-6.3-astra",
+    label: "openai/gpt-6.3-astra",
+  },
+  {
+    provider: "openai",
+    id: "gpt-6.3-astra-healthcare",
+    label: "openai/gpt-6.3-astra-healthcare",
+  },
+  {
+    provider: "openai",
     id: "gpt-daybreak-blue-latest",
     label: "openai/gpt-daybreak-blue-latest",
   },
@@ -316,16 +321,6 @@ export const firstClassModelCatalog = [
     provider: "openai",
     id: "gpt-daybreak-red-latest",
     label: "openai/gpt-daybreak-red-latest",
-  },
-  {
-    provider: "openai",
-    id: "o3",
-    label: "openai/o3",
-  },
-  {
-    provider: "openai",
-    id: "o3-pro",
-    label: "openai/o3-pro",
   },
   {
     provider: "anthropic",
@@ -394,6 +389,11 @@ export const firstClassModelCatalog = [
   },
   {
     provider: "anthropic",
+    id: "claude-opus-5-6",
+    label: "anthropic/claude-opus-5-6",
+  },
+  {
+    provider: "anthropic",
     id: "claude-sonnet-4-6",
     label: "anthropic/claude-sonnet-4-6",
   },
@@ -406,5 +406,10 @@ export const firstClassModelCatalog = [
     provider: "anthropic",
     id: "claude-sonnet-5-5",
     label: "anthropic/claude-sonnet-5-5",
+  },
+  {
+    provider: "anthropic",
+    id: "claude-sonnet-5-6",
+    label: "anthropic/claude-sonnet-5-6",
   },
 ] as const satisfies readonly ModelCatalogEntry[];

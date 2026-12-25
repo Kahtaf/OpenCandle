@@ -47,9 +47,7 @@ export type OptionsBidAskState =
  * or a calendar recheck of a cached chain whose regular session has since ended.
  */
 export type OptionsMarketSessionSource =
-  | "provider_market_state"
-  | "local_calendar"
-  | "local_calendar_recheck";
+  "provider_market_state" | "local_calendar" | "local_calendar_recheck";
 
 export interface OptionsQuoteStatus {
   marketSession: OptionsMarketSession;

@@ -66,3 +66,8 @@ export function getApiProvider(api: string) {
     ? { api, stream: provider.stream.bind(provider), streamSimple: provider.streamSimple.bind(provider) }
     : undefined;
 }
+
+/** Pi looks up image and decision APIs here; hosted OpenCandle offers only chat models. */
+export function getImagesApiProvider(_api: string): undefined {}
+
+export function getClassifierApiProvider(_api: string): undefined {}

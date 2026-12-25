@@ -2,13 +2,7 @@ import type { WorkflowType } from "../../../src/routing/types.js";
 import type { EvalTrace } from "../types.js";
 
 export type PromptFamily =
-  | "single_asset"
-  | "compare_assets"
-  | "portfolio"
-  | "options"
-  | "sentiment"
-  | "macro"
-  | "education";
+  "single_asset" | "compare_assets" | "portfolio" | "options" | "sentiment" | "macro" | "education";
 
 export interface ProductEvalDimension {
   id: string;

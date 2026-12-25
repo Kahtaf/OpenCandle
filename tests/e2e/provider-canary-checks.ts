@@ -446,11 +446,7 @@ export interface ProviderCheck {
 }
 
 export type ProviderCheckStatus =
-  | "passed"
-  | "passed-after-retry"
-  | "failed"
-  | "skipped"
-  | "not-run";
+  "passed" | "passed-after-retry" | "failed" | "skipped" | "not-run";
 
 export interface ProviderCheckResult {
   provider: string;
