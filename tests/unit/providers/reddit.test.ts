@@ -148,6 +148,13 @@ describe("scoreSentiment", () => {
     ).toEqual({ score: 0, bullish: 0, bearish: 0 });
   });
 
+  it("counts market words built on a sentiment term", () => {
+    expect(
+      scoreSentiment([{ title: "Selloff deepens as sellers pile in" }, { title: "Buyers return" }]),
+    ).toMatchObject({ bullish: 1, bearish: 1 });
+    expect(scoreSentiment([{ title: "Was this a rugpull?" }])).toMatchObject({ bearish: 1 });
+  });
+
   it("returns 0 for neutral posts with no sentiment words", () => {
     const posts = [
       { title: "Fed decision tomorrow - what are your plays?" },
