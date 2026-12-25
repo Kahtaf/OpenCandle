@@ -1,43 +1,20 @@
-import { cva } from "class-variance-authority";
 import { forwardRef } from "react";
 import { cn } from "./utils.js";
 
-const inputVariants = cva(
-  "flex w-full rounded-md border border-border bg-card text-foreground transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
-  {
-    variants: {
-      variant: {
-        default: "text-sm",
-        ghost:
-          "border-transparent bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
-      },
-      size: {
-        default: "h-11 px-4 text-sm md:h-9",
-        sm: "h-10 px-3 text-sm md:h-9",
-      },
-      rounded: {
-        default: "rounded-md",
-        lg: "rounded-lg",
-        full: "rounded-full",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-      rounded: "default",
-    },
-  },
-);
+const INPUT_CLASS =
+  "flex h-11 w-full rounded-md border border-border bg-card px-4 text-sm text-foreground transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 md:h-9";
+const GHOST_CLASS =
+  "border-transparent bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0";
 
 export const Input = forwardRef(function Input(
-  { className, type = "text", variant, size, rounded, ...props },
+  { className, type = "text", variant, ...props },
   ref,
 ) {
   return (
     <input
       ref={ref}
       type={type}
-      className={cn(inputVariants({ variant, size, rounded }), className)}
+      className={cn(INPUT_CLASS, variant === "ghost" && GHOST_CLASS, className)}
       autoComplete="off"
       {...props}
     />

@@ -3,22 +3,9 @@ import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 import { X } from "lucide-react";
 import { forwardRef } from "react";
 import { cn } from "../../lib/utils.js";
+import { SHEET_OVERLAY_CLASS } from "./sheet.jsx";
 
 export const Dialog = DialogPrimitive.Root;
-
-const DialogOverlay = forwardRef(function DialogOverlay({ className, ...props }, ref) {
-  return (
-    <DialogPrimitive.Overlay
-      ref={ref}
-      data-slot="dialog-overlay"
-      className={cn(
-        "fixed inset-0 z-40 bg-foreground/30 backdrop-blur-[2px] overscroll-contain data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:duration-[180ms] data-[state=open]:ease-out data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:duration-[120ms] data-[state=closed]:ease-in",
-        className,
-      )}
-      {...props}
-    />
-  );
-});
 
 export const DialogContent = forwardRef(function DialogContent(
   { className, children, ariaTitle, closeButtonClassName, ...props },
@@ -26,7 +13,7 @@ export const DialogContent = forwardRef(function DialogContent(
 ) {
   return (
     <DialogPrimitive.Portal>
-      <DialogOverlay />
+      <DialogPrimitive.Overlay data-slot="dialog-overlay" className={SHEET_OVERLAY_CLASS} />
       <DialogPrimitive.Content
         ref={ref}
         data-slot="dialog-content"

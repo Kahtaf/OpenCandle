@@ -10,7 +10,6 @@ export const buttonVariants = cva(
         bordered: "border border-border bg-card text-foreground hover:bg-secondary",
         secondary: "bg-secondary text-foreground hover:bg-tertiary",
         ghost: "text-muted-foreground hover:bg-secondary hover:text-foreground",
-        link: "h-auto p-0 text-foreground underline-offset-4 hover:underline",
       },
       size: {
         default: "h-11 px-3 text-sm [--button-icon-size:16px] md:h-9",
@@ -24,7 +23,6 @@ export const buttonVariants = cva(
       rounded: {
         default: "rounded-md",
         lg: "rounded-lg",
-        xl: "rounded-xl",
         full: "rounded-full",
       },
     },

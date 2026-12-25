@@ -25,7 +25,6 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandShortcut,
 } from "../../../gui/web/src/components/ui/command.jsx";
 import {
   DropdownMenu,
@@ -33,23 +32,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../../gui/web/src/components/ui/dropdown-menu.jsx";
-import { ScrollArea, ScrollBar } from "../../../gui/web/src/components/ui/scroll-area.jsx";
-import { Separator } from "../../../gui/web/src/components/ui/separator.jsx";
 import {
   Table,
   TableBody,
-  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "../../../gui/web/src/components/ui/table.jsx";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "../../../gui/web/src/components/ui/tabs.jsx";
+import { Tabs, TabsList, TabsTrigger } from "../../../gui/web/src/components/ui/tabs.jsx";
 import { Textarea } from "../../../gui/web/src/components/ui/textarea.jsx";
 
 vi.mock("recharts", async (importOriginal) => {
@@ -94,7 +85,6 @@ describe("GUI UI primitives rendering", () => {
       React.createElement(
         Table,
         null,
-        React.createElement(TableCaption, null, "Portfolio positions"),
         React.createElement(
           TableHeader,
           null,
@@ -109,7 +99,6 @@ describe("GUI UI primitives rendering", () => {
     );
 
     expect(html).toContain("<table");
-    expect(html).toContain("Portfolio positions");
     expect(html).toContain('<th data-slot="table-head" scope="col"');
     expect(html).toContain("<td");
   });
@@ -124,13 +113,11 @@ describe("GUI UI primitives rendering", () => {
           null,
           React.createElement(TabsTrigger, { value: "positions" }, "Positions"),
         ),
-        React.createElement(TabsContent, { value: "positions" }, "OpenCandle"),
       ),
     );
 
     expect(html).toContain('role="tablist"');
     expect(html).toContain('role="tab"');
-    expect(html).toContain("OpenCandle");
     expect(html).toContain("min-h-10");
     expect(html).toContain("active:scale-[0.96]");
     expect(html).toContain("transition-[background-color,color,box-shadow,transform,scale]");
@@ -184,27 +171,6 @@ describe("GUI UI primitives rendering", () => {
     expect(html).toContain('aria-haspopup="dialog"');
   });
 
-  it("renders a scroll area viewport", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(
-        ScrollArea,
-        { className: "h-20" },
-        React.createElement("div", null, "Scrollable content"),
-        React.createElement(ScrollBar, { orientation: "horizontal" }),
-      ),
-    );
-
-    expect(html).toContain("Scrollable content");
-    expect(html).toContain('data-slot="scroll-area"');
-  });
-
-  it("renders separator semantics", () => {
-    const html = renderToStaticMarkup(React.createElement(Separator, { decorative: false }));
-
-    expect(html).toContain('role="separator"');
-    expect(html).toContain('data-orientation="horizontal"');
-  });
-
   it("renders command input and options", () => {
     const html = renderToStaticMarkup(
       React.createElement(
@@ -218,12 +184,7 @@ describe("GUI UI primitives rendering", () => {
           React.createElement(
             CommandGroup,
             { heading: "Tools" },
-            React.createElement(
-              CommandItem,
-              { value: "quote" },
-              "Quote",
-              React.createElement(CommandShortcut, null, "⌘K"),
-            ),
+            React.createElement(CommandItem, { value: "quote" }, "Quote"),
           ),
         ),
       ),
@@ -231,7 +192,6 @@ describe("GUI UI primitives rendering", () => {
 
     expect(html).toContain('placeholder="Search tools"');
     expect(html).toContain('role="option"');
-    expect(html).toContain("⌘K");
   });
 
   it("renders chart helpers", () => {
