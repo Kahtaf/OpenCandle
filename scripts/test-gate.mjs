@@ -295,15 +295,16 @@ function main(argv) {
   handleGateResult(result);
 }
 
-function isMainModule() {
+/** Whether the module at `moduleUrl` is the script Node was started with. */
+export function isMainModule(moduleUrl) {
   if (!process.argv[1]) return false;
   try {
-    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+    return realpathSync(fileURLToPath(moduleUrl)) === realpathSync(process.argv[1]);
   } catch {
     return false;
   }
 }
 
-if (isMainModule()) {
+if (isMainModule(import.meta.url)) {
   main(process.argv.slice(2));
 }

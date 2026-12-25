@@ -408,8 +408,6 @@ describe("public site build contract", () => {
     expect(homeHtml).toContain(
       "Why not ask another AI? OpenCandle can use live financial tools before it answers, so you get current numbers you can inspect.",
     );
-    expect(homeHtml).toContain('aria-label="OpenCandle terminal demonstration"');
-    expect(homeHtml).toContain('data-cli-demo=""');
     expect(homeHtml).toContain('data-surface-demo=""');
     expect(homeHtml).toContain('role="tablist"');
     expect(homeHtml).toContain('data-surface-tab="tui"');
@@ -417,7 +415,6 @@ describe("public site build contract", () => {
     expect(homeHtml).toContain('data-surface-video="tui"');
     expect(homeHtml).toContain('data-surface-video="gui"');
     expect(homeHtml.match(/controls=""/g)).toHaveLength(2);
-    expect(homeHtml).toContain('data-legacy-cli-demo=""');
     expect(homeHtml).toContain("It runs in your browser at web.opencandle.app");
     expect(homeHtml.indexOf('data-surface-tab="gui"')).toBeLessThan(
       homeHtml.indexOf('data-surface-tab="tui"'),

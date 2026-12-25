@@ -12,19 +12,11 @@
 // the (continue-on-error) CI step is visibly red.
 
 import { spawn } from "node:child_process";
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { buildNpmInvocation } from "./npm-command.mjs";
-import { loadGatePolicy } from "./test-gate.mjs";
+import { isMainModule, loadGatePolicy } from "./test-gate.mjs";
 
 const MAX_RUNS = 100;
 // Keep the tail of each run's output; a failing e2e prints its dump last.
@@ -157,16 +149,7 @@ async function main(argv) {
   if (result.failures > 0) process.exitCode = 1;
 }
 
-function isMainModule() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
-  } catch {
-    return false;
-  }
-}
-
-if (isMainModule()) {
+if (isMainModule(import.meta.url)) {
   main(process.argv.slice(2)).catch((error) => {
     console.error(`flake-lane: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 2;

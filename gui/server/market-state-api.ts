@@ -1,36 +1,24 @@
 import type Database from "better-sqlite3";
-import { buildFreshnessStamp, quoteVenue } from "../../src/infra/freshness.js";
-import { isZeroFilledQuote, searchYahooInstruments } from "../../src/market-state/resolve.js";
 import { MarketStateService } from "../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../src/memory/sqlite.js";
-import { getProvider, type ProviderId } from "../../src/onboarding/providers.js";
 import { wrapProvider } from "../../src/providers/wrap-provider.js";
-import { getQuote, getYahooCompanyOverview } from "../../src/providers/yahoo-finance.js";
+import { getYahooCompanyOverview } from "../../src/providers/yahoo-finance.js";
+import { fetchHistoryWithFallback } from "../../src/tools/market/stock-history.js";
+import type { CompanyOverview } from "../../src/types/fundamentals.js";
 import {
-  fetchHistoryWithFallback,
-  HISTORY_INTERVALS,
-  type HISTORY_RANGES,
-} from "../../src/tools/market/stock-history.js";
+  DAILY_OR_LONGER_INTERVALS,
+  fetchQuoteSnapshot,
+  type HistoryInterval,
+  historySource,
+  type InvalidHistoryRequest,
+  resolveHistoryRange,
+} from "../shared/market-data.js";
 import type { MarketQuoteSnapshotDependencies } from "../shared/market-quote-snapshot.js";
 import {
   buildMarketQuoteSnapshot as buildSharedMarketQuoteSnapshot,
   type MarketStateQuoteSnapshot as SharedMarketStateQuoteSnapshot,
 } from "../shared/market-quote-snapshot.js";
 import { HistorySnapshotStore } from "./history-snapshot-store.js";
-
-type HistoryRange = (typeof HISTORY_RANGES)[number];
-type HistoryInterval = (typeof HISTORY_INTERVALS)[number];
-type GuiHistoryRange = "1D" | "5D" | "1M" | "6M" | "YTD" | "1Y" | "5Y" | "MAX";
-
-export interface ResolvedHistoryRange {
-  range: HistoryRange;
-  interval: HistoryInterval;
-}
-
-export interface InvalidHistoryRequest {
-  status: "invalid_request";
-  reason: string;
-}
 
 export interface InstrumentHistoryBar {
   time: number;
@@ -46,7 +34,7 @@ export interface InstrumentHistorySnapshotOk {
   symbol: string;
   range: string;
   interval: HistoryInterval;
-  source: InstrumentHistorySource;
+  source: "Yahoo Finance" | "London Strategic Edge";
   fetchedAt: string;
   dataAsOf?: string;
   stale: boolean;
@@ -70,85 +58,11 @@ const instrumentHistorySnapshotStore = new HistorySnapshotStore<InstrumentHistor
   (snapshot) => snapshot.status === "ok",
 );
 
-const DEFAULT_HISTORY_RANGE_MAP: Record<GuiHistoryRange, ResolvedHistoryRange> = {
-  "1D": { range: "1d", interval: "5m" },
-  "5D": { range: "5d", interval: "15m" },
-  "1M": { range: "1mo", interval: "1h" },
-  "6M": { range: "6mo", interval: "1d" },
-  YTD: { range: "ytd", interval: "1d" },
-  "1Y": { range: "1y", interval: "1d" },
-  "5Y": { range: "5y", interval: "1wk" },
-  MAX: { range: "max", interval: "1mo" },
-};
-
-const HISTORY_RANGE_SPAN_DAYS: Record<GuiHistoryRange, number> = {
-  "1D": 1,
-  "5D": 5,
-  "1M": 31,
-  "6M": 183,
-  YTD: 366,
-  "1Y": 366,
-  "5Y": 1_827,
-  MAX: Number.POSITIVE_INFINITY,
-};
-
-const INTRADAY_DEPTH_CAP_DAYS: Partial<Record<HistoryInterval, number>> = {
-  "1m": 7,
-  "5m": 60,
-  "15m": 60,
-  "1h": 730,
-};
-
-const DAILY_OR_LONGER_INTERVALS = new Set<HistoryInterval>(["1d", "1wk", "1mo"]);
-type InstrumentHistorySource = "Yahoo Finance" | "London Strategic Edge";
-const HISTORY_PROVIDER_REGISTRY_IDS = {
-  yahoo: "yahoo",
-  lse: "lse",
-} as const satisfies Record<string, ProviderId>;
-
-function historyProviderDisplayName(provider: string | undefined): InstrumentHistorySource | null {
-  if (!(provider && provider in HISTORY_PROVIDER_REGISTRY_IDS)) return null;
-  const providerId =
-    HISTORY_PROVIDER_REGISTRY_IDS[provider as keyof typeof HISTORY_PROVIDER_REGISTRY_IDS];
-  return getProvider(providerId).displayName as InstrumentHistorySource;
-}
-
-export function resolveHistoryRange(
-  rangeLabel: string,
-  intervalOverride?: string,
-): ResolvedHistoryRange | InvalidHistoryRequest {
-  const resolved = DEFAULT_HISTORY_RANGE_MAP[rangeLabel as GuiHistoryRange];
-  if (!resolved) {
-    return { status: "invalid_request", reason: `Unknown history range: ${rangeLabel}` };
-  }
-  if (intervalOverride === undefined) return resolved;
-  if (!isHistoryInterval(intervalOverride)) {
-    return { status: "invalid_request", reason: `Unknown history interval: ${intervalOverride}` };
-  }
-
-  const depthCapDays = INTRADAY_DEPTH_CAP_DAYS[intervalOverride];
-  if (
-    depthCapDays !== undefined &&
-    HISTORY_RANGE_SPAN_DAYS[rangeLabel as GuiHistoryRange] > depthCapDays
-  ) {
-    return {
-      status: "invalid_request",
-      reason: `History range ${rangeLabel} exceeds the depth cap for interval ${intervalOverride}`,
-    };
-  }
-  return { range: resolved.range, interval: intervalOverride };
-}
-
-function isHistoryInterval(value: string): value is HistoryInterval {
-  return (HISTORY_INTERVALS as readonly string[]).includes(value);
-}
-
 export async function getInstrumentHistorySnapshot(
   symbol: string,
   rangeLabel = "1D",
-  intervalOverride?: string,
 ): Promise<InstrumentHistorySnapshot> {
-  const resolved = resolveHistoryRange(rangeLabel, intervalOverride);
+  const resolved = resolveHistoryRange(rangeLabel);
   if ("status" in resolved) return resolved;
 
   const key = `${symbol}|${resolved.range}|${resolved.interval}`;
@@ -159,7 +73,7 @@ export async function getInstrumentHistorySnapshot(
     if (result.status === "unavailable") {
       return { status: "unavailable", reason: result.reason };
     }
-    const source = historyProviderDisplayName(result.provider);
+    const source = historySource(result.provider);
     if (source === null) {
       return { status: "unavailable", reason: "History provider attribution is unavailable" };
     }
@@ -336,113 +250,15 @@ export async function buildMarketStateQuoteSnapshot(
   }
 }
 
-export async function searchInstrumentCandidates(query: string): Promise<{
-  query: string;
-  candidates: Awaited<ReturnType<typeof searchYahooInstruments>>;
-  error?: string;
-}> {
-  const trimmed = query.trim();
-  if (!trimmed) return { query: "", candidates: [] };
-  try {
-    return {
-      query: trimmed,
-      candidates: await searchYahooInstruments(trimmed),
-    };
-  } catch (err) {
-    return {
-      query: trimmed,
-      candidates: [],
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
-export async function getInstrumentQuoteSnapshot(symbol: string): Promise<
-  | {
-      symbol: string;
-      status: "ok";
-      name?: string;
-      rawCurrency?: string;
-      price: number;
-      change: number;
-      changePercent: number;
-      volume: number;
-      high: number;
-      low: number;
-      previousClose: number;
-      week52High: number;
-      week52Low: number;
-      marketCap: number;
-      fetchedAt: string;
-      dataAsOf?: string;
-      marketTime?: "known" | "unknown";
-      marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
-      extendedPrice?: number;
-      extendedChange?: number;
-      extendedChangePercent?: number;
-      extendedAsOf?: string;
-      stale: boolean;
-      currency: string | null;
-    }
-  | { symbol: string; status: "unavailable"; reason: string }
-> {
-  const normalized = symbol.trim().toUpperCase();
-  if (!normalized) return { symbol: "", status: "unavailable", reason: "symbol is required" };
-  const quote = await fetchQuoteSnapshot(normalized);
-  if (quote.status === "unavailable") return { symbol: normalized, ...quote };
-  return {
-    symbol: normalized,
-    status: quote.status,
-    name: quote.name,
-    price: quote.price,
-    change: quote.change,
-    changePercent: quote.changePercent,
-    volume: quote.volume,
-    high: quote.high,
-    low: quote.low,
-    previousClose: quote.previousClose,
-    week52High: quote.week52High,
-    week52Low: quote.week52Low,
-    marketCap: quote.marketCap,
-    fetchedAt: quote.fetchedAt,
-    dataAsOf: quote.dataAsOf,
-    marketTime: quote.marketTime,
-    marketState: quote.marketState,
-    extendedPrice: quote.extendedPrice,
-    extendedChange: quote.extendedChange,
-    extendedChangePercent: quote.extendedChangePercent,
-    extendedAsOf: quote.extendedAsOf,
-    stale: quote.stale,
-    currency: quote.currency,
-  };
-}
-
 export type InstrumentOverviewSnapshot =
-  | {
-      symbol: string;
+  | (CompanyOverview & {
       status: "ok";
-      name: string;
-      description: string;
-      exchange: string;
-      sector: string;
-      industry: string;
-      marketCap: number;
-      pe: number | null;
-      forwardPe: number | null;
-      eps: number | null;
-      dividendYield: number | null;
-      beta: number | null;
-      avgVolume: number;
-      profitMargin: number | null;
-      revenueGrowth: number | null;
-      week52High: number;
-      week52Low: number;
       /** Major trading currency of market cap and the 52-week range; null when unstated. */
       currency: string | null;
       /** EPS currency; null when Yahoo's EPS currency cannot be told apart. */
       epsCurrency: string | null;
       stale: boolean;
-    }
+    })
   | { symbol: string; status: "unavailable"; reason: string };
 
 interface InstrumentOverviewMemoEntry {
@@ -503,24 +319,9 @@ async function loadInstrumentOverviewSnapshot(
     return { symbol: normalized, status: "unavailable", reason: result.reason };
   }
   return {
+    ...result.data,
     symbol: normalized,
     status: "ok",
-    name: result.data.name,
-    description: result.data.description,
-    exchange: result.data.exchange,
-    sector: result.data.sector,
-    industry: result.data.industry,
-    marketCap: result.data.marketCap,
-    pe: result.data.pe,
-    forwardPe: result.data.forwardPe,
-    eps: result.data.eps,
-    dividendYield: result.data.dividendYield,
-    beta: result.data.beta,
-    avgVolume: result.data.avgVolume,
-    profitMargin: result.data.profitMargin,
-    revenueGrowth: result.data.revenueGrowth,
-    week52High: result.data.week52High,
-    week52Low: result.data.week52Low,
     currency: result.data.currency ?? null,
     epsCurrency: result.data.epsCurrency ?? null,
     stale: result.stale === true,
@@ -529,90 +330,4 @@ async function loadInstrumentOverviewSnapshot(
 
 export function resetInstrumentOverviewMemoForTests(): void {
   instrumentOverviewMemo.clear();
-}
-
-export async function fetchQuoteSnapshot(symbol: string): Promise<
-  | {
-      status: "ok";
-      name?: string;
-      rawCurrency?: string;
-      price: number;
-      change: number;
-      changePercent: number;
-      volume: number;
-      high: number;
-      low: number;
-      previousClose: number;
-      week52High: number;
-      week52Low: number;
-      marketCap: number;
-      fetchedAt: string;
-      dataAsOf?: string;
-      marketTime?: "known" | "unknown";
-      marketState?: "PRE" | "REGULAR" | "POST" | "CLOSED";
-      exchangeTimezone?: string;
-      regularSession?: { start: string; end: string };
-      extendedPrice?: number;
-      extendedChange?: number;
-      extendedChangePercent?: number;
-      extendedAsOf?: string;
-      stale: boolean;
-      currency: string | null;
-    }
-  | { status: "unavailable"; reason: string; dataAsOf?: string; fetchedAt?: string }
-> {
-  const result = await wrapProvider("yahoo", () => getQuote(symbol));
-  if (result.status === "unavailable") return { status: "unavailable", reason: result.reason };
-  if (result.stale)
-    return {
-      status: "unavailable",
-      reason: "provider returned stale market data",
-      dataAsOf: result.data.asOf,
-      fetchedAt: result.timestamp,
-    };
-  if (isZeroFilledQuote(result.data)) {
-    return { status: "unavailable", reason: "Yahoo returned no valid market data." };
-  }
-  const freshness = buildFreshnessStamp({
-    asOf: result.data.asOf,
-    cached: result.cached,
-    stale: result.stale,
-    cachedAt: result.timestamp,
-    venue: quoteVenue(result.data),
-  });
-  if (freshness.isStaleForSession) {
-    return {
-      status: "unavailable",
-      reason: "provider returned stale market data",
-      dataAsOf: result.data.asOf,
-      fetchedAt: result.timestamp,
-    };
-  }
-  return {
-    status: "ok",
-    name: result.data.name,
-    price: result.data.price,
-    change: result.data.change,
-    changePercent: result.data.changePercent,
-    volume: result.data.volume,
-    high: result.data.high,
-    low: result.data.low,
-    previousClose: result.data.previousClose,
-    week52High: result.data.week52High,
-    week52Low: result.data.week52Low,
-    marketCap: result.data.marketCap,
-    fetchedAt: result.timestamp,
-    dataAsOf: freshness.providerDataAt,
-    marketTime: freshness.marketTime,
-    marketState: result.data.marketState,
-    exchangeTimezone: result.data.exchangeTimezone,
-    regularSession: result.data.regularSession,
-    extendedPrice: result.data.extendedPrice,
-    extendedChange: result.data.extendedChange,
-    extendedChangePercent: result.data.extendedChangePercent,
-    extendedAsOf: result.data.extendedAsOf,
-    stale: Boolean(result.stale),
-    currency: result.data.currency ?? null,
-    rawCurrency: result.data.rawCurrency,
-  };
 }

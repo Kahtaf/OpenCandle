@@ -115,6 +115,32 @@ describe("buildAlertSentenceRows", () => {
     expect(rows[1].detail).toBe("Armed · not checked yet");
   });
 
+  it("waits for data only while the newest check is the one that failed", () => {
+    const failedAt = "2026-06-12T14:50:00Z";
+    const failure = {
+      id: 1,
+      alertRuleId: 10,
+      instrumentId: 1,
+      status: "unavailable",
+      triggeredAt: failedAt,
+    };
+    const rowFor = (overrides: Record<string, unknown>) =>
+      buildAlertSentenceRows([rule(overrides)], [failure], INSTRUMENTS, NOW)[0];
+
+    const failed = rowFor({ lastCheckedAt: failedAt });
+    expect(failed.status).toBe("Waiting for data");
+    expect(failed.explanation).toContain("the last check could not read this market");
+
+    // A later check that reads the market but does not fire adds no event.
+    const recovered = rowFor({ lastCheckedAt: "2026-06-12T14:56:00Z" });
+    expect(recovered.status).toBe("Armed · checked 4m ago");
+    expect(recovered.explanation).not.toContain("could not read");
+
+    // Editing a rule clears its check state but keeps its history.
+    const edited = rowFor({ lastCheckedAt: null, lastObservedJson: null });
+    expect(edited.status).toBe("Not checked yet");
+  });
+
   it("states a scope-wide price rule as a bare level, with no instrument to name a currency", () => {
     const [row] = buildAlertSentenceRows(
       [rule({ scopeType: "watchlist", instrumentId: null })],

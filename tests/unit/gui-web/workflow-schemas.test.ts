@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { schemaForWorkflow } from "../../../gui/web/src/features/catalog/workflow-schemas.js";
+import { normalizeSymbol } from "../../../src/analysts/orchestrator.js";
 
 describe("portfolio builder catalog form", () => {
   it("offers an ETFs-plus-crypto asset scope and names it in the prompt (#375)", () => {
@@ -10,5 +11,20 @@ describe("portfolio builder catalog form", () => {
     expect(schema.buildPrompt({ budget: 10_000, assetScope: "etfs_crypto" })).toContain(
       "ETFs and crypto",
     );
+  });
+});
+
+describe("comprehensive analysis catalog form", () => {
+  it("builds an /analyze argument the command accepts for every choice it offers", () => {
+    const schema = schemaForWorkflow("comprehensive_analysis");
+    const choices = schema.fields.flatMap(
+      (field: { name: string; options?: { value: string }[] }) =>
+        (field.options ?? []).map((option) => ({ [field.name]: option.value })),
+    );
+
+    for (const choice of [{}, { depth: "deep" }, ...choices]) {
+      const prompt = schema.buildPrompt({ symbol: "NVDA", ...choice });
+      expect(normalizeSymbol(prompt.replace(/^\/analyze /, ""))).toBe("NVDA");
+    }
   });
 });

@@ -25,29 +25,31 @@ export const REQUIRED_SUITE_IDS = Object.freeze([
   "competitive:frozen",
 ]);
 
-const CANDIDATE_FIELDS = Object.freeze(["commit", "sourceDigest", "lockDigest", "policyDigest"]);
-const ALLOWED_MODEL_FIELDS = Object.freeze(["provider", "model", "seed"]);
+export const CANDIDATE_FIELDS = Object.freeze([
+  "commit",
+  "sourceDigest",
+  "lockDigest",
+  "policyDigest",
+]);
 const SAFE_ENV_TEMPLATES = Object.freeze(["example", "sample", "template", "defaults", "dist"]);
-const DEFAULT_MAX_AGE_HOURS = 24;
+export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const POLICY_VITEST_FILES = new Set(["vitest.config.ts", "vitest.projects.ts"]);
 
-function isPlainObject(value) {
+export function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isNonEmptyString(value) {
+export function isNonEmptyString(value) {
   return typeof value === "string" && value.trim() !== "";
 }
 
-function parseTimestamp(value) {
-  if (value instanceof Date) value = value.getTime();
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+export function parseTimestamp(value) {
   if (typeof value !== "string" || value.trim() === "") return null;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function validateCandidate(evidenceCandidate, expectedCandidate, errors) {
+export function validateCandidate(evidenceCandidate, expectedCandidate, errors) {
   if (!isPlainObject(expectedCandidate)) {
     errors.push(
       "a candidate identity (commit, sourceDigest, lockDigest, policyDigest) is required",
@@ -185,7 +187,7 @@ function validateAttempts(suiteId, attempts, window, now, errors) {
       const beforeWindow = window.start !== null && startedAt < window.start;
       const afterWindow = window.finish !== null && finishedAt > window.finish;
       if (beforeWindow || afterWindow) errors.push(`${where} is outside the evidence window`);
-      if (now !== null && (startedAt > now || finishedAt > now)) {
+      if (startedAt > now || finishedAt > now) {
         errors.push(`${where} timestamps must not be in the future`);
       }
       if (oldest === null || startedAt < oldest) oldest = startedAt;
@@ -201,7 +203,7 @@ function validateAttempts(suiteId, attempts, window, now, errors) {
   return oldest;
 }
 
-function validateSuites(suites, expectedById, window, now, errors) {
+export function validateSuites(suites, expectedById, window, now, errors) {
   if (!isPlainObject(suites)) {
     errors.push("evidence.suites must be an object keyed by suite id");
     return null;
@@ -248,31 +250,9 @@ function validateCompetitors(competitors, errors) {
   });
 }
 
-function validateModelSettings(model, errors) {
-  if (model === undefined) return;
-  if (!isPlainObject(model)) {
-    errors.push("evidence.model must be an object when present");
-    return;
-  }
-  for (const key of Object.keys(model)) {
-    if (!ALLOWED_MODEL_FIELDS.includes(key)) {
-      errors.push(`evidence.model has unsupported field "${key}"`);
-    } else if (!isNonEmptyString(model[key])) {
-      errors.push(`evidence.model.${key} must be a non-empty string`);
-    }
-  }
-}
-
 function validateEvidence(evidence, options, errors) {
-  const now = options.now === undefined ? Date.now() : parseTimestamp(options.now);
-  if (now === null) errors.push("options.now must be a finite timestamp");
-  const maxAgeHours =
-    options.maxAgeHours === undefined ? DEFAULT_MAX_AGE_HOURS : options.maxAgeHours;
-  const windowMs =
-    typeof maxAgeHours === "number" && Number.isFinite(maxAgeHours) && maxAgeHours > 0
-      ? maxAgeHours * 60 * 60 * 1000
-      : null;
-  if (windowMs === null) errors.push("options.maxAgeHours must be a positive finite number");
+  const now = options.now ?? Date.now();
+  if (!Number.isFinite(now)) errors.push("options.now must be a finite timestamp");
 
   if (!isPlainObject(evidence)) {
     errors.push("evidence must be a plain object following release evidence schema v1");
@@ -289,8 +269,8 @@ function validateEvidence(evidence, options, errors) {
   if (finish === null) errors.push("evidence.finishedAt must be a finite timestamp");
   if (start !== null && finish !== null) {
     if (finish < start) errors.push("evidence.finishedAt must not be before evidence.startedAt");
-    if (now !== null && start > now) errors.push("evidence.startedAt must not be in the future");
-    if (now !== null && finish > now) errors.push("evidence.finishedAt must not be in the future");
+    if (start > now) errors.push("evidence.startedAt must not be in the future");
+    if (finish > now) errors.push("evidence.finishedAt must not be in the future");
   }
 
   const oldest = validateSuites(
@@ -300,16 +280,13 @@ function validateEvidence(evidence, options, errors) {
     now,
     errors,
   );
-  if (now !== null && windowMs !== null) {
-    if (finish !== null && finish <= now && now - finish > windowMs) {
-      errors.push("evidence is older than the release evidence window");
-    }
-    if (oldest !== null && oldest <= now && now - oldest > windowMs) {
-      errors.push("the oldest required attempt is older than the release evidence window");
-    }
+  if (finish !== null && finish <= now && now - finish > MAX_AGE_MS) {
+    errors.push("evidence is older than the release evidence window");
+  }
+  if (oldest !== null && oldest <= now && now - oldest > MAX_AGE_MS) {
+    errors.push("the oldest required attempt is older than the release evidence window");
   }
   validateCompetitors(evidence.competitors, errors);
-  validateModelSettings(evidence.model, errors);
 }
 
 /**
@@ -319,7 +296,7 @@ function validateEvidence(evidence, options, errors) {
  * case-id collection, which the evidence set must match exactly.
  *
  * @param {unknown} evidence Untrusted schema v1 record.
- * @param {{ candidate?: object, now?: number|string|Date, maxAgeHours?: number,
+ * @param {{ candidate?: object, now?: number,
  *   expectedCaseIds?: Record<string, string[]> }} [options]
  * @returns {{ valid: boolean, errors: string[] }}
  */
@@ -335,7 +312,7 @@ export function validateReleaseEvidence(evidence, options = {}) {
   return { valid: errors.length === 0, errors };
 }
 
-function git(cwd, args) {
+export function git(cwd, args) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (result.error) throw new Error(`git ${args[0]} failed: ${result.error.message}`);
   if (result.status !== 0) {

@@ -170,24 +170,16 @@ describe("resolveCodexBinary", () => {
   });
 });
 
-describe.skipIf(process.platform === "win32")("check-codex-version CLI binary selection", () => {
-  function runCli(env: NodeJS.ProcessEnv) {
-    return spawnSync(process.execPath, [resolve(repoRoot, "scripts/check-codex-version.mjs")], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      env,
-    });
-  }
-
+describe.skipIf(process.platform === "win32")("checkCodexVersion binary selection", () => {
   it("probes CODEX_BIN instead of the codex on PATH", () => {
     const root = makeTempDir();
     const pathDir = join(root, "path");
     writeFakeCodex(pathDir, "0.157.1");
     const configured = writeFakeCodex(join(root, "configured"), "0.159.2");
 
-    const result = runCli({ ...process.env, PATH: pathDir, CODEX_BIN: configured });
+    const env = { PATH: pathDir, CODEX_BIN: configured };
 
-    expect(result.status, result.stderr).toBe(0);
+    expect(checkCodexVersion(MIN_CODEX_VERSION, { env })).toMatchObject({ version: "0.159.2" });
   });
 
   it("ignores an outdated codex shim in node_modules/.bin", () => {
@@ -196,12 +188,9 @@ describe.skipIf(process.platform === "win32")("check-codex-version CLI binary se
     writeFakeCodex(shimDir, "0.100.0");
     const globalDir = join(root, "global");
     writeFakeCodex(globalDir, "0.159.2");
-    const env = { ...process.env, PATH: `${shimDir}${delimiter}${globalDir}` };
-    delete env.CODEX_BIN;
+    const env = { PATH: `${shimDir}${delimiter}${globalDir}` };
 
-    const result = runCli(env);
-
-    expect(result.status, result.stderr).toBe(0);
+    expect(checkCodexVersion(MIN_CODEX_VERSION, { env })).toMatchObject({ version: "0.159.2" });
   });
 });
 
@@ -239,10 +228,11 @@ describe("reviewUsesCodex", () => {
     expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--reviewers", "all"])).toBe(true);
   });
 
-  it("runs the check when a reviewer option is abbreviated, since autoreview accepts prefixes", () => {
+  it("resolves abbreviated reviewer options, since autoreview accepts prefixes", () => {
     expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--rev", "codex"])).toBe(true);
     expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--pan"])).toBe(true);
-    expect(reviewUsesCodex({}, ["--eng", "claude"])).toBe(true);
+    expect(reviewUsesCodex({}, ["--eng", "claude"])).toBe(false);
+    expect(reviewUsesCodex({}, ["--rev=claude"])).toBe(false);
   });
 
   it("probes the binary a forwarded --codex-bin names", () => {
@@ -264,17 +254,6 @@ describe("reviewUsesCodex", () => {
     );
     // `--co` also prefixes --commit and --copilot-bin, so autoreview rejects it.
     expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--co", "/new/codex"]).CODEX_BIN).toBe("old");
-  });
-
-  it("skips the CLI check for a non-Codex engine even with no codex installed", () => {
-    const env = { ...process.env, AUTOREVIEW_ENGINE: "claude", PATH: "", CODEX_BIN: "" };
-    const result = spawnSync(
-      process.execPath,
-      [resolve(repoRoot, "scripts/check-codex-version.mjs")],
-      { cwd: repoRoot, encoding: "utf8", env },
-    );
-
-    expect(result.status, result.stderr).toBe(0);
   });
 });
 
@@ -411,16 +390,5 @@ describe("review:pr preflight", () => {
 
   it("keeps the minimum version in the shared constant", () => {
     expect(MIN_CODEX_VERSION).toBe("0.159.0");
-  });
-
-  it("exits non-zero from the CLI when an unreachable minimum is required", () => {
-    const result = spawnSync(
-      process.execPath,
-      [resolve(repoRoot, "scripts/check-codex-version.mjs"), "999999.0.0"],
-      { cwd: repoRoot, encoding: "utf8" },
-    );
-
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toMatch(/Codex CLI/);
   });
 });

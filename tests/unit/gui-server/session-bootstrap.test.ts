@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import {
-  buildChatRunActionEnvelope,
   buildSessionBootstrapPayload,
   canProxyChatRunToCoordinator,
   resolveSessionManagerById,
@@ -260,37 +259,6 @@ describe("session-addressed GUI bootstrap", () => {
     expect(sessionIdFromRoute("/api/sessions/session%20id/bootstrap", "bootstrap")).toBe(
       "session id",
     );
-  });
-
-  it("builds a session-scoped chat action envelope from chat run requests", () => {
-    expect(
-      buildChatRunActionEnvelope(
-        {
-          prompt: "Tell me about AAPL",
-          actionId: "action-1",
-          sessionId: "session-from-body",
-        },
-        "session-from-route",
-      ),
-    ).toEqual({
-      sessionId: "session-from-route",
-      actionId: "action-1",
-      actionType: "chat.prompt",
-      payload: { prompt: "Tell me about AAPL" },
-      source: "browser",
-    });
-  });
-
-  it("does not mint a fallback chat action id when older clients do not send one", () => {
-    const action = buildChatRunActionEnvelope({ prompt: "hello" }, "session-1");
-
-    expect(action).toEqual({
-      sessionId: "session-1",
-      actionId: "",
-      actionType: "chat.prompt",
-      payload: { prompt: "hello" },
-      source: "browser",
-    });
   });
 
   it("detects only a fresh live per-session coordinator when this process owns another session", async () => {

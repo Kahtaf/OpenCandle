@@ -25,13 +25,7 @@ export class HistorySnapshotStore<T> {
     const entry =
       existing ??
       ({ hasValue: false, fetchedAtMs: 0, inFlight: null } satisfies HistorySnapshotEntry<T>);
-    let buildPromise: Promise<T>;
-    try {
-      buildPromise = build();
-    } catch (error) {
-      buildPromise = Promise.reject(error);
-    }
-    const inFlight = buildPromise
+    const inFlight = build()
       .then((value) => {
         if (!this.shouldKeep(value)) return value;
         entry.value = value;

@@ -739,7 +739,7 @@ function SymbolInspector({
             <div className="flex items-baseline justify-between text-[13px]">
               <span className="text-muted-foreground">
                 {formatQuantity(positionRow.totalQuantity)} shares @{" "}
-                {moneyOrDash(positionRow.blendedCost, positionRow.currency)}
+                {moneyOrDash(positionRow.blendedCost, positionRow.costCurrency)}
               </span>
               <span className="tabular-nums">
                 {moneyOrDash(positionRow.marketValue, positionRow.currency)}

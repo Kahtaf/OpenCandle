@@ -807,7 +807,7 @@ export class BrowserHostedGuiRuntime {
           );
         }
         assertValidToolArguments(tool.parameters, args);
-        const result = await invokeToolFromUi(manager, tool, args, "ui", { recordTranscript });
+        const result = await invokeToolFromUi(manager, tool, args, { recordTranscript });
         const response = { result };
         cached.result = response;
         cached.persistencePending = true;
@@ -818,11 +818,9 @@ export class BrowserHostedGuiRuntime {
         } else {
           clearPendingSessionAction(manager, guardedActionId);
         }
-        // The host only needs a durable checkpoint to acknowledge a direct
-        // tool mutation. Re-listing every Pi session here can stall a market
-        // save in WebContainer; ordinary bootstrap/refresh requests retain
-        // the full session list.
-        const bootstrap = await this.buildBootstrap(manager, true, false);
+        // The browser shows and archives this reply as a full bootstrap, so it
+        // must carry the saved session list like every other mutation.
+        const bootstrap = await this.buildBootstrap(manager);
         cached.result = { ...bootstrap, result };
         cached.persistencePending = false;
         return cached.result;
@@ -1003,7 +1001,6 @@ export class BrowserHostedGuiRuntime {
   private async buildBootstrap(
     manager: SessionManager,
     selectCurrent = true,
-    includeDisplaySessions = true,
   ): Promise<BrowserHostedBootstrap> {
     if (selectCurrent) this.currentSessionId = manager.getSessionId();
     const entries = manager.getEntries();
@@ -1029,9 +1026,9 @@ export class BrowserHostedGuiRuntime {
     const checkpointSessionIds = new Set(
       checkpoint.sessions.map((session) => session.sessionId),
     );
-    const displaySessions = includeDisplaySessions
-      ? (await this.listDisplaySessions()).filter((session) => checkpointSessionIds.has(session.id))
-      : [];
+    const displaySessions = (await this.listDisplaySessions()).filter((session) =>
+      checkpointSessionIds.has(session.id),
+    );
     const bootstrap: BrowserHostedBootstrap = {
       role: "writer",
       sessionId,

@@ -1,59 +1,19 @@
 import type { MarketQuoteSnapshotDependencies } from "../../shared/market-quote-snapshot.js";
-import { buildFreshnessStamp, quoteVenue } from "../../../src/infra/freshness.js";
-import { isZeroFilledQuote, searchYahooInstruments } from "../../../src/market-state/resolve.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
-import { getQuote, getYahooCompanyOverview } from "../../../src/providers/yahoo-finance.js";
+import { getYahooCompanyOverview } from "../../../src/providers/yahoo-finance.js";
+import { fetchHistoryWithFallback } from "../../../src/tools/market/stock-history.js";
 import {
-  fetchHistoryWithFallback,
-  HISTORY_INTERVALS,
-  type HISTORY_RANGES,
-} from "../../../src/tools/market/stock-history.js";
+  DAILY_OR_LONGER_INTERVALS,
+  fetchQuoteSnapshot,
+  historySource,
+  resolveHistoryRange,
+} from "../../shared/market-data.js";
 import {
   buildMarketQuoteSnapshot,
   buildMarketIndicesSnapshot,
   buildUnavailableMarketQuoteSnapshot,
   type MarketQuoteState,
 } from "../../shared/market-quote-snapshot.js";
-
-type HistoryRange = (typeof HISTORY_RANGES)[number];
-type HistoryInterval = (typeof HISTORY_INTERVALS)[number];
-type GuiHistoryRange = "1D" | "5D" | "1M" | "6M" | "YTD" | "1Y" | "5Y" | "MAX";
-
-const HISTORY_RANGE_MAP: Record<
-  GuiHistoryRange,
-  { range: HistoryRange; interval: HistoryInterval }
-> = {
-  "1D": { range: "1d", interval: "5m" },
-  "5D": { range: "5d", interval: "15m" },
-  "1M": { range: "1mo", interval: "1h" },
-  "6M": { range: "6mo", interval: "1d" },
-  YTD: { range: "ytd", interval: "1d" },
-  "1Y": { range: "1y", interval: "1d" },
-  "5Y": { range: "5y", interval: "1wk" },
-  MAX: { range: "max", interval: "1mo" },
-};
-
-const DAILY_OR_LONGER_INTERVALS = new Set<HistoryInterval>(["1d", "1wk", "1mo"]);
-
-export async function searchHostedInstrumentCandidates(query: string) {
-  const trimmed = query.trim();
-  if (!trimmed) return { query: "", candidates: [] };
-  try {
-    return { query: trimmed, candidates: await searchYahooInstruments(trimmed) };
-  } catch (error) {
-    return {
-      query: trimmed,
-      candidates: [],
-      error: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
-
-export async function getHostedInstrumentQuoteSnapshot(symbol: string) {
-  const normalized = symbol.trim().toUpperCase();
-  if (!normalized) return { symbol: "", status: "unavailable" as const, reason: "symbol is required" };
-  return { symbol: normalized, ...(await fetchHostedQuoteSnapshot(normalized)) };
-}
 
 export async function getHostedInstrumentOverviewSnapshot(symbol: string) {
   const normalized = symbol.trim().toUpperCase();
@@ -67,10 +27,8 @@ export async function getHostedInstrumentOverviewSnapshot(symbol: string) {
 
 export async function getHostedInstrumentHistorySnapshot(symbol: string, rangeLabel = "1D") {
   const normalized = symbol.trim().toUpperCase();
-  const resolved = HISTORY_RANGE_MAP[rangeLabel as GuiHistoryRange];
-  if (!resolved) {
-    return { status: "invalid_request" as const, reason: `Unknown history range: ${rangeLabel}` };
-  }
+  const resolved = resolveHistoryRange(rangeLabel);
+  if ("status" in resolved) return resolved;
   const result = await fetchHistoryWithFallback(normalized, resolved.range, resolved.interval, {
     splitAdjusted: true,
   });
@@ -121,13 +79,13 @@ export async function getHostedInstrumentHistorySnapshot(symbol: string, rangeLa
 
 export async function buildHostedMarketIndicesSnapshot() {
   return buildMarketIndicesSnapshot({
-    fetchQuote: fetchHostedQuoteSnapshot,
+    fetchQuote: fetchQuoteSnapshot,
   });
 }
 
 export function buildHostedMarketQuoteSnapshot(state: MarketQuoteState, dependencies: Partial<MarketQuoteSnapshotDependencies> = {}) {
   return buildMarketQuoteSnapshot(state, {
-    fetchQuote: fetchHostedQuoteSnapshot,
+    fetchQuote: fetchQuoteSnapshot,
     ...dependencies,
   });
 }
@@ -137,60 +95,4 @@ export function buildHostedUnavailableMarketQuoteSnapshot(
   reason: string,
 ) {
   return buildUnavailableMarketQuoteSnapshot(state, reason);
-}
-
-async function fetchHostedQuoteSnapshot(symbol: string) {
-  const result = await wrapProvider("yahoo", () => getQuote(symbol));
-  if (result.status === "unavailable") return { status: "unavailable" as const, reason: result.reason };
-  if (
-    result.stale ||
-    !Number.isFinite(result.data.price) ||
-    result.data.price <= 0 ||
-    isZeroFilledQuote(result.data)
-  ) {
-    return { status: "unavailable" as const, reason: "provider returned stale or invalid market data", dataAsOf: result.data.asOf, fetchedAt: result.timestamp };
-  }
-  const freshness = buildFreshnessStamp({
-    asOf: result.data.asOf,
-    cached: result.cached,
-    stale: result.stale,
-    cachedAt: result.timestamp,
-    venue: quoteVenue(result.data),
-  });
-  if (freshness.isStaleForSession) {
-    return { status: "unavailable" as const, reason: "provider returned stale market data", dataAsOf: result.data.asOf, fetchedAt: result.timestamp };
-  }
-  return {
-    status: "ok" as const,
-    name: result.data.name,
-    price: result.data.price,
-    change: result.data.change,
-    changePercent: result.data.changePercent,
-    volume: result.data.volume,
-    high: result.data.high,
-    low: result.data.low,
-    previousClose: result.data.previousClose,
-    week52High: result.data.week52High,
-    week52Low: result.data.week52Low,
-    marketCap: result.data.marketCap,
-    fetchedAt: result.timestamp,
-    dataAsOf: freshness.providerDataAt,
-    marketTime: freshness.marketTime,
-    marketState: result.data.marketState,
-    exchangeTimezone: result.data.exchangeTimezone,
-    regularSession: result.data.regularSession,
-    extendedPrice: result.data.extendedPrice,
-    extendedChange: result.data.extendedChange,
-    extendedChangePercent: result.data.extendedChangePercent,
-    extendedAsOf: result.data.extendedAsOf,
-    stale: false as const,
-    currency: result.data.currency ?? null,
-    rawCurrency: result.data.rawCurrency,
-  };
-}
-
-function historySource(provider: string | undefined) {
-  if (provider === "yahoo") return "Yahoo Finance" as const;
-  if (provider === "lse") return "London Strategic Edge" as const;
-  return null;
 }
