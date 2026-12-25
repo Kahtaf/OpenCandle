@@ -167,6 +167,26 @@ describe("Settings model section", () => {
     expect(saveButton()?.getAttribute("aria-busy")).toBe("true");
   });
 
+  it.each([
+    ["the replaced key leaves the model setup unchanged", READY_SETUP],
+    [
+      "a second key is rejected with the same message",
+      { ...READY_SETUP, error: "Key was rejected by OpenAI." },
+    ],
+  ])("ends the pending state when %s", (_case, modelSetup) => {
+    renderSection({ modelSetup });
+    chooseProvider("OpenAI");
+    setValue(keyInput() as HTMLInputElement, "sk-next");
+    click(saveButton());
+    expect(saveButton()?.disabled).toBe(true);
+
+    // The server's answer: a new message carrying the same values.
+    renderSection({ modelSetup: structuredClone(modelSetup) });
+
+    expect(saveButton()?.disabled).toBe(false);
+    expect(saveButton()?.textContent).toBe("Save key");
+  });
+
   it("reports a rejected key in the inline error band rather than a toast", () => {
     renderSection({
       modelSetup: {

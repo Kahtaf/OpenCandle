@@ -27,6 +27,7 @@ vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
   };
 });
 
+import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
 import { webSentimentTool } from "../../../src/tools/sentiment/web-sentiment.js";
 
@@ -57,6 +58,16 @@ afterEach(() => {
 });
 
 describe("get_web_sentiment tool", () => {
+  it("offers key setup when the search fails on a rejected key", async () => {
+    mockedSearchWeb.mockRejectedValue(new ProviderCredentialError("brave", "stale", 401));
+
+    const result = await webSentimentTool.execute("t", { query: "AAPL" });
+
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining("[OPENCANDLE_CREDENTIAL_REQUIRED provider=brave reason=stale"),
+    });
+  });
+
   it("returns scored results", async () => {
     const providerResult: ProviderResult<WebSearchEnvelope> = {
       status: "ok",
@@ -72,6 +83,22 @@ describe("get_web_sentiment tool", () => {
     expect(result.content[0].text).toContain("Positive drivers");
     expect(result.details.insight.sampleSize).toBe(1);
     expect(result.details.insight.notableClaims[0]).toContain("Apple Earnings Beat");
+  });
+
+  it("warns when results come from an expired cache entry", async () => {
+    mockedSearchWeb.mockResolvedValue({
+      status: "ok",
+      data: successEnvelope,
+      timestamp: "2026-04-11T08:00:00.000Z",
+      stale: true,
+    });
+
+    const result = await webSentimentTool.execute("call-stale", { query: "AAPL" });
+
+    expect(result.content[0].text).toContain("⚠ Stale data (cached at 2026-04-11T08:00:00.000Z)");
+    expect(result.details.insight.caveats).toContain(
+      "Stale data cached at 2026-04-11T08:00:00.000Z.",
+    );
   });
 
   it("handles unavailable provider", async () => {

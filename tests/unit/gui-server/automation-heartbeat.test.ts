@@ -25,15 +25,15 @@ describe("GUI automation heartbeat policy", () => {
     });
     const runner = createAutomationHeartbeatRunner(run);
 
-    const first = runner(false);
-    const second = await runner(true);
+    const first = runner();
+    const second = await runner();
 
     expect(second).toBe(false);
     expect(run).toHaveBeenCalledTimes(1);
 
     releaseRun?.();
     await expect(first).resolves.toBe(true);
-    const third = runner(true);
+    const third = runner();
     releaseRun?.();
 
     await expect(third).resolves.toBe(true);
@@ -71,7 +71,6 @@ describe("GUI automation heartbeat policy", () => {
       ownerId: "gui:session-1",
       ownerKind: "writer",
       ttlSeconds: 120,
-      checkAlerts: true,
     });
     expect(setIntervalFn).toHaveBeenCalledWith(expect.any(Function), 60_000);
 
@@ -102,5 +101,40 @@ describe("GUI automation heartbeat policy", () => {
     );
 
     expect(db.close).toHaveBeenCalledOnce();
+  });
+
+  it("warns and keeps the schedule when the state database cannot be opened", async () => {
+    const warn = vi.fn();
+    const runHeartbeat = vi.fn(async () => {});
+    const db = { close: vi.fn() };
+    let intervalCallback: (() => void) | null = null;
+    const initDatabase = vi
+      .fn(() => db)
+      .mockImplementationOnce(() => {
+        throw new Error("State database uses newer OpenCandle schema version 999");
+      });
+    const heartbeat = createLocalAutomationHeartbeat({
+      role: "writer",
+      getSessionId: () => "session-1",
+      intervalMs: 5_000,
+      initDatabase: initDatabase as never,
+      runHeartbeat: runHeartbeat as never,
+      setIntervalFn: (callback) => {
+        intervalCallback = callback;
+        return {} as ReturnType<typeof setInterval>;
+      },
+      warn,
+    });
+
+    // An escaped error here is an unhandled rejection, which exits the server.
+    heartbeat.start();
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        "Local automation heartbeat failed: State database uses newer OpenCandle schema version 999",
+      ),
+    );
+
+    intervalCallback?.();
+    await vi.waitFor(() => expect(runHeartbeat).toHaveBeenCalledOnce());
   });
 });

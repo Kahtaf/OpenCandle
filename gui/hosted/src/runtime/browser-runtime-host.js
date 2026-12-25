@@ -484,6 +484,11 @@ class BrowserRuntimeHost {
         // Keep the request registered until the runtime settles its Stop so
         // its final checkpoint can still be acknowledged and saved.
         pending.cancelled = true;
+        // No answer is coming for an open question, so bound the wait again.
+        if (pending.openQuestions.size > 0) {
+          pending.openQuestions.clear();
+          refreshStreamInactivityTimer(pending);
+        }
       } else {
         globalThis.clearTimeout(pending?.timer ?? timer);
         this.pendingRequests.delete(requestId);
@@ -508,6 +513,7 @@ class BrowserRuntimeHost {
         timer,
         timeoutMs,
         onTimeout,
+        openQuestions: new Set(),
         signal: options.signal,
         abort,
         blocksUpdate: true,
@@ -866,6 +872,11 @@ class BrowserRuntimeHost {
         for (const subscriber of this.subscribers) subscriber(message.event);
       }
       if (pending.cancelled) return;
+      if (message.event.type === "ask_user.prompt") {
+        pending.openQuestions.add(message.event.prompt?.id);
+      } else if (message.event.type === "ask_user.resolved") {
+        pending.openQuestions.delete(message.event.prompt?.id);
+      }
       if (message.event.type === "run.started") {
         for (const subscriber of this.subscribers) subscriber({ type: "invalidate" });
       }
@@ -1270,7 +1281,10 @@ function refreshStreamInactivityTimer(pending) {
     typeof pending.onTimeout !== "function"
   ) return;
   globalThis.clearTimeout(pending.timer);
-  pending.timer = globalThis.setTimeout(pending.onTimeout, pending.timeoutMs);
+  // A run waiting for the user's answer is silent by design, not stalled.
+  pending.timer = pending.openQuestions?.size
+    ? null
+    : globalThis.setTimeout(pending.onTimeout, pending.timeoutMs);
 }
 
 async function repopulateServiceWorkerShell() {

@@ -24,7 +24,6 @@ describe("chat event reducer", () => {
     expect(state.messages).toHaveLength(1);
     expect(state.messages[0]).toMatchObject({ id: "m1", text: "NVDA", status: "completed" });
     expect([...state.runs.values()].find((run) => run.id === "r1")?.status).toBe("completed");
-    expect(state.gaps).toEqual([]);
   });
 
   it("ignores duplicate sequence numbers so tool cards are not repeated", () => {

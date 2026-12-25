@@ -7,12 +7,9 @@ import { useRuntimeTransport } from "../runtime/runtime-transport-context.js";
 const EMPTY_DASHBOARD = {
   knownSymbols: [],
   watchlist: [],
-  activeAnalyses: [],
-  recentResearch: [],
   dataQuality: { softGaps: [], hardSkips: [] },
 };
 
-const EMPTY_CATALOG = { tools: [], workflows: [], providers: [] };
 const EMPTY_MODEL_SETUP = { requirement: "unknown", providers: [], availableModels: [] };
 const GLOBAL_GUI_COMMANDS = new Set([
   "model.setup.refresh",
@@ -603,7 +600,9 @@ export function useGuiConnection() {
               );
               setAskUserPrompts(message.askUserPrompts || []);
               startTransition(() => {
-                setCatalog(message.catalog || EMPTY_CATALOG);
+                // A status without a catalog (hosted offline and ownership
+                // notices) says nothing about it, so the known one stays.
+                if (message.catalog) setCatalog(message.catalog);
                 setModelSetup(message.modelSetup || EMPTY_MODEL_SETUP);
               });
             } else if (message.type === "catalog") {

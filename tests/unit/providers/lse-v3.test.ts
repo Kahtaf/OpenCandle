@@ -85,7 +85,18 @@ describe("LSE v3 compatibility", () => {
     expect(rows[0]).toMatchObject({ ts: "2026-11-10T09:00:00Z", close: 348.8, volume: 12797617 });
   });
 
+  it.each(["7203.T", "BMW.F", "SHOP.V"])(
+    "refuses the foreign listing %s instead of asking for a US share class",
+    async (symbol) => {
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      vi.stubGlobal("fetch", fetch);
+      await expect(getLseCandles(symbol, "1d", opts)).rejects.toThrow("does not support");
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
+    ["BRK.B", "us_stocks", "BRK.B"],
     ["VOD.L", "uk_stocks", "VOD"],
     ["VOD.UK", "uk_stocks", "VOD"],
     ["RY.TO", "ca_stocks", "RY"],

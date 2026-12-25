@@ -16,14 +16,17 @@ import {
   type InvokeToolResult,
   invokeToolFromUi as invokeToolFromUiShared,
 } from "../shared/invoke-tool-from-ui.js";
-import type { LocalSessionCoordinator } from "./local-session-coordinator.js";
+import {
+  createLocalSessionCoordinator,
+  type LocalSessionCoordinator,
+} from "./local-session-coordinator.js";
 import { buildToolInvokeAckMessage } from "./tool-invoke-ack.js";
 import {
   acquireWriterLock,
   readWriterLock,
-  refreshWriterLock,
   releaseWriterLock,
   shouldBlockFailedCoordinatorAction,
+  startWriterLockHeartbeat,
   writerLockScopeForSession,
 } from "./writer-lock.js";
 
@@ -73,7 +76,7 @@ export function createToolInvokeController({
   resolveSessionManager,
   broadcastSessionSnapshot,
   broadcastSessions,
-  localSessionCoordinator,
+  localSessionCoordinator = createLocalSessionCoordinator(),
   localCoordinatorEndpoint,
   localCoordinatorSecret,
   syncWriterLockScope,
@@ -108,20 +111,18 @@ export function createToolInvokeController({
         options.recordTranscript,
       );
       if (proxied) return proxied;
-      if (options.actionId && hasAcceptedSessionAction(runSessionManager, options.actionId)) {
-        throw new Error("OpenCandle already accepted this action in the active session.");
-      }
-      if (options.actionId && hasPendingSessionAction(runSessionManager, options.actionId)) {
-        throw new Error("OpenCandle is reconnecting to this session.");
-      }
-      if (options.actionId && shouldBlockFailedCoordinatorAction(runSessionManager)) {
-        throw new Error("OpenCandle is reconnecting to this session.");
-      }
     }
     if (options.actionId && hasAcceptedSessionAction(runSessionManager, options.actionId)) {
       throw new Error("OpenCandle already accepted this action in the active session.");
     }
     if (options.actionId && hasPendingSessionAction(runSessionManager, options.actionId)) {
+      throw new Error("OpenCandle is reconnecting to this session.");
+    }
+    if (
+      shouldProxyToolInvoke &&
+      options.actionId &&
+      shouldBlockFailedCoordinatorAction(runSessionManager)
+    ) {
       throw new Error("OpenCandle is reconnecting to this session.");
     }
     let acquiredLockScope = "";
@@ -141,7 +142,7 @@ export function createToolInvokeController({
         throw new Error("OpenCandle is reconnecting to this session.");
       }
       acquiredLockScope = lockScope;
-      lockHeartbeat = setInterval(() => refreshWriterLock(lockScope), 5000);
+      lockHeartbeat = startWriterLockHeartbeat(lockScope);
     }
 
     try {
@@ -155,7 +156,7 @@ export function createToolInvokeController({
       };
       let result: InvokeToolResult;
       try {
-        result = await invokeTool(runSessionManager, tool, args, "ui", {
+        result = await invokeTool(runSessionManager, tool, args, {
           askUserHandler:
             runSessionId && askUserHandlerForSessionId
               ? askUserHandlerForSessionId(runSessionId)
@@ -198,27 +199,15 @@ export function createToolInvokeController({
       if (!actionId.trim()) throw new Error("actionId is required");
       const recordTranscript = data.recordTranscript === false ? false : undefined;
       const invoke = () =>
-        handleToolInvoke(toolName, requestArgs(data.args), sessionId, {
+        handleToolInvoke(toolName, asRecord(data.args), sessionId, {
           actionId,
           allowProxy,
           recordTranscript,
         });
-      const actionResult = localSessionCoordinator
-        ? await localSessionCoordinator.runSessionAction(
-            {
-              sessionId,
-              actionId,
-              actionType: "tool.invoke",
-              payload: {
-                toolName,
-                args: requestArgs(data.args),
-                ...(recordTranscript === false ? { recordTranscript: false } : {}),
-              },
-              source: "browser",
-            },
-            invoke,
-          )
-        : await invoke().then((result) => ({ ok: true as const, duplicate: false, result }));
+      const actionResult = await localSessionCoordinator.runSessionAction(
+        { sessionId, actionId, actionType: "tool.invoke" },
+        invoke,
+      );
       if (!actionResult.ok) throw new Error(actionResult.message);
       const result = actionResult.result;
       if (requestId) {
@@ -340,15 +329,10 @@ async function resolveToolInvokeSessionManager(
   return resolved;
 }
 
-function requestArgs(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-}
-
 export async function invokeToolFromUi(
   sessionManager: SessionManager,
   tool: AgentTool<TSchema, unknown>,
   args: Record<string, unknown>,
-  source: "ui" | "background" = "ui",
   options: {
     askUserHandler?: AskUserHandler;
     recordTranscript?: boolean;
@@ -359,10 +343,9 @@ export async function invokeToolFromUi(
     sessionManager,
     wrapWithDefaults(tool, getDefaults(tool.name)),
     args,
-    source,
     {
       ...options,
-      toolResultDetails: (result) => stateChangeDetails(tool.name, args, result.details, source),
+      toolResultDetails: (result) => stateChangeDetails(tool.name, args, result.details),
     },
   );
 }
@@ -371,7 +354,6 @@ function stateChangeDetails(
   toolName: string,
   args: Record<string, unknown>,
   value: unknown,
-  source: "ui" | "background",
 ): { stateChange: Record<string, unknown> } | Record<string, never> {
   const mapping = marketStateToolMapping(toolName, args);
   if (mapping == null) return {};
@@ -379,7 +361,7 @@ function stateChangeDetails(
   const valueRecord = asRecord(value);
   return {
     stateChange: {
-      source,
+      source: "ui",
       domain: mapping.domain,
       action: typeof args.action === "string" ? args.action : "invoke",
       targetType: mapping.targetType,
@@ -416,20 +398,17 @@ function marketStateToolMapping(
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-function numericField(record: Record<string, unknown> | null, key: string): number | undefined {
-  const value = record?.[key];
+function numericField(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
   return typeof value === "number" ? value : undefined;
 }
 
-function numericArrayField(
-  record: Record<string, unknown> | null,
-  key: string,
-): number[] | undefined {
-  const value = record?.[key];
+function numericArrayField(record: Record<string, unknown>, key: string): number[] | undefined {
+  const value = record[key];
   if (!Array.isArray(value)) return undefined;
   const numbers = value.filter((item): item is number => typeof item === "number");
   return numbers.length > 0 ? numbers : undefined;

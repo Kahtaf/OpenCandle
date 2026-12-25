@@ -19,13 +19,13 @@
 //   node scripts/coverage-merge.mjs [--root <path>] [--relay <path>] [--browser <path>] [--out <dir>] [--repo-root <path>]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, relative, resolve } from "node:path";
 
 import { createCoverageMap } from "@vitest/istanbul-lib-coverage";
 import { create, createContext } from "@vitest/istanbul-lib-report";
 
 import { takeValue } from "./coverage-report.mjs";
+import { isMainModule } from "./test-gate.mjs";
 
 // Relay sources are fixed so a config change that drops one is a loud failure
 // rather than a silently smaller denominator.
@@ -119,10 +119,6 @@ export function verifyRelayCoverage(map, { repoRoot = process.cwd() } = {}) {
 
   for (const relPath of RELAY_SOURCE_FILES) {
     const absPath = resolve(rootAbs, relPath);
-    const relativePath = relative(rootAbs, absPath);
-    if (relativePath.startsWith("..") || isAbsolute(relativePath)) {
-      throw new Error(`relay source escapes the repo: ${relPath}`);
-    }
     const coverageKey = byResolvedPath.get(absPath);
     if (!coverageKey) {
       throw new Error(`relay coverage is missing expected relay source: ${relPath}`);
@@ -317,7 +313,7 @@ export function runCoverageMerge({
 } = {}) {
   const { merged, verdict, browser } = mergeLanes({ rootPath, relayPath, browserPath, repoRoot });
   writeMergedReports(merged, {
-    dir: isAbsolute(outDir) ? outDir : resolve(repoRoot, outDir),
+    dir: resolve(repoRoot, outDir),
     repoRoot,
   });
   return { verdict, browser, totals: merged.getCoverageSummary().toJSON() };
@@ -392,7 +388,6 @@ function main() {
   }
 }
 
-const invokedPath = process.argv[1] ? fileURLToPath(import.meta.url) === process.argv[1] : false;
-if (invokedPath || process.argv[1]?.endsWith("coverage-merge.mjs")) {
+if (isMainModule(import.meta.url)) {
   main();
 }

@@ -296,6 +296,58 @@ describe("MarketStatePage rendering", () => {
     expect(html).toContain("Remove from watchlist");
   });
 
+  it("states an inspected position's average cost in the currency it was paid in", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(WatchlistPage, {
+        loading: false,
+        state: {
+          watchlists: [{ id: 1, name: "Default", isDefault: true }],
+          watchlist: [{ id: 10, watchlistId: 1, instrumentId: 4, symbol: "SAP.DE" }],
+          alerts: [],
+          alertEvents: [],
+          instruments: [],
+          portfolio: [
+            {
+              id: 7,
+              portfolioId: 1,
+              instrumentId: 4,
+              symbol: "SAP.DE",
+              quantity: 10,
+              avgCost: 100,
+              currency: "EUR",
+            },
+          ],
+          quoteSnapshot: {
+            watchlistQuotes: [],
+            portfolioQuotes: [
+              {
+                lotId: 7,
+                symbol: "SAP.DE",
+                status: "ok",
+                quoteCurrency: "EUR",
+                reportingCurrency: "USD",
+                marketValue: 1320,
+                totalCost: 1100,
+                pnl: 220,
+                includedInTotals: true,
+              },
+            ],
+          },
+        },
+        filter: "",
+        setFilter: () => undefined,
+        readOnly: false,
+        openPanel: () => undefined,
+        invokeTool: () => undefined,
+        navigate: () => undefined,
+        renderPageHeader: () => null,
+      }),
+    );
+
+    expect(html.replace(/<[^>]*>|<!-- -->/g, "")).toContain("10 shares @ EUR 100.00");
+    expect(html).toContain("$1,320.00");
+  });
+
   it("marks no watchlist row as selected while the detail rail is not on screen", () => {
     // The desktop table renders from sm, but the rail only appears at xl. Below
     // that breakpoint nothing is showing the fallback row, so claiming it as the
@@ -864,6 +916,23 @@ describe("MarketStatePage rendering", () => {
     ).toBe(false);
   });
 
+  it.each([
+    ["create_price_above", "0", false],
+    ["create_price_below", "-5", false],
+    ["create_price_below", "0.0001", true],
+    ["create_percent_move_up", "0", false],
+    ["create_volume_spike", "0", false],
+    ["create_volume_spike", "", true],
+    ["create_rsi_below", "0", true],
+  ])("matches the server's threshold floor for %s at '%s'", (condition, threshold, valid) => {
+    expect(
+      isAlertDraftValid(
+        { condition, threshold, period: "14" },
+        alertConditionFormFields(condition),
+      ),
+    ).toBe(valid);
+  });
+
   it("renders a focused watchlist rename form", () => {
     const html = renderToStaticMarkup(
       React.createElement(WatchlistRenameForm, {
@@ -1018,7 +1087,7 @@ describe("MarketStatePage rendering", () => {
               startedAt: "2026-07-05T22:00:00.000Z",
               completedAt: "2026-07-05T22:05:31.730Z",
               summaryJson: {
-                text: "**Daily Watchlist Report**\n\nGenerated at 2026-07-05T22:05:31.730Z\n\nTarget watchlist: Default",
+                text: "**Daily Watchlist Report**\n\nGenerated at 2026-07-05T22:05:31.730Z\n\nTarget watchlist: Default growth",
               },
             },
           ],
@@ -1042,8 +1111,8 @@ describe("MarketStatePage rendering", () => {
     expect(html).toContain("<strong>Daily Watchlist Report</strong>");
     expect(html).not.toContain("**Daily Watchlist Report**");
     expect(html).not.toContain("2026-07-05T22:05:31.730Z");
-    expect(html).not.toContain("Target watchlist: Default");
-    expect(html).toContain("Target watchlist: My watchlist");
+    // The name the Watchlists tab shows for the same list.
+    expect(html).toContain("Target watchlist: Default growth");
     expect(html).toContain("Jul 5, 10:05 PM");
     expect(html).toContain("Done");
     expect(html).toContain('data-slot="notification-message"');

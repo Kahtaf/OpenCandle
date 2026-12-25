@@ -1,7 +1,21 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { extractRunSources } from "../../../gui/web/src/features/chat/run-sources.js";
 import { ToolResultCard } from "../../../gui/web/src/features/renderers/ToolResultCard.jsx";
+
+const webRecord = {
+  id: "web-1",
+  source: "web",
+  sourceId: "web-1",
+  url: "https://example.com/article",
+  title: "Apple beats estimates",
+  text: "Shares rose after earnings.",
+  author: "Example",
+  publishedAt: new Date(Date.now() - 50 * 3_600_000).toISOString(),
+  sentiment: { score: 0.4, confidence: 0.8, method: "keyword", tickers: ["AAPL"] },
+  metadata: {},
+};
 
 describe("sentiment insight GUI rendering", () => {
   it("distinguishes full scoring sample from representative evidence preview", () => {
@@ -86,6 +100,55 @@ describe("sentiment insight GUI rendering", () => {
     expect(html).toContain(
       "Representative evidence preview: 2 shown from 8 scored records (14 total records).",
     );
+  });
+
+  it("shows the hosted summary text, not its source availability flags as scores", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ToolResultCard, {
+        message: {
+          role: "tool",
+          toolName: "get_sentiment_summary",
+          content: [{ type: "text", text: "Hosted evidence. Warning: Finnhub was unavailable." }],
+          details: {
+            query: "AAPL",
+            warnings: ["Finnhub was unavailable."],
+            sources: { web: true, finnhub: false, price: true },
+          },
+        },
+      }),
+    );
+
+    const card = html.split("<details")[0];
+    expect(card).toContain("Hosted evidence. Warning: Finnhub was unavailable.");
+    expect(card).not.toContain(">finnhub<");
+  });
+
+  it("dates web sentiment articles from the record's publication time", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ToolResultCard, {
+        message: {
+          role: "tool",
+          toolName: "get_web_sentiment",
+          content: [{ type: "text", text: "Web sentiment output" }],
+          details: { fresh: [webRecord], trend: null, divergence: null, warnings: [] },
+        },
+      }),
+    );
+
+    expect(html).toContain("2d ago");
+  });
+
+  it("carries a web record's text and publication time into the run's source list", () => {
+    expect(
+      extractRunSources({
+        steps: [{ name: "get_web_sentiment", result: { details: { fresh: [webRecord] } } }],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        snippet: "Shares rose after earnings.",
+        published: webRecord.publishedAt,
+      }),
+    ]);
   });
 
   it("renders sentiment summary insights without legacy score fields", () => {

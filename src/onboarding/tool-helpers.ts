@@ -93,6 +93,16 @@ export async function withCredentialCheck<T>(
     return buildCredentialRequiredResult(providerId, "missing");
   }
 
+  return withRejectedCredentialResult(fn);
+}
+
+/**
+ * The catch half of `withCredentialCheck`, for tools that also work without a
+ * key: a key the provider rejects still becomes the tagged setup result.
+ */
+export async function withRejectedCredentialResult<T>(
+  fn: () => Promise<AgentToolResult<T>>,
+): Promise<AgentToolResult<T> | AgentToolResult<CredentialRequiredDetails>> {
   try {
     return await fn();
   } catch (error) {

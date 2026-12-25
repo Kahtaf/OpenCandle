@@ -418,6 +418,44 @@ describe("browser runtime host", () => {
     expect(write).toHaveBeenLastCalledWith(expect.stringContaining('"type":"cancel"'));
   });
 
+  it("keeps a run open while the user answers its question, then resumes the deadline", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", { onLine: true });
+    const { host, send, reader, requestId } = await startStream();
+    const prompt = { id: "ask-user-1", sessionId: "session-1", question: "Which ticker?" };
+    send({ type: "ask_user.prompt", prompt });
+    await expect(reader.read()).resolves.toMatchObject({ done: false });
+    // A tool running beside the question must not restart the deadline.
+    send({ type: "tool.started" });
+    await expect(reader.read()).resolves.toMatchObject({ done: false });
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(host.pendingRequests.has(requestId)).toBe(true);
+
+    send({ type: "ask_user.resolved", prompt: { ...prompt, status: "answered" } });
+    await expect(reader.read()).resolves.toMatchObject({ done: false });
+    await vi.advanceTimersByTimeAsync(21);
+    await expect(reader.read()).rejects.toThrow("timed out");
+  });
+
+  it("still bounds a run that is stopped while its question is open", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", { onLine: true });
+    const controller = new AbortController();
+    const { host, send, reader, requestId } = await startStream(controller.signal);
+    const notify = vi.fn();
+    host.subscribe(notify);
+    send({ type: "ask_user.prompt", prompt: { id: "ask-user-1", sessionId: "session-1" } });
+    await expect(reader.read()).resolves.toMatchObject({ done: false });
+
+    controller.abort();
+    await expect(reader.read()).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(21);
+
+    expect(host.pendingRequests.has(requestId)).toBe(false);
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
   it.each([false, true])(
     "preserves newer data when a stopped run settles (checkpoint failure: %s)",
     async (checkpointFailure) => {
@@ -1593,6 +1631,31 @@ describe("browser runtime host", () => {
     expect(host.relayUrl).toBe("");
   });
 });
+
+async function startStream(signal?: AbortSignal) {
+  const host = createBrowserRuntimeHost({
+    storage: memoryStorage(),
+    sessionStorage: memoryStorage(),
+    dataStore: {},
+  });
+  host.processWriter = { write: vi.fn(async () => {}) };
+  host.runtimeEpoch = "0123456789abcdef0123456789abcdef";
+  host.bootPromise = Promise.resolve();
+  const response = await host.streamRequest("chat", {}, { timeoutMs: 20, signal });
+  const requestId = [...host.pendingRequests.keys()][0];
+  return {
+    host,
+    requestId,
+    reader: response.body.getReader(),
+    send: (event: Record<string, unknown>) =>
+      host.handleRuntimeMessage({
+        type: "stream-event",
+        requestId,
+        runtimeEpoch: host.runtimeEpoch,
+        event,
+      }),
+  };
+}
 
 function memoryStorage() {
   const values = new Map<string, string>();

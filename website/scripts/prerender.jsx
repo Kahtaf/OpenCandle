@@ -1,7 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, normalize, posix, relative, resolve } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Badge, Button, Card, OpenCandleLogo } from "@opencandle/ui";
+import { Button, Card, OpenCandleLogo } from "@opencandle/ui";
 import matter from "gray-matter";
 import {
   Archive,
@@ -25,6 +26,7 @@ import {
   Menu,
   MessageCircle,
   Mic,
+  Monitor,
   MoreHorizontal,
   Palette,
   PanelLeft,
@@ -35,6 +37,7 @@ import {
   Share2,
   SlidersHorizontal,
   SquarePen,
+  Terminal,
   ThumbsDown,
   ThumbsUp,
   Volume2,
@@ -143,9 +146,6 @@ const legacyRedirects = [
 ];
 
 const sourceToOutput = new Map(sourcePages.map((page) => [page.source, page.output]));
-const basenameToOutput = new Map(
-  sourcePages.map((page) => [page.source.split("/").at(-1), page.output]),
-);
 
 let sitePages = sourcePages;
 let manifestEntry = null;
@@ -156,10 +156,7 @@ function absoluteUrl(path) {
 }
 
 function relativeHref(targetOutput, fromOutput) {
-  if (!fromOutput) return targetOutput;
-  const fromDir = dirname(fromOutput);
-  const target = relative(fromDir, targetOutput).replaceAll("\\", "/");
-  return target === "" ? "." : target;
+  return relative(dirname(fromOutput), targetOutput).replaceAll("\\", "/");
 }
 
 function rootPrefix(output) {
@@ -173,27 +170,14 @@ function homeHref(output) {
   return prefix === "" ? "./" : prefix;
 }
 
-function resolveDocPath(rawPath, page) {
-  if (rawPath === "./AGENTS.md" || rawPath === "AGENTS.md" || rawPath.endsWith("/AGENTS.md")) {
-    return "AGENTS.md";
-  }
-
-  const pageDir = page.source.includes("/") ? page.source.split("/").slice(0, -1).join("/") : "";
-  if (rawPath.startsWith("./") || rawPath.startsWith("../")) {
-    return normalize(posix.join(pageDir, rawPath)).replaceAll("\\", "/");
-  }
-  return rawPath;
-}
-
 function rewriteLocalHref(href, page, mode) {
   if (/^(https?:|mailto:|#)/.test(href)) return href;
 
   const [rawPath, rawHash] = href.split("#");
   if (!rawPath) return href;
 
-  const normalizedPath = resolveDocPath(rawPath, page);
-  const basename = normalizedPath.split("/").at(-1);
-  const mappedOutput = sourceToOutput.get(normalizedPath) ?? basenameToOutput.get(basename);
+  const normalizedPath = posix.join(posix.dirname(page.source), rawPath);
+  const mappedOutput = sourceToOutput.get(normalizedPath);
   const hash = rawHash ? `#${rawHash}` : "";
 
   if (mappedOutput) {
@@ -233,23 +217,6 @@ function jsonLd(data) {
   );
 }
 
-function createSlugger() {
-  const seen = new Map();
-  return (value) => {
-    const base =
-      value
-        .toLowerCase()
-        .replace(/`([^`]+)`/g, "$1")
-        .replace(/<[^>]+>/g, "")
-        .replace(/[^a-z0-9\s-]/g, "")
-        .trim()
-        .replace(/\s+/g, "-") || "section";
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    return count === 0 ? base : `${base}-${count}`;
-  };
-}
-
 function rewriteLinksPlugin(page) {
   return (tree) => {
     visit(tree, ["link", "image"], (node) => {
@@ -260,16 +227,14 @@ function rewriteLinksPlugin(page) {
   };
 }
 
+// Runs after rehypeSlug, which gives every heading its id.
 function collectHeadingsPlugin(headings) {
   return (tree) => {
-    const slug = createSlugger();
-    visit(tree, "heading", (node) => {
+    visit(tree, "element", (node) => {
+      if (!/^h[1-6]$/.test(node.tagName)) return;
       const text = mdastToString(node).trim();
       if (!text) return;
-      const id = slug(text);
-      node.data ??= {};
-      node.data.hProperties = { ...(node.data.hProperties ?? {}), id };
-      headings.push({ level: node.depth, text, id });
+      headings.push({ level: Number(node.tagName[1]), text, id: node.properties.id });
     });
   };
 }
@@ -291,10 +256,10 @@ async function renderMarkdown(body, page) {
     .use(remarkParse)
     .use(remarkGfm)
     .use(rewriteLinksPlugin, page)
-    .use(collectHeadingsPlugin, headings)
     .use(remarkRehype)
     .use(enableTaskListCheckboxes)
     .use(rehypeSlug)
+    .use(collectHeadingsPlugin, headings)
     .use(rehypeAutolinkHeadings, { behavior: "wrap" })
     .use(rehypeStringify)
     .process(body);
@@ -321,7 +286,7 @@ function assetTags(output) {
   return [...cssTags, <script key="entry" type="module" src={`${prefix}${manifestEntry.file}`} />];
 }
 
-function sharedHeadTags({ title, description, canonicalUrl, image = socialImage }) {
+function sharedHeadTags({ title, description, canonicalUrl }) {
   return (
     <>
       <link rel="canonical" href={canonicalUrl} />
@@ -330,14 +295,14 @@ function sharedHeadTags({ title, description, canonicalUrl, image = socialImage 
       <meta property="og:title" content={title} />
       <meta property="og:description" content={description} />
       <meta property="og:url" content={canonicalUrl} />
-      <meta property="og:image" content={image} />
+      <meta property="og:image" content={socialImage} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
       <meta property="og:image:alt" content={socialImageAlt} />
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:title" content={title} />
       <meta name="twitter:description" content={description} />
-      <meta name="twitter:image" content={image} />
+      <meta name="twitter:image" content={socialImage} />
       <meta name="twitter:image:alt" content={socialImageAlt} />
       <link
         rel="alternate"
@@ -394,7 +359,7 @@ function SiteHeader({ output = "index.html" }) {
           aria-label="Open navigation"
           data-drawer-open=""
         >
-          <MenuIcon />
+          <Menu />
         </Button>
         <a
           className="flex items-center gap-2 rounded-md font-semibold text-sm tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -497,126 +462,6 @@ function SiteFooter({ output = "index.html" }) {
   );
 }
 
-// Inline copies of the lucide icons the GUI shell uses (Menu, PanelLeft,
-// PanelLeftOpen) so the static site does not need the lucide-react dependency.
-function LucideIcon({ children, className }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-      className={className}
-    >
-      {children}
-    </svg>
-  );
-}
-
-function MenuIcon() {
-  return (
-    <LucideIcon>
-      <line x1="4" x2="20" y1="6" y2="6" />
-      <line x1="4" x2="20" y1="12" y2="12" />
-      <line x1="4" x2="20" y1="18" y2="18" />
-    </LucideIcon>
-  );
-}
-
-function PortfolioIcon() {
-  return (
-    <LucideIcon className="evidence-source-logo">
-      <rect x="3" y="7" width="18" height="13" rx="2" />
-      <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-      <path d="M3 12h18" />
-      <path d="M12 12v3" />
-    </LucideIcon>
-  );
-}
-
-function BrowserIcon() {
-  return (
-    <LucideIcon>
-      <rect x="3" y="4" width="18" height="14" rx="2" />
-      <path d="M8 21h8" />
-      <path d="M12 18v3" />
-    </LucideIcon>
-  );
-}
-
-function TerminalIcon() {
-  return (
-    <LucideIcon>
-      <path d="m4 17 6-6-6-6" />
-      <path d="M12 19h8" />
-    </LucideIcon>
-  );
-}
-
-function CopyIcon() {
-  return (
-    <LucideIcon>
-      <rect x="9" y="9" width="13" height="13" rx="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-    </LucideIcon>
-  );
-}
-
-// Kept as an inert fallback while the Remotion surface demo is evaluated.
-// Restoring the handcrafted animation only requires rendering this component
-// in place of SurfaceDemo.
-function LegacyCliDemo() {
-  return (
-    <div
-      className="cli-demo"
-      role="img"
-      aria-label="OpenCandle terminal demonstration"
-      data-cli-demo=""
-    >
-      <div className="cli-chrome" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <p>~/research/opencandle</p>
-        <Badge variant="outline">local session</Badge>
-      </div>
-      <div className="cli-screen" aria-hidden="true">
-        <p className="cli-line cli-line-command">
-          <span className="cli-prompt">$</span> npx opencandle@latest
-        </p>
-        <p className="cli-line cli-line-question">
-          <span className="cli-prompt">›</span> Analyze NVDA with filings, options, sentiment, and
-          macro context.
-        </p>
-        <div className="cli-progress">
-          <p className="cli-line">
-            <span className="cli-check">✓</span> Quote and price history{" "}
-            <em>Yahoo Finance · now</em>
-          </p>
-          <p className="cli-line">
-            <span className="cli-check">✓</span> Latest 10-Q and 8-K <em>SEC EDGAR</em>
-          </p>
-          <p className="cli-line">
-            <span className="cli-check">✓</span> Option chain + Greeks <em>local calculation</em>
-          </p>
-          <p className="cli-line">
-            <span className="cli-check">✓</span> Rates and inflation <em>FRED</em>
-          </p>
-        </div>
-        <p className="cli-line cli-answer">
-          Evidence gathered. Writing the answer with sources and visible gaps…
-          <span className="cli-cursor" />
-        </p>
-      </div>
-    </div>
-  );
-}
-
 function SurfaceDemo() {
   return (
     <div className="surface-demo" data-surface-demo="" data-surface-active="gui">
@@ -636,7 +481,7 @@ function SurfaceDemo() {
             tabIndex="0"
             data-surface-tab="gui"
           >
-            <BrowserIcon />
+            <Monitor />
             <span>Browser</span>
           </button>
           <button
@@ -649,7 +494,7 @@ function SurfaceDemo() {
             tabIndex="-1"
             data-surface-tab="tui"
           >
-            <TerminalIcon />
+            <Terminal />
             <span>CLI</span>
           </button>
         </div>
@@ -801,10 +646,7 @@ function DocsShell({ page, children }) {
     <>
       <SiteHeader output={page.output} />
       <div className="mx-auto flex w-full max-w-[1320px]">
-        <aside
-          className="docs-sidebar sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-[260px] shrink-0 border-border border-r bg-background md:block"
-          data-docs-sidebar=""
-        >
+        <aside className="docs-sidebar sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-[260px] shrink-0 border-border border-r bg-background md:block">
           <DocsNav activeOutput={page.output} />
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
@@ -1363,7 +1205,7 @@ function AnswerComparisonTabs() {
   );
 }
 
-function HomePage({ buildDate, version }) {
+function HomePage({ version }) {
   const faqs = [
     {
       question: "What is OpenCandle?",
@@ -1465,7 +1307,6 @@ function HomePage({ buildDate, version }) {
       title={landingTitle}
       description={landingDescription}
       canonicalUrl={siteRoot}
-      markdownUrl={`${siteUrl}/llms-full.txt`}
       output="index.html"
       structuredData={{
         "@context": "https://schema.org",
@@ -1486,7 +1327,6 @@ function HomePage({ buildDate, version }) {
             name: brandName,
             url: siteRoot,
             publisher: { "@id": `${siteUrl}/#organization` },
-            dateModified: buildDate,
           },
           {
             "@type": "SoftwareApplication",
@@ -1527,7 +1367,7 @@ function HomePage({ buildDate, version }) {
                 <span aria-hidden="true">$</span>
                 <code data-surface-command-text="">npx opencandle@latest gui</code>
                 <button type="button" aria-label="Copy install command" data-command-copy="">
-                  <CopyIcon />
+                  <Copy />
                 </button>
               </div>
               <Button
@@ -1545,9 +1385,6 @@ function HomePage({ buildDate, version }) {
           </div>
           <div className="landing-hero-media">
             <SurfaceDemo />
-            <template data-legacy-cli-demo="">
-              <LegacyCliDemo />
-            </template>
           </div>
         </section>
 
@@ -1589,10 +1426,7 @@ function HomePage({ buildDate, version }) {
               </defs>
               <path className="evidence-branch--desktop" d="M500 0 C500 54 100 35 100 112" />
               <path className="evidence-branch--desktop" d="M500 0 C500 50 300 38 300 112" />
-              <path
-                className="evidence-branch--desktop evidence-branch--center"
-                d="M500 0 L500 112"
-              />
+              <path className="evidence-branch--desktop" d="M500 0 L500 112" />
               <path className="evidence-branch--desktop" d="M500 0 C500 50 700 38 700 112" />
               <path className="evidence-branch--desktop" d="M500 0 C500 54 900 35 900 112" />
               <path className="evidence-branch--mobile" d="M500 0 C500 42 250 38 250 112" />
@@ -1616,7 +1450,7 @@ function HomePage({ buildDate, version }) {
                         />
                       ))
                     ) : (
-                      <PortfolioIcon />
+                      <BriefcaseBusiness className="evidence-source-logo" />
                     )}
                   </span>
                   <span>
@@ -1693,7 +1527,7 @@ function HomePage({ buildDate, version }) {
   );
 }
 
-function DocsPage({ page, content, headings, buildDate }) {
+function DocsPage({ page, content, headings }) {
   const canonicalUrl = absoluteUrl(page.output);
   const toc = headings.filter((heading) => heading.level === 2);
   const relatedPages = sitePages
@@ -1711,8 +1545,7 @@ function DocsPage({ page, content, headings, buildDate }) {
         "@type": "TechArticle",
         headline: `${page.title} - ${brandName}`,
         description: page.description,
-        datePublished: buildDate,
-        dateModified: buildDate,
+        dateModified: page.lastUpdated,
         author: {
           "@type": "Person",
           name: "Kahtaf",
@@ -1733,9 +1566,11 @@ function DocsPage({ page, content, headings, buildDate }) {
       <DocsShell page={page}>
         <main className="mx-auto flex w-full max-w-[1100px] gap-12 px-4 py-10 sm:px-6 lg:px-10">
           <article className="min-w-0 max-w-[720px] flex-1">
-            <p className="mb-6 text-muted-foreground text-xs">
-              Last updated <time dateTime={buildDate}>{buildDate}</time>
-            </p>
+            {page.lastUpdated ? (
+              <p className="mb-6 text-muted-foreground text-xs">
+                Last updated <time dateTime={page.lastUpdated}>{page.lastUpdated}</time>
+              </p>
+            ) : null}
             <div
               className="docs-content"
               // biome-ignore lint/security/noDangerouslySetInnerHtml: Markdown is trusted repo-local content rendered during the static build.
@@ -1760,10 +1595,7 @@ function DocsPage({ page, content, headings, buildDate }) {
             ) : null}
           </article>
           {toc.length > 0 ? (
-            <aside
-              className="docs-toc-sidebar hidden w-[200px] shrink-0 bg-background xl:block"
-              data-docs-toc-sidebar=""
-            >
+            <aside className="docs-toc-sidebar hidden w-[200px] shrink-0 bg-background xl:block">
               <div className="sticky top-14 flex flex-col gap-0.5 px-3 py-5">
                 <SectionLabel>On this page</SectionLabel>
                 <nav className="flex flex-col gap-0.5" aria-label="On this page">
@@ -1790,6 +1622,21 @@ function renderDocument(component) {
   return `<!doctype html>${renderToStaticMarkup(component)}`;
 }
 
+// The UTC date of the last commit that changed a page's source. A shallow clone
+// or a missing repository cannot answer that, so those builds show no date.
+function lastUpdatedDate(source) {
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    if (git("rev-parse", "--is-shallow-repository") !== "false") return undefined;
+    const committedAt = git("log", "-1", "--format=%ct", "--", source);
+    return committedAt
+      ? new Date(Number(committedAt) * 1000).toISOString().slice(0, 10)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function loadPages() {
   const loaded = [];
   for (const page of sourcePages) {
@@ -1799,6 +1646,7 @@ async function loadPages() {
     loaded.push({
       ...page,
       body,
+      lastUpdated: lastUpdatedDate(page.source),
       title: parsed.data.title ?? extractTitle(body, page.source),
       description: parsed.data.description ?? "OpenCandle documentation.",
     });
@@ -1843,37 +1691,10 @@ async function copyStaticAssets() {
   await copyFile(join(root, "AGENTS.md"), join(outDir, "AGENTS.md"));
 }
 
-function renderLlmsTxt(pages, buildDate) {
+function renderLlmsTxt(pages) {
   return `# OpenCandle
 
 > Open source financial investigator for quotes, fundamentals, macro data, filings, options, sentiment, and portfolio workflows.
-
-Last updated: ${buildDate}
-
-## Start here
-
-- [Overview](${siteUrl}/docs/index.html)
-- [Ways to run](${siteUrl}/docs/ways-to-run.html)
-- [Getting started](${siteUrl}/docs/getting-started.html)
-
-## Guides
-
-- [Web app quickstart](${siteUrl}/docs/hosted-pwa.html)
-- [GUI quickstart](${siteUrl}/docs/gui-quickstart.html)
-- [TUI quickstart](${siteUrl}/docs/tui.html)
-- [Investigation recipes](${siteUrl}/docs/investigation-recipes.html)
-
-## Reference
-
-- [Data sources](${siteUrl}/docs/data-sources.html)
-- [Configuration](${siteUrl}/docs/configuration.html)
-
-## Build
-
-- [How the web app works](${siteUrl}/docs/how-the-web-app-works.html)
-- [System architecture](${siteUrl}/docs/system-architecture.html)
-- [Build a tool](${siteUrl}/docs/build-a-tool.html)
-- [Testing and evals](${siteUrl}/docs/testing-and-evals.html)
 
 ## Public documentation
 
@@ -1886,15 +1707,13 @@ ${pages.map((page) => `- [${page.title}](${absoluteUrl(page.output)}): ${page.de
 `;
 }
 
-function renderLlmsFullTxt(pages, buildDate) {
+function renderLlmsFullTxt(pages) {
   const sections = pages.map(
     (page) =>
       `# ${page.title}\n\nSource: ${absoluteUrl(page.output)}\n\n${rewriteMarkdownLinksForSite(page.body, page).trim()}`,
   );
 
   return `# OpenCandle Full Documentation
-
-Last updated: ${buildDate}
 
 OpenCandle is an open source financial research agent. It gathers evidence through explicit tools, records provider gaps, and then synthesizes answers from gathered evidence.
 
@@ -1928,26 +1747,25 @@ async function writeLegacyRedirects() {
   }
 }
 
-async function writeSiteMetadata(pages, buildDate) {
-  await writeFile(join(outDir, "llms.txt"), renderLlmsTxt(pages, buildDate));
-  await writeFile(join(outDir, "llms-full.txt"), renderLlmsFullTxt(pages, buildDate));
+async function writeSiteMetadata(pages) {
+  await writeFile(join(outDir, "llms.txt"), renderLlmsTxt(pages));
+  await writeFile(join(outDir, "llms-full.txt"), renderLlmsFullTxt(pages));
   await writeFile(
     join(outDir, "robots.txt"),
     `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`,
   );
   await writeFile(
     join(outDir, "sitemap.xml"),
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${siteUrl}/</loc><lastmod>${buildDate}</lastmod></url>\n${pages
-      .map((page) => page.output)
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${siteUrl}/</loc></url>\n${pages
       .map(
-        (output) => `  <url><loc>${siteUrl}/${output}</loc><lastmod>${buildDate}</lastmod></url>`,
+        ({ output, lastUpdated }) =>
+          `  <url><loc>${siteUrl}/${output}</loc>${lastUpdated ? `<lastmod>${lastUpdated}</lastmod>` : ""}</url>`,
       )
       .join("\n")}\n</urlset>\n`,
   );
 }
 
 async function build() {
-  const buildDate = new Date().toISOString().slice(0, 10);
   const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   await loadManifest();
   await copyStaticAssets();
@@ -1955,11 +1773,8 @@ async function build() {
   const loaded = await loadPages();
   sitePages = loaded;
 
-  await writeFile(
-    join(outDir, "index.html"),
-    renderDocument(<HomePage buildDate={buildDate} version={version} />),
-  );
-  await writeSiteMetadata(loaded, buildDate);
+  await writeFile(join(outDir, "index.html"), renderDocument(<HomePage version={version} />));
+  await writeSiteMetadata(loaded);
   await writeLegacyRedirects();
 
   for (const page of loaded) {
@@ -1968,9 +1783,7 @@ async function build() {
     await mkdir(dirname(filePath), { recursive: true });
     await writeFile(
       filePath,
-      renderDocument(
-        <DocsPage page={page} content={html} headings={headings} buildDate={buildDate} />,
-      ),
+      renderDocument(<DocsPage page={page} content={html} headings={headings} />),
     );
   }
 

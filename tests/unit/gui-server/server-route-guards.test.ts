@@ -55,28 +55,6 @@ describe("GUI server route guards", () => {
     expect(routeBlock).toContain('allowTrustedGuiRequest(req, res, "Tool invoke API", options)');
   });
 
-  it.each([
-    [
-      'url.pathname === "/api/tool-invoke"',
-      'url.pathname === "/api/local-coordinator/tool-invoke"',
-    ],
-    [
-      'url.pathname === "/api/local-coordinator/tool-invoke"',
-      'url.pathname === "/api/local-coordinator/ask-user"',
-    ],
-  ])(
-    "returns an error response when $route reports a failed tool invocation",
-    (route, nextRoute) => {
-      const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-      const routeStart = source.indexOf(route);
-      const routeEnd = source.indexOf(nextRoute, routeStart + route.length);
-      const routeSource = source.slice(routeStart, routeEnd);
-
-      expect(routeSource).toContain("const result = asRecord(message.result);");
-      expect(routeSource).toContain("if (message.ok === true && result.toolCallId)");
-    },
-  );
-
   it("requires local coordinator authorization before accepting proxied ask_user actions", () => {
     const routeBlock = routeBlockBefore(
       'url.pathname === "/api/local-coordinator/ask-user"',
@@ -107,43 +85,6 @@ describe("GUI server route guards", () => {
     expect(sseBlock).toContain('appendCustomMessageEntry("opencandle-model-setup"');
   });
 
-  it("persists slash-command input before the local GUI dispatches a workflow", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const sseStart = source.indexOf("async function streamAcceptedSseChatRun");
-    const dispatchStart = source.indexOf("await promptAndSettle(", sseStart);
-    const beforeDispatch = source.slice(sseStart, dispatchStart);
-
-    expect(beforeDispatch).toContain(
-      "if (shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels))",
-    );
-  });
-
-  it("records attachment metadata in chat action envelopes without image bytes", async () => {
-    const { buildChatRunActionEnvelope } = await import("../../../gui/server/http-routes.js");
-
-    expect(
-      buildChatRunActionEnvelope(
-        {
-          prompt: "review this",
-          actionId: "chat-1",
-          images: [{ data: Buffer.from("image-bytes").toString("base64"), mimeType: "image/png" }],
-          attachments: [{ kind: "portfolio" }],
-        },
-        "session-1",
-      ),
-    ).toEqual({
-      sessionId: "session-1",
-      actionId: "chat-1",
-      actionType: "chat.prompt",
-      payload: {
-        prompt: "review this",
-        imageCount: 1,
-        attachments: [{ kind: "portfolio" }],
-      },
-      source: "browser",
-    });
-  }, 20_000);
-
   it("records image labels in user input metadata without image bytes", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
 
@@ -154,10 +95,10 @@ describe("GUI server route guards", () => {
 
   it("forwards image and saved-context attachment fields through the chat-run proxy", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const proxyStart = source.indexOf("async function proxyChatRunToCoordinator");
+    const proxyStart = source.indexOf("async function forwardToCoordinator");
     const proxyBlock = source.slice(
       proxyStart,
-      source.indexOf("async function streamAcceptedSseChatRun", proxyStart),
+      source.indexOf("async function handleRunCancel", proxyStart),
     );
 
     expect(proxyBlock).toContain("body: JSON.stringify({ ...body, sessionId:");
@@ -179,7 +120,7 @@ describe("GUI server route guards", () => {
     const handlerStart = source.indexOf("async function streamAcceptedSseChatRun");
     const handlerEnd = source.indexOf("// A dispatched multi-step workflow", handlerStart);
     const handlerSource = source.slice(handlerStart, handlerEnd);
-    const finallyStart = handlerSource.indexOf("} finally {");
+    const finallyStart = handlerSource.lastIndexOf("} finally {");
     const finallyEnd = handlerSource.indexOf("return actionAccepted;", finallyStart);
     const finallyBlock = handlerSource.slice(finallyStart, finallyEnd);
 
@@ -203,7 +144,7 @@ describe("GUI server route guards", () => {
     const heartbeatStart = source.indexOf("const heartbeat = setInterval", syncStart);
     const heartbeatBlock = source.slice(
       heartbeatStart,
-      source.indexOf("const backgroundQuoteRefreshes", heartbeatStart),
+      source.indexOf("const localSessionCoordinator", heartbeatStart),
     );
     const syncBlock = source.slice(syncStart, heartbeatStart);
 

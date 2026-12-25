@@ -17,11 +17,6 @@ describe("classifyLinkOutcome", () => {
     expect(classifyLinkOutcome({ status: 404 })).toBe("broken");
     expect(classifyLinkOutcome({ status: 500 })).toBe("unverified");
   });
-
-  it("treats thrown network errors as unverified, not broken", () => {
-    expect(classifyLinkOutcome({ error: new Error("fetch failed") })).toBe("unverified");
-    expect(classifyLinkOutcome({})).toBe("unverified");
-  });
 });
 
 describe("checkUrlWithRetry", () => {

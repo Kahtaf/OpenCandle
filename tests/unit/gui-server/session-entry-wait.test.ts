@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   findUnresolvedToolCalls,
   settleIdleGraceMsForPrompt,
-  waitForEntryCount,
   waitForNewEntryId,
   waitForSessionTurnSettlement,
   waitWithStallGuard,
@@ -12,24 +11,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("waitForEntryCount", () => {
-  it("waits until the entry count advances past the previous count", async () => {
-    let count = 1;
-    setTimeout(() => {
-      count = 2;
-    }, 5);
-
-    await waitForEntryCount(() => count, 1, { timeoutMs: 100, intervalMs: 1 });
-
-    expect(count).toBe(2);
-  });
-
-  it("throws after the timeout when no new entries arrive", async () => {
-    await expect(waitForEntryCount(() => 1, 1, { timeoutMs: 10, intervalMs: 1 })).rejects.toThrow(
-      "Timed out waiting for a new session entry",
-    );
-  });
-
+describe("waitForNewEntryId", () => {
   it("waits for a new entry id even when the total entry count is unchanged", async () => {
     let ids = ["old-entry"];
     setTimeout(() => {

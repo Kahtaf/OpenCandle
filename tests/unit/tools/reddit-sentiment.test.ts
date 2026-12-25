@@ -69,6 +69,27 @@ describe("get_reddit_sentiment tool", () => {
     expect(result.content[0].text).toMatch(/^\*\*Reddit: r\/stocks\*\* — [1-9]\d* posts/);
   });
 
+  it("warns when posts come from an expired cache entry", async () => {
+    const start = Date.now();
+    setRdtCommandRunnerForTests(
+      vi.fn().mockResolvedValue({ code: 0, stdout: JSON.stringify(listingFixture), stderr: "" }),
+    );
+    const fresh = await redditSentimentTool.execute("call-fresh", { subreddit: "stocks" });
+    expect(fresh.content[0].text).not.toMatch(/stale/i);
+    expect(fresh.details).not.toHaveProperty("sourceWarnings");
+
+    // Forty minutes later the entry has expired and rdt-cli fails.
+    vi.spyOn(Date, "now").mockImplementation(() => start + 40 * 60_000);
+    setRdtCommandRunnerForTests(vi.fn().mockRejectedValue(new Error("rdt-cli crashed")));
+    const result = await redditSentimentTool.execute("call-stale", { subreddit: "stocks" });
+
+    expect(result.details?.postCount).toBeGreaterThan(0);
+    const warning = expect.stringMatching(/^r\/stocks: stale data \(cached at \d{4}-.*Z\)$/);
+    expect(result.details?.sourceWarnings).toEqual([warning]);
+    expect(result.details?.insight?.caveats).toEqual(expect.arrayContaining([warning]));
+    expect(result.content[0].text).toMatch(/⚠ r\/stocks: stale data \(cached at /);
+  });
+
   it("returns explainable insight fields for source rationale", async () => {
     setRdtCommandRunnerForTests(
       vi.fn().mockResolvedValue({

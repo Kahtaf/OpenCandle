@@ -12,15 +12,13 @@ export function normalizeAutomationHeartbeatMs(raw: string | undefined): number 
   return Math.floor(parsed);
 }
 
-export function createAutomationHeartbeatRunner(
-  run: (checkAlerts: boolean) => Promise<void>,
-): (checkAlerts: boolean) => Promise<boolean> {
+export function createAutomationHeartbeatRunner(run: () => Promise<void>): () => Promise<boolean> {
   let inFlight = false;
-  return async (checkAlerts: boolean) => {
+  return async () => {
     if (inFlight) return false;
     inFlight = true;
     try {
-      await run(checkAlerts);
+      await run();
       return true;
     } finally {
       inFlight = false;
@@ -60,21 +58,21 @@ export function createLocalAutomationHeartbeat({
 }: LocalAutomationHeartbeatOptions): LocalAutomationHeartbeat {
   let automationHeartbeat: IntervalHandle | null = null;
 
-  async function executeGuiAutomationHeartbeat(checkAlerts: boolean): Promise<void> {
-    const db = initDatabase();
+  async function executeGuiAutomationHeartbeat(): Promise<void> {
+    let db: ReturnType<typeof initDefaultDatabase> | undefined;
     try {
+      db = initDatabase();
       await runHeartbeat(db, {
         ownerId: `gui:${getSessionId()}`,
         ownerKind: "writer",
         ttlSeconds: Math.max(90, Math.ceil((intervalMs * 2) / 1000)),
-        checkAlerts,
       });
     } catch (error) {
       warn(
         `Local automation heartbeat failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     } finally {
-      db.close();
+      db?.close();
     }
   }
 
@@ -82,8 +80,8 @@ export function createLocalAutomationHeartbeat({
 
   function start(): void {
     if (role !== "writer") return;
-    void runGuiAutomationHeartbeat(true);
-    automationHeartbeat = setIntervalFn(() => void runGuiAutomationHeartbeat(true), intervalMs);
+    void runGuiAutomationHeartbeat();
+    automationHeartbeat = setIntervalFn(() => void runGuiAutomationHeartbeat(), intervalMs);
   }
 
   function stop(): void {

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { getFearGreedIndex } from "../../../src/providers/fear-greed.js";
+import { fearGreedTool } from "../../../src/tools/macro/fear-greed.js";
 import fixture from "../../fixtures/coingecko/fear-greed.json";
 
 describe("fear-greed provider", () => {
@@ -27,6 +28,22 @@ describe("fear-greed provider", () => {
     expect(fg.value).toBe(36);
     expect(fg.label).toBe("Fear");
     expect(fg.previousClose).toBe(38);
+  });
+
+  it("leaves the previous close unknown when the provider sends no prior observation", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ data: fixture.data.slice(0, 1) }),
+    });
+
+    const fg = await getFearGreedIndex();
+    expect(fg.value).toBe(36);
+    expect(fg.previousClose).toBeNull();
+
+    const result = await fearGreedTool.execute("t", {});
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining("Previous Close: unavailable"),
+    });
   });
 
   it("returns null for weekAgo and monthAgo when not available", async () => {

@@ -183,6 +183,34 @@ describe("EntityPopover", () => {
     expect(html).not.toMatch(/\$\d+\.\d{2}/);
   });
 
+  it("keeps sub-dollar prices visible instead of rounding them to $0.00", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(EntityPopover, {
+        open: true,
+        symbol: "ABCD",
+        marketState: baseMarketState,
+        sessionMarketFacts: {
+          ABCD: {
+            symbol: "ABCD",
+            price: 0.0042,
+            open: 0.0039,
+            high: 0.0045,
+            low: 0.0038,
+            currency: "USD",
+          },
+        },
+        resolvedCandidate: { symbol: "ABCD" },
+        onAddToWatchlist: vi.fn(),
+        onAskAbout: vi.fn(),
+      }),
+    );
+
+    for (const price of ["$0.0042", "$0.0039", "$0.0045", "$0.0038"]) {
+      expect(html).toContain(price);
+    }
+    expect(html).not.toContain("$0.00<");
+  });
+
   it("prints a yen quote without invented decimals", () => {
     const html = renderToStaticMarkup(
       React.createElement(EntityPopover, {

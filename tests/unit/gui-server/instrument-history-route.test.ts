@@ -89,33 +89,20 @@ describe("instrument history HTTP route", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(snapshot);
-    expect(getInstrumentHistorySnapshotMock).toHaveBeenCalledWith("AAPL", "1D", undefined);
+    expect(getInstrumentHistorySnapshotMock).toHaveBeenCalledWith("AAPL", "1D");
   });
 
-  it("returns invalid range and interval results with HTTP 400", async () => {
+  it("returns an invalid range with HTTP 400", async () => {
     const invalidRange = { status: "invalid_request", reason: "Unknown history range: 7W" };
-    const invalidInterval = {
-      status: "invalid_request",
-      reason: "History range 1Y exceeds the depth cap for interval 5m",
-    };
-    getInstrumentHistorySnapshotMock
-      .mockResolvedValueOnce(invalidRange)
-      .mockResolvedValueOnce(invalidInterval);
+    getInstrumentHistorySnapshotMock.mockResolvedValueOnce(invalidRange);
 
     const rangeResponse = await fetch(`${endpoint}/api/instruments/history?symbol=AAPL&range=7W`, {
       headers: trustedHeaders,
     });
-    const intervalResponse = await fetch(
-      `${endpoint}/api/instruments/history?symbol=AAPL&range=1Y&interval=5m`,
-      { headers: trustedHeaders },
-    );
 
     expect(rangeResponse.status).toBe(400);
     await expect(rangeResponse.json()).resolves.toEqual(invalidRange);
-    expect(intervalResponse.status).toBe(400);
-    await expect(intervalResponse.json()).resolves.toEqual(invalidInterval);
-    expect(getInstrumentHistorySnapshotMock).toHaveBeenNthCalledWith(1, "AAPL", "7W", undefined);
-    expect(getInstrumentHistorySnapshotMock).toHaveBeenNthCalledWith(2, "AAPL", "1Y", "5m");
+    expect(getInstrumentHistorySnapshotMock).toHaveBeenCalledWith("AAPL", "7W");
   });
 
   it("defaults the range to 1D", async () => {
@@ -126,7 +113,7 @@ describe("instrument history HTTP route", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(getInstrumentHistorySnapshotMock).toHaveBeenCalledWith("AAPL", "1D", undefined);
+    expect(getInstrumentHistorySnapshotMock).toHaveBeenCalledWith("AAPL", "1D");
   });
 });
 
@@ -157,7 +144,6 @@ function okSnapshot() {
 function fakeWsHub(): WsHub {
   return {
     handleUpgrade: vi.fn(),
-    getClientCount: () => 0,
     closeClients: vi.fn(),
     sendBoot: vi.fn(),
     buildBootstrapPayload: async () => ({}),
@@ -190,7 +176,6 @@ function fakeSessionActionsController(): SessionActionsController {
     handleAskUserAnswer: async () => {},
     handleAskUserCancel: async () => {},
     handleNewSession: async () => {},
-    handleOpenSession: async () => {},
     handleRenameSession: async () => {},
     handleDeleteSession: async () => {},
   };

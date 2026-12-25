@@ -174,13 +174,14 @@ export function computeMaxDrawdown(prices: number[]): number {
   return maxDd;
 }
 
+/** Historical VaR as a loss, so a gain at the percentile is zero loss, not its size. */
 export function computeVaR(returns: number[], confidence: number): number {
   if (returns.length === 0) {
     throw new Error("insufficient usable price history");
   }
   const sorted = [...returns].sort((a, b) => a - b);
   const idx = Math.floor(sorted.length * confidence);
-  return Math.abs(sorted[idx]);
+  return Math.max(0, -sorted[idx]);
 }
 
 function mean(arr: number[]): number {

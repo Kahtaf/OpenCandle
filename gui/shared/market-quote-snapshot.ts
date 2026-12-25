@@ -10,13 +10,14 @@ export type MarketQuoteResult =
   | {
       status: "ok";
       name?: string;
-      rawCurrency?: string;
+      rawCurrency?: string | null;
       price: number;
       change: number;
       changePercent: number;
       volume: number;
       high: number;
       low: number;
+      previousClose: number;
       week52High: number;
       week52Low: number;
       marketCap: number;
@@ -65,22 +66,19 @@ export interface MarketQuoteSnapshotDependencies {
   resolveFx?: (source: string, target: string) => Promise<FxResult> | FxResult;
 }
 
-export const MARKET_INDEX_SYMBOLS = ["^GSPC", "^NDX", "^DJI", "BTC-USD"] as const;
-
-const MARKET_INDEX_ASSET_TYPES = {
-  "^GSPC": "index",
-  "^NDX": "index",
-  "^DJI": "index",
-  "BTC-USD": "crypto",
-} as const;
+const MARKET_INDICES = [
+  ["^GSPC", "index"],
+  ["^NDX", "index"],
+  ["^DJI", "index"],
+  ["BTC-USD", "crypto"],
+] as const;
 
 export async function buildMarketIndicesSnapshot(
   dependencies: Pick<MarketQuoteSnapshotDependencies, "fetchQuote">,
 ) {
   const indices = [];
-  for (const symbol of MARKET_INDEX_SYMBOLS) {
+  for (const [symbol, assetType] of MARKET_INDICES) {
     const quote = await dependencies.fetchQuote(symbol);
-    const assetType = MARKET_INDEX_ASSET_TYPES[symbol];
     if (quote.status === "unavailable") {
       indices.push({ symbol, assetType, status: "unavailable" as const, reason: quote.reason });
       continue;
@@ -145,6 +143,7 @@ export async function buildMarketQuoteSnapshot(
       volume: quote.volume,
       dayHigh: quote.high,
       dayLow: quote.low,
+      previousClose: quote.previousClose,
       week52High: quote.week52High,
       week52Low: quote.week52Low,
       currency: quote.currency,
@@ -194,14 +193,7 @@ export async function buildMarketQuoteSnapshot(
 }
 
 export function buildUnavailableMarketQuoteSnapshot(state: MarketQuoteState, reason: string) {
-  return buildMarketQuoteSnapshotFromUnavailableState(state, reason, new Date());
-}
-
-function buildMarketQuoteSnapshotFromUnavailableState(
-  state: MarketQuoteState,
-  reason: string,
-  generatedAt: Date,
-) {
+  const generatedAt = new Date();
   const portfolios = state.portfolios ?? [];
   const watchlistQuotes = (state.watchlist ?? []).map((item) => ({
     itemId: item.id,

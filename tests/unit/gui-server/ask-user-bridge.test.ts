@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAskUserBridge } from "../../../gui/server/ask-user-bridge.js";
+import { createAskUserBridge } from "../../../gui/shared/ask-user-bridge.js";
 
 describe("GUI ask_user bridge", () => {
   it("broadcasts a pending prompt and resolves with the browser answer", async () => {

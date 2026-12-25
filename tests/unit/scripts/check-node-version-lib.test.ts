@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { ensureNativeDependency } from "../../../scripts/check-node-version-lib.mjs";
+import { ensureNativeDependency } from "../../../src/infra/native-dependencies.js";
 
 const staleAbiError = () =>
   new Error(
     "was compiled against a different Node.js version using NODE_MODULE_VERSION 127. This version of Node.js requires NODE_MODULE_VERSION 141.",
   );
 
-describe("check-node-version native dependency repair", () => {
+describe("native dependency repair", () => {
   it("rebuilds the named dependency once and retries when a native binding has a stale Node ABI", async () => {
     const load = vi
       .fn<() => Promise<void>>()

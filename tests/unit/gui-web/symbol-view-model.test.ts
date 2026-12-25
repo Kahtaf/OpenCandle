@@ -57,6 +57,19 @@ const PARTIAL_YEAR = dailyBars({ count: 120 });
 const SPARSE = dailyBars({ count: 4 });
 
 describe("deriveHorizonReturns", () => {
+  it("measures the month from the end of a shorter month, not from the days after it", () => {
+    // Bars end 2026-03-31; February has 28 days, so one month back is Feb 28.
+    const lastBarSeconds = Date.UTC(2026, 2, 31) / 1000;
+    const febEnd = Date.UTC(2026, 1, 28) / 1000;
+    const bars = dailyBars({ count: 60, close: () => 125, lastBarSeconds }).map((bar) =>
+      bar.time <= febEnd ? { ...bar, close: 80 } : bar,
+    );
+    const month = deriveHorizonReturns(bars, { currentPrice: 100 }).find(
+      (entry) => entry.key === "month",
+    );
+    expect(month?.percent).toBeCloseTo(25);
+  });
+
   it("computes every horizon from a full year of daily bars", () => {
     const entries = deriveHorizonReturns(FULL_YEAR, { currentPrice: 500 });
     expect(entries.map((entry) => entry.key)).toEqual([

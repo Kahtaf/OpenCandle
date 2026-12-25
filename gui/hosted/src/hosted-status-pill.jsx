@@ -15,7 +15,7 @@ export function HostedStatusPill({ host, actions }) {
     online: navigator.onLine,
     busy: false,
     phase: initialProgress?.phase || "booting",
-    message: initialProgress?.message || "Starting browser runtime…",
+    message: initialProgress?.error || initialProgress?.message || "Starting browser runtime…",
     actionError: "",
   });
   const waitingWorker = useWaitingServiceWorker();
@@ -28,6 +28,7 @@ export function HostedStatusPill({ host, actions }) {
         refreshHostedRuntimeStatus(current, message, {
           online: navigator.onLine,
           role: host.getRole?.() || current.role,
+          runtimeProgress: host.getRuntimeProgress?.(),
         }),
       );
     };
@@ -62,6 +63,7 @@ export function HostedStatusPill({ host, actions }) {
         refreshHostedRuntimeStatus({ ...current, busy: false, actionError: "" }, undefined, {
           online: navigator.onLine,
           role: host.getRole?.() || current.role,
+          runtimeProgress: host.getRuntimeProgress?.(),
         }),
       );
     } catch (error) {

@@ -6,6 +6,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 - **Method:** one agent read each file in full and proposed deletions. A second agent had to name the behaviour lost and read a surviving test that covers it.
 - **Backstops:** covered lines were compared before and after, and 320 mutants were run against the old and new suites. Tests those checks showed to be needed were put back.
 - **Survivors rechecked:** where a named survivor was itself renamed, merged or deleted later, its replacement was looked up again. Four behaviours had lost their cover and were restored. An independent review then found more gaps; those rows say "after review".
+- **After merging #453 to #464:** every test those PRs added is kept. Where one changed a test deleted here, the reason was rechecked against the changed test and still held.
 - **Not listed:** tests that were only trimmed or repaired; the diff shows those.
 
 ## Passes 1 and 2: whole tests deleted (762 decisions, 20 later put back)
@@ -87,7 +88,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 |---|---|---|
 | rejects a failed attempt even when a later release gate attempt passed | duplicate | `release-summary.test.ts` still blocks when an expired attempt failed even though a fresh attempt passed |
 | accepts a passing candidate-scoped v2 run | duplicate | `release-summary.test.ts` aggregates a passing exact candidate into a bounded descriptive summary |
-| reports genuinely unattributed legacy records as unavailable history rather than blocking | duplicate | `release-summary.test.ts` distinguishes other known commit history from unattributed legacy records |
+| reports genuinely unattributed legacy records as unavailable history rather than blocking | duplicate | None needed: #462 removed the legacy record reader |
 
 ### `tests/agent-tools/skills/autoreview-helper.test.ts`
 
@@ -482,7 +483,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Test | Reason | Remaining proof |
 |---|---|---|
-| tracks /analyze comprehensive-analysis workflow entries in the dashboard | duplicate | `projector.test.ts` opens and closes active analyses from workflow and assistant stop entries; `projector.test.ts` counts completed analyst steps from opencandle analyst-step entries |
+| tracks /analyze comprehensive-analysis workflow entries in the dashboard | duplicate | None needed: #459 removed the active-analysis fields |
 
 ### `tests/unit/gui-server/quote-snapshot-store.test.ts`
 
@@ -547,7 +548,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Test | Reason | Remaining proof |
 |---|---|---|
-| includes public owner kind in boot and bootstrap coordination state | duplicate | `ws-hub.test.ts` tracks clients, sends boot payloads, and updates client count on close; `ws-hub.test.ts` derives boot coordination from the current session lock; `ws-hub.test.ts` refreshes coordination in state snapshot broadcasts |
+| includes public owner kind in boot and bootstrap coordination state | duplicate | `ws-hub.test.ts` sends boot payloads and stops broadcasting to a closed client; `ws-hub.test.ts` derives boot coordination from the current session lock |
 | sends dispatch errors back to the client | duplicate | `ws-hub.test.ts` echoes the failing request's actionId so the browser can attribute the error |
 
 ### `tests/unit/gui-shared/catalog-metadata.test.ts`

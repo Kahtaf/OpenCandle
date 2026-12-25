@@ -8,15 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildModelSetupState,
   createModelSetupController,
-  findPreferredModel,
   type ModelSetupRegistry,
-  modelSetupProviders,
 } from "../../../gui/server/model-setup.js";
 import {
   acquireWriterLock,
   readWriterLock,
   releaseWriterLock,
 } from "../../../gui/server/writer-lock.js";
+import { findPreferredModel, modelSetupProviders } from "../../../src/pi/model-provider-catalog.js";
 import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
 
 function model(provider: string, id: string): Model<Api> {
@@ -131,7 +130,7 @@ describe("GUI model setup", () => {
     const fallback = model("google", "gemini-2.0-flash");
     const preferred = model("google", "gemini-2.5-flash");
 
-    const selected = findPreferredModel(registry([fallback, preferred]), google);
+    const selected = findPreferredModel([fallback, preferred], google);
 
     expect(selected).toBe(preferred);
   });

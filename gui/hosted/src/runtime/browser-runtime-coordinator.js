@@ -37,7 +37,6 @@ class BrowserRuntimeCoordinator {
     this.runtimeProgress = { phase: "booting", message: "Starting browser runtime…" };
     this.writerBootstrap = null;
     this.cachedModelSetup = null;
-    this.sessionCredential = readSessionCredential(this.sessionStorage);
     this.pending = new Map();
     this.completed = new Map();
     this.activeForwardedStreams = new Map();
@@ -254,7 +253,8 @@ class BrowserRuntimeCoordinator {
     this.writerId = this.tabId;
     this.writeWriterHint();
     this.role = "writer";
-    const host = this.createHost({ sessionCredential: this.sessionCredential });
+    // Read at each takeover: the key can change while this tab is open.
+    const host = this.createHost({ sessionCredential: readSessionCredential(this.sessionStorage) });
     this.host = host;
     this.unsubscribeHost = host.subscribe?.((message) => {
       if (this.host !== host || this.role !== "writer" || this.disposed) return;
@@ -626,7 +626,6 @@ class BrowserRuntimeCoordinator {
 
   clearSessionCredential() {
     this.sessionStorage?.removeItem(CREDENTIAL_KEY);
-    this.sessionCredential = null;
   }
 
   async handleForwardedRequest(message) {
@@ -635,6 +634,7 @@ class BrowserRuntimeCoordinator {
       await this.handleForwardedStream(message);
       return;
     }
+    const host = this.host;
     let operation = this.completed.get(message.requestId);
     if (!operation) {
       operation = (async () => {
@@ -650,7 +650,7 @@ class BrowserRuntimeCoordinator {
     }
     try {
       const value = await operation;
-      this.cachedModelSetup = this.host.getModelSetup?.() ?? this.cachedModelSetup;
+      this.cachedModelSetup = host.getModelSetup?.() ?? this.cachedModelSetup;
       this.post({
         type: "response",
         epoch: this.epoch,
@@ -667,6 +667,10 @@ class BrowserRuntimeCoordinator {
       this.broadcastStatus();
       if (forwardedRequestMutates(message)) this.broadcastInvalidation();
     } catch (error) {
+      // Yielding the writer role stops the host, which fails its open requests.
+      // That is not this request's own failure: stay silent, so the follower
+      // settles it as a writer change and retries reads on the next writer.
+      if (!host || this.host !== host) return;
       this.post({
         type: "response",
         epoch: this.epoch,

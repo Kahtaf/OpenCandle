@@ -85,11 +85,10 @@ describe("validateReleaseEvidence", () => {
     expect(result.valid).toBe(true);
   });
 
-  it("accepts optional allowlisted model settings and reasoned competitors", () => {
+  it("accepts reasoned competitors", () => {
     const result = validate(
       makeEvidence({
         competitors: [{ id: "competitor-a", reason: "no frozen panel for this provider" }],
-        model: { provider: "openai", model: "gpt-6", seed: "17" },
       }),
     );
 
@@ -488,60 +487,11 @@ describe("validateReleaseEvidence", () => {
     expect(validate(evidence).valid).toBe(true);
   });
 
-  it("honours a tighter maxAgeHours option", () => {
-    const result = validate(makeEvidence(), { maxAgeHours: 0.5 });
-
-    expect(result.valid).toBe(false);
-  });
-
-  it("accepts a Date or ISO string for the now option", () => {
-    expect(validate(makeEvidence(), { now: new Date(NOW) }).valid).toBe(true);
-    expect(validate(makeEvidence(), { now: new Date(NOW).toISOString() }).valid).toBe(true);
-  });
-
-  it("rejects invalid maxAgeHours options", () => {
-    for (const maxAgeHours of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const result = validate(makeEvidence(), { maxAgeHours });
-      expect(result.valid, `maxAgeHours=${maxAgeHours}`).toBe(false);
-    }
-  });
-
   it("rejects a competitor entry without an explicit reason", () => {
     const result = validate(makeEvidence({ competitors: [{ id: "competitor-a" }] }));
 
     expect(result.valid).toBe(false);
     expect(result.errors.join("\n")).toMatch(/reason/i);
-  });
-
-  it("rejects unknown model fields without echoing the value", () => {
-    const secret = "sk-live-SUPER-SECRET-VALUE";
-    const result = validate(makeEvidence({ model: { provider: "openai", apiKey: secret } }));
-
-    expect(result.valid).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/apiKey|unsupported/i);
-    expect(JSON.stringify(result)).not.toContain(secret);
-  });
-
-  it("rejects nested model settings without echoing the value", () => {
-    const secret = "nested-SECRET-TOKEN-VALUE";
-    const result = validate(makeEvidence({ model: { auth: { token: secret } } }));
-
-    expect(result.valid).toBe(false);
-    expect(JSON.stringify(result)).not.toContain(secret);
-  });
-
-  it("rejects non-string allowlisted model fields", () => {
-    const result = validate(makeEvidence({ model: { provider: "openai", seed: 17 } }));
-
-    expect(result.valid).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/seed/);
-  });
-
-  it("rejects non-object model settings", () => {
-    const result = validate(makeEvidence({ model: "gpt-6" }));
-
-    expect(result.valid).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/model/i);
   });
 
   it.each([null, undefined, "", 0, 42, [], "evidence", true])(

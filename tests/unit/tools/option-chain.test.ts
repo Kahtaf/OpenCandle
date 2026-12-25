@@ -70,6 +70,26 @@ describe("get_option_chain tool", () => {
     );
   });
 
+  it.each([undefined, 0, 0.00001])(
+    "shows n/a for IV and Greeks when Yahoo's implied volatility is %s",
+    async (iv) => {
+      const fixture = structuredClone(optionsFixture);
+      const contract = fixture.optionChain.result[0].options[0].calls[0] as {
+        impliedVolatility?: number;
+      };
+      contract.impliedVolatility = iv;
+      mockCrumbAndOptions(fixture);
+
+      const result = await optionChainTool.execute("no-iv", { symbol: "AAPL", type: "call" });
+      const text = (result.content[0] as any).text as string;
+
+      expect(result.details.calls[0]).toMatchObject({ impliedVolatility: null, greeks: null });
+      expect(text).toMatch(/\| n\/a \| n\/a \| n\/a \| n\/a \| n\/a \| n\/a$/m);
+      expect(text).not.toContain("NaN");
+      expect(text).not.toContain("| 0.0% |");
+    },
+  );
+
   it("returns typed OptionsChain in details", async () => {
     mockCrumbAndOptions();
     const result = await optionChainTool.execute("call-2", { symbol: "AAPL" });

@@ -309,6 +309,12 @@ describe("hosted provider relay", () => {
     ["lse", "GET", "https://download.londonstrategicedge.com/v3/reference/estimate?dataset=financial_reports&symbol=AAPL", { "x-api-key": "test" }],
     ["ddg", "POST", "https://html.duckduckgo.com/html/", { "content-type": "application/x-www-form-urlencoded" }],
     ["ddg", "POST", "https://lite.duckduckgo.com/lite/", { "content-type": "application/x-www-form-urlencoded" }],
+    [
+      "yahoo",
+      "GET",
+      // The host the installed yahoo-finance2 requests (fundamentalsTimeSeries.js).
+      "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/AAPL?type=annualTotalRevenue",
+    ],
   ])("forwards the audited %s %s %s", async (provider, method, url, headers = {}) => {
     const upstreamFetch = vi.fn(async () => new Response("{}"));
     const relay = createProviderRelay({ fetchImpl: upstreamFetch });

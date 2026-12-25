@@ -90,7 +90,7 @@ export function computeDCF(params: DCFParams): DCFResult {
     for (let dDelta = -0.02; dDelta <= 0.02; dDelta += 0.01) {
       const g = growthRate + gDelta;
       const d = discountRate + dDelta;
-      if (d <= terminalGrowth || d <= 0 || g < 0) continue;
+      if (d <= terminalGrowth || d <= 0 || g <= -1) continue;
       const sensResult = computeDCFSimple(
         freeCashFlow,
         g,
@@ -348,7 +348,18 @@ export const dcfTool: AgentTool<typeof params> = {
     // Every statement-derived value stays in the statements' reporting currency.
     const statementCurrency = financials[0]?.currency ?? null;
     const unit = currencyPrefix(statementCurrency);
-    const latestFCF = financials[0]?.freeCashFlow ?? 0;
+    const latestFCF = financials[0]?.freeCashFlow ?? null;
+    if (latestFCF === null) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `⚠ DCF valuation unavailable for ${symbol}: free cash flow is unavailable in the latest ${financialsSource} statement${financials[0] ? ` (${financials[0].fiscalDate})` : ""}. DCF output requires a reported free cash flow, or operating cash flow and capital expenditure.`,
+          },
+        ],
+        details: null,
+      };
+    }
     if (latestFCF <= 0) {
       return {
         content: [
@@ -363,7 +374,7 @@ export const dcfTool: AgentTool<typeof params> = {
 
     // Estimate growth from historical FCF if not provided
     let growthRate = args.growth_rate ?? 0.1;
-    if (!args.growth_rate && financials.length >= 2) {
+    if (args.growth_rate === undefined && financials.length >= 2) {
       const olderFCF = financials[1]?.freeCashFlow;
       if (olderFCF && olderFCF > 0) {
         growthRate = Math.max(0.02, Math.min(0.25, (latestFCF - olderFCF) / olderFCF));
@@ -395,9 +406,7 @@ export const dcfTool: AgentTool<typeof params> = {
       const overviewResult = await optionalAlphaVantage(alphaVantageApiKey, (apiKey) =>
         getOverview(symbol, apiKey),
       );
-      if (overviewResult.status === "ok" && overviewResult.data.marketCap > 0) {
-        marketCap = overviewResult.data.marketCap;
-      }
+      if (overviewResult.status === "ok") marketCap = overviewResult.data.marketCap ?? 0;
     }
     if (sharesOutstanding <= 0 && quote.price > 0 && marketCap > 0) {
       sharesOutstanding = marketCap / quote.price;

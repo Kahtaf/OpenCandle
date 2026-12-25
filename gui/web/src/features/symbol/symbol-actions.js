@@ -1,4 +1,7 @@
-import { alertThresholdPrefill } from "../market-state/MarketStatePage.jsx";
+import {
+  alertThresholdPrefill,
+  mutationNeedsInputMessage,
+} from "../market-state/MarketStatePage.jsx";
 
 /**
  * Open the existing alert sheet with this symbol and a level already in its
@@ -34,7 +37,12 @@ export async function invokeSymbolMutation({
     if (typeof invokeTool !== "function") {
       throw new Error("Market-state mutations require acknowledged tool invocation support.");
     }
-    await invokeTool(toolName, args, "", { recordTranscript: false });
+    const response = await invokeTool(toolName, args, "", { recordTranscript: false });
+    const needsInput = mutationNeedsInputMessage(response);
+    if (needsInput) {
+      setToast?.(needsInput, { destructive: true });
+      return false;
+    }
     await refresh?.();
     await refreshQuotes?.();
     return true;

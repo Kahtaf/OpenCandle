@@ -89,15 +89,15 @@ export async function getOverview(symbol: string, apiKey: string): Promise<Compa
       exchange: data.Exchange,
       sector: data.Sector,
       industry: data.Industry,
-      marketCap: parseNum(data.MarketCapitalization),
+      marketCap: parseNullableNum(data.MarketCapitalization),
       pe: parseNullableNum(data.PERatio),
       forwardPe: parseNullableNum(data.ForwardPE),
       eps: parseNullableNum(data.EPS),
       dividendYield: parseNullableNum(data.DividendYield),
       beta: parseNullableNum(data.Beta),
-      week52High: parseNum(data["52WeekHigh"]),
-      week52Low: parseNum(data["52WeekLow"]),
-      avgVolume: 0, // Alpha Vantage OVERVIEW does not expose average volume
+      week52High: parseNullableNum(data["52WeekHigh"]),
+      week52Low: parseNullableNum(data["52WeekLow"]),
+      avgVolume: null, // Alpha Vantage OVERVIEW does not expose average volume
       profitMargin: parseNullableNum(data.ProfitMargin),
       revenueGrowth: parseNullableNum(data.QuarterlyRevenueGrowthYOY),
       // Minor units such as GBX stay as reported: the values are in that unit.
@@ -125,10 +125,10 @@ export async function getEarnings(symbol: string, apiKey: string): Promise<Earni
 
     const quarterly = reports.slice(0, 8).map((e: any) => ({
       date: e.fiscalDateEnding,
-      reportedEPS: parseFloat(e.reportedEPS) || 0,
-      estimatedEPS: parseFloat(e.estimatedEPS) || 0,
-      surprise: parseFloat(e.surprise) || 0,
-      surprisePercent: parseFloat(e.surprisePercentage) || 0,
+      reportedEPS: parseNullableNum(e.reportedEPS),
+      estimatedEPS: parseNullableNum(e.estimatedEPS),
+      surprise: parseNullableNum(e.surprise),
+      surprisePercent: parseNullableNum(e.surprisePercentage),
     }));
 
     const result: EarningsData = { symbol, quarterly };
@@ -193,26 +193,24 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
       }
       const balance = balanceByDate.get(r.fiscalDateEnding) ?? {};
       const cf = cashFlowByDate.get(r.fiscalDateEnding) ?? {};
-      const opCashFlow = parseNum(cf.operatingCashflow);
-      const capex = parseNum(cf.capitalExpenditures);
-
-      const totalDebt = parseNum(balance.shortLongTermDebtTotal);
-      const cash = parseNum(balance.cashAndCashEquivalentsAtCarryingValue);
+      const opCashFlow = parseNullableNum(cf.operatingCashflow);
+      const capex = parseNullableNum(cf.capitalExpenditures);
 
       return {
         fiscalDate: r.fiscalDateEnding,
-        revenue: parseNum(r.totalRevenue),
-        grossProfit: parseNum(r.grossProfit),
-        operatingIncome: parseNum(r.operatingIncome),
-        netIncome: parseNum(r.netIncome),
+        revenue: parseNullableNum(r.totalRevenue),
+        grossProfit: parseNullableNum(r.grossProfit),
+        operatingIncome: parseNullableNum(r.operatingIncome),
+        netIncome: parseNullableNum(r.netIncome),
         eps,
-        totalAssets: parseNum(balance.totalAssets),
-        totalLiabilities: parseNum(balance.totalLiabilities),
-        totalEquity: parseNum(balance.totalShareholderEquity),
+        totalAssets: parseNullableNum(balance.totalAssets),
+        totalLiabilities: parseNullableNum(balance.totalLiabilities),
+        totalEquity: parseNullableNum(balance.totalShareholderEquity),
         operatingCashFlow: opCashFlow,
-        freeCashFlow: opCashFlow - capex,
-        totalDebt: totalDebt || undefined,
-        cashAndEquivalents: cash || undefined,
+        freeCashFlow: opCashFlow !== null && capex !== null ? opCashFlow - capex : null,
+        totalDebt: parseNullableNum(balance.shortLongTermDebtTotal) ?? undefined,
+        cashAndEquivalents:
+          parseNullableNum(balance.cashAndCashEquivalentsAtCarryingValue) ?? undefined,
         currency: parseReportingCurrency(r.reportedCurrency),
         // EPS comes from the EARNINGS endpoint, which states no currency.
         epsCurrency: plainUsTickerCurrency(symbol),
@@ -401,10 +399,6 @@ function tradingDaysSinceStartOfYear(date = new Date()): number {
   const start = new Date(date.getFullYear(), 0, 1);
   const calendarDays = Math.max(1, Math.ceil((date.getTime() - start.getTime()) / 86_400_000) + 1);
   return Math.max(1, Math.ceil((calendarDays / 7) * 5));
-}
-
-function parseNum(s: string | undefined): number {
-  return parseFloat(s ?? "0") || 0;
 }
 
 function parseNullableNum(s: string | undefined): number | null {

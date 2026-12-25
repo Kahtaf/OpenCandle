@@ -72,6 +72,27 @@ describe("getYahooCompanyOverview currency", () => {
     expect(overview.epsCurrency).toBeNull();
   });
 
+  it("keeps figures Yahoo omits null instead of zero", async () => {
+    const summary = structuredClone(aaplSummary) as {
+      quoteSummary: {
+        result: Array<{ price: Record<string, unknown>; summaryDetail: Record<string, unknown> }>;
+      };
+    };
+    const [result] = summary.quoteSummary.result;
+    delete result.price.marketCap;
+    delete result.summaryDetail.fiftyTwoWeekHigh;
+    delete result.summaryDetail.fiftyTwoWeekLow;
+    delete result.summaryDetail.averageVolume;
+    serve(summary);
+
+    expect(await getYahooCompanyOverview("AAPL")).toMatchObject({
+      marketCap: null,
+      week52High: null,
+      week52Low: null,
+      avgVolume: null,
+    });
+  });
+
   it("states no currency when Yahoo gives none", async () => {
     const summary = structuredClone(aaplSummary) as {
       quoteSummary: { result: Array<{ price: Record<string, unknown> }> };

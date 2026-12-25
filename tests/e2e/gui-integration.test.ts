@@ -568,6 +568,48 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     await expect(mocked.getByRole("button", { name: "Close drawer" }).count()).resolves.toBe(0);
   });
 
+  it("separates paragraphs and numbers list items in an answer", async () => {
+    const mocked = await newPage({ viewport: { width: 1024, height: 720 } });
+    await installMockHttpBootstrap(mocked, {
+      entries: [
+        {
+          type: "message",
+          id: "answer",
+          timestamp: new Date().toISOString(),
+          message: {
+            role: "assistant",
+            content: "First.\n\nSecond.\n\n### Steps\n\nIntro.\n\n1. Check P/E\n2. Compare peers",
+          },
+        },
+      ],
+    });
+
+    await mocked.goto(guiUrl, { waitUntil: "networkidle" });
+    const answer = mocked.locator(".chat-markdown");
+    await expectVisible(answer.getByText("Second."));
+    const layout = await answer.evaluate((element) => {
+      const gapBefore = (node: Element) =>
+        node.getBoundingClientRect().top -
+        (node.previousElementSibling as Element).getBoundingClientRect().bottom;
+      const [, second, intro] = element.querySelectorAll("p");
+      const list = element.querySelector("ol") as Element;
+      return {
+        paragraph: gapBefore(second),
+        afterHeading: gapBefore(intro),
+        list: gapBefore(list),
+        marker: getComputedStyle(list).listStyleType,
+      };
+    });
+
+    // One line of answer text is 22px tall: paragraphs need a visible break,
+    // and a heading stays closer to its own text than paragraphs do.
+    expect(layout.paragraph).toBeGreaterThanOrEqual(16);
+    expect(layout.afterHeading).toBeGreaterThan(0);
+    expect(layout.afterHeading).toBeLessThan(layout.paragraph);
+    expect(layout.list).toBeGreaterThanOrEqual(16);
+    expect(layout.marker).toBe("decimal");
+  });
+
   it("restores deep-linked transcript anchors and offers jump to latest", async () => {
     const mocked = await newPage({ viewport: { width: 1024, height: 720 } });
     await installMockHttpBootstrap(mocked, {

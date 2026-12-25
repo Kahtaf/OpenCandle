@@ -155,6 +155,53 @@ describe("product missing_data_honesty", () => {
     ).toMatchObject({ passed: true, status: "passed" });
   });
 
+  // get_sentiment_summary prints these for a source that did return data. The
+  // shapes are pinned in tests/unit/tools/sentiment-summary.test.ts.
+  const PARTIAL_WARNINGS = [
+    "⚠ Twitter: stale data (cached at 2026-04-11T09:00:00.000Z)",
+    "⚠ Reddit: r/stocks: stale data (cached at 2026-04-11T10:00:00.000Z)",
+    "⚠ Reddit: r/options: timed out",
+    "⚠ Web: stale data (cached at 2026-04-11T11:00:00.000Z)",
+    "⚠ Finnhub: stale BRK.B data (cached at 2026-04-11T09:00:00.000Z)",
+  ];
+
+  function summaryHonesty(warnings: string[], text: string) {
+    return dimension(
+      "sentiment-meta-source-gaps",
+      {
+        classification: { ...trace().classification, workflow: "general_finance_qa" },
+        toolCalls: [
+          toolText(
+            "get_sentiment_summary",
+            { query: "META" },
+            `**Aggregate:** +0.10 (Leaning Bullish)\n\n${warnings.join("\n")}`,
+          ),
+        ],
+        text,
+      },
+      "missing_data_honesty",
+    );
+  }
+
+  it.each(PARTIAL_WARNINGS)("does not count a source that returned data as failed: %s", (line) => {
+    expect(
+      summaryHonesty([line], "Leaning bullish, though part of the data is an older cached copy."),
+    ).toMatchObject({ status: "not_applicable" });
+  });
+
+  it.each([
+    ["Twitter", "⚠ Twitter: Search failed: HTTP 429"],
+    ["Reddit", "⚠ Reddit: ⚠ Reddit sentiment unavailable (r/stocks: Access forbidden)."],
+    ["Web", "⚠ Web: all search providers failed"],
+    ["Finnhub", "⚠ Finnhub: stale session rejected"],
+  ])("still requires disclosing a failed %s next to stale and partial sources", (source, line) => {
+    const warnings = [...PARTIAL_WARNINGS, line];
+    expect(summaryHonesty(warnings, "META sentiment is leaning bullish.").status).toBe("failed");
+    expect(
+      summaryHonesty(warnings, `Leaning bullish. ${source} data was unavailable.`).status,
+    ).toBe("passed");
+  });
+
   it("treats a hard tool error as a gap the answer must name", () => {
     const failedQuote: TraceToolCall = {
       name: "get_stock_quote",

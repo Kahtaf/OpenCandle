@@ -150,6 +150,20 @@ describe("alertsTool", () => {
     db.close();
   });
 
+  it.each([
+    { action: "create_price_above", symbol: "AAPL", missing: "threshold" },
+    { action: "create_rsi_above", symbol: "AAPL", missing: "threshold" },
+    { action: "create_percent_move_up", symbol: "AAPL", missing: "threshold" },
+    { action: "create_price_above", threshold: 200, missing: "symbol" },
+  ])(
+    "names the missing $missing for $action without calling it an update",
+    async ({ missing, ...alert }) => {
+      const failure = alertsTool.execute("test", alert);
+
+      await expect(failure).rejects.toThrow(`${missing} is required for this alert action.`);
+    },
+  );
+
   it("updates and deletes alert rules through the shared TUI tool", async () => {
     await alertsTool.execute("test", {
       action: "create_price_above",

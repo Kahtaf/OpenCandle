@@ -370,7 +370,6 @@ function assistantMessage(text: string) {
 function fakeWsHub(): WsHub {
   return {
     handleUpgrade: vi.fn(),
-    getClientCount: () => 0,
     closeClients: vi.fn(),
     sendBoot: vi.fn(),
     buildBootstrapPayload: async () => ({}),
@@ -390,7 +389,6 @@ function fakeSessionActionsController(): SessionActionsController {
     handleAskUserAnswer: async () => {},
     handleAskUserCancel: async () => {},
     handleNewSession: async () => {},
-    handleOpenSession: async () => {},
     handleRenameSession: async () => {},
     handleDeleteSession: async () => {},
   };

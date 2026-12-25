@@ -8,6 +8,7 @@ import {
   formatLargeNumber,
   formatPercent,
   formatPrice,
+  growthPercent,
 } from "./card-format.js";
 
 export function CompanyOverviewCard({ message, header }) {
@@ -95,10 +96,12 @@ export function FinancialsCard({ message, header, text }) {
   }
   const latest = statements[0];
   const prior = statements[1];
-  const revGrowth = prior?.revenue
-    ? ((latest.revenue - prior.revenue) / prior.revenue) * 100
-    : null;
-  const epsGrowth = prior?.eps ? ((latest.eps - prior.eps) / prior.eps) * 100 : null;
+  // A missing figure is null, or 0 in chats stored by older versions, so a change to or from
+  // either is not shown.
+  const reported = (n) => Number.isFinite(n) && n !== 0;
+  const revGrowth = reported(latest.revenue) ? growthPercent(latest.revenue, prior?.revenue) : null;
+  const epsChange = reported(latest.eps) && reported(prior?.eps) ? latest.eps - prior.eps : null;
+  const epsGrowth = growthPercent(latest.eps, prior?.eps);
   // Statement figures are in the reporting currency; none is shown when it is unknown.
   const prefix = currencyPrefix(latest.currency);
   // EPS from a separate, currency-less source carries its own currency.
@@ -125,7 +128,7 @@ export function FinancialsCard({ message, header, text }) {
         <MoneyTile
           label="Net income"
           value={money(latest.netIncome)}
-          tone={latest.netIncome >= 0 ? "success" : "destructive"}
+          tone={latest.netIncome > 0 ? "success" : latest.netIncome < 0 ? "destructive" : "default"}
         />
         <MoneyTile label="Operating income" value={money(latest.operatingIncome)} />
         <MoneyTile label="EPS" value={formatEps(latest.eps, epsPrefix)} />
@@ -137,7 +140,7 @@ export function FinancialsCard({ message, header, text }) {
           value={Number.isFinite(latest.totalDebt) ? money(latest.totalDebt) : "—"}
         />
       </div>
-      {revGrowth !== null || epsGrowth !== null ? (
+      {revGrowth !== null || epsChange !== null ? (
         <div className="grid gap-1.5 rounded-md bg-secondary px-3 py-2">
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             Year over year
@@ -148,10 +151,15 @@ export function FinancialsCard({ message, header, text }) {
               <DeltaChip percent={revGrowth} />
             </div>
           ) : null}
-          {epsGrowth !== null ? (
+          {epsChange !== null ? (
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">EPS</span>
-              <DeltaChip percent={epsGrowth} />
+              {/* From a loss there is no meaningful percent, so show the change itself. */}
+              <DeltaChip
+                value={epsGrowth === null ? epsChange : undefined}
+                percent={epsGrowth}
+                prefix={epsPrefix}
+              />
             </div>
           ) : null}
         </div>
@@ -237,7 +245,11 @@ export function EarningsCard({ message, header, text }) {
                 <span className="text-xs tabular-nums text-muted-foreground">
                   est {Number.isFinite(q.estimatedEPS) ? eps(q.estimatedEPS) : "—"}
                 </span>
-                <DeltaChip percent={q.surprisePercent} prefix="" />
+                {Number.isFinite(q.surprisePercent) ? (
+                  <DeltaChip percent={q.surprisePercent} prefix="" />
+                ) : (
+                  <span className="text-xs text-muted-foreground">—</span>
+                )}
               </li>
             ))}
           </ul>

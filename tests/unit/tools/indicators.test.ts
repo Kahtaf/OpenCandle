@@ -69,6 +69,19 @@ describe("computeRSI", () => {
     expect(rsi[rsi.length - 1]).toBe(0);
   });
 
+  it("matches Wilder's formula at its one-sided limits", () => {
+    // RSI = 100 * avgGain / (avgGain + avgLoss): gains only is 100, losses only is 0.
+    const up = Array.from({ length: 30 }, (_, i) => 100 + i);
+    expect(computeRSI(up, 14).at(-1)).toBe(100);
+    expect(computeRSI([...up].reverse(), 14).at(-1)).toBe(0);
+  });
+
+  it("has no value while the price has never moved, because 0 / 0 is undefined", () => {
+    const flat = new Array(30).fill(1);
+    expect(computeRSI(flat, 14)).toEqual(new Array(16).fill(null));
+    expect(computeRSI([...flat, 2], 14).at(-1)).toBe(100);
+  });
+
   it("returns empty for insufficient data", () => {
     const rsi = computeRSI([100, 101, 102], 14);
     expect(rsi).toHaveLength(0);
@@ -163,9 +176,11 @@ describe("computeVWAP", () => {
     expect(vwap[1]).toBeCloseTo(310000 / 3000, 2);
   });
 
-  it("returns 0 for zero volume", () => {
-    const bars = makeBars([{ close: 100, volume: 0 }]);
-    const vwap = computeVWAP(bars);
-    expect(vwap[0]).toBe(0);
+  it("has no value until a bar carries volume", () => {
+    const bars = makeBars([
+      { close: 100, volume: 0 },
+      { close: 100, volume: 10 },
+    ]);
+    expect(computeVWAP(bars)).toEqual([null, 100]);
   });
 });

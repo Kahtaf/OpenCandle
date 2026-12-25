@@ -167,6 +167,32 @@ describe("useGuiConnection event channel (issue #334)", () => {
     expect(fake.transport.postCommand).not.toHaveBeenCalled();
   });
 
+  it("keeps the catalog when a runtime status does not carry one", async () => {
+    const catalog = {
+      tools: [{ name: "get_stock_quote" }],
+      workflows: [{ id: "compare" }],
+      providers: [{ id: "yahoo" }],
+    };
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+    await act(async () => fake.channels[0].deliver({ ...BOOT, catalog }));
+    expect(latest?.catalog).toEqual(catalog);
+
+    // The hosted transport's offline and ownership notices state only the role.
+    await act(async () =>
+      fake.channels[0].deliver({
+        type: "runtime.status",
+        role: "offline",
+        coordination: { ownerKind: "offline", writable: false },
+        supportsSessionActions: false,
+        modelSetup: BOOT.modelSetup,
+      }),
+    );
+
+    expect(latest?.role).toBe("offline");
+    expect(latest?.catalog).toEqual(catalog);
+  });
+
   it("serves commands and the post-run read over HTTP while an open socket's boot is overdue", async () => {
     const fake = createFakeTransport(HTTP_BOOTSTRAP);
     await render(fake.transport);

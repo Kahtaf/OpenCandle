@@ -534,6 +534,46 @@ describe("browser runtime coordinator", () => {
     await follower.dispose();
   });
 
+  it("uses a session key replaced since page load when a tab retakes the writer role", async () => {
+    FakeBroadcastChannel.channels.clear();
+    const key = "opencandle.hosted.credentials.v1";
+    const credential = (apiKey: string) => ({
+      version: 2,
+      credentials: { openai: { apiKey, storageMode: "session" } },
+    });
+    const sessionStorage = createStorage();
+    sessionStorage.setItem(key, JSON.stringify(credential("first-key")));
+    const createHost = vi.fn((_options: unknown) => ({
+      request: vi.fn(async () => ({ sessionId: "session-1", sessions: [], snapshot: {} })),
+      handleCommand: vi.fn(),
+      dispose: vi.fn(),
+    }));
+    const coordinator = createBrowserRuntimeCoordinator({
+      createHost,
+      lockManager: new FakeLockManager(),
+      channelFactory: (name: string) => new FakeBroadcastChannel(name),
+      storage: createStorage(),
+      sessionStorage,
+    });
+    await coordinator.ready();
+    expect(createHost).toHaveBeenLastCalledWith({ sessionCredential: credential("first-key") });
+
+    // The host saved a replacement, then another tab asked for the writer role.
+    sessionStorage.setItem(key, JSON.stringify(credential("replacement-key")));
+    coordinator.releaseWriter?.();
+    await vi.waitFor(() => expect(createHost).toHaveBeenCalledTimes(2));
+    expect(createHost).toHaveBeenLastCalledWith({
+      sessionCredential: credential("replacement-key"),
+    });
+
+    // A key saved as persistent leaves nothing in session storage to restore.
+    sessionStorage.removeItem(key);
+    coordinator.releaseWriter?.();
+    await vi.waitFor(() => expect(createHost).toHaveBeenCalledTimes(3));
+    expect(createHost).toHaveBeenLastCalledWith({ sessionCredential: null });
+    await coordinator.dispose();
+  });
+
   it("retries an in-flight market read with the promoted writer instead of failing it", async () => {
     FakeBroadcastChannel.channels.clear();
     const locks = new FakeLockManager();
@@ -576,6 +616,55 @@ describe("browser runtime coordinator", () => {
     });
     expect(follower.getRole()).toBe("writer");
     await follower.dispose();
+  });
+
+  it("retries a forwarded read that the yielding writer's host rejects during teardown", async () => {
+    FakeBroadcastChannel.channels.clear();
+    const locks = new FakeLockManager();
+    const storage = createStorage();
+    let hostNumber = 0;
+    const options = {
+      createHost: () => {
+        const ownHostNumber = ++hostNumber;
+        let rejectPending: (error: Error) => void = () => {};
+        return {
+          request: vi.fn((_operation: string, payload: { action?: string }) =>
+            ownHostNumber === 1
+              ? new Promise((_resolve, reject) => {
+                  rejectPending = reject;
+                })
+              : Promise.resolve(
+                  payload?.action === "market_state"
+                    ? { watchlist: ["AAPL"] }
+                    : { sessionId: "session-1", sessions: [], snapshot: {} },
+                ),
+          ),
+          handleCommand: vi.fn(),
+          // The real host rejects its in-flight requests while it stops.
+          dispose: vi.fn(async () => {
+            rejectPending(new Error("Hosted runtime restarted"));
+            await settle();
+          }),
+        };
+      },
+      lockManager: locks,
+      channelFactory: (name: string) => new FakeBroadcastChannel(name),
+      storage,
+      requestTimeoutMs: 10_000,
+    };
+    const first = createBrowserRuntimeCoordinator(options);
+    const second = createBrowserRuntimeCoordinator(options);
+    await Promise.all([first.ready(), second.ready()]);
+    const follower = first.getRole() === "writer" ? second : first;
+
+    const read = follower.request("gui", { action: "market_state" });
+    void read.catch(() => {});
+    await settle();
+    await follower.request("gui", { action: "new_session" });
+
+    await expect(read).resolves.toEqual({ watchlist: ["AAPL"] });
+    expect(follower.getRole()).toBe("writer");
+    await Promise.all([first.dispose(), second.dispose()]);
   });
 
   it("recovers first reads forwarded to a stale writer hint when this tab takes the lock", async () => {

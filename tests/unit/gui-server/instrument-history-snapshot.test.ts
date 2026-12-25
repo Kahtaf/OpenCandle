@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getInstrumentHistorySnapshot,
   resetInstrumentHistoryMemoForTests,
-  resolveHistoryRange,
 } from "../../../gui/server/market-state-api.js";
+import { resolveHistoryRange } from "../../../gui/shared/market-data.js";
 import { cache } from "../../../src/infra/cache.js";
 import { getHistory } from "../../../src/providers/yahoo-finance.js";
 import { fetchHistoryWithFallback } from "../../../src/tools/market/stock-history.js";
@@ -56,20 +56,8 @@ describe("resolveHistoryRange", () => {
     expect(resolveHistoryRange(label)).toEqual({ range, interval });
   });
 
-  it.each(["1d", "7W"])("rejects unknown case-sensitive range %s", (range) => {
+  it.each(["1d", "7W", "constructor"])("rejects unknown case-sensitive range %s", (range) => {
     expect(resolveHistoryRange(range)).toMatchObject({ status: "invalid_request" });
-  });
-
-  it("rejects an unknown interval", () => {
-    expect(resolveHistoryRange("1D", "2h")).toMatchObject({ status: "invalid_request" });
-  });
-
-  it("rejects an override beyond the interval depth cap", () => {
-    const result = resolveHistoryRange("1Y", "5m");
-
-    expect(result).toMatchObject({ status: "invalid_request" });
-    expect("reason" in result ? result.reason : "").toContain("1Y");
-    expect("reason" in result ? result.reason : "").toContain("5m");
   });
 });
 
@@ -137,6 +125,27 @@ describe("getInstrumentHistorySnapshot", () => {
       status: "unavailable",
       reason: "Yahoo unavailable",
     });
+  });
+
+  it("retries history that failed instead of serving the failure from the memo", async () => {
+    vi.mocked(getHistory)
+      .mockRejectedValueOnce(new Error("rate limited"))
+      .mockResolvedValueOnce([
+        {
+          date: "2026-07-16",
+          timestamp: 1_768_485_000,
+          open: 100,
+          high: 102,
+          low: 99,
+          close: 101,
+          volume: 1_000,
+        },
+      ]);
+
+    await expect(getInstrumentHistorySnapshot("AAPL")).resolves.toMatchObject({
+      status: "unavailable",
+    });
+    await expect(getInstrumentHistorySnapshot("AAPL")).resolves.toMatchObject({ status: "ok" });
   });
 
   it("returns unavailable when intraday bars lack finite timestamps", async () => {

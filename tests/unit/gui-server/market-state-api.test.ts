@@ -7,12 +7,14 @@ import {
   buildMarketStateSnapshot,
   createSavedSymbolsMemo,
   getInstrumentOverviewSnapshot,
-  getInstrumentQuoteSnapshot,
   getSavedMarketStateSymbols,
   resetInstrumentOverviewMemoForTests,
-  searchInstrumentCandidates,
 } from "../../../gui/server/market-state-api.js";
 import { projectDashboard } from "../../../gui/server/projector.js";
+import {
+  getInstrumentQuoteSnapshot,
+  searchInstrumentCandidates,
+} from "../../../gui/shared/market-data.js";
 import { cache } from "../../../src/infra/cache.js";
 import { searchYahooInstruments } from "../../../src/market-state/resolve.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
@@ -189,10 +191,7 @@ describe("market-state API helpers", () => {
       const savedSymbols = getSavedMarketStateSymbols();
       expect(savedSymbols).toEqual(["AAPL", "MSFT"]);
       // The dashboard's known-symbol scope is what later quote requests are built from.
-      expect(projectDashboard([], "session-1", savedSymbols).knownSymbols).toEqual([
-        "AAPL",
-        "MSFT",
-      ]);
+      expect(projectDashboard([], savedSymbols).knownSymbols).toEqual(["AAPL", "MSFT"]);
     } finally {
       try {
         db.close();
@@ -259,6 +258,7 @@ describe("market-state API helpers", () => {
       volume: 1_000,
       high: 43.37,
       low: 40.37,
+      previousClose: 41.37,
       week52High: 52.37,
       week52Low: 32.37,
       marketCap: 9_876_543_210,
@@ -272,6 +272,16 @@ describe("market-state API helpers", () => {
       extendedAsOf: "2026-06-12T20:14:00.000Z",
       stale: false,
       currency: "USD",
+    });
+  });
+
+  it("rejects a zero price even when Yahoo returns other populated fields", async () => {
+    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 0));
+
+    await expect(getInstrumentQuoteSnapshot("AAPL")).resolves.toMatchObject({
+      symbol: "AAPL",
+      status: "unavailable",
+      reason: "Yahoo returned no valid market data.",
     });
   });
 
@@ -440,6 +450,20 @@ describe("market-state API helpers", () => {
     });
   });
 
+  it("retries an overview that failed instead of serving the failure from the memo", async () => {
+    vi.mocked(getYahooCompanyOverview)
+      .mockRejectedValueOnce(new Error("rate limited"))
+      .mockResolvedValueOnce(companyOverview("AAPL"));
+
+    await expect(getInstrumentOverviewSnapshot("AAPL")).resolves.toMatchObject({
+      status: "unavailable",
+    });
+    await expect(getInstrumentOverviewSnapshot("AAPL")).resolves.toMatchObject({
+      status: "ok",
+      name: "Apple Inc.",
+    });
+  });
+
   it("keeps overview memo entries independent by symbol", async () => {
     vi.mocked(getYahooCompanyOverview).mockImplementation(async (symbol) =>
       companyOverview(symbol, { name: `${symbol} Company` }),
@@ -537,6 +561,7 @@ describe("market-state API helpers", () => {
         volume: 1_000,
         dayHigh: 191,
         dayLow: 188,
+        previousClose: 189,
         week52High: 200,
         week52Low: 180,
         fetchedAt: "2026-06-12T20:20:00.000Z",

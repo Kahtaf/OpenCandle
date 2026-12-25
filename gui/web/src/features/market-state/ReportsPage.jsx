@@ -3,15 +3,17 @@ import { Button } from "../../components/ui/button.jsx";
 import { useRuntimeTransport } from "../../runtime/runtime-transport-context.js";
 import { NotificationsPanel } from "./AlertsPage.jsx";
 import { formatHumanDateTime, shortDateLabel } from "./format.js";
-import { humanizeReportMarkdown, reportRunTitle, reportStatusLabel } from "./report-format.js";
+import {
+  humanizeReportMarkdown,
+  reportRunTitle,
+  reportStatusLabel,
+  savedReportSchedule,
+} from "./report-format.js";
 import { ReportRichText } from "./report-rich-text.jsx";
 import { Badge, EmptyState, Panel } from "./shared.jsx";
 
 export function ReportsPage({ state, readOnly, invokeTool, timeZone }) {
-  const template =
-    state.reportTemplates.find((candidate) => candidate.enabled) ??
-    state.reportTemplates[0] ??
-    null;
+  const template = savedReportSchedule(state.reportTemplates);
   const latestRun = state.reportRuns.find((run) => run.status === "completed") ?? null;
   const rawReportText =
     typeof latestRun?.summaryJson?.text === "string" ? latestRun.summaryJson.text : null;

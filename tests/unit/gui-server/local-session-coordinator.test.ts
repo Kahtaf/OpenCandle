@@ -128,7 +128,6 @@ describe("local session coordinator", () => {
       chatAction({
         actionId: "stop-1",
         actionType: "run.cancel",
-        payload: { targetActionId: "action-1" },
       }),
       cancelHandler,
     );
@@ -171,12 +170,12 @@ describe("local session coordinator", () => {
     const seen: string[] = [];
 
     await Promise.all([
-      coordinator.runSessionAction(chatAction({ sessionId: "session-a" }), async (action) => {
-        seen.push(action.sessionId);
+      coordinator.runSessionAction(chatAction({ sessionId: "session-a" }), async () => {
+        seen.push("session-a");
         return { accepted: true };
       }),
-      coordinator.runSessionAction(chatAction({ sessionId: "session-b" }), async (action) => {
-        seen.push(action.sessionId);
+      coordinator.runSessionAction(chatAction({ sessionId: "session-b" }), async () => {
+        seen.push("session-b");
         return { accepted: true };
       }),
     ]);
@@ -206,8 +205,6 @@ function chatAction(overrides: Partial<SessionActionEnvelope> = {}): SessionActi
     sessionId: "session-1",
     actionId: "action-1",
     actionType: "chat.prompt",
-    payload: { prompt: "Tell me about AAPL" },
-    source: "gui",
     ...overrides,
   };
 }

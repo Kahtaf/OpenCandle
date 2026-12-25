@@ -92,6 +92,35 @@ describe("screen_stocks tool", () => {
     });
   });
 
+  it("converts shorthand range bounds to numbers and leaves text values alone", async () => {
+    vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
+      status: "ok",
+      data: await fn(),
+      timestamp: "2026-06-01T00:00:00.000Z",
+    }));
+    vi.mocked(screenStocks).mockResolvedValue([]);
+    const sectors = ["Electronic Technology", "Technology Services"];
+
+    await screenStocksTool.execute("call-range", {
+      filter: [
+        { field: "market_cap", op: "in_range", value: ["2B", "10B"] },
+        { field: "RSI", op: "in_range", value: ["30", 50] },
+        { field: "sector", op: "in_range", value: sectors },
+        // Tokyo tickers and some company names look like numbers but are text.
+        { field: "name", op: "in_range", value: ["7203", "6758"] },
+        { field: "company", op: "equal", value: "3M" },
+      ],
+    } as any);
+
+    expect(vi.mocked(screenStocks).mock.calls[0]?.[0].filter).toEqual([
+      { field: "market_cap_basic", op: "in_range", value: [2_000_000_000, 10_000_000_000] },
+      { field: "RSI", op: "in_range", value: [30, 50] },
+      { field: "sector", op: "in_range", value: sectors },
+      { field: "name", op: "in_range", value: ["7203", "6758"] },
+      { field: "description", op: "equal", value: "3M" },
+    ]);
+  });
+
   it("normalizes percent-change aliases for mover screens", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",

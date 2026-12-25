@@ -179,6 +179,47 @@ describe("ExternalToolProviderBuilder", () => {
     });
   });
 
+  it.each([
+    ["copied", { writeText: vi.fn(async () => undefined) }, "Install command copied."],
+    [
+      "refused by the browser",
+      {
+        writeText: vi.fn(async () => {
+          throw new DOMException("denied", "NotAllowedError");
+        }),
+      },
+      undefined,
+    ],
+    ["unavailable on an insecure origin", undefined, undefined],
+  ])("reports the install command as %s truthfully", async (_case, clipboard, success) => {
+    vi.stubGlobal("navigator", { ...window.navigator, clipboard });
+    const setToast = vi.fn();
+    mount(
+      React.createElement(ExternalToolProviderBuilder, {
+        provider: EXTERNAL_TOOL_PROVIDER,
+        send: vi.fn(),
+        setToast,
+      }),
+    );
+
+    await act(async () => {
+      container
+        .querySelector('[aria-label="Copy install command"]')
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(setToast).toHaveBeenCalledTimes(1);
+    if (success) {
+      expect(setToast).toHaveBeenCalledWith(success);
+      expect(clipboard?.writeText).toHaveBeenCalledWith("uv tool install rdt-cli");
+    } else {
+      expect(setToast).toHaveBeenCalledWith(expect.stringContaining("Could not copy"), {
+        destructive: true,
+      });
+    }
+    vi.unstubAllGlobals();
+  });
+
   it("turns both checks into re-enable actions for a skipped provider", () => {
     const send = vi.fn();
     mount(

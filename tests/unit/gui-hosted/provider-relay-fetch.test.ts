@@ -429,6 +429,39 @@ describe("hosted provider relay fetch", () => {
     }
   });
 
+  it("leaves no unhandled rejection when the abort already errored the manifest body", async () => {
+    vi.useFakeTimers();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const negotiation = fetchHostedRelayManifest({
+        relayUrl: "https://web.opencandle.app/v1/provider-fetch",
+        timeoutMs: 250,
+        fetchImpl: vi.fn(
+          async (_input, init) =>
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  init?.signal?.addEventListener("abort", () =>
+                    controller.error(new DOMException("aborted", "AbortError")),
+                  );
+                },
+              }),
+            ),
+        ),
+      });
+      const rejection = expect(negotiation).rejects.toThrow("timed out");
+      await vi.advanceTimersByTimeAsync(250);
+      await rejection;
+      vi.useRealTimers();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      vi.useRealTimers();
+    }
+  });
+
   it("cancels a streamed relay manifest that exceeds its byte bound", async () => {
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({

@@ -89,6 +89,11 @@ describe("getPostComments", () => {
 });
 
 describe("scoreSentiment", () => {
+  it("does not count sentiment terms inside ordinary words", () => {
+    const posts = [{ title: "New drug approved" }, { title: "Subscription revenue tripled" }];
+    expect(scoreSentiment(posts)).toEqual({ score: 0, bullish: 0, bearish: 0 });
+  });
+
   it("returns positive score for bullish posts", () => {
     const posts = [
       { title: "Time to buy the dip! Moon incoming!" },
@@ -109,6 +114,19 @@ describe("scoreSentiment", () => {
     expect(result.score).toBeLessThan(0);
     expect(result.score).toBeGreaterThanOrEqual(-1);
     expect(result.bearish).toBeGreaterThan(0);
+  });
+
+  it("does not find sentiment terms inside ordinary words", () => {
+    expect(
+      scoreSentiment([{ title: "FDA approves new drug" }, { title: "New trip description" }]),
+    ).toEqual({ score: 0, bullish: 0, bearish: 0 });
+  });
+
+  it("counts market words built on a sentiment term", () => {
+    expect(
+      scoreSentiment([{ title: "Selloff deepens as sellers pile in" }, { title: "Buyers return" }]),
+    ).toMatchObject({ bullish: 1, bearish: 2 });
+    expect(scoreSentiment([{ title: "Was this a rugpull?" }])).toMatchObject({ bearish: 1 });
   });
 
   it("returns 0 for neutral posts with no sentiment words", () => {

@@ -76,7 +76,7 @@ vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
 });
 
 import { getConfig } from "../../../src/config.js";
-import { getCompanyNews } from "../../../src/providers/finnhub.js";
+import { finnhubDateRange, getCompanyNews } from "../../../src/providers/finnhub.js";
 import { getPostComments } from "../../../src/providers/reddit.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
@@ -130,6 +130,55 @@ function webEnvelope(
       provider: "exa",
     },
   } as any;
+}
+
+function twitterResult(text: string) {
+  return {
+    query: "$AAPL",
+    tweetCount: 1,
+    tweets: [
+      {
+        id: "tweet-1",
+        text,
+        author: "trader",
+        likes: 1,
+        retweets: 0,
+        replies: 0,
+        views: null,
+        url: "https://x.com/trader/status/1",
+        created: "2026-04-11T08:00:00.000Z",
+      },
+    ],
+    sentimentScore: 1,
+    bullishCount: 1,
+    bearishCount: 0,
+    topMentions: [],
+    fetchedAt: "2026-04-11T09:00:00.000Z",
+  };
+}
+
+function redditResult(title: string) {
+  return {
+    subreddit: "stocks",
+    postCount: 1,
+    posts: [
+      {
+        id: "post-1",
+        title,
+        selftext: "",
+        author: "poster",
+        score: 3,
+        comments: 0,
+        url: "https://reddit.com/r/stocks/comments/post-1",
+        created: "2026-04-11T08:00:00.000Z",
+      },
+    ],
+    topMentions: [],
+    sentimentScore: -1,
+    bullishCount: 0,
+    bearishCount: 1,
+    fetchedAt: "2026-04-11T10:00:00.000Z",
+  };
 }
 
 beforeEach(() => {
@@ -214,6 +263,111 @@ describe("get_sentiment_summary tool", () => {
     expect(result.details.insight.caveats.join(" ")).not.toContain(
       "[OPENCANDLE_EXTERNAL_TOOL_REQUIRED",
     );
+  });
+
+  it("carries every source's stale-data and partial-failure warnings", async () => {
+    mockedGetConfig.mockReturnValue({
+      finnhubApiKey: "test-key",
+      sentiment: { defaultSubreddits: ["stocks", "options"], commentsPerPost: 0 },
+    } as any);
+    let redditCalls = 0;
+    mockedWrapProvider.mockImplementation(async (provider) => {
+      if (provider === "twitter") {
+        return {
+          status: "ok",
+          stale: true,
+          timestamp: "2026-04-11T09:00:00.000Z",
+          data: twitterResult("AAPL looks bullish"),
+        } as any;
+      }
+      redditCalls += 1;
+      if (redditCalls === 2) return { status: "unavailable", reason: "timed out" } as any;
+      return {
+        status: "ok",
+        stale: true,
+        timestamp: "2026-04-11T10:00:00.000Z",
+        data: redditResult("AAPL crash incoming"),
+      } as any;
+    });
+    mockedSearchWeb.mockResolvedValue({
+      ...webEnvelope("AAPL", "2026-04-11T11:00:00.000Z"),
+      stale: true,
+      timestamp: "2026-04-11T11:00:00.000Z",
+    });
+    const article = {
+      id: 1,
+      category: "company",
+      datetime: 1_775_900_000,
+      headline: "AAPL update",
+      image: "",
+      related: "AAPL",
+      source: "example.com",
+      summary: "AAPL was quiet.",
+      url: "https://example.com/finnhub",
+    };
+    cache.set("finnhub-news", [article], 60_000);
+    mockedGetCompanyNews.mockImplementation(
+      async () => cache.getStale<(typeof article)[]>("finnhub-news", 60_000)!.value,
+    );
+
+    const result = await sentimentSummaryTool.execute("call-stale", { query: "AAPL" });
+    const text = result.content[0].text;
+
+    const warnings = [
+      "Twitter: stale data (cached at 2026-04-11T09:00:00.000Z)",
+      "Reddit: r/stocks: stale data (cached at 2026-04-11T10:00:00.000Z)",
+      "Reddit: r/options: timed out",
+      "Web: stale data (cached at 2026-04-11T11:00:00.000Z)",
+    ];
+    for (const warning of warnings) {
+      expect(text).toContain(`⚠ ${warning}`);
+      expect(result.details.insight.caveats).toContain(`Source warning: ${warning}`);
+    }
+    expect(text).toMatch(/⚠ Finnhub: stale AAPL data \(cached at \d{4}-.*Z\)/);
+  });
+
+  it.each([
+    [undefined, "last 24h", "day"],
+    [6, "last 6h", "day"],
+    [72, "last 72h", "week"],
+    [168, "last 168h", "week"],
+    [720, "last 720h", "month"],
+  ])("states the window each source really covered for hours=%s", async (hours, twitter, news) => {
+    mockedGetConfig.mockReturnValue({ finnhubApiKey: "test-key" } as any);
+    mockedWrapProvider.mockImplementation(async (provider) => {
+      const data =
+        provider === "twitter" ? twitterResult("AAPL is bullish") : redditResult("AAPL crash");
+      return { status: "ok", timestamp: data.fetchedAt, data } as any;
+    });
+    mockedSearchWeb.mockResolvedValue(webEnvelope("AAPL", "2026-04-11T11:00:00.000Z"));
+    mockedGetCompanyNews.mockResolvedValue([
+      {
+        id: 1,
+        category: "company",
+        datetime: 1_775_900_000,
+        headline: "AAPL update",
+        image: "",
+        related: "AAPL",
+        source: "example.com",
+        summary: "AAPL was quiet.",
+        url: "https://example.com/finnhub",
+      },
+    ]);
+
+    const result = await sentimentSummaryTool.execute("call-window", { query: "AAPL", hours });
+    const text: string = result.content[0].text;
+
+    expect(mockedSearchWeb).toHaveBeenCalledWith(
+      "AAPL",
+      expect.objectContaining({ freshness: news }),
+    );
+    expect(vi.mocked(finnhubDateRange)).toHaveBeenCalledWith(news);
+    expect(text.split("\n")[0]).toBe('**Sentiment summary for "AAPL"**');
+    expect(text).toContain("| Source | Window | Score | Count | Signal |");
+    expect(text).toContain(`| Twitter | ${twitter} |`);
+    expect(text).toContain("| Reddit | no time limit |");
+    expect(text).toContain(`| Web/News | past ${news} |`);
+    expect(text).toContain(`| Finnhub | past ${news} |`);
   });
 
   it("honors saved external-tool skip preferences before fetching aggregate sources", async () => {

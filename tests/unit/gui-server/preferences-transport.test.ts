@@ -3,7 +3,6 @@ import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BackgroundQuoteRefreshes } from "../../../gui/server/background-quotes.js";
 import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { MarketIndicesSnapshotStore } from "../../../gui/server/market-indices-snapshot-store.js";
@@ -137,7 +136,6 @@ describe("preferences WS commands", () => {
           getSessionName: () => "Macro session",
           getEntries: () => [],
         }) as unknown as SessionManager,
-      backgroundQuoteRefreshes: new BackgroundQuoteRefreshes(),
       askUserBridge: { getPrompts: () => [] },
       modelSetupController: {
         buildCurrentModelSetupState: () => ({
@@ -148,7 +146,6 @@ describe("preferences WS commands", () => {
       } as ModelSetupController,
       toolInvokeController: {} as ToolInvokeController,
       sessionActionsController: {} as SessionActionsController,
-      onClientCountChanged: vi.fn(),
       acceptWebSocketFn: () => client,
     });
     hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);

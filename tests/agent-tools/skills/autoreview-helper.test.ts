@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -476,6 +484,175 @@ fs.writeFileSync(outputPath, JSON.stringify(report));
     expect(result.stdout).toContain("batches: 2");
     expect(result.stdout).toContain("Issue in alpha.js");
     expect(result.stdout).toContain("Issue in beta.js");
+  });
+
+  // Engine stub: runs `body` with the prompt in `stdin`, then reports a clean patch
+  // (Codex through its output file, Claude on stdout).
+  function writeCleanEngine(repo: string, name: string, body: string): string {
+    const path = join(repo, ".git", `fake-${name}.js`);
+    writeFileSync(
+      path,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const stdin = fs.readFileSync(0, "utf8");
+${body}
+const report = JSON.stringify({
+  findings: [],
+  overall_correctness: "patch is correct",
+  overall_explanation: "Fake reviewer found nothing.",
+  overall_confidence: 0.9
+});
+const outputIndex = args.indexOf("--output-last-message");
+if (outputIndex === -1) process.stdout.write(report);
+else fs.writeFileSync(args[outputIndex + 1], report);
+`,
+    );
+    chmodSync(path, 0o755);
+    return path;
+  }
+
+  function initRepo(files: Record<string, string | Buffer>): string {
+    const repo = mkdtempSync(join(tmpdir(), "autoreview-repo-"));
+    git(repo, "init", "--quiet");
+    git(repo, "checkout", "--quiet", "-B", "main");
+    git(repo, "config", "user.name", "Autoreview Test");
+    git(repo, "config", "user.email", "autoreview-test@example.com");
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(repo, name), content);
+    git(repo, "add", "--all");
+    git(repo, "commit", "--quiet", "-m", "initial");
+    return repo;
+  }
+
+  it("reviews files whose names are not ASCII under their real paths", () => {
+    dir = initRepo({ "naïve.ts": "export const old = 1;\n" });
+    writeFileSync(join(dir, "naïve.ts"), "export const changed = 2;\n");
+    writeFileSync(join(dir, "é.ts"), "export const untracked = 3;\n");
+    const fakeCodex = writeCleanEngine(
+      dir,
+      "codex",
+      `for (const expected of [
+  "## Unstaged: naïve.ts", "changed = 2", "## Untracked: é.ts", "untracked = 3",
+]) {
+  if (!stdin.includes(expected)) throw new Error("bundle is missing " + expected);
+}
+const finding = (file_path) => ({
+  title: "Issue in " + file_path, body: "Fake finding.", priority: "P2", confidence: 0.9,
+  category: "bug", code_location: { file_path, line: 1 },
+});
+fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify({
+  findings: [finding("naïve.ts"), finding("é.ts")],
+  overall_correctness: "patch is incorrect",
+  overall_explanation: "Fake reviewer reported findings.",
+  overall_confidence: 0.9
+}));
+process.exit(0);`,
+    );
+
+    const result = spawnSync(
+      helperPath,
+      ["--mode", "local", "--codex-bin", fakeCodex, "--no-web-search"],
+      { cwd: dir, encoding: "utf8" },
+    );
+
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("Issue in naïve.ts");
+    expect(result.stdout).toContain("Issue in é.ts");
+    expect(result.stdout).not.toContain("out-of-scope");
+    expect(result.status).toBe(1);
+  });
+
+  it("warns when an untracked file cannot be read", () => {
+    dir = initRepo({ "app.js": "export const value = 1;\n" });
+    symlinkSync("missing-target", join(dir, "dangling.js"));
+    const fakeCodex = writeCleanEngine(dir, "codex", "");
+
+    const result = spawnSync(
+      helperPath,
+      ["--mode", "local", "--codex-bin", fakeCodex, "--no-web-search"],
+      { cwd: dir, encoding: "utf8" },
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/notices[\s\S]*dangling\.js[\s\S]*review coverage is partial/);
+  });
+
+  it("reviews a diff that contains text in another encoding", () => {
+    dir = initRepo({ "latin1.txt": Buffer.from("caf\xe9 one\n", "latin1") });
+    writeFileSync(join(dir, "latin1.txt"), Buffer.from("caf\xe9 two\n", "latin1"));
+    const fakeCodex = writeCleanEngine(
+      dir,
+      "codex",
+      `if (!stdin.includes("+caf\\ufffd two")) throw new Error("bundle is missing the change");`,
+    );
+
+    const result = spawnSync(
+      helperPath,
+      ["--mode", "local", "--codex-bin", fakeCodex, "--no-web-search"],
+      { cwd: dir, encoding: "utf8" },
+    );
+
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
+  // Codex fails every batch that contains beta.js; Claude, when used, reviews everything.
+  function runPartialPanel(repo: string, extraArgs: string[]) {
+    const codex = writeCleanEngine(
+      repo,
+      "codex",
+      `if (stdin.includes("export const beta7 = 7;")) {
+  console.error("beta batch down");
+  process.exit(3);
+}`,
+    );
+    return spawnSync(
+      helperPath,
+      [
+        "--mode",
+        "commit",
+        "--commit",
+        "HEAD",
+        "--codex-bin",
+        codex,
+        "--claude-bin",
+        writeCleanEngine(repo, "claude", ""),
+        "--no-web-search",
+        "--batch-budget",
+        "2500",
+        "--allow-partial-panel",
+        ...extraArgs,
+      ],
+      { cwd: repo, encoding: "utf8" },
+    );
+  }
+
+  function repoWithTwoBatches(): string {
+    const lines = (name: string) =>
+      Array.from({ length: 60 }, (_, i) => `export const ${name}${i} = ${i};\n`).join("");
+    const repo = initRepo({ "alpha.js": "", "beta.js": "" });
+    writeFileSync(join(repo, "alpha.js"), lines("alpha"));
+    writeFileSync(join(repo, "beta.js"), lines("beta"));
+    git(repo, "commit", "--quiet", "-am", "grow both files");
+    return repo;
+  }
+
+  it("fails a partial panel when no reviewer covered part of the diff", () => {
+    dir = repoWithTwoBatches();
+    const result = runPartialPanel(dir, []);
+
+    expect(result.stdout).toContain("batches: 2");
+    expect(result.stdout).not.toContain("patch is correct");
+    expect(result.stderr).toContain("beta batch down");
+    expect(result.status).toBe(1);
+  });
+
+  it("notes a failed reviewer when the rest of the panel covered the whole diff", () => {
+    dir = repoWithTwoBatches();
+    const result = runPartialPanel(dir, ["--reviewers", "codex,claude"]);
+
+    expect(result.stdout).toMatch(/notices[\s\S]*panel reviewer failed[\s\S]*beta batch down/);
+    expect(result.status).toBe(0);
   });
 
   it("keeps the loud truncation path when batching is off", () => {

@@ -98,6 +98,20 @@ describe("computeDCF", () => {
     expect(centre.intrinsicValue).toBeCloseTo(result.intrinsicValue, 8);
   });
 
+  it("keeps negative growth in the sensitivity table", () => {
+    const { intrinsicValue, sensitivityTable } = computeDCF({ ...baseParams, growthRate: -0.05 });
+    const growthRates = [...new Set(sensitivityTable.map((entry) => entry.growthRate))];
+    expect(growthRates.map((g) => Number(g.toFixed(2)))).toEqual([
+      -0.07, -0.06, -0.05, -0.04, -0.03,
+    ]);
+    const base = sensitivityTable.find(
+      (entry) =>
+        Math.abs(entry.growthRate + 0.05) < 1e-9 &&
+        Math.abs(entry.discountRate - baseParams.discountRate) < 1e-9,
+    );
+    expect(base?.intrinsicValue).toBeCloseTo(intrinsicValue, 6);
+  });
+
   it("higher growth rate produces higher intrinsic value", () => {
     const low = computeDCF({ ...baseParams, growthRate: 0.05 });
     const high = computeDCF({ ...baseParams, growthRate: 0.15 });
@@ -203,6 +217,7 @@ interface FetchState {
   quote: "fixture" | "zero-price" | "zero-market-cap" | "london" | "no-currency";
   lseIncome: typeof lseIncome;
   balance: typeof balanceFixture;
+  cashFlow: typeof cashFlowFixture;
   /** Overrides `reportedCurrency` on every Alpha Vantage statement row; null removes it. */
   avReportedCurrency?: string | null;
   /** Yahoo FX chart responses keyed by symbol; a missing symbol answers 404. */
@@ -276,7 +291,7 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
     if (fn === "BALANCE_SHEET")
       return Promise.resolve(jsonResponse(withReportedCurrency(state.balance)));
     if (fn === "CASH_FLOW")
-      return Promise.resolve(jsonResponse(withReportedCurrency(cashFlowFixture)));
+      return Promise.resolve(jsonResponse(withReportedCurrency(state.cashFlow)));
   }
 
   if (url.includes("download.londonstrategicedge.com")) {
@@ -330,6 +345,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       quote: "fixture",
       lseIncome,
       balance: structuredClone(balanceFixture),
+      cashFlow: structuredClone(cashFlowFixture),
       fx: {},
       calls: [],
     };
@@ -375,6 +391,18 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(toolDetails(result)).not.toBeNull();
     expect(alphavantageCalled()).toBe(false);
     expect(yahooFinancialsCalled()).toBe(false);
+  });
+
+  it("says free cash flow is unavailable when the source omits capital expenditure", async () => {
+    state.lse = "fail";
+    state.cashFlow.annualReports[0].capitalExpenditures = "None";
+
+    const result = await dcfTool.execute("t", { symbol: "AAPL" });
+
+    expect(textContent(result)).toContain("free cash flow is unavailable");
+    expect(textContent(result)).toContain("Alpha Vantage");
+    expect(textContent(result)).not.toContain("negative or zero");
+    expect(toolDetails(result)).toBeNull();
   });
 
   it("derives shares from the quote market cap without calling the Alpha Vantage overview", async () => {
@@ -726,6 +754,15 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       "Net debt adjustment omitted because total debt and cash equivalents were unavailable.",
     );
     expect(textContent(result)).toMatch(/Net debt adjustment omitted/i);
+  });
+
+  it("honours an explicit zero growth rate instead of estimating one", async () => {
+    const result = await dcfTool.execute("t", { symbol: "AAPL", growth_rate: 0 });
+
+    expect(textContent(result)).toContain("Growth Rate: 0.0%");
+    const details = toolDetails(result);
+    expect(details.assumptions.growthRate).toBe(0);
+    for (const year of details.projectedCashFlows) expect(year.fcf).toBe(details.assumptions.fcf);
   });
 
   it("rejects an invalid terminal spread before computing", async () => {

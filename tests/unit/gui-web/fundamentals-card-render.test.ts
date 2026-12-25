@@ -39,6 +39,33 @@ describe("FinancialsCard currency", () => {
     expect(html).not.toMatch(/currency/i);
   });
 
+  it("shows a missing figure as a dash, with no growth or tone computed from it", () => {
+    const html = render(FinancialsCard, "get_financials", [
+      { ...usdStatement, revenue: null, netIncome: null, freeCashFlow: null, currency: "USD" },
+      { ...usdStatement, fiscalDate: "2024-09-28", eps: null },
+    ]);
+
+    expect(html).not.toContain("100.00%");
+    expect(html).not.toContain("Year over year");
+    expect(html).not.toContain("text-success");
+    expect(html.match(/—/g)).toHaveLength(3);
+  });
+
+  it("shows an unreported earnings surprise without a gain arrow", () => {
+    const quarter = { reportedEPS: 1.2, estimatedEPS: null, surprise: null, surprisePercent: null };
+    const html = render(EarningsCard, "get_earnings", {
+      symbol: "TINY",
+      currency: "USD",
+      quarterly: [
+        { ...quarter, date: "2025-09-30" },
+        { ...quarter, date: "2025-06-30" },
+      ],
+    });
+
+    expect(html).not.toContain("↑");
+    expect(html).not.toContain("text-success");
+  });
+
   it("labels EPS in its own stated currency, not the statement's", () => {
     // Alpha Vantage: yen statements, EPS from the currency-less earnings feed.
     const html = render(FinancialsCard, "get_financials", [
@@ -83,6 +110,45 @@ describe("FinancialsCard currency", () => {
     expect(html).toContain("416.16B");
     expect(html).toContain("Reporting currency not stated");
     expect(html).not.toContain("$");
+  });
+});
+
+describe("FinancialsCard year over year", () => {
+  const yearOverYear = (latestEps: number, priorEps: number) => {
+    const html = render(FinancialsCard, "get_financials", [
+      { ...usdStatement, eps: latestEps },
+      { ...usdStatement, eps: priorEps, fiscalDate: "2024-09-28" },
+    ]);
+    return html.slice(html.indexOf(">EPS<", html.indexOf("Year over year")));
+  };
+
+  it("shows a swing from a loss to a profit as a rise, without a meaningless percent", () => {
+    const eps = yearOverYear(0.5, -1);
+    expect(eps).toContain("↑");
+    expect(eps).toContain("text-success");
+    expect(eps).toContain("$1.50");
+    expect(eps).not.toContain("%");
+  });
+
+  it("shows a deepening loss as a decline", () => {
+    const eps = yearOverYear(-2, -1);
+    expect(eps).toContain("↓");
+    expect(eps).toContain("$1.00");
+    expect(eps).not.toContain("%");
+  });
+
+  it("keeps the percent when the prior year was a profit", () => {
+    expect(yearOverYear(1.5, 1)).toContain("50.00%");
+  });
+
+  it("shows no change when the latest figures are zero, the provider's mark for missing", () => {
+    for (const priorEps of [-1, 1]) {
+      const html = render(FinancialsCard, "get_financials", [
+        { ...usdStatement, revenue: 0, eps: 0 },
+        { ...usdStatement, eps: priorEps, fiscalDate: "2024-09-28" },
+      ]);
+      expect(html).not.toContain("Year over year");
+    }
   });
 });
 
