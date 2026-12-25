@@ -44,7 +44,9 @@ function equityIdentity(symbol: string): { market: string; symbol: string } {
   if (upper.endsWith(".L") || upper.endsWith(".UK"))
     return { market: "uk_stocks", symbol: upper.replace(/\.(?:L|UK)$/, "") };
   if (upper.endsWith(".TO")) return { market: "ca_stocks", symbol: upper.slice(0, -3) };
-  if (/^[A-Z0-9]+(?:[.-][A-Z])?$/.test(upper))
+  // Yahoo's other one-letter exchange suffixes: Frankfurt, Tokyo, TSX Venture.
+  const foreign = /\.[FTV]$/.test(upper);
+  if (!foreign && /^[A-Z0-9]+(?:[.-][A-Z])?$/.test(upper))
     return { market: "us_stocks", symbol: upper.replace(/-([A-Z])$/, ".$1") };
   throw new Error(`LSE history does not support this ticker's market: ${symbol}`);
 }

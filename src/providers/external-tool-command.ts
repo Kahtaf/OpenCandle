@@ -123,11 +123,14 @@ function spawnCommand(
       reject(new Error(`${command} timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
-    child.stdout.on("data", (chunk: Buffer) => {
-      stdout = (stdout + chunk.toString("utf8")).slice(0, maxOutputChars);
+    // setEncoding holds back a character split across chunks until it is whole.
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout = (stdout + chunk).slice(0, maxOutputChars);
     });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString("utf8")).slice(0, maxOutputChars);
+    child.stderr.on("data", (chunk: string) => {
+      stderr = (stderr + chunk).slice(0, maxOutputChars);
     });
     child.on("error", (err) => {
       if (settled) return;

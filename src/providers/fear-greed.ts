@@ -52,7 +52,7 @@ export async function getFearGreedIndex(): Promise<FearGreedData> {
       label: current.value_classification,
       timestamp: Date.now(),
       asOf: new Date(Number(current.timestamp) * 1000).toISOString(),
-      previousClose: entries[1] ? Number(entries[1].value) : value,
+      previousClose: entries[1] ? Number(entries[1].value) : null,
       weekAgo: null,
       monthAgo: null,
     };

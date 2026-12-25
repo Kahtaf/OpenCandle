@@ -183,6 +183,41 @@ describe("relevance filter", () => {
   });
 });
 
+describe("relevance for tickers without a known company name", () => {
+  const article = (id: number, headline: string) => ({
+    ...fixture[0],
+    id,
+    headline,
+    summary: "",
+    datetime: 1775943540 + id,
+  });
+
+  it("keeps news Finnhub filed under the symbol even when the text never spells the ticker", async () => {
+    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
+    const result = filterByRelevance([article(1, "Walmart beats earnings")], "WMT");
+    expect(result.map((a) => a.id)).toEqual([1]);
+  });
+
+  it("puts articles that name a short ticker ahead of ones that merely contain its letter", async () => {
+    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
+    const unrelated = Array.from({ length: 25 }, (_, i) =>
+      article(100 + i, "Microsoft profit rises after cloud"),
+    );
+    const result = filterByRelevance([article(1, "Ford (F) recalls trucks"), ...unrelated], "F");
+    expect(result).toHaveLength(20);
+    expect(result[0].id).toBe(1);
+  });
+
+  it("matches a known company name as a word", async () => {
+    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
+    const result = filterByRelevance(
+      [article(1, "Artificial intelligence spending climbs"), article(2, "Intel's new chip")],
+      "INTC",
+    );
+    expect(result.map((a) => a.id)).toEqual([2]);
+  });
+});
+
 describe("result cap", () => {
   it("caps at 20 results", async () => {
     const { filterByRelevance } = await import("../../../src/providers/finnhub.js");

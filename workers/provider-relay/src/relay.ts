@@ -150,6 +150,12 @@ const PROVIDER_POLICIES: Readonly<Record<RelayProvider, ProviderPolicy>> = {
         return true;
       }
       return (
+        // yahoo-finance2 4.x requests fundamentals from query1.
+        pathMatches(
+          url,
+          "query1.finance.yahoo.com",
+          /^\/ws\/fundamentals-timeseries\/v1\/finance\/timeseries\/[^/]+$/,
+        ) ||
         pathMatches(url, "query1.finance.yahoo.com", /^\/v1\/finance\/search$/) ||
         pathMatches(url, "query1.finance.yahoo.com", /^\/v7\/finance\/options\/[^/]+$/) ||
         pathMatches(url, "query1.finance.yahoo.com", /^\/v8\/finance\/chart\/[^/]+$/) ||

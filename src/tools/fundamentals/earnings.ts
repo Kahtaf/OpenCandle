@@ -52,8 +52,12 @@ export const earningsTool: AgentTool<
 
       const header = `${args.symbol.toUpperCase()} — Quarterly Earnings (last ${earnings.quarterly.length} quarters)`;
       const rows = earnings.quarterly.map((q) => {
-        const sign = q.surprisePercent >= 0 ? "+" : "";
-        return `${q.date} | Reported: ${formatEps(q.reportedEPS, currency)} | Est: ${formatEps(q.estimatedEPS, currency)} | Surprise: ${sign}${q.surprisePercent.toFixed(1)}%`;
+        const eps = (value: number | null) => (value === null ? "N/A" : formatEps(value, currency));
+        const surprise =
+          q.surprisePercent === null
+            ? "N/A"
+            : `${q.surprisePercent >= 0 ? "+" : ""}${q.surprisePercent.toFixed(1)}%`;
+        return `${q.date} | Reported: ${eps(q.reportedEPS)} | Est: ${eps(q.estimatedEPS)} | Surprise: ${surprise}`;
       });
       const currencyLines = currency
         ? []

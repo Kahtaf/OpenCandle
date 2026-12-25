@@ -28,7 +28,7 @@ export const fearGreedTool: AgentTool<typeof params, FearGreedData | null> = {
       gauge,
       `Source: Alternative.me Crypto Fear & Greed Index (https://alternative.me/crypto/fear-and-greed-index/).`,
       `Source observation: ${fg.asOf ?? "unavailable"} | Retrieved: ${new Date(fg.timestamp).toISOString()}`,
-      `Previous Close: ${fg.previousClose}${fg.weekAgo != null ? ` | Week Ago: ${fg.weekAgo}` : ""}${fg.monthAgo != null ? ` | Month Ago: ${fg.monthAgo}` : ""}`,
+      `Previous Close: ${fg.previousClose ?? "unavailable"}${fg.weekAgo != null ? ` | Week Ago: ${fg.weekAgo}` : ""}${fg.monthAgo != null ? ` | Month Ago: ${fg.monthAgo}` : ""}`,
     ].join("\n");
 
     return { content: [{ type: "text", text }], details: fg };
