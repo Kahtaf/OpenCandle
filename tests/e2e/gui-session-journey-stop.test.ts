@@ -1,0 +1,601 @@
+import { describe, expect, it } from "vitest";
+import {
+  assistantMessages,
+  expectNoBusyError,
+  expectStoppedTurn,
+  expectVisible,
+  fetchSessionSnapshot,
+  findRunCancelledMarker,
+  hasAbortedNvdaAnswer,
+  hasCompletedNvdaAnswer,
+  heldModelSettlement,
+  nvdaQuoteRequests,
+  nvdaToolResultRequests,
+  postChatRun,
+  postRunCancel,
+  runCancelPath,
+  sessionIdFromUrl,
+  settlesWithin,
+  startNewSession,
+  stopAndAwaitCancelAccepted,
+  submitPrompt,
+  submitPromptAndCaptureRunActionId,
+  waitFor,
+  waitForCondition,
+  waitForRunCancelReason,
+  waitForRunIdle,
+  waitForSessionEntries,
+} from "../support/gui-journey/journey-actions.js";
+import {
+  ASK_USER_PROMPT,
+  ASK_USER_STOP_PROMPT,
+  CANCEL_PROMPT,
+  COMPARE_HOLD_PROMPT,
+  COMPARE_VERDICT_TEXT,
+  QUOTE_PROMPT,
+  SECOND_PROMPT,
+  SETUP_STOP_PROMPT,
+  STREAM_HOLD_PROMPT,
+  TOOL_HOLD_PROMPT,
+} from "../support/gui-journey/journey-model.js";
+import { useSessionJourney } from "../support/gui-journey/session-journey.js";
+
+// A distinct prompt that must never run: it is POSTed while a held run owns the
+// session, so admission must reject it rather than queue it.
+const DISTINCT_CHAT_PROMPT = "A distinct second chat that must never run.";
+
+describe("GUI session journey: Stop and Retry", () => {
+  const journey = useSessionJourney();
+
+  it("explicit Stop while an ask_user question is open ends the run and frees the session", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    await startNewSession(page);
+    const runActionId = await submitPromptAndCaptureRunActionId(page, ASK_USER_PROMPT);
+    expect(runActionId).toMatch(/^chat-/);
+    const stoppedSessionId = sessionIdFromUrl(page);
+    await expectVisible(page.getByText("Which horizon should the plan target?").first(), 30_000);
+    await expectVisible(page.getByRole("button", { name: "1 year" }), 15_000);
+
+    await stopAndAwaitCancelAccepted(page, {
+      sessionId: stoppedSessionId,
+      targetActionId: runActionId,
+    });
+
+    // The server must actually retire the run, not just acknowledge the Stop:
+    // the tool waiting on the open question settles as cancelled.
+    expect(
+      await waitForRunCancelReason(page, stoppedSessionId, runActionId, "no_active_run", 10_000),
+    ).toBe(true);
+    await expectVisible(page.getByRole("button", { name: "Send message" }), 15_000);
+
+    // The stale question is no longer answerable.
+    await page
+      .getByRole("button", { name: "1 year" })
+      .waitFor({ state: "detached", timeout: 10_000 });
+
+    // The model never received an answer for the stopped question.
+    expect(
+      journey.harness.modelServer.requests.some((request) =>
+        request.messages.some(
+          (message) => message.role === "tool" && JSON.stringify(message).includes("User answered"),
+        ),
+      ),
+    ).toBe(false);
+
+    // The same session accepts the next send (no 409 "still working").
+    await submitPrompt(page, QUOTE_PROMPT);
+    await expectVisible(
+      page.getByText("AAPL is trading at $189.42 as of 2026-07-15T20:00:00.000Z.").first(),
+      30_000,
+    );
+    await waitForRunIdle(page);
+    expect(sessionIdFromUrl(page)).toBe(stoppedSessionId);
+  }, 120_000);
+
+  it("Stop during a tool call persists cancellation and renders Stopped, live and after reload", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    await startNewSession(page);
+    const runActionId = await submitPromptAndCaptureRunActionId(page, ASK_USER_STOP_PROMPT);
+    const stoppedSessionId = sessionIdFromUrl(page);
+    await expectVisible(page.getByText("Which horizon should the plan target?").first(), 30_000);
+
+    await stopAndAwaitCancelAccepted(page, {
+      sessionId: stoppedSessionId,
+      targetActionId: runActionId,
+    });
+    await expectVisible(page.getByRole("button", { name: "Send message" }), 15_000);
+    // Pi 1.5.2 normalizes the aborted follow-up request to its canonical
+    // cancellation reason rather than an abort-shaped provider error.
+    const snapshot = await waitForSessionEntries(page, stoppedSessionId, (entries) =>
+      assistantMessages(entries).some((message) => message.stopReason === "aborted"),
+    );
+    expect(
+      assistantMessages(snapshot.entries).some((message) => message.stopReason === "aborted"),
+    ).toBe(true);
+
+    await expectStoppedTurn(page);
+    await page.reload({ waitUntil: "networkidle" });
+    await expectStoppedTurn(page);
+  }, 120_000);
+
+  it("explicit Stop cancels the run while the router is held", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    // A saved session proves the owning server stays usable after the cancel.
+    await startNewSession(page);
+    await submitPrompt(page, SECOND_PROMPT);
+    await expectVisible(page.getByText("$512.34").first(), 30_000);
+    await waitForRunIdle(page);
+
+    const nvdaRequestsBefore = nvdaQuoteRequests(journey.harness);
+
+    // Start a run whose router response is held so the run is genuinely active.
+    await startNewSession(page);
+    // Baseline before submit: the held router request can start during submit.
+    const waitCountBefore = journey.routerHold.waitCount;
+    const runActionId = await submitPromptAndCaptureRunActionId(page, CANCEL_PROMPT);
+    expect(runActionId).toMatch(/^chat-/);
+    const cancelledSessionId = sessionIdFromUrl(page);
+    await expectVisible(page.getByRole("button", { name: "Stop response" }), 30_000);
+    await waitForCondition(() => journey.routerHold.waitCount > waitCountBefore, 10_000);
+    const heldSettlement = heldModelSettlement(journey.harness, "Hold the NVDA router", "router");
+    expect(heldSettlement).toBeDefined();
+
+    // A distinct second chat prompt while this run is active is rejected with
+    // 409 session_busy by the real server. It must not be queued to execute
+    // after the first run settles.
+    const secondChat = await postChatRun(page, cancelledSessionId, {
+      actionId: `chat-queued-${Date.now()}`,
+      prompt: DISTINCT_CHAT_PROMPT,
+    });
+    expect(secondChat.status).toBe(409);
+    expect(secondChat.json).toMatchObject({ code: "session_busy" });
+    expect(String(secondChat.json.error)).toContain("still working");
+
+    try {
+      // A stale target while the run is active is acknowledged without
+      // cancelling: the Stop must name the run it is actually stopping.
+      const stale = await postRunCancel(page, cancelledSessionId, {
+        sessionId: cancelledSessionId,
+        actionId: `stop-stale-${Date.now()}`,
+        targetActionId: "chat-not-the-active-run",
+      });
+      expect(stale.status).toBe(200);
+      expect(stale.json).toMatchObject({ ok: true, cancelled: false, reason: "stale_target" });
+
+      // Only the explicit Stop control cancels. It must reach the server as an
+      // authenticated cancel POST and succeed BEFORE the held model is released.
+      // Passive navigation/disconnect never calls this and intentionally does
+      // not cancel (covered by the passive test below).
+      const { body: cancelBody } = await stopAndAwaitCancelAccepted(page, {
+        sessionId: cancelledSessionId,
+        targetActionId: runActionId,
+      });
+      expect(cancelBody).toMatchObject({ ok: true, cancelled: true, duplicate: false });
+      await expectVisible(page.getByRole("button", { name: "Send message" }), 15_000);
+
+      // Release the held model. Once the cancel signal reaches the provider
+      // call, the upstream HTTP request is torn down: the socket closes before
+      // the scripted response completes.
+      journey.routerHold.release();
+      expect(await settlesWithin(heldSettlement!.aborted, 10_000)).toBe(true);
+
+      // Terminal state from the server's own live session snapshot (the same
+      // state the reopened transcript renders). The original input legitimately
+      // still contains "NVDA"; assert no completed assistant answer, no later
+      // quote-tool dispatch, and the exact cancelled marker.
+      const snapshot = await waitForSessionEntries(
+        page,
+        cancelledSessionId,
+        (entries) => findRunCancelledMarker(entries, CANCEL_PROMPT) !== undefined,
+      );
+      expect(findRunCancelledMarker(snapshot.entries, CANCEL_PROMPT)).toBeDefined();
+      expect(hasCompletedNvdaAnswer(snapshot.entries)).toBe(false);
+      expect(nvdaQuoteRequests(journey.harness)).toBe(nvdaRequestsBefore);
+
+      // Reopen the stopped session: the durable marker renders as a Stopped turn.
+      await page.goto(`${journey.harness.baseUrl}/sessions/${cancelledSessionId}`, {
+        waitUntil: "networkidle",
+      });
+      await expectVisible(page.getByText("Stopped").first(), 15_000);
+      await expectVisible(
+        page.getByText("Run stopped before it produced an answer.").first(),
+        15_000,
+      );
+
+      // Once the run is retired, the same target reports no active run.
+      expect(
+        await waitForRunCancelReason(
+          page,
+          cancelledSessionId,
+          runActionId,
+          "no_active_run",
+          10_000,
+        ),
+      ).toBe(true);
+
+      // The rejected second prompt never ran: no queued invocation reached the
+      // model or produced a second user turn once the first run settled.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(
+        journey.harness.modelServer.requests.some((request) =>
+          JSON.stringify(request.messages).includes(DISTINCT_CHAT_PROMPT),
+        ),
+      ).toBe(false);
+      expect(JSON.stringify(journey.harness.readSessionEntries(cancelledSessionId))).not.toContain(
+        DISTINCT_CHAT_PROMPT,
+      );
+
+      // The owning server is free again: a subsequent prompt runs to completion.
+      await startNewSession(page);
+      await submitPrompt(page, QUOTE_PROMPT);
+      await expectVisible(
+        page.getByText("AAPL is trading at $189.42 as of 2026-07-15T20:00:00.000Z.").first(),
+        30_000,
+      );
+      await waitForRunIdle(page);
+    } finally {
+      journey.routerHold.release();
+    }
+  }, 120_000);
+
+  it("a stopped turn offers an enabled Retry without a reload", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    await startNewSession(page);
+    const waitCountBefore = journey.routerHold.waitCount;
+    const runActionId = await submitPromptAndCaptureRunActionId(page, CANCEL_PROMPT);
+    const stoppedSessionId = sessionIdFromUrl(page);
+    await waitForCondition(() => journey.routerHold.waitCount > waitCountBefore, 10_000);
+    const heldSettlement = heldModelSettlement(journey.harness, "Hold the NVDA router", "router");
+
+    await stopAndAwaitCancelAccepted(page, {
+      sessionId: stoppedSessionId,
+      targetActionId: runActionId,
+    });
+    journey.routerHold.release();
+    expect(await settlesWithin(heldSettlement!.aborted, 10_000)).toBe(true);
+    expect(
+      await waitForRunCancelReason(page, stoppedSessionId, runActionId, "no_active_run", 10_000),
+    ).toBe(true);
+
+    // The live stopped turn offers Retry without a reload.
+    await expectVisible(page.getByText("Stopped").first(), 15_000);
+    const retry = page.getByRole("button", { name: "Retry" });
+    await expectVisible(retry, 15_000);
+    await expect(retry.isEnabled()).resolves.toBe(true);
+  }, 120_000);
+
+  it("explicit Stop cancels the run mid native answer stream", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    await startNewSession(page);
+    // Baseline before submit: the native answer request can start during submit.
+    const waitCountBefore = journey.answerHold.waitCount;
+    const runActionId = await submitPromptAndCaptureRunActionId(page, STREAM_HOLD_PROMPT);
+    expect(runActionId).toMatch(/^chat-/);
+    const cancelledSessionId = sessionIdFromUrl(page);
+    await expectVisible(page.getByRole("button", { name: "Stop response" }), 30_000);
+    await waitForCondition(() => journey.answerHold.waitCount > waitCountBefore, 10_000);
+
+    // The tool already ran to produce the tool result that seeds the answer
+    // stream. Capture the dispatch count now; Stop must not add another.
+    const nvdaRequestsBefore = nvdaQuoteRequests(journey.harness);
+
+    // Distinguish the streams: this hold is on the NATIVE Pi answer request, not
+    // the router response. The held request carries tools and the real quote
+    // tool result, and is not a router prompt.
+    const heldSettlement = heldModelSettlement(
+      journey.harness,
+      "Stream the NVDA answer",
+      "native_answer",
+    );
+    expect(heldSettlement).toBeDefined();
+    const heldRequestText = JSON.stringify(heldSettlement!.request.messages);
+    expect(heldRequestText).not.toContain("routing agent");
+    expect(heldSettlement!.request.tools?.length ?? 0).toBeGreaterThan(0);
+    expect(
+      heldSettlement!.request.messages.some(
+        (message) => message.role === "tool" && JSON.stringify(message).includes("185.25"),
+      ),
+    ).toBe(true);
+
+    try {
+      await stopAndAwaitCancelAccepted(page, {
+        sessionId: cancelledSessionId,
+        targetActionId: runActionId,
+      });
+      await expectVisible(page.getByRole("button", { name: "Send message" }), 15_000);
+
+      journey.answerHold.release();
+      expect(await settlesWithin(heldSettlement!.aborted, 10_000)).toBe(true);
+
+      const snapshot = await waitForSessionEntries(page, cancelledSessionId, (entries) =>
+        hasAbortedNvdaAnswer(entries),
+      );
+      // The mid-stream Stop settles the native Pi assistant turn as aborted:
+      // the partial first half is durable with stopReason "aborted", and no
+      // completed answer is ever persisted. (The input-phase
+      // `opencandle-run-cancelled` marker belongs to a cancel that lands before
+      // the agent run starts, not to an aborted native answer stream.)
+      expect(hasAbortedNvdaAnswer(snapshot.entries)).toBe(true);
+      expect(hasCompletedNvdaAnswer(snapshot.entries)).toBe(false);
+      expect(nvdaQuoteRequests(journey.harness)).toBe(nvdaRequestsBefore);
+
+      // Reopen: the aborted answer renders as a Stopped turn, not as a
+      // complete-looking answer, and offers Retry.
+      await page.goto(`${journey.harness.baseUrl}/sessions/${cancelledSessionId}`, {
+        waitUntil: "networkidle",
+      });
+      await expectVisible(page.getByText("Stopped").first(), 15_000);
+      await expectVisible(
+        page.getByText("Run stopped before it finished its answer.").first(),
+        15_000,
+      );
+      const retry = page.getByRole("button", { name: "Retry" });
+      await expectVisible(retry, 15_000);
+
+      // Retry after reload re-sends the stopped prompt as a fresh run.
+      const retryRequest = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname ===
+            `/api/sessions/${encodeURIComponent(cancelledSessionId)}/runs`,
+      );
+      await retry.click();
+      const retryBody = (await retryRequest).postDataJSON() as {
+        actionId?: string;
+        prompt?: string;
+      };
+      expect(retryBody.prompt).toBe(STREAM_HOLD_PROMPT);
+      expect(String(retryBody.actionId)).toMatch(/^chat-/);
+      expect(retryBody.actionId).not.toBe(runActionId);
+      await waitForRunIdle(page);
+      expect(
+        await waitFor(
+          () => hasCompletedNvdaAnswer(journey.harness.readSessionEntries(cancelledSessionId)),
+          15_000,
+        ),
+      ).toBe(true);
+    } finally {
+      journey.answerHold.release();
+    }
+  }, 120_000);
+
+  it("explicit Stop during a held tool fetch prevents any later answer", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    // Arm the aux fixture so the real NVDA tool fetch is genuinely in flight.
+    journey.quoteHoldActive = true;
+    const nvdaRequestsBefore = nvdaQuoteRequests(journey.harness);
+    await startNewSession(page);
+    // Baseline before submit: the held tool fetch can open during submit.
+    const waitCountBefore = journey.toolHold.waitCount;
+    const runActionId = await submitPromptAndCaptureRunActionId(page, TOOL_HOLD_PROMPT);
+    expect(runActionId).toMatch(/^chat-/);
+    const cancelledSessionId = sessionIdFromUrl(page);
+    await expectVisible(page.getByRole("button", { name: "Stop response" }), 30_000);
+    await waitForCondition(() => journey.toolHold.waitCount > waitCountBefore, 10_000);
+
+    // The real tool fetch opened; it is held, not faked or aborted.
+    expect(nvdaQuoteRequests(journey.harness)).toBe(nvdaRequestsBefore + 1);
+
+    // Snapshot how many model requests have carried the NVDA tool result so far.
+    const toolResultRequestsBefore = nvdaToolResultRequests(journey.harness);
+
+    try {
+      await stopAndAwaitCancelAccepted(page, {
+        sessionId: cancelledSessionId,
+        targetActionId: runActionId,
+      });
+      await expectVisible(page.getByRole("button", { name: "Send message" }), 15_000);
+
+      // Cooperative cancellation: release the held provider response and let the
+      // in-flight read-only tool fetch settle. Stop must prevent continuation.
+      journey.toolHold.release();
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+
+      // No tool result was ever sent back to the model, and no completed answer
+      // was produced. The underlying quote HTTP is NOT asserted to be aborted:
+      // the read-only fetch may settle, but Stop must prevent continuation.
+      expect(nvdaToolResultRequests(journey.harness)).toBe(toolResultRequestsBefore);
+      const snapshot = await fetchSessionSnapshot(page, cancelledSessionId);
+      expect(hasCompletedNvdaAnswer(snapshot.entries)).toBe(false);
+
+      // Known terminal settlement: the run retires, which frees the owning
+      // session for the next prompt.
+      expect(
+        await waitForRunCancelReason(
+          page,
+          cancelledSessionId,
+          runActionId,
+          "no_active_run",
+          10_000,
+        ),
+      ).toBe(true);
+    } finally {
+      journey.toolHold.release();
+    }
+  }, 120_000);
+
+  it("Stop between workflow steps shows Stopped, and an immediate Retry starts the workflow again", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    journey.compareHoldActive = true;
+    await startNewSession(page);
+    const waitCountBefore = journey.compareHold.waitCount;
+    const runActionId = await submitPromptAndCaptureRunActionId(page, COMPARE_HOLD_PROMPT);
+    const stoppedSessionId = sessionIdFromUrl(page);
+    // The workflow's AAPL tool already returned; the next model request is held.
+    await waitForCondition(() => journey.compareHold.waitCount > waitCountBefore, 30_000);
+    journey.compareHoldActive = false;
+
+    await stopAndAwaitCancelAccepted(page, {
+      sessionId: stoppedSessionId,
+      targetActionId: runActionId,
+    });
+    const stoppedAt = Date.now();
+
+    // The steps card reads Stopped, never Completed or Answer.
+    const stoppedCard = page.locator('[data-run-status="stopped"]').first();
+    await expectVisible(stoppedCard, 10_000);
+    await expect(stoppedCard.textContent()).resolves.toContain("Stopped");
+    await expect(page.locator('[data-run-status="completed"]').count()).resolves.toBe(0);
+    await stoppedCard.getByRole("button").first().click();
+    const drawerStatus = page.locator('[data-drawer-run-status="stopped"]');
+    await expectVisible(drawerStatus, 10_000);
+    await expect(drawerStatus.textContent()).resolves.toBe("Stopped");
+    await page.keyboard.press("Escape");
+
+    // Retry right after Stop is admitted: the stopped workflow frees the
+    // session promptly instead of holding it for the workflow settle grace.
+    // While the server finishes releasing it (a few hundred milliseconds at
+    // most) the GUI waits and then starts the Retry itself, never surfacing
+    // the busy rejection.
+    const retry = page.getByRole("button", { name: "Retry" }).first();
+    await expectVisible(retry, 5_000);
+    const runsPath = `/api/sessions/${encodeURIComponent(stoppedSessionId)}/runs`;
+    const retryStatuses: number[] = [];
+    page.on("response", (response) => {
+      if (response.request().method() === "POST" && new URL(response.url()).pathname === runsPath) {
+        retryStatuses.push(response.status());
+      }
+    });
+    const admitted = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === runsPath &&
+        response.status() === 200,
+      { timeout: 15_000 },
+    );
+    const clickedAt = Date.now();
+    await retry.click();
+    const response = await admitted;
+    expect(Date.now() - clickedAt).toBeLessThan(2_000);
+    expect(Date.now() - stoppedAt).toBeLessThan(10_000);
+    expect(retryStatuses.every((status) => status === 200 || status === 409)).toBe(true);
+    expect((response.request().postDataJSON() as { prompt?: string }).prompt).toBe(
+      COMPARE_HOLD_PROMPT,
+    );
+    await expectNoBusyError(page);
+
+    // The retried workflow runs both steps to its verdict.
+    await expectVisible(page.getByText(COMPARE_VERDICT_TEXT).first(), 30_000);
+
+    // After reload the stopped run still reads Stopped. This does not wait for
+    // the composer first: the server holds a finished workflow run open for a
+    // 30s grace, which is not what this case checks.
+    await page.reload({ waitUntil: "networkidle" });
+    await expectVisible(page.locator('[data-run-status="stopped"]').first(), 30_000);
+    await expectVisible(page.getByText(COMPARE_VERDICT_TEXT).first(), 30_000);
+  }, 120_000);
+
+  it("Stop during a held tool fetch frees the session so an immediate Retry completes", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    journey.quoteHoldActive = true;
+    await startNewSession(page);
+    const waitCountBefore = journey.toolHold.waitCount;
+    const runActionId = await submitPromptAndCaptureRunActionId(page, TOOL_HOLD_PROMPT);
+    const stoppedSessionId = sessionIdFromUrl(page);
+    await waitForCondition(() => journey.toolHold.waitCount > waitCountBefore, 30_000);
+    // Later fetches are served; the held one stays held (never released here).
+    journey.quoteHoldActive = false;
+
+    await stopAndAwaitCancelAccepted(page, {
+      sessionId: stoppedSessionId,
+      targetActionId: runActionId,
+    });
+
+    // The held tool does not keep the session busy.
+    expect(
+      await waitForRunCancelReason(page, stoppedSessionId, runActionId, "no_active_run", 5_000),
+    ).toBe(true);
+    await expectStoppedTurn(page);
+
+    const retryResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname ===
+          `/api/sessions/${encodeURIComponent(stoppedSessionId)}/runs`,
+      { timeout: 15_000 },
+    );
+    await page.getByRole("button", { name: "Retry" }).first().click();
+    expect((await retryResponse).status()).toBe(200);
+    await expectVisible(
+      page.getByText("NVDA is trading at $185.25 as of 2026-07-15T20:00:00.000Z.").first(),
+      30_000,
+    );
+    await waitForRunIdle(page);
+    await expectNoBusyError(page);
+  }, 120_000);
+
+  it("Stop during run start keeps the prompt and a Stopped marker on the session across reload", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+
+    await startNewSession(page);
+    const sessionId = sessionIdFromUrl(page);
+    const runsPath = `/api/sessions/${encodeURIComponent(sessionId)}/runs`;
+    // Hold the run request in the browser so the Stop reaches the server
+    // while the run is still starting. route.fetch() still delivers the run
+    // once released, even though the page aborted its own stream on Stop.
+    let releaseRun!: () => void;
+    const runReleased = new Promise<void>((resolve) => {
+      releaseRun = resolve;
+    });
+    let runDelivered!: () => void;
+    const delivered = new Promise<void>((resolve) => {
+      runDelivered = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === runsPath,
+      async (route) => {
+        await runReleased;
+        try {
+          const upstream = await route.fetch();
+          await upstream.body();
+          await route.fulfill({ response: upstream }).catch(() => {});
+        } finally {
+          runDelivered();
+        }
+      },
+    );
+
+    const cancelResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === runCancelPath(sessionId),
+      { timeout: 15_000 },
+    );
+    await submitPrompt(page, SETUP_STOP_PROMPT);
+    await page.getByRole("button", { name: "Stop response" }).click();
+    expect((await cancelResponse).ok()).toBe(true);
+    releaseRun();
+    await delivered;
+    await page.unroute((url) => url.pathname === runsPath);
+
+    // The prompt and the Stopped marker are durable on this session.
+    await waitForCondition(
+      () =>
+        Boolean(
+          findRunCancelledMarker(journey.harness.readSessionEntries(sessionId), SETUP_STOP_PROMPT),
+        ),
+      10_000,
+    );
+    await page.reload({ waitUntil: "networkidle" });
+    expect(sessionIdFromUrl(page)).toBe(sessionId);
+    await expectVisible(page.getByText(SETUP_STOP_PROMPT).first(), 30_000);
+    await expectStoppedTurn(page);
+  }, 120_000);
+});

@@ -369,6 +369,9 @@ describe("route registry shape", () => {
         "tests/e2e/gui-integration.test.ts",
         "tests/e2e/gui-integration-lifecycle.test.ts",
         "tests/e2e/gui-session-journey.test.ts",
+        "tests/e2e/gui-session-journey-parallel-chats.test.ts",
+        "tests/e2e/gui-session-journey-reconnect.test.ts",
+        "tests/e2e/gui-session-journey-stop.test.ts",
         "tests/e2e/live-canary-results.ts",
       ]),
     );
