@@ -5,10 +5,10 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 - **Status:** machine reviewed. The parent reviewer owns the final dispositions.
 - **Method:** one agent read each file in full and proposed deletions. A second agent had to name the behaviour lost and read a surviving test that covers it.
 - **Backstops:** covered lines were compared before and after, and 320 mutants were run against the old and new suites. Tests those checks showed to be needed were put back.
-- **Survivors rechecked:** where a named survivor was itself renamed, merged or deleted later, its replacement was looked up again. Four behaviours had lost their cover and were restored.
+- **Survivors rechecked:** where a named survivor was itself renamed, merged or deleted later, its replacement was looked up again. Four behaviours had lost their cover and were restored. An independent review then found more gaps; those rows say "after review".
 - **Not listed:** tests that were only trimmed or repaired; the diff shows those.
 
-## Passes 1 and 2: whole tests deleted (762 decisions, 13 later put back)
+## Passes 1 and 2: whole tests deleted (762 decisions, 20 later put back)
 
 ### `tests/agent-tools/agent-dx-guardrails.test.ts`
 
@@ -76,7 +76,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 | does not fetch or publish during verify | copy-or-markup | None needed: none needed; source regexes never run verify, and the publish/push patterns would miss runNpm(["publish"]) style calls |
 | rejects unknown arguments | duplicate | `release-package.test.ts` exits nonzero for unknown CLI arguments |
 | rejects a stale candidate commit | duplicate | `release-package.test.ts` detects a stale candidate commit |
-| rejects a missing tarball | duplicate | **Put back** after a later check |
+| rejects a missing tarball | duplicate | `release-package.test.ts` detects a missing tarball. The packed-install smoke test with the same title was never deleted |
 | rejects changed tarball content | duplicate | `release-package.test.ts` detects changed tarball content |
 | accepts a clean checkout and rejects a dirty one | duplicate | `release-package.test.ts` requires a clean working tree; `release-package.test.ts` verifies a well-formed proof against a clean repo, manifest, HEAD, and hash |
 | accepts an unchanged HEAD | cannot-fail | `release-package.test.ts` rejects a HEAD that moved since the snapshot; `release-package.test.ts` verifies a well-formed proof against a clean repo, manifest, HEAD, and hash |
@@ -327,7 +327,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 | applies a spelled-out currency scale in strings | duplicate | `scorers.test.ts` grounds an answer against a spelled-out scale in a tool result string |
 | reads a spaced currency range in strings | duplicate | `scorers.test.ts` reads a spaced currency range as two positive endpoints |
 | reads a spelled-out currency range in strings | duplicate | `scorers.test.ts` reads a spelled-out currency range as two positive endpoints; `scorers.test.ts` keeps a real spelled-out negative separate across a line break |
-| keeps a negative on the next line separate from the preceding currency amount | duplicate | **Put back** after a later check |
+| keeps a negative on the next line separate from the preceding currency amount | duplicate | **Put back** after a later check, for both `extractFinancialNumbers` and `extractNumbersFromObject` |
 | keeps a unary negative currency string after a word | duplicate | evals/scorers.test.ts keeps a negative sign that precedes the dollar sign in strings |
 | grounds a spaced currency range against matching low/high tool evidence | duplicate | `scorers.test.ts` reads a spaced currency range as two positive endpoints |
 | does not re-sign an unrelated downside phrase in scoring | duplicate | `scorers.test.ts` does not re-sign an unrelated downside phrase |
@@ -515,7 +515,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 | waits for WebSocket model refreshes before broadcasting their result | copy-or-markup | None needed: Only source-order proof that refresh precedes broadcast; a stale list self-heals on the next refresh. |
 | migrates current-session writer locks before broadcasting current run snapshots | duplicate | `server-route-guards.test.ts` syncs the current writer lock scope when a chat action is admitted |
 | admits chat runs by target session lock state instead of process startup role | removed-feature | `stored-chat-snapshot-order.test.ts` sends a proxied run's snapshot after a snapshot of the same chat queued before it |
-| blocks failed chat delivery only while the coordinator owner is still live | copy-or-markup | `writer-lock.test.ts` does not recover stale locks for live matching owners when the heartbeat stops |
+| blocks failed chat delivery only while the coordinator owner is still live | copy-or-markup | **Put back** after review as an HTTP test: `stored-chat-snapshot-order.test.ts` refuses a run the owner could not be reached for (writer and follower) |
 | keeps proxy forwarding reachable from the browser runs route but not the proxy target | duplicate | `stored-chat-snapshot-order.test.ts` sends a proxied run's snapshot after a snapshot of the same chat queued before it |
 | only cancels a run on an explicit run-cancel request, never on passive disconnect | duplicate | tests/e2e/gui-session-journey-parallel-chats.test.ts a reloaded home during a held run starts its new chat beside the running session at width %i |
 | broadcasts target session snapshots after proxied chat runs | duplicate | `stored-chat-snapshot-order.test.ts` sends a proxied run's snapshot after a snapshot of the same chat queued before it |
@@ -618,8 +618,8 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 | routes ask_user actions through the prompt session id | copy-or-markup | `gui-session-journey.test.ts` answers an ask_user question in a reopened session that is not the server's current one |
 | keeps home sends available for non-owner sessions that can be proxied | copy-or-markup | `route-session-state.test.ts` uses the current home session when this window cannot create fresh sessions |
 | keeps the composer in the centered empty-home block only before the first message | duplicate | `home-dashboard-render.test.ts` composes populated home data below the heading, prompts, and composer |
-| preserves the fresh-home session target, one retry, and run-started adoption | copy-or-markup | `gui-integration.test.ts` routes a home prompt to the server-emitted run session |
-| keeps non-chat actions unavailable for TUI-owned routed sessions | copy-or-markup | `session-actions.test.ts` does not proxy ask_user answers to TUI-owned sessions |
+| preserves the fresh-home session target, one retry, and run-started adoption | copy-or-markup | Partly: `gui-integration.test.ts` routes a home prompt to the server-emitted run session (adoption only, in the environment-gated lane). The single retry and the base event count have no remaining test; without the retry the user is asked to send again |
+| keeps non-chat actions unavailable for TUI-owned routed sessions | copy-or-markup | **Put back** after review as a rendered test: `terminal-owned-session-actions.test.ts` (both cases) |
 
 ### `tests/unit/gui-web/detail-rail-layout.test.ts`
 
@@ -1400,9 +1400,9 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Test | Reason | Remaining proof |
 |---|---|---|
-| appends 'past 24 hours' for day freshness | duplicate | `exa-search.test.ts` enriches query with freshness hint |
-| appends 'past week' for week freshness | copy-or-markup | `exa-search.test.ts` enriches query with freshness hint |
-| appends 'past month' for month freshness | copy-or-markup | `exa-search.test.ts` enriches query with freshness hint |
+| appends 'past 24 hours' for day freshness | duplicate | **Put back** after review as a table row: `exa-search.test.ts` adds the day freshness hint to the query |
+| appends 'past week' for week freshness | copy-or-markup | **Put back** after review as a table row: `exa-search.test.ts` adds the week freshness hint to the query |
+| appends 'past month' for month freshness | copy-or-markup | **Put back** after review as a table row: `exa-search.test.ts` adds the month freshness hint to the query |
 | returns empty array for empty text | cannot-fail | `exa-search.test.ts` skips blocks without valid URL |
 | parses plain JSON when Content-Type is application/json | duplicate | `exa-search.test.ts` parses plain JSON response (Content-Type: application/json) |
 | parses SSE format scanning all data lines | duplicate | `exa-search.test.ts` calls MCP endpoint and parses SSE response |
@@ -1507,7 +1507,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Test | Reason | Remaining proof |
 |---|---|---|
-| labels a basis by where it came from | duplicate | `slot-resolver.test.ts` labels a saved position's cost basis as memory, not user (#248) |
+| labels a basis by where it came from | duplicate | **Put back** after review as a table row: `slot-resolver.test.ts` labels a cost basis from earlier_turn as prior_context |
 
 ### `tests/unit/routing/defaults.test.ts`
 
@@ -1790,7 +1790,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 | SMA crossover generates trades on a trending market | cannot-fail | `backtest.test.ts` fills signals at the next bar's open, not the signal bar's close |
 | SMA 50/200 crossover supports standard long-term trend backtests | duplicate | `backtest.test.ts` SMA 50/200 crossover requires enough data for the 200-day average; `backtest.test.ts` does not emit NaN or Infinity for zero-close history |
 | max drawdown is non-negative | duplicate | `backtest.test.ts` SMA crossover: captures mark-to-market drawdown when position stays open |
-| defaults to the documented flat cost | cannot-fail | `backtest.test.ts` applies a flat per-side cost to every fill |
+| defaults to the documented flat cost | cannot-fail | **Put back** after review as an assertion that the default is above zero, in `backtest.test.ts` applies a flat per-side cost to every fill |
 | documents excluded effects in the limitations list | copy-or-markup | None needed: none needed; wording of a constant array only |
 | returns a BacktestResult with required fields | duplicate | `backtest.test.ts` buy-and-hold return matches first-to-last price change |
 | RSI mean-reversion generates trades on oscillating data | duplicate | `backtest.test.ts` applies a flat per-side cost to every fill |
@@ -1823,7 +1823,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 | uses mid-year convention for discounting | duplicate | `dcf.test.ts` present values use mid-year convention discounting |
 | falls back to fresh Yahoo financial statements when Alpha Vantage is unavailable | duplicate | `dcf.test.ts` falls through an unavailable LSE to Alpha Vantage and then to Yahoo |
 | does NOT return zero for a company with significant debt | duplicate | `dcf.test.ts` uses totalDebt - cashAndEquivalents when both are available |
-| subtracts net debt from enterprise value | duplicate | `dcf.test.ts` adds net cash to equity value instead of clamping it away |
+| subtracts net debt from enterprise value | duplicate | **Put back** after review: the net-cash test does not notice debt being ignored |
 | refuses stale cached Yahoo financial statements for the DCF fallback | duplicate | `dcf.test.ts` refuses the stale-only statement chain after LSE, Alpha Vantage, and Yahoo are all stale |
 | returns null when debt/cash fields are missing | duplicate | `dcf.test.ts` omits the net debt adjustment when debt and cash fields are unavailable |
 
@@ -2025,7 +2025,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-| reports a clear error listing the missing entrypoints | merged |  |
+| reports a clear error listing the missing entrypoints | merged | `npm-command.test.ts` reports a clear error listing the missing entrypoints when none exist. One captured error now carries both assertions. |
 
 ### `tests/agent-tools/release-evidence.test.ts`
 
@@ -2130,7 +2130,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-| lets the judge model be overridden separately from the model under test | merged |  |
+| lets the judge model be overridden separately from the model under test | merged | `competitive-judge-gating.test.ts` keeps the env override and sends temperature 0 to overridden judges. The missing-provider case moved to the public function. |
 
 ### `tests/unit/evals/eval-suite-registration.test.ts`
 
@@ -2142,29 +2142,29 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | deleted | product-structured-checks.test.ts covers all three. |
+| fails when the only figure is one the prompt supplied; passes when the answer cites a figure a tool returned; is not applicable when no tool returned data | deleted | product-structured-checks.test.ts covers all three. |
 
 ### `tests/unit/evals/product-evals.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | merged | All sentences are kept in the it.each. |
-|  | deleted |  |
-|  | deleted | The survivors in product-recorded-structure.test.ts and the income-portfolio test are present. |
-|  | deleted |  |
-|  | deleted |  |
+| rejects clause-local negation of each data-quality limitation; still fails sentiment answers with no risk framing, unrelated noise, or negated noise; still fails a bare missing-source note and a fully covered bullish answer | merged | All sentences are rows of `product-evals.test.ts` rejects absent, unrelated or denied sentiment limitations. |
+| `result.passed` assertions inside those three merged tests (not a whole test) | deleted | None needed: the evidence_use dimension fails for these traces whatever risk framing does, so the assertion could not fail. |
+| does not count a commitment heading alone as a direct answer; counts a concrete portfolio allocation table as a direct construction answer; does not count portfolio-construction language without an allocation as a direct answer | deleted | The survivors in product-recorded-structure.test.ts and the income-portfolio test are present. |
+| accepts a recommendation verb in unrelated symbol and text | deleted | `product-evals.test.ts` accepts the preserved live NVDA answer's past-tense recommendation. Both match the same word, and the pattern never reads the ticker. |
+| still fails a single-asset answer that only lists considerations without a stance | deleted | `product-evals.test.ts` does not treat the noun 'recommendation' alone as a direct answer. It takes the same no-match branch. |
 
 ### `tests/unit/evals/product-recorded-structure.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | deleted | The exact-boundary table with a fixed past RUN_AT still breaks if today's date is used. |
+| counts days from the run date, not from today | deleted | The exact-boundary table with a fixed past RUN_AT still breaks if today's date is used. |
 
 ### `tests/unit/evals/product-risk-framing.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | merged | The removed excerpts' marker words are all matched by the same regex and covered elsewhere, and the drawdown row moved into the table. |
+| accepts the preserved P/E answer's misleading/limitation framing; accepts a previously passing answer (table) | merged | The removed excerpts' marker words are all matched by the same regex and covered elsewhere, and the drawdown row moved into the table. |
 
 ### `tests/unit/evals/prompt-policy-assertions.test.ts`
 
@@ -2192,7 +2192,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
 | summarizeReleaseResults tests | deleted | summarizeReleaseResults has no caller; it is still defined in tests/scripts/run-evals-table.ts. |
-| lists every suite from the consolidation design | deleted |  |
+| lists every suite from the consolidation design | deleted | `run-evals-table.test.ts` resolves suite ids to the delegated command, and prints the known suite list when an unknown suite is requested. |
 
 ### `tests/unit/evals/scorers.test.ts`
 
@@ -2414,19 +2414,19 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-| actionSurfaceRole | merged |  |
+| actionSurfaceRole | merged | `runtime-transport.test.ts` keeps online forwarding tabs actionable without enabling offline or local followers. The writable row moved there. |
 
 ### `tests/unit/gui-web/schema-form.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | merged |  |
+| maps watchlist tool params to text inputs; marks required fields from the served schema | merged | `schema-form.test.ts` maps symbol and symbols params to symbol inputs with bounds |
 
 ### `tests/unit/gui-web/settings-automation-section.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | deleted | the hosted writer case covers it. |
+| offers no schedule controls in an offline hosted tab either | deleted | the hosted writer case covers it. |
 
 ### `tests/unit/gui-web/symbol-page-render.test.ts`
 
@@ -2528,40 +2528,40 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | merged | The column and raw_json checks are in the full v5 migration test and pass. |
-|  | deleted | The v8 crash-recovery test still checks that user rows survive the current rebuild step, and the older-version migration tests remain. |
-|  | deleted | The fresh-database version check is in the parent-directory test. |
-|  | merged | The version 9 assertion is present. |
+| adds import-row provenance columns without dropping existing rows | merged | The column and raw_json checks are in the full v5 migration test and pass. |
+| migrates a v${version} database to the current schema with user rows intact (six versions) | deleted | The v8 crash-recovery test still checks that user rows survive the current rebuild step, and the older-version migration tests remain. |
+| creates domain tables plus schema_version; sets schema version to 9 | deleted | The fresh-database version check is in the parent-directory test. |
+| still initializes a brand-new empty database file | merged | The version 9 assertion is present. |
 
 ### `tests/unit/memory/storage.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | deleted | Verified: the upsert test still inserts, overwrites and reads back through getPreference. |
+| inserts and retrieves a preference | deleted | Verified: the upsert test still inserts, overwrites and reads back through getPreference. |
 
 ### `tests/unit/onboarding/connect.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | merged | Verified: the validateCredential not-called assertion is in the surviving env-var test. |
+| does not call validateCredential at all when the env-var short-circuit fires | merged | Verified: the validateCredential not-called assertion is in the surviving env-var test. |
 
 ### `tests/unit/onboarding/credential-interceptor.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | merged | Verified: the never_ask, stale, silenced, provider and remediation assertions all survive. |
+| skips silently regardless of session or stale status; the skipped placeholder carries silenced=true for never_ask; allows the first hard prompt in a workflow to proceed; includes provider id and remediation in the skip action | merged | Verified: the never_ask, stale, silenced, provider and remediation assertions all survive. |
 
 ### `tests/unit/onboarding/degradation-accumulator.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | merged | Verified: the mixed-provider test asserts silenced=true and the '(silenced)' remediation for finnhub. |
+| marks silenced=true in the emitted tag when the provider is never_ask | merged | Verified: the mixed-provider test asserts silenced=true and the '(silenced)' remediation for finnhub. |
 
 ### `tests/unit/onboarding/prompt-user.test.ts`
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | deleted | Verified: signal forwarding without a toolCallId is still covered by 'passes the run's abort signal to every source setup prompt' in tests/unit/tools/sentiment-summary.test.ts. |
+| forwards the run signal to the injected handler | deleted | Verified: signal forwarding without a toolCallId is still covered by 'passes the run's abort signal to every source setup prompt' in tests/unit/tools/sentiment-summary.test.ts. |
 
 ### `tests/unit/onboarding/validation.test.ts`
 
@@ -2592,7 +2592,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 |---|---|---|
 | asset-compare and options 'dual run' / 'replacement activation' cases | merged | The asset-compare card is in the workflowDispatch snapshot, and the options assertions were moved. |
 | stateful / single-asset / macro / portfolio-review / backtest card cases | merged | Playbook and route-context assertions survive in the merged tests. The removed portfolio_build empty render is a placeholder card with no content. |
-| current-event / concept / sentiment / filing / retail card cases | merged |  |
+| current-event / concept / sentiment / filing / retail card cases | merged | `context-builder.test.ts` keeps one test per card (current-event, concept explainer, sentiment, filing thesis review, retail finance tradeoff). |
 | standard-prompt and card phrase pins | deleted | The snapshot holds the freshness text. |
 | tool-catalog name pins | deleted | The full tool catalog is in the workflowDispatch snapshot. |
 
@@ -2621,7 +2621,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | deleted | The lse.test.ts 401 test covers it, and the transport ignores body.code on 401. |
+| rejects unknown keys as credential errors | deleted | The lse.test.ts 401 test covers it, and the transport ignores body.code on 401. |
 
 ### `tests/unit/providers/reddit.test.ts`
 
@@ -2678,9 +2678,9 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 
 | Tests or helper | Action | Remaining proof |
 |---|---|---|
-|  | deleted | Other tests still assert a label-less agent_task (workflow undefined). |
-|  | merged | The symbol_dropped assertion was carried over and the title matches. |
-|  | deleted | The six-row table keeps a future_requests asset_scope update, and the filter does not read the text. |
+| keeps a valid LLM route kind authoritative | deleted | Other tests still assert a label-less agent_task (workflow undefined). |
+| drops finance acronyms without a direct ticker signal from LLM output | merged | The symbol_dropped assertion was carried over and the title matches. |
+| saves an asset scope the router marks as lasting (table) | deleted | The six-row table keeps a future_requests asset_scope update, and the filter does not read the text. |
 
 ### `tests/unit/routing/slot-resolver.test.ts`
 
