@@ -86,6 +86,35 @@ describe("FinancialsCard currency", () => {
   });
 });
 
+describe("FinancialsCard year over year", () => {
+  const yearOverYear = (latestEps: number, priorEps: number) => {
+    const html = render(FinancialsCard, "get_financials", [
+      { ...usdStatement, eps: latestEps },
+      { ...usdStatement, eps: priorEps, fiscalDate: "2024-09-28" },
+    ]);
+    return html.slice(html.indexOf(">EPS<", html.indexOf("Year over year")));
+  };
+
+  it("shows a swing from a loss to a profit as a rise, without a meaningless percent", () => {
+    const eps = yearOverYear(0.5, -1);
+    expect(eps).toContain("↑");
+    expect(eps).toContain("text-success");
+    expect(eps).toContain("$1.50");
+    expect(eps).not.toContain("%");
+  });
+
+  it("shows a deepening loss as a decline", () => {
+    const eps = yearOverYear(-2, -1);
+    expect(eps).toContain("↓");
+    expect(eps).toContain("$1.00");
+    expect(eps).not.toContain("%");
+  });
+
+  it("keeps the percent when the prior year was a profit", () => {
+    expect(yearOverYear(1.5, 1)).toContain("50.00%");
+  });
+});
+
 describe("EarningsCard currency", () => {
   const quarterly = [
     {

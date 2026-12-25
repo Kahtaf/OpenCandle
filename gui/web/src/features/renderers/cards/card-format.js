@@ -43,6 +43,12 @@ export function formatPercent(n, decimals = 2) {
   return `${sign}${Math.abs(n).toFixed(decimals)}%`;
 }
 
+/** Percent change, or null when the base is zero or negative and a percent would mislead. */
+export function growthPercent(current, base) {
+  if (!Number.isFinite(current) || !Number.isFinite(base) || base <= 0) return null;
+  return ((current - base) / base) * 100;
+}
+
 function formatDate(value) {
   if (!value) return "—";
   const d = new Date(value);
