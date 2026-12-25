@@ -90,7 +90,7 @@ export function computeDCF(params: DCFParams): DCFResult {
     for (let dDelta = -0.02; dDelta <= 0.02; dDelta += 0.01) {
       const g = growthRate + gDelta;
       const d = discountRate + dDelta;
-      if (d <= terminalGrowth || d <= 0 || g < 0) continue;
+      if (d <= terminalGrowth || d <= 0 || g <= -1) continue;
       const sensResult = computeDCFSimple(
         freeCashFlow,
         g,

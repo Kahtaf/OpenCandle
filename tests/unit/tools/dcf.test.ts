@@ -110,6 +110,20 @@ describe("computeDCF", () => {
     }
   });
 
+  it("keeps negative growth in the sensitivity table", () => {
+    const { intrinsicValue, sensitivityTable } = computeDCF({ ...baseParams, growthRate: -0.05 });
+    const growthRates = [...new Set(sensitivityTable.map((entry) => entry.growthRate))];
+    expect(growthRates.map((g) => Number(g.toFixed(2)))).toEqual([
+      -0.07, -0.06, -0.05, -0.04, -0.03,
+    ]);
+    const base = sensitivityTable.find(
+      (entry) =>
+        Math.abs(entry.growthRate + 0.05) < 1e-9 &&
+        Math.abs(entry.discountRate - baseParams.discountRate) < 1e-9,
+    );
+    expect(base?.intrinsicValue).toBeCloseTo(intrinsicValue, 6);
+  });
+
   it("higher growth rate produces higher intrinsic value", () => {
     const low = computeDCF({ ...baseParams, growthRate: 0.05 });
     const high = computeDCF({ ...baseParams, growthRate: 0.15 });
