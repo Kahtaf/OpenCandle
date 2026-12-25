@@ -41,7 +41,8 @@ export const DEFAULT_BUDGETS: Record<SectionName, number> = {
   "safety-rules": 6000,
   "tool-catalog": 3000,
   "workflow-instructions": 18000,
-  "memory-context": 2000,
+  // Holds every saved lot, watchlist symbol, alert and report, then preferences.
+  "memory-context": 8000,
   "provider-status": 500,
   "data-gaps": 1500,
   "output-format": 2500,
