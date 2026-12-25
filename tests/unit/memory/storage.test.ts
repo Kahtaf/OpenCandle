@@ -32,7 +32,7 @@ describe("MemoryStorage", () => {
         confidence: "high",
         source: "explicit",
       });
-      const pref = storage.getPreference("global", "risk_profile");
+      const pref = storage.getPreferencesByNamespace("global")[0];
       expect(JSON.parse(pref?.value_json as string)).toBe("conservative");
     });
 
@@ -58,11 +58,6 @@ describe("MemoryStorage", () => {
 
       const workspace = storage.getPreferencesByNamespace("workspace");
       expect(workspace).toHaveLength(1);
-    });
-
-    it("returns null for missing preference", () => {
-      const pref = storage.getPreference("global", "nonexistent");
-      expect(pref).toBeNull();
     });
 
     it("maps persisted preferences into workflow preference shape", () => {
@@ -132,36 +127,6 @@ describe("MemoryStorage", () => {
         output_summary: string;
       };
       expect(row.output_summary).toBe("Balanced 4-position portfolio centered on VOO and MSFT.");
-    });
-  });
-
-  describe("recommendations", () => {
-    it("inserts and retrieves recommendations for a workflow run", () => {
-      const runId = storage.insertWorkflowRun({
-        sessionId: "pi-session-1",
-        workflowType: "portfolio_builder",
-        inputSlotsJson: "{}",
-        resolvedSlotsJson: "{}",
-        defaultsUsedJson: "[]",
-      });
-
-      storage.insertRecommendation({
-        workflowRunId: runId,
-        recommendationType: "portfolio_pick",
-        symbol: "AAPL",
-        payloadJson: JSON.stringify({ allocation: 0.25, amount: 2500 }),
-      });
-      storage.insertRecommendation({
-        workflowRunId: runId,
-        recommendationType: "portfolio_pick",
-        symbol: "VOO",
-        payloadJson: JSON.stringify({ allocation: 0.35, amount: 3500 }),
-      });
-
-      const recs = storage.getRecommendationsByRun(runId);
-      expect(recs).toHaveLength(2);
-      expect(recs[0].symbol).toBe("AAPL");
-      expect(recs[1].symbol).toBe("VOO");
     });
   });
 });

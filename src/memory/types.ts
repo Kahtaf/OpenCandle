@@ -23,21 +23,6 @@ export const STALENESS_THRESHOLDS: Record<MemoryCategory, number> = {
   references: 30 * 24 * 60 * 60 * 1000, // 30 days
 };
 
-/** Map preference keys to memory categories. */
-export const KEY_TO_CATEGORY: Record<string, MemoryCategory> = {
-  risk_profile: "investor_profile",
-  time_horizon: "investor_profile",
-  asset_scope: "investor_profile",
-  position_count: "investor_profile",
-  max_single_position_pct: "investor_profile",
-  account_type: "investor_profile",
-  income_vs_growth: "investor_profile",
-  dte_target: "investor_profile",
-  objective: "investor_profile",
-  moneyness_preference: "investor_profile",
-  liquidity_minimum: "investor_profile",
-};
-
 /** Categories relevant to each workflow type. */
 export const WORKFLOW_RELEVANT_CATEGORIES: Record<string, MemoryCategory[]> = {
   portfolio_builder: ["investor_profile", "interaction_feedback", "workflow_history"],

@@ -50,7 +50,7 @@ Each memory entry returned by retrieval SHALL include its `recordedAt` timestamp
 - **THEN** the entry includes `recordedAt: "2026-03-03T..."` and `category: "investor_profile"` so the prompt can indicate "recorded 30 days ago"
 
 ### Requirement: Overridden slots suppress corresponding memory
-When current-turn user input overrides a slot value, the corresponding memory entries SHALL be suppressed from retrieval to avoid conflicting provenance signals. This preserves the existing behavior in `buildMemoryContext()`.
+When current-turn user input overrides a slot value, the corresponding memory entries SHALL be suppressed from retrieval to avoid conflicting provenance signals.
 
 #### Scenario: User-specified risk profile suppresses stored preference
 - **WHEN** the user says "build me an aggressive portfolio" (specifying risk profile)

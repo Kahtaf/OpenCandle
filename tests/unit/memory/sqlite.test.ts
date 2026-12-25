@@ -4,8 +4,6 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  getSchemaVersion,
-  getTableNames,
   initDatabase,
   initDefaultDatabase,
   initializeStateDatabase,
@@ -14,6 +12,15 @@ import type { StateDatabase } from "../../../src/runtime/state-database.js";
 
 function rowCount(db: Database.Database, tableName: string): number {
   return (db.prepare(`SELECT COUNT(*) AS n FROM ${tableName}`).get() as { n: number }).n;
+}
+
+function getTableNames(db: Database.Database): string[] {
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
+  return (rows as Array<{ name: string }>).map((row) => row.name);
+}
+
+function getSchemaVersion(db: Database.Database): number {
+  return (db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
 }
 
 describe("initDatabase", () => {
