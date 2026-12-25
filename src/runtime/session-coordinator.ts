@@ -1281,21 +1281,14 @@ export class SessionCoordinator {
       validationInput.evidence,
       validationInput.toolResults,
     ).filter((entry) => entry.type === "failure");
-    const passed = mismatches.length === 0;
-    const payload = {
-      passed,
-      mismatches,
-      skipped_unparsed: validationInput.skippedUnparsed,
-    };
-    this.eventLogger?.log(runId, stepIndex, passed ? "validation_passed" : "validation_failed", {
-      mismatches,
-      skipped_unparsed: validationInput.skippedUnparsed,
-    });
-    pi.appendEntry("opencandle-validation", payload);
-    this.appendWorkflowEvent(pi, passed ? "validation_passed" : "validation_failed", {
-      mismatches,
-      skipped_unparsed: validationInput.skippedUnparsed,
-    });
+    // With no claim compared to a tool number there is no verdict to report.
+    const passed = validationInput.evidence.length === 0 ? null : mismatches.length === 0;
+    const eventType =
+      passed === null ? "validation_skipped" : passed ? "validation_passed" : "validation_failed";
+    const details = { mismatches, skipped_unparsed: validationInput.skippedUnparsed };
+    this.eventLogger?.log(runId, stepIndex, eventType, details);
+    pi.appendEntry("opencandle-validation", { passed, ...details });
+    this.appendWorkflowEvent(pi, eventType, details);
   }
 
   private appendWorkflowEvent(

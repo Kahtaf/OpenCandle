@@ -126,10 +126,11 @@ export function projectDashboard(
     }
 
     if (entry.type === "custom" && entry.customType === "opencandle-validation") {
-      if (state.lastTurn) {
-        const data = asRecord(entry.data);
+      const data = asRecord(entry.data);
+      // passed is null when the check had nothing to compare: no verdict.
+      if (state.lastTurn && typeof data.passed === "boolean") {
         state.lastTurn.validation = {
-          passed: Boolean(data.passed),
+          passed: data.passed,
           mismatchCount: asArray(data.mismatches).length,
         };
       }

@@ -361,6 +361,22 @@ describe("projectDashboard", () => {
     });
   });
 
+  it("shows no validation result when the synthesis check compared nothing", () => {
+    const state = projectDashboard([
+      customEntry("opencandle-route-context", {
+        routeKind: "workflow",
+        workflow: "single_asset_analysis",
+        entities: { symbols: ["NVDA"] },
+        slots: {},
+        priorTurns: [],
+      }),
+      customEntry("opencandle-validation", { passed: null, mismatches: [] }),
+    ]);
+
+    expect(state.lastTurn).toBeDefined();
+    expect(state.lastTurn?.validation).toBeUndefined();
+  });
+
   it("resets validation when a newer route context has no validation", () => {
     const state = projectDashboard([
       customEntry("opencandle-route-context", {
