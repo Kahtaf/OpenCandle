@@ -6,5 +6,5 @@ Answers to setup prompts that overlap are all saved.
 An empty provider key environment variable no longer hides a key saved with `/connect`.
 `/connect` shows the signup link, so you can still get a key when no browser opens.
 OpenCandle reports an error instead of quietly turning disabled tools back on when it cannot read their settings.
-Doctor and the GUI now redact bare `cookie=` values in Reddit and X errors.
+Reddit and X errors now also redact bare `cookie=` values and cookies printed as JSON.
 Two OpenCandle processes can no longer both take over the same session after a crash or from another user account.

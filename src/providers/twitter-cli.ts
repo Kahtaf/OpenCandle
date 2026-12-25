@@ -1,5 +1,9 @@
 import type { TwitterTweet } from "../types/sentiment.js";
-import { normalizeExternalTimestamp, parseCliErrorEnvelope } from "./external-cli-utils.js";
+import {
+  normalizeExternalTimestamp,
+  parseCliErrorEnvelope,
+  redactSensitiveOutput,
+} from "./external-cli-utils.js";
 import { type ExternalToolCommandResult, runExternalToolCommand } from "./external-tool-command.js";
 import { ExternalToolError, ExternalToolNotInstalled } from "./external-tool-error.js";
 
@@ -157,16 +161,6 @@ function numberValue(value: unknown): number {
 
 function nullableNumberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-export function redactSensitiveOutput(input: string): string {
-  const xCookieNames =
-    "auth_token|ct0|twid|kdt|guest_id|guest_id_ads|guest_id_marketing|personalization_id";
-  return input
-    .slice(0, MAX_OUTPUT_CHARS)
-    .replace(/\b((?:set-)?cookie\s*[:=]\s*)[^\r\n]+/gi, "$1[redacted]")
-    .replace(new RegExp(`\\b(${xCookieNames})\\b\\s*[:=]\\s*[^;\\s,)]+`, "gi"), "$1=[redacted]")
-    .replace(new RegExp(`\\b(${xCookieNames})=([^;\\s,)]+)`, "gi"), "$1=[redacted]");
 }
 
 function runCommand(command: string, args: readonly string[]): Promise<ExternalToolCommandResult> {
