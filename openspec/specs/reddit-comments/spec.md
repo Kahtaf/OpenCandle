@@ -155,6 +155,7 @@ OpenCandle SHALL treat Reddit sentiment as an external-tool provider. When a cha
 - **WHEN** the user chooses skip Reddit once or always skip Reddit
 - **THEN** the current turn continues without Reddit sentiment
 - **AND** the final answer or tool output discloses that Reddit was skipped or unavailable
+- **AND** OpenCandle does not ask about Reddit setup again in the same chat session
 
 #### Scenario: Always skip can be reversed
 

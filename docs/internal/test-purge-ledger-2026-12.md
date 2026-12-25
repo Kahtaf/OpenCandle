@@ -6,7 +6,7 @@ Per-test record for the suite-wide purge in PR #452, as `tests/AGENTS.md` requir
 - **Method:** one agent read each file in full and proposed deletions. A second agent had to name the behaviour lost and read a surviving test that covers it.
 - **Backstops:** covered lines were compared before and after, and 320 mutants were run against the old and new suites. Tests those checks showed to be needed were put back.
 - **Survivors rechecked:** where a named survivor was itself renamed, merged or deleted later, its replacement was looked up again. Four behaviours had lost their cover and were restored. An independent review then found more gaps; those rows say "after review".
-- **After merging #453 to #464:** every test those PRs added is kept. Where one changed a test deleted here, the reason was rechecked against the changed test and still held.
+- **After merging #453 to #466:** every test those PRs added is kept. Where one changed a test deleted here, the reason was rechecked against the changed test and still held.
 - **Not listed:** tests that were only trimmed or repaired; the diff shows those.
 
 ## Passes 1 and 2: whole tests deleted (762 decisions, 20 later put back)

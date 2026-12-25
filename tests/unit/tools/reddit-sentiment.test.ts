@@ -6,6 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import {
+  loadOnboardingState,
+  markProviderNeverAsk,
+  saveOnboardingState,
+} from "../../../src/onboarding/state.js";
+import {
   resetRdtCommandRunnerForTests,
   setRdtCommandRunnerForTests,
 } from "../../../src/providers/reddit-cli.js";
@@ -411,6 +416,26 @@ describe("get_reddit_sentiment tool", () => {
     );
     expect(result.content[0].text).toContain("Reddit");
     expect(result.content[0].text).not.toContain("[OPENCANDLE_EXTERNAL_TOOL_REQUIRED");
+  });
+
+  it("keeps another provider's choice saved while its own prompt was open", async () => {
+    setRdtCommandRunnerForTests(
+      vi.fn().mockImplementation(() => {
+        throw Object.assign(new Error("spawn rdt ENOENT"), { code: "ENOENT" });
+      }),
+    );
+    const tool = createRedditSentimentTool({
+      askUserHandler: vi.fn(async () => {
+        saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "twitter"));
+        return { answer: "Always skip Reddit", cancelled: false };
+      }),
+    });
+
+    await tool.execute("call-concurrent", { subreddit: "stocks", query: "SPCX" });
+
+    const { providers } = loadOnboardingState();
+    expect(providers.reddit?.status).toBe("never_ask");
+    expect(providers.twitter?.status).toBe("never_ask");
   });
 
   it("does not mark one-time Reddit setup skips as silenced", async () => {

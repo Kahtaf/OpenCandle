@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { promptUser } from "../../onboarding/prompt-user.js";
 import { getProvider } from "../../onboarding/providers.js";
+import { askSetupOncePerSession } from "../../onboarding/session-setup-prompts.js";
 import {
   loadOnboardingState,
   markProviderNeverAsk,
@@ -77,22 +78,34 @@ export function createTwitterSentimentTool(
         const canAsk = askUserHandler != null || ctx?.hasUI === true;
 
         if (unavailableKind !== "other" && canAsk) {
-          const promptResult = await promptUser(
-            (ctx ?? { hasUI: false }) as ExtensionContext,
-            {
-              question: setupQuestion(unavailableKind, reason),
-              questionType: "select",
-              options: [
-                unavailableKind === "install" ? INSTALL_CONTINUE_LABEL : SESSION_CONTINUE_LABEL,
-                SKIP_ONCE_LABEL,
-                ALWAYS_SKIP_LABEL,
-              ],
-              reason:
-                "X/Twitter sentiment needs the twitter-cli command and a browser session before it can fetch tweets.",
-            },
-            askUserHandler,
+          const promptResult = await askSetupOncePerSession(
+            "twitter",
+            () =>
+              promptUser(
+                (ctx ?? { hasUI: false }) as ExtensionContext,
+                {
+                  question: setupQuestion(unavailableKind, reason),
+                  questionType: "select",
+                  options: [
+                    unavailableKind === "install" ? INSTALL_CONTINUE_LABEL : SESSION_CONTINUE_LABEL,
+                    SKIP_ONCE_LABEL,
+                    ALWAYS_SKIP_LABEL,
+                  ],
+                  reason:
+                    "X/Twitter sentiment needs the twitter-cli command and a browser session before it can fetch tweets.",
+                },
+                askUserHandler,
+                signal,
+              ),
             signal,
           );
+          if (!promptResult) {
+            return skippedResult(
+              `User chose to skip ${descriptor.displayName} data earlier in this session.`,
+              false,
+              "run uv tool install twitter-cli and log into x.com in a supported browser to enable X/Twitter",
+            );
+          }
 
           if (!promptResult.cancelled && promptResult.answer?.startsWith("Continue")) {
             const retried = await fetchTwitterSentiment();
@@ -110,7 +123,7 @@ export function createTwitterSentimentTool(
           }
 
           if (!promptResult.cancelled && promptResult.answer === ALWAYS_SKIP_LABEL) {
-            saveOnboardingState(markProviderNeverAsk(state, "twitter"));
+            saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "twitter"));
             return skippedResult(
               `User chose to always skip ${descriptor.displayName} data. Do not ask about X/Twitter setup again unless the user explicitly reconnects it.`,
               true,

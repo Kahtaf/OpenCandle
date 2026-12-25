@@ -35,6 +35,15 @@ describe("generateSessionTitle", () => {
     expect(title).toBe("Covered Call Mechanics");
   });
 
+  it.each([
+    ['"Covered Call Mechanics".', "Covered Call Mechanics"],
+    ['"Is Gold a Hedge?"', "Is Gold a Hedge"],
+    ['# "Bond Ladder"', "Bond Ladder"],
+    ["“Rate Cuts Explained” .", "Rate Cuts Explained"],
+  ])("strips quotes mixed with punctuation or markdown: %s", async (raw, expected) => {
+    expect(await generateSessionTitle({ userText: "x" }, stubCompletion(raw))).toBe(expected);
+  });
+
   it("strips markdown and keeps only the first line", async () => {
     const title = await generateSessionTitle(
       { userText: "x" },

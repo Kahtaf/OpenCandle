@@ -65,4 +65,19 @@ describe("market-state summaries", () => {
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
+
+  it("shows the saved cost of a sub-cent asset instead of zero", () => {
+    const db = initDatabase(":memory:");
+    const service = new MarketStateService(db);
+    service.addPortfolioLot({
+      instrument: { symbol: "SHIB-USD", assetType: "crypto", currency: "USD", provider: "yahoo" },
+      quantity: 1_000_000,
+      avgCost: 0.00001234,
+      currency: "USD",
+    });
+    expect(formatPortfolioSummary(service.listPortfolioLots())[1]).toBe(
+      "- SHIB-USD: 1000000 @ $0.00001234, cost basis $12.34",
+    );
+    db.close();
+  });
 });

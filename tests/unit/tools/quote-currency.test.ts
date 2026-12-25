@@ -7,6 +7,7 @@ import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import { dailyReportTool } from "../../../src/tools/portfolio/daily-report.js";
+import { portfolioTrackerTool } from "../../../src/tools/portfolio/tracker.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
 import tradingViewScanFixture from "../../fixtures/tradingview/bare-quotes.json";
 import aaplChartFixture from "../../fixtures/yahoo/AAPL-quote.json";
@@ -36,6 +37,37 @@ describe("quote prices print in the quote's own currency", () => {
     }
     rmSync(openCandleHome, { recursive: true, force: true });
     cache.clear();
+  });
+
+  it("portfolio shows a sub-cent average cost and price instead of zero", async () => {
+    const shibChart = structuredClone(aaplChartFixture);
+    Object.assign(shibChart.chart.result[0].meta, {
+      symbol: "SHIB-USD",
+      instrumentType: "CRYPTOCURRENCY",
+      regularMarketPrice: 0.00002468,
+      regularMarketTime: Math.floor(Date.now() / 1000),
+      previousClose: 0.000024,
+      regularMarketOpen: 0.000024,
+      regularMarketDayHigh: 0.000025,
+      regularMarketDayLow: 0.000023,
+      fiftyTwoWeekHigh: 0.00004,
+      fiftyTwoWeekLow: 0.00001,
+    });
+    serveMarketFixtures({
+      yahooCharts: { "SHIB-USD": shibChart },
+    });
+    const added = await portfolioTrackerTool.execute("test", {
+      action: "add",
+      symbol: "SHIB-USD",
+      shares: 1_000_000,
+      avg_cost: 0.00001234,
+      currency: "USD",
+    });
+    expect(added.content[0].text).toContain("at $0.00001234");
+
+    const viewed = await portfolioTrackerTool.execute("test", { action: "view" });
+
+    expect(viewed.content[0].text).toContain("1000000 @ $0.00001234 → $0.00002468");
   });
 
   it("watchlist matches TradingView's US market whatever its letter case", async () => {

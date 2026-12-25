@@ -73,6 +73,18 @@ describe("runProviderConnect", () => {
     expect(parsed.providers.alphaVantage.apiKey).toBe("test-av-key");
   });
 
+  it("shows the signup URL and does not claim a browser opened when the launch fails", async () => {
+    vi.mocked(openUrlModule.openInBrowser).mockRejectedValue(new Error("spawn xdg-open ENOENT"));
+    const ui = createUi();
+
+    await runProviderConnect({ hasUI: true, ui } as any, "alpha_vantage");
+
+    const [message] = ui.notify.mock.calls[0] as [string, string];
+    expect(message).toContain("https://www.alphavantage.co/support/#api-key");
+    expect(message).not.toContain("Opening");
+    expect(ui.input).toHaveBeenCalled();
+  });
+
   it("returns cancelled when user cancels at the paste prompt", async () => {
     const ui = createUi();
     ui.input.mockResolvedValueOnce(undefined); // user cancelled

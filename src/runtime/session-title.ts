@@ -42,10 +42,8 @@ function sanitizeTitle(raw: string): string | null {
       .find((line) => line.length > 0) ?? "";
   // Strip markdown emphasis/heading/code characters.
   title = title.replace(/[*_`#]/g, "");
-  // Strip surrounding quotes.
-  title = title.replace(/^["'“”‘’]+/, "").replace(/["'“”‘’]+$/, "");
-  // Strip trailing punctuation.
-  title = title.replace(/[.!?:;,]+$/, "");
+  // Strip surrounding quotes and trailing punctuation in one pass, so either order is handled.
+  title = title.replace(/^[\s"'“”‘’]+/, "").replace(/[\s"'“”‘’.!?:;,]+$/, "");
   // Collapse whitespace.
   title = title.replace(/\s+/g, " ").trim();
 

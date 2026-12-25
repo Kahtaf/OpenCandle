@@ -16,7 +16,7 @@ import {
 type SetupMode = "startup" | "manual";
 type SetupRequirement = "ready" | "select_model" | "connect_auth";
 type ApiKeyProviderId = FirstClassModelProviderId;
-type OAuthProviderChoice = "google-gemini-cli" | "openai-codex" | "anthropic" | "advanced";
+type OAuthProviderChoice = "openai-codex" | "anthropic" | "advanced";
 type SetupResult = "ready" | "shutdown" | "cancelled";
 
 /**
@@ -39,8 +39,7 @@ const DEFAULT_LLM_MODELS: Record<string, { provider: string; id: string }> = {
     ]),
   ),
   // OAuth providers
-  "google-gemini-cli": { provider: "google-gemini-cli", id: "gemini-2.5-flash" },
-  "openai-codex": { provider: "openai-codex", id: "gpt-5.1-codex-mini" },
+  "openai-codex": { provider: "openai-codex", id: "gpt-6-luna" },
 };
 
 /** Human-readable labels for the three API-key providers, used in preamble copy. */
@@ -93,14 +92,11 @@ async function selectProviderForLogin(
   ctx: ExtensionContext,
 ): Promise<OAuthProviderChoice | undefined> {
   const choice = await ctx.ui.select("Connect an AI model", [
-    "Google",
     "OpenAI",
     "Anthropic",
     "Advanced setup",
   ]);
   switch (choice) {
-    case "Google":
-      return "google-gemini-cli";
     case "OpenAI":
       return "openai-codex";
     case "Anthropic":
@@ -319,7 +315,8 @@ async function runLlmSetup(
 ): Promise<SetupResult> {
   while (true) {
     const requirement = getLlmSetupRequirement(ctx);
-    if (requirement === "ready") {
+    // /setup reconfigures a working model, so only startup stops here.
+    if (requirement === "ready" && mode === "startup") {
       return "ready";
     }
 
@@ -341,7 +338,9 @@ async function runLlmSetup(
     }
 
     const choice = await ctx.ui.select(
-      "Welcome to OpenCandle — connect one AI model to start chatting",
+      requirement === "ready"
+        ? "Change the OpenCandle AI model connection"
+        : "Welcome to OpenCandle — connect one AI model to start chatting",
       ["Sign in with browser", "Paste API key", "Exit setup"],
     );
 

@@ -108,6 +108,11 @@ OpenCandle SHALL treat Twitter sentiment as an external-tool provider. When a ch
 - **WHEN** a TUI turn needs Twitter sentiment and spawning `twitter` fails with `ENOENT`
 - **THEN** OpenCandle uses Pi `ask_user` to show the install command and choices to continue after install, skip X once, or always skip X
 
+#### Scenario: Skipping once is remembered for the session
+
+- **WHEN** the user chooses skip X once and a later call in the same chat session still lacks the external tool or browser session
+- **THEN** OpenCandle continues without Twitter sentiment and does not ask again
+
 #### Scenario: TUI retries after user continues
 
 - **WHEN** the user selects continue after installing `twitter-cli`
