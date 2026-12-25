@@ -270,7 +270,7 @@ function isNonBudgetDollarAmount(input: string, start: number, length: number): 
     /\b(?:average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|worth|valued?\s+at|pays?|dividends?\s+of|gained|lost|received|made|profit\s+of|up|down|trading\s+(?:at|around|near))\s*(?:is|at|of|:)?\s*$/i.test(
       before,
     ) ||
-    /^\s*(?:premium|max\s+premium|average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|per\s+share|in\s+dividends?|profit|gain|loss)\b/i.test(
+    /^\s*(?:total\s+)?(?:premium|max\s+premium|average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|per\s+share|in\s+dividends?|profit|gain|loss)\b/i.test(
       after,
     )
   );
@@ -430,7 +430,14 @@ function extractCostBasis(input: string): number | undefined {
   return extractCostBasisStatement(input)?.value;
 }
 
-/** The cost basis the text states, with the words it was read from (`span`). */
+const TOTAL_BEFORE = /\b(?:total|overall|combined|aggregate)\s+$/i;
+const TOTAL_AFTER = /^\s*\(?\s*(?:(?:in|as\s+a)\s+)?(?:total|overall|altogether|combined)\b/i;
+
+/**
+ * The per-share cost basis the text states, with the words it was read from
+ * (`span`). An amount called a total is none: only the router reads which
+ * shares it paid for.
+ */
 export function extractCostBasisStatement(
   input: string,
 ): { value: number; span: string } | undefined {
@@ -439,6 +446,13 @@ export function extractCostBasisStatement(
       /\b(?:cost\s*basis|basis|entry(?:\s*price)?)\s*(?:is|at|of|:)?\s*\$?\s*([\d,]+(?:\.\d+)?)\b/i,
     ) ?? input.match(/\$\s*([\d,]+(?:\.\d+)?)\s*(?:cost\s*basis|basis|entry(?:\s*price)?)\b/i);
   if (!match) return undefined;
+  const start = match.index ?? 0;
+  if (
+    TOTAL_BEFORE.test(input.slice(0, start)) ||
+    TOTAL_AFTER.test(input.slice(start + match[0].length))
+  ) {
+    return undefined;
+  }
   const value = parseFloat(match[1].replace(/,/g, ""));
   return Number.isFinite(value) ? { value, span: match[0] } : undefined;
 }

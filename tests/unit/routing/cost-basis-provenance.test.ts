@@ -54,6 +54,34 @@ function routeWith(
 
 const current = (span: string) => ({ turn: 0, span, kind: "per_share" });
 
+describe("a total cost basis the router did not read", () => {
+  it.each([
+    "I own 100 AAPL shares and my cost basis is $2,500 in total. Covered calls?",
+    "I own 100 AAPL shares, total cost basis $15,000. Covered calls?",
+    "I own 100 AAPL shares, cost basis $15,000 (total). Covered calls?",
+    "I own 100 AAPL shares, $15,000 total cost basis. Covered calls?",
+  ])("stays missing instead of becoming a per-share basis: %s", async (text) => {
+    const result = await routeWith(
+      text,
+      { symbols: ["AAPL"], heldSymbol: "AAPL", optionStrategy: "covered_call" },
+      {},
+      { workflow: "options_screener" },
+    );
+    expect(result.entities.costBasis).toBeUndefined();
+    expect(result.entities.budget).toBeUndefined();
+  });
+
+  it("still reads a per-share basis next to a total share count", async () => {
+    const result = await routeWith(
+      "My AAPL cost basis is $25, total 100 shares. Covered calls?",
+      { symbols: ["AAPL"], heldSymbol: "AAPL", optionStrategy: "covered_call" },
+      {},
+      { workflow: "options_screener" },
+    );
+    expect(result.entities.costBasis).toBe(25);
+  });
+});
+
 describe("cost basis provenance: the holding is always known (#248)", () => {
   it("checks a covered-call basis against the underlying when no held symbol is extracted", async () => {
     const twoHoldings = await routeWith(
