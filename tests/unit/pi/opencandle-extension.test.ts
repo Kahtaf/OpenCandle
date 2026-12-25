@@ -2044,6 +2044,29 @@ describe("opencandle extension", () => {
       },
     );
 
+    it.each([
+      ["Skip Reddit once", 1],
+      ["Continue after installing Reddit", 2],
+    ])("after '%s', repeated external-tool tags prompt %i time(s)", async (answer, prompts) => {
+      const askUserHandler = vi.fn().mockResolvedValue({ answer });
+      const fake = createFakeApi();
+      openCandleExtension(fake.api, { askUserHandler });
+      const toolResultHandler = fake.handlers.get("tool_result")![0]!;
+      const event = toolResultEvent(
+        '[OPENCANDLE_EXTERNAL_TOOL_REQUIRED provider=reddit reason=not_installed installCmd="uv tool install rdt-cli" fallback=twitter-web-news loginCmd="rdt login"]',
+      );
+      const ctx = { ui: { notify: vi.fn() } };
+
+      await toolResultHandler(event, ctx);
+      const second = await toolResultHandler(event, ctx);
+
+      expect(askUserHandler).toHaveBeenCalledTimes(prompts);
+      if (prompts === 1) {
+        expect(second?.content[0]?.text).toContain("[OPENCANDLE_SKIPPED provider=reddit");
+        expect(second?.content[0]?.text).not.toContain("silenced=true");
+      }
+    });
+
     it("uses the requested external-tool provider in continue responses", async () => {
       const home = makeTempHome("opencandle-external-tool-");
       vi.stubEnv("OPENCANDLE_HOME", home);

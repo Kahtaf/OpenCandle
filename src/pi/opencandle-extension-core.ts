@@ -597,6 +597,25 @@ export default function openCandleExtension(
             ],
           };
         }
+        // A one-time skip settles the provider for this session, as it does for
+        // credential prompts. "Continue" clears it below so a retry that still
+        // needs setup can ask again.
+        if (sessionPromptedSet.has(parsed.provider)) {
+          return {
+            content: [
+              {
+                type: "text",
+                text:
+                  `${buildSkippedTag({
+                    provider: parsed.provider,
+                    reason: "credential_not_provided",
+                    remediation: `run ${parsed.installCmd} and ${parsed.loginCmd ?? "rdt login"} to enable ${descriptor.displayName}`,
+                  })}\n\n` +
+                  `${descriptor.displayName} data was not fetched because setup was already offered in this session.`,
+              },
+            ],
+          };
+        }
         const setupLabel =
           parsed.reason === "not_installed"
             ? `Continue after installing ${descriptor.displayName}`
@@ -628,6 +647,7 @@ export default function openCandleExtension(
         }
 
         if (answer.startsWith("Continue")) {
+          sessionPromptedSet.delete(parsed.provider);
           return {
             content: [
               {
