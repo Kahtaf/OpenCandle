@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WebAdapter } from "../../../../src/sentiment/adapters/web.js";
+import { SentimentStore } from "../../../../src/sentiment/store.js";
 import type { WebSearchEnvelope } from "../../../../src/types/sentiment.js";
 
 const mockEnvelope: WebSearchEnvelope = {
@@ -56,8 +57,28 @@ describe("WebAdapter", () => {
     expect(records[1].publishedAt).toBeNull();
   });
 
-  it("uses URL origin+pathname as sourceId", () => {
-    const records = adapter.mapToRecords(mockEnvelope, "AAPL");
-    expect(records[0].sourceId).toContain("reuters.com");
+  it("stores every result of a search when the pages differ only in the URL query", () => {
+    const [first, second] = mockEnvelope.results;
+    const records = adapter.mapToRecords(
+      {
+        ...mockEnvelope,
+        results: [
+          { ...first, url: "https://www.youtube.com/watch?v=A#t=10" },
+          { ...second, url: "https://www.youtube.com/watch?v=B" },
+        ],
+        fetchedAt: new Date().toISOString(),
+      },
+      "AAPL",
+    );
+    expect(records.map((record) => record.sourceId)).toEqual([
+      "https://www.youtube.com/watch?v=A",
+      "https://www.youtube.com/watch?v=B",
+    ]);
+
+    const store = new SentimentStore(":memory:");
+    store.insert(records);
+    const series = store.getTimeSeries("AAPL", { days: 1, bucketHours: 24 });
+    store.close();
+    expect(series.map((bucket) => bucket.count)).toEqual([2]);
   });
 });
