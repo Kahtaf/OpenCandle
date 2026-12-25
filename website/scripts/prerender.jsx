@@ -1589,10 +1589,7 @@ function HomePage({ buildDate, version }) {
               </defs>
               <path className="evidence-branch--desktop" d="M500 0 C500 54 100 35 100 112" />
               <path className="evidence-branch--desktop" d="M500 0 C500 50 300 38 300 112" />
-              <path
-                className="evidence-branch--desktop evidence-branch--center"
-                d="M500 0 L500 112"
-              />
+              <path className="evidence-branch--desktop" d="M500 0 L500 112" />
               <path className="evidence-branch--desktop" d="M500 0 C500 50 700 38 700 112" />
               <path className="evidence-branch--desktop" d="M500 0 C500 54 900 35 900 112" />
               <path className="evidence-branch--mobile" d="M500 0 C500 42 250 38 250 112" />

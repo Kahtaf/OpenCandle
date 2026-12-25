@@ -472,10 +472,6 @@
     display: none;
   }
 
-  .evidence-branch--center {
-    stroke-width: 2.5;
-  }
-
   .evidence-branch-start {
     stop-color: hsl(var(--tw-foreground));
     stop-opacity: 0.34;
