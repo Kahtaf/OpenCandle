@@ -1,4 +1,5 @@
-import { createReadStream, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { type AgentSession, ModelRegistry, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -616,7 +617,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       return;
     }
 
-    serveStaticAsset(url.pathname, res, options);
+    await serveStaticAsset(url.pathname, res, options);
   }
 }
 
@@ -1691,29 +1692,38 @@ async function handleTrustedGuiMutation(
   }
 }
 
-function serveStaticAsset(
+async function serveStaticAsset(
   pathname: string,
   res: ServerResponse,
   options: GuiHttpRouteOptions,
-): void {
+): Promise<void> {
   const requested = pathname === "/" ? "/index.html" : pathname;
   const path = resolve(join(options.webDist, requested));
-  if (!path.startsWith(options.webDist) || !existsSync(path)) {
-    const fallback = resolve(join(options.webDist, "index.html"));
+  const body = await readStaticFile(path, options);
+  if (!body) {
     // A symbol route is a client route even when its ticker has a dot (TEVA.TA, BRK.B).
     const clientRoute = !extname(requested) || /^\/symbol\/[^/]+$/.test(requested);
-    if (clientRoute && fallback.startsWith(options.webDist) && existsSync(fallback)) {
+    const shell = clientRoute
+      ? await readStaticFile(resolve(join(options.webDist, "index.html")), options)
+      : null;
+    if (shell) {
       res.writeHead(200, privateGuiHeaders("text/html; charset=utf-8", options));
-      createReadStream(fallback).pipe(res);
+      res.end(shell);
       return;
     }
     res.writeHead(404).end("Not found");
     return;
   }
 
-  const type = contentType(path);
-  res.writeHead(200, privateGuiHeaders(type, options));
-  createReadStream(path).pipe(res);
+  res.writeHead(200, privateGuiHeaders(contentType(path), options));
+  res.end(body);
+}
+
+// Null for anything that is not a readable file: missing, a directory, or
+// replaced by a rebuild between requests.
+async function readStaticFile(path: string, options: GuiHttpRouteOptions): Promise<Buffer | null> {
+  if (!path.startsWith(options.webDist)) return null;
+  return readFile(path).catch(() => null);
 }
 
 function writeJson(res: ServerResponse, value: unknown, status = 200): void {
