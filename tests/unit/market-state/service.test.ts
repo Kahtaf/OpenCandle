@@ -37,6 +37,14 @@ describe("MarketStateService", () => {
     });
   });
 
+  it("names the portfolio, not a watchlist, when a portfolio name is blank", () => {
+    service.createPortfolio("Main");
+    expect(() => service.createPortfolio("   ")).toThrow("portfolio name is required.");
+    expect(() => service.getPortfolioByName("  ")).toThrow("portfolio name is required.");
+    expect(() => service.renamePortfolio("Main", "  ")).toThrow("portfolio name is required.");
+    expect(() => service.createWatchlist("  ")).toThrow("watchlist name is required.");
+  });
+
   it("canonicalizes new explicit pence costs without rewriting existing pounds", () => {
     const instrument = {
       symbol: "UK.L",

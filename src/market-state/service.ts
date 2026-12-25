@@ -429,7 +429,7 @@ export class MarketStateService {
   }
 
   createWatchlist(name: string): CollectionRecord {
-    const normalized = normalizeCollectionName(name);
+    const normalized = normalizeCollectionName(name, "watchlist");
     const now = new Date().toISOString();
     this.db
       .prepare(
@@ -444,7 +444,7 @@ export class MarketStateService {
   }
 
   getWatchlistByName(name: string): CollectionRecord | null {
-    const normalized = normalizeCollectionName(name);
+    const normalized = normalizeCollectionName(name, "watchlist");
     const row = this.db
       .prepare("SELECT * FROM watchlists WHERE name = ? LIMIT 1")
       .get(normalized) as WatchlistRow | undefined;
@@ -454,7 +454,7 @@ export class MarketStateService {
   renameWatchlist(currentName: string, nextName: string): CollectionRecord {
     const current = this.getWatchlistByName(currentName);
     if (current == null) throw new Error(`watchlist ${currentName.trim()} not found.`);
-    const normalizedNext = normalizeCollectionName(nextName);
+    const normalizedNext = normalizeCollectionName(nextName, "watchlist");
     const now = new Date().toISOString();
     this.db
       .prepare("UPDATE watchlists SET name = ?, updated_at = ? WHERE id = ?")
@@ -525,7 +525,7 @@ export class MarketStateService {
   }
 
   createPortfolio(name: string, baseCurrency?: string): CollectionRecord {
-    const normalized = normalizeCollectionName(name);
+    const normalized = normalizeCollectionName(name, "portfolio");
     const existing = this.getPortfolioByName(normalized);
     const normalizedCurrency = normalizePortfolioCurrency(baseCurrency ?? "USD");
     if (existing != null) {
@@ -561,7 +561,7 @@ export class MarketStateService {
   }
 
   getPortfolioByName(name: string): CollectionRecord | null {
-    const normalized = normalizeCollectionName(name);
+    const normalized = normalizeCollectionName(name, "portfolio");
     const row = this.db
       .prepare("SELECT * FROM portfolios WHERE name = ? LIMIT 1")
       .get(normalized) as PortfolioRow | undefined;
@@ -571,7 +571,7 @@ export class MarketStateService {
   renamePortfolio(currentName: string, nextName: string): CollectionRecord {
     const current = this.getPortfolioByName(currentName);
     if (current == null) throw new Error(`portfolio ${currentName.trim()} not found.`);
-    const normalizedNext = normalizeCollectionName(nextName);
+    const normalizedNext = normalizeCollectionName(nextName, "portfolio");
     const existing = this.getPortfolioByName(normalizedNext);
     if (existing != null && existing.id !== current.id) {
       throw new Error(`portfolio ${normalizedNext} already exists.`);
@@ -2034,9 +2034,9 @@ function mapWatchlistItem(row: WatchlistItemRow): WatchlistItemRecord {
   };
 }
 
-function normalizeCollectionName(name: string): string {
+function normalizeCollectionName(name: string, kind: "watchlist" | "portfolio"): string {
   const normalized = name.trim();
-  if (!normalized) throw new Error("watchlist name is required.");
+  if (!normalized) throw new Error(`${kind} name is required.`);
   return normalized;
 }
 
