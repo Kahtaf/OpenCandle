@@ -641,6 +641,65 @@ process.exit(0);`,
     expect(result.status).toBe(0);
   });
 
+  // Codex fails every batch that contains beta.js; Claude, when used, reviews everything.
+  function runPartialPanel(repo: string, extraArgs: string[]) {
+    const codex = writeCleanEngine(
+      repo,
+      "codex",
+      `if (stdin.includes("export const beta7 = 7;")) {
+  console.error("beta batch down");
+  process.exit(3);
+}`,
+    );
+    return spawnSync(
+      helperPath,
+      [
+        "--mode",
+        "commit",
+        "--commit",
+        "HEAD",
+        "--codex-bin",
+        codex,
+        "--claude-bin",
+        writeCleanEngine(repo, "claude", ""),
+        "--no-web-search",
+        "--batch-budget",
+        "2500",
+        "--allow-partial-panel",
+        ...extraArgs,
+      ],
+      { cwd: repo, encoding: "utf8" },
+    );
+  }
+
+  function repoWithTwoBatches(): string {
+    const lines = (name: string) =>
+      Array.from({ length: 60 }, (_, i) => `export const ${name}${i} = ${i};\n`).join("");
+    const repo = initRepo({ "alpha.js": "", "beta.js": "" });
+    writeFileSync(join(repo, "alpha.js"), lines("alpha"));
+    writeFileSync(join(repo, "beta.js"), lines("beta"));
+    git(repo, "commit", "--quiet", "-am", "grow both files");
+    return repo;
+  }
+
+  it("fails a partial panel when no reviewer covered part of the diff", () => {
+    dir = repoWithTwoBatches();
+    const result = runPartialPanel(dir, []);
+
+    expect(result.stdout).toContain("batches: 2");
+    expect(result.stdout).not.toContain("patch is correct");
+    expect(result.stderr).toContain("beta batch down");
+    expect(result.status).toBe(1);
+  });
+
+  it("notes a failed reviewer when the rest of the panel covered the whole diff", () => {
+    dir = repoWithTwoBatches();
+    const result = runPartialPanel(dir, ["--reviewers", "codex,claude"]);
+
+    expect(result.stdout).toMatch(/notices[\s\S]*panel reviewer failed[\s\S]*beta batch down/);
+    expect(result.status).toBe(0);
+  });
+
   it("keeps the loud truncation path when batching is off", () => {
     dir = mkdtempSync(join(tmpdir(), "autoreview-batchoff-"));
     git(dir, "init", "--quiet");

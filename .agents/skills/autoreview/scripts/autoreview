@@ -1780,26 +1780,28 @@ def run_review_jobs(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if len(reviewers) == 1 and len(prompts) == 1:
         return run_reviewer(reviewers[0], repo, prompts[0], changed_paths, args.require_finding)
-    jobs: list[tuple[str, argparse.Namespace, str]] = []
+    jobs: list[tuple[str, argparse.Namespace, int]] = []
     for reviewer in reviewers:
-        for index, prompt in enumerate(prompts):
+        for index in range(len(prompts)):
             label = reviewer_label(reviewer)
             if len(prompts) > 1:
                 label = f"{label} batch {index + 1}/{len(prompts)}"
-            jobs.append((label, reviewer, prompt))
+            jobs.append((label, reviewer, index))
     reports: list[tuple[str, dict[str, Any]]] = []
     ignored_by_label: list[tuple[str, list[dict[str, Any]]]] = []
     failures: list[str] = []
+    reviewed_batches: set[int] = set()
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(jobs), 4)) as executor:
-        future_by_label = {
-            executor.submit(run_reviewer, reviewer, repo, prompt, changed_paths, []): label
-            for label, reviewer, prompt in jobs
+        job_by_future = {
+            executor.submit(run_reviewer, reviewer, repo, prompts[index], changed_paths, []): (label, index)
+            for label, reviewer, index in jobs
         }
-        for future in concurrent.futures.as_completed(future_by_label):
-            label = future_by_label[future]
+        for future in concurrent.futures.as_completed(job_by_future):
+            label, index = job_by_future[future]
             try:
                 report, ignored = future.result()
                 reports.append((label, report))
+                reviewed_batches.add(index)
                 ignored_by_label.append((label, ignored))
             except SystemExit as exc:
                 failures.append(f"{label}: {exc}")
@@ -1807,11 +1809,10 @@ def run_review_jobs(
                 failures.append(f"{label}: {exc}")
     if failures and not args.allow_partial_panel:
         raise SystemExit("autoreview panel failed\n" + "\n".join(failures))
-    if failures:
-        for failure in failures:
-            print(f"panel reviewer failed: {failure}")
-    if not reports:
-        raise SystemExit("autoreview panel produced no reports")
+    if len(reviewed_batches) < len(prompts):
+        raise SystemExit("autoreview panel left part of the diff unreviewed\n" + "\n".join(failures))
+    for failure in failures:
+        notice(f"panel reviewer failed: {failure}")
     reports.sort(key=lambda item: item[0])
     ignored_by_label.sort(key=lambda item: item[0])
     report = merge_panel_reports(reports)
