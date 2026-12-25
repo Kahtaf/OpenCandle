@@ -97,7 +97,7 @@
     "relay:types": "npm --workspace @opencandle/provider-relay run types",
     "relay:smoke:browser": "tsx workers/provider-relay/scripts/browser-live-smoke.ts",
     "docs:site:build": "npm --workspace @opencandle/website run build",
-    "docs:site:serve": "node website/serve.mjs",
+    "docs:site:serve": "npm --workspace @opencandle/website run serve",
     "test:site": "npm run docs:site:build && vitest run --project site",
     "docs:links:check": "node scripts/check-public-doc-links.mjs",
     "gui": "tsx gui/server/server.ts",
