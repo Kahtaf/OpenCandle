@@ -989,6 +989,7 @@ async function streamAcceptedSseChatRun({
   let promptImages: Array<{ type: "image"; data: string; mimeType: string }> = [];
   let inputAttachmentLabels: Array<{ kind: string; label: string }> = [];
   let useCurrentSession = false;
+  let runSession: AgentSession;
   try {
     try {
       dispatchedPrompt = await buildDispatchedPrompt(parsedRun);
@@ -1033,8 +1034,38 @@ async function streamAcceptedSseChatRun({
     createdSession = useCurrentSession
       ? null
       : await options.createSessionForManager(runSessionManager);
+
+    runSession = createdSession?.session ?? options.getSession();
+    // Wire explicit cancellation now that the session exists. If a Stop already
+    // arrived, setApplyCancel fires immediately and the run token is cancelled
+    // before prompt() reaches the extension input hook.
+    runCancellationState = getSessionCancellationState(runSession) ?? null;
+    runToken = runCancellationState ? startSessionRun(runCancellationState) : null;
+    runHandle.setApplyCancel(() =>
+      applyGuiRunCancellation({
+        token: runToken,
+        coordinator: getSessionCoordinator(runSession),
+        session: runSession,
+        cancelPendingQuestions: () => options.cancelAskUserPromptsForSession?.(sessionId),
+      }),
+    );
+    // Name the chat after what the user typed. A workflow command such as
+    // `/analyze AAPL` counts: otherwise the name falls back to Pi's first
+    // message, the expanded internal workflow prompt.
+    const userFacingPrompt =
+      !prompt.startsWith("/") || shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels);
+    if (userFacingPrompt && !runSessionManager.getSessionName()) {
+      runSessionManager.appendSessionInfo(
+        prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt,
+      );
+    }
   } catch (error) {
-    releaseRunOwnership();
+    try {
+      // Nothing was prompted yet, so there is no workflow to wait for.
+      createdSession?.session.dispose();
+    } finally {
+      releaseRunOwnership();
+    }
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof RunSetupRejected) {
       writeJson(res, { error: message, ...(error.code ? { code: error.code } : {}) }, error.status);
@@ -1055,33 +1086,11 @@ async function streamAcceptedSseChatRun({
 
   let seq = 1;
   const runId = `gui-run-${Date.now()}`;
-  const runSession = createdSession?.session ?? options.getSession();
-  // Wire explicit cancellation now that the session exists. If a Stop already
-  // arrived, setApplyCancel fires immediately and the run token is cancelled
-  // before prompt() reaches the extension input hook.
-  runCancellationState = getSessionCancellationState(runSession) ?? null;
-  runToken = runCancellationState ? startSessionRun(runCancellationState) : null;
-  runHandle.setApplyCancel(() =>
-    applyGuiRunCancellation({
-      token: runToken,
-      coordinator: getSessionCoordinator(runSession),
-      session: runSession,
-      cancelPendingQuestions: () => options.cancelAskUserPromptsForSession?.(sessionId),
-    }),
-  );
   // A Stop that landed while setup was awaiting (prompt dispatch, writer lock,
   // session creation) must keep the queued prompt from ever starting. The
   // token cancel above only reaches the extension input hook, which slash
   // commands such as `/analyze` never pass through.
   const cancelledDuringSetup = runHandle.cancelRequested;
-  // Name the chat after what the user typed. A workflow command such as
-  // `/analyze AAPL` counts: otherwise the name falls back to Pi's first
-  // message, the expanded internal workflow prompt.
-  const userFacingPrompt =
-    !prompt.startsWith("/") || shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels);
-  if (userFacingPrompt && !runSessionManager.getSessionName()) {
-    runSessionManager.appendSessionInfo(prompt.length > 80 ? `${prompt.slice(0, 77)}...` : prompt);
-  }
   const beforeEntries = runSessionManager.getEntries();
   const beforeCount = beforeEntries.length;
   const beforeIds = new Set(beforeEntries.map((entry) => entry.id));

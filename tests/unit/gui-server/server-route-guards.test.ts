@@ -426,7 +426,7 @@ describe("GUI server route guards", () => {
     const handlerStart = source.indexOf("async function streamAcceptedSseChatRun");
     const handlerEnd = source.indexOf("// A dispatched multi-step workflow", handlerStart);
     const handlerSource = source.slice(handlerStart, handlerEnd);
-    const finallyStart = handlerSource.indexOf("} finally {");
+    const finallyStart = handlerSource.lastIndexOf("} finally {");
     const finallyEnd = handlerSource.indexOf("return actionAccepted;", finallyStart);
     const finallyBlock = handlerSource.slice(finallyStart, finallyEnd);
 
