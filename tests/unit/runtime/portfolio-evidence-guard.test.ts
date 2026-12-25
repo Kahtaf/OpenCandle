@@ -1036,6 +1036,36 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
       expect.anything(),
     );
   });
+
+  it("states plainly in the answer that a split the positions cannot hold was not met", async () => {
+    const draft = table([
+      ["SPY", 50],
+      ["BND", 50],
+    ]);
+    const harness = splitHarness(
+      { first: draft, repaired: draft },
+      { positionCount: 2, maxSinglePositionPct: 50 },
+    );
+
+    await harness.advance();
+    await harness.coord.waitForActiveWorkflow();
+
+    expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+    expect(harness.pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customType: UNMET_REQUEST_NOTICE_TYPE,
+        content: [
+          {
+            type: "text",
+            text: expect.stringMatching(
+              /requested 60% stocks \/ 40% bonds split was not met.*2 positions capped at 50%/i,
+            ),
+          },
+        ],
+      }),
+      { triggerTurn: false },
+    );
+  });
 });
 
 /** A get_price_comparison envelope with actual aligned series. */
