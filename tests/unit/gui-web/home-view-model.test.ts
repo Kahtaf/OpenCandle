@@ -28,4 +28,14 @@ describe("orderWatchlistMovers", () => {
       "INVALID",
     ]);
   });
+
+  it("lists a symbol saved in several watchlists once, keeping a row that has a change", () => {
+    const ordered = orderWatchlistMovers([
+      { itemId: 1, symbol: "NVDA" },
+      { itemId: 2, symbol: "AMD", changePercent: 1 },
+      { itemId: 3, symbol: "NVDA", changePercent: 4 },
+    ]);
+
+    expect(ordered.map((quote) => quote.itemId)).toEqual([3, 2]);
+  });
 });
