@@ -1,9 +1,6 @@
 /** Memory categories for typed, selective retrieval. */
 export type MemoryCategory =
-  | "investor_profile"
-  | "interaction_feedback"
-  | "workflow_history"
-  | "references";
+  "investor_profile" | "interaction_feedback" | "workflow_history" | "references";
 
 /** A memory entry with category and freshness metadata. */
 export interface MemoryEntry {

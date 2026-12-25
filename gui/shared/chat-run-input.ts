@@ -24,8 +24,7 @@ export interface ParsedChatRunBody {
 }
 
 export type ChatRunParseResult =
-  | { ok: true; value: ParsedChatRunBody }
-  | { ok: false; error: string };
+  { ok: true; value: ParsedChatRunBody } | { ok: false; error: string };
 
 const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_IMAGE_COUNT = 4;
