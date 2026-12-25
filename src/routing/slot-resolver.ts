@@ -201,6 +201,8 @@ export function resolveOptionsScreenerSlots(
   sources.liquidityMinimum = liquidity.source;
   if (liquidity.source === "default") defaultsUsed.push("liquidityMinimum");
 
+  if (entities.budget !== undefined) sources.budget = "user";
+  if (entities.maxPremium !== undefined) sources.maxPremium = "user";
   if (entities.optionStrategy) sources.optionStrategy = "user";
   if (entities.costBasis !== undefined) {
     sources.costBasis =

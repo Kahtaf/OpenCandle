@@ -58,6 +58,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   moneynessPreference: "moneyness",
   liquidityMinimum: "liquidity",
   optionStrategy: "option strategy",
+  maxPremium: "max premium",
   costBasis: "cost basis",
   shareQuantity: "share quantity",
   symbols: "symbols",
@@ -92,6 +93,7 @@ export function buildDisclosureBlock(
   for (const [key, source] of Object.entries(slotSources)) {
     const val = slotValues[key];
     const label = DISPLAY_NAMES[key] ?? key;
+    if (val === undefined) continue;
     const display = `${label} (${val})`;
     switch (source) {
       case "user":
@@ -294,6 +296,7 @@ For LEAPS / long-dated options:
       direction: s.direction,
       dteTarget: s.dteTarget,
       objective: s.objective,
+      ...(s.budget !== undefined ? { budget: formatBudget(s.budget) } : {}),
       moneynessPreference: s.moneynessPreference,
       liquidityMinimum: s.liquidityMinimum,
       ...(s.maxPremium !== undefined ? { maxPremium: formatBudget(s.maxPremium) } : {}),

@@ -335,6 +335,23 @@ describe("resolveOptionsScreenerSlots", () => {
     const result = resolveOptionsScreenerSlots(entities);
 
     expect(result.resolved.maxPremium).toBe(500);
+    expect(result.sources.maxPremium).toBe("user");
+    expect(result.sources.budget).toBeUndefined();
+  });
+
+  it("records the source of a stated options budget", () => {
+    const result = resolveOptionsScreenerSlots({ symbols: ["NVDA"], budget: 500 });
+    expect(result.sources.budget).toBe("user");
+    expect(result.sources.maxPremium).toBeUndefined();
+  });
+
+  it("passes the held symbol on as evidence of owned shares", () => {
+    const result = resolveOptionsScreenerSlots({
+      symbols: ["AMD", "NVDA"],
+      heldSymbol: "AMD",
+      catalystSymbols: ["NVDA"],
+    });
+    expect(result.resolved.heldSymbol).toBe("AMD");
   });
 
   it("preserves covered-call cost basis, catalyst context, and event-week DTE", () => {

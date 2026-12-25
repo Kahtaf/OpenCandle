@@ -1344,6 +1344,46 @@ describe("opencandle extension", () => {
       expect(result.text).toContain("From prior context: symbol");
     });
 
+    it("lists slot-only budget and max premium with their values in the options assumptions", async () => {
+      const fake = createFakeApi();
+      openCandleExtension(fake.api, {
+        routerLlmClient: mockClient({
+          routeKind: "workflow_dispatch",
+          workflow: "options_screener",
+          entities: { symbols: ["AAPL"], direction: "bullish", maxPremium: 300 },
+          slots: {
+            symbol: { value: "AAPL", source: "user", confidence: "high" },
+            symbols: { value: ["AAPL"], source: "user", confidence: "high" },
+            budget: { value: 500, source: "user", confidence: "high" },
+          },
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: [],
+          diagnostics: [],
+          reasoning: "options screen with a premium cap",
+        }),
+      });
+      await fake.handlers.get("session_start")![0](
+        { type: "session_start" },
+        { hasUI: false, sessionManager: { getSessionId: () => "sid" }, ui: { notify: vi.fn() } },
+      );
+
+      const result = await fake.handlers.get("input")![0](
+        { type: "input", text: "AAPL calls please", source: "interactive" },
+        {
+          isIdle: () => true,
+          ui: { notify: vi.fn() },
+          model: { id: "m" },
+          sessionManager: emptySessionManager,
+        },
+      );
+
+      const userSpecified = /User-specified: (.*)/.exec(result.text)?.[1] ?? "";
+      expect(userSpecified).toContain("budget ($500)");
+      expect(userSpecified).toContain("max premium ($300)");
+      expect(result.text).not.toContain("(undefined)");
+    });
+
     it("dispatches compare workflows using symbols supplied only by router slots", async () => {
       const slotOnlySymbolsOutput: RouterOutput = {
         routeKind: "workflow_dispatch",

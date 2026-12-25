@@ -675,6 +675,12 @@ describe("buildCompareAssetsPrompt", () => {
 });
 
 describe("buildDisclosureBlock", () => {
+  it("leaves out a sourced slot that has no value", () => {
+    const block = buildDisclosureBlock({ symbol: "AAPL" }, { symbol: "user", budget: "user" });
+    expect(block).toContain("User-specified: symbol (AAPL)");
+    expect(block).not.toContain("budget");
+  });
+
   it("groups slots by source category", () => {
     const block = buildDisclosureBlock(
       {
