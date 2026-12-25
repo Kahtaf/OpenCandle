@@ -108,7 +108,7 @@ export const correlationTool: AgentTool<typeof params> = {
     "Compute pairwise return correlations between 2+ stocks. If one symbol cannot be fetched, computes over the remaining 2+ symbols and lists dropped symbols. Identifies highly correlated positions (|r| > 0.7) as concentration risk. Useful for portfolio diversification analysis.",
   parameters: params,
   async execute(_toolCallId, args) {
-    const symbols = args.symbols.map((s) => s.toUpperCase());
+    const symbols = [...new Set(args.symbols.map((s) => s.toUpperCase()))];
     const period = args.period ?? "1y";
 
     if (symbols.length < 2) {

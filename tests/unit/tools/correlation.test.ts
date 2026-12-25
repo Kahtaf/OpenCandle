@@ -206,6 +206,14 @@ describe("correlationTool", () => {
     expect(mockedGetHistory).not.toHaveBeenCalled();
   });
 
+  it("rejects one symbol given twice instead of calling it diversified", async () => {
+    mockedGetHistory.mockImplementation(async () => makeBars(0));
+
+    await expect(correlationTool.execute("t", { symbols: ["AAPL", "aapl"] })).rejects.toThrow(
+      /at least 2 symbols/,
+    );
+  });
+
   it("returns unavailable when fewer than two symbols have history", async () => {
     mockedGetHistory.mockImplementation(async (symbol: string) => {
       if (symbol === "AAPL") return makeBars(0);
