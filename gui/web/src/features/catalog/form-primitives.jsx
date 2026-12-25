@@ -120,8 +120,13 @@ export function NumberWithChips({
   max,
   step = 1,
   placeholder,
+  ariaLabel,
 }) {
   const isPreset = presets.some((preset) => preset.value === value);
+  // The number being typed keeps its place in the input while it still matches
+  // the value, even when a prefix of it equals a preset ("5" on the way to "50").
+  const [typed, setTyped] = useState("");
+  const typedValue = typed !== "" && Number(typed) === value ? typed : null;
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -131,7 +136,10 @@ export function NumberWithChips({
             <button
               key={String(preset.value)}
               type="button"
-              onClick={() => onChange(preset.value)}
+              onClick={() => {
+                setTyped("");
+                onChange(preset.value);
+              }}
               className={cn(
                 "inline-flex min-h-10 items-center rounded-full border px-2.5 text-xs font-medium tabular-nums transition-[background-color,border-color,color,transform,scale] duration-150 ease-out active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 selected
@@ -148,12 +156,14 @@ export function NumberWithChips({
         <Input
           type="number"
           inputMode="numeric"
-          value={isPreset ? "" : (value ?? "")}
+          aria-label={ariaLabel}
+          value={typedValue ?? (isPreset ? "" : (value ?? ""))}
           min={min}
           max={max}
           step={step}
           placeholder={placeholder ?? "Custom"}
           onChange={(event) => {
+            setTyped(event.target.value);
             const next = event.target.value === "" ? undefined : Number(event.target.value);
             onChange(next);
           }}
