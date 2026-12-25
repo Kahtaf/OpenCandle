@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -248,10 +248,14 @@ describe("TUI session coordinator", () => {
     try {
       const manager = SessionManager.create(cwd, sessionDir);
       const subscribers: Array<(event: unknown) => void> = [];
+      const syncWriterLockScope = vi.fn();
+      let syncsDuringAdmission = 0;
       const prompt = vi.fn(async (value: string) => {
+        const syncsBefore = syncWriterLockScope.mock.calls.length;
         for (const subscriber of subscribers) {
           subscriber({ type: "message_start", message: { role: "user", content: value } });
         }
+        syncsDuringAdmission = syncWriterLockScope.mock.calls.length - syncsBefore;
         throw new Error("failed after admission");
       });
       const session = {
@@ -270,6 +274,7 @@ describe("TUI session coordinator", () => {
         getSession: () => session,
         getSessionManager: () => manager,
         getModelUnavailableMessage: () => null,
+        syncWriterLockScope,
       });
       servers.push(server);
 
@@ -290,6 +295,9 @@ describe("TUI session coordinator", () => {
       const failed = await request();
       expect(failed.status).toBe(200);
       expect(await failed.text()).toContain('"type":"run.failed"');
+
+      // Admitting the user turn re-syncs the writer lock scope.
+      expect(syncsDuringAdmission).toBe(1);
 
       const retried = await request();
       expect(retried.status).toBe(200);
@@ -395,9 +403,7 @@ describe("TUI session coordinator", () => {
     try {
       const manager = SessionManager.create(cwd, sessionDir);
       const syncWriterLockScope = vi.fn();
-      const prompt = vi.fn(async () => {
-        expect(syncWriterLockScope).toHaveBeenCalled();
-      });
+      const prompt = vi.fn(async () => {});
       const server = await startTuiSessionCoordinatorServer({
         getSession: () => fakeSession(manager, prompt),
         getSessionManager: () => manager,
@@ -427,15 +433,6 @@ describe("TUI session coordinator", () => {
       await rm(cwd, { recursive: true, force: true });
       await rm(sessionDir, { recursive: true, force: true });
     }
-  });
-
-  it("syncs the writer lock scope when a forwarded prompt is admitted", () => {
-    const source = readFileSync("src/pi/tui-session-coordinator.ts", "utf8");
-    const acceptedStart = source.indexOf("const recordAcceptedAction = () =>");
-    const acceptedBlock = source.slice(acceptedStart, source.indexOf("};", acceptedStart) + 2);
-
-    expect(acceptedBlock).toContain("recordAcceptedSessionAction(sessionManager, actionId)");
-    expect(acceptedBlock).toContain("options.syncWriterLockScope?.()");
   });
 });
 

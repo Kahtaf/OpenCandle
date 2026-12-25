@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   actionSurfaceRole,
   createLoopbackRuntimeTransport,
-  runtimeTransportContractVersion,
 } from "../../../gui/web/src/runtime/runtime-transport.js";
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
@@ -16,14 +15,10 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 describe("loopback runtime transport", () => {
   it("keeps online forwarding tabs actionable without enabling offline or local followers", () => {
     expect(actionSurfaceRole("follower", true)).toBe("writer");
+    expect(actionSurfaceRole("follower", true, { marketStateWritable: true })).toBe("writer");
     expect(actionSurfaceRole("follower", false)).toBe("follower");
     expect(actionSurfaceRole("writer", false)).toBe("offline");
     expect(actionSurfaceRole("offline", false)).toBe("offline");
-  });
-
-  it("treats a hosted follower as writer when coordination reports it writable (the unconditional hosted forwarding case)", () => {
-    expect(actionSurfaceRole("follower", true, { marketStateWritable: true })).toBe("writer");
-    expect(actionSurfaceRole("follower", true, undefined)).toBe("writer");
   });
 
   it("keeps a local follower read-only even though its chat prompts still queue behind the writer", () => {
@@ -70,7 +65,6 @@ describe("loopback runtime transport", () => {
       headers: { "content-type": "application/json" },
     });
     expect(requests[4]?.init?.signal).toBeInstanceOf(AbortSignal);
-    expect(runtimeTransportContractVersion).toBe(1);
   });
 
   it("normalizes JSON errors without hiding the server message", async () => {

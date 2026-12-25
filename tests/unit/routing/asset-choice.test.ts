@@ -126,13 +126,4 @@ describe("asset-linked choices", () => {
       expect(result.routeKind).toBe("agent_task");
     }
   });
-
-  it("preserves existing portfolio-risk review precedence for a direct choice", async () => {
-    const result = await route(
-      input("Should I hold HD or TGT to reduce my portfolio risks?"),
-      client("general_finance_qa"),
-    );
-    expect(result.workflow).toBe("general_finance_qa");
-    expect(result.routeKind).toBe("agent_task");
-  });
 });

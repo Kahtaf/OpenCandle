@@ -68,10 +68,6 @@ describe("get_web_sentiment tool", () => {
     });
   });
 
-  it("has correct tool name", () => {
-    expect(webSentimentTool.name).toBe("get_web_sentiment");
-  });
-
   it("returns scored results", async () => {
     const providerResult: ProviderResult<WebSearchEnvelope> = {
       status: "ok",

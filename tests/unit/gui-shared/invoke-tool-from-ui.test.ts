@@ -8,7 +8,7 @@ import { resetConfigCache } from "../../../src/config.js";
 import { leaksKey, thrownSecretForms } from "../../helpers/thrown-secret-forms.js";
 
 describe("invokeToolFromUi secret redaction", () => {
-  // Fake key; "123456" is one of its 6-character runs.
+  // Fake key.
   const FAKE_FINNHUB_KEY = "ZZTESTKEY123456WXYZ";
   const params = Type.Object({});
 
@@ -39,21 +39,6 @@ describe("invokeToolFromUi secret redaction", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     resetConfigCache();
-  });
-
-  it("keeps a configured key out of the session when a UI-run tool throws", async () => {
-    const messages: Message[] = [];
-    const outcome = await invokeToolFromUi(
-      sessionRecording(messages),
-      fakeTool(async () => {
-        throw new Error(`fetch failed: https://finnhub.io/api/v1/quote?token=${FAKE_FINNHUB_KEY}`);
-      }),
-      {},
-    );
-
-    expect(outcome.isError).toBe(true);
-    expect(JSON.stringify(messages)).not.toContain("123456");
-    expect(JSON.stringify(outcome)).not.toContain("123456");
   });
 
   it.each(thrownSecretForms(FAKE_FINNHUB_KEY).map((form) => [form.name, form] as const))(

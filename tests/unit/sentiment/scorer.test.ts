@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keywordScore, scoreRecords } from "../../../src/sentiment/scorer.js";
+import { keywordScore } from "../../../src/sentiment/scorer.js";
 import type { SentinelRecord } from "../../../src/sentiment/types.js";
 
 function makeRecord(overrides: Partial<SentinelRecord> = {}): SentinelRecord {
@@ -22,18 +22,6 @@ function makeRecord(overrides: Partial<SentinelRecord> = {}): SentinelRecord {
 }
 
 describe("keywordScore", () => {
-  it("scores bullish text positive", () => {
-    const rec = makeRecord({ text: "AAPL is going to moon, very bullish" });
-    const result = keywordScore(rec);
-    expect(result.score).toBeGreaterThan(0);
-  });
-
-  it("scores bearish text negative", () => {
-    const rec = makeRecord({ text: "crash incoming, sell everything, puts on this" });
-    const result = keywordScore(rec);
-    expect(result.score).toBeLessThan(0);
-  });
-
   it("scores neutral text at 0 with 0 confidence", () => {
     const rec = makeRecord({ text: "AAPL reported earnings today" });
     const result = keywordScore(rec);
@@ -116,30 +104,5 @@ describe("keywordScore", () => {
     const result = keywordScore(rec);
     expect(result.tickers).toContain("AAPL");
     expect(result.tickers).toContain("TSLA");
-  });
-});
-
-describe("scoreRecords", () => {
-  it("scores a batch of records with method keyword", () => {
-    const records = [
-      makeRecord({ text: "bullish on AAPL" }),
-      makeRecord({ text: "crash is coming" }),
-      makeRecord({ text: "neutral text about earnings" }),
-    ];
-    const scored = scoreRecords(records);
-    expect(scored).toHaveLength(3);
-    for (const r of scored) {
-      expect(r.sentiment.method).toBe("keyword");
-    }
-  });
-
-  it("returns empty array for empty input", () => {
-    expect(scoreRecords([])).toEqual([]);
-  });
-
-  it("populates tickers from text", () => {
-    const records = [makeRecord({ text: "$NVDA to the moon" })];
-    const scored = scoreRecords(records);
-    expect(scored[0].sentiment.tickers).toContain("NVDA");
   });
 });

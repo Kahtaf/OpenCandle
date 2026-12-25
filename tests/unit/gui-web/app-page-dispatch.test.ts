@@ -95,32 +95,18 @@ describe("AppShell page dispatch", () => {
     routerMocks.navigate.mockClear();
   });
 
-  it("renders the Settings page for /settings instead of the chat panel", () => {
-    const html = renderAt("/settings");
-
-    expect(html).toContain('data-page="settings"');
-    expect(html).toContain('data-section="model"');
-    expect(html).not.toContain('data-page="chat"');
-  });
-
   it.each([
+    ["/settings", "model"],
     ["/settings/providers", "providers"],
     ["/settings/preferences", "preferences"],
     ["/settings/data", "data"],
     ["/settings/bogus", "model"],
+    ["/diagnostics", "diagnostics"],
   ])("renders %s with the %s section active", (pathname, section) => {
     const html = renderAt(pathname);
 
     expect(html).toContain('data-page="settings"');
     expect(html).toContain(`data-section="${section}"`);
-    expect(html).not.toContain('data-page="chat"');
-  });
-
-  it("keeps /diagnostics on the Diagnostics section of the Settings page", () => {
-    const html = renderAt("/diagnostics");
-
-    expect(html).toContain('data-page="settings"');
-    expect(html).toContain('data-section="diagnostics"');
     expect(html).not.toContain('data-page="chat"');
   });
 

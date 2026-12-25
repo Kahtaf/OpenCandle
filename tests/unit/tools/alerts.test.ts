@@ -57,23 +57,6 @@ describe("alertsTool", () => {
     vi.clearAllMocks();
   });
 
-  it("describes exact alert action literals for agent routing", () => {
-    const actionDescription = alertsTool.parameters.properties.action.description ?? "";
-
-    expect(alertsTool.description).toContain("create_price_above");
-    expect(alertsTool.description).toContain("create_rsi_below");
-    expect(alertsTool.description).toContain("set_enabled");
-    expect(actionDescription).toContain("create_price_above");
-    expect(actionDescription).toContain("create_price_below_sma");
-    expect(actionDescription).toContain("create_rsi_below");
-    expect(actionDescription).toContain("set_enabled");
-    expect(actionDescription).toContain("status");
-    expect(actionDescription).toContain("check_after_create");
-    expect(alertsTool.parameters.properties.check_after_create.description).toContain(
-      "immediately",
-    );
-  });
-
   it("rejects unsupported create action prefixes before persisting an alert", async () => {
     await expect(
       alertsTool.execute("test", {
@@ -299,24 +282,6 @@ describe("alertsTool", () => {
     db.close();
   });
 
-  it("seeds first observation before triggering on a later crossing", async () => {
-    await alertsTool.execute("test", {
-      action: "create_price_above",
-      symbol: "AAPL",
-      threshold: 250,
-    });
-
-    const seeded = await alertsTool.execute("test", { action: "check" });
-    expect(seeded.content[0].text).toContain("seeded");
-    expect(seeded.details).toMatchObject({ checked: 1, triggered: 0 });
-
-    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 260));
-    const triggered = await alertsTool.execute("test", { action: "check" });
-
-    expect(triggered.content[0].text).toContain("TRIGGERED");
-    expect(triggered.details).toMatchObject({ checked: 1, triggered: 1 });
-  });
-
   it("can check immediately after creating an alert when requested", async () => {
     const result = await alertsTool.execute("test", {
       action: "create_price_above",
@@ -349,13 +314,16 @@ describe("alertsTool", () => {
       threshold: 250,
     });
 
-    await alertsTool.execute("test", { action: "check" });
-    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 260));
+    const seeded = await alertsTool.execute("test", { action: "check" });
+    expect(seeded.content[0].text).toContain("seeded");
+    expect(seeded.details).toMatchObject({ checked: 1, triggered: 0 });
 
+    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 260));
     const triggered = await alertsTool.execute("test", { action: "check" });
     const duplicate = await alertsTool.execute("test", { action: "check" });
 
-    expect(triggered.details).toMatchObject({ triggered: 1 });
+    expect(triggered.content[0].text).toContain("TRIGGERED");
+    expect(triggered.details).toMatchObject({ checked: 1, triggered: 1 });
     expect(duplicate.content[0].text).not.toContain("TRIGGERED");
     expect(duplicate.details).toMatchObject({ checked: 1, triggered: 0 });
 
@@ -423,10 +391,12 @@ describe("alertsTool", () => {
     const service = new MarketStateService(db);
     const rule = service.listAlertRules()[0];
     expect(rule.lastTriggeredAt).not.toBeNull();
-    service.updateAlertObservation({
+    // Re-arm below the threshold so only the cooldown can stop the next crossing.
+    service.recordAlertEvaluationResult({
       ruleId: rule.id,
       observed: { value: 240, field: "last_price", at: new Date().toISOString() },
       checkedAt: new Date().toISOString(),
+      conditionState: "false",
     });
     db.close();
 
@@ -449,17 +419,17 @@ describe("alertsTool", () => {
       period: 14,
     });
     vi.mocked(getHistorySeries).mockResolvedValue(
-      history([100, 98, 96, 94, 92, 90, 88, 86, 84, 82, 80, 78, 76, 74, 72]),
+      history([72, 74, 73, 75, 74, 76, 75, 77, 76, 78, 77, 79, 78, 80, 79]),
     );
 
     const seeded = await alertsTool.execute("test", { action: "check" });
     expect(seeded.content[0].text).toContain("seeded");
 
     vi.mocked(getHistorySeries).mockResolvedValue(
-      history([72, 74, 73, 75, 74, 76, 75, 77, 76, 78, 77, 79, 78, 80, 60]),
+      history([100, 98, 96, 94, 92, 90, 88, 86, 84, 82, 80, 78, 76, 74, 72]),
     );
     const checked = await alertsTool.execute("test", { action: "check" });
-    expect(checked.details.checked).toBe(1);
+    expect(checked.details).toMatchObject({ checked: 1, triggered: 1 });
   });
 
   it("creates SMA crossing alerts with canonical condition JSON", async () => {

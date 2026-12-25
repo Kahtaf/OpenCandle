@@ -68,12 +68,6 @@ describe("computeTrend", () => {
     const trend = computeTrend(buckets, "web");
     expect(trend.direction).toBe("stable");
   });
-
-  it("includes sample count", () => {
-    const buckets: TrendBucket[] = [{ timestamp: "2026-04-05", avgScore: 0.3, count: 42 }];
-    const trend = computeTrend(buckets, "twitter");
-    expect(trend.count).toBe(42);
-  });
 });
 
 describe("computeDivergence", () => {

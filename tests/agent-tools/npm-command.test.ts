@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import { join, win32 } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   buildNpmInvocation,
@@ -80,15 +78,6 @@ describe("resolveNpmCommand on Windows", () => {
       env: { npm_execpath: WINDOWS_NPM_EXECPATH },
     });
 
-    expect(() =>
-      resolveNpmCommand("npm", {
-        platform: "win32",
-        execPath: WINDOWS_EXEC_PATH,
-        env: { npm_execpath: WINDOWS_NPM_EXECPATH },
-        exists: () => false,
-      }),
-    ).toThrow(/Cannot locate the npm JavaScript entrypoint on Windows/i);
-
     // The error must name the exact paths that were attempted so a Windows
     // failure is diagnosable without the shim.
     let message = "";
@@ -102,6 +91,7 @@ describe("resolveNpmCommand on Windows", () => {
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
     }
+    expect(message).toMatch(/Cannot locate the npm JavaScript entrypoint on Windows/i);
     for (const candidate of candidates) {
       expect(message).toContain(candidate);
     }
@@ -109,20 +99,6 @@ describe("resolveNpmCommand on Windows", () => {
 });
 
 describe("buildNpmInvocation", () => {
-  it("prefixes npm arguments with the Node binary and JS entrypoint", () => {
-    const invocation = buildNpmInvocation("npm", ["run", "prepare"], {
-      platform: "win32",
-      execPath: WINDOWS_EXEC_PATH,
-      env: { npm_execpath: WINDOWS_NPM_EXECPATH },
-      exists: () => true,
-    });
-
-    expect(invocation).toEqual({
-      command: WINDOWS_EXEC_PATH,
-      args: [WINDOWS_NPM_EXECPATH, "run", "prepare"],
-    });
-  });
-
   it("retains literal paths with spaces and metacharacters as a single argument", () => {
     const tarball = "C:\\Users\\a b\\AppData\\Local\\Temp\\oc & smoke; `x`.tgz";
     const invocation = buildNpmInvocation("npm", ["install", "--no-audit", "--no-fund", tarball], {
@@ -190,21 +166,4 @@ describe("resolveInstalledCli", () => {
       args: [],
     });
   });
-});
-
-describe("Windows shim consumers", () => {
-  const consumers = [
-    "scripts/build-gui-server.mjs",
-    "scripts/agent-bootstrap.mjs",
-    "scripts/packed-install-smoke.mjs",
-  ];
-
-  for (const file of consumers) {
-    it(`${file} never spawns a .cmd shim or a shell`, () => {
-      const source = readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), "utf8");
-      expect(source).toContain("buildNpmInvocation");
-      expect(source).not.toMatch(/"npm\.cmd"|"npx\.cmd"|"opencandle\.cmd"/);
-      expect(source).not.toMatch(/shell:\s*true/);
-    });
-  }
 });

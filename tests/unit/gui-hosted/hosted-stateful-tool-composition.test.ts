@@ -59,7 +59,6 @@ describe("hosted canonical stateful tools", () => {
     expect(state.listPortfolioLots()).toEqual([
       expect.objectContaining({ symbol: "AAPL", quantity: 2, avgCost: 180 }),
     ]);
-    expect(() => database.prepare("SELECT 1").get()).not.toThrow();
   });
 
   it("uses reporting currency without converting lots in browser SQLite", async () => {
@@ -118,9 +117,9 @@ describe("hosted canonical stateful tools", () => {
     const report = await execute(tools, "daily_watchlist_report", { action: "run" });
     const notifications = await execute(tools, "manage_notifications", { action: "list" });
 
-    expect(alertCheck.content[0]?.text).not.toContain("unavailable in serverless browser mode");
+    expect(alertCheck.content[0]?.text).toBe("No enabled alert rules to check.");
     expect(report.content[0]?.text).toContain("Daily Watchlist Report");
-    expect(notifications.content[0]?.text).toBeTruthy();
+    expect(notifications.content[0]?.text).toContain("[unread] Daily watchlist report generated");
   });
 
   it("accepts explicit hosted symbols without adding a provider lookup to saved-state forms", async () => {

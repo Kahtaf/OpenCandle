@@ -19,13 +19,8 @@ describe("options quote freshness disclosure", () => {
     "The chain was checked outside regular options trading, so premiums are stale.",
     "Premiums shown are indicative closing quotes, not live.",
     "The options market is closed; recheck bid/ask after the open.",
-  ])("accepts an explicit non-live disclosure: %s", (text) => {
-    expect(disclosesNonLiveQuotes(text)).toBe(true);
-  });
-
-  // Compliant wording a model commonly uses; failing these would force a
-  // needless repair or fail a workflow whose answer already disclosed.
-  it.each([
+    // Compliant wording a model commonly uses; failing these would force a
+    // needless repair or fail a workflow whose answer already disclosed.
     "Note: option quotes are delayed.",
     "Markets closed for the holiday; premiums below are reference only.",
     "Premiums are as of Friday's close.",
@@ -56,7 +51,7 @@ describe("options quote freshness disclosure", () => {
     "These prices are from the prior session.",
     "Verify live bid/ask with your broker; these are last-session quotes.",
     "The underlying is live, but option quotes come from a stale cache.",
-  ])("accepts common non-live phrasing: %s", (text) => {
+  ])("accepts a non-live disclosure: %s", (text) => {
     expect(disclosesNonLiveQuotes(text)).toBe(true);
   });
 

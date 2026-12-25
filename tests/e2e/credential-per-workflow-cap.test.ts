@@ -47,8 +47,10 @@ process.env.OPENCANDLE_HOME = openCandleHome;
 const { loadEnv } = await import("../../src/config.js");
 loadEnv();
 
-delete process.env.ALPHA_VANTAGE_API_KEY;
-delete process.env.FRED_API_KEY;
+// Blank, do not delete: session creation calls loadEnv() again, which refills
+// any undefined key from `.env`.
+process.env.ALPHA_VANTAGE_API_KEY = "";
+process.env.FRED_API_KEY = "";
 
 type LlmChoice = { provider: string; model: string; envVars: string[] };
 const LLM_CANDIDATES: readonly LlmChoice[] = [

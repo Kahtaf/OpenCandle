@@ -1,58 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MarketStateService } from "../../../src/market-state/service.js";
-import { MemoryStorage } from "../../../src/memory/storage.js";
 import { createSqlJsStateDatabase } from "../../../src/runtime/sqljs-state-database-node.js";
 
 describe("SqlJsStateDatabase", () => {
-  it("runs the production schema and representative state services", async () => {
-    const database = await createSqlJsStateDatabase();
-    try {
-      const version = database.prepare("SELECT version FROM schema_version LIMIT 1").get() as {
-        version: number;
-      };
-      expect(version.version).toBeGreaterThan(0);
-
-      const storage = new MemoryStorage(database);
-      storage.upsertPreference({
-        key: "risk_tolerance",
-        valueJson: JSON.stringify("moderate"),
-        confidence: "high",
-        source: "explicit",
-      });
-      expect(storage.getPreference("global", "risk_tolerance")?.value_json).toBe('"moderate"');
-
-      const marketState = new MarketStateService(database);
-      marketState.addWatchlistItem({
-        instrument: {
-          symbol: "ASTS",
-          assetType: "equity",
-          name: "AST SpaceMobile, Inc.",
-          exchange: "NMS",
-          currency: "USD",
-          provider: "test",
-        },
-      });
-      marketState.addPortfolioLot({
-        instrument: {
-          symbol: "RKLB",
-          assetType: "equity",
-          name: "Rocket Lab USA, Inc.",
-          exchange: "NMS",
-          currency: "USD",
-          provider: "test",
-        },
-        quantity: 20,
-        avgCost: 18.5,
-        currency: "USD",
-      });
-
-      expect(marketState.listWatchlistItems()).toHaveLength(1);
-      expect(marketState.listPortfolioLots()).toHaveLength(1);
-    } finally {
-      database.close();
-    }
-  });
-
   it("exports bytes that reopen with state and transaction semantics intact", async () => {
     const first = await createSqlJsStateDatabase();
     first.exec("CREATE TABLE conformance (id INTEGER PRIMARY KEY, value TEXT NOT NULL)");

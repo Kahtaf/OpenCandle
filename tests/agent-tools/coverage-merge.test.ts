@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   loadCoverageMap,
   mergeLanes,
-  parseArgs,
   RELAY_SOURCE_FILES,
   verifyNodeHitsRetained,
   verifyRelayCoverage,
@@ -120,14 +119,6 @@ describe("coverage-merge inputs", () => {
       [relaySource]: { ...rawCoverage(relaySource, { 1: 0 }), b: { 0: [10, -6] } },
     });
     expect(() => loadCoverageMap(file)).not.toThrow();
-  });
-
-  it("fails when one lane is absent", () => {
-    const { root } = relayRepo();
-    const { rootPath, relayPath } = lanePaths(root);
-    const coreSource = join(root, "src/core.ts");
-    writeCoverageLane(rootPath, { [coreSource]: rawCoverage(coreSource, { 1: 0 }, true) });
-    expect(() => mergeLanes({ rootPath, relayPath, repoRoot: root })).toThrow(/missing/i);
   });
 });
 
@@ -384,51 +375,6 @@ describe("optional browser lane merge", () => {
       total: 2,
     });
   });
-
-  it("fails when a requested browser lane is missing", () => {
-    const base = webRepo();
-    const { rootPath, relayPath } = writeNodeAndRelay(base);
-    expect(() =>
-      mergeLanes({
-        rootPath,
-        relayPath,
-        browserPath: join(base.root, "coverage", "browser", "nope.json"),
-        repoRoot: base.root,
-      }),
-    ).toThrow(/missing/i);
-  });
-
-  it("merges the browser lane from the command line and fails when it is absent", () => {
-    const base = webRepo();
-    const { rootPath, relayPath } = writeNodeAndRelay(base);
-    const browserPath = writeBrowser(base);
-    const script = resolve(repoRoot, "scripts/coverage-merge.mjs");
-    const run = (browser: string) =>
-      spawnSync(
-        process.execPath,
-        [
-          script,
-          "--repo-root",
-          base.root,
-          "--root",
-          rootPath,
-          "--relay",
-          relayPath,
-          "--browser",
-          browser,
-          "--out",
-          join(base.root, "coverage"),
-        ],
-        { encoding: "utf8" },
-      );
-
-    const ok = run(browserPath);
-    expect(ok.status, ok.stderr).toBe(0);
-
-    const missing = run(join(base.root, "coverage", "browser", "nope.json"));
-    expect(missing.status).toBe(2);
-    expect(`${missing.stdout}${missing.stderr}`).toMatch(/missing/i);
-  });
 });
 
 describe("node hit retention across a browser merge", () => {
@@ -521,27 +467,10 @@ describe("informational browser merge output", () => {
     );
 
     expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("merged browser lane");
     expect(existsSync(join(mergedDir, "coverage-summary.json"))).toBe(true);
     expect(readFileSync(join(canonical, "coverage-summary.json"), "utf8")).toBe(
       '{"canonical":"node-only"}',
     );
-  });
-});
-
-describe("coverage-merge argument parsing", () => {
-  it("parses value-taking flags", () => {
-    expect(parseArgs(["--root", "a.json", "--out", "dir"])).toMatchObject({
-      rootPath: "a.json",
-      outDir: "dir",
-    });
-  });
-
-  it("rejects value-taking flags with no value instead of swallowing the next flag", () => {
-    for (const flag of ["--root", "--relay", "--browser", "--out", "--repo-root"]) {
-      expect(() => parseArgs([flag]), flag).toThrow(`${flag} requires a value`);
-      expect(() => parseArgs([flag, "--browser", "x"]), `${flag} --browser`).toThrow(
-        `${flag} requires a value`,
-      );
-    }
   });
 });

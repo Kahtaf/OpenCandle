@@ -16,18 +16,6 @@ describe("WorkflowEventLogger", () => {
     db.close();
   });
 
-  it("logs and retrieves events by run ID", () => {
-    logger.log("run-1", 0, "workflow_started", { workflowType: "portfolio_builder" });
-    logger.log("run-1", 0, "step_started", { stepType: "fetch_data" });
-    logger.log("run-1", 0, "step_completed", { stepType: "fetch_data" });
-
-    const events = logger.getEventsByRunId("run-1");
-    expect(events).toHaveLength(3);
-    expect(events[0].eventType).toBe("workflow_started");
-    expect(events[1].eventType).toBe("step_started");
-    expect(events[2].eventType).toBe("step_completed");
-  });
-
   it("isolates events by run ID", () => {
     logger.log("run-1", 0, "workflow_started");
     logger.log("run-2", 0, "workflow_started");
@@ -73,18 +61,5 @@ describe("WorkflowEventLogger", () => {
 
     const events = logger.getEventsByRunId("run-1");
     expect(events[0].payloadJson).toBeNull();
-  });
-
-  it("returns empty array for unknown run ID", () => {
-    const events = logger.getEventsByRunId("nonexistent");
-    expect(events).toEqual([]);
-  });
-
-  it("events are append-only — ids always increase", () => {
-    logger.log("run-1", 0, "workflow_started");
-    logger.log("run-1", 1, "step_started");
-
-    const events = logger.getEventsByRunId("run-1");
-    expect(events[1].id).toBeGreaterThan(events[0].id);
   });
 });

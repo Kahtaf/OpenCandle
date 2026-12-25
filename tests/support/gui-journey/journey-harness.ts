@@ -5,7 +5,6 @@ import type { Browser, Page } from "playwright-core";
 import { startBrowserCoverage, stopBrowserCoverage } from "../../helpers/browser-coverage.js";
 import {
   type DeterministicModelServer,
-  type ModelChatRequest,
   type ModelScript,
   startDeterministicModelServer,
 } from "../../helpers/deterministic-model-server.js";
@@ -17,7 +16,7 @@ import {
   startGuiJourneyFixtureServer,
 } from "./fixture-server.js";
 import { allocatePort, type GuiServerProcess, startGuiServer } from "./gui-process.js";
-import { GUI_JOURNEY_API_KEY, writeModelRuntimeConfig } from "./pi-config.js";
+import { writeModelRuntimeConfig } from "./pi-config.js";
 
 /**
  * Composes one isolated full-stack GUI journey:
@@ -32,19 +31,12 @@ import { GUI_JOURNEY_API_KEY, writeModelRuntimeConfig } from "./pi-config.js";
  */
 
 export interface GuiJourneyHarness {
-  readonly root: string;
-  readonly agentDir: string;
-  readonly sessionDir: string;
   readonly baseUrl: string;
-  readonly browser: Browser;
   readonly page: Page;
   readonly modelServer: DeterministicModelServer;
   readonly aux: GuiJourneyFixtureServer;
   readonly browserGuard: ReturnType<typeof createBrowserRequestGuard>;
-  readonly guiLog: () => string;
   readonly unexpectedServerRequests: () => string[];
-  /** Absolute path of the persisted Pi session file whose name contains sessionId. */
-  findSessionFile(sessionId: string): string | undefined;
   /** Parsed JSONL entries of the persisted session, one object per line. */
   readSessionEntries(sessionId: string): unknown[];
   /** Resolves once the harness is stopped; safe to call once. */
@@ -100,11 +92,9 @@ export async function startGuiJourneyHarness(
   const agentDir = join(root, "agent");
   const home = join(root, "home");
   const openCandleHome = join(root, "opencandle");
-  const sessionDir = join(root, "sessions");
   const unexpectedLog = join(root, "unexpected-server-requests.log");
   mkdirSync(home, { recursive: true });
   mkdirSync(openCandleHome, { recursive: true });
-  mkdirSync(sessionDir, { recursive: true });
 
   let modelServer: DeterministicModelServer | undefined;
   let aux: GuiJourneyFixtureServer | undefined;
@@ -156,20 +146,12 @@ export async function startGuiJourneyHarness(
 
     let stopped = false;
     return {
-      root,
-      agentDir,
-      sessionDir,
       baseUrl: activeGui.baseUrl,
-      browser: activeBrowser,
       page: activePage,
       modelServer: activeModel,
       aux: activeAux,
       browserGuard: activeGuard,
-      guiLog: () => activeGui.readLog(),
       unexpectedServerRequests: () => readUnexpected(unexpectedLog),
-      findSessionFile(sessionId: string) {
-        return findSessionFile(join(agentDir, "sessions"), sessionId);
-      },
       readSessionEntries(sessionId: string) {
         const file = findSessionFile(join(agentDir, "sessions"), sessionId);
         if (!file) return [];
@@ -187,6 +169,14 @@ export async function startGuiJourneyHarness(
         // pay nothing. Every step is attempted even if an earlier one fails.
         await attempt(() => stopBrowserCoverage(activePage, "gui-session-journey"), failures);
         await attempt(() => activeBrowser.close(), failures);
+        // The guard only aborts and records; this is what fails the journey.
+        await attempt(() => {
+          if (activeGuard.unexpected.length > 0) {
+            throw new Error(
+              `unexpected external browser requests: ${activeGuard.unexpected.join(", ")}`,
+            );
+          }
+        }, failures);
         await attempt(() => activeGui.stop(), failures);
         await attempt(() => activeAux.stop(), failures);
         await attempt(() => activeModel.stop(), failures);
@@ -259,9 +249,3 @@ function findSessionFile(dir: string, sessionId: string): string | undefined {
   }
   return undefined;
 }
-
-export function modelRequestContains(request: ModelChatRequest, needle: string): boolean {
-  return JSON.stringify(request.messages).includes(needle);
-}
-
-export { GUI_JOURNEY_API_KEY };

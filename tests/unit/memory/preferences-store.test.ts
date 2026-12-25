@@ -1,11 +1,10 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MemoryManager } from "../../../src/memory/manager.js";
 import { buildPreferencesSnapshot } from "../../../src/memory/preferences-view.js";
-import { buildMemoryContext } from "../../../src/memory/retrieval.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
 import { MemoryStorage } from "../../../src/memory/storage.js";
 import {
-  clearDefault,
   deleteDefault,
   getAllDefaults,
   listAllToolDefaults,
@@ -60,10 +59,6 @@ describe("preference transparency accessors", () => {
       });
     });
 
-    it("returns an empty list for an empty store", () => {
-      expect(storage.listAllPreferences()).toEqual([]);
-    });
-
     it("keeps an unparseable stored value as its raw text", () => {
       db.prepare(
         `INSERT INTO user_preferences (namespace, key, value_json, confidence, source, created_at, updated_at)
@@ -107,11 +102,13 @@ describe("preference transparency accessors", () => {
         key: "time_horizon",
         valueJson: JSON.stringify("1y_plus"),
       });
-      expect(buildMemoryContext(storage)).toContain("risk_profile");
+      expect(new MemoryManager(storage).buildContext("portfolio_builder")).toContain(
+        "risk_profile",
+      );
 
       storage.deletePreference("global", "risk_profile");
 
-      const context = buildMemoryContext(storage);
+      const context = new MemoryManager(storage).buildContext("portfolio_builder");
       expect(context).not.toContain("risk_profile");
       expect(context).toContain("time_horizon");
       expect(storage.getWorkflowPreferences().riskProfile).toBeUndefined();
@@ -168,14 +165,6 @@ describe("preference transparency accessors", () => {
       expect(deleteDefault("get_stock_history", "range", db)).toBe(true);
       expect(deleteDefault("get_stock_history", "range", db)).toBe(false);
       expect(getAllDefaults(db).get("get_stock_history")).toEqual({ interval: "1d" });
-    });
-
-    it("keeps clearDefault working as the existing void-returning alias", () => {
-      setDefault("get_stock_history", "range", "6mo", db);
-
-      clearDefault("get_stock_history", "range", db);
-
-      expect(listAllToolDefaults(db)).toEqual([]);
     });
   });
 

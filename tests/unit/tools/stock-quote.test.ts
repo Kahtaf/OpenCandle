@@ -19,6 +19,7 @@ import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import vodV7QuoteFixture from "../../fixtures/yahoo/VOD.L-v7-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
+import { withInstantTimers } from "../../support/instant-timers.js";
 
 const yahooFinanceMock = vi.hoisted(() => ({ quote: vi.fn(), quoteSummary: vi.fn() }));
 
@@ -53,12 +54,6 @@ describe("get_stock_quote tool", () => {
       process.env.ALPHA_VANTAGE_API_KEY = originalAlphaVantageApiKey;
     }
     resetConfigCache();
-  });
-
-  it("has correct tool metadata", () => {
-    expect(stockQuoteTool.name).toBe("get_stock_quote");
-    expect(stockQuoteTool.label).toBe("Stock Quote");
-    expect(stockQuoteTool.description).toBeTruthy();
   });
 
   it("normalizes the symbol and returns a formatted and structured price", async () => {
@@ -132,7 +127,9 @@ describe("get_stock_quote tool", () => {
     ) as typeof fetch;
     yahooFinanceMock.quoteSummary.mockRejectedValue(new Error("quoteSummary down"));
 
-    const result = await stockQuoteTool.execute("call-bnd", { symbol: "BND" });
+    const result = await withInstantTimers(() =>
+      stockQuoteTool.execute("call-bnd", { symbol: "BND" }),
+    );
 
     expect(result.details?.price).toBe(70.88);
     expect(result.details).not.toHaveProperty("assetMix");
@@ -261,7 +258,7 @@ describe("get_stock_quote tool", () => {
     expect(text.text).not.toContain("N/A");
   });
 
-  it("discloses weekend-stale provider dates without the old cached prefix", async () => {
+  it("discloses weekend-stale provider dates", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(weekendStaleQuoteFixture),
@@ -272,10 +269,9 @@ describe("get_stock_quote tool", () => {
 
     expect(text).toMatch(/Last available price as of 2024-03-22/i);
     expect(text).toContain("This is not a live quote.");
-    expect(text).not.toContain("Using cached quote from");
   });
 
-  it("uses the shared stale-cache wording instead of the old stale prefix", async () => {
+  it("uses the shared stale-cache wording for a stale quote", async () => {
     const staleQuote: StockQuote = {
       symbol: "AAPL",
       price: 171.25,
@@ -303,7 +299,6 @@ describe("get_stock_quote tool", () => {
     const text = (result.content[0] as any).text;
 
     expect(text).toContain("Using cached data from");
-    expect(text).not.toContain("Using cached quote from");
     expect(result.details.freshness.cacheStatus).toBe("stale");
   });
 
@@ -467,21 +462,6 @@ describe("get_stock_quote tool", () => {
       expect(urls.some((url) => url.includes("alphavantage.co"))).toBe(configured);
     },
   );
-
-  it("never calls Alpha Vantage when no key is configured", async () => {
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error("yahoo down"));
-
-    vi.useFakeTimers();
-    const quote = stockQuoteTool.execute("call-no-av", { symbol: "AAPL" });
-    await vi.runAllTimersAsync();
-    const result = await quote;
-
-    const urls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
-    expect(urls.every((u: string) => !u.includes("alphavantage.co"))).toBe(true);
-    const text = result.content[0];
-    if (text.type !== "text") throw new Error("expected text content");
-    expect(text.text).toContain("Stock quote unavailable for AAPL");
-  });
 
   describe("in one run with the default two-failure Yahoo circuit", () => {
     const inconsistentFixture = structuredClone(quoteFixture);

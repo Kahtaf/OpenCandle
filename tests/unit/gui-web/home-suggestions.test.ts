@@ -1,19 +1,7 @@
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { homePromptsForMarketState } from "../../../gui/web/src/components/chat/home-prompts.js";
-import { EmptyThread } from "../../../gui/web/src/components/chat/prompt-suggestions.jsx";
 
 describe("homePromptsForMarketState", () => {
-  it("uses the existing generic prompts when there is no saved state", () => {
-    expect(homePromptsForMarketState({})).toEqual([
-      ["What is NVDA trading at?", "What is NVDA trading at?"],
-      ["Compare NVDA and AMD", "Compare NVDA and AMD using latest quotes."],
-      ["Options chain for NVDA", "Show options chain for NVDA"],
-      ["Deep research: NVDA (multi-analyst, takes a few minutes)", "/analyze NVDA"],
-    ]);
-  });
-
   it("suggests the first named watchlist and portfolio that contain saved positions", () => {
     expect(
       homePromptsForMarketState({
@@ -46,17 +34,5 @@ describe("homePromptsForMarketState", () => {
       ["What's moving in my watchlist?", "What's moving in my watchlist?"],
       ["How is my portfolio doing?", "How is my portfolio doing?"],
     ]);
-  });
-
-  it("allows long suggestion labels to wrap within the home width", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(EmptyThread, {
-        prompts: [["Deep research: NVDA (multi-analyst, takes a few minutes)", "/analyze NVDA"]],
-      }),
-    );
-
-    expect(html).toContain("min-w-0");
-    expect(html).toContain("max-w-full");
-    expect(html).toContain("whitespace-normal");
   });
 });

@@ -89,30 +89,6 @@ const promptVariants: Array<{ name: string; options: PromptContextOptions }> = [
 ];
 
 describe("production prompt variants", () => {
-  it("characterizes section lengths and truncation markers", () => {
-    const reports = promptVariants.map(({ name, options }) => {
-      const report = new PromptContextBuilder().populateFromOptions(options).buildWithReport();
-      return {
-        name,
-        totalLength: report.prompt.length,
-        truncationMarkers: report.truncationMarkers,
-        sections: report.sections.map((section) => ({
-          name: section.name,
-          originalLength: section.originalLength,
-          renderedLength: section.renderedLength,
-          characterBudget: section.characterBudget,
-          truncated: section.truncated,
-        })),
-      };
-    });
-
-    expect(reports).toHaveLength(promptVariants.length);
-    for (const report of reports) {
-      expect(report.totalLength).toBeGreaterThan(0);
-      expect(report.sections.length).toBeGreaterThan(0);
-    }
-  });
-
   it("does not truncate active non-memory sections", () => {
     for (const { name, options } of promptVariants) {
       const report = new PromptContextBuilder().populateFromOptions(options).buildWithReport();

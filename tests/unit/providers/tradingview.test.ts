@@ -7,6 +7,7 @@ import currencyQuotesFixture from "../../fixtures/tradingview/currency-quotes.js
 import qualifiedQuotesFixture from "../../fixtures/tradingview/qualified-quotes.json";
 import shuffledFieldsFixture from "../../fixtures/tradingview/screen-fields-shuffled.json";
 import screenResultsFixture from "../../fixtures/tradingview/screen-results.json";
+import { withInstantTimers } from "../../support/instant-timers.js";
 
 describe("TradingView provider", () => {
   const originalFetch = globalThis.fetch;
@@ -243,7 +244,9 @@ describe("TradingView provider", () => {
 
     const first = await screenStocks({ market: "america", columns: ["name", "close"], limit: 2 });
     now = new Date("2026-06-01T00:02:00.000Z").getTime();
-    const second = await screenStocks({ market: "america", columns: ["name", "close"], limit: 2 });
+    const second = await withInstantTimers(() =>
+      screenStocks({ market: "america", columns: ["name", "close"], limit: 2 }),
+    );
 
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(second).toEqual(first);

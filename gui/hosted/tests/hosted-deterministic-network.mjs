@@ -54,7 +54,7 @@ const TICKER_LINE_SPARKLINE_SVG =
   '<path d="M0 22 L20 18 L40 20 L60 10 L80 12 L100 6 L120 8" fill="none" stroke="#3b82f6" stroke-width="2"/></svg>';
 
 // Fixtures that the current deterministic journey actually exercises. Add a
-// fixture only alongside a journey that consumes it, so `routedFixtureIds` in
+// fixture only alongside a journey that consumes it, so `routedProviderFixtures` in
 // the smoke output is a truthful coverage statement.
 export const HOSTED_PROVIDER_FIXTURES = Object.freeze([
   {

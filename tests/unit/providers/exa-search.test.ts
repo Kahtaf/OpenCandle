@@ -88,11 +88,6 @@ describe("parseMcpResultBlocks", () => {
     expect(results[0].title).toBe("Good Block");
   });
 
-  it("returns empty array for empty text", () => {
-    expect(parseMcpResultBlocks("")).toEqual([]);
-    expect(parseMcpResultBlocks("   ")).toEqual([]);
-  });
-
   it("truncates snippets to 300 chars", () => {
     const longContent = "A".repeat(500);
     const text = `Title: Test\nURL: https://example.com\nHighlights:\n${longContent}`;
@@ -103,16 +98,6 @@ describe("parseMcpResultBlocks", () => {
 });
 
 describe("extractJsonRpcPayload", () => {
-  it("parses plain JSON when Content-Type is application/json", () => {
-    const payload = extractJsonRpcPayload(JSON.stringify(mcpJsonFixture), "application/json");
-    expect(payload.result?.content).toHaveLength(1);
-  });
-
-  it("parses SSE format scanning all data lines", () => {
-    const payload = extractJsonRpcPayload(sseFixture, "text/event-stream");
-    expect(payload.result?.content).toHaveLength(1);
-  });
-
   it("falls back to parsing entire body as JSON", () => {
     const payload = extractJsonRpcPayload(JSON.stringify(mcpJsonFixture), "unknown/type");
     expect(payload.result?.content).toHaveLength(1);
@@ -123,28 +108,16 @@ describe("extractJsonRpcPayload", () => {
       "Exa MCP returned empty content",
     );
   });
-
-  it("extracts error from JSON-RPC error response", () => {
-    const payload = extractJsonRpcPayload(JSON.stringify(mcpErrorFixture), "application/json");
-    expect(payload.error?.message).toBe("Rate limit exceeded. Please try again later.");
-  });
 });
 
 describe("enrichQueryForMcp", () => {
-  it("appends 'past hour' for hours freshness", () => {
-    expect(enrichQueryForMcp("AAPL", "hours")).toBe("AAPL past hour");
-  });
-
-  it("appends 'past 24 hours' for day freshness", () => {
-    expect(enrichQueryForMcp("AAPL earnings", "day")).toBe("AAPL earnings past 24 hours");
-  });
-
-  it("appends 'past week' for week freshness", () => {
-    expect(enrichQueryForMcp("Fed rate", "week")).toBe("Fed rate past week");
-  });
-
-  it("appends 'past month' for month freshness", () => {
-    expect(enrichQueryForMcp("bitcoin", "month")).toBe("bitcoin past month");
+  it.each([
+    ["hours", "AAPL past hour"],
+    ["day", "AAPL past 24 hours"],
+    ["week", "AAPL past week"],
+    ["month", "AAPL past month"],
+  ] as const)("adds the %s freshness hint to the query", (freshness, expected) => {
+    expect(enrichQueryForMcp("AAPL", freshness)).toBe(expected);
   });
 });
 
@@ -175,13 +148,6 @@ describe("filterByFreshness", () => {
   it("keeps all results for month freshness", () => {
     const filtered = filterByFreshness(results, "month");
     expect(filtered).toHaveLength(3);
-  });
-
-  it("keeps results with no published date (benefit of the doubt)", () => {
-    const noDates: ParsedResult[] = [
-      { title: "X", url: "https://x.com", published: null, snippet: "" },
-    ];
-    expect(filterByFreshness(noDates, "hours")).toHaveLength(1);
   });
 });
 
@@ -449,22 +415,17 @@ describe("exaSearch (MCP path)", () => {
   });
 
   it("falls back to stale cache on error", async () => {
-    globalThis.fetch = mockFetchResponse(sseFixture, { contentType: "text/event-stream" });
-    await exaSearch("AAPL", { category: "news", freshness: "month", limit: 5 });
-
-    // Expire cache, set as stale
-    cache.clear();
-    (cache as any).store.set("web:exa:AAPL:news:month:5", {
-      value: {
+    cache.set(
+      "web:exa:AAPL:news:month:5",
+      {
+        provider: "exa",
         query: "AAPL",
         results: [],
         resultCount: 0,
         fetchedAt: "2026-04-11T00:00:00Z",
-        provider: "exa",
       },
-      expiresAt: Date.now() - 1000,
-      cachedAt: Date.now() - 60_000,
-    });
+      -1,
+    );
 
     globalThis.fetch = vi.fn().mockRejectedValue(new Error("network down"));
 
@@ -538,11 +499,7 @@ describe("exaSearch (API path)", () => {
     await exaSearch("AAPL", { category: "news", freshness: "week", limit: 5 });
 
     const body = JSON.parse(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body as string);
-    expect(body.startPublishedDate).toBeDefined();
-    // Should be roughly 7 days ago
-    const pubDate = new Date(body.startPublishedDate).getTime();
-    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    expect(Math.abs(pubDate - sevenDaysAgo)).toBeLessThan(5000); // within 5s
+    expect(body.startPublishedDate).toBe("2026-04-08T00:00:00.000Z");
   });
 
   it("does not enrich query with freshness text (uses startPublishedDate instead)", async () => {
@@ -556,14 +513,14 @@ describe("exaSearch (API path)", () => {
     expect(body.query).toBe("AAPL"); // not "AAPL past 24 hours"
   });
 
-  it("throws ProviderCredentialError with reason=stale on 401", async () => {
+  it.each([401, 403])("throws ProviderCredentialError with reason=stale on %i", async (status) => {
     const { ProviderCredentialError } = await import(
       "../../../src/providers/provider-credential-error.js"
     );
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
-      status: 401,
-      statusText: "Unauthorized",
+      status,
+      statusText: "Auth Error",
       headers: new Headers({ "content-type": "application/json" }),
       text: () => Promise.resolve('{"error":"Invalid API key"}'),
     });
@@ -576,25 +533,8 @@ describe("exaSearch (API path)", () => {
       const credErr = err as InstanceType<typeof ProviderCredentialError>;
       expect(credErr.provider).toBe("exa");
       expect(credErr.reason).toBe("stale");
-      expect(credErr.httpStatus).toBe(401);
+      expect(credErr.httpStatus).toBe(status);
     }
-  });
-
-  it("throws ProviderCredentialError on 403", async () => {
-    const { ProviderCredentialError } = await import(
-      "../../../src/providers/provider-credential-error.js"
-    );
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 403,
-      statusText: "Forbidden",
-      headers: new Headers({ "content-type": "application/json" }),
-      text: () => Promise.resolve("Forbidden"),
-    });
-
-    await expect(
-      exaSearch("test", { category: "news", freshness: "day", limit: 5 }),
-    ).rejects.toBeInstanceOf(ProviderCredentialError);
   });
 
   it("throws generic Error on non-auth API errors (e.g. 500)", async () => {

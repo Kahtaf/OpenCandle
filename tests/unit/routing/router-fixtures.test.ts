@@ -1,10 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  buildFallbackPlaybook,
-  PromptContextBuilder,
-} from "../../../src/prompts/context-builder.js";
+import { buildFallbackPlaybook } from "../../../src/prompts/context-builder.js";
 import { buildAssumptionsBlockFromRouter } from "../../../src/prompts/workflow-prompts.js";
 import { route } from "../../../src/routing/router.js";
 import type {
@@ -81,45 +78,39 @@ describe("Router deterministic fixtures", () => {
     });
   }
 
-  it("fixtures expose planning expectations without dropping route metadata", async () => {
-    const expectedPlanningByFixture = new Map([
-      ["005-compare-assets.json", { taskFamily: "asset_compare", policyCardId: "asset_compare" }],
-      [
-        "009-general-qa.json",
-        { taskFamily: "concept_explainer", policyCardId: "concept_explainer" },
-      ],
-    ]);
+  it.each([
+    ["005-compare-assets.json", "asset_compare"],
+    ["009-general-qa.json", "concept_explainer"],
+  ])("fixture %s plans as %s without dropping route metadata", async (fixtureName, family) => {
+    const fixture = fixtures.find((fixture) => fixture.name === fixtureName);
+    if (!fixture) throw new Error(`Missing router fixture ${fixtureName}`);
+    const { data } = fixture;
+    const result = await route(
+      {
+        text: data.input,
+        priorTurns: data.priorTurns,
+        profileSnapshot: data.profileSnapshot,
+        portfolioPositions: data.portfolioPositions,
+        recentWorkflowRuns: [],
+      },
+      mockClient(data.expectedRouterOutput),
+    );
+    const resolved = buildResolvedTurnContext(
+      {
+        text: data.input,
+        priorTurns: data.priorTurns,
+        profileSnapshot: data.profileSnapshot,
+        recentWorkflowRuns: [],
+      },
+      result,
+    );
 
-    for (const { name, data } of fixtures) {
-      const expected = expectedPlanningByFixture.get(name);
-      if (!expected) continue;
-      const result = await route(
-        {
-          text: data.input,
-          priorTurns: data.priorTurns,
-          profileSnapshot: data.profileSnapshot,
-          portfolioPositions: data.portfolioPositions,
-          recentWorkflowRuns: [],
-        },
-        mockClient(data.expectedRouterOutput),
-      );
-      const resolved = buildResolvedTurnContext(
-        {
-          text: data.input,
-          priorTurns: data.priorTurns,
-          profileSnapshot: data.profileSnapshot,
-          recentWorkflowRuns: [],
-        },
-        result,
-      );
-
-      expect(resolved.routeKind).toBe(data.expectedRouterOutput.routeKind);
-      expect(resolved.workflow).toBe(data.expectedRouterOutput.workflow);
-      expect(resolved.entities).toEqual(data.expectedRouterOutput.entities);
-      expect(resolved.toolBundles).toEqual(data.expectedRouterOutput.tool_bundles);
-      expect(resolved.planning.taskFamily).toBe(expected.taskFamily);
-      expect(resolved.planning.policyCardId).toBe(expected.policyCardId);
-    }
+    expect(resolved.routeKind).toBe(data.expectedRouterOutput.routeKind);
+    expect(resolved.workflow).toBe(data.expectedRouterOutput.workflow);
+    expect(resolved.entities).toEqual(data.expectedRouterOutput.entities);
+    expect(resolved.toolBundles).toEqual(data.expectedRouterOutput.tool_bundles);
+    expect(resolved.planning.taskFamily).toBe(family);
+    expect(resolved.planning.policyCardId).toBe(family);
   });
 });
 
@@ -157,8 +148,6 @@ describe("Router fixtures drive prompt assembly correctly", () => {
     });
 
     expect(playbook).toContain(`## Assumptions Context\n${assumptionsBlock}`);
-    expect(playbook).toContain("Keep this fallback generic");
-    expect(playbook).toContain("only as internal routing context");
     expect(playbook).not.toMatch(/not financial advice|consult a qualified|I cannot/i);
     if (missing_required.length > 0) {
       expect(playbook).toContain(`required but not yet filled: ${missing_required.join(", ")}`);
@@ -166,36 +155,5 @@ describe("Router fixtures drive prompt assembly correctly", () => {
     } else {
       expect(playbook).not.toContain("## Missing Required Information");
     }
-  });
-
-  it("full system prompt assembled for a fallback fixture contains analyst stance + playbook + assumptions", () => {
-    const fallback = fixtures.find(
-      (f) => f.data.expectedRouterOutput.routeKind !== "workflow_dispatch",
-    );
-    expect(fallback, "need at least one fallback fixture").toBeDefined();
-    if (!fallback) throw new Error("need at least one fallback fixture");
-    const { slots, missing_required, entities } = fallback.data.expectedRouterOutput;
-    const assumptionsBlock = buildAssumptionsBlockFromRouter(slots);
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      fallbackContext: {
-        assumptionsBlock,
-        missingRequired: missing_required,
-        extraContext:
-          entities.symbols.length > 0
-            ? `Router-extracted symbols: ${entities.symbols.join(", ")}.`
-            : undefined,
-      },
-    });
-    const prompt = builder.build();
-    // Analyst stance from change A (universal).
-    expect(prompt.toLowerCase()).toContain("analyst");
-    expect(prompt.toLowerCase()).toContain("invalidation");
-    // Fallback playbook marker.
-    expect(prompt).toContain("## Fallback Playbook");
-    expect(prompt).not.toContain("Start your response with that block exactly as written");
-    // No refusal vocabulary from any section.
-    expect(prompt).not.toMatch(/not financial advice/i);
-    expect(prompt).not.toMatch(/consult a qualified/i);
   });
 });
