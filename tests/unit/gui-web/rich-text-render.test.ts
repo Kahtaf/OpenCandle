@@ -52,6 +52,33 @@ describe("rich text rendering", () => {
     );
   });
 
+  it.each([
+    [
+      "a tight list after its intro",
+      "Next steps:\n1. Check P/E\n2. Compare **peers**\n3. Check growth",
+      "<p>Next steps:</p><ol><li>Check P/E</li><li>Compare <strong>peers</strong></li><li>Check growth</li></ol>",
+    ],
+    [
+      "items separated by blank lines",
+      "1. Check P/E\n\n1. Compare peers\n\n1. Check growth",
+      "<ol><li>Check P/E</li><li>Compare peers</li><li>Check growth</li></ol>",
+    ],
+    [
+      "numbering that resumes after a nested bullet list",
+      "1. Valuation\n   - P/E\n   - EV/EBITDA\n2) Growth",
+      '<ol><li>Valuation</li></ol><ul><li>P/E</li><li>EV/EBITDA</li></ul><ol start="2"><li>Growth</li></ol>',
+    ],
+  ])("renders numbered lists: %s", (_case, markdown, html) => {
+    expect(renderRichText(markdown)).toBe(html);
+  });
+
+  it("leaves numbers that only look like list markers in the prose", () => {
+    expect(renderRichText("Revenue peaked in\n2025. It fell after that.")).toBe(
+      "<p>Revenue peaked in 2025. It fell after that.</p>",
+    );
+    expect(renderRichText("1.5 times sales")).toBe("<p>1.5 times sales</p>");
+  });
+
   it("renders explicit cashtags as entity chips", () => {
     expect(renderInline("Buy $nvda here")).toContain(
       '<button type="button" class="entity-chip" data-symbol="NVDA">$NVDA</button>',

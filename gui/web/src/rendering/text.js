@@ -8,7 +8,7 @@ export function renderRichText(markdown, options = {}) {
   const lines = promoteWorkflowSections(markdown).split(/\r?\n/);
   const html = [];
   let paragraph = [];
-  let list = [];
+  let list = null;
   let table = [];
 
   const flushParagraph = () => {
@@ -17,9 +17,19 @@ export function renderRichText(markdown, options = {}) {
     paragraph = [];
   };
   const flushList = () => {
-    if (!list.length) return;
-    html.push(`<ul>${list.map((item) => `<li>${renderInline(item, options)}</li>`).join("")}</ul>`);
-    list = [];
+    if (!list) return;
+    const start = list.tag === "ol" && list.start !== 1 ? ` start="${list.start}"` : "";
+    const items = list.items.map((item) => `<li>${renderInline(item, options)}</li>`).join("");
+    html.push(`<${list.tag}${start}>${items}</${list.tag}>`);
+    list = null;
+  };
+  const pushListItem = (tag, item, start) => {
+    flushParagraph();
+    if (list?.tag !== tag) {
+      flushList();
+      list = { tag, start, items: [] };
+    }
+    list.items.push(item);
   };
   const flushTable = () => {
     if (table.length < 2) {
@@ -55,7 +65,9 @@ export function renderRichText(markdown, options = {}) {
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) {
-      flushAll();
+      // A list stays open: its items may be separated by blank lines.
+      flushTable();
+      flushParagraph();
       continue;
     }
     if (line.includes("|") && /^\|?.+\|.+/.test(line)) {
@@ -81,8 +93,14 @@ export function renderRichText(markdown, options = {}) {
     }
     const bullet = line.match(/^[-*]\s+(.+)$/);
     if (bullet) {
-      flushParagraph();
-      list.push(bullet[1]);
+      pushListItem("ul", bullet[1]);
+      continue;
+    }
+    // As in CommonMark, only "1." starts a list in the middle of a paragraph,
+    // so a wrapped sentence that begins a line with "2025." stays prose.
+    const numbered = line.match(/^(\d{1,9})[.)]\s+(.+)$/);
+    if (numbered && (paragraph.length === 0 || Number(numbered[1]) === 1)) {
+      pushListItem("ol", numbered[2], Number(numbered[1]));
       continue;
     }
     flushList();
