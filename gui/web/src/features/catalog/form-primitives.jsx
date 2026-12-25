@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.jsx";
 import { Input } from "../../components/ui/input.jsx";
 import { Select } from "../../components/ui/select.jsx";
+import { isImeKeyDown } from "../../lib/ime.js";
 import { cn } from "../../lib/utils.js";
 
 // ---------------------------------------------------------------------------
@@ -275,6 +276,7 @@ export function SymbolChips({
   const remove = (symbol) => onChange(value.filter((entry) => entry !== symbol));
 
   const onKeyDown = (event) => {
+    if (isImeKeyDown(event)) return;
     if (event.key === "Enter" || event.key === ",") {
       event.preventDefault();
       add();
