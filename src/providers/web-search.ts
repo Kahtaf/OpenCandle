@@ -253,7 +253,12 @@ export async function braveSearch(
     return envelope;
   } catch (error: any) {
     const status = error instanceof HttpError ? error.status : error?.statusCode;
-    if (status === 401 || status === 403) {
+    // Brave answers an invalid token with 422, the status it also uses for bad parameters.
+    const tokenInvalid =
+      status === 422 &&
+      error instanceof HttpError &&
+      error.body.includes("SUBSCRIPTION_TOKEN_INVALID");
+    if (status === 401 || status === 403 || tokenInvalid) {
       throw new ProviderCredentialError("brave", "stale", status);
     }
 

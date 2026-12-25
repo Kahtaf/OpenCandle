@@ -479,6 +479,23 @@ describe("braveSearch", () => {
     }
   });
 
+  it("treats Brave's 422 for an invalid token as a rejected key, but not other 422s", async () => {
+    const search = () =>
+      braveSearch("test", { category: "news", freshness: "day", limit: 10 }, "bad-key");
+    const rejection = (code: string) =>
+      new HttpError(422, "Unprocessable Entity", JSON.stringify({ error: { code, status: 422 } }));
+
+    mockedHttpGet.mockRejectedValue(rejection("SUBSCRIPTION_TOKEN_INVALID"));
+    await expect(search()).rejects.toMatchObject({
+      name: "ProviderCredentialError",
+      provider: "brave",
+      httpStatus: 422,
+    });
+
+    mockedHttpGet.mockRejectedValue(rejection("VALIDATION"));
+    await expect(search()).rejects.toMatchObject({ name: "HttpError", status: 422 });
+  });
+
   it("throws on 429 for cascade fallback", async () => {
     const { HttpError } = (await import("../../../src/infra/http-client.js")) as any;
     mockedHttpGet.mockRejectedValue(new HttpError(429, "Too Many Requests", ""));
