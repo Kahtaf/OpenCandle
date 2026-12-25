@@ -19,7 +19,7 @@ export function getUnsupportedNodeVersionMessage(version = process.versions.node
 
   return (
     `OpenCandle supports Node ${supportedNodeRange}. Current Node is ${version}.\n` +
-    "Use a supported Node version; the repo default is Node 22.22.0 via `nvm use`.\n" +
+    "Use a supported Node version; the repo default is Node 22.22.2 via `nvm use`.\n" +
     "After switching Node versions, reinstall dependencies under the active Node with `npm install` or rebuild native modules with `npm rebuild better-sqlite3`."
   );
 }
