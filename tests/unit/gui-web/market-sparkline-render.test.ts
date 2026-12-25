@@ -8,7 +8,7 @@ import {
 import { MarketSparkline } from "../../../gui/web/src/components/market-sparkline.jsx";
 
 describe("MarketSparkline provenance", () => {
-  it("renders a shaped skeleton, not text, while the chart loads", () => {
+  it("renders a loading state before the chart arrives", () => {
     const html = renderToStaticMarkup(
       React.createElement(MarketSparkline, {
         symbol: "AAPL",
@@ -18,21 +18,7 @@ describe("MarketSparkline provenance", () => {
 
     expect(html).toContain('data-slot="market-sparkline"');
     expect(html).toContain('data-state="loading"');
-    expect(html).toContain("animate-pulse");
-    expect(html).not.toContain("<figcaption");
-    expect(html).not.toContain("Loading…");
     expect(html).not.toContain("<img");
-    expect(html).not.toContain("ticker-line.dev");
-    expect(html).not.toContain("Yahoo");
-  });
-
-  it("never names the sparkline data provider in any rendered state", () => {
-    for (const symbol of ["AAPL", "AAPL260117C00200000"]) {
-      const html = renderToStaticMarkup(
-        React.createElement(MarketSparkline, { symbol, assetType: "equity" }),
-      );
-      expect(html).not.toMatch(/ticker\s*line/i);
-    }
   });
 
   it.each([

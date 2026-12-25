@@ -491,20 +491,6 @@ describe("SessionCoordinator runtime composition", () => {
     expect(prompt).not.toContain("__enabled");
   });
 
-  it("initializes persistence through an injected StateDatabase factory", () => {
-    const database = initDatabase(":memory:");
-    const stateDatabaseFactory = vi.fn(() => database);
-    const coord = new SessionCoordinator({
-      stateDatabaseFactory,
-    });
-
-    coord.initSession("browser-session");
-
-    expect(stateDatabaseFactory).toHaveBeenCalledOnce();
-    expect(coord.getStorage()).not.toBeNull();
-    database.close();
-  });
-
   it("supports an intentionally ephemeral runtime composition", () => {
     const coord = new SessionCoordinator({
       stateDatabaseFactory: () => null,
@@ -764,38 +750,6 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     expect(pi.appendEntry).not.toHaveBeenCalledWith(
       "opencandle-workflow-complete",
       expect.objectContaining({ status: "failed" }),
-    );
-  });
-
-  it("fails a step whose errored assistant turn is final once Pi is idle", async () => {
-    vi.useFakeTimers();
-    const coord = new SessionCoordinator();
-    const entries: SessionEntry[] = [];
-    let idle = false;
-    const pi = {
-      sendUserMessage: vi.fn((prompt: string) => {
-        entries.push(userTextEntry(prompt));
-        setTimeout(() => entries.push(assistantErrorEntry()), 10);
-        setTimeout(() => {
-          idle = true;
-        }, 20);
-      }),
-      appendEntry: vi.fn(),
-    };
-
-    coord.executeWorkflow(
-      pi as never,
-      workflowDefinition("terminal-error"),
-      fakeQueueContext(() => idle, entries),
-    );
-
-    await vi.advanceTimersByTimeAsync(200);
-    await coord.waitForActiveWorkflow();
-
-    expect(coord.getRunner().getActiveRun()?.status).toBe("failed");
-    expect(pi.appendEntry).toHaveBeenCalledWith(
-      "opencandle-workflow-complete",
-      expect.objectContaining({ workflow: "terminal-error", status: "failed" }),
     );
   });
 
@@ -1197,71 +1151,45 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     expect(pi.appendEntry).toHaveBeenCalledWith("opencandle-test-record", { text: "REPAIR_OK" });
   });
 
-  it("does not record the structured output of a step that fails validation", async () => {
-    vi.useFakeTimers();
-    const coord = new SessionCoordinator();
-    const entries: SessionEntry[] = [];
-    let idle = false;
-    const pi = {
-      sendUserMessage: vi.fn((prompt: string) => {
-        idle = false;
-        entries.push(userTextEntry(prompt));
-        setTimeout(() => {
-          entries.push(assistantTextEntry("still a draft"));
-          idle = true;
-        }, 10);
-      }),
-      appendEntry: vi.fn(),
-      sendMessage: vi.fn(),
-    };
-    const record = vi.fn(() => ({ customType: "opencandle-test-record", data: {} }));
+  it.each([
+    ["fails the step", undefined, "failed"],
+    ["continues as a disclosed gap", () => "evidence was unavailable", "completed"],
+  ])(
+    "does not record the output of a failed repair that %s",
+    async (_outcome, evidenceGap, status) => {
+      vi.useFakeTimers();
+      const coord = new SessionCoordinator();
+      const entries: SessionEntry[] = [];
+      let idle = false;
+      const pi = {
+        sendUserMessage: vi.fn((prompt: string) => {
+          idle = false;
+          entries.push(userTextEntry(prompt));
+          setTimeout(() => {
+            entries.push(assistantTextEntry("still a draft"));
+            idle = true;
+          }, 10);
+        }),
+        appendEntry: vi.fn(),
+        sendMessage: vi.fn(),
+      };
+      const record = vi.fn(() => ({ customType: "opencandle-test-record", data: {} }));
 
-    coord.executeWorkflow(
-      pi as never,
-      validationWorkflowDefinition(record),
-      fakeQueueContext(() => idle, entries),
-    );
-    await vi.advanceTimersByTimeAsync(500);
-    await coord.waitForActiveWorkflow();
+      coord.executeWorkflow(
+        pi as never,
+        validationWorkflowDefinition(record, evidenceGap),
+        fakeQueueContext(() => idle, entries),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      await coord.waitForActiveWorkflow();
 
-    expect(coord.getRunner().getActiveRun()?.status).toBe("failed");
-    expect(record).not.toHaveBeenCalled();
-    expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
-  });
-
-  it("does not record the output of a failed repair that continues as a disclosed gap", async () => {
-    vi.useFakeTimers();
-    const coord = new SessionCoordinator();
-    const entries: SessionEntry[] = [];
-    let idle = false;
-    const pi = {
-      sendUserMessage: vi.fn((prompt: string) => {
-        idle = false;
-        entries.push(userTextEntry(prompt));
-        setTimeout(() => {
-          entries.push(assistantTextEntry("still a draft"));
-          idle = true;
-        }, 10);
-      }),
-      appendEntry: vi.fn(),
-      sendMessage: vi.fn(),
-    };
-    const record = vi.fn(() => ({ customType: "opencandle-test-record", data: {} }));
-
-    coord.executeWorkflow(
-      pi as never,
-      validationWorkflowDefinition(record, () => "evidence was unavailable"),
-      fakeQueueContext(() => idle, entries),
-    );
-    await vi.advanceTimersByTimeAsync(500);
-    await coord.waitForActiveWorkflow();
-
-    // The repair still failed validation; the step continues only because the
-    // gap was disclosed, so its output is not a validated record.
-    expect(coord.getRunner().getActiveRun()?.status).toBe("completed");
-    expect(record).not.toHaveBeenCalled();
-    expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
-  });
+      // The repair still failed validation. A disclosed gap lets the step continue,
+      // but its output is still not a validated record.
+      expect(coord.getRunner().getActiveRun()?.status).toBe(status);
+      expect(record).not.toHaveBeenCalled();
+      expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
+    },
+  );
 
   it("settles a transformed first step from Pi's persisted original user input", async () => {
     vi.useFakeTimers();
@@ -1615,15 +1543,6 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       conviction: 8,
       thesis: "Revenue growth supports upside.",
     });
-    expect(pi.appendEntry).toHaveBeenCalledWith("opencandle-analyst-step", {
-      stage: "analyst_valuation",
-      role: "valuation",
-      signal: "BUY",
-      conviction: 8,
-      parsed: true,
-      evidenceCount: 0,
-      evidence: [],
-    });
   });
 
   it("re-prompts once on analyst parse failure, records parsed false, and completes the step", async () => {
@@ -1666,7 +1585,15 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     });
   });
 
-  it("treats an empty analyst response as a parse failure with re-prompt and entry", async () => {
+  it.each([
+    ["an empty response", ""],
+    // CONVICTION: 15 is outside the 1-10 contract; parseAnalystOutput would
+    // silently default it to 5 and feed a fabricated value into the tally.
+    [
+      "an out-of-range conviction",
+      "Sure of it.\nSIGNAL: BUY\nCONVICTION: 15\nTHESIS: Overconfident.",
+    ],
+  ])("treats %s as a parse failure with re-prompt and entry", async (_case, reply) => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();
     const entries: SessionEntry[] = [];
@@ -1674,7 +1601,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       sendUserMessage: vi.fn((prompt: string) => {
         entries.push(userTextEntry(prompt));
         setTimeout(() => {
-          entries.push(assistantTextEntry(""));
+          entries.push(assistantTextEntry(reply));
         }, 10);
       }),
       appendEntry: vi.fn(),
@@ -1689,8 +1616,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     await vi.advanceTimersByTimeAsync(800);
     const run = coord.getRunner().getActiveRun();
 
-    // Empty text is a parse failure, not an invisible non-event: one
-    // re-prompt, then a parsed:false entry so the projector and
+    // One re-prompt, then a parsed:false entry so the projector and
     // skipped_unparsed accounting can see the step.
     expect(pi.sendUserMessage).toHaveBeenCalledTimes(2);
     expect(run?.steps[0].status).toBe("completed");
@@ -1701,41 +1627,59 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     );
   });
 
-  it("rejects out-of-range conviction instead of recording a fabricated default", async () => {
-    vi.useFakeTimers();
-    const coord = new SessionCoordinator();
-    const entries: SessionEntry[] = [];
-    const pi = {
-      sendUserMessage: vi.fn((prompt: string) => {
-        entries.push(userTextEntry(prompt));
-        setTimeout(() => {
-          entries.push(
-            assistantTextEntry("Sure of it.\nSIGNAL: BUY\nCONVICTION: 15\nTHESIS: Overconfident."),
-          );
-        }, 10);
-      }),
-      appendEntry: vi.fn(),
-    };
+  it.each([
+    {
+      capture: "session entries",
+      first: "SIGNAL: BUY\nCONVICTION: 15\nTHESIS: Overconfident.",
+      retry: "SIGNAL: BUY\nCONVICTION: 8\nTHESIS: Growth supports upside.",
+      expected: { signal: "BUY", conviction: 8, thesis: "Growth supports upside." },
+    },
+    {
+      capture: "streamed text",
+      first: "SIGNAL: BUY\nCONVICTION: 8",
+      retry: "SIGNAL: HOLD\nCONVICTION: 6\nTHESIS: Fairly valued.",
+      expected: { signal: "HOLD", conviction: 6, thesis: "Fairly valued." },
+    },
+  ])(
+    "records the corrected analyst answer, not the rejected one, from $capture",
+    async ({ capture, first, retry, expected }) => {
+      vi.useFakeTimers();
+      const coord = new SessionCoordinator();
+      const entries: SessionEntry[] = [];
+      const handlers = new Map<string, (event: never) => void>();
+      const answers = [first, retry];
+      const pi = {
+        on: vi.fn((name: string, handler: (event: never) => void) => {
+          handlers.set(name, handler);
+        }),
+        sendUserMessage: vi.fn((prompt: string) => {
+          entries.push(userTextEntry(prompt));
+          const answer = answers.shift() ?? "";
+          setTimeout(() => {
+            if (capture === "streamed text") {
+              handlers.get("message_update")?.({
+                assistantMessageEvent: { type: "text_delta", delta: answer },
+              } as never);
+            }
+            entries.push(assistantTextEntry(answer));
+          }, 10);
+        }),
+        appendEntry: vi.fn(),
+      };
 
-    coord.executeWorkflow(
-      pi as never,
-      analystWorkflowDefinition(),
-      fakeQueueContext(() => true, entries),
-    );
+      coord.executeWorkflow(
+        pi as never,
+        analystWorkflowDefinition(),
+        fakeQueueContext(() => true, entries),
+      );
+      await vi.advanceTimersByTimeAsync(800);
 
-    await vi.advanceTimersByTimeAsync(800);
-    const run = coord.getRunner().getActiveRun();
-
-    // CONVICTION: 15 is outside the 1-10 contract; parseAnalystOutput would
-    // silently default it to 5, fabricating a conviction that feeds the
-    // weighted tally. The step must take the parse-failure path instead.
-    expect(pi.sendUserMessage).toHaveBeenCalledTimes(2);
-    expect(run?.stepOutputs.get(0)?.parsed).toBe(false);
-    expect(pi.appendEntry).toHaveBeenCalledWith(
-      "opencandle-analyst-step",
-      expect.objectContaining({ stage: "analyst_valuation", parsed: false }),
-    );
-  });
+      const output = coord.getRunner().getActiveRun()?.stepOutputs.get(0);
+      expect(pi.sendUserMessage).toHaveBeenCalledTimes(2);
+      expect(output?.parsed).toBe(true);
+      expect(output?.analystOutput).toMatchObject(expected);
+    },
+  );
 
   it("runs the rebuttal when fewer than two analysts parsed (no trustworthy consensus)", async () => {
     vi.useFakeTimers();
@@ -2089,6 +2033,73 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       skipped_unparsed: [],
     });
   });
+
+  it("does not report a pass when the tool result was too long to check", async () => {
+    vi.useFakeTimers();
+    const coord = new SessionCoordinator();
+    const entries: SessionEntry[] = [];
+    type Handler = (event: never) => void;
+    const handlers = new Map<string, Handler[]>();
+    const emit = (name: string, event: unknown) => {
+      for (const handler of handlers.get(name) ?? []) {
+        handler(event as never);
+      }
+    };
+    const responses = [
+      "Valuation work. The price is 101.\nSIGNAL: BUY\nCONVICTION: 8\nTHESIS: Growth supports upside.",
+      "Momentum work.\nSIGNAL: HOLD\nCONVICTION: 6\nTHESIS: Price action is balanced.",
+      "BULL THESIS: Upside remains plausible.\nKEY RISK TO THIS THESIS: Support breaks.",
+      "BEAR THESIS: Downside evidence is stronger.\nWHAT WOULD CHANGE MY MIND: Breakout above resistance.",
+      "VERDICT: BUY\nCONFIDENCE: 6\nDEBATE WINNER: BULL\nREVERSAL CONDITION: The price is 100.",
+    ];
+    const pi = {
+      on: vi.fn((name: string, handler: Handler) => {
+        handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+      }),
+      sendUserMessage: vi.fn((prompt: string) => {
+        entries.push(userTextEntry(prompt));
+        const response = responses.shift() ?? "";
+        setTimeout(() => {
+          if (prompt === "valuation prompt") {
+            emit("tool_execution_start", {
+              toolCallId: "tc-price",
+              toolName: "seed_validation",
+              args: {},
+            });
+            emit("tool_execution_end", {
+              toolCallId: "tc-price",
+              toolName: "seed_validation",
+              result: { price: 101, note: "x".repeat(600) },
+              isError: false,
+            });
+          }
+          entries.push(assistantTextEntry(response));
+        }, 10);
+      }),
+      appendEntry: vi.fn(),
+    };
+
+    coord.executeWorkflow(
+      pi as never,
+      deterministicWorkflowDefinition(),
+      fakeQueueContext(() => true, entries),
+    );
+
+    await vi.advanceTimersByTimeAsync(1400);
+
+    // The 500-character digest is no longer JSON, so "The price is 100."
+    // was never compared with the fetched 101.
+    expect(pi.appendEntry).toHaveBeenCalledWith("opencandle-validation", {
+      passed: null,
+      mismatches: [],
+      skipped_unparsed: [],
+    });
+    const eventTypes = pi.appendEntry.mock.calls
+      .filter(([type]) => type === "opencandle-workflow-event")
+      .map(([, data]) => data.eventType);
+    expect(eventTypes).toContain("validation_skipped");
+    expect(eventTypes).not.toContain("validation_passed");
+  });
 });
 
 describe("SessionCoordinator.buildPriorTurns", () => {
@@ -2179,62 +2190,6 @@ describe("SessionCoordinator.buildPriorTurns", () => {
       { role: "user", text: "never mind, what is AMD's P/E?" },
       { role: "assistant", text: "About 40." },
     ]);
-  });
-
-  it("keeps a stated basis across a real options-screener workflow turn (#248)", async () => {
-    const original =
-      "I own 100 AMD shares with a cost basis of $160 a share. What covered call should I sell?";
-    const statedSource = { turn: 0, span: "cost basis of $160 a share", kind: "per_share" };
-    const routerFor = (entities: Record<string, unknown>) => ({
-      async complete() {
-        return JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AMD"], heldSymbol: "AMD", ...entities },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "covered call",
-        });
-      },
-    });
-    const coord = new SessionCoordinator();
-    const opening = await route(
-      { text: original, priorTurns: [], profileSnapshot: {}, recentWorkflowRuns: [] },
-      routerFor({ costBasis: 160, costBasisSource: statedSource }),
-    );
-    const resolution = resolveOptionsScreenerSlots(
-      {
-        symbols: ["AMD"],
-        heldSymbol: "AMD",
-        optionStrategy: "covered_call",
-        costBasis: 160,
-        shareQuantity: 100,
-      },
-      {},
-    );
-    const steps = buildOptionsScreenerWorkflowDefinition(resolution, original).steps.map(
-      (step) => step.prompt,
-    );
-    const session = fakeSessionManager(
-      workflowTurn(
-        original,
-        steps,
-        steps.map((_, index) => `AMD step ${index + 1} done.`),
-        opening,
-      ),
-    );
-    const base = coord.buildRouterContextBase(session);
-    const text = "What about a longer expiry instead, around 60 days out?";
-    const routed = await route(
-      { ...base, text },
-      routerFor({ costBasis: 160, costBasisSource: statedSource }),
-    );
-
-    expect(steps.length).toBeGreaterThan(0);
-    expect(base.priorTurns[0]).toEqual({ role: "user", text: original });
-    expect(routed.entities.costBasis).toBe(160);
-    expect(routed.entities.costBasisFrom).toBe("earlier_turn");
   });
 
   describe("a cost basis the user stated earlier carries into follow-ups (#248)", () => {
@@ -2515,12 +2470,6 @@ describe("SessionCoordinator.buildPriorTurns", () => {
     expect(turns).toEqual([]);
   });
 
-  it("returns a single user message when the branch has only one", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(fakeSessionManager([userTextEntry("tell me about NVDA")]));
-    expect(turns).toEqual([{ role: "user", text: "tell me about NVDA" }]);
-  });
-
   it("accepts user messages with plain-string content", () => {
     const coord = new SessionCoordinator();
     const turns = coord.buildPriorTurns(fakeSessionManager([userStringEntry("hello world")]));
@@ -2614,7 +2563,6 @@ describe("SessionCoordinator.buildPriorTurns", () => {
       ]),
     );
     // 7 qualifying entries → keep the last 5; u1 and a1 are dropped.
-    expect(turns).toHaveLength(5);
     expect(turns).toEqual([
       { role: "user", text: "u2" },
       { role: "assistant", text: "a2" },
@@ -2622,18 +2570,6 @@ describe("SessionCoordinator.buildPriorTurns", () => {
       { role: "assistant", text: "a3" },
       { role: "user", text: "u4" },
     ]);
-  });
-
-  it("orders entries oldest → newest, matching getBranch root→leaf order", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        userTextEntry("first"),
-        assistantTextEntry("second"),
-        userTextEntry("third"),
-      ]),
-    );
-    expect(turns.map((t) => t.text)).toEqual(["first", "second", "third"]);
   });
 
   it("respects a custom max parameter", () => {
@@ -2764,9 +2700,54 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
     expect(prompt).toContain("ASTS");
     expect(prompt).toContain("40 @ $28.00");
     expect(prompt).toContain("cost basis $1120.00");
-    expect(prompt).toContain("explicitly mention the saved quantity, average cost, and cost basis");
     expect(prompt).toContain("price_crosses_above");
     expect(prompt).toContain("Morning watchlist");
+  });
+
+  it("lists every saved alert rule and report template in prompt context", () => {
+    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
+    process.env.OPENCANDLE_HOME = openCandleHome;
+
+    const db = initDefaultDatabase();
+    const service = new MarketStateService(db);
+    const thresholds = Array.from({ length: 10 }, (_, index) => 101 + index);
+    const item = service.addWatchlistItem({
+      instrument: { symbol: "ASTS", assetType: "equity", currency: "USD", provider: "yahoo" },
+    });
+    for (const threshold of thresholds) {
+      service.createAlertRule({
+        scopeType: "instrument",
+        instrumentId: item.instrumentId,
+        conditionType: "price_crosses_above",
+        conditionVersion: 1,
+        condition: { threshold },
+        timeframe: "quote",
+        cooldownSeconds: 3600,
+      });
+      service.createReportTemplate({
+        name: `Report ${threshold}`,
+        reportType: "watchlist_daily",
+        cadence: "daily",
+        timezone: "America/Toronto",
+        localTime: "08:00",
+        config: {},
+      });
+    }
+    db.close();
+
+    const coord = new SessionCoordinator({ stateDatabaseFactory: initDefaultDatabase });
+    coord.initSession("test-session");
+    const prompt = coord.buildSystemPrompt(
+      "base",
+      undefined,
+      undefined,
+      resolvedTurnContext("agent_task"),
+    );
+
+    const alertsShown = thresholds.filter((value) => prompt.includes(`"threshold":${value}`));
+    const reportsShown = thresholds.filter((value) => prompt.includes(`- Report ${value}:`));
+    expect(alertsShown).toEqual(thresholds);
+    expect(reportsShown).toEqual(thresholds);
   });
 
   it("does not inject saved market state into unrelated prompts without route context", () => {

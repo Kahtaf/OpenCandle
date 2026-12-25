@@ -74,6 +74,8 @@ export interface RunOpenCandleSessionOptions {
   defaultProvider?: string;
   defaultModel?: string;
   modelRuntime?: ModelRuntime;
+  /** First wait of Pi's exponential model-retry backoff. Defaults to Pi's own setting. */
+  retryBaseDelayMs?: number;
   /** Optional canonical Pi session to continue, including an imported hosted JSONL session. */
   sessionManager?: PiSessionManager;
 }
@@ -114,6 +116,9 @@ export async function runOpenCandleSession(
       settingsManager: SettingsManager.inMemory({
         defaultProvider: options.defaultProvider ?? "google",
         defaultModel: options.defaultModel ?? "gemini-2.5-flash",
+        ...(options.retryBaseDelayMs === undefined
+          ? {}
+          : { retry: { baseDelayMs: options.retryBaseDelayMs } }),
       }),
       useInlineExtension: true,
       askUserHandler,

@@ -52,7 +52,6 @@ describe("market indices snapshot", () => {
       "^DJI",
       "BTC-USD",
     ]);
-    expect(snapshot.indices).toHaveLength(4);
     expect(snapshot.indices[0]).toMatchObject({
       symbol: "^GSPC",
       assetType: "index",

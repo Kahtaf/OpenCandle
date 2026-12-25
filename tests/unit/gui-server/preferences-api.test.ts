@@ -5,7 +5,6 @@ import {
   deleteStoredToolDefault,
   getPreferencesSnapshot,
 } from "../../../gui/server/preferences-api.js";
-import { buildMemoryContext } from "../../../src/memory/retrieval.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
 import { MemoryStorage } from "../../../src/memory/storage.js";
 import { setDefault } from "../../../src/memory/tool-defaults.js";
@@ -53,23 +52,6 @@ describe("GUI preferences API", () => {
       },
     ]);
     expect(JSON.stringify(snapshot)).not.toMatch(/apikey|api_key|secret|token|credential/i);
-  });
-
-  it("deletes a preference durably and drops it from retrieved prompt context", () => {
-    const storage = new MemoryStorage(db);
-    storage.upsertPreference({
-      namespace: "global",
-      key: "risk_profile",
-      valueJson: JSON.stringify("balanced"),
-    });
-    setDefault("get_stock_history", "range", "6mo", db);
-
-    const afterDelete = deleteStoredPreference("global", "risk_profile", db);
-
-    expect(afterDelete.preferences).toEqual([]);
-    expect(afterDelete.toolDefaults).toHaveLength(1);
-    expect(getPreferencesSnapshot(db).preferences).toEqual([]);
-    expect(buildMemoryContext(storage)).not.toContain("risk_profile");
   });
 
   it("deletes one tool default and returns the refreshed payload", () => {

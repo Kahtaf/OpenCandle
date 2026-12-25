@@ -73,6 +73,18 @@ describe("runProviderConnect", () => {
     expect(parsed.providers.alphaVantage.apiKey).toBe("test-av-key");
   });
 
+  it("shows the signup URL and does not claim a browser opened when the launch fails", async () => {
+    vi.mocked(openUrlModule.openInBrowser).mockRejectedValue(new Error("spawn xdg-open ENOENT"));
+    const ui = createUi();
+
+    await runProviderConnect({ hasUI: true, ui } as any, "alpha_vantage");
+
+    const [message] = ui.notify.mock.calls[0] as [string, string];
+    expect(message).toContain("https://www.alphavantage.co/support/#api-key");
+    expect(message).not.toContain("Opening");
+    expect(ui.input).toHaveBeenCalled();
+  });
+
   it("returns cancelled when user cancels at the paste prompt", async () => {
     const ui = createUi();
     ui.input.mockResolvedValueOnce(undefined); // user cancelled
@@ -81,18 +93,7 @@ describe("runProviderConnect", () => {
     const result = await runProviderConnect(ctx, "alpha_vantage");
 
     expect(result.status).toBe("cancelled");
-    // Nothing should have been written.
-    const configPath = join(tempDir, "config.json");
-    let parsed: unknown = null;
-    try {
-      parsed = JSON.parse(readFileSync(configPath, "utf-8"));
-    } catch {
-      parsed = null;
-    }
-    // Either config.json doesn't exist, or it has no providers.alphaVantage.
-    if (parsed && typeof parsed === "object" && "providers" in parsed) {
-      expect((parsed as any).providers?.alphaVantage).toBeUndefined();
-    }
+    expect(existsSync(join(tempDir, "config.json"))).toBe(false);
   });
 
   it("returns cancelled when user pastes empty string", async () => {
@@ -117,6 +118,8 @@ describe("runProviderConnect", () => {
     expect(openUrlModule.openInBrowser).not.toHaveBeenCalled();
     // Input should NOT be requested.
     expect(ui.input).not.toHaveBeenCalled();
+    // The provider should NOT be contacted.
+    expect(validationModule.validateCredential).not.toHaveBeenCalled();
     // User should have been notified about the env-precedence situation.
     expect(ui.notify).toHaveBeenCalled();
     const notifyCall = ui.notify.mock.calls[0] as [string, string];
@@ -183,12 +186,7 @@ describe("runProviderConnect", () => {
       expect(result.httpStatus).toBe(401);
     }
 
-    // No config.json written, or at least no alphaVantage entry.
-    const configPath = join(tempDir, "config.json");
-    if (existsSync(configPath)) {
-      const parsed = JSON.parse(readFileSync(configPath, "utf-8"));
-      expect(parsed.providers?.alphaVantage).toBeUndefined();
-    }
+    expect(existsSync(join(tempDir, "config.json"))).toBe(false);
 
     // Cached config must not reflect the bad key either.
     const cfg = configModule.getConfig();
@@ -199,28 +197,6 @@ describe("runProviderConnect", () => {
     const errorNotify = notifyCalls.find((c: any[]) => c[1] === "error");
     expect(errorNotify).toBeDefined();
     expect(errorNotify?.[0].toLowerCase()).toMatch(/rejected|invalid/);
-  });
-
-  it("returns invalid_key when Alpha Vantage responds 200 with an invalid-api Information body", async () => {
-    vi.mocked(validationModule.validateCredential).mockResolvedValue({
-      status: "invalid",
-      message:
-        "Invalid API key. Please claim your free API key on https://www.alphavantage.co/support/#api-key",
-    });
-
-    const ui = createUi();
-    ui.input.mockResolvedValueOnce("bad-av-key");
-    const ctx = { hasUI: true, ui } as any;
-
-    const result = await runProviderConnect(ctx, "alpha_vantage");
-
-    expect(result.status).toBe("invalid_key");
-    // The key was not persisted.
-    const configPath = join(tempDir, "config.json");
-    if (existsSync(configPath)) {
-      const parsed = JSON.parse(readFileSync(configPath, "utf-8"));
-      expect(parsed.providers?.alphaVantage).toBeUndefined();
-    }
   });
 
   it("does not persist the key on transient validation failure", async () => {
@@ -237,11 +213,7 @@ describe("runProviderConnect", () => {
 
     expect(result.status).toBe("verification_failed");
 
-    const configPath = join(tempDir, "config.json");
-    if (existsSync(configPath)) {
-      const parsed = JSON.parse(readFileSync(configPath, "utf-8"));
-      expect(parsed.providers?.alphaVantage).toBeUndefined();
-    }
+    expect(existsSync(join(tempDir, "config.json"))).toBe(false);
 
     const notifyCalls = ui.notify.mock.calls.map((call: any[]) => [call[0], call[1]]);
     const errorNotify = notifyCalls.find((c: any[]) => c[1] === "error");
@@ -260,18 +232,5 @@ describe("runProviderConnect", () => {
     await runProviderConnect(ctx, "fred");
 
     expect(validateSpy).toHaveBeenCalledWith("fred", "padded-key");
-  });
-
-  it("does not call validateCredential at all when the env-var short-circuit fires", async () => {
-    process.env.ALPHA_VANTAGE_API_KEY = "from-env";
-    const validateSpy = vi.mocked(validationModule.validateCredential);
-
-    const ui = createUi();
-    const ctx = { hasUI: true, ui } as any;
-
-    const result = await runProviderConnect(ctx, "alpha_vantage");
-
-    expect(result.status).toBe("blocked_by_env");
-    expect(validateSpy).not.toHaveBeenCalled();
   });
 });

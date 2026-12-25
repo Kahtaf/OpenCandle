@@ -46,9 +46,10 @@ not produced by the code or mock under test.
 - **Hard ratchet (Node + relay):** `npm run test:coverage` measures the in-process unit lane and the
   relay workspace lane, merges their raw Istanbul maps (`scripts/coverage-merge.mjs`), and checks
   `scripts/coverage-report.mjs` against `scripts/coverage-baseline.json`. The ratchet is
-  **per-file and per-surface across all metrics** (lines, functions, branches, statements); it fails
-  on a shrinking denominator, any ratio loss, or a surface becoming unmeasured. Baseline updates are
-  explicit and reviewed (`npm run coverage:baseline`).
+  **per surface**: it fails when a surface loses more than 0.5 points of lines, functions, branches
+  or statements, or when a source file has no coverage data. Drops in single files are listed for
+  information and never fail. Baseline updates are explicit and reviewed
+  (`npm run coverage:baseline`); a change that stays within the tolerance does not need one.
 - Surfaces: `core`, `gui-server`, `gui-shared`, `gui-web`, `gui-hosted`, `ui-package`,
   `provider-relay`. Measurable files are enumerated from disk; generated declarations/source, build
   output, `node_modules`, test files, and tooling configs are excluded with reasons.

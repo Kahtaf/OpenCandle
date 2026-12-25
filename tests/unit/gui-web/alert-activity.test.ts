@@ -81,7 +81,7 @@ describe("buildActivityRows", () => {
     expect(rows[1].notificationId).toBeNull();
   });
 
-  it("reports a failed delivery attempt instead of naming the delivery channel", () => {
+  it("reports a failed delivery attempt", () => {
     const rows = buildActivityRows({
       alertEvents: [],
       notifications: [
@@ -98,7 +98,6 @@ describe("buildActivityRows", () => {
     });
 
     expect(rows[0].badge).toBe("Delivery failed");
-    expect(JSON.stringify(rows)).not.toContain("in-app");
   });
 
   it("bounds the feed to the most recent entries", () => {

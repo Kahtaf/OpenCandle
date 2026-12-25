@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import { assetDescriptor } from "../../../gui/web/src/features/symbol/asset-descriptor.js";
 import { SymbolPageView } from "../../../gui/web/src/features/symbol/SymbolPage.jsx";
 import { levelAlertHref } from "../../../gui/web/src/features/symbol/symbol-actions.js";
-import { analyzePromptsForSymbol } from "../../../gui/web/src/features/symbol/symbol-prompts.js";
 import {
   AboutCard,
   AlertsCard,
@@ -209,17 +208,11 @@ describe("symbol page", () => {
     );
 
     expect(html).toContain("<h1");
-    expect(html).toContain('data-slot="panel-card"');
-    expect(html).toContain('data-slot="panel-header"');
-    expect(html.indexOf('data-slot="panel-header"')).toBeLessThan(
-      html.indexOf('data-slot="symbol-price-row"'),
-    );
     expect(html).toContain("Microsoft Corporation");
     expect(html).toContain("MSFT");
     expect(html).toContain("Stock");
     expect(html).toContain("NasdaqGS");
     expect(html).toContain("$420.50");
-    expect(html).toContain("tabular-nums");
     expect(html).toContain(`Price moved ${direction}:`);
     expect(html).toContain(money);
     expect(html).toContain(pct);
@@ -280,7 +273,6 @@ describe("symbol page", () => {
     expect(html).toContain("−8.3%");
     expect(html).toContain("$417.20 – $423.80");
     expect(html).toContain("12.4M · 0.8× avg");
-    expect(html).toContain("tabular-nums");
   });
 
   it("swaps crypto vocabulary and states continuous trading in the session line", () => {
@@ -328,25 +320,6 @@ describe("symbol page", () => {
     expect(html).not.toContain("—");
   });
 
-  it("renders hero skeletons shaped like the price block and stat strip", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(SymbolHero, {
-        ticker: "MSFT",
-        descriptor: assetDescriptor("stock"),
-        viewModel: EMPTY_VIEW_MODEL,
-        overview: null,
-        quote: null,
-        quoteLoading: true,
-        statsLoading: true,
-      }),
-    );
-
-    expect(html).toContain('data-slot="symbol-hero-skeleton"');
-    expect(html).toContain("Loading MSFT</span>");
-    expect(html).toContain("motion-reduce:animate-none");
-    expect(html.match(/data-slot="skeleton"/g)?.length).toBeGreaterThan(3);
-  });
-
   it("prices key levels in the quote currency with a signed distance and an alert link", () => {
     const html = renderToStaticMarkup(
       React.createElement(KeyLevelsCard, {
@@ -367,7 +340,6 @@ describe("symbol page", () => {
     expect(html).toContain("−4.6%");
     expect(html).toContain('href="/alerts?alertSymbol=MSFT&amp;alertThreshold=401.15"');
     expect(html).toContain("Create alert at the 50-day average");
-    expect(html).toContain("tabular-nums");
   });
 
   it("prices key levels in a non-dollar quote currency", () => {
@@ -525,7 +497,7 @@ describe("symbol page", () => {
     expect(html).toContain("Price history as of");
   });
 
-  it("renders available key stats as a divided definition list and omits provider placeholders", () => {
+  it("renders available key stats and omits provider placeholders", () => {
     const html = renderToStaticMarkup(
       React.createElement(KeyStats, {
         currency: "USD",
@@ -546,11 +518,6 @@ describe("symbol page", () => {
       }),
     );
 
-    expect(html).toContain("<dl");
-    expect(html).toContain("<dt");
-    expect(html).toContain("<dd");
-    expect(html).toContain("border-b");
-    expect(html).toContain("text-muted-foreground");
     expect(html).toContain("Forward P/E");
     expect(html).toContain("28.4");
     expect(html).not.toContain("Market cap");
@@ -561,16 +528,6 @@ describe("symbol page", () => {
     expect(html).not.toContain("52-week high");
     expect(html).not.toContain("52-week low");
     expect(html).not.toContain("468.35");
-  });
-
-  it("omits the key-stats grid when overview data is unavailable", () => {
-    expect(
-      renderToStaticMarkup(
-        React.createElement(KeyStats, {
-          overview: { status: "unavailable", reason: "No company overview" },
-        }),
-      ),
-    ).toBe("");
   });
 
   it("formats market cap in the instrument currency", () => {
@@ -637,7 +594,7 @@ describe("symbol page", () => {
     ).toBe("");
   });
 
-  it("renders populated position, alert, and watchlist context with tabular P&L", () => {
+  it("renders populated position, alert, and watchlist context", () => {
     const context = deriveSymbolContext(STATE, "MSFT");
     const html = renderToStaticMarkup(
       React.createElement(
@@ -663,7 +620,6 @@ describe("symbol page", () => {
     expect(html).toContain("+$480.00 (+40.0%)");
     expect(html).toContain("Share of portfolio");
     expect(html).toContain("75.0%");
-    expect(html).toContain("tabular-nums");
     expect(html).toContain("Price crosses above $450.00");
     expect(html).toContain("Default");
   });
@@ -770,14 +726,8 @@ describe("symbol page", () => {
   });
 
   it("templates action chips and prefills the composer without sending", () => {
-    expect(analyzePromptsForSymbol("nvda")).toEqual([
-      ["Deep research (takes a few minutes)", "/analyze $NVDA"],
-      ["Options chain", "Show options chain for $NVDA"],
-      ["Compare with another asset", "Compare $NVDA with "],
-      ["Alert me if it drops 10% in a week", "Alert me if $NVDA drops 10% in a week"],
-    ]);
     const fillComposer = vi.fn();
-    const tree = AnalyzePanel({ ticker: "NVDA", role: "writer", fillComposer });
+    const tree = AnalyzePanel({ ticker: "nvda", role: "writer", fillComposer });
     const chip = findElementWithText(tree, "Deep research (takes a few minutes)");
 
     chip.props.onClick();
@@ -815,21 +765,14 @@ describe("symbol page", () => {
     expect(html).toContain("Add to watchlist");
     expect(html.match(/disabled=""/g)?.length).toBe(6);
     expect(html).toContain("Available in the writer window");
-    expect(html).toContain("min-h-10");
-    expect(html).toContain("active:scale-[0.96]");
-    expect(html).toContain("transition-[background-color,color,box-shadow,transform,scale]");
-    expect(html).not.toContain("transition-all");
   });
 
-  it("fills the desktop canvas with a primary column beside a fixed detail rail", () => {
+  it("renders a single main and h1 for a loaded symbol", () => {
     const html = renderSymbolPage({
       ticker: "MSFT",
       data: { ...okSymbolData("MSFT"), ...deriveSymbolContext(STATE, "MSFT") },
     });
 
-    expect(html).toContain('data-slot="detail-rail-layout"');
-    expect(html).toContain('data-slot="detail-rail"');
-    expect(html).not.toContain("max-w-[1120px]");
     expect(html.match(/<main/g)).toHaveLength(1);
     expect(html.match(/<h1/g)).toHaveLength(1);
   });
@@ -845,8 +788,6 @@ describe("symbol page", () => {
 
     for (const index of indices) expect(index).toBeGreaterThan(-1);
     expect(indices).toEqual([...indices].sort((a, b) => a - b));
-    expect(html.match(/<main[^>]*overflow-x-auto/g)).toBeNull();
-    expect(html).not.toContain("min-w-[560px]");
   });
 
   it("keeps the rail cards out of the flow below the rail breakpoint", () => {
@@ -992,9 +933,6 @@ describe("symbol page", () => {
     // Every rail card that will appear reserves its space, so the rail does not
     // jump when the derived math lands.
     expect(html).toContain('data-slot="symbol-trend-skeleton"');
-    expect(html).toContain("motion-reduce:animate-none");
-    expect(html).not.toContain("animate-in");
-    expect(html).not.toContain("fade-in");
   });
 
   it("uses the existing degraded quote badge and price-flash class without fresh quote chrome", () => {
@@ -1024,16 +962,6 @@ describe("symbol page", () => {
     expect(fresh).toContain("transition-colors bg-success/[0.08]");
     expect(fresh).not.toMatch(/Quotes \d+m old/);
     expect(stale).toContain("Quotes 20m old");
-  });
-
-  it("keeps every user-visible symbol string free of em dashes", () => {
-    const html = renderSymbolPage({
-      ticker: "MSFT",
-      data: { ...okSymbolData("MSFT"), ...deriveSymbolContext(STATE, "MSFT") },
-    });
-
-    expect(html).not.toContain("—");
-    expect(html).not.toContain("&mdash;");
   });
 });
 

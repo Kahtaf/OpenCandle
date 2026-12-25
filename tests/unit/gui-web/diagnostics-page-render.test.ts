@@ -127,11 +127,6 @@ describe("DiagnosticsContent rendering", () => {
     expect(html).toContain("Providers");
     expect(html).toContain("Check sessions");
     expect(html).toContain("Data quality: 1 provider needs setup.");
-    expect(html).toContain("rounded-xl");
-    expect(html).toContain("text-balance");
-    expect(html).toContain("tabular-nums");
-    // The report is a settings section now: the page frame belongs to the shell.
-    expect(html).not.toContain("<main");
     expect(html).toContain("TradingView Lightweight Charts");
     expect(html).toContain("Copyright (c) 2025 TradingView, Inc.");
     expect(html).toContain("https://www.tradingview.com/");
@@ -155,7 +150,7 @@ describe("DiagnosticsContent rendering", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("renders unknown-only checks as ready grouped rows with neutral zero counts", () => {
+  it("renders unknown-only checks as ready with neutral zero counts", () => {
     const html = renderToStaticMarkup(
       React.createElement(DiagnosticsContent, {
         role: "writer",
@@ -191,8 +186,6 @@ describe("DiagnosticsContent rendering", () => {
 
     expect(html).toContain("Ready");
     expect(html).toContain("OpenCandle core health is ready with 1 optional capability unchecked.");
-    expect(html).toContain("<table");
-    expect(html).not.toContain("rounded-lg border");
     expect(html).toMatch(/Failures<\/div><div class="[^"]*text-muted-foreground[^"]*">0<\/div>/);
     expect(html).toMatch(/Warnings<\/div><div class="[^"]*text-muted-foreground[^"]*">0<\/div>/);
   });

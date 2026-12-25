@@ -1,7 +1,8 @@
 name: Set up Chromium
 description: >
-  Install Playwright's Chromium and its system packages. The browser download
-  is cached per playwright-core version; the system packages always install.
+  Install Playwright's Chromium. The browser download is cached per
+  playwright-core version; the GitHub runner image already ships the system
+  libraries Chromium links against.
 runs:
   using: composite
   steps:
@@ -16,8 +17,9 @@ runs:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
 
-    # A cache hit skips only the download; `--with-deps` still installs the
-    # system libraries, and a missing or partial browser is downloaded again.
+    # No `--with-deps`: on this image it only adds CJK and bitmap fonts the tests
+    # never render, costs an apt round trip in every job, and failed CI when the
+    # apt mirror could not serve them.
     - name: Install Chromium for GUI browser gates
       shell: bash
-      run: npx playwright-core install --with-deps chromium
+      run: npx playwright-core install chromium

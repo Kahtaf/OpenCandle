@@ -92,7 +92,8 @@ export function FinancialsCard({ message, text }) {
   }
   const latest = statements[0];
   const prior = statements[1];
-  // The provider reports a missing figure as 0, so a change to or from 0 is not shown.
+  // A missing figure is null, or 0 in chats stored by older versions, so a change to or from
+  // either is not shown.
   const reported = (n) => Number.isFinite(n) && n !== 0;
   const revGrowth = reported(latest.revenue) ? growthPercent(latest.revenue, prior?.revenue) : null;
   const epsChange = reported(latest.eps) && reported(prior?.eps) ? latest.eps - prior.eps : null;
@@ -122,7 +123,7 @@ export function FinancialsCard({ message, text }) {
         <MoneyTile
           label="Net income"
           value={money(latest.netIncome)}
-          tone={latest.netIncome >= 0 ? "success" : "destructive"}
+          tone={latest.netIncome > 0 ? "success" : latest.netIncome < 0 ? "destructive" : "default"}
         />
         <MoneyTile label="Operating income" value={money(latest.operatingIncome)} />
         <MoneyTile label="EPS" value={formatEps(latest.eps, epsPrefix)} />
@@ -226,7 +227,11 @@ export function EarningsCard({ message, text }) {
                 <span className="text-xs tabular-nums text-muted-foreground">
                   est {eps(q.estimatedEPS)}
                 </span>
-                <DeltaChip percent={q.surprisePercent} prefix="" />
+                {Number.isFinite(q.surprisePercent) ? (
+                  <DeltaChip percent={q.surprisePercent} prefix="" />
+                ) : (
+                  <span className="text-xs text-muted-foreground">—</span>
+                )}
               </li>
             ))}
           </ul>

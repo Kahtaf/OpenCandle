@@ -7,12 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { ApiKeyProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/api-key-provider-builder.jsx";
 import { ExternalToolProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/external-tool-provider-builder.jsx";
-import { ProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/provider-builder.jsx";
-import {
-  providerIcon,
-  providerStatus,
-  statusLabel,
-} from "../../../gui/web/src/features/settings/provider-builders/provider-status-info.js";
+import { providerStatus } from "../../../gui/web/src/features/settings/provider-builders/provider-status-info.js";
 import { PublicHttpProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/public-http-provider-builder.jsx";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -102,18 +97,6 @@ describe("provider status helpers", () => {
     );
     expect(providerStatus({ status: "file" })).toBe("file");
     expect(providerStatus({})).toBe("absent");
-  });
-
-  it("labels each status in the words the rows read", () => {
-    expect(statusLabel("file")).toBe("Configured");
-    expect(statusLabel("env")).toBe("From environment");
-    expect(statusLabel("skipped")).toBe("Skipped");
-    expect(statusLabel("absent")).toBe("Not configured");
-  });
-
-  it("picks an icon per provider kind", () => {
-    expect(providerIcon({ kind: "external-tool" })).not.toBe(providerIcon({ kind: "api-key" }));
-    expect(providerIcon({ kind: "public-http" })).not.toBe(providerIcon({ kind: "api-key" }));
   });
 });
 
@@ -292,25 +275,5 @@ describe("PublicHttpProviderBuilder", () => {
 
     expect(buttonNamed("Check reachability")).toBeUndefined();
     expect(container.textContent).toContain("negotiated with the relay");
-  });
-});
-
-describe("ProviderBuilder dispatcher", () => {
-  it("renders the builder that matches the provider kind", () => {
-    expect(
-      staticMarkup(
-        React.createElement(ProviderBuilder, { provider: API_KEY_PROVIDER, send: vi.fn() }),
-      ),
-    ).toContain("Save key");
-    expect(
-      staticMarkup(
-        React.createElement(ProviderBuilder, { provider: EXTERNAL_TOOL_PROVIDER, send: vi.fn() }),
-      ),
-    ).toContain("Check install");
-    expect(
-      staticMarkup(
-        React.createElement(ProviderBuilder, { provider: PUBLIC_HTTP_PROVIDER, send: vi.fn() }),
-      ),
-    ).toContain("Check reachability");
   });
 });

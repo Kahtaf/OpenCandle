@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { getFearGreedIndex } from "../../../src/providers/fear-greed.js";
+import { fearGreedTool } from "../../../src/tools/macro/fear-greed.js";
 import fixture from "../../fixtures/coingecko/fear-greed.json";
 
 describe("fear-greed provider", () => {
@@ -29,38 +30,20 @@ describe("fear-greed provider", () => {
     expect(fg.previousClose).toBe(38);
   });
 
-  it("returns label from API response", async () => {
-    const extremeFear = {
-      data: [
-        { value: "10", value_classification: "Extreme Fear", timestamp: "1711900800" },
-        { value: "12", value_classification: "Extreme Fear", timestamp: "1711814400" },
-      ],
-    };
+  it("leaves the previous close unknown when the provider sends no prior observation", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve(extremeFear),
+      json: () => Promise.resolve({ data: fixture.data.slice(0, 1) }),
     });
 
     const fg = await getFearGreedIndex();
-    expect(fg.value).toBe(10);
-    expect(fg.label).toBe("Extreme Fear");
-  });
+    expect(fg.value).toBe(36);
+    expect(fg.previousClose).toBeNull();
 
-  it("returns Extreme Greed label", async () => {
-    const extremeGreed = {
-      data: [
-        { value: "90", value_classification: "Extreme Greed", timestamp: "1711900800" },
-        { value: "85", value_classification: "Greed", timestamp: "1711814400" },
-      ],
-    };
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(extremeGreed),
+    const result = await fearGreedTool.execute("t", {});
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining("Previous Close: unavailable"),
     });
-
-    const fg = await getFearGreedIndex();
-    expect(fg.value).toBe(90);
-    expect(fg.label).toBe("Extreme Greed");
   });
 
   it("returns null for weekAgo and monthAgo when not available", async () => {

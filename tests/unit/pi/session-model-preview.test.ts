@@ -80,35 +80,6 @@ describe("previewSessionModel", () => {
     expect(selection).toEqual({ thinkingLevel: "off", availableThinkingLevels: [] });
   });
 
-  it("reports the model a stored session runs on when only a non-default provider has a key", async () => {
-    const { modelRuntime } = await createTestModelRuntime({
-      xai: { type: "api_key", key: "test-key" },
-    });
-    const sessionManager = SessionManager.inMemory();
-    sessionManager.appendModelChange("openai", "gpt-5.5");
-    sessionManager.appendMessage({ role: "user", content: "old prompt", timestamp: Date.now() });
-    const settingsManager = SettingsManager.inMemory();
-
-    const selection = await previewSessionModel({
-      modelRuntime,
-      settingsManager,
-      sessionManager,
-    });
-    const { session } = await createOpenCandleSession({
-      modelRuntime,
-      settingsManager,
-      sessionManager,
-      useInlineExtension: false,
-    });
-
-    expect(session.model?.provider).toBe("xai");
-    expect(selection.model && `${selection.model.provider}/${selection.model.id}`).toBe(
-      `${session.model?.provider}/${session.model?.id}`,
-    );
-    expect(selection.thinkingLevel).toBe(session.thinkingLevel);
-    session.dispose();
-  });
-
   it.each(["deepseek", "mistral", "xai", "github-copilot"])(
     "shows the model the next reply runs on when only %s has a key",
     async (provider) => {

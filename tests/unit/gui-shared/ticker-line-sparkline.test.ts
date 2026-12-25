@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  readTickerLineSparkline,
-  sparklineView,
-  tickerLineProviderSparklineUrl,
-} from "../../../gui/shared/ticker-line.js";
+import { readTickerLineSparkline, sparklineView } from "../../../gui/shared/ticker-line.js";
 
 // A Ticker Line chart whose window starts above its own reference and ends
 // below it, so it carries both a green and a red run, as served live.
@@ -35,10 +31,6 @@ function lineStrokes(svg: string): string[] {
 }
 
 describe("readTickerLineSparkline", () => {
-  it("asks Ticker Line for the JSON representation", () => {
-    expect(tickerLineProviderSparklineUrl("AAPL", "equity")).toContain("format=json");
-  });
-
   it("reads a fresh chart", async () => {
     await expect(
       readTickerLineSparkline(

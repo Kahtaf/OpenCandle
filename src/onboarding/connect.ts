@@ -116,11 +116,18 @@ export async function runProviderConnect(
     return { status: "blocked_by_env" };
   }
 
-  // Open the signup URL in the user's browser. We ignore errors here — if
-  // the browser can't be opened, the user can still paste a key they
-  // already have, so we continue rather than bailing.
-  await openInBrowser(descriptor.signupUrl).catch(() => {});
-  ctx.ui.notify(`Opening ${descriptor.displayName} signup in your browser...`, "info");
+  // Open the signup URL in the user's browser. If that fails (SSH, no
+  // xdg-open), continue: the user can open the URL or paste a key they have.
+  const opened = await openInBrowser(descriptor.signupUrl).then(
+    () => true,
+    () => false,
+  );
+  ctx.ui.notify(
+    opened
+      ? `Opening ${descriptor.displayName} signup in your browser: ${descriptor.signupUrl}`
+      : `Could not confirm that a browser opened. Get your ${descriptor.displayName} key at ${descriptor.signupUrl}`,
+    opened ? "info" : "warning",
+  );
 
   // Prompt for the key. Uses the provider's instructionsHint as the
   // placeholder text to remind the user what they're pasting.

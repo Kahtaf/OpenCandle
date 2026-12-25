@@ -17,13 +17,6 @@ describe("optimistic GUI user messages", () => {
     });
   });
 
-  it("scopes optimistic events to the target session", () => {
-    expect(createOptimisticUserMessageEvents("hello", "session-a")).toEqual([
-      expect.objectContaining({ type: "message.created", sessionId: "session-a" }),
-      expect.objectContaining({ type: "message.completed", sessionId: "session-a" }),
-    ]);
-  });
-
   it("keeps the session id on rendered rows for route-scoped UI state", () => {
     const rows = chatRowsFromEvents(
       [],

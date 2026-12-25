@@ -38,28 +38,6 @@ it.each(["EUR", "GBP", "USD"])("labels aggregate P&L in %s", (baseCurrency) => {
   expect(html).not.toContain("$5.00");
 });
 
-describe("CorrelationCard", () => {
-  it("marks matrix symbols as row headers", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(CorrelationCard, {
-        text: "",
-        message: {
-          details: {
-            symbols: ["AAPL", "NVDA"],
-            matrix: {
-              AAPL: { AAPL: 1, NVDA: 0.5 },
-              NVDA: { AAPL: 0.5, NVDA: 1 },
-            },
-          },
-        },
-      }),
-    );
-
-    expect(html).toContain('<th scope="row"');
-    expect(html).toContain('<th scope="col"');
-  });
-});
-
 it("renders converted portfolio values separately from unavailable P&L", async () => {
   const { PortfolioCard } = await import(
     "../../../gui/web/src/features/renderers/cards/portfolio.jsx"

@@ -429,7 +429,7 @@ export class MarketStateService {
   }
 
   createWatchlist(name: string): CollectionRecord {
-    const normalized = normalizeCollectionName(name);
+    const normalized = normalizeCollectionName(name, "watchlist");
     const now = new Date().toISOString();
     this.db
       .prepare(
@@ -444,7 +444,7 @@ export class MarketStateService {
   }
 
   getWatchlistByName(name: string): CollectionRecord | null {
-    const normalized = normalizeCollectionName(name);
+    const normalized = normalizeCollectionName(name, "watchlist");
     const row = this.db
       .prepare("SELECT * FROM watchlists WHERE name = ? LIMIT 1")
       .get(normalized) as WatchlistRow | undefined;
@@ -454,7 +454,7 @@ export class MarketStateService {
   renameWatchlist(currentName: string, nextName: string): CollectionRecord {
     const current = this.getWatchlistByName(currentName);
     if (current == null) throw new Error(`watchlist ${currentName.trim()} not found.`);
-    const normalizedNext = normalizeCollectionName(nextName);
+    const normalizedNext = normalizeCollectionName(nextName, "watchlist");
     const now = new Date().toISOString();
     this.db
       .prepare("UPDATE watchlists SET name = ?, updated_at = ? WHERE id = ?")
@@ -525,7 +525,7 @@ export class MarketStateService {
   }
 
   createPortfolio(name: string, baseCurrency?: string): CollectionRecord {
-    const normalized = normalizeCollectionName(name);
+    const normalized = normalizeCollectionName(name, "portfolio");
     const existing = this.getPortfolioByName(normalized);
     const normalizedCurrency = normalizePortfolioCurrency(baseCurrency ?? "USD");
     if (existing != null) {
@@ -561,7 +561,7 @@ export class MarketStateService {
   }
 
   getPortfolioByName(name: string): CollectionRecord | null {
-    const normalized = normalizeCollectionName(name);
+    const normalized = normalizeCollectionName(name, "portfolio");
     const row = this.db
       .prepare("SELECT * FROM portfolios WHERE name = ? LIMIT 1")
       .get(normalized) as PortfolioRow | undefined;
@@ -571,7 +571,7 @@ export class MarketStateService {
   renamePortfolio(currentName: string, nextName: string): CollectionRecord {
     const current = this.getPortfolioByName(currentName);
     if (current == null) throw new Error(`portfolio ${currentName.trim()} not found.`);
-    const normalizedNext = normalizeCollectionName(nextName);
+    const normalizedNext = normalizeCollectionName(nextName, "portfolio");
     const existing = this.getPortfolioByName(normalizedNext);
     if (existing != null && existing.id !== current.id) {
       throw new Error(`portfolio ${normalizedNext} already exists.`);
@@ -839,6 +839,14 @@ export class MarketStateService {
     const rawUnit = params.currency?.trim() ?? existing.currency;
     const costUnit = normalizeCurrencyUnit(rawUnit) ?? normalizeCurrencyUnit(rawUnit.toUpperCase());
     if (!costUnit) throw new Error("Unsupported acquisition currency unit");
+    // A currency-only correction says what unit the saved number was in. A lot
+    // already in that currency is stored in its major unit and stays as it is.
+    const avgCost =
+      params.avgCost != null
+        ? params.avgCost * costUnit.scale
+        : costUnit.currency === existing.currency
+          ? existing.avg_cost
+          : existing.avg_cost * costUnit.scale;
     const now = new Date().toISOString();
     this.db
       .prepare(
@@ -848,7 +856,7 @@ export class MarketStateService {
       )
       .run(
         params.quantity ?? existing.quantity,
-        params.avgCost == null ? existing.avg_cost : params.avgCost * costUnit.scale,
+        avgCost,
         costUnit.currency,
         params.openedAt ?? existing.opened_at,
         params.notes ?? existing.notes,
@@ -1581,6 +1589,7 @@ export class MarketStateService {
     instrumentId?: number | null;
     reason: string;
     checkedAt: string;
+    triggerSource: string;
   }): { event: AlertEventRecord; rule: AlertRuleRecord } {
     const tx = this.db.transaction(() => {
       const row = this.db.prepare("SELECT * FROM alert_rules WHERE id = ?").get(params.ruleId) as
@@ -1593,15 +1602,18 @@ export class MarketStateService {
       const result = this.db
         .prepare(
           `INSERT INTO alert_events (
-             alert_rule_id, instrument_id, observed_value_json, triggered_at, status, message
+             alert_rule_id, instrument_id, observed_value_json, triggered_at,
+             observed_at, trigger_source, status, message
            )
-           VALUES (?, ?, ?, ?, 'unavailable', ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, 'unavailable', ?)`,
         )
         .run(
           params.ruleId,
           params.instrumentId ?? null,
           JSON.stringify({ status: "unavailable", reason: params.reason, at: params.checkedAt }),
           params.checkedAt,
+          params.checkedAt,
+          params.triggerSource,
           `Alert unavailable: ${params.reason}`,
         );
 
@@ -2022,9 +2034,9 @@ function mapWatchlistItem(row: WatchlistItemRow): WatchlistItemRecord {
   };
 }
 
-function normalizeCollectionName(name: string): string {
+function normalizeCollectionName(name: string, kind: "watchlist" | "portfolio"): string {
   const normalized = name.trim();
-  if (!normalized) throw new Error("watchlist name is required.");
+  if (!normalized) throw new Error(`${kind} name is required.`);
   return normalized;
 }
 

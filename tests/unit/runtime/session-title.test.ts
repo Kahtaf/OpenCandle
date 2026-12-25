@@ -35,6 +35,15 @@ describe("generateSessionTitle", () => {
     expect(title).toBe("Covered Call Mechanics");
   });
 
+  it.each([
+    ['"Covered Call Mechanics".', "Covered Call Mechanics"],
+    ['"Is Gold a Hedge?"', "Is Gold a Hedge"],
+    ['# "Bond Ladder"', "Bond Ladder"],
+    ["“Rate Cuts Explained” .", "Rate Cuts Explained"],
+  ])("strips quotes mixed with punctuation or markdown: %s", async (raw, expected) => {
+    expect(await generateSessionTitle({ userText: "x" }, stubCompletion(raw))).toBe(expected);
+  });
+
   it("strips markdown and keeps only the first line", async () => {
     const title = await generateSessionTitle(
       { userText: "x" },
@@ -56,11 +65,7 @@ describe("generateSessionTitle", () => {
       { userText: "x" },
       stubCompletion("Long Horizon Allocation Review Across Several Accounts And Goals"),
     );
-    expect(title).not.toBeNull();
-    expect(title?.length).toBeLessThanOrEqual(60);
-    expect(title?.endsWith(" ")).toBe(false);
-    // Cut on a word boundary, not mid-word.
-    expect("Long Horizon Allocation Review Across Several Accounts And Goals").toContain(title!);
+    expect(title).toBe("Long Horizon Allocation Review Across Several Accounts And");
   });
 
   it("rejects empty or whitespace-only responses", async () => {

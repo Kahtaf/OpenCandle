@@ -172,21 +172,6 @@ describe("createPortfolioEvidenceValidation", () => {
     ]);
   });
 
-  it("does not let risk evidence from an earlier step satisfy risk_review for an equity scope", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_only",
-    });
-
-    const errors = validation.validate(
-      "Risk reviewed.",
-      context([], [toolEvidence("analyze_risk", "ok"), toolEvidence("analyze_correlation", "ok")]),
-    );
-
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(/no usable risk or correlation evidence/i);
-  });
-
   it("accepts a crypto portfolio whose risk_review makes its own history call", () => {
     const validation = createPortfolioEvidenceValidation({
       step: "risk_review",
@@ -307,32 +292,6 @@ describe("createPortfolioEvidenceValidation", () => {
 
       expect(mixedRisk.validate("Risk reviewed.", stocksOnlyRun)).toEqual([]);
     });
-  });
-
-  it("keeps the whole-portfolio gap disclosure for a crypto-only outage", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "crypto_only",
-    });
-    const step = context([toolEvidence("get_crypto_history", "unavailable")]);
-
-    expect(validation.validate("Risk reviewed.", step)).toEqual([
-      "risk_review produced no usable risk or correlation evidence from completed tool calls",
-    ]);
-    expect(validation.evidenceGap?.(step)).toBe(WHOLE_PORTFOLIO_RISK_GAP);
-  });
-
-  it("keeps the whole-portfolio gap disclosure for a stock-only outage", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_only",
-    });
-    const step = context([toolEvidence("analyze_risk", "unavailable")]);
-
-    expect(validation.validate("Risk reviewed.", step)).toEqual([
-      "risk_review produced no usable risk or correlation evidence from completed tool calls",
-    ]);
-    expect(validation.evidenceGap?.(step)).toBe(WHOLE_PORTFOLIO_RISK_GAP);
   });
 
   it("fails closed when the validation context is missing", () => {

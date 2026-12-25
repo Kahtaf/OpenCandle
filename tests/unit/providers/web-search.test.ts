@@ -14,8 +14,9 @@ vi.mock("ddg-kit", () => ({
 
 import { SearchTimeType, search, searchNews } from "ddg-kit";
 import { getConfig } from "../../../src/config.js";
-import { httpGet } from "../../../src/infra/http-client.js";
+import { HttpError, httpGet } from "../../../src/infra/http-client.js";
 import { exaSearch } from "../../../src/providers/exa-search.js";
+import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import {
   braveSearch,
   ddgSearch,
@@ -86,70 +87,20 @@ describe("ddgSearch", () => {
     vi.restoreAllMocks();
   });
 
-  it("calls searchNews for category 'news'", async () => {
+  // "hours" maps to DAY, the closest DDG offers.
+  it.each([
+    ["hours", SearchTimeType.DAY],
+    ["day", SearchTimeType.DAY],
+    ["week", SearchTimeType.WEEK],
+    ["month", SearchTimeType.MONTH],
+  ] as const)("maps %s freshness to SearchTimeType %s", async (freshness, time) => {
     mockedSearchNews.mockResolvedValue(ddgNewsFixture as any);
 
-    const result = await ddgSearch("AAPL stock news", {
-      category: "news",
-      freshness: "day",
-      limit: 10,
-    });
+    await ddgSearch("test", { category: "news", freshness, limit: 10 });
 
-    expect(mockedSearchNews).toHaveBeenCalledTimes(1);
-    expect(mockedSearch).not.toHaveBeenCalled();
-    expect(result.provider).toBe("ddg");
-    expect(result.resultCount).toBe(3);
-  });
-
-  it("calls search for category 'general'", async () => {
-    mockedSearch.mockResolvedValue(ddgGeneralFixture as any);
-
-    const result = await ddgSearch("AAPL stock news", {
-      category: "general",
-      freshness: "day",
-      limit: 10,
-    });
-
-    expect(mockedSearch).toHaveBeenCalledTimes(1);
-    expect(mockedSearchNews).not.toHaveBeenCalled();
-    expect(result.provider).toBe("ddg");
-    expect(result.resultCount).toBe(3);
-  });
-
-  it("maps freshness to SearchTimeType enums", async () => {
-    mockedSearchNews.mockResolvedValue(ddgNewsFixture as any);
-
-    await ddgSearch("test", { category: "news", freshness: "day", limit: 10 });
     expect(mockedSearchNews).toHaveBeenCalledWith(
       "test",
-      expect.objectContaining({ time: SearchTimeType.DAY }),
-      undefined,
-    );
-
-    mockedSearchNews.mockClear();
-    await ddgSearch("test", { category: "news", freshness: "week", limit: 10 });
-    expect(mockedSearchNews).toHaveBeenCalledWith(
-      "test",
-      expect.objectContaining({ time: SearchTimeType.WEEK }),
-      undefined,
-    );
-
-    mockedSearchNews.mockClear();
-    await ddgSearch("test", { category: "news", freshness: "month", limit: 10 });
-    expect(mockedSearchNews).toHaveBeenCalledWith(
-      "test",
-      expect.objectContaining({ time: SearchTimeType.MONTH }),
-      undefined,
-    );
-  });
-
-  it("maps 'hours' freshness to DAY (closest available)", async () => {
-    mockedSearchNews.mockResolvedValue(ddgNewsFixture as any);
-
-    await ddgSearch("test", { category: "news", freshness: "hours", limit: 10 });
-    expect(mockedSearchNews).toHaveBeenCalledWith(
-      "test",
-      expect.objectContaining({ time: SearchTimeType.DAY }),
+      expect.objectContaining({ time }),
       undefined,
     );
   });
@@ -186,22 +137,8 @@ describe("ddgSearch", () => {
     expect(first.title).toBe("Apple Q1 Earnings Top Estimates With Record Revenue");
     expect(first.source).toBe("Reuters");
     expect(first.category).toBe("news");
-    // date is unix timestamp 1712764800 → should be ISO string
-    expect(first.published).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-  });
-
-  it("extracts domain from URL for general results", async () => {
-    mockedSearch.mockResolvedValue(ddgGeneralFixture as any);
-
-    const result = await ddgSearch("test", {
-      category: "general",
-      freshness: "day",
-      limit: 10,
-    });
-
-    expect(result.results[0].source).toBe("reuters.com");
-    expect(result.results[1].source).toBe("cnbc.com");
-    expect(result.results[2].source).toBe("finance.yahoo.com");
+    // fixture date is the unix timestamp 1712764800, in seconds
+    expect(first.published).toBe("2024-04-10T16:00:00.000Z");
   });
 
   it("returns empty envelope when DDG returns noResults", async () => {
@@ -252,13 +189,7 @@ describe("ddgSearch", () => {
   });
 
   it("falls back to stale cache on error", async () => {
-    mockedSearchNews.mockResolvedValue(ddgNewsFixture as any);
-    // First call populates cache
-    await ddgSearch("AAPL stock news", { category: "news", freshness: "day", limit: 10 });
-
-    // Expire the TTL manually
-    cache.clear();
-    // Re-set as stale (expired TTL but within stale limit)
+    // Seed a stale entry (expired TTL but within stale limit)
     cache.store.set("web:ddg:AAPL stock news:news:day:10", {
       value: {
         query: "AAPL stock news",
@@ -280,20 +211,6 @@ describe("ddgSearch", () => {
     });
     expect(result.resultCount).toBe(0); // stale data
   });
-
-  it("strips HTML bold tags from descriptions", async () => {
-    mockedSearch.mockResolvedValue(ddgGeneralFixture as any);
-
-    const result = await ddgSearch("test", {
-      category: "general",
-      freshness: "day",
-      limit: 10,
-    });
-
-    // rawDescription is used, not description with <b> tags
-    expect(result.results[0].snippet).not.toContain("<b>");
-    expect(result.results[0].snippet).not.toContain("</b>");
-  });
 });
 
 describe("braveSearch", () => {
@@ -307,57 +224,18 @@ describe("braveSearch", () => {
     vi.restoreAllMocks();
   });
 
-  it("calls news endpoint for category 'news'", async () => {
+  it.each([
+    ["hours", "pd"],
+    ["day", "pd"],
+    ["week", "pw"],
+    ["month", "pm"],
+  ] as const)("maps %s freshness to Brave freshness=%s", async (freshness, param) => {
     mockedHttpGet.mockResolvedValue(braveNewsFixture);
 
-    await braveSearch("AAPL", { category: "news", freshness: "day", limit: 10 }, "test-key");
+    await braveSearch("test", { category: "news", freshness, limit: 10 }, "key");
 
     expect(mockedHttpGet).toHaveBeenCalledWith(
-      expect.stringContaining("api.search.brave.com/res/v1/news/search"),
-      expect.objectContaining({
-        headers: expect.objectContaining({ "X-Subscription-Token": "test-key" }),
-      }),
-    );
-  });
-
-  it("calls web endpoint for category 'general'", async () => {
-    mockedHttpGet.mockResolvedValue(braveGeneralFixture);
-
-    await braveSearch("AAPL", { category: "general", freshness: "day", limit: 10 }, "test-key");
-
-    expect(mockedHttpGet).toHaveBeenCalledWith(
-      expect.stringContaining("api.search.brave.com/res/v1/web/search"),
-      expect.any(Object),
-    );
-  });
-
-  it("maps freshness to Brave params", async () => {
-    mockedHttpGet.mockResolvedValue(braveNewsFixture);
-
-    await braveSearch("test", { category: "news", freshness: "hours", limit: 10 }, "key");
-    expect(mockedHttpGet).toHaveBeenCalledWith(
-      expect.stringContaining("freshness=pd"),
-      expect.any(Object),
-    );
-
-    mockedHttpGet.mockClear();
-    await braveSearch("test", { category: "news", freshness: "day", limit: 10 }, "key");
-    expect(mockedHttpGet).toHaveBeenCalledWith(
-      expect.stringContaining("freshness=pd"),
-      expect.any(Object),
-    );
-
-    mockedHttpGet.mockClear();
-    await braveSearch("test", { category: "news", freshness: "week", limit: 10 }, "key");
-    expect(mockedHttpGet).toHaveBeenCalledWith(
-      expect.stringContaining("freshness=pw"),
-      expect.any(Object),
-    );
-
-    mockedHttpGet.mockClear();
-    await braveSearch("test", { category: "news", freshness: "month", limit: 10 }, "key");
-    expect(mockedHttpGet).toHaveBeenCalledWith(
-      expect.stringContaining("freshness=pm"),
+      expect.stringContaining(`freshness=${param}`),
       expect.any(Object),
     );
   });
@@ -376,6 +254,12 @@ describe("braveSearch", () => {
     expect(result.results[0].title).toBe("Apple Reports Record Q1 Revenue, Beats Estimates");
     expect(result.results[0].source).toBe("Reuters");
     expect(result.results[0].category).toBe("news");
+    expect(mockedHttpGet).toHaveBeenCalledWith(
+      expect.stringContaining("api.search.brave.com/res/v1/news/search"),
+      expect.objectContaining({
+        headers: expect.objectContaining({ "X-Subscription-Token": "key" }),
+      }),
+    );
   });
 
   it("maps general results to WebSearchResult", async () => {
@@ -390,6 +274,10 @@ describe("braveSearch", () => {
     expect(result.provider).toBe("brave");
     expect(result.resultCount).toBe(2);
     expect(result.results[0].category).toBe("general");
+    expect(mockedHttpGet).toHaveBeenCalledWith(
+      expect.stringContaining("api.search.brave.com/res/v1/web/search"),
+      expect.any(Object),
+    );
   });
 
   it.each(["news", "general"] as const)(
@@ -478,22 +366,21 @@ describe("braveSearch", () => {
     }
   });
 
-  it("throws on 429 for cascade fallback", async () => {
-    const { HttpError } = (await import("../../../src/infra/http-client.js")) as any;
-    mockedHttpGet.mockRejectedValue(new HttpError(429, "Too Many Requests", ""));
+  it("treats Brave's 422 for an invalid token as a rejected key, but not other 422s", async () => {
+    const search = () =>
+      braveSearch("test", { category: "news", freshness: "day", limit: 10 }, "bad-key");
+    const rejection = (code: string) =>
+      new HttpError(422, "Unprocessable Entity", JSON.stringify({ error: { code, status: 422 } }));
 
-    await expect(
-      braveSearch("test", { category: "news", freshness: "day", limit: 10 }, "key"),
-    ).rejects.toThrow();
-  });
+    mockedHttpGet.mockRejectedValue(rejection("SUBSCRIPTION_TOKEN_INVALID"));
+    await expect(search()).rejects.toMatchObject({
+      name: "ProviderCredentialError",
+      provider: "brave",
+      httpStatus: 422,
+    });
 
-  it("throws on 5xx for cascade fallback", async () => {
-    const { HttpError } = (await import("../../../src/infra/http-client.js")) as any;
-    mockedHttpGet.mockRejectedValue(new HttpError(500, "Internal Server Error", ""));
-
-    await expect(
-      braveSearch("test", { category: "news", freshness: "day", limit: 10 }, "key"),
-    ).rejects.toThrow();
+    mockedHttpGet.mockRejectedValue(rejection("VALIDATION"));
+    await expect(search()).rejects.toMatchObject({ name: "HttpError", status: 422 });
   });
 
   it("returns cached results within TTL", async () => {
@@ -551,23 +438,6 @@ describe("searchWeb cascade", () => {
     expect(mockedSearchNews).not.toHaveBeenCalled();
   });
 
-  it("uses Exa first when it succeeds (general)", async () => {
-    mockedGetConfig.mockReturnValue({ braveApiKey: "my-key" } as any);
-    mockedExaSearch.mockResolvedValue({
-      ...exaEnvelope,
-      results: [{ ...exaEnvelope.results[0], category: "general" }],
-    });
-
-    const result = await searchWeb("test", { category: "general", freshness: "day", limit: 10 });
-
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data.provider).toBe("exa");
-    }
-    expect(mockedHttpGet).not.toHaveBeenCalled();
-    expect(mockedSearch).not.toHaveBeenCalled();
-  });
-
   it("falls back to Brave when Exa fails and Brave key is configured", async () => {
     mockedGetConfig.mockReturnValue({ braveApiKey: "my-key" } as any);
     mockedExaSearch.mockRejectedValue(new Error("Exa timeout"));
@@ -607,6 +477,27 @@ describe("searchWeb cascade", () => {
     if (result.status === "ok") {
       expect(result.data.provider).toBe("ddg");
     }
+  });
+
+  it("falls through to DDG when the Exa and Brave keys are both rejected", async () => {
+    mockedGetConfig.mockReturnValue({ braveApiKey: "expired" } as any);
+    mockedExaSearch.mockRejectedValue(new ProviderCredentialError("exa", "stale", 401));
+    mockedHttpGet.mockRejectedValue(new HttpError(401, "Unauthorized"));
+    mockedSearchNews.mockResolvedValue(ddgNewsFixture as any);
+
+    const result = await searchWeb("AAPL", { category: "news", freshness: "day", limit: 10 });
+
+    expect(result).toMatchObject({ status: "ok", data: { provider: "ddg" } });
+  });
+
+  it("hands the rejected key to the tool layer when no other provider answers", async () => {
+    mockedGetConfig.mockReturnValue({} as any);
+    mockedExaSearch.mockRejectedValue(new ProviderCredentialError("exa", "stale", 401));
+    mockedSearchNews.mockRejectedValue(new Error("DDG down"));
+
+    await expect(
+      searchWeb("AAPL", { category: "news", freshness: "day", limit: 10 }),
+    ).rejects.toMatchObject({ name: "ProviderCredentialError", provider: "exa" });
   });
 
   it("restricts the cascade to explicitly allowed hosted providers", async () => {
@@ -663,16 +554,6 @@ describe("searchWeb cascade", () => {
       "AAPL stock news",
       expect.objectContaining({ category: "news", freshness: "day", limit: 10 }),
     );
-  });
-
-  it("normalizes bare ticker queries", async () => {
-    mockedGetConfig.mockReturnValue({} as any);
-    mockedExaSearch.mockResolvedValue(exaEnvelope);
-
-    const result = await searchWeb("AAPL");
-
-    expect(result.status).toBe("ok");
-    expect(mockedExaSearch).toHaveBeenCalledWith("AAPL stock news", expect.any(Object));
   });
 
   it("provider override: ddg skips Exa entirely", async () => {

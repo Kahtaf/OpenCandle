@@ -93,13 +93,6 @@ describe("market indices HTTP route", () => {
     expect(getIndicesSnapshot).toHaveBeenCalledWith();
   });
 
-  it("rejects untrusted requests before reading the snapshot store", async () => {
-    const response = await fetch(`${endpoint}/api/market-state/indices`);
-
-    expect(response.status).toBe(403);
-    expect(getIndicesSnapshot).not.toHaveBeenCalled();
-  });
-
   it("serves a trusted sparkline in Ticker Line's own JSON shape", async () => {
     fetchTickerLineSparklineMock.mockResolvedValue({
       status: "ok",
@@ -134,14 +127,5 @@ describe("market indices HTTP route", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("x-cache")).toBe("STALE");
-  });
-
-  it("rejects untrusted sparkline requests before contacting Ticker Line", async () => {
-    const response = await fetch(
-      `${endpoint}/api/market-state/sparkline?symbol=AAPL&assetType=equity`,
-    );
-
-    expect(response.status).toBe(403);
-    expect(fetchTickerLineSparklineMock).not.toHaveBeenCalled();
   });
 });

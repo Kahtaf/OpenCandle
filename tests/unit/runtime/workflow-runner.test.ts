@@ -80,6 +80,8 @@ describe("WorkflowRunner", () => {
     expect(run.status).toBe("failed");
     expect(run.steps[0].status).toBe("failed");
     expect(run.steps[1].status).toBe("pending");
+    const events = eventLogger.getEventsByRunId(run.runId);
+    expect(events.map((e) => e.eventType)).toContain("step_failed");
   });
 
   it("skips a skippable step on failure and continues", async () => {
@@ -130,15 +132,6 @@ describe("WorkflowRunner", () => {
     expect(types).toContain("step_started");
     expect(types).toContain("step_completed");
     expect(types).toContain("workflow_completed");
-  });
-
-  it("logs step_failed event on failure", async () => {
-    const run = await runner.start("test", makeSteps("a"), failingExecutor);
-
-    const events = eventLogger.getEventsByRunId(run.runId);
-    const types = events.map((e) => e.eventType);
-
-    expect(types).toContain("step_failed");
   });
 
   it("passes prior evidence to subsequent steps", async () => {

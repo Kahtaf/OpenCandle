@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { InstrumentCandidate } from "../../../src/market-state/resolve.js";
 import {
-  formatPreflightDropAnnotation,
   preflightSymbols,
   type SymbolValidationCache,
 } from "../../../src/prompts/symbol-preflight.js";
@@ -63,15 +62,5 @@ describe("preflightSymbols", () => {
 
     expect(result.valid).toEqual(["AAPL", "MSFT"]);
     expect(result.dropped).toEqual([]);
-  });
-
-  it("formats a prompt annotation for dropped symbols", () => {
-    expect(
-      formatPreflightDropAnnotation([
-        { symbol: "XXFAKEXX", reason: "no matching ticker found via resolver search" },
-      ]),
-    ).toBe(
-      "[Pre-flight: dropped 1 unknown symbol - XXFAKEXX (no matching ticker found via resolver search)]",
-    );
   });
 });

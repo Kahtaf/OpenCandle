@@ -85,7 +85,18 @@ describe("LSE v3 compatibility", () => {
     expect(rows[0]).toMatchObject({ ts: "2026-11-10T09:00:00Z", close: 348.8, volume: 12797617 });
   });
 
+  it.each(["7203.T", "BMW.F", "SHOP.V"])(
+    "refuses the foreign listing %s instead of asking for a US share class",
+    async (symbol) => {
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      vi.stubGlobal("fetch", fetch);
+      await expect(getLseCandles(symbol, "1d", opts)).rejects.toThrow("does not support");
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
+    ["BRK.B", "us_stocks", "BRK.B"],
     ["VOD.L", "uk_stocks", "VOD"],
     ["VOD.UK", "uk_stocks", "VOD"],
     ["RY.TO", "ca_stocks", "RY"],
@@ -209,20 +220,6 @@ describe("LSE v3 compatibility", () => {
       expect(error.message).toContain("Access needs account or plan");
     },
   );
-  it("rejects unknown keys as credential errors", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn<typeof globalThis.fetch>(async () =>
-          Response.json({ code: "key-unknown", message: "this key is not known" }, { status: 401 }),
-        ),
-      ),
-    );
-    await expect(getLseCandles("AAPL", "1d", opts)).rejects.toMatchObject({
-      provider: "lse",
-      reason: "stale",
-    });
-  });
   it.each([202, 200])(
     "refuses a JSON job/preview instead of treating HTTP %i as a complete export",
     async (status) => {

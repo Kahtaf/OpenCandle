@@ -3,6 +3,7 @@ import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
 import { promptUser } from "../../onboarding/prompt-user.js";
 import { getProvider } from "../../onboarding/providers.js";
+import { askSetupOncePerSession } from "../../onboarding/session-setup-prompts.js";
 import {
   loadOnboardingState,
   markProviderNeverAsk,
@@ -108,24 +109,38 @@ export function createRedditSentimentTool(
             (ctx as ExtensionContextWithAskUserHandler | undefined)?.askUserHandler;
           const canAsk = askUserHandler != null || ctx?.hasUI === true;
           if (canAsk) {
-            const promptResult = await promptUser(
-              (ctx ?? { hasUI: false }) as ExtensionContext,
-              {
-                question:
-                  setupIssue === "not_installed"
-                    ? "Reddit sentiment needs the local rdt-cli command before it can fetch discussions. Install command: uv tool install rdt-cli. How would you like to proceed?"
-                    : "Reddit sentiment needs an active Reddit browser session for rdt-cli. Login command: rdt login. How would you like to proceed?",
-                questionType: "select",
-                options: [
-                  setupIssue === "not_installed" ? INSTALL_CONTINUE_LABEL : SESSION_CONTINUE_LABEL,
-                  SKIP_ONCE_LABEL,
-                  ALWAYS_SKIP_LABEL,
-                ],
-                reason: "Reddit sentiment needs rdt-cli and a Reddit browser session.",
-              },
-              askUserHandler,
+            const promptResult = await askSetupOncePerSession(
+              "reddit",
+              () =>
+                promptUser(
+                  (ctx ?? { hasUI: false }) as ExtensionContext,
+                  {
+                    question:
+                      setupIssue === "not_installed"
+                        ? "Reddit sentiment needs the local rdt-cli command before it can fetch discussions. Install command: uv tool install rdt-cli. How would you like to proceed?"
+                        : "Reddit sentiment needs an active Reddit browser session for rdt-cli. Login command: rdt login. How would you like to proceed?",
+                    questionType: "select",
+                    options: [
+                      setupIssue === "not_installed"
+                        ? INSTALL_CONTINUE_LABEL
+                        : SESSION_CONTINUE_LABEL,
+                      SKIP_ONCE_LABEL,
+                      ALWAYS_SKIP_LABEL,
+                    ],
+                    reason: "Reddit sentiment needs rdt-cli and a Reddit browser session.",
+                  },
+                  askUserHandler,
+                  signal,
+                ),
               signal,
             );
+            if (!promptResult) {
+              return skippedRedditResult(
+                `User chose to skip ${descriptor.displayName} data earlier in this session.`,
+                "run uv tool install rdt-cli and rdt login to enable Reddit",
+                false,
+              );
+            }
 
             if (!promptResult.cancelled && promptResult.answer?.startsWith("Continue")) {
               retriedAfterContinue = true;
@@ -135,7 +150,7 @@ export function createRedditSentimentTool(
                 args.query,
               ));
             } else if (!promptResult.cancelled && promptResult.answer === ALWAYS_SKIP_LABEL) {
-              saveOnboardingState(markProviderNeverAsk(state, "reddit"));
+              saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "reddit"));
               return skippedRedditResult(
                 `User chose to always skip ${descriptor.displayName} data. Do not ask about Reddit setup again unless the user explicitly re-enables it.`,
                 "run opencandle doctor --enable reddit to re-enable Reddit sentiment (silenced)",

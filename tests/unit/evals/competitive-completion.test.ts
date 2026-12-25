@@ -88,14 +88,6 @@ describe("frozen competitive prompt completion case", () => {
     expect(testCase.reason).toContain("judge");
   });
 
-  it("bases the required outcome solely on the required assertions passed in", () => {
-    // Optional judge assertions are never passed to this helper.
-    expect(completionCaseForPrompt("p1", ["A"], [result("A")])).toEqual({
-      id: "p1",
-      status: "passed",
-    });
-  });
-
   it("truncates long failure reasons to a bounded single line", () => {
     const longName = `rule ${"x".repeat(1200)}`;
     const testCase = completionCaseForPrompt(

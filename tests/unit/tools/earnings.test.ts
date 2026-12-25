@@ -46,6 +46,44 @@ describe("get_earnings currency labels", () => {
     expect(details?.currency).toBe("USD");
   });
 
+  it("shows figures the provider reports as None as unavailable, not zero", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          symbol: "TINY",
+          annualEarnings: [],
+          quarterlyEarnings: [
+            {
+              fiscalDateEnding: "2025-09-30",
+              reportedEPS: "1.20",
+              estimatedEPS: "None",
+              surprise: "None",
+              surprisePercentage: "None",
+            },
+            {
+              fiscalDateEnding: "2025-06-30",
+              reportedEPS: "0",
+              estimatedEPS: "0",
+              surprise: "0",
+              surprisePercentage: "0",
+            },
+          ],
+        }),
+      ),
+    );
+
+    const { text, details } = await run("TINY");
+
+    expect(text).toContain("2025-09-30 | Reported: $1.20 | Est: N/A | Surprise: N/A");
+    expect(text).toContain("2025-06-30 | Reported: $0.00 | Est: $0.00 | Surprise: +0.0%");
+    expect(details).toMatchObject({
+      quarterly: [
+        { reportedEPS: 1.2, estimatedEPS: null, surprise: null, surprisePercent: null },
+        { reportedEPS: 0, estimatedEPS: 0, surprise: 0, surprisePercent: 0 },
+      ],
+    });
+  });
+
   it("keeps dollars for a hyphenated US share class", async () => {
     const { text } = await run("BRK-B");
 

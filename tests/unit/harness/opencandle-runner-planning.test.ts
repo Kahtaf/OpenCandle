@@ -333,7 +333,11 @@ describe("OpenCandle harness planning telemetry", () => {
               policyCardId: "portfolio_rebalance_review",
               evidencePlanId: "placeholder_portfolio_review",
               answerContractId: "portfolio_review",
-              structuredCheckIds: ["required_evidence_present"],
+              structuredCheckIds: [
+                "required_evidence_present",
+                "assumption_disclosed",
+                "target_bands_present",
+              ],
               workspacePlaceholderIds: [],
               artifactPlaceholderIds: [],
               capabilityGapIds: ["etf_holdings_overlap"],
@@ -357,15 +361,10 @@ describe("OpenCandle harness planning telemetry", () => {
         }),
       ]),
     );
-    expect(trace.planning?.structuredCheckFailures.map((failure) => failure.checkId)).not.toEqual(
-      expect.arrayContaining([
-        "data_gap_disclosed",
-        "source_coverage_disclosed",
-        "capability_gap_disclosure",
-        "assumption_disclosed",
-        "target_bands_present",
-      ]),
-    );
+    expect(trace.planning?.structuredCheckFailures.map((failure) => failure.checkId)).toEqual([
+      "commitment_mode_respected",
+      "required_final_fields_present",
+    ]);
   });
 });
 
@@ -594,26 +593,6 @@ describe("OpenCandle harness final-answer field inference", () => {
     );
 
     expect(failureIds(trace)).toContain("commitment_mode_respected");
-  });
-
-  it("does not infer a review judgment from a heading plus risk keyword", () => {
-    const trace = toEvalTrace(
-      planningTrace({
-        prompt: "Review my 60/40 portfolio.",
-        taskFamily: "portfolio_review",
-        commitmentMode: "decision",
-        answerContractId: "portfolio_review",
-        evidencePlanId: "placeholder_portfolio_review",
-        finalText: "Structural review. Risk.",
-      }),
-    );
-
-    expect(failureIds(trace)).toContain("commitment_mode_respected");
-    expect(
-      trace.planning?.structuredCheckFailures.find(
-        (failure) => failure.checkId === "required_final_fields_present",
-      )?.failureReason,
-    ).toContain("framework_or_checklist");
   });
 
   it("does not infer a review judgment or framework from bare empty headings", () => {

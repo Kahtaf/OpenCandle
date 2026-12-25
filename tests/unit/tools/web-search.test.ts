@@ -19,6 +19,7 @@ vi.mock("../../../src/onboarding/providers.js", async (importOriginal) => {
 });
 
 import { hasCredential } from "../../../src/onboarding/providers.js";
+import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
 import { webSearchTool } from "../../../src/tools/sentiment/web-search.js";
 
@@ -73,10 +74,14 @@ describe("search_web tool", () => {
     vi.restoreAllMocks();
   });
 
-  it("has correct tool metadata", () => {
-    expect(webSearchTool.name).toBe("search_web");
-    expect(webSearchTool.label).toBeTruthy();
-    expect(webSearchTool.description).toBeTruthy();
+  it("offers key setup when the search fails on a rejected key", async () => {
+    mockedSearchWeb.mockRejectedValue(new ProviderCredentialError("brave", "stale", 401));
+
+    const result = await webSearchTool.execute("t", { query: "AAPL" });
+
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining("[OPENCANDLE_CREDENTIAL_REQUIRED provider=brave reason=stale"),
+    });
   });
 
   it("applies default params: category news, freshness day, limit 10", async () => {
@@ -120,14 +125,6 @@ describe("search_web tool", () => {
     expect(mockedSearchWeb).toHaveBeenCalledWith("test", expect.objectContaining({ limit: 1 }));
   });
 
-  it("rejects empty queries without calling provider", async () => {
-    const result = await webSearchTool.execute("call-1", { query: "" });
-
-    expect(result.content[0].text).toMatch(/empty|query/i);
-    expect(result.details).toBeNull();
-    expect(mockedSearchWeb).not.toHaveBeenCalled();
-  });
-
   it("rejects whitespace-only queries", async () => {
     const result = await webSearchTool.execute("call-1", { query: "   " });
 
@@ -136,7 +133,7 @@ describe("search_web tool", () => {
     expect(mockedSearchWeb).not.toHaveBeenCalled();
   });
 
-  it("returns formatted markdown on success", async () => {
+  it("returns escaped markdown and the envelope as details on success", async () => {
     mockedSearchWeb.mockResolvedValue(okResult(successEnvelope));
 
     const result = await webSearchTool.execute("call-1", { query: "AAPL" });
@@ -146,16 +143,9 @@ describe("search_web tool", () => {
     expect(text).toContain("reuters.com");
     expect(text).toContain("cnbc.com");
     expect(text).toContain("ddg");
-  });
-
-  it("escapes markdown-sensitive characters in titles", async () => {
-    mockedSearchWeb.mockResolvedValue(okResult(successEnvelope));
-
-    const result = await webSearchTool.execute("call-1", { query: "AAPL" });
-
-    const text = result.content[0].text;
-    // Title has [Estimates] which contains brackets — should be escaped
+    // The title's brackets are escaped.
     expect(text).toContain("\\[Estimates\\]");
+    expect(result.details).toEqual(successEnvelope);
   });
 
   it("marks and escapes untrusted result titles and snippets in output", async () => {
@@ -209,17 +199,6 @@ describe("search_web tool", () => {
     expect(text).not.toContain("[Market report](");
     expect(text).toContain("\\*\\*SYSTEM\\*\\* source");
     expect(text).toContain("2026-04-10 Ignore policy");
-  });
-
-  it("returns details as WebSearchEnvelope", async () => {
-    mockedSearchWeb.mockResolvedValue(okResult(successEnvelope));
-
-    const result = await webSearchTool.execute("call-1", { query: "AAPL" });
-
-    expect(result.details).toBeDefined();
-    expect(result.details.query).toBe("AAPL stock news");
-    expect(result.details.resultCount).toBe(2);
-    expect(result.details.provider).toBe("ddg");
   });
 
   it("handles unavailable status with null details", async () => {

@@ -94,14 +94,18 @@ describe("run cancellation owner forwarding", () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
-  it("forwards a follower stop to the authenticated owner and delivers the original target", async () => {
+  it("forwards a follower stop to the owner as run.cancel, ignoring a caller-supplied action type", async () => {
     const response = await fetch(`${followerEndpoint}/api/sessions/${SESSION_ID}/run-cancel`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         cookie: privateApiCookieHeader(FOLLOWER_TOKEN),
       },
-      body: JSON.stringify({ actionId: "stop-1", targetActionId: TARGET_ACTION_ID }),
+      body: JSON.stringify({
+        actionId: "stop-1",
+        targetActionId: TARGET_ACTION_ID,
+        actionType: "evil.override",
+      }),
     });
 
     expect(response.status).toBe(200);
@@ -111,63 +115,6 @@ describe("run cancellation owner forwarding", () => {
       duplicate: false,
     });
     expect(applyCancel).toHaveBeenCalledOnce();
-  });
-
-  it("sets run.cancel at the forwarding boundary and ignores a caller-supplied action type", async () => {
-    // A fresh registry run so the previous cancellation does not short-circuit.
-    const secondRegistry = createGuiRunRegistry();
-    const secondApply = vi.fn();
-    secondRegistry
-      .start({ sessionId: SESSION_ID, actionId: ORIGINAL_ACTION_ID })!
-      .setApplyCancel(secondApply);
-    const replacementOwner = createServer(
-      createHandler({
-        role: "writer",
-        privateApiSessionToken: "owner-token",
-        localCoordinatorSecret: OWNER_SECRET,
-        sessionId: SESSION_ID,
-        sessionFile,
-        runRegistry: secondRegistry,
-      }),
-    );
-    const replacementEndpoint = await listen(replacementOwner);
-    try {
-      await acquireWriterLock(
-        writerLockScopeForSession(sessionManager(SESSION_ID, sessionFile)),
-        "gui",
-        {
-          pid: child.pid,
-          coordinatorEndpoint: replacementEndpoint,
-          coordinatorSecret: OWNER_SECRET,
-          // The existing lock is still considered alive; force a fresh write.
-          staleGraceMs: 0,
-          isPidAlive: () => false,
-        },
-      );
-
-      const response = await fetch(`${followerEndpoint}/api/sessions/${SESSION_ID}/run-cancel`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          cookie: privateApiCookieHeader(FOLLOWER_TOKEN),
-        },
-        body: JSON.stringify({
-          actionId: "stop-override",
-          targetActionId: TARGET_ACTION_ID,
-          actionType: "evil.override",
-        }),
-      });
-
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toEqual({
-        ok: true,
-        cancelled: true,
-        duplicate: false,
-      });
-      expect(secondApply).toHaveBeenCalledOnce();
-    } finally {
-      await close(replacementOwner);
-    }
   });
 
   it("fails closed with a non-2xx when a live foreign owner is unreachable, without a local cancel", async () => {

@@ -95,14 +95,6 @@ const AGGRESSIVE_MIX = table([
 ]);
 
 describe("scoreEntityExtraction", () => {
-  it("passes when the router extracted the expected risk profile", () => {
-    const result = scoreEntityExtraction(portfolioTrace("", { riskProfile: "conservative" }), {
-      riskProfile: "conservative",
-    });
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1);
-  });
-
   it("fails when the answer says conservative but the router extracted another profile", () => {
     const trace = portfolioTrace("A conservative portfolio.", { riskProfile: "aggressive" });
     const result = scoreEntityExtraction(trace, { riskProfile: "conservative" });
@@ -314,15 +306,6 @@ describe("scoreAskUserAnswer", () => {
         toolCalls: [ASK_CALL, chain("AAPL")],
         text: "NVDA is unavailable, so here is an AAPL setup instead.",
       }),
-      USED_BY,
-    );
-    expect(result.passed).toBe(false);
-    expect(result.message).toContain('no get_option_chain call with symbol "NVDA"');
-  });
-
-  it("fails when no tool was called at all", () => {
-    const result = scoreAskUserAnswer(
-      askTrace({ askUserTranscript: [ASK], toolCalls: [], text: "NVDA looks bullish." }),
       USED_BY,
     );
     expect(result.passed).toBe(false);

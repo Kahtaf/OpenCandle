@@ -39,6 +39,33 @@ describe("FinancialsCard currency", () => {
     expect(html).not.toMatch(/currency/i);
   });
 
+  it("shows a missing figure as a dash, with no growth or tone computed from it", () => {
+    const html = render(FinancialsCard, "get_financials", [
+      { ...usdStatement, revenue: null, netIncome: null, freeCashFlow: null, currency: "USD" },
+      { ...usdStatement, fiscalDate: "2024-09-28", eps: null },
+    ]);
+
+    expect(html).not.toContain("100.00%");
+    expect(html).not.toContain("Year over year");
+    expect(html).not.toContain("text-success");
+    expect(html.match(/—/g)).toHaveLength(3);
+  });
+
+  it("shows an unreported earnings surprise without a gain arrow", () => {
+    const quarter = { reportedEPS: 1.2, estimatedEPS: null, surprise: null, surprisePercent: null };
+    const html = render(EarningsCard, "get_earnings", {
+      symbol: "TINY",
+      currency: "USD",
+      quarterly: [
+        { ...quarter, date: "2025-09-30" },
+        { ...quarter, date: "2025-06-30" },
+      ],
+    });
+
+    expect(html).not.toContain("↑");
+    expect(html).not.toContain("text-success");
+  });
+
   it("labels EPS in its own stated currency, not the statement's", () => {
     // Alpha Vantage: yen statements, EPS from the currency-less earnings feed.
     const html = render(FinancialsCard, "get_financials", [

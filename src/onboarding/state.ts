@@ -5,6 +5,8 @@
 //
 // All transition helpers are PURE — they return a new state object rather
 // than mutating. The caller is responsible for persisting via saveOnboardingState.
+// Saving writes the whole file, so load the state again after any await: tool
+// calls run in parallel and another prompt may have saved a choice meanwhile.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { ensureParentDir, getOnboardingPath } from "../infra/opencandle-paths.js";

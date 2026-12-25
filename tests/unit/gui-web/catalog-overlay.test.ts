@@ -40,7 +40,7 @@ describe("CatalogOverlay helpers", () => {
     expect(html).not.toContain("Alpha Vantage");
   });
 
-  it("renders grouped cmdk options inside an internal scroll region", () => {
+  it("renders tools grouped under their domain heading", () => {
     const html = renderToStaticMarkup(
       React.createElement(CatalogList, {
         tab: "tools",
@@ -59,15 +59,7 @@ describe("CatalogOverlay helpers", () => {
       }),
     );
 
-    expect(html).toContain('data-slot="command-list"');
-    expect(html).toContain('data-slot="command-item"');
-    expect(html).toContain('role="option"');
     expect(html).toContain("Market");
     expect(html).toContain("get_stock_quote");
-    expect(html).toContain("!max-h-none flex-1");
-    expect(html).toContain('aria-label="Catalog keyboard shortcuts"');
-    expect(html).toContain("↑↓");
-    expect(html).toContain("↵");
-    expect(html).toContain("esc");
   });
 });

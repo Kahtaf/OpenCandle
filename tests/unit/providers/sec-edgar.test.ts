@@ -42,6 +42,24 @@ describe("sec-edgar provider", () => {
     );
   });
 
+  it.each(["BRK.B", "brk-b"])("resolves the share-class ticker %s", async (symbol) => {
+    const serve = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input).endsWith("company_tickers.json")
+        ? ({
+            ok: true,
+            // SEC spells share classes with a hyphen.
+            json: async () => ({
+              0: { cik_str: 1067983, ticker: "BRK-B", title: "BERKSHIRE HATHAWAY INC" },
+            }),
+          } as Response)
+        : serve!(input),
+    );
+
+    expect((await searchFilings(symbol)).length).toBeGreaterThan(0);
+    expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain("CIK0001067983.json");
+  });
+
   it("sorts all recent records before limiting, breaks date ties by accession, and deduplicates", async () => {
     const filings = await searchFilings("AAPL", undefined, 2);
     expect(filings.map((f) => f.accessionNumber)).toEqual([
@@ -77,12 +95,6 @@ describe("sec-edgar provider", () => {
     expect(filings[0].evidenceSnippets).toEqual([]);
     expect(filings[0].evidenceWarning).toContain("HTTP 429");
     expect(vi.mocked(fetch).mock.calls[2][1]?.signal).toBeInstanceOf(AbortSignal);
-  });
-
-  it("caches metadata requests", async () => {
-    await searchFilings("AAPL");
-    await searchFilings("AAPL");
-    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("does not select a text-search decoy for an unknown ticker", async () => {

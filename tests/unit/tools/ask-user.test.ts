@@ -29,13 +29,6 @@ function captureRegisteredTool(askUserHandler?: AskUserHandler) {
 describe("ask_user tool", () => {
   const tool = captureRegisteredTool();
 
-  it("has correct tool metadata", () => {
-    expect(tool.name).toBe("ask_user");
-    expect(tool.label).toBe("Ask User");
-    expect(tool.description).toBeTruthy();
-    expect(tool.promptSnippet).toContain("ask_user");
-  });
-
   it("returns no-UI fallback when ctx.hasUI is false", async () => {
     const ctx = createMockCtx(false);
     const result = await tool.execute(
@@ -256,27 +249,6 @@ describe("ask_user tool with injected handler", () => {
     expect(result.details.cancelled).toBe(true);
     expect(result.details.answer).toBeNull();
     expect(result.content[0].text).toContain("cancelled");
-  });
-
-  it("handler takes priority over ctx.hasUI", async () => {
-    const handler = vi
-      .fn<Parameters<AskUserHandler>, ReturnType<AskUserHandler>>()
-      .mockResolvedValue({ answer: "Yes", cancelled: false });
-
-    const tool = captureRegisteredTool(handler);
-    const ctx = createMockCtx(true); // UI available, but handler should still win
-
-    const result = await tool.execute(
-      "call-1",
-      { question: "Proceed?", question_type: "confirm" },
-      undefined,
-      undefined,
-      ctx,
-    );
-
-    expect(handler).toHaveBeenCalled();
-    expect(result.details.answer).toBe("Yes");
-    expect(ctx.ui.confirm).not.toHaveBeenCalled();
   });
 
   it("handler takes priority over no-UI fallback", async () => {

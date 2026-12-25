@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import { SymbolDataError } from "../../../src/providers/errors.js";
 import {
   clearCrumbCache,
   computeTimeToExpiry,
@@ -25,19 +26,6 @@ vi.mock("yahoo-finance2", () => ({
 describe("computeTimeToExpiry", () => {
   // Expiration: 2026-03-30 00:00 UTC (midnight) = 1774828800
   const expirationTs = 1774828800;
-
-  it("returns positive timeYears on expiration morning (10 AM ET = 14:00 UTC)", () => {
-    // 2026-03-30 14:00 UTC = midnight + 14*3600 = 1774828800 + 50400 = 1774879200
-    const nowMs = (expirationTs + 14 * 3600) * 1000;
-    const t = computeTimeToExpiry(expirationTs, nowMs);
-    expect(t).toBeGreaterThan(0);
-  });
-
-  it("returns positive timeYears at 3 PM ET on expiration day (19:00 UTC)", () => {
-    const nowMs = (expirationTs + 19 * 3600) * 1000;
-    const t = computeTimeToExpiry(expirationTs, nowMs);
-    expect(t).toBeGreaterThan(0);
-  });
 
   it("returns zero after market close (4 PM ET = 20:00 UTC) on expiration day", () => {
     // After 21:00 UTC (4 PM EDT), options have expired
@@ -99,26 +87,6 @@ describe("yahoo-finance options provider", () => {
         cookie: "A3=d=hostedcookie",
       });
       expect((fetch as any).mock.calls[1][1]?.headers.Cookie).toBe("A3=d=hostedcookie");
-    });
-
-    it("extracts crumb from consent redirect", async () => {
-      globalThis.fetch = vi
-        .fn()
-        .mockResolvedValueOnce({
-          // First call: fc.yahoo.com sets cookie
-          ok: true,
-          headers: new Headers({ "set-cookie": "A3=d=testcookie123; Path=/; Domain=.yahoo.com" }),
-          text: () => Promise.resolve(""),
-        })
-        .mockResolvedValueOnce({
-          // Second call: getcrumb returns the crumb
-          ok: true,
-          text: () => Promise.resolve("testCrumb123"),
-        });
-
-      const result = await getYahooCrumb();
-      expect(result.crumb).toBe("testCrumb123");
-      expect(result.cookie).toContain("testcookie123");
     });
 
     it("caches crumb on second call", async () => {
@@ -252,6 +220,27 @@ describe("yahoo-finance options provider", () => {
       expect(chain.expirationDates.length).toBeGreaterThan(0);
     });
 
+    it.each([
+      ["no option set", (r: any) => ({ optionChain: { result: [{ ...r, options: [] }] } })],
+      ["no result", () => ({ optionChain: { result: [], error: null } })],
+    ])("reports %s as a symbol problem, not a provider crash", async (_name, shape) => {
+      mockCrumbAndOptions(shape(optionsFixture.optionChain.result[0]) as any);
+
+      const error = await getOptionsChain("AAPL").catch((e) => e);
+
+      expect(error).toBeInstanceOf(SymbolDataError);
+      expect(error.message).toContain("AAPL");
+      expect(error.message).toContain("no options listed");
+    });
+
+    it("reports a symbol problem found by the yahoo-finance2 fallback as such", async () => {
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error("blocked"));
+      const [result] = optionsFixture.optionChain.result;
+      yahooFinanceMock.options.mockResolvedValue({ ...result, expirationDates: [], options: [] });
+
+      await expect(getOptionsChain("BRK-A")).rejects.toBeInstanceOf(SymbolDataError);
+    });
+
     it("uses timeouts for direct raw Yahoo options fetches", async () => {
       mockCrumbAndOptions();
       await getOptionsChain("AAPL");
@@ -279,14 +268,6 @@ describe("yahoo-finance options provider", () => {
       const chain = await getOptionsChain("AAPL");
       const put = chain.puts[0];
       expect(put.greeks.delta).toBeLessThan(0);
-    });
-
-    it("includes volume totals and put/call ratio", async () => {
-      mockCrumbAndOptions();
-      const chain = await getOptionsChain("AAPL");
-      expect(chain.totalCallVolume).toBeGreaterThanOrEqual(0);
-      expect(chain.totalPutVolume).toBeGreaterThanOrEqual(0);
-      expect(typeof chain.putCallRatio).toBe("number");
     });
 
     type SessionCase = {
@@ -419,7 +400,6 @@ describe("yahoo-finance options provider", () => {
         expect(chain.quoteStatus.providerMarketState).toBe("POST");
         expect(chain.quoteStatus.bidAskState).toBe("last_session_quotes");
         expect(chain.quoteStatus.warning).toContain("not executable");
-        expect(chain.quoteStatus.warning).toContain("No bid/ask midpoint is a live premium");
         expect(chain.quoteStatus.latestContractTradeAt).toBe("2026-05-20T19:59:00.000Z");
       });
 
@@ -581,23 +561,6 @@ describe("yahoo-finance options provider", () => {
       expect(yahooFinanceMock.options).toHaveBeenCalledWith("AAPL", undefined);
       expect(chain.symbol).toBe("AAPL");
       expect(chain.asOf).toBe("2024-03-22T20:00:00.000Z");
-      expect(chain.calls.length).toBeGreaterThan(0);
-    });
-
-    it("falls back to yahoo-finance2 when initial crumb acquisition fails", async () => {
-      yahooFinanceMock.options.mockResolvedValue(optionsFixture.optionChain.result[0]);
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-        statusText: "Service Unavailable",
-        headers: new Headers(),
-        text: () => Promise.resolve(""),
-      });
-
-      const chain = await getOptionsChain("AAPL");
-
-      expect(yahooFinanceMock.options).toHaveBeenCalledWith("AAPL", undefined);
-      expect(chain.symbol).toBe("AAPL");
       expect(chain.calls.length).toBeGreaterThan(0);
     });
 

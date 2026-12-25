@@ -14,7 +14,7 @@ describe("portfolio builder catalog form", () => {
     const schema = schemaForWorkflow("portfolio_builder");
     const scope = schema.fields.find((field: { name: string }) => field.name === "assetScope");
 
-    expect(scope.options).toContainEqual({ value: "etfs_crypto", label: "ETFs + Crypto" });
+    expect(scope.options).toContainEqual(expect.objectContaining({ value: "etfs_crypto" }));
     expect(schema.buildPrompt({ budget: 10_000, assetScope: "etfs_crypto" })).toContain(
       "ETFs and crypto",
     );

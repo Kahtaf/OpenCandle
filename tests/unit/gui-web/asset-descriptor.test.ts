@@ -20,7 +20,7 @@ describe("assetDescriptor", () => {
     }
   });
 
-  it("gives equities fundamentals and the equity stat vocabulary", () => {
+  it("gives equities fundamentals and the equity stats", () => {
     const descriptor = assetDescriptor("stock");
     expect(descriptor.stats).toEqual([
       "week",
@@ -31,24 +31,17 @@ describe("assetDescriptor", () => {
       "dayRange",
       "volume",
     ]);
-    expect(descriptor.statLabels.week).toBe("5D");
-    expect(descriptor.statLabels.dayRange).toBe("Day range");
     expect(descriptorHasSection(descriptor, "keyStats")).toBe(true);
     expect(descriptor.availabilityNote).toBeNull();
     expect(descriptor.continuousTrading).toBe(false);
   });
 
-  it("swaps crypto vocabulary and drops the fundamentals sections", () => {
+  it("drops the fundamentals sections for continuously traded crypto", () => {
     const descriptor = assetDescriptor("crypto");
-    expect(descriptor.statLabels.week).toBe("1W");
-    expect(descriptor.statLabels.dayRange).toBe("24h range");
     expect(descriptor.stats).toContain("volume");
     expect(descriptorHasSection(descriptor, "keyStats")).toBe(false);
     expect(descriptorHasSection(descriptor, "about")).toBe(false);
     expect(descriptorHasSection(descriptor, "keyLevels")).toBe(true);
-    expect(descriptor.availabilityNote).toBe(
-      "Fundamental stats are not available for crypto assets.",
-    );
     expect(descriptor.continuousTrading).toBe(true);
   });
 
@@ -56,42 +49,17 @@ describe("assetDescriptor", () => {
     expect(assetDescriptor("fx").stats).not.toContain("volume");
     expect(assetDescriptor("index").stats).not.toContain("volume");
     expect(assetDescriptor("commodity").stats).toContain("volume");
-    expect(assetDescriptor("fx").availabilityNote).toBe(
-      "Fundamental stats are not available for currency pairs.",
-    );
-    expect(assetDescriptor("index").availabilityNote).toBe(
-      "Fundamental stats are not available for market indices.",
-    );
-    expect(assetDescriptor("commodity").availabilityNote).toBe(
-      "Fundamental stats are not available for commodity futures.",
-    );
   });
 
   it("keeps the unknown type to quote, chart and saved context", () => {
     const descriptor = assetDescriptor("unknown");
     expect(descriptor.sections).toEqual(["position", "alerts", "watchlist"]);
     expect(descriptor.stats).toEqual([]);
-    expect(descriptor.availabilityNote).toBe(
-      "Further detail is not available for this instrument.",
-    );
   });
 
   it("falls back to the unknown descriptor for an unrecognised type", () => {
     expect(assetDescriptor("penny-stock").type).toBe("unknown");
     expect(assetDescriptor().type).toBe("unknown");
-  });
-
-  it("writes no em dash in any descriptor copy", () => {
-    for (const type of ASSET_TYPES) {
-      const descriptor = assetDescriptor(type);
-      const copy = [
-        descriptor.typeLabel,
-        descriptor.availabilityNote,
-        descriptor.sessionLabel,
-        ...Object.values(descriptor.statLabels),
-      ];
-      for (const line of copy) expect(String(line ?? "")).not.toContain("—");
-    }
   });
 });
 

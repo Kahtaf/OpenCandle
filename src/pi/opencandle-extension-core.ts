@@ -12,11 +12,18 @@ import {
 } from "../analysts/orchestrator.js";
 import { RunThrottle, runWithRunThrottle } from "../infra/throttle.js";
 import type { InstrumentCandidate } from "../market-state/resolve.js";
+import { userOverriddenSlots } from "../memory/preference-suppression.js";
 import { runProviderConnect } from "../onboarding/connect.js";
 import { resolveCredentialRequired } from "../onboarding/credential-interceptor.js";
 import { createDegradationAccumulator } from "../onboarding/degradation-accumulator.js";
 import { promptUser } from "../onboarding/prompt-user.js";
 import { getProvider, type ProviderId } from "../onboarding/providers.js";
+import {
+  askSetupOncePerSession,
+  createSessionSetupPrompts,
+  runWithSessionSetupPrompts,
+  sessionSetupPromptsFor,
+} from "../onboarding/session-setup-prompts.js";
 import {
   loadOnboardingState,
   markProviderNeverAsk,
@@ -137,9 +144,10 @@ export default function openCandleExtension(
   //   `sessionPromptedSet` — cleared on session_start, persists across turns
   //      within a session so users don't get re-prompted after picking
   //      "continue without".
-  //   `hardPromptFiredInWorkflow` — reset on turn_start (the nearest clean
-  //      boundary for a single user request). Enforces the "at most one hard
-  //      prompt per workflow" cap.
+  //   `hardPromptFiredInWorkflow` — reset when the user sends a new request
+  //      (an input event or /analyze). Pi's turn_start fires on every model
+  //      round and agent_start on every workflow step, so neither may reset it.
+  //      Enforces the "at most one hard prompt per workflow" cap.
   //   `degradationAccumulator` — per-turn record of soft-tier providers that
   //      fell back to their keyless alternative. Reset on turn_start; flushed
   //      on turn_end via `pi.appendEntry("opencandle-turn-gap", ...)` for
@@ -147,6 +155,9 @@ export default function openCandleExtension(
   //      results inline — soft-degraded tags remain visible to the LLM so its
   //      final answer can surface them in a **Data gaps** section.
   const sessionPromptedSet = new Set<ProviderId>();
+  // External-tool (Reddit, X) setup answers; replaced by the session's own on
+  // session_start.
+  let setupPrompts = createSessionSetupPrompts();
   let hardPromptFiredInWorkflow = false;
   const degradationAccumulator = createDegradationAccumulator();
   // LLM session-title state: one title attempt per session per process.
@@ -178,7 +189,9 @@ export default function openCandleExtension(
         try {
           result = await runWithProviderOutcomeLog(outcomes, () =>
             runWithProviderTracker(tracker, () =>
-              runWithRunThrottle(tracker?.throttle ?? promptThrottle, () => tool.execute(...args)),
+              runWithRunThrottle(tracker?.throttle ?? promptThrottle, () =>
+                runWithSessionSetupPrompts(setupPrompts, () => tool.execute(...args)),
+              ),
             ),
           );
           return result as Awaited<ReturnType<typeof tool.execute>>;
@@ -200,6 +213,7 @@ export default function openCandleExtension(
         ctx.ui.notify("Usage: /analyze <ticker>", "warning");
         return;
       }
+      hardPromptFiredInWorkflow = false;
       const definition = buildComprehensiveAnalysisDefinition(symbol);
       appendComprehensiveAnalysisWorkflowEntry(symbol, definition);
       coordinator.executeWorkflow(pi, definition, ctx);
@@ -309,6 +323,7 @@ export default function openCandleExtension(
   pi.on("session_start", async (_event, ctx) => {
     coordinator.initSession(ctx.sessionManager.getSessionId());
     sessionPromptedSet.clear();
+    setupPrompts = sessionSetupPromptsFor(ctx.sessionManager.getSessionId());
     hardPromptFiredInWorkflow = false;
     sessionTitleAttempted = false;
 
@@ -366,11 +381,8 @@ export default function openCandleExtension(
     await coordinator.endActiveWorkflowForSessionShutdown(sessionShutdownReason(event.reason));
   });
 
-  // Reset the per-workflow prompt cap AND the degradation accumulator on each
-  // new turn. One user request = one workflow invocation = at most one hard
-  // prompt and one combined soft-degradation annotation.
+  // Each turn records its own combined soft-degradation annotation.
   pi.on("turn_start", async () => {
-    hardPromptFiredInWorkflow = false;
     degradationAccumulator.reset();
   });
 
@@ -612,20 +624,42 @@ export default function openCandleExtension(
           `${descriptor.displayName} requires a local external tool before this data can be fetched. ` +
           `${installOrLogin} How would you like to proceed?`;
 
-        sessionPromptedSet.add(parsed.provider);
-        const promptResult = await promptUser(
-          ctx,
-          {
-            question: questionBody,
-            questionType: "select",
-            options: [setupLabel, skipLabel, neverLabel],
-          },
-          options?.askUserHandler,
+        const promptResult = await askSetupOncePerSession(
+          parsed.provider,
+          () =>
+            promptUser(
+              ctx,
+              {
+                question: questionBody,
+                questionType: "select",
+                options: [setupLabel, skipLabel, neverLabel],
+              },
+              options?.askUserHandler,
+              ctx.signal,
+            ),
+          ctx.signal,
+          setupPrompts,
         );
+        if (!promptResult) {
+          return {
+            content: [
+              {
+                type: "text",
+                text:
+                  `${buildSkippedTag({
+                    provider: parsed.provider,
+                    reason: "credential_not_provided",
+                    remediation: `run ${parsed.installCmd} and ${parsed.loginCmd ?? "rdt login"} to enable ${descriptor.displayName}`,
+                  })}\n\n` +
+                  `${descriptor.displayName} data was not fetched because setup was already offered in this session.`,
+              },
+            ],
+          };
+        }
 
         const answer = promptResult.cancelled ? skipLabel : (promptResult.answer ?? skipLabel);
         if (answer.startsWith("Always")) {
-          saveOnboardingState(markProviderNeverAsk(state, parsed.provider));
+          saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), parsed.provider));
         }
 
         if (answer.startsWith("Continue")) {
@@ -807,10 +841,14 @@ export default function openCandleExtension(
 
       if (answer.startsWith("Snooze")) {
         saveOnboardingState(
-          markProviderSnoozed(state, parsed.provider, descriptor.snoozeDurationDays),
+          markProviderSnoozed(
+            loadOnboardingState(),
+            parsed.provider,
+            descriptor.snoozeDurationDays,
+          ),
         );
       } else if (answer.startsWith("Never")) {
-        saveOnboardingState(markProviderNeverAsk(state, parsed.provider));
+        saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), parsed.provider));
       }
       // "Continue" / fallthrough: no state mutation, just skip.
       const silenced = answer.startsWith("Never");
@@ -839,6 +877,7 @@ export default function openCandleExtension(
   // Input handling — the LLM router is the single production routing path.
   pi.on("input", async (event, ctx) => {
     if (event.source === "extension") return;
+    hardPromptFiredInWorkflow = false;
     cancelledInputRecorded = false;
     // Capture this turn's cancellation token before any async work. Stop can
     // arrive while the router await is in flight, when no Pi agent run exists
@@ -956,7 +995,7 @@ export default function openCandleExtension(
     const memory = coordinator.retrieveMemoryForRoute(
       output.routeKind,
       output.workflow,
-      Object.keys(output.slots),
+      userOverriddenSlots(output.slots),
     );
     const resolvedTurnContext = buildResolvedTurnContext(input, output, {
       availableToolNames,
