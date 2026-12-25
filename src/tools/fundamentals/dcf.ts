@@ -363,7 +363,7 @@ export const dcfTool: AgentTool<typeof params> = {
 
     // Estimate growth from historical FCF if not provided
     let growthRate = args.growth_rate ?? 0.1;
-    if (!args.growth_rate && financials.length >= 2) {
+    if (args.growth_rate === undefined && financials.length >= 2) {
       const olderFCF = financials[1]?.freeCashFlow;
       if (olderFCF && olderFCF > 0) {
         growthRate = Math.max(0.02, Math.min(0.25, (latestFCF - olderFCF) / olderFCF));

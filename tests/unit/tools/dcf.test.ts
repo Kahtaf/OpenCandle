@@ -784,6 +784,15 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(textContent(result)).toMatch(/Net debt adjustment omitted/i);
   });
 
+  it("honours an explicit zero growth rate instead of estimating one", async () => {
+    const result = await dcfTool.execute("t", { symbol: "AAPL", growth_rate: 0 });
+
+    expect(textContent(result)).toContain("Growth Rate: 0.0%");
+    const details = toolDetails(result);
+    expect(details.assumptions.growthRate).toBe(0);
+    for (const year of details.projectedCashFlows) expect(year.fcf).toBe(details.assumptions.fcf);
+  });
+
   it("rejects an invalid terminal spread before computing", async () => {
     const result = await dcfTool.execute("t", {
       symbol: "AAPL",
