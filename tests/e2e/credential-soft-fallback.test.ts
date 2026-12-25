@@ -45,8 +45,10 @@ process.env.OPENCANDLE_HOME = openCandleHome;
 const { loadEnv } = await import("../../src/config.js");
 loadEnv();
 
-delete process.env.BRAVE_API_KEY;
-delete process.env.EXA_API_KEY;
+// Blank, do not delete: session creation calls loadEnv() again, which refills
+// any undefined key from `.env`.
+process.env.BRAVE_API_KEY = "";
+process.env.EXA_API_KEY = "";
 
 type LlmChoice = { provider: string; model: string; envVars: string[] };
 const LLM_CANDIDATES: readonly LlmChoice[] = [
@@ -265,15 +267,12 @@ record('final assistant text contains "Data gaps" section', () => {
 record(
   '"Data gaps" section mentions a soft-degraded provider or "/connect search" remediation',
   () => {
-    const mentionsRemediation = text.includes("/connect search");
-    const mentionsProvider =
-      text.includes("Brave") ||
-      text.includes("brave") ||
-      text.includes("Exa") ||
-      text.includes("exa") ||
-      text.includes("DuckDuckGo") ||
-      text.includes("duckduckgo") ||
-      text.includes("ddg");
+    // Only the Data gaps section counts, and names match as whole words so
+    // "example" or "Texas" cannot stand in for Exa.
+    const heading = text.indexOf("Data gaps");
+    const gaps = heading === -1 ? "" : text.slice(heading);
+    const mentionsRemediation = gaps.includes("/connect search");
+    const mentionsProvider = /\b(brave|exa|duckduckgo|ddg)\b/i.test(gaps);
     assert(
       mentionsRemediation || mentionsProvider,
       `expected "/connect search" remediation OR a mention of Brave/Exa/DuckDuckGo in the final answer. Text tail:\n${text.slice(-800)}`,

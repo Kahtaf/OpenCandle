@@ -218,19 +218,19 @@ describe("LSE provider", () => {
   });
 
   it("records actual downloaded bytes for successful exports", async () => {
+    const exported = jsonResponse(candlesFixture);
+    const exportedBytes = (await exported.clone().arrayBuffer()).byteLength;
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse(candlesFixture, 200, { "X-Data-Bytes": "1024" }))
-      .mockResolvedValueOnce(
-        jsonResponse({ detail: "Unknown symbol" }, 404, { "X-Data-Bytes": "2048" }),
-      );
+      .mockResolvedValueOnce(exported)
+      .mockResolvedValueOnce(jsonResponse({ detail: "Unknown symbol" }, 404));
     stubLseFetch(fetchMock);
 
     await getLseCandles("AAPL", "1d");
     await getLseCandles("UNKNOWN", "1d").catch(() => undefined);
 
     expect(lseByteBudget.recordBytes).toHaveBeenCalledOnce();
-    expect(lseByteBudget.recordBytes).toHaveBeenCalledWith(expect.any(Number));
+    expect(lseByteBudget.recordBytes).toHaveBeenCalledWith(exportedBytes);
   });
 
   it("marks an allowance 429 exhausted and does not retry", async () => {
@@ -427,12 +427,5 @@ describe("LSE provider", () => {
     ["garbage", undefined],
   ])("maps timeframe %s to %s", (interval, expected) => {
     expect(toLseTimeframe(interval)).toBe(expected);
-  });
-
-  it("maps timeframes without reading config or the byte budget", () => {
-    expect(toLseTimeframe("1wk")).toBe("1w");
-    expect(mockedGetConfig).not.toHaveBeenCalled();
-    expect(lseByteBudget.recordBytes).not.toHaveBeenCalled();
-    expect(lseByteBudget.markExhausted).not.toHaveBeenCalled();
   });
 });

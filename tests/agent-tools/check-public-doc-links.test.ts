@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // Exercise the shipped CLI, including its exit status, against a real offline HTTP server.
-async function runChecker(handler: (req: IncomingMessage, res: ServerResponse) => void) {
+async function runChecker(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+  paths = ["/guide"],
+) {
   const server = createServer(handler);
   // Requests stay local; a child-process fetch adapter maps the fixture hostname below.
   server.listen(0, "127.0.0.1");
@@ -27,7 +30,7 @@ async function runChecker(handler: (req: IncomingMessage, res: ServerResponse) =
     }
     writeFileSync(
       join(root, "website/dist/index.html"),
-      '<a href="http://fixture.test/guide">Guide</a>',
+      paths.map((path) => `<a href="http://fixture.test${path}">Guide</a>`).join("\n"),
     );
     const preload = join(root, "fixture-fetch.mjs");
     writeFileSync(
@@ -82,7 +85,7 @@ describe("public docs link release gate", () => {
     expect(result.output).toContain("Checked 1 public docs external link(s).");
   });
 
-  it("fails after exactly three HTTP 503 attempts", async () => {
+  it("fails when no link could be verified, after exactly three HTTP 503 attempts", async () => {
     let requests = 0;
     const result = await runChecker((_req, res) => {
       requests += 1;
@@ -92,19 +95,37 @@ describe("public docs link release gate", () => {
     expect(requests).toBe(3);
     expect(result.output).toContain("HTTP 503");
     expect(result.output).toContain("unverified: HTTP 503");
-    expect(result.output).not.toContain("Checked 1");
+    expect(result.output).toContain("No public docs link could be verified");
   });
 
-  it("fails rather than skipping exhausted HEAD and GET transport failures", async () => {
+  it("warns about an unreachable site without failing the links that were verified", async () => {
     const methods: string[] = [];
-    const result = await runChecker((req) => {
-      methods.push(req.method ?? "");
-      req.socket.destroy();
-    });
-    expect(result.code, result.output).toBe(1);
+    const result = await runChecker(
+      (req, res) => {
+        if (req.url === "/guide") return void res.writeHead(200).end();
+        methods.push(req.method ?? "");
+        req.socket.destroy();
+      },
+      ["/guide", "/unreachable"],
+    );
+    expect(result.code, result.output).toBe(0);
     expect(methods).toEqual(["HEAD", "GET", "HEAD", "GET", "HEAD", "GET"]);
-    expect(result.output).toContain("Public docs link check failed");
-    expect(result.output).not.toContain("Skipped");
+    expect(result.output).toContain("Could not verify 1 public docs link(s)");
+    expect(result.output).toContain("http://fixture.test/unreachable unverified: failed:");
+    expect(result.output).toContain("Checked 1 public docs external link(s).");
+  });
+
+  it.each([404, 410])("fails on HTTP %i even when another site is unreachable", async (status) => {
+    const result = await runChecker(
+      (req, res) => {
+        if (req.url === "/unreachable") return void req.socket.destroy();
+        res.writeHead(req.url === "/gone" ? status : 200).end();
+      },
+      ["/guide", "/gone", "/unreachable"],
+    );
+    expect(result.code, result.output).toBe(1);
+    expect(result.output).toContain("Public docs link check failed for 1 URL(s)");
+    expect(result.output).toContain(`http://fixture.test/gone broken: HTTP ${status}`);
   });
 
   it("fails a definitive 404 without retrying", async () => {

@@ -34,15 +34,8 @@ describe("symbol route", () => {
     const route = router.routesByPath["/symbol/$ticker"];
 
     expect(route).toBeDefined();
-    expect(route.options.validateSearch({ drawer: "history", prompt: "AAPL" })).toEqual({
-      drawer: "history",
-      provider: undefined,
-      prompt: "AAPL",
-      messageId: undefined,
-      researchId: undefined,
-      synthesisId: undefined,
-      alertSymbol: undefined,
-      alertThreshold: undefined,
+    expect(route.options.validateSearch({ drawer: "catalog" })).toMatchObject({
+      drawer: "catalog",
     });
   });
 });

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { HttpError, httpGet } from "../../../src/infra/http-client.js";
 import fixture from "../../fixtures/finnhub/company-news.json";
@@ -10,13 +10,8 @@ vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {
 
 const mockedHttpGet = vi.mocked(httpGet);
 
-const originalFetch = globalThis.fetch;
 beforeEach(() => {
   cache.clear();
-  vi.clearAllMocks();
-});
-afterEach(() => {
-  globalThis.fetch = originalFetch;
   vi.clearAllMocks();
 });
 
@@ -29,31 +24,17 @@ describe("finnhubDateRange", () => {
     expect(from).toBe(to);
   });
 
-  it("returns yesterday to today for 'day' freshness", async () => {
+  it.each([
+    ["day", 1],
+    ["week", 7],
+    ["month", 30],
+  ] as const)("returns a range ending today for '%s' freshness", async (freshness, days) => {
     const { finnhubDateRange } = await import("../../../src/providers/finnhub.js");
-    const { from, to } = finnhubDateRange("day");
+    const { from, to } = finnhubDateRange(freshness);
     const fromDate = new Date(from);
     const toDate = new Date(to);
     const diffDays = (toDate.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24);
-    expect(diffDays).toBe(1);
-  });
-
-  it("returns 7-day range for 'week' freshness", async () => {
-    const { finnhubDateRange } = await import("../../../src/providers/finnhub.js");
-    const { from, to } = finnhubDateRange("week");
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
-    const diffDays = (toDate.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24);
-    expect(diffDays).toBe(7);
-  });
-
-  it("returns 30-day range for 'month' freshness", async () => {
-    const { finnhubDateRange } = await import("../../../src/providers/finnhub.js");
-    const { from, to } = finnhubDateRange("month");
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
-    const diffDays = (toDate.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24);
-    expect(diffDays).toBe(30);
+    expect(diffDays).toBe(days);
   });
 });
 
@@ -65,11 +46,7 @@ describe("getCompanyNews", () => {
     const articles = await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
 
     expect(mockedHttpGet).toHaveBeenCalledWith(expect.stringContaining("symbol=AAPL"));
-    expect(articles.length).toBeGreaterThan(0);
-    expect(articles[0]).toHaveProperty("headline");
-    expect(articles[0]).toHaveProperty("summary");
-    expect(articles[0]).toHaveProperty("source");
-    expect(articles[0]).toHaveProperty("datetime");
+    expect(articles).toEqual(fixture.slice(0, 3));
   });
 
   it("returns empty array when API returns no articles", async () => {
@@ -80,12 +57,12 @@ describe("getCompanyNews", () => {
     expect(articles).toEqual([]);
   });
 
-  it("throws ProviderCredentialError with reason=stale on 401", async () => {
+  it.each([401, 403])("throws ProviderCredentialError with reason=stale on %i", async (status) => {
     const { getCompanyNews } = await import("../../../src/providers/finnhub.js");
     const { ProviderCredentialError } = await import(
       "../../../src/providers/provider-credential-error.js"
     );
-    mockedHttpGet.mockRejectedValueOnce(new HttpError(401, "Unauthorized"));
+    mockedHttpGet.mockRejectedValueOnce(new HttpError(status, "Auth Error"));
 
     try {
       await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "bad-key");
@@ -95,20 +72,8 @@ describe("getCompanyNews", () => {
       const credErr = err as InstanceType<typeof ProviderCredentialError>;
       expect(credErr.provider).toBe("finnhub");
       expect(credErr.reason).toBe("stale");
-      expect(credErr.httpStatus).toBe(401);
+      expect(credErr.httpStatus).toBe(status);
     }
-  });
-
-  it("throws ProviderCredentialError with reason=stale on 403", async () => {
-    const { getCompanyNews } = await import("../../../src/providers/finnhub.js");
-    const { ProviderCredentialError } = await import(
-      "../../../src/providers/provider-credential-error.js"
-    );
-    mockedHttpGet.mockRejectedValueOnce(new HttpError(403, "Forbidden"));
-
-    await expect(
-      getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "bad-key"),
-    ).rejects.toBeInstanceOf(ProviderCredentialError);
   });
 
   it("throws on 429 (rate limited)", async () => {
@@ -120,66 +85,41 @@ describe("getCompanyNews", () => {
 
   it("returns stale cache on failure when available", async () => {
     const { getCompanyNews } = await import("../../../src/providers/finnhub.js");
-    // Prime cache
-    mockedHttpGet.mockResolvedValueOnce(fixture);
-    await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
-
-    // Expire the cache
-    cache.clear();
-    // Manually insert a stale entry
-    cache.set("finnhub:news:AAPL:2026-04-10:2026-04-11", fixture.slice(0, 3), 1); // TTL 1ms
-    await new Promise((r) => setTimeout(r, 5)); // let it expire
+    cache.set("finnhub:news:AAPL:2026-04-10:2026-04-11", fixture.slice(0, 3), -1);
 
     // Now API fails
     mockedHttpGet.mockRejectedValueOnce(new Error("network error"));
 
     const articles = await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
-    expect(articles.length).toBeGreaterThan(0);
+    expect(articles).toEqual(fixture.slice(0, 3));
   });
 
   it("returns cached result within TTL without API call", async () => {
     const { getCompanyNews } = await import("../../../src/providers/finnhub.js");
     mockedHttpGet.mockResolvedValueOnce(fixture);
 
-    await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
+    const first = await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
     const second = await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
 
     expect(mockedHttpGet).toHaveBeenCalledTimes(1);
-    expect(second.length).toBeGreaterThan(0);
+    expect(second).toEqual(first);
   });
 });
 
 describe("relevance filter", () => {
-  it("keeps articles mentioning the ticker in headline", async () => {
+  it("keeps only articles naming the ticker or company in headline or summary, newest first", async () => {
     const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
-    const result = filterByRelevance(fixture, "AAPL");
-    const headlines = result.map((a) => a.headline);
-    expect(headlines).toContain(
-      "2.5 Billion Reasons Apple Might Be the Best AI Stock to Buy Today",
-    );
-  });
+    const summaryOnly = {
+      ...fixture[0],
+      id: 1,
+      datetime: 1,
+      headline: "Supplier outlook",
+      summary: "Apple is the largest customer.",
+    };
 
-  it("keeps articles mentioning the company name in summary", async () => {
-    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
-    const result = filterByRelevance(fixture, "AAPL");
-    const ids = result.map((a) => a.id);
-    // "Apple Inc. has hired..." in summary
-    expect(ids).toContain(139738251);
-  });
+    const result = filterByRelevance([summaryOnly, ...fixture].reverse(), "AAPL");
 
-  it("filters out irrelevant articles", async () => {
-    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
-    const result = filterByRelevance(fixture, "AAPL");
-    const headlines = result.map((a) => a.headline);
-    expect(headlines).not.toContain(
-      "VTSAX vs VOO ETF: Which Vanguard Fund Should You Buy in 2026?",
-    );
-    expect(headlines).not.toContain(
-      "Japan Bets $16 Billion to Propel Rapidus in Global AI Chip Race",
-    );
-    expect(headlines).not.toContain(
-      "Gary Black Says Tesla's 8-Week Slide Driven By Disappointing Deliveries",
-    );
+    expect(result.map((a) => a.id)).toEqual([139739692, 139738251, 139733693, 1]);
   });
 });
 
@@ -230,14 +170,6 @@ describe("result cap", () => {
     }));
     const result = filterByRelevance(many, "AAPL", 20);
     expect(result.length).toBe(20);
-  });
-
-  it("returns all if below cap", async () => {
-    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
-    // Only 3 relevant articles in the fixture
-    const result = filterByRelevance(fixture, "AAPL", 20);
-    expect(result.length).toBeLessThanOrEqual(20);
-    expect(result.length).toBeGreaterThan(0);
   });
 });
 

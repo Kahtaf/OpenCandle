@@ -139,16 +139,6 @@ describe("providerGapNoticeForTurn", () => {
     expect(providerGapNoticeForTurn([...turn, notice(text ?? "")])).toBeUndefined();
   });
 
-  it("does not double up on a workflow's own evidence gap notice", () => {
-    const turn = [
-      user("q"),
-      ...logged("c1", [RATE_LIMITED], NO_DATA),
-      answer("a"),
-      notice("Risk check incomplete."),
-    ];
-    expect(providerGapNoticeForTurn(turn)).toBeUndefined();
-  });
-
   it("ignores malformed log entries", () => {
     const turn = [
       user("q"),

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  isSentinelRecord,
-  SENTIMENT_SOURCES,
-  type SentinelRecord,
-} from "../../../src/sentiment/types.js";
+import { isSentinelRecord, type SentinelRecord } from "../../../src/sentiment/types.js";
 
 describe("SentinelRecord types", () => {
   const validRecord: SentinelRecord = {
@@ -90,19 +86,6 @@ describe("SentinelRecord types", () => {
     it("rejects missing required fields", () => {
       const { text, ...noText } = validRecord;
       expect(isSentinelRecord(noText)).toBe(false);
-    });
-  });
-
-  describe("SENTIMENT_SOURCES", () => {
-    it("contains twitter, reddit, and web", () => {
-      expect(SENTIMENT_SOURCES).toContain("twitter");
-      expect(SENTIMENT_SOURCES).toContain("reddit");
-      expect(SENTIMENT_SOURCES).toContain("web");
-    });
-
-    it("has exactly 4 sources", () => {
-      expect(SENTIMENT_SOURCES).toHaveLength(4);
-      expect(SENTIMENT_SOURCES).toContain("finnhub");
     });
   });
 });

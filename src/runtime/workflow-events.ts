@@ -16,6 +16,7 @@ export type WorkflowEventType =
   | "tally_skipped"
   | "validation_passed"
   | "validation_failed"
+  | "validation_skipped"
   | "workflow_completed"
   | "workflow_cancelled";
 

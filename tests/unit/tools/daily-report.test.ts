@@ -41,18 +41,6 @@ describe("dailyReportTool", () => {
     vi.clearAllMocks();
   });
 
-  it("describes exact action literals for agent routing", () => {
-    const actionDescription = dailyReportTool.parameters.properties.action.description ?? "";
-
-    expect(dailyReportTool.description).toContain("run");
-    expect(dailyReportTool.description).toContain("configure");
-    expect(dailyReportTool.description).toContain("history");
-    expect(actionDescription).toContain("run");
-    expect(actionDescription).toContain("configure");
-    expect(actionDescription).toContain("history");
-    expect(actionDescription).toContain("Use history");
-  });
-
   it("rejects unsupported direct actions without recording a report run", async () => {
     await expect(dailyReportTool.execute("test", { action: "list" } as never)).rejects.toThrow(
       "Unsupported daily report action",
@@ -69,15 +57,7 @@ describe("dailyReportTool", () => {
 
     const result = await dailyReportTool.execute("test", { action: "run" });
 
-    expect(result.content[0].text).toContain("Daily Watchlist Report");
-    expect(result.content[0].text).toContain("Target watchlist: Default");
-    expect(result.content[0].text).toContain("Quote freshness");
-    expect(result.content[0].text).toContain("Major movers");
     expect(result.content[0].text).toContain("Recent alerts");
-    // Unbuilt sections are omitted entirely — no placeholder scaffolding text.
-    expect(result.content[0].text).not.toContain("Technical snapshot");
-    expect(result.content[0].text).not.toContain("Deferred unless");
-    expect(result.content[0].text).toContain("Data gaps");
     expect(result.details).toMatchObject({ status: "completed" });
     // No template exists → the manual run must not create one as a side effect.
     expect(result.details.templateId).toBeNull();

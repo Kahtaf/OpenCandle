@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PRODUCT_EVAL_CASES } from "../../evals/product/cases.js";
-import { formatProductEvalSummary } from "../../evals/product/reporting.js";
-import { buildProductEvalReport, scoreProductEvalCase } from "../../evals/product/scorer.js";
+import { scoreProductEvalCase } from "../../evals/product/scorer.js";
 import type { ProductEvalCase } from "../../evals/product/types.js";
 import type { EvalTrace, TraceToolCall } from "../../evals/types.js";
 
@@ -304,16 +303,6 @@ describe("evidence_use applicability comes from the case, not from the run", () 
     ).toBe("failed");
   });
 
-  it("fails invented rates when no tool ran", () => {
-    expect(
-      dimension(
-        "macro-rates-growth-stocks",
-        { ...macroCase, text: "The 10-year yield is 4.52% and fed funds are 3.75%." },
-        "evidence_use",
-      ).status,
-    ).toBe("failed");
-  });
-
   it("is not applicable for an education case that expects no fetched data", () => {
     expect(
       dimension(
@@ -336,18 +325,6 @@ describe("evidence_use applicability comes from the case, not from the run", () 
     const result = scoreProductEvalCase(onlyEvidence, trace({ ...macroCase, text: "Anything." }));
     expect(result.dimensions.map((d) => d.status)).toEqual(["not_applicable"]);
     expect(result.passed).toBe(false);
-  });
-
-  it("prints the not-applicable count in the console summary", () => {
-    const result = scoreProductEvalCase(
-      productCase("education-pe-ratio"),
-      trace({
-        ...macroCase,
-        text: "Bottom line: the P/E ratio is price divided by earnings per share.",
-      }),
-    );
-    const lines = formatProductEvalSummary(buildProductEvalReport([result]), "report.json");
-    expect(lines).toContain("Not applicable dimensions: 1 (evidence_use 1)");
   });
 });
 

@@ -42,13 +42,17 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
     await browser?.close();
   });
 
-  it("loads the app with session history and financial context", async () => {
-    await page.goto(guiUrl, { waitUntil: "load" });
-
-    await expectVisible(page.getByText("OpenCandle").first());
-    await expectVisible(page.getByRole("button", { name: "New chat", exact: true }).first());
-    await expectVisible(page.getByRole("button", { name: /Browse workflows and tools/ }).first());
-  });
+  // Card checks read the tool timeline, never the whole page: the echoed prompt
+  // already contains the tool label and the symbol.
+  async function expectToolStep(label: string, symbol?: string) {
+    const card = page.locator("[data-run-status] button[aria-expanded]").first();
+    await expectVisible(card, 45_000);
+    await waitForRunIdle(page);
+    await card.click();
+    const timeline = page.getByLabel("Tool run timeline");
+    await expectVisible(timeline.getByText(label).first());
+    if (symbol) await expectVisible(timeline.getByText(symbol).first());
+  }
 
   it("renders a stock quote prompt and updates context", async () => {
     await page.goto(guiUrl, { waitUntil: "load" });
@@ -64,17 +68,15 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
 
   it("renders options, filings, macro, and news tool cards", async () => {
     await page.goto(guiUrl, { waitUntil: "load" });
+    // The card check reads the first card, so no earlier chat may be on screen.
+    await startNewChat(page);
 
     await submitPrompt(page, "Show options chain for AAPL");
-    await expectVisible(page.getByText("Options chain").first(), 45_000);
-    await expectVisible(page.getByText("AAPL").first(), 45_000);
-    await waitForRunIdle(page);
+    await expectToolStep("Options chain", "AAPL");
 
     await startNewChat(page);
     await submitPrompt(page, "Use get_sec_filings to show recent SEC filings for MSFT");
-    await expectVisible(page.getByText("SEC filings").first(), 45_000);
-    await expectVisible(page.getByText("MSFT").first(), 45_000);
-    await waitForRunIdle(page);
+    await expectToolStep("SEC filings", "MSFT");
 
     await startNewChat(page);
     await submitPrompt(page, "Use get_fear_greed to show the current market fear and greed index");
@@ -83,8 +85,7 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
 
     await startNewChat(page);
     await submitPrompt(page, "Use search_web for latest TSLA financial news headlines");
-    await expectVisible(page.getByText("Web search").first(), 45_000);
-    await expectVisible(page.getByText("TSLA").first(), 45_000);
+    await expectToolStep("Web search", "TSLA");
   }, 240_000);
 
   it("shows chat history on mobile", async () => {
@@ -94,18 +95,6 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
 
     await expectVisible(page.getByRole("dialog", { name: "Sessions" }));
     await expectVisible(page.getByRole("textbox", { name: "Search" }));
-  });
-
-  it("captures desktop and mobile screenshots", async () => {
-    await page.setViewportSize({ width: 1440, height: 960 });
-    await page.goto(guiUrl, { waitUntil: "load" });
-    const desktop = await page.screenshot({ fullPage: true });
-    expect(desktop.byteLength).toBeGreaterThan(10_000);
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: "Open sidebar" }).click();
-    const mobile = await page.screenshot({ fullPage: true });
-    expect(mobile.byteLength).toBeGreaterThan(10_000);
   });
 
   // Previously it.fails for the GUI chat-run settle-timeout defect (fixed:

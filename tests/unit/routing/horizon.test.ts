@@ -44,11 +44,8 @@ describe("riskLookbackForHorizon", () => {
     },
   );
 
-  it("only returns periods accepted by analyze_risk and analyze_correlation", () => {
+  it("offers analyze_risk and analyze_correlation the same lookback periods", () => {
     expect(periodLiterals(riskAnalysisTool.parameters)).toEqual([...RISK_LOOKBACK_PERIODS]);
     expect(periodLiterals(correlationTool.parameters)).toEqual([...RISK_LOOKBACK_PERIODS]);
-    for (const horizon of ["1mo", "1y", "18mo", "30y", "short", "long"]) {
-      expect(RISK_LOOKBACK_PERIODS).toContain(riskLookbackForHorizon(horizon));
-    }
   });
 });

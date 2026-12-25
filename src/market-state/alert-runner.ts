@@ -259,6 +259,7 @@ export async function runAlertChecks(
           instrumentId: item.instrument.id,
           reason,
           checkedAt: now,
+          triggerSource: options.triggerType,
         });
         lines.push(`${item.instrument.symbol}: unavailable (${reason})`);
         continue;

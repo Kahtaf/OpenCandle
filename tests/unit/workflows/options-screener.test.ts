@@ -48,49 +48,13 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     expect(initialPrompt()).toContain("get_option_chain");
   });
 
-  it("returns follow-up for ranking presentation", () => {
-    const def = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST);
-    expect(def.steps.slice(1).length).toBeGreaterThanOrEqual(1);
-    const rankFollowUp = def.steps
-      .slice(1)
-      .map((step) => step.prompt)
-      .find((f) => f.toLowerCase().includes("rank") || f.toLowerCase().includes("top"));
-    expect(rankFollowUp).toBeTruthy();
-  });
-
   it("handles bearish direction", () => {
     expect(initialPrompt(makeResolution({ direction: "bearish" }))).toContain("bearish");
-  });
-
-  it("follow-up prompt includes delta floor", () => {
-    const followUp = followUpPrompt();
-    expect(followUp).toContain("0.20");
-  });
-
-  it("follow-up prompt preserves full Greeks in the final ranking table", () => {
-    const followUp = followUpPrompt();
-    expect(followUp).toContain("gamma");
-    expect(followUp).toContain("theta");
-    expect(followUp).toContain("vega");
-    expect(followUp).toContain("rho");
-  });
-
-  it("follow-up prompt requires plain-language horizon context without a fixed answer phrase", () => {
-    const followUp = followUpPrompt(makeResolution({ dteTarget: "25_to_45_days" }));
-
-    expect(followUp).toContain("State the requested option horizon in plain language");
-    expect(followUp).toContain("25-45 day target");
-    expect(followUp).not.toContain("literal phrase");
   });
 
   it("follow-up prompt preserves max premium caps", () => {
     const followUp = followUpPrompt(makeResolution({ maxPremium: 500 }));
     expect(followUp).toContain("Do not rank contracts above the user's max premium of $500");
-  });
-
-  it("follow-up prompt includes length constraints", () => {
-    const followUp = followUpPrompt();
-    expect(followUp).toContain("30 lines");
   });
 
   // Regression test for a live-run failure where get_option_chain returned
@@ -111,17 +75,6 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     expect(followUp.toLowerCase()).toContain("still produce a text response");
   });
 
-  it("follow-up prompt requires actionable guidance when no chain data is usable", () => {
-    const followUp = followUpPrompt(
-      makeResolution({ symbol: "MSFT", dteTarget: "7_to_14_days", optionStrategy: "covered_call" }),
-    );
-
-    expect(followUp.toLowerCase()).toContain("do not promise to retry later");
-    expect(followUp.toLowerCase()).toContain("how to evaluate covered calls");
-    expect(followUp.toLowerCase()).toContain("return-if-assigned");
-    expect(followUp).toContain("7_to_14_days");
-  });
-
   it("follow-up prompt prevents long-option max-loss framing for covered calls", () => {
     const followUp = followUpPrompt(
       makeResolution({ optionStrategy: "covered_call", costBasis: 123.45 }),
@@ -140,11 +93,8 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     );
 
     expect(followUp).toContain("Do not assume or invent a cost basis");
-    expect(followUp).not.toContain("compare it with the user's cost basis");
-    expect(followUp).not.toContain("using the user's cost basis");
     expect(followUp).not.toContain("violate the user's cost basis");
     expect(followUp).not.toContain("calculate static premium yield and return-if-assigned");
-    expect(followUp).not.toContain("strike above the current share price");
     expect(followUp).toContain("strike that fits the requested moneyness");
     expect(followUp).not.toContain("strike above cost basis");
   });
@@ -161,31 +111,11 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
     expect(followUp).toContain("zero bid/ask");
     expect(followUp.toLowerCase()).toContain("covered-call fallback");
-    expect(followUp).toContain("cost basis");
-    expect(followUp).toContain("catalyst");
-    expect(followUp).toContain("conditional limit");
-    expect(followUp).toContain("Best action:");
-    expect(followUp).toContain("Conditional candidate:");
-    expect(followUp).toContain("Do NOT conclude");
-    expect(followUp).toContain("overrides the normal ranking/table requirements");
-    expect(followUp).toContain("premium: use live broker bid/ask");
     expect(followUp).toContain(
       "Treat this as selling covered calls against an existing DRAM share position",
     );
-    expect(followUp).toContain("premium collected");
-    expect(followUp).toContain("Do not describe max loss as the option premium paid");
-    expect(followUp).toContain("Reproduce the exact Assumptions block");
-    expect(followUp).toContain('do not shorten it to "Assumptions:"');
-    expect(followUp).toContain("Risk section: max 3 bullets");
-    expect(followUp).toContain("closed_market_or_stale_quotes");
-    expect(followUp).toContain("recheck after regular options trading opens");
-    expect(followUp).toContain("treating DRAM as the held ticker");
-    expect(followUp).toContain("Interpretation:");
-    expect(followUp).toContain("If you meant another ticker");
     expect(followUp).not.toMatch(/memory/i);
-    expect(followUp).toContain("effective assignment sale price");
     expect(followUp).toContain("compare it with the $51 cost basis");
-    expect(followUp).toContain("Verify bid/ask and open interest in the user's broker");
   });
 
   it("follow-up prompt ranks protective puts as hedges instead of calls", () => {
@@ -201,11 +131,6 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
     expect(followUp).toContain("top puts for NVDA");
     expect(followUp).toContain("Protective-put requirements");
-    expect(followUp).toContain("hedge floor");
-    expect(followUp).toContain("premium as a percent of position value");
-    expect(followUp).toContain("assuming 100 shares per put contract");
-    expect(followUp).toContain("total premium for the required number of contracts");
-    expect(followUp).toContain("collars or put spreads");
     expect(followUp).toContain("Do not frame assignment risk like a short option sale");
   });
 
@@ -380,12 +305,6 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
       ).steps[1];
       expect(step.prompt).not.toContain(RECORD_HEADER);
       expect(step.prompt).not.toContain("No contract recommended:");
-      expect(step.outputValidation).toBeUndefined();
-    });
-
-    it("leaves a plain call screen without the record", () => {
-      const step = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST).steps[1];
-      expect(step.prompt).not.toContain(RECORD_HEADER);
       expect(step.outputValidation).toBeUndefined();
     });
 

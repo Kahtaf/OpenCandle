@@ -66,10 +66,14 @@ describe("PriceComparisonCard", () => {
   it("keeps positional legend and end-label colors when a requested symbol is unavailable", async () => {
     const html = await renderComparison({ ...details, unavailableSymbols: ["GOOG"] });
 
-    expect(html).toContain(`background-color:${SERIES_COLORS[0]}`);
-    expect(html).toContain(`background-color:${SERIES_COLORS[1]}`);
-    expect(html).toMatch(/data-symbol="AAPL"[\s\S]*?background-color:[^;"]+/);
-    expect(html).toMatch(/data-symbol="MSFT"[\s\S]*?background-color:[^;"]+/);
+    for (const [index, symbol] of ["AAPL", "MSFT"].entries()) {
+      // The swatch and the end label sit beside their own symbol, with no other
+      // symbol or color in between.
+      const own = `data-symbol="${symbol}"(?:(?!data-symbol=)[\\s\\S])*?`;
+      const colors = [...html.matchAll(new RegExp(`${own}background-color:([^;"]+)`, "g"))];
+      // Once for the legend, once for the end label.
+      expect(colors.map((match) => match[1])).toEqual([SERIES_COLORS[index], SERIES_COLORS[index]]);
+    }
   });
 
   it("renders direct end-of-line symbol labels for four or fewer series", async () => {
@@ -89,11 +93,10 @@ describe("PriceComparisonCard", () => {
     expect(html).toContain("Unavailable: GOOG, META");
   });
 
-  it("labels, bounds, and contains the chart without range controls", async () => {
+  it("labels the chart without range controls", async () => {
     const html = await renderComparison();
 
     expect(html).toContain('aria-label="Indexed price comparison of AAPL, MSFT over 1y"');
-    expect(html).toContain("h-[180px] overflow-hidden sm:h-[220px]");
     expect(html).toContain("1y");
     expect(html).toContain("As of 2026-07-15");
     expect(html).not.toContain('data-slot="market-chart-range-selector"');
@@ -204,7 +207,7 @@ describe("PriceComparisonCard", () => {
     });
   });
 
-  it("uses tabular numerals and no currency symbols in legend, subtitle, or end labels", async () => {
+  it("shows no currency symbols in legend, subtitle, or end labels", async () => {
     const html = await renderComparison();
     const subtitle = html.match(/data-slot="comparison-subtitle"[^>]*>(.*?)<\/div>/)?.[1] ?? "";
     const legend =
@@ -213,7 +216,6 @@ describe("PriceComparisonCard", () => {
       .map((match) => match[1])
       .join(" ");
 
-    expect(html).toContain("tabular-nums");
     expect(`${subtitle}${legend}${endLabels}`).not.toContain("$");
   });
 

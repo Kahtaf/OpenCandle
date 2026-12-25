@@ -28,6 +28,7 @@ type ReadonlySessionManager = ExtensionContext["sessionManager"];
 import type { FilteredMemoryEntry } from "../memory/manager.js";
 import { MemoryManager } from "../memory/manager.js";
 import { extractPreferences } from "../memory/preference-extractor.js";
+import { userOverriddenSlots } from "../memory/preference-suppression.js";
 import type { MemoryEntry } from "../memory/types.js";
 import { type FallbackContext, PromptContextBuilder } from "../prompts/context-builder.js";
 import type { SymbolValidationCache } from "../prompts/symbol-preflight.js";
@@ -309,6 +310,8 @@ export class SessionCoordinator {
   private activeWorkflowRunRef: ActiveWorkflowRunRef | null = null;
   private activeWorkflowPromise: Promise<void> | null = null;
   private activeWorkflowType: string | undefined;
+  /** Slots the user set in the request that started the run; later steps carry no route context. */
+  private activeWorkflowOverriddenSlots: string[] = [];
   private activeStepCapture: ActiveStepCapture | null = null;
   private workflowEventCaptureInstalled = false;
   /**
@@ -575,6 +578,11 @@ export class SessionCoordinator {
             workflowType ??
             resolvedTurnContext?.routeKind ??
             "unclassified",
+          resolvedTurnContext
+            ? userOverriddenSlots(resolvedTurnContext.slots)
+            : workflowType
+              ? this.activeWorkflowOverriddenSlots
+              : undefined,
         )
       : undefined;
     const savedMarketStateContext =
@@ -693,6 +701,9 @@ export class SessionCoordinator {
     }
     runner.cancel();
     this.activeWorkflowType = definition.workflowType;
+    this.activeWorkflowOverriddenSlots = userOverriddenSlots(
+      this.pendingResolvedTurnContext?.slots,
+    );
     this.outputValidationFailure = null;
 
     const [firstStep] = definition.steps;
@@ -792,6 +803,8 @@ export class SessionCoordinator {
             ) {
               const entriesBeforeRetry = readSessionEntries(ctx).length;
               entriesBeforeActivePrompt = entriesBeforeRetry;
+              // The retry replaces the rejected answer; only its text is parsed.
+              eventCapture.rawText = "";
               const retryPrompt =
                 "Please revise your previous response to include the exact required final output format from the stage prompt. Do not add new tool calls.";
               activePrompt = retryPrompt;
@@ -804,10 +817,12 @@ export class SessionCoordinator {
               if (!retrySettled || !runRef.active) {
                 throw new Error("run_cancelled");
               }
-              stepEntries = readSessionEntries(ctx).slice(entriesBeforeStep);
+              const allStepEntries = readSessionEntries(ctx);
+              stepEntries = allStepEntries.slice(entriesBeforeRetry);
               rawText = capturedText(eventCapture, stepEntries);
               output = promptStepOutput(stepIndex, step.stepType, {
-                evidence: capturedEvidence(eventCapture, stepEntries),
+                // Tool evidence still spans the whole step.
+                evidence: capturedEvidence(eventCapture, allStepEntries.slice(entriesBeforeStep)),
                 rawText,
               });
             }
@@ -1281,21 +1296,14 @@ export class SessionCoordinator {
       validationInput.evidence,
       validationInput.toolResults,
     ).filter((entry) => entry.type === "failure");
-    const passed = mismatches.length === 0;
-    const payload = {
-      passed,
-      mismatches,
-      skipped_unparsed: validationInput.skippedUnparsed,
-    };
-    this.eventLogger?.log(runId, stepIndex, passed ? "validation_passed" : "validation_failed", {
-      mismatches,
-      skipped_unparsed: validationInput.skippedUnparsed,
-    });
-    pi.appendEntry("opencandle-validation", payload);
-    this.appendWorkflowEvent(pi, passed ? "validation_passed" : "validation_failed", {
-      mismatches,
-      skipped_unparsed: validationInput.skippedUnparsed,
-    });
+    // With no claim compared to a tool number there is no verdict to report.
+    const passed = validationInput.evidence.length === 0 ? null : mismatches.length === 0;
+    const eventType =
+      passed === null ? "validation_skipped" : passed ? "validation_passed" : "validation_failed";
+    const details = { mismatches, skipped_unparsed: validationInput.skippedUnparsed };
+    this.eventLogger?.log(runId, stepIndex, eventType, details);
+    pi.appendEntry("opencandle-validation", { passed, ...details });
+    this.appendWorkflowEvent(pi, eventType, details);
   }
 
   private appendWorkflowEvent(
@@ -1603,7 +1611,7 @@ function buildSavedMarketStateContext(db: StateDatabase): string {
 
     if (alerts.length > 0) {
       lines.push("Alert rules:");
-      for (const rule of alerts.slice(0, 8)) {
+      for (const rule of alerts) {
         const instrument =
           rule.instrumentId == null ? null : service.getInstrument(rule.instrumentId);
         lines.push(
@@ -1614,7 +1622,7 @@ function buildSavedMarketStateContext(db: StateDatabase): string {
 
     if (reports.length > 0) {
       lines.push("Report templates:");
-      for (const report of reports.slice(0, 5)) {
+      for (const report of reports) {
         lines.push(
           `- ${report.name}: ${report.reportType}, ${report.cadence} at ${report.localTime} ${report.timezone} (${report.enabled ? "enabled" : "disabled"})`,
         );

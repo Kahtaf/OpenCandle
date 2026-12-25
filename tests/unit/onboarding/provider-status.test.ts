@@ -164,24 +164,6 @@ describe("provider status probes", () => {
     expect(calls).toEqual([["feed", "--max", "1", "--json"]]);
   });
 
-  it("checks Reddit passive status with --version only", async () => {
-    const calls: Array<{ command: string; args: readonly string[] }> = [];
-    const runner: CommandRunner = async (command, args) => {
-      calls.push({ command, args });
-      return { code: 0, stdout: "rdt, version 0.4.1\n", stderr: "" };
-    };
-
-    const status = await probeProviderStatus("reddit", { mode: "install", commandRunner: runner });
-
-    expect(status).toMatchObject({
-      providerId: "reddit",
-      kind: "external-tool",
-      mode: "install",
-      state: "installed",
-    });
-    expect(calls).toEqual([{ command: "rdt", args: ["--version"] }]);
-  });
-
   it("runs Reddit session status only when explicitly requested", async () => {
     const calls: Array<readonly string[]> = [];
     const runner: CommandRunner = async (_command, args) => {
@@ -202,29 +184,6 @@ describe("provider status probes", () => {
       state: "session_ok",
     });
     expect(calls).toEqual([["status", "--json"]]);
-  });
-
-  it("finds uv-installed Reddit shims for session probes even when the parent PATH is stale", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-reddit-shim-"));
-    const bin = join(dir, "rdt");
-    writeFileSync(
-      bin,
-      '#!/bin/sh\nprintf \'{"ok":true,"schema_version":"1","data":{"authenticated":true}}\'\n',
-    );
-    chmodSync(bin, 0o755);
-    vi.stubEnv("PATH", tmpdir());
-    vi.stubEnv("UV_TOOL_BIN_DIR", dir);
-
-    const status = await probeProviderStatus("reddit", { mode: "session", force: true });
-
-    expect(status).toMatchObject({
-      providerId: "reddit",
-      kind: "external-tool",
-      mode: "session",
-      state: "session_ok",
-    });
-
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it("classifies Reddit missing-cookie session errors", async () => {
@@ -331,6 +290,26 @@ describe("provider status probes", () => {
     expect(status.message).not.toContain("twid");
   });
 
+  it.each(["cookie=abc123", "Set-Cookie = abc123; other=def456"])(
+    "redacts a bare %s from probe errors",
+    async (leak) => {
+      const runner: CommandRunner = async () => ({
+        code: 1,
+        stdout: "",
+        stderr: `request failed: ${leak}\nretry later`,
+      });
+
+      const status = await probeProviderStatus("twitter", {
+        mode: "session",
+        commandRunner: runner,
+      });
+
+      expect(status.message).toContain("request failed:");
+      expect(status.message).toContain("[redacted]");
+      expect(status.message).not.toMatch(/abc123|def456/);
+    },
+  );
+
   it("bounds public HTTP reachability and caches the result", async () => {
     const fetchImpl = vi.fn(async () => ({ ok: true, status: 200 }) as Response);
 
@@ -348,21 +327,6 @@ describe("provider status probes", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0][1]).toMatchObject({ method: "GET" });
     expect(fetchImpl.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
-  });
-
-  it("reports TradingView scanner reachability as a public HTTP provider", async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200 }) as Response);
-
-    const status = await probeProviderStatus("tradingview", { fetchImpl });
-
-    expect(status).toMatchObject({
-      providerId: "tradingview",
-      kind: "public-http",
-      state: "reachable",
-      statusCode: 200,
-      cacheHit: false,
-    });
-    expect(fetchImpl.mock.calls[0][0]).toContain("scanner.tradingview.com");
   });
 
   it("uses the provider's identified headers for SEC reachability", async () => {

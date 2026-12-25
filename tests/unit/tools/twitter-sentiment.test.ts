@@ -4,6 +4,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import {
+  loadOnboardingState,
+  markProviderNeverAsk,
+  saveOnboardingState,
+} from "../../../src/onboarding/state.js";
+import {
   createTwitterSentimentTool,
   twitterSentimentTool,
 } from "../../../src/tools/sentiment/twitter-sentiment.js";
@@ -46,12 +51,6 @@ describe("get_twitter_sentiment tool", () => {
       process.env.OPENCANDLE_HOME = originalOpenCandleHome;
     }
     rmSync(openCandleHome, { recursive: true, force: true });
-  });
-
-  it("has correct tool metadata", () => {
-    expect(twitterSentimentTool.name).toBe("get_twitter_sentiment");
-    expect(twitterSentimentTool.label).toBe("Twitter Sentiment");
-    expect(twitterSentimentTool.description).toBeTruthy();
   });
 
   it("returns formatted markdown with tweet table on success", async () => {
@@ -269,6 +268,27 @@ describe("get_twitter_sentiment tool", () => {
     expect(askUserHandler).toHaveBeenCalledTimes(1);
     expect(firstText).toContain("silenced=true");
     expect(secondText).toContain("You previously asked not to be reminded");
+  });
+
+  it("keeps another provider's choice saved while its own prompt was open", async () => {
+    const { wrapProvider } = await import("../../../src/providers/wrap-provider.js");
+    vi.mocked(wrapProvider).mockResolvedValue({
+      status: "unavailable",
+      reason: "twitter-cli is not installed. Install it with: uv tool install twitter-cli",
+      provider: "twitter",
+    });
+    const tool = createTwitterSentimentTool({
+      askUserHandler: vi.fn(async () => {
+        saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "reddit"));
+        return { answer: "Always skip X/Twitter", cancelled: false };
+      }),
+    });
+
+    await tool.execute("call-concurrent", { query: "AAPL" });
+
+    const { providers } = loadOnboardingState();
+    expect(providers.twitter?.status).toBe("never_ask");
+    expect(providers.reddit?.status).toBe("never_ask");
   });
 
   it("returns generic unavailable for non-login errors", async () => {

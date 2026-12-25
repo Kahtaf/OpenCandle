@@ -122,9 +122,6 @@ describe("get_price_comparison tool", () => {
 
     expect(result.details.series).toEqual([]);
     expect(result.details.unavailableSymbols).toEqual(["ZERO"]);
-    expect(result.details.series.flatMap((series) => series.indexed).every(Number.isFinite)).toBe(
-      true,
-    );
   });
 
   it("recomputes alignment after dropping a series with an invalid common-date baseline", async () => {

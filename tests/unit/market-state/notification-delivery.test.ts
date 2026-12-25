@@ -106,7 +106,10 @@ describe("notification delivery", () => {
     expect(service.getNotificationEvent(notification.id).status).toBe("unread");
   });
 
-  it("rejects non-http webhook URLs before fetching", async () => {
+  it.each([
+    ["non-http", "ftp://example.com/hook", "example.com"],
+    ["link-local metadata", "http://169.254.169.254/hook", "169.254.169.254"],
+  ])("rejects %s webhook URLs before fetching", async (_kind, webhookUrl, host) => {
     const notification = service.recordNotificationEvent({
       sourceType: "alert_event",
       severity: "warning",
@@ -117,7 +120,7 @@ describe("notification delivery", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const result = await deliverPendingNotifications(service, {
-      webhookUrl: "ftp://example.com/hook",
+      webhookUrl,
       fetchImpl,
     });
 
@@ -128,38 +131,10 @@ describe("notification delivery", () => {
         notificationEventId: notification.id,
         channel: "webhook",
         status: "failed",
-        error: "Rejected notification webhook URL host: example.com",
+        error: `Rejected notification webhook URL host: ${host}`,
       }),
     ]);
-    expect(warn).toHaveBeenCalledWith("Rejected notification webhook URL host: example.com");
-  });
-
-  it("rejects link-local metadata webhook URLs before fetching", async () => {
-    const notification = service.recordNotificationEvent({
-      sourceType: "alert_event",
-      severity: "warning",
-      title: "AAPL alert triggered",
-      body: "AAPL crossed 250.",
-    });
-    const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const result = await deliverPendingNotifications(service, {
-      webhookUrl: "http://169.254.169.254/hook",
-      fetchImpl,
-    });
-
-    expect(result).toMatchObject({ attempted: 1, succeeded: 0, failed: 1 });
-    expect(fetchImpl).not.toHaveBeenCalled();
-    expect(service.listNotificationDeliveryAttempts(notification.id)).toEqual([
-      expect.objectContaining({
-        notificationEventId: notification.id,
-        channel: "webhook",
-        status: "failed",
-        error: "Rejected notification webhook URL host: 169.254.169.254",
-      }),
-    ]);
-    expect(warn).toHaveBeenCalledWith("Rejected notification webhook URL host: 169.254.169.254");
+    expect(warn).toHaveBeenCalledWith(`Rejected notification webhook URL host: ${host}`);
   });
 
   it("records rejected webhook URL failures with bounded retry rotation", async () => {

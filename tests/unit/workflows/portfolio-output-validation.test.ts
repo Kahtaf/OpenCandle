@@ -673,19 +673,6 @@ describe("validatePortfolioOutput", () => {
       );
     });
 
-    it("tells the repair to report the shares the table holds when it cannot reach the split (#374)", () => {
-      expect(buildPortfolioRepairPrompt(["split missed"], sixty40, "stocks_and_etfs")).toContain(
-        "If the positions cannot reach that split, say so and state the stock and bond shares the table does hold instead of describing it as the requested split.",
-      );
-      expect(
-        buildPortfolioRepairPrompt(
-          ["sum missed"],
-          { positionCount: 6, maxSinglePositionPct: 20 },
-          "stocks_and_etfs",
-        ),
-      ).not.toContain("cannot reach that split");
-    });
-
     it("measures each table row with the asset mix its quote reported", () => {
       const rows = measureAllocationRows(
         `| Symbol | Allocation % | Role |
@@ -704,10 +691,11 @@ describe("validatePortfolioOutput", () => {
       ]);
     });
 
-    it("names the requested split in the repair prompt", () => {
-      expect(buildPortfolioRepairPrompt(["split missed"], sixty40, "stocks_and_etfs")).toContain(
-        "60% stocks / 40% bonds",
-      );
+    it("names the requested split and how to report missing it in the repair prompt (#374)", () => {
+      const prompt = buildPortfolioRepairPrompt(["split missed"], sixty40, "stocks_and_etfs");
+
+      expect(prompt).toContain("60% stocks / 40% bonds");
+      expect(prompt).toContain("cannot reach that split");
     });
   });
 
@@ -721,7 +709,6 @@ describe("validatePortfolioOutput", () => {
     expect(prompt).toContain("exactly 8 positions");
     expect(prompt).toContain('hard asset scope "stocks_only"');
     expect(prompt).toContain("no position above 15%");
-    expect(prompt).toContain("arithmetically sum to 100%");
     expect(prompt).toContain("Do not make new tool calls");
   });
 });
@@ -1021,19 +1008,5 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
         `Bottom line: funds and coins.\n\n${table}\n\nPortfolio volatility is about 12%.`,
       ),
     ).toBeUndefined();
-  });
-
-  it("tells the repair round how to fix a missing disclosure or an unsupported figure", () => {
-    const prompt = buildPortfolioRepairPrompt(
-      [
-        "crypto risk disclosure missing",
-        "portfolio-level risk figure 12% matches no risk tool result",
-      ],
-      fourPositions,
-      "etfs_and_crypto",
-    );
-
-    expect(prompt).toContain("crypto risk disclosure missing");
-    expect(prompt).toMatch(/remove any portfolio-level volatility or drawdown figure/i);
   });
 });

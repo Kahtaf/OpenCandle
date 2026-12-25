@@ -5,6 +5,7 @@ import {
   formatLargeMoney,
   formatLargeNumber,
   formatMoney,
+  formatUnitMoney,
 } from "../../../src/tools/formatting.js";
 
 describe("tool output formatting", () => {
@@ -61,6 +62,15 @@ describe("tool output formatting", () => {
     expect(formatEps(7.5, "USD")).toBe("$7.50");
     expect(formatEps(7, "USD")).toBe("$7.00");
     expect(formatEps(1.5, null)).toBe("1.50");
+  });
+
+  it("keeps four significant digits for a price or cost below one", () => {
+    expect(formatUnitMoney(0.00001234, "USD")).toBe("$0.00001234");
+    expect(formatUnitMoney(0.5, "USD")).toBe("$0.50");
+    expect(formatUnitMoney(0.12345, "GBP")).toBe("GBP 0.1235");
+    expect(formatUnitMoney(28, "USD")).toBe("$28.00");
+    expect(formatUnitMoney(26.65, "JPY")).toBe("JPY 26.65");
+    expect(formatUnitMoney(0, "USD")).toBe("$0.00");
   });
 
   it("shows a coin price with decimals that fit its size", () => {

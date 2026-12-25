@@ -1,4 +1,3 @@
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SentimentStore } from "../../../src/sentiment/store.js";
 import type { SentinelRecord } from "../../../src/sentiment/types.js";
@@ -23,16 +22,6 @@ function makeRecord(overrides: Partial<SentinelRecord> = {}): SentinelRecord {
 }
 
 describe("SentimentStore", () => {
-  describe("FTS5 availability", () => {
-    it("better-sqlite3 supports FTS5 virtual tables", () => {
-      const db = new Database(":memory:");
-      expect(() => {
-        db.exec("CREATE VIRTUAL TABLE test_fts USING fts5(content)");
-      }).not.toThrow();
-      db.close();
-    });
-  });
-
   let store: SentimentStore;
 
   beforeEach(() => {
@@ -81,12 +70,12 @@ describe("SentimentStore", () => {
 
   describe("search", () => {
     it("returns BM25-ranked results", () => {
-      const rec1 = makeRecord({ text: "AAPL earnings very bullish on AAPL" });
-      const rec2 = makeRecord({ text: "random text with no ticker mentions" });
-      store.insert([rec1, rec2]);
+      // The weaker match goes in first, so insertion order cannot pass for ranking.
+      const weak = makeRecord({ text: "random text with no ticker mentions" });
+      const strong = makeRecord({ text: "AAPL earnings very bullish on AAPL" });
+      store.insert([weak, strong]);
       const results = store.search("AAPL");
-      expect(results.length).toBeGreaterThanOrEqual(1);
-      expect(results[0].text).toContain("AAPL");
+      expect(results.map((r) => r.text)).toEqual([strong.text, weak.text]);
     });
 
     it("filters by source", () => {
@@ -95,7 +84,7 @@ describe("SentimentStore", () => {
         makeRecord({ source: "reddit", text: "NVDA sentiment very bullish" }),
       ]);
       const results = store.search("NVDA", { source: "reddit" });
-      expect(results.every((r) => r.source === "reddit")).toBe(true);
+      expect(results.map((r) => r.source)).toEqual(["reddit"]);
     });
 
     it("filters by time range", () => {
@@ -106,11 +95,6 @@ describe("SentimentStore", () => {
       const results = store.search("Fed", { since: "2026-04-07", until: "2026-04-09" });
       expect(results.length).toBe(1);
       expect(results[0].text).toBe("Fed rates");
-    });
-
-    it("returns empty array for empty store", () => {
-      const results = store.search("anything");
-      expect(results).toEqual([]);
     });
   });
 
@@ -138,16 +122,6 @@ describe("SentimentStore", () => {
       const results = store.getByTicker("RY.TO");
       expect(results.length).toBe(1);
     });
-
-    it("handles hyphenated tickers like BTC-USD", () => {
-      store.insert([
-        makeRecord({
-          sentiment: { score: 0.4, confidence: 0.6, method: "keyword", tickers: ["BTC-USD"] },
-        }),
-      ]);
-      const results = store.getByTicker("BTC-USD");
-      expect(results.length).toBe(1);
-    });
   });
 
   describe("getTimeSeries", () => {
@@ -168,32 +142,6 @@ describe("SentimentStore", () => {
       expect(total("reddit")).toBe(1);
       expect(total("web")).toBe(0);
       expect(total()).toBe(3);
-    });
-
-    it("returns per-source bucketed averages", () => {
-      // Insert records across 2 days within the 7-day query window
-      const dayMs = 24 * 60 * 60 * 1000;
-      for (let daysAgo = 3; daysAgo >= 2; daysAgo--) {
-        store.insert([
-          makeRecord({
-            source: "twitter",
-            fetchedAt: new Date(Date.now() - daysAgo * dayMs).toISOString(),
-            sentiment: {
-              score: daysAgo === 3 ? 0.3 : 0.7,
-              confidence: 0.8,
-              method: "keyword",
-              tickers: ["AAPL"],
-            },
-          }),
-        ]);
-      }
-      const series = store.getTimeSeries("AAPL", { days: 7, bucketHours: 24 });
-      expect(series.length).toBeGreaterThanOrEqual(1);
-      for (const bucket of series) {
-        expect(bucket).toHaveProperty("timestamp");
-        expect(bucket).toHaveProperty("avgScore");
-        expect(bucket).toHaveProperty("count");
-      }
     });
 
     const hourMs = 60 * 60 * 1000;

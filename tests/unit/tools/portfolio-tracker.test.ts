@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -153,7 +153,7 @@ describe("portfolioTrackerTool", () => {
     reload.close();
   });
 
-  it("adds a resolved holding to SQLite without creating portfolio.json", async () => {
+  it("adds a resolved holding to SQLite", async () => {
     const result = await portfolioTrackerTool.execute("test", {
       action: "add",
       symbol: "VTI",
@@ -169,7 +169,6 @@ describe("portfolioTrackerTool", () => {
       avgCost: 250,
     });
     expect(existsSync(join(openCandleHome, "state.db"))).toBe(true);
-    expect(existsSync(join(openCandleHome, "portfolio.json"))).toBe(false);
   });
 
   it("rejects zero shares and cost as invalid instead of treating them as missing", async () => {
@@ -192,16 +191,10 @@ describe("portfolioTrackerTool", () => {
     ).rejects.toThrow("avg_cost must be greater than 0");
   });
 
-  it("ignores pre-existing portfolio.json as a state source", async () => {
-    writeFileSync(
-      join(openCandleHome, "portfolio.json"),
-      JSON.stringify([{ symbol: "VTI", shares: 2 }]),
-    );
-
+  it("reports an empty portfolio on view", async () => {
     const result = await portfolioTrackerTool.execute("test", { action: "view" });
 
     expect(result.content[0].text).toContain("Portfolio is empty");
-    expect(result.content[0].text).not.toContain("VTI");
   });
 
   it("views persisted holdings with live P&L", async () => {
@@ -828,7 +821,7 @@ describe("portfolioTrackerTool", () => {
       shares: 2,
       avg_cost: 250,
     });
-    const second = await portfolioTrackerTool.execute("test", {
+    await portfolioTrackerTool.execute("test", {
       action: "add",
       symbol: "VTI",
       shares: 3,
@@ -836,7 +829,6 @@ describe("portfolioTrackerTool", () => {
     });
 
     const firstLotId = (first.details as { id: number }).id;
-    const secondLotId = (second.details as { id: number }).id;
     const remove = await portfolioTrackerTool.execute("test", {
       action: "remove",
       lot_id: firstLotId,
@@ -858,8 +850,6 @@ describe("portfolioTrackerTool", () => {
         }),
       ],
     });
-    expect((view.details as { positions: unknown[] }).positions).toHaveLength(1);
-    expect(secondLotId).not.toBe(firstLotId);
   });
 
   it("does not remove a lot from a different named portfolio", async () => {

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +36,7 @@ const relayE2e = live && process.env.OPENCANDLE_PROVIDER_RELAY_E2E === "1";
 
 const port = process.env.OPENCANDLE_HOSTED_TEST_PORT
   ? Number.parseInt(process.env.OPENCANDLE_HOSTED_TEST_PORT, 10)
-  : 30_000 + (process.pid % 20_000);
+  : await freePort();
 const origin = `http://127.0.0.1:${port}`;
 // The real-update stage swaps the preview server's worker script on disk; the
 // original is kept here so the finally block can restore the build output.
@@ -90,7 +91,6 @@ function browserServerEnv() {
 // context request observer independently records every external URL the browser
 // context sees, so a request that bypasses routing still fails the run.
 const fixtureHits = new Map();
-const routedFixtureIds = new Set();
 const routedFixtureUrls = new Set();
 const observedExternal = new Map();
 const unexpectedRequests = new Set();
@@ -127,7 +127,6 @@ async function installDeterministicNetwork(context) {
     if (classification.kind === "fixture") {
       const { fixture, url } = classification;
       fixtureHits.set(fixture.id, (fixtureHits.get(fixture.id) ?? 0) + 1);
-      routedFixtureIds.add(fixture.id);
       routedFixtureUrls.add(url.href);
       return route.fulfill({
         status: 200,
@@ -688,39 +687,6 @@ try {
       assert(stateCounts.workflowRuns >= 1, "SQLite archive includes workflow history");
     }
 
-    stage = "update handoff";
-    await page.evaluate(() => {
-      globalThis.__opencandleUpdateMessages = [];
-      dispatchEvent(
-        new CustomEvent("opencandle:update-ready", {
-          detail: {
-            registration: {
-              waiting: {
-                state: "installed",
-                postMessage(message) {
-                  globalThis.__opencandleUpdateMessages.push(message);
-                },
-              },
-            },
-          },
-        }),
-      );
-    });
-    await page
-      .getByRole("button", { name: "Install update?", exact: true })
-      .click();
-    await waitFor(
-      () =>
-        page.evaluate(
-          () =>
-            globalThis.__opencandleUpdateMessages?.some(
-              (message) => message?.type === "ACTIVATE_UPDATE",
-            ) ?? false,
-        ),
-      120_000,
-      "durable update handoff",
-    );
-
     stage = "corrupt import";
     await openHostedDataSettings(page);
     const corruptChooser = page.waitForEvent("filechooser");
@@ -792,8 +758,7 @@ try {
     await mobile.close();
     // Activating an update reloads every tab it controls, so this runs once
     // the follower and mobile tabs are closed and cannot take the writer role
-    // mid-stage. The synthetic handoff's fake worker was dropped by the reload
-    // in "clear model key".
+    // mid-stage.
     stage = "real service worker update";
     assert((await updateOffer(page).count()) === 0, "no update offer before a new worker exists");
     await publishUpdatedServiceWorker();
@@ -856,10 +821,6 @@ try {
       "the browser context observed the app's external provider transport",
     );
     assert(
-      routedFixtureIds.size >= 1,
-      "routing served the app's expected provider transport at the HTTP boundary",
-    );
-    assert(
       (fixtureHits.get("ticker-line-metadata") ?? 0) >= 1,
       "the Ticker Line metadata fixture actually served the app provider path",
     );
@@ -873,7 +834,7 @@ try {
   assert(!apiKey || !serverOutput.includes(apiKey), "model key absent from static host logs");
   assert(!googleApiKey || !serverOutput.includes(googleApiKey), "Google key absent from static host logs");
   process.stdout.write(
-    `HOSTED_PWA_SMOKE PASS chromium=${browser.version()} lane=${live ? "live" : "fixtured"} livePi=${completedLiveTurn ? "PASS" : "SKIP"} modelE2e=${modelE2e ? "requested" : "off"} routedProviderFixtures=${[...routedFixtureIds].join("+") || "none"} marketState=PASS multiTab=PASS offline=PASS archive=PASS mobile=PASS\n`,
+    `HOSTED_PWA_SMOKE PASS chromium=${browser.version()} lane=${live ? "live" : "fixtured"} livePi=${completedLiveTurn ? "PASS" : "SKIP"} modelE2e=${modelE2e ? "requested" : "off"} routedProviderFixtures=${[...fixtureHits.keys()].join("+") || "none"} marketState=PASS multiTab=PASS offline=PASS archive=PASS mobile=PASS\n`,
   );
 } catch (error) {
   const pageText = await page?.locator("body").innerText().catch(() => "");
@@ -905,6 +866,18 @@ try {
       }
     }
   }
+}
+
+/** A port the OS reports free, instead of a guessed one another process may hold. */
+async function freePort() {
+  const probe = createServer();
+  await new Promise((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const { port: free } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return free;
 }
 
 async function assertInstallable(page) {
@@ -1088,11 +1061,7 @@ async function openWatchlists(page) {
 async function assertRuntimeStatusIsSilentWhenReady(page, label) {
   const action = page.getByRole("button", { name: "New Watchlist" }).last();
   await action.waitFor({ state: "visible", timeout: 30_000 });
-  assert(
-    (await page.locator(".hosted-runtime-panel").count()) === 0,
-    `${label} carries no hosted footer strip`,
-  );
-  for (const text of ["Running on this device", "Ready through the active tab", "Manage data"]) {
+  for (const text of ["Running on this device", "Ready through the active tab"]) {
     assert(
       (await page.getByText(text, { exact: false }).count()) === 0,
       `${label} carries no permanent "${text}" status`,

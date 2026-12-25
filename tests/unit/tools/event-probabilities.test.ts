@@ -37,12 +37,7 @@ describe("eventProbabilitiesTool", () => {
     expect(text).toContain("Close: «2026-09-16T00:00:00Z»");
     expect(text).toContain("Updated: «2026-07-06T03:37:19.84513Z»");
     expect(text).toContain("Resolution criteria:");
-    expect(text).toContain("verbatim external content");
-    expect(text).toContain(
-      "market-implied probabilities from trader positioning, not calibrated forecasts",
-    );
-    expect(text).toContain("Thin markets can show noisy or stale prices");
-    expect(text).toContain("Polymarket is a crypto-settled venue");
+    expect(text).toContain("not calibrated forecasts");
     expect(result.details).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

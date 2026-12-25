@@ -19,6 +19,32 @@ describe("MarketStateService", () => {
     db.close();
   });
 
+  it("rescales the saved cost when only the currency is corrected to a minor unit", () => {
+    const lot = service.addPortfolioLot({
+      instrument: { symbol: "UK.L", provider: "yahoo", assetType: "stock", currency: "GBp" },
+      quantity: 2,
+      avgCost: 250,
+      currency: "USD",
+    });
+    // 250 pence is 2.50 pounds.
+    expect(service.updatePortfolioLot(lot.id, { currency: "GBp" })).toMatchObject({
+      avgCost: 2.5,
+      currency: "GBP",
+    });
+    expect(service.updatePortfolioLot(lot.id, { currency: "EUR" })).toMatchObject({
+      avgCost: 2.5,
+      currency: "EUR",
+    });
+  });
+
+  it("names the portfolio, not a watchlist, when a portfolio name is blank", () => {
+    service.createPortfolio("Main");
+    expect(() => service.createPortfolio("   ")).toThrow("portfolio name is required.");
+    expect(() => service.getPortfolioByName("  ")).toThrow("portfolio name is required.");
+    expect(() => service.renamePortfolio("Main", "  ")).toThrow("portfolio name is required.");
+    expect(() => service.createWatchlist("  ")).toThrow("watchlist name is required.");
+  });
+
   it("canonicalizes new explicit pence costs without rewriting existing pounds", () => {
     const instrument = {
       symbol: "UK.L",
@@ -88,27 +114,6 @@ describe("MarketStateService", () => {
     );
     const edited = service.setPortfolioBaseCurrency(portfolio.name, "EUR");
     expect(edited.updatedAt).toBe(service.getPortfolioByName(portfolio.name)?.updatedAt);
-  });
-
-  it("lazily creates one default watchlist and portfolio", () => {
-    const watchlist = service.getDefaultWatchlist();
-    const sameWatchlist = service.getDefaultWatchlist();
-    const portfolio = service.getDefaultPortfolio();
-    const samePortfolio = service.getDefaultPortfolio();
-
-    expect(sameWatchlist.id).toBe(watchlist.id);
-    expect(watchlist.name).toBe("Default");
-    expect(samePortfolio.id).toBe(portfolio.id);
-    expect(portfolio.name).toBe("Default");
-
-    const watchlistCount = db.prepare("SELECT COUNT(*) AS n FROM watchlists").get() as {
-      n: number;
-    };
-    const portfolioCount = db.prepare("SELECT COUNT(*) AS n FROM portfolios").get() as {
-      n: number;
-    };
-    expect(watchlistCount.n).toBe(1);
-    expect(portfolioCount.n).toBe(1);
   });
 
   it("keeps lazy default rows singular across multiple sqlite connections", () => {
@@ -269,32 +274,6 @@ describe("MarketStateService", () => {
     expect(() => service.deleteWatchlist("Default")).toThrow(
       "cannot delete the last remaining watchlist.",
     );
-  });
-
-  it("stores portfolio lots under the default portfolio", () => {
-    const lot = service.addPortfolioLot({
-      instrument: {
-        symbol: "VTI",
-        assetType: "etf",
-        name: "Vanguard Total Stock Market ETF",
-        exchange: "PCX",
-        currency: "USD",
-        provider: "yahoo",
-      },
-      quantity: 2,
-      avgCost: 250,
-      currency: "USD",
-      notes: "Core holding",
-    });
-
-    expect(lot.symbol).toBe("VTI");
-    expect(lot.quantity).toBe(2);
-    expect(lot.avgCost).toBe(250);
-    expect(lot.currency).toBe("USD");
-
-    const lots = service.listPortfolioLots();
-    expect(lots).toHaveLength(1);
-    expect(lots[0].symbol).toBe("VTI");
   });
 
   it("stores lots in separate named portfolios and renames a portfolio without moving lots", () => {

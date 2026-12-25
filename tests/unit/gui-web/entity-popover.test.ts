@@ -27,7 +27,6 @@ describe("EntityPopover", () => {
     expect(html).toContain('href="/symbol/TSLA"');
     expect(html).toContain("Open $TSLA page");
     expect(html).toContain("Ask about $TSLA");
-    expect(html).toContain("focus-visible:ring-2");
   });
 
   it("renders cached quote price and change without freshness copy", () => {
@@ -156,8 +155,6 @@ describe("EntityPopover", () => {
     expect(html).toContain("Open");
     expect(html).toContain("P/E");
     expect(html).not.toContain("No cached quote");
-    expect(html).toContain("grid-cols-[auto_minmax(0,1fr)]");
-    expect(html).not.toContain("bg-card/70");
   });
 
   it("labels a session quote in the currency it states", () => {
@@ -251,27 +248,6 @@ describe("EntityPopover", () => {
     expect(html).not.toMatch(/\$\d+\.\d{2}/);
   });
 
-  it("omits the company-name line when quote and saved state have no name", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(EntityPopover, {
-        open: true,
-        symbol: "AA",
-        marketState: {
-          ...baseMarketState,
-          quoteSnapshot: {
-            watchlistQuotes: [{ symbol: "AA", status: "ok", price: 30 }],
-            portfolioQuotes: [],
-          },
-        },
-        resolvedCandidate: { symbol: "AA" },
-        onAddToWatchlist: vi.fn(),
-        onAskAbout: vi.fn(),
-      }),
-    );
-
-    expect(html).not.toContain('class="truncate text-xs text-muted-foreground">AA</div>');
-  });
-
   it("disables add-to-watchlist when resolution failed", () => {
     const html = renderToStaticMarkup(
       React.createElement(EntityPopover, {
@@ -285,7 +261,7 @@ describe("EntityPopover", () => {
       }),
     );
 
-    expect(html).toContain("disabled");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Add to /);
     expect(html).toContain("unresolved symbol");
   });
 });

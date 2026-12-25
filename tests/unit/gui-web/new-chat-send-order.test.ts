@@ -139,17 +139,6 @@ function type(text: string) {
   });
 }
 
-async function pasteImage(name: string) {
-  const paste = new Event("paste", { bubbles: true, cancelable: true });
-  Object.defineProperty(paste, "clipboardData", {
-    value: { items: [], files: [new File(["png"], name, { type: "image/png" })] },
-  });
-  await act(async () => {
-    composer().dispatchEvent(paste);
-  });
-  await vi.waitFor(() => expect(document.body.textContent).toContain(name));
-}
-
 async function send() {
   const button = document.querySelector('button[aria-label="Send message"]');
   if (!button) throw new Error("send button not rendered");

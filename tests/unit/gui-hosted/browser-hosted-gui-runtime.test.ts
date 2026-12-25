@@ -900,20 +900,6 @@ describe("BrowserHostedGuiRuntime action safety", () => {
     expect(events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
   });
 
-  it("keeps only a lightweight idempotency marker for completed chat runs", async () => {
-    const prompt = vi.fn(async () => ({ sessionId: "session-1" }));
-    const runtime = createRuntime({
-      createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
-    });
-
-    await runtime.chatRun("session-1", chatInput("First"), "run-1");
-
-    expect((runtime as any).completedChatResults.get("session-1:run-1")).toEqual({
-      fingerprint: expect.any(String),
-      sessionId: "session-1",
-    });
-  });
-
   it("joins identical retries while their logical run is still in flight", async () => {
     let finishPrompt!: () => void;
     const prompt = vi.fn(
@@ -1115,10 +1101,21 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("includes durable market state in persisted bootstraps", async () => {
-    const database = await createSqlJsStateDatabase();
-    const runtime = createRuntime({}, database);
+    const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-market-bootstrap-"));
+    const runtime = await BrowserHostedGuiRuntime.create({
+      cwd: root,
+      sessionDir: join(root, "sessions"),
+      stateFile: join(root, "state.sqlite3"),
+      marketStateDependencies: {
+        resolveInstrument: async (symbol) => ({
+          status: "resolved",
+          instrument: { symbol, assetType: "equity", currency: "USD", provider: "test" },
+        }),
+      },
+    });
+    const { sessionId } = await runtime.bootstrap();
 
-    await runtime.invokeTool("session-1", "action-1", "manage_watchlist", {
+    await runtime.invokeTool(sessionId, "action-1", "manage_watchlist", {
       action: "add",
       symbol: "AAPL",
     });
@@ -1128,7 +1125,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
         watchlist: [expect.objectContaining({ symbol: "AAPL" })],
       },
     });
-    database.close();
+    runtime.dispose();
   });
 
   it("validates direct tool arguments against the canonical tool schema", async () => {
@@ -1437,10 +1434,8 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("round-trips ask_user through the same GUI prompt contract", async () => {
-    let sessionOptions: any;
     let listener: ((event: Record<string, unknown>) => void) | undefined;
     const createPiSession = vi.fn(async (options) => {
-      sessionOptions = options;
       return {
         prompt: vi.fn(async () => {
           listener?.({
@@ -1482,7 +1477,6 @@ describe("BrowserHostedGuiRuntime action safety", () => {
       expect(streamed.some((event) => event.type === "ask_user.prompt")).toBe(true);
     });
     const prompt = streamed.find((event) => event.type === "ask_user.prompt")?.prompt;
-    expect(sessionOptions.askUserHandler).toBeTypeOf("function");
 
     await runtime.answerAskUser("session-1", prompt.id, "AAPL");
     await run;

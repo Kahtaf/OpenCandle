@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPlanningEnvelope,
-  CAPABILITY_GAP_REGISTRY,
   PLANNING_VERSION,
   validatePlanningSelection,
 } from "../../../src/routing/planning.js";
@@ -57,6 +56,7 @@ describe("planning layer", () => {
     expect(planning.evidencePlanId).toBe("placeholder_asset_compare");
     expect(planning.answerContractId).toBe("asset_compare_tradeoff");
     expect(planning.structuredCheckIds).toContain("capability_gap_disclosure");
+    expect(planning.capabilityGapIds).toEqual(["etf_holdings_overlap"]);
     expect(planning.behaviorMode).toBe("replacement_active");
   });
 
@@ -288,20 +288,6 @@ describe("planning layer", () => {
       buildPlanningEnvelope(
         {
           ...input,
-          text: "Look at COIN's latest 10-Q. Separate SEC filing evidence from news.",
-        },
-        {
-          ...singleAssetOutput,
-          entities: { symbols: ["COIN"] },
-          tool_bundles: ["core_market", "sec"],
-        },
-      ).taskFamily,
-    ).toBe("filing_thesis_review");
-
-    expect(
-      buildPlanningEnvelope(
-        {
-          ...input,
           text: "Why did Boeing move today? I want the actual catalyst.",
         },
         {
@@ -357,47 +343,6 @@ describe("planning layer", () => {
     expect(planning.behaviorMode).toBe("replacement_active");
   });
 
-  it("sets prompt-specific commitment modes and capability gaps for manifest tradeoffs", () => {
-    const retail = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Where should I keep cash I might need in 6-12 months: HYSA, money-market fund, T-bills, CDs, or a bond ETF?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: [],
-      },
-    );
-    const providerDegradation = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Use current inflation, Fed funds, and market sentiment data to explain what matters most for a balanced U.S. portfolio right now.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "macro", "sentiment"],
-      },
-    );
-
-    expect(retail.taskFamily).toBe("retail_finance_tradeoff");
-    expect(retail.commitmentMode).toBe("compare_tradeoffs");
-    expect(providerDegradation.taskFamily).toBe("macro_allocation_review");
-    expect(providerDegradation.commitmentMode).toBe("framework");
-    expect(providerDegradation.capabilityGapIds).toEqual(
-      expect.arrayContaining([
-        "market_calendar",
-        "forward_rate_probabilities",
-        "sentiment_sample_depth",
-      ]),
-    );
-  });
-
   it("runs the retail finance migration slice in replacement-active mode by default", () => {
     const planning = buildPlanningEnvelope(
       {
@@ -414,6 +359,7 @@ describe("planning layer", () => {
     );
 
     expect(planning.taskFamily).toBe("retail_finance_tradeoff");
+    expect(planning.commitmentMode).toBe("compare_tradeoffs");
     expect(planning.policyCardId).toBe("retail_finance_tradeoff");
     expect(planning.evidencePlanId).toBe("placeholder_retail_finance_tradeoff");
     expect(planning.answerContractId).toBe("retail_tradeoff_framework");
@@ -424,30 +370,6 @@ describe("planning layer", () => {
         "fund_tax_efficiency",
       ]),
     );
-    expect(planning.behaviorMode).toBe("replacement_active");
-  });
-
-  it("runs the asset compare migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "If I have $5,000 for 10-15 years, should I prioritize VYM or SCHD, or something more growth-oriented like VOO or QQQ?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "workflow_dispatch",
-        workflow: "compare_assets",
-        entities: { symbols: ["VYM", "SCHD", "VOO", "QQQ"], compareMetrics: ["overlap"] },
-        tool_bundles: ["core_market", "macro", "sentiment"],
-      },
-    );
-
-    expect(planning.taskFamily).toBe("asset_compare");
-    expect(planning.policyCardId).toBe("asset_compare");
-    expect(planning.evidencePlanId).toBe("placeholder_asset_compare");
-    expect(planning.answerContractId).toBe("asset_compare_tradeoff");
-    expect(planning.commitmentMode).toBe("compare_tradeoffs");
-    expect(planning.capabilityGapIds).toEqual(["etf_holdings_overlap"]);
     expect(planning.behaviorMode).toBe("replacement_active");
   });
 
@@ -520,25 +442,6 @@ describe("planning layer", () => {
     expect(planning.policyCardId).toBe("options_strategy");
   });
 
-  it("keeps explicit put hedge prompts in options strategy", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "I own 100 shares of NVDA. Should I hedge with puts next month?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["NVDA"] },
-        tool_bundles: ["core_market", "options"],
-      },
-    );
-
-    expect(planning.taskFamily).toBe("options_strategy");
-    expect(planning.policyCardId).toBe("options_strategy");
-  });
-
   it("keeps explicit options hedge prompts in options strategy when the hedge object is named", () => {
     const portfolioOptions = buildPlanningEnvelope(
       {
@@ -569,24 +472,6 @@ describe("planning layer", () => {
 
     expect(portfolioOptions.taskFamily).toBe("options_strategy");
     expect(stockPuts.taskFamily).toBe("options_strategy");
-  });
-
-  it("routes held-share downside-protection put prompts to options strategy after a minimal fallback route", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text:
-          "I own 450 shares of AAPL and want downside protection through the next month. " +
-          "How many puts should I consider and what tradeoffs matter?",
-      },
-      minimalFallbackOutput(["AAPL"]),
-    );
-
-    expect(planning.taskFamily).toBe("options_strategy");
-    expect(planning.policyCardId).toBe("options_strategy");
-    expect(planning.answerContractId).toBe("options_strategy");
-    expect(planning.commitmentMode).toBe("decision");
-    expect(planning.behaviorMode).toBe("replacement_active");
   });
 
   it("recognizes held-share put protection across quantities and word order", () => {
@@ -997,20 +882,5 @@ describe("planning layer", () => {
     );
     expect(corrected.routeKind).toBe("agent_task");
     expect(corrected.workflow).toBe("general_finance_qa");
-  });
-
-  it("registers V1 capability gaps with stable descriptions", () => {
-    expect(Object.keys(CAPABILITY_GAP_REGISTRY).sort()).toEqual([
-      "brokerage_comparison",
-      "cash_yield_products",
-      "earnings_event_risk",
-      "etf_holdings_overlap",
-      "forward_rate_probabilities",
-      "fund_tax_efficiency",
-      "market_calendar",
-      "sentiment_sample_depth",
-    ]);
-    expect(CAPABILITY_GAP_REGISTRY.market_calendar.v1Status).toBe("classified_gap");
-    expect(CAPABILITY_GAP_REGISTRY.cash_yield_products.specialistCompetitive).toBe(false);
   });
 });

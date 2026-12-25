@@ -10,7 +10,7 @@ describe("checkNumberMatch", () => {
     const toolResults = new Map([["P/E Ratio", 25.3]]);
     const entries = checkNumberMatch(evidence, toolResults);
     expect(entries).toHaveLength(1);
-    expect(entries[0].message).toContain("matches");
+    expect(entries[0].type).toBe("pass");
   });
 
   it("fails when evidence does not match tool result", () => {
@@ -20,14 +20,14 @@ describe("checkNumberMatch", () => {
     const toolResults = new Map([["Revenue", 45_000_000_000]]);
     const entries = checkNumberMatch(evidence, toolResults);
     expect(entries).toHaveLength(1);
-    expect(entries[0].message).toContain("mismatch");
+    expect(entries[0].type).toBe("failure");
   });
 
   it("ignores non-numeric evidence values", () => {
     const evidence: EvidenceRecord[] = [
       { label: "Sector", value: "Technology", provenance: { source: "fetched" } },
     ];
-    const toolResults = new Map<string, number>();
+    const toolResults = new Map([["Sector", 1]]);
     const entries = checkNumberMatch(evidence, toolResults);
     expect(entries).toHaveLength(0);
   });

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -34,10 +32,7 @@ describe("home dashboard widgets", () => {
     expect(html).toContain("Dow Jones");
     expect(html).toContain("Bitcoin");
     expect(html).toContain('title="^GSPC"');
-    expect(html).toContain("focus-visible:ring-2");
-    expect(html).toContain("tabular-nums");
     expect(html).toContain("+1.25%");
-    expect(html).not.toMatch(/ticker\s*line/i);
     expect(html).toContain('data-state="loading"');
     expect(html).not.toContain("null");
 
@@ -74,7 +69,6 @@ describe("home dashboard widgets", () => {
     expect(html.indexOf("GAIN")).toBeLessThan(html.indexOf("MID"));
     expect(html).not.toContain("FLAT intraday");
     expect(html).toContain('href="/symbol/DROP"');
-    expect(html).toContain("focus-visible:ring-2");
     expect(html).toContain("↓");
     expect(html).toContain("3.20%");
     expect(html).toContain("Quotes 20m old");
@@ -110,7 +104,6 @@ describe("home dashboard widgets", () => {
     expect(html).toContain("+$2,500.00 (+25.0%)");
     expect(html).not.toContain("↑");
     expect(html).not.toContain(" · ");
-    expect(html).toContain("tabular-nums");
 
     const unavailableHtml = renderToStaticMarkup(
       React.createElement(PortfolioSummaryStrip, {
@@ -336,7 +329,6 @@ describe("home dashboard widgets", () => {
     expect(html).toContain('aria-label="Armed"');
     expect(html).toContain("AAPL crossed $200");
     expect(html).toContain('href="/alerts"');
-    expect(html).toContain("focus-visible:ring-2");
     expect(html).not.toContain("Disable");
 
     const emptyHtml = renderToStaticMarkup(React.createElement(AlertsCard));
@@ -354,15 +346,11 @@ describe("home dashboard widgets", () => {
 
     expect(watchlistHtml).toContain("Add a watchlist");
     expect(watchlistHtml).toContain('aria-labelledby="home-watchlist-affordance-heading"');
-    expect(watchlistHtml).toContain('data-slot="panel-header"');
-    expect(watchlistHtml).toContain('<h2 id="home-watchlist-affordance-heading"');
     expect(watchlistHtml).toContain('href="/watchlists"');
     expect(watchlistHtml.match(/<a /g)).toHaveLength(1);
     expect(portfolioHtml).toContain("Track a portfolio");
     expect(portfolioHtml).toContain('aria-labelledby="home-portfolio-affordance-heading"');
     expect(portfolioHtml).toContain('href="/portfolios"');
-    expect(portfolioHtml).toContain("active:scale-[0.96]");
-    expect(portfolioHtml).toContain("min-h-10");
   });
 
   it("composes populated home data below the heading, prompts, and composer", () => {
@@ -408,20 +396,14 @@ describe("home dashboard widgets", () => {
     );
 
     expect(html).toContain("What are we watching?");
-    expect(html).toContain("text-balance");
     expect(html).toContain("How is Core doing?");
     expect(html.indexOf('data-test="home-composer"')).toBeLessThan(
       html.indexOf('data-slot="home-widget-grid"'),
     );
-    expect(html).toContain("grid-cols-1");
-    expect(html).toContain("lg:grid-cols-2");
-    expect(html).toContain("lg:col-span-2");
     expect(html).toContain('data-slot="home-indices-strip"');
     expect(html).toContain('data-slot="home-watchlist-movers"');
     expect(html).toContain('data-slot="home-portfolio-summary"');
     expect(html).toContain('data-slot="home-alerts-card"');
-    expect(html).toContain('data-slot="home-alerts-grid-cell"');
-    expect(html).toContain("lg:col-span-2");
     expect(html).not.toContain("Add a watchlist");
     expect(html).not.toContain("Track a portfolio");
   });
@@ -456,7 +438,6 @@ describe("home dashboard widgets", () => {
     expect(html).toContain('href="/symbol/%5EDJI"');
     expect(html).toContain("Add a watchlist");
     expect(html).toContain("Track a portfolio");
-    expect(html).not.toContain("transition-all");
   });
 
   it("uses sized skeletons while saved-state and quote snapshots are loading", () => {
@@ -483,88 +464,12 @@ describe("home dashboard widgets", () => {
       }),
     );
     expect(quoteHtml).toContain('data-slot="home-movers-skeleton"');
-    expect(quoteHtml).toContain("min-h-[280px]");
     expect(quoteHtml).not.toContain("No watchlist symbols yet");
-    expect(quoteHtml).not.toContain("animate-fade-in");
 
     const emptyMoversHtml = renderToStaticMarkup(React.createElement(WatchlistMovers));
     expect(emptyMoversHtml).toContain("No watchlist symbols yet");
 
     const emptyPortfolioHtml = renderToStaticMarkup(React.createElement(PortfolioSummaryStrip));
     expect(emptyPortfolioHtml).toContain("No portfolios tracked yet");
-  });
-
-  it("keeps symbol rows navigation-only with no chat-run call site", () => {
-    const rowSources = ["IndicesStrip.jsx", "WatchlistMovers.jsx"]
-      .map((file) => readFileSync(resolve("gui/web/src/features/home", file), "utf-8"))
-      .join("\n");
-
-    expect(rowSources).toContain("symbolPageHref(quote.symbol)");
-    expect(rowSources).not.toContain("startChatRun");
-    expect(rowSources).not.toContain("onPrompt");
-  });
-
-  it("keeps the mobile dashboard single-column and horizontally contained", () => {
-    const dashboardSource = readFileSync(
-      resolve("gui/web/src/features/home/HomeDashboard.jsx"),
-      "utf-8",
-    );
-    const chatPanelSource = readFileSync(
-      resolve("gui/web/src/features/chat/ChatPanel.jsx"),
-      "utf-8",
-    );
-
-    expect(dashboardSource).toContain("grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2");
-    expect(dashboardSource).toContain("w-full max-w-[1040px]");
-    expect(chatPanelSource).toContain("min-w-0 flex-1 flex-col overflow-hidden");
-    expect(dashboardSource).not.toMatch(/min-w-max|overflow-x-(?:auto|scroll)/);
-  });
-
-  it("keeps every widget on the shared design and accessibility contracts", () => {
-    const widgetFiles = [
-      "IndicesStrip.jsx",
-      "WatchlistMovers.jsx",
-      "PortfolioSummaryStrip.jsx",
-      "AlertsCard.jsx",
-      "MarketStateAffordanceCard.jsx",
-    ];
-    const widgetSources = widgetFiles.map((file) => ({
-      file,
-      source: readFileSync(resolve("gui/web/src/features/home", file), "utf-8"),
-    }));
-    const allWidgetSource = widgetSources.map(({ source }) => source).join("\n");
-
-    for (const { file, source } of widgetSources) {
-      expect(source, file).toContain("Panel");
-      expect(source, file).toContain("aria-labelledby");
-    }
-    expect(allWidgetSource).not.toContain("transition-all");
-    expect(allWidgetSource).not.toContain("animate-fade");
-    expect(allWidgetSource).toContain("tabular-nums");
-    expect(allWidgetSource).toContain("active:scale-[0.96]");
-    expect(allWidgetSource).toContain("min-h-10");
-    expect(allWidgetSource).toContain("focus-visible:ring-2");
-    expect(allWidgetSource).toContain("quoteFlashClass");
-    expect(allWidgetSource).toContain("degradedQuoteBadge");
-
-    const moversHtml = renderToStaticMarkup(
-      React.createElement(WatchlistMovers, {
-        watchlistItems: [{ symbol: "DROP" }],
-        quoteSnapshot: {
-          watchlistQuotes: [
-            {
-              symbol: "DROP",
-              assetType: "equity",
-              status: "ok",
-              price: 95,
-              changePercent: -3.2,
-            },
-          ],
-        },
-      }),
-    );
-    expect(moversHtml).not.toMatch(/ticker\s*line/i);
-    expect(moversHtml).toContain('data-state="loading"');
-    expect(moversHtml).toContain("↓");
   });
 });

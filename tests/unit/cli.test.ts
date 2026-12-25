@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const piMocks = vi.hoisted(() => ({
@@ -20,12 +20,9 @@ const piMocks = vi.hoisted(() => ({
   startTuiSessionCoordinatorServer: vi.fn(),
   writerLockScopeForSession: vi.fn(),
   existsSync: vi.fn(),
-  remove: vi.fn(),
-  removeSourceFromSettings: vi.fn(),
   renderDoctorReport: vi.fn(),
   spawn: vi.fn(),
   setProgressCallback: vi.fn(),
-  update: vi.fn(),
 }));
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -53,10 +50,7 @@ vi.mock("@earendil-works/pi-coding-agent", () => {
       addSourceToSettings: piMocks.addSourceToSettings,
       getInstalledPath: vi.fn(),
       install: piMocks.install,
-      remove: piMocks.remove,
-      removeSourceFromSettings: piMocks.removeSourceFromSettings,
       setProgressCallback: piMocks.setProgressCallback,
-      update: piMocks.update,
     };
   }
 
@@ -173,9 +167,6 @@ describe("opencandle package commands", () => {
     // need seeded state create their own tracked home below.
     vi.stubEnv("OPENCANDLE_HOME", makeTempHome("opencandle-cli-home-"));
     piMocks.install.mockResolvedValue(undefined);
-    piMocks.remove.mockResolvedValue(undefined);
-    piMocks.removeSourceFromSettings.mockReturnValue(true);
-    piMocks.update.mockResolvedValue(undefined);
     piMocks.ensureOpenCandleNativeDependencies.mockResolvedValue(undefined);
     piMocks.existsSync.mockReturnValue(false);
     piMocks.acquireWriterLock.mockResolvedValue({
@@ -411,37 +402,6 @@ describe("opencandle package commands", () => {
     expect(piMocks.releaseWriterLock).toHaveBeenNthCalledWith(2, "/tmp/session-b.jsonl");
   });
 
-  it("uses neutral syncing language when the TUI cannot coordinate the session", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const close = vi.fn().mockResolvedValue(undefined);
-    piMocks.startTuiSessionCoordinatorServer.mockResolvedValue({
-      endpoint: "http://127.0.0.1:24000",
-      secret: "test-secret",
-      close,
-    });
-    piMocks.acquireWriterLock.mockResolvedValue({
-      role: "follower",
-      lock: {
-        pid: 123,
-        processKind: "gui",
-        acquiredAt: "2026-06-25T12:00:00.000Z",
-        lastHeartbeat: "2026-06-25T12:00:00.000Z",
-      },
-    });
-    piMocks.continueOpenCandleSession.mockReturnValue({
-      getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-      getSessionDir: vi.fn(() => "/tmp/sessions"),
-    });
-
-    await runCli([]);
-
-    expect(error).toHaveBeenCalledWith(
-      "OpenCandle is syncing this session in another window. Try again shortly.",
-    );
-    expect(close).toHaveBeenCalled();
-    expect(process.exitCode).toBe(1);
-  });
-
   it("does not silently succeed for a non-interactive non-owner TUI", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const close = vi.fn().mockResolvedValue(undefined);
@@ -476,29 +436,35 @@ describe("opencandle package commands", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("prints proxied TUI message content arrays", () => {
-    const source = readFileSync(resolve("src/cli-main.ts"), "utf-8");
-    const helperStart = source.indexOf("function sseEventText");
-    const helperSource = source.slice(helperStart, source.indexOf("await main();", helperStart));
+  it("fails closed when TUI writer lock scope migration loses ownership", async () => {
+    const runtime = {
+      dispose: vi.fn().mockResolvedValue(undefined),
+      modelFallbackMessage: undefined,
+      setRebindSession: vi.fn(),
+    };
+    piMocks.continueOpenCandleSession.mockReturnValue({
+      getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
+      getSessionDir: vi.fn(() => "/tmp/sessions"),
+    });
+    piMocks.createAgentSessionRuntime.mockResolvedValue(runtime);
+    // The session's lock scope moves while the runtime starts, and another
+    // process already owns the new scope.
+    piMocks.writerLockScopeForSession
+      .mockReturnValueOnce("/tmp/session.jsonl")
+      .mockReturnValue("/tmp/moved.jsonl");
+    piMocks.migrateWriterLockScope.mockReturnValue(false);
 
-    expect(helperSource).toContain("event.content");
-    expect(helperSource).toContain('part.type === "text"');
-    expect(helperSource).toContain(".map((part) => part.text)");
-  });
+    await expect(runCli([])).rejects.toThrow("OpenCandle is reconnecting to this session.");
 
-  it("fails closed when TUI writer lock scope migration loses ownership", () => {
-    const source = readFileSync(resolve("src/cli-main.ts"), "utf-8");
-    const syncStart = source.indexOf("function syncActiveSessionWriterLockScope");
-    const heartbeatStart = source.indexOf("const writerLockHeartbeat = setInterval", syncStart);
-    const syncBlock = source.slice(syncStart, heartbeatStart);
-    const heartbeatBlock = source.slice(
-      heartbeatStart,
-      source.indexOf("runtime = await createAgentSessionRuntime", heartbeatStart),
+    expect(piMocks.migrateWriterLockScope).toHaveBeenCalledWith(
+      "/tmp/session.jsonl",
+      "/tmp/moved.jsonl",
     );
+    expect(piMocks.InteractiveMode).not.toHaveBeenCalled();
 
-    expect(syncBlock).toContain("migrateWriterLockScope");
-    expect(syncBlock).toContain("activeSessionWriterLockLost = true");
-    expect(syncBlock).toContain("OpenCandle is reconnecting to this session.");
-    expect(heartbeatBlock).toContain("clearInterval(writerLockHeartbeat)");
+    // Ownership stays lost: a later coordinator sync must not reclaim it.
+    piMocks.migrateWriterLockScope.mockReturnValue(true);
+    const [{ syncWriterLockScope }] = piMocks.startTuiSessionCoordinatorServer.mock.calls[0];
+    expect(() => syncWriterLockScope()).toThrow("OpenCandle is reconnecting to this session.");
   });
 });

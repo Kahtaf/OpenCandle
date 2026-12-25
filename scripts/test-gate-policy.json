@@ -29,8 +29,8 @@
     "release:package:prepare"
   ],
   "ci": {
-    "unit": ["check", "coverage:node", "coverage:check", "relay:test", "test:agent-tools"],
-    "browser": ["coverage:browser:collect"],
+    "unit": ["check", "coverage:node", "coverage:check", "relay:test"],
+    "browser": ["coverage:browser:collect", "test:agent-tools"],
     "package": [
       "test:site",
       "test:gui:release-smoke",

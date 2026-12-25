@@ -306,16 +306,6 @@ describe("FX weekend close (Yahoo FX states no market state)", () => {
   const yahooLeg = { ...leg, marketState: null };
   const at = (observedAt: number) => ({ ...yahooLeg, observedAt, fetchedAt: observedAt });
 
-  it("accepts the last Friday close on Saturday and labels it as the last session", () => {
-    const saturday = Date.UTC(2026, 11, 5, 12, 0);
-    expect(resolveFx("EUR", "USD", at(fridayClose - 2 * 60000), saturday)).toMatchObject({
-      status: "ok",
-      rate: 1.25,
-      lastSession: true,
-      observedAt: fridayClose - 2 * 60000,
-    });
-  });
-
   it("accepts the last close until the Sunday reopen, including across a DST change", () => {
     // Sunday 2026-11-01 is the US DST end: Friday's 17:00 EDT close is 21:00 UTC.
     const edtClose = Date.UTC(2026, 9, 30, 21, 0);

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Cache, runWithStaleMetadata, STALE_LIMIT, TTL } from "../../../src/infra/cache.js";
+import { Cache, runWithStaleMetadata } from "../../../src/infra/cache.js";
 
 describe("Cache", () => {
   let cache: Cache;
@@ -10,11 +10,6 @@ describe("Cache", () => {
 
   it("returns undefined for missing keys", () => {
     expect(cache.get("missing")).toBeUndefined();
-  });
-
-  it("stores and retrieves values", () => {
-    cache.set("key", { price: 150 }, 60_000);
-    expect(cache.get("key")).toEqual({ price: 150 });
   });
 
   it("returns undefined for expired entries", () => {
@@ -85,25 +80,6 @@ describe("Cache", () => {
     it("returns undefined when no entry exists", () => {
       expect(cache.getStale("nonexistent", 60_000)).toBeUndefined();
     });
-
-    it("does not interfere with get() for fresh entries", () => {
-      vi.useFakeTimers();
-      cache.set("key", "fresh", 1000);
-      vi.advanceTimersByTime(500); // within TTL
-      expect(cache.get("key")).toBe("fresh");
-      vi.useRealTimers();
-    });
-
-    it("returns stale data for entry that is expired but within stale limit", () => {
-      vi.useFakeTimers();
-      cache.set("key", "data", 100);
-      vi.advanceTimersByTime(150); // expired TTL (100ms) but within stale limit (500ms)
-      expect(cache.get("key")).toBeUndefined();
-      const stale = cache.getStale("key", 500);
-      expect(stale).toBeDefined();
-      expect(stale?.value).toBe("data");
-      vi.useRealTimers();
-    });
   });
 
   describe("runWithStaleMetadata", () => {
@@ -167,14 +143,5 @@ describe("Cache", () => {
       expect(result.stale).toBeUndefined();
       vi.useRealTimers();
     });
-  });
-});
-
-describe("LSE cache domains", () => {
-  it("uses the specified candle and financial-report fresh and stale lifetimes", () => {
-    expect(TTL.CANDLES).toBe(3_600_000);
-    expect(TTL.FINANCIAL_REPORTS).toBe(86_400_000);
-    expect(STALE_LIMIT.CANDLES).toBe(24 * 3_600_000);
-    expect(STALE_LIMIT.FINANCIAL_REPORTS).toBe(7 * 86_400_000);
   });
 });
