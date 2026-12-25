@@ -17,10 +17,9 @@ export function formatLargeNumber(n) {
   return n.toLocaleString();
 }
 
-export function formatPrice(n, decimals, prefix = "$") {
+export function formatPrice(n, prefix = "$") {
   if (!Number.isFinite(n)) return "—";
-  const places = typeof decimals === "number" ? decimals : n < 1 ? 4 : prefixDigits(prefix);
-  return `${prefix}${n.toFixed(places)}`;
+  return `${prefix}${n.toFixed(n < 1 ? 4 : prefixDigits(prefix))}`;
 }
 
 /** Minor-unit digits for the currency a prefix names ("$" 2, "JPY " 0); 2 when bare. */
@@ -40,10 +39,10 @@ export function currencyPrefix(currency) {
   return currency === "USD" ? "$" : `${currency} `;
 }
 
-export function formatPercent(n, decimals = 2) {
+export function formatPercent(n) {
   if (!Number.isFinite(n)) return "—";
   const sign = n > 0 ? "+" : n < 0 ? "−" : "";
-  return `${sign}${Math.abs(n).toFixed(decimals)}%`;
+  return `${sign}${Math.abs(n).toFixed(2)}%`;
 }
 
 /** Percent change, or null when the base is zero or negative and a percent would mislead. */
@@ -78,6 +77,12 @@ export function formatDateShort(value) {
     day: "numeric",
     timeZone: calendarTimeZone(value),
   });
+}
+
+/** Chart time of a bar in epoch seconds; a bar with only a date sits at its UTC midnight. */
+export function barTime(bar) {
+  if (Number.isFinite(bar.timestamp)) return bar.timestamp;
+  return Date.parse(`${String(bar.date ?? "").slice(0, 10)}T00:00:00.000Z`) / 1000;
 }
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

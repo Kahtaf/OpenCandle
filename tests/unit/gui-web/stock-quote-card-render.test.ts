@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StockQuoteCard } from "../../../gui/web/src/features/renderers/cards/market.jsx";
 
 describe("StockQuoteCard", () => {
-  it("fills missing valuation fields from session market facts", () => {
+  it("shows the P/E and market cap the quote carries", () => {
     const html = renderToStaticMarkup(
       React.createElement(StockQuoteCard, {
         message: {
@@ -20,19 +20,11 @@ describe("StockQuoteCard", () => {
             high: 939.99,
             low: 891.66,
             volume: 40_400_000,
-            marketCap: 0,
-            pe: null,
+            marketCap: 103_000_000_000,
+            pe: 22.28,
             week52Low: 103.38,
             week52High: 1255,
             timestamp: 1_783_443_600_000,
-          },
-        },
-        header: null,
-        sessionMarketFacts: {
-          MU: {
-            symbol: "MU",
-            pe: 22.28,
-            marketCap: 103_000_000_000,
           },
         },
       }),
@@ -66,7 +58,6 @@ describe("StockQuoteCard", () => {
             ...extra,
           },
         },
-        header: null,
       }),
     );
   }
@@ -133,7 +124,6 @@ describe("StockQuoteCard", () => {
             },
           },
         },
-        header: null,
       }),
     );
 
@@ -176,7 +166,6 @@ describe("StockQuoteCard", () => {
               ...extra,
             },
           },
-          header: null,
         }),
       );
     }

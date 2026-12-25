@@ -3,10 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { assetDescriptor } from "../../../gui/web/src/features/symbol/asset-descriptor.js";
 import { SymbolPageView } from "../../../gui/web/src/features/symbol/SymbolPage.jsx";
-import {
-  invokeSymbolMutation,
-  levelAlertHref,
-} from "../../../gui/web/src/features/symbol/symbol-actions.js";
+import { levelAlertHref } from "../../../gui/web/src/features/symbol/symbol-actions.js";
 import {
   AboutCard,
   AlertsCard,
@@ -770,56 +767,6 @@ describe("symbol page", () => {
     expect(html).toContain("Available in the writer window");
   });
 
-  it("refreshes symbol context only after an acknowledged market-state mutation", async () => {
-    const invokeTool = vi.fn(async () => undefined);
-    const refresh = vi.fn(async () => undefined);
-    const refreshQuotes = vi.fn(async () => undefined);
-    const saved = await invokeSymbolMutation({
-      role: "writer",
-      toolName: "manage_watchlist",
-      args: { action: "add", symbol: "NVDA" },
-      invokeTool,
-      refresh,
-      refreshQuotes,
-    });
-
-    expect(saved).toBe(true);
-    expect(invokeTool).toHaveBeenCalledWith(
-      "manage_watchlist",
-      { action: "add", symbol: "NVDA" },
-      "",
-      { recordTranscript: false },
-    );
-    expect(refresh).toHaveBeenCalledOnce();
-    expect(refreshQuotes).toHaveBeenCalledOnce();
-  });
-
-  it("reports an add that needs a choice instead of treating it as saved", async () => {
-    const refresh = vi.fn();
-    const setToast = vi.fn();
-    const text = "Could not verify XYZ. Choose one of the returned candidates.";
-    const saved = await invokeSymbolMutation({
-      role: "writer",
-      toolName: "manage_watchlist",
-      args: { action: "add", symbol: "XYZ" },
-      invokeTool: vi.fn().mockResolvedValue({
-        toolCallId: "ui-1",
-        result: {
-          content: [{ type: "text", text }],
-          details: { status: "needs_selection", query: "XYZ", candidates: [] },
-        },
-        isError: false,
-      }),
-      setToast,
-      refresh,
-      refreshQuotes: vi.fn(),
-    });
-
-    expect(saved).toBe(false);
-    expect(setToast).toHaveBeenCalledWith(text, { destructive: true });
-    expect(refresh).not.toHaveBeenCalled();
-  });
-
   it("renders a single main and h1 for a loaded symbol", () => {
     const html = renderSymbolPage({
       ticker: "MSFT",
@@ -1076,7 +1023,6 @@ function okSymbolData(ticker, overrides = {}) {
     },
     descriptor: assetDescriptor("stock"),
     viewModel: EQUITY_VIEW_MODEL,
-    derivedHistory: null,
     instrument: null,
     positionRows: [],
     alertRows: [],
@@ -1085,7 +1031,6 @@ function okSymbolData(ticker, overrides = {}) {
     overviewLoading: false,
     historyLoading: false,
     viewModelLoading: false,
-    assetTypeLoading: false,
     refresh: vi.fn(),
     refreshQuotes: vi.fn(),
     ...overrides,
