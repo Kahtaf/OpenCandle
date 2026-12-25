@@ -8,11 +8,18 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+  isFileScope,
+  isMissingFileError,
+  mergeSessionActionStores,
+  readSessionActionStore,
+  sessionActionStorePath,
+  writeSessionActionStore,
+} from "./session-action-store.js";
 
 export type ProcessKind = "tui" | "gui";
 
@@ -29,9 +36,12 @@ export interface WriterLock {
   recoveryState?: "ambiguous" | "live";
 }
 
-export interface AcquireOptions {
+interface LockHolder {
   pid?: number;
   ownerId?: string;
+}
+
+export interface AcquireOptions extends LockHolder {
   coordinatorEndpoint?: string;
   coordinatorSecret?: string;
   staleGraceMs?: number;
@@ -50,7 +60,6 @@ export interface SessionLockScopeSource {
 const DEFAULT_STALE_GRACE_MS = 15_000;
 const WRITER_LOCK_PROTOCOL_VERSION = 1;
 const PROCESS_STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
-const PENDING_SESSION_ACTION_TTL_MS = 2 * 60 * 1000;
 
 export async function acquireWriterLock(
   scopePath: string,
@@ -58,7 +67,8 @@ export async function acquireWriterLock(
   options: AcquireOptions = {},
 ): Promise<AcquireResult> {
   mkdirSync(dirname(lockPath(scopePath)), { recursive: true });
-  const identity = lockIdentity(options);
+  const { pid, ownerId } = ownerIdentity(options);
+  const { coordinatorEndpoint, coordinatorSecret } = options;
   const staleGraceMs = options.staleGraceMs ?? DEFAULT_STALE_GRACE_MS;
   const pidAlive = options.isPidAlive ?? isCoordinatorOwnerAlive;
   const now = options.now ?? (() => new Date());
@@ -67,17 +77,15 @@ export async function acquireWriterLock(
   const buildLock = (): WriterLock => {
     const timestamp = now().toISOString();
     return {
-      pid: identity.pid,
+      pid,
       processKind,
       acquiredAt: timestamp,
       lastHeartbeat: timestamp,
       protocolVersion: WRITER_LOCK_PROTOCOL_VERSION,
       scope: scopePath,
-      ...(identity.ownerId ? { ownerId: identity.ownerId } : {}),
-      ...(identity.coordinatorEndpoint
-        ? { coordinatorEndpoint: identity.coordinatorEndpoint }
-        : {}),
-      ...(identity.coordinatorSecret ? { coordinatorSecret: identity.coordinatorSecret } : {}),
+      ...(ownerId ? { ownerId } : {}),
+      ...(coordinatorEndpoint ? { coordinatorEndpoint } : {}),
+      ...(coordinatorSecret ? { coordinatorSecret } : {}),
     };
   };
 
@@ -199,15 +207,11 @@ export function readWriterLock(scopePath: string): WriterLock | null {
 
 export function refreshWriterLock(
   scopePath: string,
-  holder: number | { pid?: number; ownerId?: string; now?: () => Date } = process.pid,
+  holder: LockHolder & { now?: () => Date } = {},
 ): void {
-  const identity =
-    typeof holder === "number"
-      ? { pid: holder, ownerId: holder === process.pid ? defaultOwnerId(holder) : undefined }
-      : { pid: holder.pid ?? process.pid, ownerId: holder.ownerId, now: holder.now };
   const lock = readWriterLock(scopePath);
-  if (!lock || !isSameLockOwner(lock, identity)) return;
-  const refreshed = { ...lock, lastHeartbeat: (identity.now?.() ?? new Date()).toISOString() };
+  if (!lock || !isSameLockOwner(lock, ownerIdentity(holder))) return;
+  const refreshed = { ...lock, lastHeartbeat: (holder.now?.() ?? new Date()).toISOString() };
   // Replace the file whole: a write that fails halfway, such as on a full disk,
   // would empty the lock and let another process take the session.
   const tempPath = `${lockPath(scopePath)}.${process.pid}.tmp`;
@@ -220,16 +224,9 @@ export function refreshWriterLock(
   }
 }
 
-export function releaseWriterLock(
-  scopePath: string,
-  holder: number | { pid?: number; ownerId?: string } = process.pid,
-): void {
-  const identity =
-    typeof holder === "number"
-      ? { pid: holder, ownerId: holder === process.pid ? defaultOwnerId(holder) : undefined }
-      : { pid: holder.pid ?? process.pid, ownerId: holder.ownerId };
+export function releaseWriterLock(scopePath: string, holder: LockHolder = {}): void {
   const lock = readWriterLock(scopePath);
-  if (!lock || !isSameLockOwner(lock, identity)) return;
+  if (!lock || !isSameLockOwner(lock, ownerIdentity(holder))) return;
   try {
     unlinkSync(lockPath(scopePath));
   } catch {
@@ -244,14 +241,10 @@ export function writerLockScopeForSession(sessionManager: SessionLockScopeSource
 export function migrateWriterLockScope(
   fromScopePath: string,
   toScopePath: string,
-  holder: { pid?: number; ownerId?: string } = {},
+  holder: LockHolder = {},
 ): boolean {
   if (fromScopePath === toScopePath) return true;
-  const pid = holder.pid ?? process.pid;
-  const identity = {
-    pid,
-    ownerId: holder.ownerId ?? (pid === process.pid ? defaultOwnerId(pid) : undefined),
-  };
+  const identity = ownerIdentity(holder);
   const lock = readWriterLock(fromScopePath);
   if (!lock || !isSameLockOwner(lock, identity)) return false;
 
@@ -269,7 +262,7 @@ export function migrateWriterLockScope(
       } catch {
         // Best effort; destination lock is already authoritative for this owner.
       }
-      migrateAcceptedActionStore(fromScopePath, toScopePath);
+      migrateSessionActions(fromScopePath, toScopePath);
       return true;
     }
     if (destinationLock && !isSameLockOwner(destinationLock, identity)) {
@@ -289,159 +282,22 @@ export function migrateWriterLockScope(
   } catch {
     // Best effort; destination lock is now authoritative for the canonical scope.
   }
-  migrateAcceptedActionStore(fromScopePath, toScopePath);
+  migrateSessionActions(fromScopePath, toScopePath);
   return true;
 }
 
-function migrateAcceptedActionStore(fromScopePath: string, toScopePath: string): void {
-  const fromPath = acceptedActionStorePath(fromScopePath);
-  const toPath = acceptedActionStorePath(toScopePath);
-  let fromActions: AcceptedActionStore;
-  try {
-    const parsed = JSON.parse(readFileSync(fromPath, "utf8")) as {
-      acceptedActionIds?: unknown;
-      pendingActionIds?: unknown;
-      actionFingerprints?: unknown;
-    };
-    fromActions = parseAcceptedActionStore(parsed);
-  } catch (error) {
-    if (isMissingFileError(error)) return;
-    throw error;
-  }
-  let toActions: AcceptedActionStore = {
-    acceptedActionIds: [],
-    pendingActions: [],
-    actionFingerprints: {},
-  };
-  try {
-    const parsed = JSON.parse(readFileSync(toPath, "utf8")) as {
-      acceptedActionIds?: unknown;
-      pendingActionIds?: unknown;
-      actionFingerprints?: unknown;
-    };
-    toActions = parseAcceptedActionStore(parsed);
-  } catch (error) {
-    if (!isMissingFileError(error)) throw error;
-  }
-  const acceptedActionIds = [
-    ...new Set([...toActions.acceptedActionIds, ...fromActions.acceptedActionIds]),
-  ].slice(-500);
-  const pendingActionsById = new Map<string, PendingActionRecord>();
-  for (const action of [...toActions.pendingActions, ...fromActions.pendingActions]) {
-    if (!acceptedActionIds.includes(action.id)) pendingActionsById.set(action.id, action);
-  }
-  const pendingActions = [...pendingActionsById.values()].slice(-500);
-  const actionFingerprints: Record<string, string> = {};
-  for (const store of [fromActions, toActions]) {
-    for (const [id, fingerprint] of Object.entries(store.actionFingerprints)) {
-      const existing = actionFingerprints[id];
-      if (existing && existing !== fingerprint) {
-        throw new Error(`Conflicting action fingerprint while migrating ${id}`);
-      }
-      actionFingerprints[id] = fingerprint;
-    }
-  }
-  const retainedIds = new Set([...acceptedActionIds, ...pendingActions.map(({ id }) => id)]);
-  const retainedFingerprints = Object.fromEntries(
-    Object.entries(actionFingerprints).filter(([id]) => retainedIds.has(id)),
-  );
-  mkdirSync(dirname(toPath), { recursive: true });
-  writeFileSync(
-    toPath,
-    JSON.stringify(
-      {
-        acceptedActionIds,
-        pendingActionIds: pendingActions.map((action) => ({
-          id: action.id,
-          pendingAtMs: action.pendingAtMs,
-          ...(action.durable ? { durable: true } : {}),
-        })),
-        actionFingerprints: retainedFingerprints,
-      },
-      null,
-      2,
-    ),
-    {
-      mode: 0o600,
-    },
-  );
+function migrateSessionActions(fromScopePath: string, toScopePath: string): void {
+  const fromPath = sessionActionStorePath(fromScopePath);
+  const toPath = sessionActionStorePath(toScopePath);
+  const from = readSessionActionStore(fromPath);
+  if (!from) return;
+  const to = readSessionActionStore(toPath);
+  writeSessionActionStore(toPath, to ? mergeSessionActionStores(to, from) : from);
   try {
     unlinkSync(fromPath);
   } catch {
     // Best effort; destination store now contains the merged accepted action ids.
   }
-}
-
-interface PendingActionRecord {
-  id: string;
-  pendingAtMs: number;
-  durable?: boolean;
-}
-
-interface AcceptedActionStore {
-  acceptedActionIds: string[];
-  pendingActions: PendingActionRecord[];
-  actionFingerprints: Record<string, string>;
-}
-
-function parseAcceptedActionStore(parsed: {
-  acceptedActionIds?: unknown;
-  pendingActionIds?: unknown;
-  actionFingerprints?: unknown;
-}): AcceptedActionStore {
-  const acceptedActionIds = Array.isArray(parsed.acceptedActionIds)
-    ? parsed.acceptedActionIds.filter((id): id is string => typeof id === "string")
-    : [];
-  const pending = parsePendingActionRecords(parsed.pendingActionIds);
-  const actionFingerprints =
-    parsed.actionFingerprints &&
-    typeof parsed.actionFingerprints === "object" &&
-    !Array.isArray(parsed.actionFingerprints)
-      ? Object.fromEntries(
-          Object.entries(parsed.actionFingerprints).filter(
-            (entry): entry is [string, string] => typeof entry[1] === "string",
-          ),
-        )
-      : {};
-  return {
-    acceptedActionIds,
-    pendingActions: pending.activeRecords,
-    actionFingerprints,
-  };
-}
-
-function parsePendingActionRecords(value: unknown): {
-  activeRecords: PendingActionRecord[];
-} {
-  if (!Array.isArray(value)) return { activeRecords: [] };
-  const now = Date.now();
-  const activeRecords: PendingActionRecord[] = [];
-  for (const entry of value) {
-    const record = (() => {
-      if (!entry || typeof entry !== "object") return null;
-      const pending = entry as { id?: unknown; pendingAtMs?: unknown; durable?: unknown };
-      if (typeof pending.id !== "string" || typeof pending.pendingAtMs !== "number") return null;
-      return {
-        id: pending.id,
-        pendingAtMs: pending.pendingAtMs,
-        ...(pending.durable === true ? { durable: true } : {}),
-      };
-    })();
-    if (!record) continue;
-    if (record.durable || now - record.pendingAtMs <= PENDING_SESSION_ACTION_TTL_MS) {
-      activeRecords.push(record);
-    }
-  }
-  return { activeRecords };
-}
-
-function isMissingFileError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "ENOENT"
-  );
 }
 
 /**
@@ -527,20 +383,12 @@ function isSameLockOwner(lock: WriterLock, identity: { pid: number; ownerId?: st
   return !identity.ownerId;
 }
 
-function lockIdentity(options: AcquireOptions): {
-  pid: number;
-  ownerId?: string;
-  coordinatorEndpoint?: string;
-  coordinatorSecret?: string;
-} {
-  const pid = options.pid ?? process.pid;
-  const ownerId =
-    options.ownerId === undefined && pid === process.pid ? defaultOwnerId(pid) : options.ownerId;
+/** A holder's identity; this process gets its own default owner id. */
+function ownerIdentity(holder: LockHolder): { pid: number; ownerId?: string } {
+  const pid = holder.pid ?? process.pid;
   return {
     pid,
-    ...(ownerId ? { ownerId } : {}),
-    ...(options.coordinatorEndpoint ? { coordinatorEndpoint: options.coordinatorEndpoint } : {}),
-    ...(options.coordinatorSecret ? { coordinatorSecret: options.coordinatorSecret } : {}),
+    ownerId: holder.ownerId ?? (pid === process.pid ? defaultOwnerId(pid) : undefined),
   };
 }
 
@@ -550,21 +398,6 @@ function defaultOwnerId(pid: number): string {
 
 function lockPath(scopePath: string): string {
   return isFileScope(scopePath) ? `${scopePath}.writer.lock` : join(scopePath, "writer.lock");
-}
-
-function acceptedActionStorePath(scopePath: string): string {
-  return isFileScope(scopePath)
-    ? `${scopePath}.accepted-actions.json`
-    : join(scopePath, "accepted-actions.json");
-}
-
-function isFileScope(scopePath: string): boolean {
-  if (scopePath.endsWith(".jsonl")) return true;
-  try {
-    return statSync(scopePath).isFile();
-  } catch {
-    return false;
-  }
 }
 
 function sleep(ms: number): Promise<void> {

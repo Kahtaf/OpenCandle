@@ -704,7 +704,7 @@ describe("GUI session actions", () => {
       expect(existsSync(targetFile)).toBe(true);
 
       admitted = false;
-      releaseWriterLock(targetFile, process.ppid);
+      releaseWriterLock(targetFile, { pid: process.ppid });
       await controller.handleDeleteSession({ send: vi.fn() }, targetFile);
       expect(existsSync(targetFile)).toBe(false);
     } finally {

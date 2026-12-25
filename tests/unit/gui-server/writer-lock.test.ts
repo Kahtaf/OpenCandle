@@ -46,7 +46,7 @@ describe("writer lock", () => {
       });
       expect(follower.role).toBe("follower");
 
-      releaseWriterLock(dir, process.pid);
+      releaseWriterLock(dir);
       expect(readWriterLock(dir)).toBeNull();
     } finally {
       await rm(dir, { recursive: true, force: true });
