@@ -12,12 +12,11 @@ import {
   initTheme,
   ModelRegistry,
   ModelRuntime,
+  SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { loadEnv } from "./config.js";
-import { handleDoctorCommand } from "./doctor/cli-command.js";
 import { createOpenCandleSession } from "./pi/session.js";
-import { continueOpenCandleSession } from "./pi/session-storage.js";
 import {
   acquireWriterLock,
   migrateWriterLockScope,
@@ -123,55 +122,36 @@ async function handlePackageCommand(
 async function handleGuiCommand(args: string[], cwd: string): Promise<boolean> {
   if (args[0] !== "gui") return false;
 
-  const compiledServerPath = resolve(packageRoot, "dist/gui/server/server.js");
-  const sourceServerPath = resolve(packageRoot, "gui/server/server.ts");
-  const commandArgs = existsSync(compiledServerPath)
-    ? [compiledServerPath, ...args.slice(1)]
-    : [require.resolve("tsx/cli"), sourceServerPath, ...args.slice(1)];
-  const child = spawn(process.execPath, commandArgs, {
-    cwd,
-    env: process.env,
-    stdio: "inherit",
-  });
-
-  const exitCode = await new Promise<number>((resolveExit) => {
-    child.on("close", (code, signal) => {
-      if (signal) {
-        resolveExit(1);
-      } else {
-        resolveExit(code ?? 0);
-      }
-    });
-  });
-  process.exitCode = exitCode;
+  await runPackagedScript(args.slice(1), cwd, "dist/gui/server/server.js", "gui/server/server.ts");
   return true;
 }
 
 async function handleMonitorCommand(args: string[], cwd: string): Promise<boolean> {
   if (args[0] !== "monitor") return false;
 
-  const compiledMonitorPath = resolve(packageRoot, "dist/monitor.js");
-  const sourceMonitorPath = resolve(packageRoot, "src/monitor.ts");
-  const commandArgs = existsSync(compiledMonitorPath)
-    ? [compiledMonitorPath, ...args.slice(1)]
-    : [require.resolve("tsx/cli"), sourceMonitorPath, ...args.slice(1)];
-  const child = spawn(process.execPath, commandArgs, {
+  await runPackagedScript(args.slice(1), cwd, "dist/monitor.js", "src/monitor.ts");
+  return true;
+}
+
+/** Runs the compiled script when it was built, else its TypeScript source, and adopts its exit code. */
+async function runPackagedScript(
+  args: string[],
+  cwd: string,
+  compiled: string,
+  source: string,
+): Promise<void> {
+  const compiledPath = resolve(packageRoot, compiled);
+  const scriptArgs = existsSync(compiledPath)
+    ? [compiledPath]
+    : [require.resolve("tsx/cli"), resolve(packageRoot, source)];
+  const child = spawn(process.execPath, [...scriptArgs, ...args], {
     cwd,
     env: process.env,
     stdio: "inherit",
   });
-
-  const exitCode = await new Promise<number>((resolveExit) => {
-    child.on("close", (code, signal) => {
-      if (signal) {
-        resolveExit(1);
-      } else {
-        resolveExit(code ?? 0);
-      }
-    });
+  process.exitCode = await new Promise<number>((resolveExit) => {
+    child.on("close", (code, signal) => resolveExit(signal ? 1 : (code ?? 0)));
   });
-  process.exitCode = exitCode;
-  return true;
 }
 
 async function main(): Promise<void> {
@@ -186,10 +166,6 @@ async function main(): Promise<void> {
   }
 
   if (await handleMonitorCommand(rawArgs, cwd)) {
-    return;
-  }
-
-  if (await handleDoctorCommand(rawArgs, cwd, agentDir)) {
     return;
   }
 
@@ -208,7 +184,7 @@ async function main(): Promise<void> {
 
   initTheme(settingsManager.getTheme(), true);
 
-  const sessionManager = continueOpenCandleSession(cwd);
+  const sessionManager = SessionManager.continueRecent(cwd);
   let activeSessionManager = sessionManager;
   const sessionWriterLockScope = writerLockScopeForSession(sessionManager);
   let runtime: Awaited<ReturnType<typeof createAgentSessionRuntime>> | undefined;

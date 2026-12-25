@@ -370,8 +370,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
             host: options.host,
             port: options.port,
             role: options.role,
-            reachable: true,
-            healthEndpoint: `http://${options.host}:${options.port}/health`,
           },
           modelSetup: buildModelSetupState(new ModelRegistry(session.modelRuntime), session.model),
         }),

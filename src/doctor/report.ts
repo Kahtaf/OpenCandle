@@ -60,9 +60,7 @@ export interface DoctorModelSetupState {
 export interface DoctorGuiStatusInput {
   readonly host: string;
   readonly port: number;
-  readonly role?: string;
-  readonly reachable?: boolean;
-  readonly healthEndpoint?: string;
+  readonly role: string;
 }
 
 export interface BuildDoctorReportOptions {
@@ -437,7 +435,6 @@ async function buildProviderChecks(options: BuildDoctorReportOptions): Promise<D
     const installStatus = statuses.find(
       (status) => status.providerId === provider.id && status.kind === "external-tool",
     );
-    if (installStatus?.state === "skipped") continue;
     if (installStatus?.state !== "installed") continue;
 
     if (options.includeSessions) {
@@ -447,7 +444,7 @@ async function buildProviderChecks(options: BuildDoctorReportOptions): Promise<D
         respectSkipped: true,
         commandRunner: options.commandRunner,
       });
-      checks.push(providerStatusCheck(status, "session"));
+      checks.push(providerStatusCheck(status));
     } else {
       checks.push(sessionNotCheckedCheck(provider));
     }
@@ -467,7 +464,7 @@ function providerChecksSkippedForInvalidConfig(): DoctorCheck {
   };
 }
 
-function providerStatusCheck(status: ProviderStatus, modeOverride?: "session"): DoctorCheck {
+function providerStatusCheck(status: ProviderStatus): DoctorCheck {
   const provider = getProvider(status.providerId);
   const capability = provider.tier === "hard" ? "core" : "optional";
   const metadata = {
@@ -516,7 +513,7 @@ function providerStatusCheck(status: ProviderStatus, modeOverride?: "session"): 
     };
   }
 
-  if (modeOverride === "session" || status.mode === "session") {
+  if (status.mode === "session") {
     const ok = status.state === "session_ok";
     return {
       id: `provider.${status.providerId}.session`,
@@ -576,34 +573,30 @@ function sessionNotCheckedCheck(provider: ProviderDescriptor): DoctorCheck {
 }
 
 async function buildGuiChecks(options: BuildDoctorReportOptions): Promise<DoctorCheck[]> {
-  if (options.gui?.reachable !== undefined || options.gui?.role) {
-    const role = options.gui.role ?? "unknown";
-    const reachable = options.gui.reachable ?? true;
+  if (options.gui) {
+    const { role } = options.gui;
     return [
       {
         id: "gui.server",
         label: "GUI server",
-        status: reachable ? (role === "follower" ? "warn" : "pass") : "skip",
+        status: role === "follower" ? "warn" : "pass",
         capability: "optional",
-        summary: reachable
-          ? role === "writer"
+        summary:
+          role === "writer"
             ? "GUI server is running and can run sessions"
-            : `GUI server is ${role}`
-          : "GUI server is not running",
+            : `GUI server is ${role}`,
         remediation:
           role === "follower"
             ? "Open the writer GUI process to perform setup mutations."
-            : reachable
-              ? undefined
-              : "Run `opencandle gui` to start the browser workbench.",
+            : undefined,
         metadata: { ...options.gui },
       },
     ];
   }
 
-  const host = options.gui?.host ?? process.env.OPENCANDLE_GUI_HOST ?? "127.0.0.1";
-  const port = options.gui?.port ?? Number(process.env.OPENCANDLE_GUI_PORT ?? 14567);
-  const endpoint = options.gui?.healthEndpoint ?? `http://${host}:${port}/health`;
+  const host = process.env.OPENCANDLE_GUI_HOST ?? "127.0.0.1";
+  const port = Number(process.env.OPENCANDLE_GUI_PORT ?? 14567);
+  const endpoint = `http://${host}:${port}/health`;
   try {
     const response = await (options.fetchImpl ?? fetch)(endpoint, {
       signal: AbortSignal.timeout(1_500),

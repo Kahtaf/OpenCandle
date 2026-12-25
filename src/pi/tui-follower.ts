@@ -157,10 +157,6 @@ function followerEntryText(entry: unknown): string {
     const text = contentText(message.content);
     return text ? `${role}: ${text}` : "";
   }
-  if (record.type === "custom") {
-    const text = contentText(record.message ?? record.text ?? record.content);
-    return text ? `system: ${text}` : "";
-  }
   return "";
 }
 
@@ -233,7 +229,6 @@ function printSseBlock(
     type?: string;
     messageId?: string;
     role?: string;
-    text?: string;
     content?: Array<{ type?: string; text?: string }>;
     output?: { content?: unknown };
     error?: { message?: string };
@@ -246,7 +241,7 @@ function printSseBlock(
   if (event.type === "message.created" && event.messageId && event.role) {
     roles.set(event.messageId, event.role);
   }
-  const text = sseEventText(event);
+  const text = contentText(event.content);
   if (event.type === "message.completed" && text) {
     const role = event.role ?? roles.get(event.messageId ?? "");
     process.stdout.write(role ? `${role}: ${text}\n` : `${text}\n`);
@@ -256,14 +251,6 @@ function printSseBlock(
   } else if (event.type === "run.failed") {
     process.stderr.write(`${event.error?.message || "Run failed"}\n`);
   }
-}
-
-function sseEventText(event: {
-  text?: string;
-  content?: Array<{ type?: string; text?: string }>;
-}): string {
-  if (event.text) return event.text;
-  return contentText(event.content);
 }
 
 function contentText(content: unknown): string {
