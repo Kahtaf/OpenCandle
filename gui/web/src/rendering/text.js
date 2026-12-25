@@ -28,9 +28,10 @@ export function renderRichText(markdown, options = {}) {
   const pushListItem = (tag, item, indent, start) => {
     flushParagraph();
     // Lists are not nested, so a numbered list at another depth is its own list;
-    // otherwise its items would renumber the outer ones. A "1." after a higher
-    // number starts the next list; a list may also repeat "1." for every item.
-    const restarts = start === 1 && list?.last > 1;
+    // otherwise its items would renumber the outer ones. Within a depth, a number
+    // out of sequence also starts a list, because the browser counts items itself
+    // and would show another number. A list may repeat "1." for every item.
+    const restarts = tag === "ol" && list?.last !== start - 1 && !(start === 1 && list?.last === 1);
     if (list?.tag !== tag || (tag === "ol" && list.indent !== indent) || restarts) {
       flushList();
       list = { tag, start, items: [] };
@@ -110,8 +111,8 @@ export function renderRichText(markdown, options = {}) {
     }
     // In the middle of a paragraph, a number starts an item only when it is "1."
     // or follows an earlier item's number, so a wrapped sentence that begins a
-    // line with "2025." stays prose.
-    const numbered = line.match(/^(\d{1,9})[.)]\s+(.+)$/);
+    // line with "12." stays prose. Four digits are a year, never an item.
+    const numbered = line.match(/^(\d{1,3})[.)]\s+(.+)$/);
     const number = Number(numbered?.[1]);
     const inListItem = list && !followsBlank && indent > list.indent;
     if (

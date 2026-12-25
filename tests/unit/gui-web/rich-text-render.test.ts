@@ -93,6 +93,11 @@ describe("rich text rendering", () => {
       "1. Valuation\n2. Growth\n\n1. Rates\n2. Demand",
       "<ol><li>Valuation</li><li>Growth</li></ol><ol><li>Rates</li><li>Demand</li></ol>",
     ],
+    [
+      "a skipped number, without renumbering the item",
+      "1. Valuation\n2. Growth\n\n5. Rates\n6. Demand",
+      '<ol><li>Valuation</li><li>Growth</li></ol><ol start="5"><li>Rates</li><li>Demand</li></ol>',
+    ],
   ])("renders numbered lists: %s", (_case, markdown, html) => {
     expect(renderRichText(markdown)).toBe(html);
   });
@@ -114,6 +119,9 @@ describe("rich text rendering", () => {
       renderRichText("1. Growth\n2. Debt\n\n## Outlook\nMargins rise in Q\n3. It holds."),
     ).toBe(
       "<ol><li>Growth</li><li>Debt</li></ol><h3>Outlook</h3><p>Margins rise in Q 3. It holds.</p>",
+    );
+    expect(renderRichText("1. Growth\n2. Debt\n\n2025. It fell sharply.")).toBe(
+      "<ol><li>Growth</li><li>Debt</li></ol><p>2025. It fell sharply.</p>",
     );
     expect(renderRichText("1.5 times sales")).toBe("<p>1.5 times sales</p>");
   });
