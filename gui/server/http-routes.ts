@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { type AgentSession, ModelRegistry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { buildDoctorReport } from "../../src/doctor/report.js";
+import { readJsonBody, writeJson } from "../../src/infra/http-json.js";
 import { asRecord } from "../../src/infra/untyped-values.js";
 import { MarketStateService } from "../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../src/memory/sqlite.js";
@@ -1589,11 +1590,6 @@ async function readStaticFile(path: string, options: GuiHttpRouteOptions): Promi
   return readFile(path).catch(() => null);
 }
 
-function writeJson(res: ServerResponse, value: unknown, status = 200): void {
-  res.writeHead(status, { "content-type": "application/json" });
-  res.end(JSON.stringify(value));
-}
-
 function allowTrustedGuiRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1646,15 +1642,6 @@ function privateGuiHeaders(
 
 function writeSse(res: ServerResponse, event: ChatEvent): void {
   res.write(`data: ${JSON.stringify(event)}\n\n`);
-}
-
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  if (chunks.length === 0) return {};
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
 function contentType(path: string): string {

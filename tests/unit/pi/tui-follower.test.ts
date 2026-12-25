@@ -62,6 +62,7 @@ describe("follower terminal", () => {
       getSession: () =>
         ({
           isStreaming: false,
+          subscribe: () => () => {},
           pendingMessageCount: 0,
           prompt: async (prompt: string) => {
             owner.appendMessage({ role: "user", content: prompt, timestamp: 2 });
@@ -102,6 +103,7 @@ describe("follower terminal", () => {
       getSession: () =>
         ({
           isStreaming: false,
+          subscribe: () => () => {},
           pendingMessageCount: 0,
           prompt: async (prompt: string) => {
             owner.appendMessage({ role: "user", content: prompt, timestamp: 2 });
