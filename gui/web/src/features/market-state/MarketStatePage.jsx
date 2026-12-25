@@ -78,7 +78,7 @@ const UNSUPPORTED_MUTATION_FALLBACK_MESSAGE =
   "Market-state mutations require acknowledged tool invocation support. Reconnect the GUI and try again.";
 
 /** Why a mutation saved nothing and is waiting for a choice, or null when it was saved. */
-export function mutationNeedsInputMessage(response) {
+function mutationNeedsInputMessage(response) {
   const acknowledged = response?.result ?? response;
   const payload = acknowledged?.result?.content ? acknowledged.result : acknowledged;
   if (!toolOutcomeNeedsInput(payload)) return null;

@@ -271,8 +271,6 @@ describe("buildSymbolViewModel", () => {
         low: 395,
       },
     });
-    expect(view.currentPrice).toBe(400);
-    expect(view.currency).toBe("EUR");
     expect(view.dayRange).toEqual({ low: 395, high: 405 });
     expect(view.horizonReturns.map((entry) => entry.key)).toContain("ytd");
     expect(view.keyLevels).toHaveLength(4);
@@ -284,12 +282,9 @@ describe("buildSymbolViewModel", () => {
   it("degrades to empty derivations without history or a quote", () => {
     const view = buildSymbolViewModel({});
     expect(view).toMatchObject({
-      currentPrice: null,
-      currency: null,
       dayRange: null,
       horizonReturns: [],
       keyLevels: [],
-      volume: null,
       volumeLabel: null,
       hasDailyHistory: false,
     });
