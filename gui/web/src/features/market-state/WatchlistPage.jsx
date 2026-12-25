@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "../../components/ui/table.jsx";
+import { useMediaQuery } from "../../hooks/use-media-query.js";
 import {
   formatCompactNumber,
   formatNumber,
@@ -67,21 +68,6 @@ const WIDE_INSPECTOR_QUERY = "(min-width: 1280px)";
 // detail rail already claims the width it would need, and returns above it.
 const VOLUME_COLUMN_CLASS = "hidden lg:table-cell xl:hidden min-[1400px]:table-cell";
 
-function useWideInspector() {
-  const [wide, setWide] = useState(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return false;
-    return window.matchMedia(WIDE_INSPECTOR_QUERY).matches;
-  });
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return undefined;
-    const media = window.matchMedia(WIDE_INSPECTOR_QUERY);
-    const onChange = (event) => setWide(event.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-  return wide;
-}
-
 export function WatchlistPage({
   state,
   loading = false,
@@ -103,7 +89,7 @@ export function WatchlistPage({
     watchlists.find((watchlist) => watchlist.id === activeWatchlistId) ?? watchlists[0] ?? null;
   const [selectedId, setSelectedId] = useState(null);
   const [pendingRemoval, setPendingRemoval] = useState(null);
-  const wideInspector = useWideInspector();
+  const wideInspector = useMediaQuery(WIDE_INSPECTOR_QUERY);
 
   useEffect(() => {
     if (!activeWatchlist) return;
