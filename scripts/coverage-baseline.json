@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-25T20:35:52.967Z",
+  "generatedAt": "2026-12-25T21:21:47.169Z",
   "command": "npm run test:coverage",
   "metricOrder": ["lines", "functions", "branches", "statements"],
   "surfaces": {
     "core": {
       "totals": {
-        "lines": [11910, 12672],
-        "functions": [2603, 2701],
-        "branches": [10619, 12434],
-        "statements": [13225, 14345]
+        "lines": [11955, 12717],
+        "functions": [2610, 2708],
+        "branches": [10708, 12521],
+        "statements": [13285, 14403]
       },
       "files": {
         "src/analysts/contracts.ts": [65, 65, 13, 13, 49, 51, 71, 71],
-        "src/analysts/orchestrator.ts": [36, 36, 17, 17, 10, 10, 39, 39],
+        "src/analysts/orchestrator.ts": [40, 40, 17, 17, 17, 17, 46, 46],
         "src/cli-main.ts": [84, 157, 10, 18, 33, 92, 89, 165],
         "src/cli-options.ts": [5, 8, 1, 3, 8, 12, 7, 11],
         "src/cli.ts": [10, 11, 0, 0, 3, 4, 10, 11],
@@ -77,7 +77,7 @@
         "src/pi/model-key-login-guard.ts": [26, 26, 8, 8, 11, 11, 27, 27],
         "src/pi/model-provider-catalog.ts": [16, 17, 11, 12, 19, 20, 20, 21],
         "src/pi/model-provider-metadata.ts": [3, 3, 1, 1, 2, 2, 3, 3],
-        "src/pi/opencandle-extension-core.ts": [357, 428, 46, 53, 285, 389, 391, 478],
+        "src/pi/opencandle-extension-core.ts": [362, 433, 47, 54, 289, 393, 396, 483],
         "src/pi/opencandle-extension.ts": [2, 2, 2, 2, 12, 12, 2, 2],
         "src/pi/overflow-retry.ts": [28, 29, 6, 6, 25, 27, 35, 36],
         "src/pi/session-action-dedupe.ts": [96, 101, 27, 28, 77, 93, 111, 127],
@@ -99,7 +99,7 @@
         "src/prompts/disclaimer.ts": [1, 1, 0, 0, 0, 0, 1, 1],
         "src/prompts/policy-cards.ts": [19, 21, 4, 4, 14, 18, 20, 23],
         "src/prompts/sections.ts": [9, 9, 1, 1, 5, 6, 10, 11],
-        "src/prompts/symbol-preflight.ts": [22, 22, 8, 8, 13, 19, 24, 25],
+        "src/prompts/symbol-preflight.ts": [27, 27, 6, 6, 21, 27, 32, 33],
         "src/prompts/workflow-prompts.ts": [121, 121, 14, 14, 190, 197, 127, 127],
         "src/providers/alpha-vantage.ts": [164, 166, 25, 25, 117, 141, 178, 186],
         "src/providers/coingecko.ts": [49, 49, 6, 6, 30, 32, 54, 56],
@@ -130,18 +130,18 @@
         "src/providers/yahoo-fx.ts": [48, 48, 14, 14, 27, 32, 56, 57],
         "src/routing/cost-basis-grounding.ts": [177, 177, 50, 51, 158, 166, 208, 212],
         "src/routing/defaults.ts": [10, 10, 1, 1, 4, 4, 10, 10],
-        "src/routing/entity-extractor.ts": [188, 188, 27, 27, 208, 219, 219, 220],
+        "src/routing/entity-extractor.ts": [191, 191, 29, 29, 224, 234, 223, 224],
         "src/routing/fund-symbols.ts": [4, 4, 3, 3, 4, 4, 4, 4],
-        "src/routing/horizon.ts": [26, 26, 4, 4, 29, 29, 36, 36],
+        "src/routing/horizon.ts": [23, 23, 4, 4, 25, 25, 32, 32],
         "src/routing/index.ts": [0, 0, 0, 0, 0, 0, 0, 0],
-        "src/routing/planning.ts": [99, 101, 18, 18, 131, 139, 110, 113],
+        "src/routing/planning.ts": [99, 101, 18, 18, 133, 141, 110, 113],
         "src/routing/portfolio-universe.ts": [11, 11, 2, 2, 15, 15, 16, 16],
         "src/routing/route-manifest.ts": [58, 59, 12, 12, 60, 69, 69, 71],
         "src/routing/router-llm-client.ts": [35, 36, 7, 7, 25, 28, 36, 37],
         "src/routing/router-prompt.ts": [23, 23, 14, 14, 11, 12, 27, 27],
         "src/routing/router-types.ts": [0, 0, 0, 0, 0, 0, 0, 0],
-        "src/routing/router.ts": [572, 593, 113, 113, 761, 815, 649, 678],
-        "src/routing/slot-resolver.ts": [81, 85, 4, 4, 66, 73, 98, 102],
+        "src/routing/router.ts": [583, 604, 115, 115, 795, 848, 662, 689],
+        "src/routing/slot-resolver.ts": [95, 99, 6, 6, 82, 89, 117, 121],
         "src/routing/split-grounding.ts": [43, 43, 12, 12, 28, 28, 50, 50],
         "src/routing/stateful-intent.ts": [7, 7, 1, 1, 11, 11, 8, 8],
         "src/routing/symbol-disambiguator.ts": [15, 15, 5, 5, 7, 8, 16, 16],
@@ -242,16 +242,16 @@
         "src/workflows/option-recommendation.ts": [128, 128, 46, 46, 114, 119, 153, 153],
         "src/workflows/options-screener.ts": [24, 27, 2, 2, 74, 78, 28, 33],
         "src/workflows/portfolio-builder.ts": [13, 13, 3, 3, 21, 21, 13, 13],
-        "src/workflows/portfolio-output-validation.ts": [320, 320, 100, 100, 238, 240, 381, 381],
+        "src/workflows/portfolio-output-validation.ts": [326, 326, 102, 102, 244, 246, 389, 389],
         "src/workflows/protective-put-output-validation.ts": [151, 151, 40, 40, 133, 135, 176, 176]
       }
     },
     "gui-server": {
       "totals": {
-        "lines": [1922, 2326],
-        "functions": [399, 475],
+        "lines": [1912, 2316],
+        "functions": [393, 469],
         "branches": [1524, 1996],
-        "statements": [2129, 2631]
+        "statements": [2118, 2620]
       },
       "files": {
         "gui/server/automation-heartbeat.ts": [29, 30, 8, 9, 17, 21, 32, 34],
@@ -263,7 +263,7 @@
         "gui/server/invoke-tool.ts": [114, 125, 20, 20, 112, 143, 125, 142],
         "gui/server/local-session-coordinator.ts": [39, 39, 8, 8, 20, 21, 42, 42],
         "gui/server/market-indices-snapshot-store.ts": [30, 30, 11, 11, 18, 20, 36, 36],
-        "gui/server/market-state-api.ts": [96, 97, 28, 29, 64, 73, 108, 113],
+        "gui/server/market-state-api.ts": [86, 87, 22, 23, 64, 73, 97, 102],
         "gui/server/model-setup.ts": [174, 191, 41, 43, 109, 146, 184, 212],
         "gui/server/preferences-api.ts": [21, 21, 8, 8, 9, 10, 23, 23],
         "gui/server/private-api-access.ts": [23, 25, 5, 5, 30, 34, 29, 31],
@@ -289,10 +289,10 @@
     },
     "gui-shared": {
       "totals": {
-        "lines": [538, 565],
-        "functions": [117, 121],
+        "lines": [548, 575],
+        "functions": [124, 128],
         "branches": [448, 525],
-        "statements": [607, 649]
+        "statements": [618, 660]
       },
       "files": {
         "gui/shared/ask-user-bridge.ts": [39, 39, 14, 14, 18, 20, 47, 47],
@@ -306,6 +306,7 @@
         "gui/shared/live-chat-event-adapter.ts": [91, 94, 16, 16, 72, 80, 100, 105],
         "gui/shared/market-data.ts": [25, 26, 7, 7, 20, 24, 32, 35],
         "gui/shared/market-quote-snapshot.ts": [58, 58, 27, 27, 48, 52, 67, 67],
+        "gui/shared/market-state-snapshot.ts": [10, 10, 7, 7, 0, 0, 11, 11],
         "gui/shared/ticker-line.ts": [94, 110, 13, 16, 87, 108, 106, 126],
         "gui/shared/tool-argument-validation.ts": [4, 4, 2, 2, 4, 6, 5, 5],
         "gui/shared/tool-output.ts": [8, 8, 3, 3, 21, 26, 8, 8]
@@ -313,10 +314,10 @@
     },
     "gui-web": {
       "totals": {
-        "lines": [5648, 6834],
-        "functions": [1657, 2089],
-        "branches": [5929, 8391],
-        "statements": [6308, 7898]
+        "lines": [5500, 6557],
+        "functions": [1632, 2027],
+        "branches": [5726, 7906],
+        "statements": [6157, 7580]
       },
       "files": {
         "gui/web/src/App.jsx": [184, 258, 38, 70, 144, 205, 209, 296],
@@ -371,15 +372,14 @@
         "gui/web/src/components/ui/typed-confirm-dialog.jsx": [9, 9, 5, 5, 8, 10, 9, 9],
         "gui/web/src/components/ui/typed-confirm-word.js": [1, 1, 0, 0, 0, 0, 1, 1],
         "gui/web/src/components/ui/use-toast.jsx": [13, 33, 3, 12, 1, 13, 14, 37],
-        "gui/web/src/features/catalog/CatalogOverlay.jsx": [40, 192, 18, 76, 35, 184, 48, 220],
-        "gui/web/src/features/catalog/field-renderer.jsx": [8, 17, 3, 4, 8, 25, 9, 19],
+        "gui/web/src/features/catalog/CatalogOverlay.jsx": [40, 180, 18, 74, 35, 167, 48, 209],
+        "gui/web/src/features/catalog/field-renderer.jsx": [5, 13, 2, 3, 7, 18, 6, 14],
         "gui/web/src/features/catalog/field-utils.js": [9, 20, 1, 2, 6, 23, 10, 23],
-        "gui/web/src/features/catalog/form-presets.js": [5, 5, 0, 0, 0, 0, 5, 5],
-        "gui/web/src/features/catalog/form-primitives.jsx": [36, 130, 13, 54, 48, 164, 38, 154],
+        "gui/web/src/features/catalog/form-primitives.jsx": [36, 84, 13, 37, 48, 111, 38, 96],
         "gui/web/src/features/catalog/schema-form.js": [57, 60, 16, 16, 94, 110, 66, 69],
         "gui/web/src/features/catalog/tool-form-overrides.js": [2, 2, 0, 0, 0, 0, 2, 2],
         "gui/web/src/features/catalog/workflow-schemas.js": [13, 27, 5, 9, 16, 61, 14, 38],
-        "gui/web/src/features/chat/ChatPanel.jsx": [300, 372, 75, 92, 313, 421, 338, 431],
+        "gui/web/src/features/chat/ChatPanel.jsx": [299, 371, 75, 92, 312, 419, 337, 429],
         "gui/web/src/features/chat/ask-user-placement.js": [31, 31, 3, 3, 30, 32, 39, 39],
         "gui/web/src/features/chat/attach-menu.jsx": [11, 23, 7, 13, 11, 17, 12, 24],
         "gui/web/src/features/chat/attachments.js": [48, 50, 14, 14, 40, 63, 55, 60],
@@ -390,7 +390,7 @@
         "gui/web/src/features/chat/model-selector.jsx": [53, 55, 12, 14, 64, 73, 60, 63],
         "gui/web/src/features/chat/optimistic-user-message.js": [7, 7, 1, 1, 9, 11, 7, 8],
         "gui/web/src/features/chat/run-sources.js": [25, 34, 4, 10, 28, 74, 26, 38],
-        "gui/web/src/features/chat/session-market-facts.js": [53, 62, 13, 13, 61, 80, 60, 74],
+        "gui/web/src/features/chat/session-market-facts.js": [53, 62, 13, 13, 57, 80, 58, 74],
         "gui/web/src/features/chat/steps-card.jsx": [25, 28, 8, 10, 45, 69, 30, 37],
         "gui/web/src/features/chat/thinking-text.js": [9, 9, 2, 2, 3, 4, 10, 10],
         "gui/web/src/features/chat/tool-drawer-context.jsx": [27, 27, 8, 8, 26, 33, 31, 36],
@@ -398,33 +398,33 @@
         "gui/web/src/features/chat/tool-run-grouper.js": [67, 71, 15, 16, 69, 89, 79, 85],
         "gui/web/src/features/chat/use-symbol-resolution.js": [19, 20, 5, 6, 8, 12, 19, 22],
         "gui/web/src/features/chat/watchlist-options.js": [22, 22, 7, 7, 24, 26, 24, 24],
-        "gui/web/src/features/diagnostics/DiagnosticsPage.jsx": [47, 63, 15, 19, 74, 94, 56, 73],
+        "gui/web/src/features/diagnostics/DiagnosticsPage.jsx": [46, 62, 14, 18, 74, 94, 55, 72],
         "gui/web/src/features/home/AlertsCard.jsx": [11, 13, 4, 4, 16, 19, 11, 13],
         "gui/web/src/features/home/HomeDashboard.jsx": [12, 13, 3, 4, 26, 28, 12, 13],
-        "gui/web/src/features/home/IndicesStrip.jsx": [16, 16, 8, 8, 18, 21, 20, 21],
+        "gui/web/src/features/home/IndicesStrip.jsx": [14, 14, 7, 7, 14, 15, 18, 18],
         "gui/web/src/features/home/MarketStateAffordanceCard.jsx": [5, 5, 1, 1, 1, 2, 5, 6],
-        "gui/web/src/features/home/PortfolioSummaryStrip.jsx": [52, 52, 11, 11, 84, 90, 55, 55],
+        "gui/web/src/features/home/PortfolioSummaryStrip.jsx": [37, 37, 11, 11, 74, 78, 40, 40],
         "gui/web/src/features/home/WatchlistMovers.jsx": [18, 18, 7, 7, 18, 18, 20, 20],
         "gui/web/src/features/home/home-view-model.js": [11, 11, 3, 3, 13, 13, 14, 14],
         "gui/web/src/features/instruments/exchange-labels.js": [7, 7, 4, 4, 5, 7, 7, 8],
-        "gui/web/src/features/instruments/instrument-api.js": [8, 8, 2, 2, 9, 14, 9, 11],
+        "gui/web/src/features/instruments/instrument-api.js": [8, 8, 2, 2, 7, 12, 9, 11],
         "gui/web/src/features/instruments/instrument-search-helpers.js": [
-          33, 34, 11, 11, 49, 66, 38, 41
+          33, 34, 11, 11, 48, 65, 38, 41
         ],
         "gui/web/src/features/instruments/instrument-search.jsx": [9, 31, 2, 11, 16, 37, 10, 34],
         "gui/web/src/features/instruments/use-instrument-search.js": [
-          21, 24, 9, 10, 19, 28, 23, 27
+          21, 24, 9, 10, 17, 25, 23, 27
         ],
         "gui/web/src/features/layout/AppShellChrome.jsx": [5, 6, 3, 4, 2, 2, 6, 7],
         "gui/web/src/features/market-state/AlertsPage.jsx": [23, 31, 12, 19, 38, 49, 25, 33],
         "gui/web/src/features/market-state/MarketStatePage.jsx": [
-          296, 461, 71, 120, 377, 589, 318, 518
+          293, 435, 68, 117, 366, 549, 315, 483
         ],
-        "gui/web/src/features/market-state/PortfolioPage.jsx": [73, 97, 40, 56, 140, 167, 81, 110],
+        "gui/web/src/features/market-state/PortfolioPage.jsx": [70, 91, 40, 55, 137, 163, 78, 104],
         "gui/web/src/features/market-state/ReportsPage.jsx": [10, 12, 4, 6, 24, 36, 11, 13],
-        "gui/web/src/features/market-state/WatchlistPage.jsx": [67, 104, 35, 57, 119, 167, 76, 122],
+        "gui/web/src/features/market-state/WatchlistPage.jsx": [63, 97, 34, 54, 111, 155, 72, 113],
         "gui/web/src/features/market-state/alert-view-model.js": [
-          139, 168, 33, 41, 231, 328, 163, 204
+          139, 168, 33, 41, 229, 326, 163, 204
         ],
         "gui/web/src/features/market-state/format.js": [78, 78, 15, 15, 88, 91, 96, 97],
         "gui/web/src/features/market-state/portfolio-view-model.js": [
@@ -435,31 +435,29 @@
         "gui/web/src/features/market-state/report-schedule-form.jsx": [
           14, 14, 3, 3, 17, 18, 15, 16
         ],
-        "gui/web/src/features/market-state/shared.jsx": [65, 83, 27, 36, 125, 165, 70, 97],
+        "gui/web/src/features/market-state/shared.jsx": [61, 66, 23, 26, 119, 135, 68, 77],
         "gui/web/src/features/onboarding/ConnectModelPanel.jsx": [30, 30, 9, 9, 51, 55, 31, 33],
         "gui/web/src/features/onboarding/ModelSetupCard.jsx": [10, 10, 3, 3, 9, 10, 11, 12],
         "gui/web/src/features/onboarding/OnboardingCarousel.jsx": [35, 35, 10, 10, 35, 36, 39, 39],
         "gui/web/src/features/onboarding/ProviderKeyFlow.jsx": [35, 37, 13, 13, 50, 52, 39, 41],
         "gui/web/src/features/onboarding/onboarding-steps.jsx": [16, 16, 9, 9, 8, 8, 16, 16],
         "gui/web/src/features/onboarding/setup-dismissal.js": [17, 19, 3, 3, 9, 10, 19, 22],
-        "gui/web/src/features/renderers/ToolDrawerStep.jsx": [21, 28, 7, 7, 26, 58, 24, 37],
-        "gui/web/src/features/renderers/ToolResultCard.jsx": [18, 19, 3, 3, 13, 22, 18, 22],
-        "gui/web/src/features/renderers/cards/_shared.jsx": [52, 54, 14, 15, 72, 94, 55, 60],
-        "gui/web/src/features/renderers/cards/card-format.js": [50, 50, 16, 16, 56, 70, 59, 70],
-        "gui/web/src/features/renderers/cards/fundamentals.jsx": [32, 37, 8, 9, 92, 135, 35, 40],
+        "gui/web/src/features/renderers/ToolDrawerStep.jsx": [19, 26, 7, 7, 27, 56, 23, 35],
+        "gui/web/src/features/renderers/cards/_shared.jsx": [57, 58, 17, 18, 66, 76, 61, 65],
+        "gui/web/src/features/renderers/cards/card-format.js": [51, 51, 17, 17, 59, 71, 63, 72],
+        "gui/web/src/features/renderers/cards/fundamentals.jsx": [32, 37, 8, 9, 81, 121, 35, 40],
         "gui/web/src/features/renderers/cards/index.jsx": [3, 5, 2, 4, 1, 2, 3, 5],
-        "gui/web/src/features/renderers/cards/macro.jsx": [20, 27, 6, 6, 18, 43, 21, 32],
-        "gui/web/src/features/renderers/cards/market.jsx": [48, 54, 16, 17, 70, 109, 57, 63],
-        "gui/web/src/features/renderers/cards/news.jsx": [38, 52, 15, 19, 71, 203, 45, 62],
+        "gui/web/src/features/renderers/cards/macro.jsx": [17, 21, 5, 5, 16, 35, 19, 25],
+        "gui/web/src/features/renderers/cards/market.jsx": [32, 37, 10, 11, 52, 75, 41, 46],
+        "gui/web/src/features/renderers/cards/news.jsx": [38, 54, 18, 22, 57, 169, 46, 67],
         "gui/web/src/features/renderers/cards/options.jsx": [18, 21, 9, 11, 15, 32, 20, 23],
-        "gui/web/src/features/renderers/cards/portfolio.jsx": [27, 52, 11, 16, 57, 157, 30, 55],
-        "gui/web/src/features/renderers/cards/price-comparison-format.js": [1, 1, 1, 1, 0, 0, 1, 1],
+        "gui/web/src/features/renderers/cards/portfolio.jsx": [24, 43, 9, 12, 44, 103, 26, 45],
         "gui/web/src/features/renderers/cards/price-comparison.jsx": [
-          73, 75, 26, 26, 68, 91, 88, 93
+          37, 38, 16, 16, 26, 40, 42, 45
         ],
-        "gui/web/src/features/renderers/cards/technical.jsx": [77, 78, 29, 30, 53, 74, 89, 96],
-        "gui/web/src/features/renderers/tool-icon.jsx": [17, 22, 4, 5, 19, 35, 21, 32],
-        "gui/web/src/features/sessions/SessionHistory.jsx": [29, 44, 14, 18, 17, 35, 32, 52],
+        "gui/web/src/features/renderers/cards/technical.jsx": [74, 75, 27, 27, 46, 64, 86, 92],
+        "gui/web/src/features/renderers/tool-icon.jsx": [17, 22, 4, 5, 17, 32, 21, 32],
+        "gui/web/src/features/sessions/SessionHistory.jsx": [29, 44, 14, 18, 14, 31, 32, 52],
         "gui/web/src/features/sessions/route-session-state.js": [18, 18, 7, 7, 48, 50, 19, 19],
         "gui/web/src/features/sessions/session-search.js": [6, 6, 5, 5, 4, 4, 8, 8],
         "gui/web/src/features/settings/SettingsPage.jsx": [7, 7, 4, 4, 9, 10, 8, 8],
@@ -498,20 +496,21 @@
         ],
         "gui/web/src/features/settings/settings-rows.jsx": [4, 4, 4, 4, 9, 11, 4, 4],
         "gui/web/src/features/settings/use-settings-tool-invoker.js": [9, 9, 2, 2, 7, 10, 9, 10],
-        "gui/web/src/features/symbol/SymbolPage.jsx": [22, 32, 6, 12, 58, 76, 23, 34],
-        "gui/web/src/features/symbol/asset-descriptor.js": [27, 27, 8, 8, 36, 42, 30, 30],
-        "gui/web/src/features/symbol/symbol-actions.js": [15, 20, 2, 2, 9, 14, 16, 21],
+        "gui/web/src/features/symbol/SymbolPage.jsx": [32, 32, 12, 12, 63, 76, 34, 34],
+        "gui/web/src/features/symbol/asset-descriptor.js": [25, 25, 7, 7, 32, 38, 28, 28],
+        "gui/web/src/features/symbol/symbol-actions.js": [4, 4, 1, 1, 5, 6, 5, 5],
         "gui/web/src/features/symbol/symbol-prompts.js": [2, 2, 1, 1, 0, 0, 2, 2],
         "gui/web/src/features/symbol/symbol-sections.jsx": [101, 101, 40, 40, 143, 166, 115, 122],
-        "gui/web/src/features/symbol/symbol-view-model.js": [143, 144, 35, 35, 156, 168, 176, 182],
-        "gui/web/src/features/symbol/use-symbol-data.js": [66, 68, 20, 20, 47, 66, 68, 71],
+        "gui/web/src/features/symbol/symbol-view-model.js": [143, 144, 35, 35, 152, 164, 176, 182],
+        "gui/web/src/features/symbol/use-symbol-data.js": [40, 40, 16, 16, 34, 43, 40, 40],
         "gui/web/src/hooks/use-media-query.js": [8, 8, 4, 5, 2, 2, 9, 10],
         "gui/web/src/hooks/use-waiting-service-worker.js": [27, 27, 10, 10, 16, 17, 30, 30],
         "gui/web/src/hooks/useChatRun.jsx": [169, 187, 31, 37, 146, 170, 187, 211],
         "gui/web/src/hooks/useGuiConnection.jsx": [372, 424, 73, 88, 330, 440, 410, 488],
-        "gui/web/src/hooks/useInstrumentHistory.jsx": [19, 19, 4, 4, 6, 8, 19, 19],
+        "gui/web/src/hooks/useInstrumentHistory.jsx": [3, 3, 2, 2, 0, 0, 3, 3],
         "gui/web/src/hooks/useMarketIndices.jsx": [65, 65, 19, 19, 27, 32, 74, 77],
         "gui/web/src/hooks/useMarketState.jsx": [129, 130, 41, 41, 71, 84, 150, 153],
+        "gui/web/src/hooks/useRequest.jsx": [14, 14, 6, 6, 5, 6, 16, 16],
         "gui/web/src/lib/financial-format.js": [47, 47, 18, 18, 52, 58, 51, 56],
         "gui/web/src/lib/ime.js": [1, 1, 1, 1, 2, 2, 1, 1],
         "gui/web/src/lib/instrument-display.js": [2, 2, 1, 1, 2, 5, 2, 2],
@@ -534,16 +533,16 @@
     },
     "gui-hosted": {
       "totals": {
-        "lines": [2230, 2928],
-        "functions": [438, 559],
-        "branches": [1632, 2510],
-        "statements": [2370, 3234]
+        "lines": [2116, 2672],
+        "functions": [426, 526],
+        "branches": [1528, 2271],
+        "statements": [2254, 2963]
       },
       "files": {
-        "gui/hosted/runtime/browser-hosted-gui-runtime.ts": [453, 503, 99, 111, 201, 284, 475, 549],
+        "gui/hosted/runtime/browser-hosted-gui-runtime.ts": [430, 464, 95, 101, 188, 256, 451, 507],
         "gui/hosted/runtime/browser-model-runtime.ts": [6, 6, 2, 2, 2, 2, 8, 8],
-        "gui/hosted/runtime/browser-pi-session.ts": [89, 108, 19, 24, 70, 101, 97, 121],
-        "gui/hosted/runtime/hosted-market-data-api.ts": [20, 29, 6, 9, 28, 38, 21, 33],
+        "gui/hosted/runtime/browser-pi-session.ts": [81, 89, 19, 22, 65, 83, 89, 100],
+        "gui/hosted/runtime/hosted-market-data-api.ts": [19, 28, 5, 8, 28, 38, 20, 32],
         "gui/hosted/runtime/hosted-tool-composition.ts": [4, 4, 2, 2, 0, 0, 4, 4],
         "gui/hosted/runtime/node-child-process-browser.ts": [0, 7, 0, 1, 0, 0, 0, 7],
         "gui/hosted/runtime/open-url-browser.ts": [0, 1, 0, 1, 0, 0, 0, 1],
@@ -552,21 +551,21 @@
         "gui/hosted/runtime/pi-child-process-browser.ts": [0, 4, 0, 1, 0, 0, 0, 4],
         "gui/hosted/runtime/pi-coding-agent-browser.ts": [0, 0, 0, 0, 0, 0, 0, 0],
         "gui/hosted/runtime/pi-provider-catalog-browser.ts": [0, 4, 0, 4, 0, 0, 0, 4],
-        "gui/hosted/runtime/provider-relay-fetch.ts": [194, 223, 33, 36, 158, 203, 207, 241],
+        "gui/hosted/runtime/provider-relay-fetch.ts": [188, 209, 34, 36, 151, 191, 201, 228],
         "gui/hosted/runtime/request-contract.ts": [45, 74, 4, 6, 62, 116, 48, 84],
         "gui/hosted/runtime/safer-buffer-browser.ts": [0, 0, 0, 0, 0, 0, 0, 0],
-        "gui/hosted/runtime/server.ts": [86, 239, 15, 36, 55, 200, 88, 255],
+        "gui/hosted/runtime/server.ts": [85, 231, 15, 35, 54, 192, 87, 246],
         "gui/hosted/runtime/sqljs-webcontainer.ts": [0, 2, 0, 0, 0, 0, 0, 2],
         "gui/hosted/runtime/undici-browser.ts": [0, 11, 0, 7, 0, 13, 0, 13],
         "gui/hosted/src/hosted-data-actions.js": [26, 26, 6, 8, 15, 19, 30, 32],
         "gui/hosted/src/hosted-runtime-status.js": [16, 16, 2, 2, 34, 37, 21, 22],
         "gui/hosted/src/hosted-status-pill.jsx": [32, 33, 9, 10, 23, 33, 35, 38],
         "gui/hosted/src/main.jsx": [0, 8, 0, 1, 0, 6, 0, 9],
-        "gui/hosted/src/runtime/browser-data-store.js": [272, 316, 61, 67, 296, 349, 288, 348],
+        "gui/hosted/src/runtime/browser-data-store.js": [239, 281, 60, 66, 259, 308, 255, 313],
         "gui/hosted/src/runtime/browser-runtime-coordinator.js": [
-          388, 505, 75, 92, 280, 415, 414, 563
+          364, 396, 70, 79, 256, 326, 389, 445
         ],
-        "gui/hosted/src/runtime/browser-runtime-host.js": [584, 780, 101, 125, 397, 674, 617, 861],
+        "gui/hosted/src/runtime/browser-runtime-host.js": [566, 749, 99, 120, 380, 631, 599, 829],
         "gui/hosted/src/service-worker-registration.js": [15, 17, 4, 6, 11, 14, 17, 20]
       }
     },
@@ -594,13 +593,13 @@
     },
     "provider-relay": {
       "totals": {
-        "lines": [320, 345],
+        "lines": [317, 338],
         "functions": [66, 71],
-        "branches": [327, 380],
-        "statements": [348, 398]
+        "branches": [316, 366],
+        "statements": [345, 392]
       },
       "files": {
-        "workers/provider-relay/src/relay.ts": [320, 345, 66, 71, 327, 380, 348, 398],
+        "workers/provider-relay/src/relay.ts": [317, 338, 66, 71, 316, 366, 345, 392],
         "workers/provider-relay/src/worker.ts": [0, 0, 0, 0, 0, 0, 0, 0]
       }
     }
