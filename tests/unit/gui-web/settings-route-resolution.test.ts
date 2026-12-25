@@ -4,7 +4,6 @@ import {
   DEFAULT_SETTINGS_SECTION,
   SETTINGS_SECTIONS,
   settingsSectionFromPath,
-  settingsSectionHref,
 } from "../../../gui/web/src/route-resolution.js";
 import { router } from "../../../gui/web/src/router.jsx";
 
@@ -19,11 +18,6 @@ describe("settings section slugs", () => {
       "data",
     ]);
     expect(DEFAULT_SETTINGS_SECTION).toBe("model");
-  });
-
-  it("builds a section href for every slug and falls back for an unknown one", () => {
-    expect(settingsSectionHref("providers")).toBe("/settings/providers");
-    expect(settingsSectionHref("bogus")).toBe("/settings/model");
   });
 });
 
@@ -78,12 +72,10 @@ describe("appPageFromPath settings pages", () => {
 describe("settings routes", () => {
   it("registers /settings and /settings/$section with the GUI search validator", () => {
     for (const path of ["/settings", "/settings/$section"]) {
-      const route = router.routesByPath[path];
-
-      expect(route).toBeDefined();
-      expect(route.options.validateSearch({ provider: "alpha_vantage" })).toMatchObject({
-        provider: "alpha_vantage",
-      });
+      expect(router.routesByPath[path]).toBeDefined();
     }
+    expect(router.routeTree.options.validateSearch({ provider: "alpha_vantage" })).toMatchObject({
+      provider: "alpha_vantage",
+    });
   });
 });

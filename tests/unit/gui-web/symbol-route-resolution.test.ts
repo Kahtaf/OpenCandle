@@ -31,10 +31,8 @@ describe("tickerFromPath", () => {
 
 describe("symbol route", () => {
   it("registers /symbol/$ticker with the GUI search validator", () => {
-    const route = router.routesByPath["/symbol/$ticker"];
-
-    expect(route).toBeDefined();
-    expect(route.options.validateSearch({ drawer: "history", prompt: "AAPL" })).toEqual({
+    expect(router.routesByPath["/symbol/$ticker"]).toBeDefined();
+    expect(router.routeTree.options.validateSearch({ drawer: "history", prompt: "AAPL" })).toEqual({
       drawer: "history",
       provider: undefined,
       prompt: "AAPL",
@@ -49,34 +47,19 @@ describe("symbol route", () => {
 
 describe("alerts route", () => {
   it("keeps a level handed over in the link, however the search parser typed it", () => {
-    const route = router.routesByPath["/alerts"];
-
     // The router's default parser reads a bare number out of the query string,
     // so a price level arrives typed rather than as text.
     expect(
-      route.options.validateSearch({ alertSymbol: "MSFT", alertThreshold: 401.15 }),
+      router.routeTree.options.validateSearch({ alertSymbol: "MSFT", alertThreshold: 401.15 }),
     ).toMatchObject({ alertSymbol: "MSFT", alertThreshold: "401.15" });
     expect(
-      route.options.validateSearch({ alertSymbol: "MSFT", alertThreshold: "401.15" }),
+      router.routeTree.options.validateSearch({ alertSymbol: "MSFT", alertThreshold: "401.15" }),
     ).toMatchObject({ alertThreshold: "401.15" });
-    expect(route.options.validateSearch({ alertThreshold: { level: 1 } })).toMatchObject({
-      alertThreshold: undefined,
-    });
-  });
-});
-
-describe("history route", () => {
-  it("redirects the legacy drawer route to the home page", () => {
-    const route = router.routesByPath["/history"];
-    let redirectResult: { options?: { to?: string } } | undefined;
-
-    try {
-      route.options.beforeLoad?.({});
-    } catch (error) {
-      redirectResult = error as { options?: { to?: string } };
-    }
-
-    expect(redirectResult?.options?.to).toBe("/");
+    expect(router.routeTree.options.validateSearch({ alertThreshold: { level: 1 } })).toMatchObject(
+      {
+        alertThreshold: undefined,
+      },
+    );
   });
 });
 

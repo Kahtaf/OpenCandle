@@ -2,7 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { homePromptsForMarketState } from "../../../gui/web/src/components/chat/home-prompts.js";
-import { EmptyThread } from "../../../gui/web/src/components/chat/prompt-suggestions.jsx";
+import { PromptSuggestions } from "../../../gui/web/src/components/chat/prompt-suggestions.jsx";
 
 describe("homePromptsForMarketState", () => {
   it("uses the existing generic prompts when there is no saved state", () => {
@@ -50,7 +50,7 @@ describe("homePromptsForMarketState", () => {
 
   it("allows long suggestion labels to wrap within the home width", () => {
     const html = renderToStaticMarkup(
-      React.createElement(EmptyThread, {
+      React.createElement(PromptSuggestions, {
         prompts: [["Deep research: NVDA (multi-analyst, takes a few minutes)", "/analyze NVDA"]],
       }),
     );
