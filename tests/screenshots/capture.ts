@@ -307,12 +307,12 @@ function toolResultEntry(
 
 const SENTIMENT_SUMMARY_TEXT = `[OPENCANDLE_SOFT_DEGRADED provider=finnhub fallback=other-sentiment-sources remediation="run /connect news to enable Finnhub company news"]
 
-**Sentiment summary for "NVDA"** (last 24h):
+**Sentiment summary for "NVDA"**
 
-| Source | Score | Count | Signal |
-|--------|-------|-------|--------|
-| Reddit | +0.90 | 5 | Bullish |
-| Web/News | +0.20 | 5 | Leaning Bullish |
+| Source | Window | Score | Count | Signal |
+|--------|--------|-------|-------|--------|
+| Reddit | no time limit | +0.90 | 5 | Bullish |
+| Web/News | past day | +0.20 | 5 | Leaning Bullish |
 
 **Aggregate:** +0.55 (Bullish)
 
