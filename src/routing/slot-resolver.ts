@@ -62,6 +62,35 @@ export function mapDteHintToTarget(dteHint: string | undefined): string | undefi
   }
 }
 
+const COUNT_WORDS = "one two three four five six seven eight nine ten eleven twelve".split(" ");
+const COUNT = `(\\d{1,2}|${COUNT_WORDS.join("|")})`;
+/** A hint that is a whole number of weeks or months, or a range of them, and nothing else. */
+const NUMBERED_EXPIRY = new RegExp(
+  `^(?:(?:about|around)\\s+|~\\s*)?${COUNT}(?:\\s*(?:[-–]|to|or)\\s*${COUNT})?[\\s-]*(week|month)s?(?:\\s+out)?$`,
+);
+
+/**
+ * The router's expiry hint with its number kept: "3-4 weeks" becomes
+ * "21_to_28_days" and "3 months" "75_to_105_days", where `mapDteHintToTarget`
+ * reads only the unit. Any other hint ("1.5 months", "within 6 weeks", "month")
+ * is returned as it is. A range is used as stated; a single count gets a week,
+ * or half a month, either side.
+ */
+export function keepExpiryNumber(dteHint: string): string {
+  const match = NUMBERED_EXPIRY.exec(dteHint.toLowerCase().trim());
+  if (!match) return dteHint;
+  const count = (raw: string) => COUNT_WORDS.indexOf(raw) + 1 || Number(raw);
+  const first = count(match[1]);
+  const second = match[2] === undefined ? first : count(match[2]);
+  const [low, high] = [Math.min(first, second), Math.max(first, second)];
+  // Up to two weeks and one month are what "week" and "month" already map to.
+  if (high <= (match[3] === "week" ? 2 : 1)) return dteHint;
+  const days = match[3] === "week" ? 7 : 30;
+  if (low !== high) return `${low * days}_to_${high * days}_days`;
+  if (match[3] === "week") return `${(low - 1) * 7}_to_${(low + 1) * 7}_days`;
+  return `${low * 30 - 15}_to_${low * 30 + 15}_days`;
+}
+
 function resolve<T>(
   userValue: T | undefined,
   prefValue: T | undefined,

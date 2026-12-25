@@ -11,19 +11,17 @@ import {
   growthPercent,
 } from "./card-format.js";
 
-export function CompanyOverviewCard({ message, header }) {
+export function CompanyOverviewCard({ message }) {
   const d = extractDetails(message);
   if (!d?.symbol)
     return (
       <ToolCard>
-        {header}
         <PlainOutput text="Company overview unavailable." />
       </ToolCard>
     );
   const prefix = currencyPrefix(d.currency);
   return (
     <ToolCard>
-      {header}
       <div>
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="text-lg font-semibold tracking-tight text-foreground">
@@ -74,8 +72,7 @@ export function CompanyOverviewCard({ message, header }) {
         <div className="text-xs text-muted-foreground">
           52-week range{" "}
           <span className="tabular-nums text-foreground">
-            {formatPrice(d.week52Low, undefined, prefix)} –{" "}
-            {formatPrice(d.week52High, undefined, prefix)}
+            {formatPrice(d.week52Low, prefix)} – {formatPrice(d.week52High, prefix)}
           </span>
         </div>
       ) : null}
@@ -83,13 +80,12 @@ export function CompanyOverviewCard({ message, header }) {
   );
 }
 
-export function FinancialsCard({ message, header, text }) {
+export function FinancialsCard({ message, text }) {
   const d = extractDetails(message);
   const statements = Array.isArray(d) ? d : Array.isArray(d?.statements) ? d.statements : null;
   if (!statements || statements.length === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
@@ -111,7 +107,6 @@ export function FinancialsCard({ message, header, text }) {
   const money = (n) => (Number.isFinite(n) ? `${prefix}${formatLargeNumber(n)}` : "—");
   return (
     <ToolCard>
-      {header}
       <div>
         <div className="text-xs text-muted-foreground">Latest filing</div>
         <div className="mt-0.5 text-base font-medium text-foreground">
@@ -135,10 +130,7 @@ export function FinancialsCard({ message, header, text }) {
         <MoneyTile label="Free cash flow" value={money(latest.freeCashFlow)} />
         <MoneyTile label="Operating cash flow" value={money(latest.operatingCashFlow)} />
         <MoneyTile label="Total assets" value={money(latest.totalAssets)} />
-        <MoneyTile
-          label="Total debt"
-          value={Number.isFinite(latest.totalDebt) ? money(latest.totalDebt) : "—"}
-        />
+        <MoneyTile label="Total debt" value={money(latest.totalDebt)} />
       </div>
       {revGrowth !== null || epsChange !== null ? (
         <div className="grid gap-1.5 rounded-md bg-secondary px-3 py-2">
@@ -168,13 +160,12 @@ export function FinancialsCard({ message, header, text }) {
   );
 }
 
-export function EarningsCard({ message, header, text }) {
+export function EarningsCard({ message, text }) {
   const d = extractDetails(message);
   const quarters = Array.isArray(d?.quarterly) ? d.quarterly : Array.isArray(d) ? d : null;
   if (!quarters || quarters.length === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
@@ -185,7 +176,6 @@ export function EarningsCard({ message, header, text }) {
   const eps = (value) => formatEps(value, prefix);
   return (
     <ToolCard>
-      {header}
       <div>
         <div className="text-xs text-muted-foreground">
           {symbol ? `${symbol} · ` : ""}Latest quarter
@@ -200,24 +190,16 @@ export function EarningsCard({ message, header, text }) {
         </div>
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile
-          label="Reported EPS"
-          value={Number.isFinite(latest.reportedEPS) ? eps(latest.reportedEPS) : "—"}
-        />
-        <MoneyTile
-          label="Estimated EPS"
-          value={Number.isFinite(latest.estimatedEPS) ? eps(latest.estimatedEPS) : "—"}
-        />
+        <MoneyTile label="Reported EPS" value={eps(latest.reportedEPS)} />
+        <MoneyTile label="Estimated EPS" value={eps(latest.estimatedEPS)} />
         <MoneyTile
           label="Surprise"
-          value={Number.isFinite(latest.surprise) ? eps(latest.surprise) : "—"}
+          value={eps(latest.surprise)}
           tone={latest.surprise > 0 ? "success" : latest.surprise < 0 ? "destructive" : "default"}
         />
         <MoneyTile
           label="Surprise %"
-          value={
-            Number.isFinite(latest.surprisePercent) ? formatPercent(latest.surprisePercent) : "—"
-          }
+          value={formatPercent(latest.surprisePercent)}
           tone={
             latest.surprisePercent > 0
               ? "success"
@@ -240,10 +222,10 @@ export function EarningsCard({ message, header, text }) {
               >
                 <span className="text-xs text-muted-foreground">{formatDateShort(q.date)}</span>
                 <span className="text-xs tabular-nums text-foreground">
-                  EPS {Number.isFinite(q.reportedEPS) ? eps(q.reportedEPS) : "—"}
+                  EPS {eps(q.reportedEPS)}
                 </span>
                 <span className="text-xs tabular-nums text-muted-foreground">
-                  est {Number.isFinite(q.estimatedEPS) ? eps(q.estimatedEPS) : "—"}
+                  est {eps(q.estimatedEPS)}
                 </span>
                 {Number.isFinite(q.surprisePercent) ? (
                   <DeltaChip percent={q.surprisePercent} prefix="" />
@@ -259,7 +241,7 @@ export function EarningsCard({ message, header, text }) {
   );
 }
 
-export function DcfCard({ message, header, text }) {
+export function DcfCard({ message, text }) {
   const d = extractDetails(message);
   const fairValue = d.intrinsicValue;
   const currentPrice = d.currentPrice;
@@ -268,30 +250,23 @@ export function DcfCard({ message, header, text }) {
   if (!Number.isFinite(fairValue) && !Number.isFinite(currentPrice)) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
   }
   return (
     <ToolCard>
-      {header}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             Fair value
           </div>
           <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-            {formatPrice(fairValue, undefined, currencyPrefix(d.currency))}
+            {formatPrice(fairValue, currencyPrefix(d.currency))}
           </div>
           {d.fx && Number.isFinite(d.intrinsicValueInPriceCurrency) ? (
             <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-              ≈{" "}
-              {formatPrice(
-                d.intrinsicValueInPriceCurrency,
-                undefined,
-                currencyPrefix(d.priceCurrency),
-              )}
+              ≈ {formatPrice(d.intrinsicValueInPriceCurrency, currencyPrefix(d.priceCurrency))}
             </div>
           ) : null}
         </div>
@@ -301,7 +276,7 @@ export function DcfCard({ message, header, text }) {
           </div>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="text-2xl font-semibold tabular-nums tracking-tight text-muted-foreground">
-              {formatPrice(currentPrice, undefined, currencyPrefix(d.priceCurrency))}
+              {formatPrice(currentPrice, currencyPrefix(d.priceCurrency))}
             </span>
             {Number.isFinite(upside) ? <DeltaChip percent={upside} /> : null}
           </div>

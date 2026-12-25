@@ -836,18 +836,26 @@ function calledAssetNames(args: unknown): string[] {
   }
 }
 
+/**
+ * The answer's allocation rows: a holding followed by a percent. Once a table
+ * heads that percent as an allocation, a table heading it as anything else
+ * (volatility, drawdown) holds none.
+ */
 function extractAllocationRows(rawText: string, assetNames: Map<string, string>): AllocationRow[] {
-  const rows: AllocationRow[] = [];
+  const rows: Array<AllocationRow & { percentHeader: string | undefined }> = [];
   let previousCells: string[] = [];
+  let percentHeader: string | undefined;
   let priceColumns: number[] = [];
   for (const [lineIndex, line] of rawText.split("\n").entries()) {
     const cells = tableCells(line);
     if (cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell))) {
       // A markdown separator row: the line above it is this table's header.
+      percentHeader = previousCells[1];
       priceColumns = previousCells.flatMap((name, index) =>
         PRICE_COLUMN.test(name) ? [index] : [],
       );
     } else if (cells.length === 0) {
+      percentHeader = undefined;
       priceColumns = [];
     }
     previousCells = cells;
@@ -862,10 +870,17 @@ function extractAllocationRows(rawText: string, assetNames: Map<string, string>)
       percent: Number(percentMatch[1]),
       priceCells: priceColumns.map((index) => cells[index] ?? ""),
       line: lineIndex,
+      percentHeader,
     });
   }
-  return rows;
+  const headsAllocation = ({ percentHeader }: { percentHeader: string | undefined }) =>
+    percentHeader !== undefined && ALLOCATION_COLUMN.test(percentHeader);
+  if (!rows.some(headsAllocation)) return rows;
+  return rows.filter((row) => row.percentHeader === undefined || headsAllocation(row));
 }
+
+/** Header names of a column stating each holding's share of the portfolio. */
+const ALLOCATION_COLUMN = /alloc|weight|%\s*of\s*portfolio|portfolio\s*%|^\W*target\W*$/i;
 
 /** Header names of the columns whose values come from an asset's price. */
 const PRICE_COLUMN = /price|shares|units|quantity|qty/i;

@@ -52,6 +52,27 @@ describe("extractEntities", () => {
       expect(extractEntities("AAPL calls, $1.5k premium").maxPremium).toBe(1500);
     });
 
+    it.each([
+      "MSFT calls expiring in less than 30 days with $500 max premium",
+      "MSFT calls under 30-45 DTE, $500 premium",
+      "AAPL calls max 2 weeks out, $500 premium",
+      "AAPL calls max 3 contracts, premium under $500",
+      "AAPL calls up to 20% OTM with a $500 premium",
+    ])("does not read a time limit or count as the premium cap in %j", (text) => {
+      expect(extractEntities(text).maxPremium).toBe(500);
+    });
+
+    it("sets no premium cap when only a time limit is given", () => {
+      expect(
+        extractEntities("AAPL calls max 2 weeks out with a low premium").maxPremium,
+      ).toBeUndefined();
+    });
+
+    it("keeps a bare premium cap", () => {
+      expect(extractEntities("MSFT calls max 500 contract premium").maxPremium).toBe(500);
+      expect(extractEntities("MSFT calls, premium under 500, 30 days out").maxPremium).toBe(500);
+    });
+
     it("sets no premium cap when the premium has no amount", () => {
       expect(extractEntities("AAPL calls with a low premium please").maxPremium).toBeUndefined();
       expect(extractEntities("AAPL calls with premium under , thanks").maxPremium).toBeUndefined();
@@ -110,6 +131,75 @@ describe("extractEntities", () => {
       expect(extractBudget("I am up 10k on NVDA")).toBeUndefined();
       expect(extractBudget("my position is worth 25k")).toBeUndefined();
     });
+
+    it.each([
+      "I own 100 shares of AAPL at $150. Covered calls with MSFT earnings coming?",
+      "I have 100 AAPL shares @ $150, sell calls?",
+    ])("does not treat a share price as a budget in %j", (text) => {
+      expect(extractBudget(text)).toBeUndefined();
+    });
+
+    it("keeps an amount the budget is set at", () => {
+      expect(extractBudget("build a portfolio, budget capped at $5k")).toBe(5_000);
+      expect(extractBudget("my budget is at $10,000 with balanced risk")).toBe(10_000);
+      expect(extractBudget("MSFT calls, keep it at $500 with low risk")).toBe(500);
+      expect(extractBudget("I have cash and would start at $10,000")).toBe(10_000);
+    });
+  });
+
+  // The extractor reads whole amounts only. "$1.5 million" is no budget rather
+  // than $1.5, so the router's value stands. Wording it does not know, or that
+  // can also follow a whole amount, reads as it always did.
+  it.each([
+    ["Build me a portfolio with $1.5M", undefined],
+    ["invest $1.5B", undefined],
+    ["invest $1.5xyz in stocks", undefined],
+    ["invest $10,000USD", undefined],
+    ["invest $2 million in stocks", undefined],
+    ["invest $2.5 Millions in stocks", undefined],
+    ["invest $1-million", undefined],
+    ["invest $1.5 mil", undefined],
+    ["invest $1.5 trillion", undefined],
+    ["invest $250 thousand", undefined],
+    ["invest $5-10k in stocks", undefined],
+    ["invest $5k-$10k in stocks", undefined],
+    ["invest $5,000–10,000", undefined],
+    ["invest 5-10k in stocks", undefined],
+    ["invest 1,500k in stocks", undefined],
+    ["My house is $1.5M, invest $50k", undefined],
+    ["invest 1.5 million dollars", undefined],
+    ["invest $10,000", 10_000],
+    ["invest $10,000, balanced risk", 10_000],
+    ["invest $10,000.50", 10_000.5],
+    ["invest $10 k in ETFs", 10_000],
+    ["invest US$10,000", 10_000],
+    ["invest $10,000 3 ETFs", 10_000],
+    ["I'm 45,10k to invest", 10_000],
+    ["3 funds,$10k", 10_000],
+    ["invest $10k,5 funds", 10_000],
+    ["add $100 to T and VZ", 100],
+    ["invest $500 T and VZ", 500],
+    ["invest $500 total", 500],
+    ["invest $500 in military stocks", 500],
+    ["I have $10,000 grand total", 10_000],
+    ["grow $10,000 to 1 million", 10_000],
+    ["Add $500 to $5k portfolio", 500],
+    ["split $10,000 - 5k VOO and 5k BND", 10_000],
+    ["invest $10,000 M&A fund", 10_000],
+    ["invest $10,000 b/c rates fall", 10_000],
+    ["$10,000 mid-cap portfolio", 10_000],
+    ["I have $10,000 - million dollar question: what to buy?", 10_000],
+    ["I have $10,000. Million dollar question: what to buy?", 10_000],
+    ["$2M net worth, invest $10k", 10_000],
+    ["portfolio of companies over $500M market cap, $10k", 10_000],
+  ])("reads the budget in %j as %s", (text, budget) => {
+    expect(extractBudget(text)).toBe(budget);
+  });
+
+  it("does not read an amount's scale letter as a ticker", () => {
+    expect(extractEntities("I want to invest $1.5M in VOO").symbols).toEqual(["VOO"]);
+    expect(extractEntities("$5K portfolio").symbols).toEqual([]);
+    expect(extractEntities("compare M and KSS").symbols).toEqual(["M", "KSS"]);
   });
 
   describe("symbol extraction", () => {
@@ -334,6 +424,14 @@ describe("extractEntities", () => {
         "one-two weeks",
       );
       expect(extractEntities("puts 2–3 weeks out, earnings tonight").dteHint).toBe("2-3 weeks");
+    });
+
+    it("does not report the unit of a numbered month as the user's month", () => {
+      expect(extractEntities("3-month MSFT calls").dteHint).toBeUndefined();
+      expect(extractEntities("My 12-month target is $600, which calls?").dteHint).toBeUndefined();
+      expect(extractEntities("3-month MSFT calls, earnings this week").dteHint).toBeUndefined();
+      expect(extractEntities("My 12-month target is $600, monthly calls?").dteHint).toBe("month");
+      expect(extractEntities("1-month MSFT calls").dteHint).toBe("month");
     });
 
     it("returns undefined when no DTE hint", () => {

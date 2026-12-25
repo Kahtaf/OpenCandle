@@ -12,6 +12,8 @@ import type {
   RouterLlmClient,
   RouterOutput,
 } from "../../../src/routing/router-types.js";
+import { resolveOptionsScreenerSlots } from "../../../src/routing/slot-resolver.js";
+import { workflowEntities } from "../../../src/routing/workflow-entities.js";
 
 const BASE_INPUT: RouterInputContext = {
   text: "analyze AAPL",
@@ -496,6 +498,49 @@ describe("route()", () => {
     expect(call).toBe(2);
   });
 
+  it("reports a failed router call as such, with the provider's error", async () => {
+    const prompts: string[] = [];
+    const result = await route(
+      { ...BASE_INPUT, text: "hello" },
+      {
+        async complete(prompt) {
+          prompts.push(prompt);
+          throw new Error("401 invalid api key");
+        },
+      },
+    );
+
+    expect(result.routeKind).toBe("agent_task");
+    expect(result.diagnostics).toContainEqual({
+      code: "router_call_failed",
+      message: "router model call failed; emitted minimal fallback: 401 invalid api key",
+    });
+    expect(result.diagnostics.map(({ code }) => code)).not.toContain("router_validation_failed");
+    // The model never answered, so the retry has no invalid response to correct.
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toBe(prompts[0]);
+  });
+
+  it("names the last problem when a bad response is followed by a failed call", async () => {
+    let call = 0;
+    const result = await route(
+      { ...BASE_INPUT, text: "hello" },
+      {
+        async complete() {
+          call += 1;
+          if (call === 1) return "not json at all";
+          throw new Error("503 overloaded");
+        },
+      },
+    );
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: "router_call_failed",
+        message: expect.stringContaining("503 overloaded"),
+      }),
+    );
+  });
+
   it("falls back to a general finance agent task when the router never returns valid JSON", async () => {
     const client: RouterLlmClient = {
       async complete() {
@@ -953,6 +998,37 @@ describe("route()", () => {
     expect(result.slots.symbols?.source).toBe("user");
   });
 
+  it("does not find a short ticker inside ordinary words of the user text", async () => {
+    const compare = (text: string, symbols: string[], priorTurns: typeof BASE_INPUT.priorTurns) =>
+      route(
+        { ...BASE_INPUT, text, priorTurns },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "compare_assets",
+            entities: { symbols },
+            slots: { symbols: { value: symbols, source: "user", confidence: "high" } },
+            preference_updates: [],
+            missing_required: [],
+            tool_bundles: [],
+            diagnostics: [],
+            reasoning: "",
+          }),
+        ),
+      );
+
+    const ordered = await compare("What about comparing KO and T?", ["KO", "T"], []);
+    expect(ordered.entities.symbols).toEqual(["KO", "T"]);
+
+    const carried = await compare(
+      "What if I don't pick it over KO?",
+      ["T", "KO"],
+      [{ role: "user", text: "Analyze T" }],
+    );
+    expect(carried.slots.symbols?.value).toEqual(["KO", "T"]);
+    expect(carried.slots.symbols?.source).toBe("prior_context");
+  });
+
   it("labels synced compare symbol slots prior_context when merged symbols are absent from the text", async () => {
     const result = await route(
       {
@@ -1138,6 +1214,174 @@ describe("route()", () => {
       source: "preference",
       confidence: "high",
     });
+  });
+
+  // What the options screen runs on: with no expiry from the router (`omitted`),
+  // and with the router's own hint. The text alone never yields a window the
+  // user may not have asked for: a span may be a held contract or a price target.
+  const DEFAULT = "25_to_45_days default";
+  const MONTH = "25_to_45_days user";
+  const WEEK = "7_to_14_days user";
+  it.each([
+    ["Find MSFT calls 1.5 months out", DEFAULT, "1.5 months", MONTH],
+    ["MSFT calls 1.5-2 months out", DEFAULT, "1.5-2 months", MONTH],
+    ["MSFT calls 2.5 weeks out", WEEK, "2.5 weeks", WEEK],
+    ["Roll my 6-month MSFT calls to January", DEFAULT, "January", DEFAULT],
+    ["I own 6-month MSFT calls, what should I sell for January?", DEFAULT, "January", DEFAULT],
+    ["I own 6-month MSFT calls, what should I sell for Jan 16?", DEFAULT, "Jan 16", DEFAULT],
+    ["I own 6-month MSFT calls, sell which 2027-01-29 calls?", DEFAULT, "2027-01-29", DEFAULT],
+    ["I own 6-month MSFT calls, which calls for next month?", MONTH, "next month", MONTH],
+    ["My 6-month MSFT calls expired, weekly calls now", DEFAULT, "weekly", WEEK],
+    ["MSFT calls, no 3-month options please, weekly", DEFAULT, "weekly", WEEK],
+    ["Roll my 6-week MSFT calls to January", WEEK, "January", WEEK],
+    ["MSFT calls 3 months out", DEFAULT, "3 months", "75_to_105_days user"],
+    ["3-month MSFT calls", DEFAULT, "3-month", "75_to_105_days user"],
+    ["3-month MSFT calls, earnings this week", DEFAULT, "3 months", "75_to_105_days user"],
+    ["MSFT calls 3-6 months out", DEFAULT, "3-6 months out", "90_to_180_days user"],
+    ["twelve-month MSFT calls", DEFAULT, "twelve months", "345_to_375_days user"],
+    ["MSFT puts around 2 months to expiry", DEFAULT, "around 2 months", "45_to_75_days user"],
+    ["MSFT calls 6 weeks out", WEEK, "6 weeks", "35_to_49_days user"],
+    ["MSFT calls three weeks out", WEEK, "three weeks", "14_to_28_days user"],
+    ["MSFT calls 3-4 weeks out", WEEK, "3-4 weeks", "21_to_28_days user"],
+    ["MSFT calls 2–3 weeks out", WEEK, "2–3 weeks", "14_to_21_days user"],
+    ["6 to 8 week MSFT calls", WEEK, "6 to 8 weeks", "42_to_56_days user"],
+    ["MSFT calls 1-2 weeks out", WEEK, "1-2 weeks", WEEK],
+    ["MSFT calls for the next 2 weeks", WEEK, "2 weeks", WEEK],
+    ["MSFT calls in the next 3 weeks", WEEK, "next 3 weeks", WEEK],
+    ["weekly MSFT calls", WEEK, "week", WEEK],
+    ["MSFT calls a month out", MONTH, "month", MONTH],
+    ["1-month MSFT calls", MONTH, "1 month", MONTH],
+    ["monthly MSFT calls", MONTH, "monthly", MONTH],
+    ["MSFT calls within 6 weeks", "0_to_42_days user", "6 weeks", "0_to_42_days user"],
+    ["MSFT calls within 14 days", "0_to_14_days user", "2 weeks", "0_to_14_days user"],
+    ["MSFT calls 30-45 days out", "30_to_45_days user", "30-45 days", "30_to_45_days user"],
+    ["MSFT leaps", "180_plus_days user", "leaps", "180_plus_days user"],
+    ["Which MSFT calls? My 12-month price target is $600.", DEFAULT, undefined, DEFAULT],
+    ["Which MSFT calls suit a 6-month holding period?", DEFAULT, undefined, DEFAULT],
+    ["the 3-month trend puts MSFT at risk, which calls?", DEFAULT, undefined, DEFAULT],
+    ["MSFT is down 10% in 3 weeks, which puts for next month?", MONTH, "next month", MONTH],
+    ["MSFT fell 3-4 weeks in a row, weekly puts?", WEEK, "weekly", WEEK],
+    ["MSFT fell for 6 weeks, calls 10 days out?", WEEK, "10 days", WEEK],
+    ["MSFT earnings are 3 weeks out, monthly calls?", MONTH, "monthly", MONTH],
+    ["I own 200 MSFT shares, covered calls 6 weeks out", WEEK, "6 weeks", "35_to_49_days user"],
+    ["I own 200 MSFT shares, 3-month covered calls", DEFAULT, "3 months", "75_to_105_days user"],
+    [
+      "I own 200 MSFT shares, protective put 30-45 days out",
+      "30_to_45_days user",
+      "month",
+      "30_to_45_days user",
+    ],
+  ])("runs the options screen on the expiry in %j", async (text, omitted, dteHint, target) => {
+    const screen = async (entities: object, slots: object = {}) => {
+      const output = await route(
+        { ...BASE_INPUT, text },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "options_screener",
+            entities: { symbols: ["MSFT"], ...entities },
+            slots,
+            preference_updates: [],
+            missing_required: [],
+            tool_bundles: [],
+            diagnostics: [],
+            reasoning: "",
+          }),
+        ),
+      );
+      const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
+      return `${resolved.dteTarget} ${sources.dteTarget}`;
+    };
+    expect(await screen({})).toBe(omitted);
+    expect(await screen({ dteHint })).toBe(target);
+  });
+
+  // The router's own number outranks what the text plainly says only when it is
+  // a real count: past two weeks, and not the window "month" already means.
+  const EVENT = "0_to_7_days user";
+  const HELD = "I own 200 MSFT shares";
+  it.each([
+    [`${HELD} and earnings are this week. Which covered calls?`, "1 week", undefined, EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, "2 weeks", undefined, EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, "5-10 days", undefined, EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, undefined, "7_to_14_days", EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, undefined, "25_to_45_days", EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, "1 week", "0_to_7_days", EVENT],
+    [`${HELD}, reporting earnings today. Which covered calls?`, "1 week", undefined, EVENT],
+    [`${HELD}. Which covered calls expire this week, before earnings?`, "1 week", undefined, EVENT],
+    [`${HELD}, earnings today. Protective puts?`, undefined, "7_to_14_days", EVENT],
+    [
+      `${HELD}, earnings today. Covered calls 6 weeks out?`,
+      "6 weeks",
+      undefined,
+      "35_to_49_days user",
+    ],
+    [
+      `${HELD}, earnings today. Covered calls 6 weeks out?`,
+      undefined,
+      "35_to_49_days",
+      "35_to_49_days user",
+    ],
+    [
+      `${HELD}, earnings today. 3-month covered calls?`,
+      "3 months",
+      undefined,
+      "75_to_105_days user",
+    ],
+    [`${HELD}, covered calls 30-45 days out`, "25-45 days", undefined, "30_to_45_days user"],
+    [`${HELD}, covered calls 30-45 days out`, undefined, "25_to_45_days", "30_to_45_days user"],
+    [`${HELD}, covered calls 30-45 days out`, undefined, "30_to_60_days", "30_to_45_days user"],
+    [`${HELD}, weekly covered calls`, undefined, "25_to_45_days", WEEK],
+    [`${HELD}, covered calls for next month`, undefined, "7_to_14_days", MONTH],
+    ["MSFT earnings are this week, which calls?", undefined, "7_to_14_days", EVENT],
+    ["MSFT earnings are this week, which calls?", "1 week", undefined, WEEK],
+    ["MSFT calls 30-45 days out", undefined, "25_to_45_days", "30_to_45_days user"],
+    ["MSFT calls after the summer", undefined, "7_to_14_days", WEEK],
+  ])(
+    "weighs the router's expiry against %j (hint %j, slot %j)",
+    async (text, dteHint, slot, target) => {
+      const output = await route(
+        { ...BASE_INPUT, text },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "options_screener",
+            entities: { symbols: ["MSFT"], dteHint },
+            slots: slot ? { dte_target: { value: slot, source: "user", confidence: "high" } } : {},
+            preference_updates: [],
+            missing_required: [],
+            tool_bundles: [],
+            diagnostics: [],
+            reasoning: "",
+          }),
+        ),
+      );
+      const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
+      expect(`${resolved.dteTarget} ${sources.dteTarget}`).toBe(target);
+    },
+  );
+
+  it("runs the options screen on the router's dte_target slot when it gives no hint", async () => {
+    const result = await route(
+      { ...BASE_INPUT, text: "MSFT calls 6 weeks out" },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "options_screener",
+          entities: { symbols: ["MSFT"] },
+          slots: { dte_target: { value: "35_to_49_days", source: "user", confidence: "high" } },
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: [],
+          diagnostics: [],
+          reasoning: "",
+        }),
+      ),
+    );
+    expect(result.slots.dte_target?.value).toBe("35_to_49_days");
+    expect(resolveOptionsScreenerSlots(workflowEntities(result)).resolved.dteTarget).toBe(
+      "35_to_49_days",
+    );
   });
 
   it("fills the options dte_target slot from deterministic extraction when the model omits it", async () => {
@@ -1932,6 +2176,51 @@ describe("route()", () => {
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.missing_required).toEqual([]);
     expect(result.slots.budget?.source).toBe("preference");
+  });
+
+  const portfolioBudget = async (text: string, budget?: number, source = "user") => {
+    const result = await route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "portfolio_builder",
+          entities: { symbols: [], budget },
+          slots:
+            budget === undefined ? {} : { budget: { value: budget, source, confidence: "high" } },
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: [],
+          diagnostics: [],
+          reasoning: "",
+        }),
+      ),
+    );
+    expect(result.slots.budget?.value).toBe(result.entities.budget);
+    return result.entities.budget;
+  };
+
+  it.each([
+    ["Build me a portfolio with $1.5M", 1_500_000],
+    ["Build me a portfolio with $1.5 mil", 1_500_000],
+    ["Build me a portfolio with $1.5 M", 1_500_000],
+    ["Build me a portfolio with $2 mln", 2_000_000],
+    ["Build me a portfolio with $1 and a half million", 1_500_000],
+    ["Build me a portfolio with $5 lakh", 500_000],
+    ["Build me a portfolio with $1.5 trillion", 1_500_000_000_000],
+    ["I have $50k saved, build a portfolio with $10k of it", 10_000],
+    ["My house is $1.5M, build a portfolio with $50k", 50_000],
+    ["Build me a portfolio with $10,000", 10_000],
+  ])("keeps the budget the router read in %j", async (text, budget) => {
+    expect(await portfolioBudget(text, budget)).toBe(budget);
+  });
+
+  it("uses the stated amount where the router has no usable one from this turn", async () => {
+    const text = "Build me a portfolio with $10,000";
+    expect(await portfolioBudget(text)).toBe(10_000);
+    expect(await portfolioBudget(text, 0)).toBe(10_000);
+    expect(await portfolioBudget(text, 25_000, "preference")).toBe(10_000);
+    expect(await portfolioBudget("Build me a portfolio with $1.5 million")).toBeUndefined();
   });
 
   it("enriches omitted portfolio constraints from deterministic extraction", async () => {

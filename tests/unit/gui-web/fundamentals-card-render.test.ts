@@ -25,7 +25,7 @@ const usdStatement = {
 
 function render(Card: React.ComponentType<any>, toolName: string, details: unknown): string {
   return renderToStaticMarkup(
-    React.createElement(Card, { message: { toolName, details }, header: null, text: "" }),
+    React.createElement(Card, { message: { toolName, details }, text: "" }),
   );
 }
 

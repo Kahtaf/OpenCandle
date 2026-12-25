@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useInstrumentHistory } from "../../hooks/useInstrumentHistory.jsx";
 import { useMarketState } from "../../hooks/useMarketState.jsx";
+import { useRequest } from "../../hooks/useRequest.jsx";
 import { useRuntimeTransport } from "../../runtime/runtime-transport-context.js";
 import { buildAlertSentenceRows } from "../market-state/alert-view-model.js";
 import { buildHoldingRows } from "../market-state/portfolio-view-model.js";
@@ -18,7 +19,6 @@ export function deriveSymbolContext(state = {}, ticker = "") {
     (candidate) => candidate.symbol?.toUpperCase() === symbol,
   );
   const instrumentId = instrument?.id ?? null;
-  const instrumentRecord = instrument ?? null;
   const positionRows = buildHoldingRows(
     (state.portfolio ?? []).filter((lot) => lot.symbol?.toUpperCase() === symbol),
     state.quoteSnapshot?.portfolioQuotes ?? [],
@@ -43,7 +43,7 @@ export function deriveSymbolContext(state = {}, ticker = "") {
 
   return {
     symbol,
-    instrument: instrumentRecord,
+    instrument: instrument ?? null,
     instrumentId,
     positionRows,
     alertRows,
@@ -59,7 +59,7 @@ export function useSymbolData(ticker, range = "1M") {
   const overview = useSymbolEndpoint("overview", symbol);
   const history = useInstrumentHistory(symbol, range);
   const derivedHistory = useInstrumentHistory(symbol, DERIVED_HISTORY_RANGE);
-  const instrumentType = useInstrumentTypeCandidates(symbol);
+  const searchCandidates = useInstrumentTypeCandidates(symbol);
   const context = useMemo(
     () => deriveSymbolContext(marketState.state, symbol),
     [marketState.state, symbol],
@@ -69,11 +69,11 @@ export function useSymbolData(ticker, range = "1M") {
     () =>
       resolveAssetDescriptor({
         symbol,
-        searchCandidates: instrumentType.candidates,
+        searchCandidates,
         instrument: context.instrument,
         overview: overview.snapshot,
       }),
-    [symbol, instrumentType.candidates, context.instrument, overview.snapshot],
+    [symbol, searchCandidates, context.instrument, overview.snapshot],
   );
   const viewModel = useMemo(
     () =>
@@ -91,22 +91,14 @@ export function useSymbolData(ticker, range = "1M") {
 
   return {
     ...context,
-    state: marketState.state,
     quote: resolvedQuote,
     overview: overview.snapshot,
     history: history.snapshot,
     descriptor,
     viewModel,
-    derivedHistory: derivedHistory.snapshot,
-    // Kept apart from `loading` so the sections that already render do not wait
+    // Its own flag, so the sections that already render do not wait
     // on the derived stats.
     viewModelLoading: derivedHistory.loading,
-    assetTypeLoading: instrumentType.loading,
-    loading:
-      marketState.loading ||
-      (quote.loading && !context.stateQuote) ||
-      overview.loading ||
-      history.loading,
     quoteLoading: quote.loading && !context.stateQuote,
     overviewLoading: overview.loading,
     historyLoading: history.loading,
@@ -124,82 +116,26 @@ const NO_CANDIDATES = [];
  * fails, leaves the descriptor to resolve honestly as unknown instead of
  * guessing a type from the ticker string.
  */
-export function useInstrumentTypeCandidates(symbol) {
+function useInstrumentTypeCandidates(symbol) {
   const transport = useRuntimeTransport();
-  const [state, setState] = useState({ key: symbol, candidates: NO_CANDIDATES, loading: true });
-
-  useEffect(() => {
-    let disposed = false;
-    const run = async () => {
-      setState({ key: symbol, candidates: NO_CANDIDATES, loading: true });
-      if (!symbol || typeof transport?.searchInstruments !== "function") {
-        if (!disposed) setState({ key: symbol, candidates: NO_CANDIDATES, loading: false });
-        return;
-      }
-      try {
-        const data = await transport.searchInstruments(symbol);
-        if (!disposed) {
-          setState({
-            key: symbol,
-            candidates: Array.isArray(data?.candidates) ? data.candidates : NO_CANDIDATES,
-            loading: false,
-          });
-        }
-      } catch {
-        // An unreachable search is not a page error: it only means the page
-        // cannot name this instrument's type yet.
-        if (!disposed) setState({ key: symbol, candidates: NO_CANDIDATES, loading: false });
-      }
-    };
-    void run();
-    return () => {
-      disposed = true;
-    };
-  }, [symbol, transport]);
-
-  return state.key === symbol
-    ? { candidates: state.candidates, loading: state.loading }
-    : { candidates: NO_CANDIDATES, loading: true };
+  const { snapshot } = useRequest(
+    useCallback(
+      async () => (symbol ? transport.searchInstruments(symbol) : null),
+      [symbol, transport],
+    ),
+  );
+  return Array.isArray(snapshot?.candidates) ? snapshot.candidates : NO_CANDIDATES;
 }
 
 export function useSymbolEndpoint(endpoint, symbol) {
   const transport = useRuntimeTransport();
-  const requestKey = `${endpoint}:${symbol}`;
-  const [state, setState] = useState({
-    key: requestKey,
-    snapshot: null,
-    loading: true,
-    error: null,
-  });
-
-  useEffect(() => {
-    let disposed = false;
-    const run = async () => {
-      setState({ key: requestKey, snapshot: null, loading: true, error: null });
-      try {
-        const data =
-          endpoint === "quote"
-            ? await transport.getInstrumentQuote(symbol)
-            : await transport.getInstrumentEndpoint(endpoint, symbol);
-        if (!disposed) setState({ key: requestKey, snapshot: data, loading: false, error: null });
-      } catch (err) {
-        if (!disposed) {
-          setState({
-            key: requestKey,
-            snapshot: null,
-            loading: false,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-    };
-    void run();
-    return () => {
-      disposed = true;
-    };
-  }, [endpoint, symbol, requestKey, transport]);
-
-  return state.key === requestKey
-    ? { snapshot: state.snapshot, loading: state.loading, error: state.error }
-    : { snapshot: null, loading: true, error: null };
+  return useRequest(
+    useCallback(
+      async () =>
+        endpoint === "quote"
+          ? transport.getInstrumentQuote(symbol)
+          : transport.getInstrumentEndpoint(endpoint, symbol),
+      [endpoint, symbol, transport],
+    ),
+  );
 }

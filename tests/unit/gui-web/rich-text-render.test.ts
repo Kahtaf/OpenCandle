@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { renderInline, renderRichText } from "../../../gui/web/src/rendering/text.js";
+import { renderInline, renderRichText, textContent } from "../../../gui/web/src/rendering/text.js";
 
 describe("rich text rendering", () => {
+  it("reads message content stored as a string or as parts", () => {
+    expect(textContent("Hello")).toBe("Hello");
+    expect(textContent([{ text: "Hello" }, { text: "there" }])).toBe("Hello\nthere");
+  });
+
   it("renders level-four markdown headings as h4 elements", () => {
     expect(renderRichText("#### Robinhood Markets (HOOD)")).toContain(
       "<h4>Robinhood Markets (HOOD)</h4>",

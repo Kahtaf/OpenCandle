@@ -74,7 +74,7 @@ class BrowserDataStore {
         state?.filename === "current.sqlite3" &&
         typeof state.contentBase64 === "string"
       ) {
-        stateBytes = decodeBase64(state.contentBase64);
+        stateBytes = decodeStateBase64(state.contentBase64);
       } else {
         throw new Error("State checkpoint is invalid");
       }
@@ -102,17 +102,13 @@ class BrowserDataStore {
       const archive = existing
         ? { ...existing, createdAt: this.now() }
         : createHostedArchive({ sessions: [], now: this.now() });
-      validateHostedArchive(archive);
       return JSON.stringify(archive, null, 2);
     });
   }
 
   async importAll(serialized) {
     return this.enqueue(async () => {
-      const archive = this.validateImport(serialized);
-      if (archive.stateBase64) {
-        await this.validateStateDatabase(decodeBase64(archive.stateBase64));
-      }
+      const archive = await this.validateImportForRestore(serialized);
       let current;
       try {
         current = await this.readArchive();
@@ -133,7 +129,7 @@ class BrowserDataStore {
   async validateImportForRestore(serialized) {
     const archive = this.validateImport(serialized);
     if (archive.stateBase64) {
-      await this.validateStateDatabase(decodeBase64(archive.stateBase64));
+      await this.validateStateDatabase(decodeStateBase64(archive.stateBase64));
     }
     return archive;
   }
@@ -187,12 +183,8 @@ class BrowserDataStore {
       const handle = await root.getFileHandle(ARCHIVE_FILENAME);
       const file = await handle.getFile();
       if (file.size > MAX_ARCHIVE_BYTES) throw new Error("Hosted archive is too large");
-      const localArchive = reconcileLocalBootstrapSessions(JSON.parse(await file.text()));
-      const repairedArchive = discardInvalidBootstrapProjection(localArchive.value);
-      const archive = validateHostedArchive(repairedArchive.value);
-      if (localArchive.repaired || repairedArchive.repaired) {
-        await writeFile(root, ARCHIVE_FILENAME, JSON.stringify(archive));
-      }
+      const { archive, repaired } = loadLocalArchive(await file.text());
+      if (repaired) await writeFile(root, ARCHIVE_FILENAME, JSON.stringify(archive));
       return archive;
     } catch (error) {
       if (isNotFound(error)) return null;
@@ -221,11 +213,7 @@ class BrowserDataStore {
     const root = await this.getRoot();
     try {
       const handle = await root.getFileHandle(BACKUP_FILENAME);
-      const localArchive = reconcileLocalBootstrapSessions(
-        JSON.parse(await (await handle.getFile()).text()),
-      );
-      const repairedArchive = discardInvalidBootstrapProjection(localArchive.value);
-      const archive = validateHostedArchive(repairedArchive.value);
+      const { archive } = loadLocalArchive(await (await handle.getFile()).text());
       await this.writeArchive(archive);
       return true;
     } catch (error) {
@@ -235,72 +223,10 @@ class BrowserDataStore {
   }
 }
 
-function reconcileLocalBootstrapSessions(value) {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.sessions) ||
-    !isRecord(value.bootstrap) ||
-    !Array.isArray(value.bootstrap.sessions)
-  ) {
-    return { value, repaired: false };
-  }
-
-  const archiveSessionIds = new Set();
-  for (const session of value.sessions) {
-    if (!isRecord(session) || typeof session.content !== "string") {
-      return { value, repaired: false };
-    }
-    archiveSessionIds.add(validateSessionContent(session.content));
-  }
-
-  const sessions = [];
-  for (const session of value.bootstrap.sessions) {
-    if (
-      !isRecord(session) ||
-      typeof session.id !== "string" ||
-      !session.id ||
-      session.id.length > 220 ||
-      (session.name !== undefined && typeof session.name !== "string")
-    ) {
-      return { value, repaired: false };
-    }
-    if (archiveSessionIds.has(session.id)) sessions.push(session);
-  }
-  const bootstrapSessionId = value.bootstrap.sessionId;
-  const snapshotSessionId = isRecord(value.bootstrap.snapshot)
-    ? value.bootstrap.snapshot.sessionId
-    : undefined;
-  const currentSessionMatches =
-    typeof bootstrapSessionId === "string" &&
-    (!bootstrapSessionId || archiveSessionIds.has(bootstrapSessionId));
-  const projectionMatches =
-    snapshotSessionId === undefined || snapshotSessionId === bootstrapSessionId;
-
-  // The archive's JSONL sessions are durable; the bootstrap is only a cached
-  // read-only projection for offline startup. If a previous build left that
-  // projection pointing at a removed session, do not let it prevent an online
-  // boot or leak a transient validation error to the UI. The next successful
-  // bootstrap will write a fresh projection from the durable session files.
-  if (!currentSessionMatches || !projectionMatches) {
-    const { bootstrap: _bootstrap, ...archive } = value;
-    return { value: archive, repaired: true };
-  }
-  if (sessions.length === value.bootstrap.sessions.length) {
-    return { value, repaired: false };
-  }
-  return {
-    value: { ...value, bootstrap: { ...value.bootstrap, sessions } },
-    repaired: true,
-  };
-}
-
-function discardInvalidBootstrapProjection(value) {
-  if (!isRecord(value) || !Object.prototype.hasOwnProperty.call(value, "bootstrap")) {
-    return { value, repaired: false };
-  }
+function loadLocalArchive(serialized) {
+  const value = JSON.parse(serialized);
   try {
-    validateHostedArchive(value);
-    return { value, repaired: false };
+    return { archive: validateHostedArchive(value), repaired: false };
   } catch (error) {
     // The bootstrap payload is a regenerated offline projection. It has no
     // authority over the canonical JSONL and SQLite checkpoint, so a stale
@@ -310,8 +236,7 @@ function discardInvalidBootstrapProjection(value) {
       throw error;
     }
     const { bootstrap: _bootstrap, ...archive } = value;
-    validateHostedArchive(archive);
-    return { value: archive, repaired: true };
+    return { archive: validateHostedArchive(archive), repaired: true };
   }
 }
 
@@ -473,7 +398,6 @@ function validateSessionFilename(filename) {
   if (typeof filename !== "string" || !/^[A-Za-z0-9_.-]{1,220}\.jsonl$/.test(filename)) {
     throw new Error("Session filename is invalid");
   }
-  return filename;
 }
 
 function validateSessionContent(content) {
@@ -707,8 +631,6 @@ export function decodeStateBase64(value, maxBytes = MAX_STATE_BYTES) {
     throw new Error("State snapshot is not valid base64");
   }
 }
-
-const decodeBase64 = decodeStateBase64;
 
 function isNotFound(error) {
   return error instanceof DOMException && error.name === "NotFoundError";

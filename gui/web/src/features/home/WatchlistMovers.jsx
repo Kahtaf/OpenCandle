@@ -1,17 +1,11 @@
 import { useMemo } from "react";
 import { MarketSparkline } from "../../components/market-sparkline.jsx";
 import { Skeleton } from "../../components/ui/skeleton.jsx";
-import { plainUsTickerCurrency } from "../../lib/financial-format.js";
+import { formatMoney, plainUsTickerCurrency } from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
 import { symbolPageHref } from "../../route-resolution.js";
 import { degradedQuoteBadge, quoteFreshnessTitle } from "../market-state/format.js";
-import {
-  Badge,
-  money,
-  Panel,
-  quoteFlashClass,
-  useQuoteChangeFlash,
-} from "../market-state/shared.jsx";
+import { Badge, Panel, quoteFlashClass, useQuoteChangeFlash } from "../market-state/shared.jsx";
 import { DeltaChip } from "../renderers/cards/_shared.jsx";
 import { orderWatchlistMovers } from "./home-view-model.js";
 
@@ -85,7 +79,7 @@ export function WatchlistMovers({
                   className="hidden sm:block"
                 />
                 <span className="tabular-nums text-sm font-medium text-foreground">
-                  {money(quote.price, quote.currency ?? plainUsTickerCurrency(quote.symbol))}
+                  {formatMoney(quote.price, quote.currency ?? plainUsTickerCurrency(quote.symbol))}
                 </span>
                 <DeltaChip percent={quote.changePercent} prefix="" size="md" />
               </a>

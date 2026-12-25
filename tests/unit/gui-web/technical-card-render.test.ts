@@ -7,7 +7,6 @@ function render(details: unknown): string {
   return renderToStaticMarkup(
     React.createElement(TechnicalIndicatorsCard, {
       message: { toolName: "get_technical_indicators", details },
-      header: null,
       text: "",
     }),
   );

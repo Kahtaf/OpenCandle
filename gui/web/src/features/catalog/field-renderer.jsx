@@ -1,13 +1,5 @@
 import { Input } from "../../components/ui/input.jsx";
 import {
-  DAYS_PRESETS,
-  FRESHNESS_OPTIONS,
-  HOURS_PRESETS,
-  PERIOD_OPTIONS,
-  RANGE_OPTIONS,
-} from "./form-presets.js";
-import {
-  DateInput,
   EnumSelect,
   Field,
   FreeText,
@@ -16,25 +8,11 @@ import {
   NumberWithChips,
   PercentInput,
   SegmentedControl,
-  SuggestionCloud,
   SymbolChips,
   SymbolInput,
 } from "./form-primitives.jsx";
 
-const PRESET_REGISTRY = {
-  DAYS_PRESETS,
-  HOURS_PRESETS,
-  RANGE_OPTIONS,
-  PERIOD_OPTIONS,
-  FRESHNESS_OPTIONS,
-};
-
-function resolveCollection(value) {
-  if (typeof value === "string") return PRESET_REGISTRY[value] ?? [];
-  return value ?? [];
-}
-
-export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
+export function FieldRenderer({ field, value, onChange }) {
   const setValue = (next) => onChange(field.name, next);
 
   switch (field.kind) {
@@ -44,7 +22,6 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
           <SymbolInput
             value={value}
             onChange={setValue}
-            lookup={lookupSymbol}
             placeholder={field.placeholder}
             ariaLabel={field.label}
           />
@@ -71,7 +48,7 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
           <SegmentedControl
             value={value}
             onChange={setValue}
-            options={resolveCollection(field.options)}
+            options={field.options}
             ariaLabel={field.label}
           />
         </Field>
@@ -83,7 +60,7 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
           <EnumSelect
             value={value}
             onChange={setValue}
-            options={resolveCollection(field.options)}
+            options={field.options}
             placeholder={field.placeholder}
             ariaLabel={field.label}
           />
@@ -96,7 +73,7 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
           <NumberWithChips
             value={value}
             onChange={setValue}
-            presets={resolveCollection(field.presets)}
+            presets={field.presets ?? []}
             suffix={field.suffix}
             min={field.min}
             max={field.max}
@@ -113,16 +90,9 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
           <MultiSelectChips
             value={value || []}
             onChange={setValue}
-            options={resolveCollection(field.options)}
+            options={field.options}
             ariaLabel={field.label}
           />
-        </Field>
-      );
-
-    case "date":
-      return (
-        <Field label={field.label} hint={field.helper} required={field.required}>
-          <DateInput value={value} onChange={setValue} min={field.min} max={field.max} />
         </Field>
       );
 
@@ -143,12 +113,7 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
     case "money":
       return (
         <Field label={field.label} hint={field.helper} required={field.required}>
-          <MoneyInput
-            value={value}
-            onChange={setValue}
-            currency={field.currency}
-            placeholder={field.placeholder}
-          />
+          <MoneyInput value={value} onChange={setValue} placeholder={field.placeholder} />
         </Field>
       );
 
@@ -175,14 +140,7 @@ export function FieldRenderer({ field, value, onChange, lookupSymbol }) {
             onChange={(event) => setValue(event.target.value)}
             className="h-9"
           />
-          {field.suggestions?.length ? (
-            <div className="mt-2">
-              <SuggestionCloud suggestions={field.suggestions} onPick={setValue} label="Try" />
-            </div>
-          ) : null}
         </Field>
       );
   }
 }
-
-// Resolve initial form values from a field array, honoring `default` and falling back to undefined.

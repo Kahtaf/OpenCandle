@@ -16,6 +16,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 // The runtime composition build is the compatibility gate for this pinned path.
 import { SessionManager } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
+import { buildMarketStateSnapshot } from "../../../gui/shared/market-state-snapshot.js";
 import { projectDashboard } from "../../../gui/server/projector.js";
 import {
   createAskUserBridge,
@@ -80,7 +81,6 @@ const SESSION_COMPLETION_RESERVE_BYTES = 8 * 1_024 * 1_024;
 const MAX_SESSION_FILES = 100;
 const MAX_HOSTED_ARCHIVE_BYTES = 240 * 1_024 * 1_024;
 const ARCHIVE_SESSION_GROWTH_MULTIPLIER = 4;
-export const MAX_COMPLETED_CHAT_RESULTS = 256;
 export const MAX_PI_SESSION_CACHE_SIZE = 2;
 
 export function assertHostedBootstrapPersistable(
@@ -97,11 +97,6 @@ export function assertHostedBootstrapPersistable(
 type CompletedChatResult = BrowserHostedBootstrap & {
   events: Array<Record<string, unknown>>;
 };
-
-interface CachedChatResult {
-  fingerprint: string;
-  sessionId: string;
-}
 
 interface InFlightChatResult {
   fingerprint: string;
@@ -218,7 +213,6 @@ type BrowserHostedCheckpointPersistence = Pick<
 export class BrowserHostedGuiRuntime {
   private currentSessionId: string | undefined;
   private readonly activeSessionRuns = new Set<string>();
-  private readonly completedChatResults = new Map<string, CachedChatResult>();
   private readonly inFlightChatResults = new Map<string, InFlightChatResult>();
   private readonly actionResults = new Map<string, CachedToolActionResult>();
   private readonly piSessions = new Map<string, BrowserPiSession>();
@@ -249,7 +243,6 @@ export class BrowserHostedGuiRuntime {
   static async create(options: BrowserHostedGuiRuntimeOptions): Promise<BrowserHostedGuiRuntime> {
     mkdirSync(options.sessionDir, { recursive: true });
     mkdirSync(dirname(options.stateFile), { recursive: true });
-    removeLegacyCurrentAlias(options.sessionDir);
     for (const filename of readdirSync(options.sessionDir)) {
       if (!filename.endsWith(".jsonl")) continue;
       recoverInterruptedHostedRun(SessionManager.open(join(options.sessionDir, filename), options.sessionDir, options.cwd));
@@ -372,28 +365,15 @@ export class BrowserHostedGuiRuntime {
       await onEvent?.({ type: "run.completed", sessionId: guardedSessionId, runId: guardedActionId, seq: 1 });
       return result;
     };
-    const completed = this.completedChatResults.get(actionKey);
-    if (completed) {
-      requireMatchingChatInput(completed.fingerprint, fingerprint);
-      return acknowledgeRetry({
-        ...(await this.buildBootstrap(await this.resolveManager(completed.sessionId), false)),
-        events: [],
-      });
-    }
     const inFlight = this.inFlightChatResults.get(actionKey);
     if (inFlight) {
-      requireMatchingChatInput(inFlight.fingerprint, fingerprint);
+      requireMatchingInput(inFlight.fingerprint, fingerprint);
       return acknowledgeRetry(await inFlight.operation);
     }
     const manager = await this.resolveManager(guardedSessionId);
-    const completedAfterLookup = this.completedChatResults.get(actionKey);
-    if (completedAfterLookup) {
-      requireMatchingChatInput(completedAfterLookup.fingerprint, fingerprint);
-      return acknowledgeRetry({ ...(await this.buildBootstrap(manager, false)), events: [] });
-    }
     const inFlightAfterLookup = this.inFlightChatResults.get(actionKey);
     if (inFlightAfterLookup) {
-      requireMatchingChatInput(inFlightAfterLookup.fingerprint, fingerprint);
+      requireMatchingInput(inFlightAfterLookup.fingerprint, fingerprint);
       return acknowledgeRetry(await inFlightAfterLookup.operation);
     }
     if (hasAcceptedSessionAction(manager, guardedActionId, fingerprint)) {
@@ -412,7 +392,6 @@ export class BrowserHostedGuiRuntime {
       guardedSessionId,
       input,
       guardedActionId,
-      actionKey,
       fingerprint,
       manager,
       onEvent,
@@ -434,7 +413,6 @@ export class BrowserHostedGuiRuntime {
     guardedSessionId: string,
     input: ParsedChatRunBody,
     guardedActionId: string,
-    actionKey: string,
     fingerprint: string,
     manager: SessionManager,
     onEvent?: (event: Record<string, unknown>) => void | Promise<void>,
@@ -454,6 +432,11 @@ export class BrowserHostedGuiRuntime {
       writes.push(write);
       void write.catch((error) => runAbortController.abort(error));
     };
+    const checkpointPersistence = (): BrowserHostedCheckpointPersistence => ({
+      sessionId: this.currentSessionId ?? guardedSessionId,
+      marketState: this.marketState(),
+      checkpoint: this.checkpoint(),
+    });
     let actionAccepted = false;
     let actionStartAmbiguous = false;
     let nextLiveSeq: (() => number) | undefined;
@@ -516,11 +499,7 @@ export class BrowserHostedGuiRuntime {
       try {
         recordPendingSessionAction(manager, guardedActionId, fingerprint, { durable: true });
         emit({ type: "run.started" });
-        await persistCheckpoint?.({
-          sessionId: this.currentSessionId ?? guardedSessionId,
-          marketState: this.marketState(),
-          checkpoint: this.checkpoint(),
-        });
+        await persistCheckpoint?.(checkpointPersistence());
       } catch (error) {
         // Startup can be cancelled before Pi writes a user message or enters
         // the prompt's finalizer. Settle it before the failure checkpoint.
@@ -558,13 +537,7 @@ export class BrowserHostedGuiRuntime {
         if (persistCheckpoint && checkpoint) {
           trackPersistenceWrite(
             pendingCheckpointWrites,
-            Promise.resolve().then(() =>
-              persistCheckpoint({
-                sessionId: this.currentSessionId ?? guardedSessionId,
-                marketState: this.marketState(),
-                checkpoint: this.checkpoint(),
-              }),
-            ),
+            Promise.resolve().then(() => persistCheckpoint(checkpointPersistence())),
           );
         }
       };
@@ -613,25 +586,13 @@ export class BrowserHostedGuiRuntime {
       await Promise.all(pendingCheckpointWrites);
       emit({ type: "run.completed" });
       await Promise.all(pendingEventWrites);
-      const completedResult = {
+      return {
         ...(await this.buildBootstrap(
           await this.resolveManager(guardedSessionId),
           this.currentSessionId === guardedSessionId,
         )),
         events: streamedEvents,
       };
-      // Keep only the idempotency identity. A bootstrap can include many complete
-      // session files and image blocks, so retaining it for every completed run
-      // would multiply the browser runtime's memory use. Retries rebuild the
-      // canonical current snapshot without paying for another model invocation.
-      this.completedChatResults.set(actionKey, {
-        fingerprint,
-        sessionId: completedResult.sessionId,
-      });
-      if (this.completedChatResults.size > MAX_COMPLETED_CHAT_RESULTS) {
-        this.completedChatResults.delete(this.completedChatResults.keys().next().value as string);
-      }
-      return completedResult;
     } catch (error) {
       let reportedError = error;
       if (!actionAccepted && !actionStartAmbiguous) {
@@ -639,11 +600,7 @@ export class BrowserHostedGuiRuntime {
       }
       if (persistCheckpoint) {
           try {
-            await persistCheckpoint({
-              sessionId: this.currentSessionId ?? guardedSessionId,
-              marketState: this.marketState(),
-              checkpoint: this.checkpoint(),
-            });
+            await persistCheckpoint(checkpointPersistence());
           } catch (checkpointError) {
             reportedError = checkpointError;
           }
@@ -716,29 +673,7 @@ export class BrowserHostedGuiRuntime {
   }
 
   marketState(): Record<string, unknown> {
-    const service = new MarketStateService(this.stateDatabase);
-    const alerts = service.listAlertRules();
-    const watchlists = service.listWatchlists();
-    const portfolios = service.listPortfolios();
-    return {
-      instruments: [
-        ...new Set(alerts.map((rule) => rule.instrumentId).filter((id) => id != null)),
-      ]
-        .map((id) => service.getInstrument(id))
-        .filter((instrument) => instrument != null),
-      watchlists,
-      portfolios,
-      watchlist: watchlists.flatMap((watchlist) => service.listWatchlistItems(watchlist.id)),
-      portfolio: portfolios.flatMap((portfolio) => service.listPortfolioLots(portfolio.id)),
-      alerts,
-      alertEvents: service.listAlertEvents(),
-      alertCheckRuns: service.listAlertCheckRuns(),
-      reportTemplates: service.listReportTemplates(),
-      reportRuns: service.listReportRuns(),
-      runnerLease: service.getAutomationRunnerLease(),
-      notifications: service.listNotificationEvents(),
-      notificationDeliveryAttempts: service.listNotificationDeliveryAttempts(),
-    };
+    return buildMarketStateSnapshot(new MarketStateService(this.stateDatabase));
   }
 
   async invokeTool(
@@ -754,7 +689,7 @@ export class BrowserHostedGuiRuntime {
     const fingerprint = fingerprintToolInvocation(toolName, args);
     const existing = this.actionResults.get(key);
     if (existing) {
-      requireMatchingActionInput(existing.fingerprint, fingerprint);
+      requireMatchingInput(existing.fingerprint, fingerprint);
       if (existing.operation) return existing.operation;
       if (existing.result && existing.persistencePending) {
         const persistenceRetry = Promise.resolve()
@@ -991,9 +926,7 @@ export class BrowserHostedGuiRuntime {
   private async resolveManager(sessionId: string): Promise<SessionManager> {
     const id = requireSessionId(sessionId);
     const sessions = await SessionManager.list(this.options.cwd, this.options.sessionDir);
-    const matches = sessions.filter((session) => session.id === id);
-    const match =
-      matches.find((session) => basename(session.path) !== "current.jsonl") ?? matches[0];
+    const match = sessions.find((session) => session.id === id);
     if (!match) throw new Error("Unknown saved session");
     return SessionManager.open(match.path, this.options.sessionDir, this.options.cwd);
   }
@@ -1252,13 +1185,7 @@ function canonicalizeJson(value: unknown): unknown {
   return value;
 }
 
-function requireMatchingChatInput(expected: string, candidate: string): void {
-  if (expected !== candidate) {
-    throw new Error("The actionId was already used with different input.");
-  }
-}
-
-function requireMatchingActionInput(expected: string, candidate: string): void {
+function requireMatchingInput(expected: string, candidate: string): void {
   if (expected !== candidate) {
     throw new Error("The actionId was already used with different input.");
   }
@@ -1281,27 +1208,4 @@ function persistEmptySession(manager: SessionManager): void {
   const header = manager.getHeader();
   if (!sessionFile || !header) throw new Error("Pi did not create a session header");
   writeFileSync(sessionFile, `${JSON.stringify(header)}\n`, { flag: "wx" });
-}
-
-function removeLegacyCurrentAlias(sessionDir: string): void {
-  const legacyPath = join(sessionDir, "current.jsonl");
-  if (!existsSync(legacyPath)) return;
-  const legacyId = readSessionHeaderId(legacyPath);
-  const hasCanonicalCopy = readdirSync(sessionDir).some((filename) => {
-    if (filename === "current.jsonl" || !filename.endsWith(".jsonl")) return false;
-    return readSessionHeaderId(join(sessionDir, filename)) === legacyId;
-  });
-  if (legacyId && hasCanonicalCopy) {
-    unlinkSync(legacyPath);
-  }
-}
-
-function readSessionHeaderId(path: string): string | undefined {
-  try {
-    const firstLine = readFileSync(path, "utf8").split("\n", 1)[0];
-    const header = JSON.parse(firstLine) as { type?: string; id?: string };
-    return header.type === "session" && typeof header.id === "string" ? header.id : undefined;
-  } catch {
-    return undefined;
-  }
 }

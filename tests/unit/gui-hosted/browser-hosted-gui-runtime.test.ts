@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   assertHostedBootstrapPersistable,
   BrowserHostedGuiRuntime,
-  MAX_COMPLETED_CHAT_RESULTS,
   MAX_PI_SESSION_CACHE_SIZE,
   selectSessionCheckpoints,
   serializeHostedBlockedProvider,
@@ -995,21 +994,6 @@ describe("BrowserHostedGuiRuntime action safety", () => {
     finishPrompt();
     await first;
   });
-
-  it("bounds completed chat results", async () => {
-    const prompt = vi.fn(async () => ({ sessionId: "session-1" }));
-    const runtime = createRuntime({
-      createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
-    });
-
-    for (let index = 0; index <= MAX_COMPLETED_CHAT_RESULTS; index += 1) {
-      await runtime.chatRun("session-1", chatInput(`Run ${index}`), `run-${index}`);
-    }
-
-    expect((runtime as any).completedChatResults.size).toBe(MAX_COMPLETED_CHAT_RESULTS);
-    expect((runtime as any).completedChatResults.has("session-1:run-0")).toBe(false);
-    // Each of the 257 runs persists its action journal on disk; allow for loaded CI hosts.
-  }, 15_000);
 
   it("deduplicates a retried logical market-state action", async () => {
     const database = await createSqlJsStateDatabase();

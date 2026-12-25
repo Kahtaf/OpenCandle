@@ -1,3 +1,4 @@
+import { modelSetupProviders } from "../../../../src/pi/model-provider-metadata.js";
 import { hostedGuiActionBlocksUpdate } from "../../../shared/hosted-gui-protocol.js";
 
 const CHANNEL_NAME = "opencandle-hosted-coordination-v1";
@@ -9,7 +10,6 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 180_000;
 const FORWARDED_READ_RETRY_MS = 1_500;
 const MAX_FORWARDED_READ_ATTEMPTS = 3;
 const FORWARDED_SESSION_READ_TIMEOUT_MS = 15_000;
-const MAX_FORWARDED_CHUNK_BYTES = 64 * 1024;
 const WRITER_TAKEOVER_TIMEOUT_MS = 15_000;
 
 export function createBrowserRuntimeCoordinator(options) {
@@ -39,7 +39,6 @@ class BrowserRuntimeCoordinator {
     this.cachedModelSetup = null;
     this.pending = new Map();
     this.completed = new Map();
-    this.activeForwardedStreams = new Map();
     this.subscribers = new Set();
     this.disposed = false;
     this.releaseWriter = null;
@@ -157,13 +156,7 @@ class BrowserRuntimeCoordinator {
     const purgesSecrets =
       command?.type === "hosted.data.clear_secrets" || command?.type === "hosted.data.clear_all";
     let value;
-    if (this.role === "writer") {
-      const host = await this.waitForWriterReady();
-      value = await host.handleCommand(command);
-      this.cachedModelSetup = host.getModelSetup?.() ?? this.cachedModelSetup;
-      this.broadcastStatus();
-      this.broadcastInvalidation();
-    } else if (isInteractiveCommand(command)) {
+    if (this.role === "writer" || isInteractiveCommand(command)) {
       await this.takeWriter();
       const host = await this.waitForWriterReady();
       value = await host.handleCommand(command);
@@ -202,9 +195,6 @@ class BrowserRuntimeCoordinator {
     // WebContainer at a time while making the active tab the owner of its
     // own model request, matching the local GUI's interaction model.
     if (this.role !== "writer") await this.takeWriter();
-    if (this.role !== "writer") {
-      throw new Error("The active hosted tab did not become the browser runtime writer");
-    }
     const host = await this.waitForWriterReady();
     const response = await host.streamRequest(operation, payload, options);
     return this.wrapWriterStream(response);
@@ -217,19 +207,10 @@ class BrowserRuntimeCoordinator {
     // finish. Drop our durable writer hint now so the next page load does not
     // start as a follower of this departed tab.
     this.clearWriterHintIfOwned();
-    for (const active of this.activeForwardedStreams.values()) {
-      active.controller.abort();
-      void active.reader?.cancel("Hosted runtime coordinator closed");
-    }
-    this.activeForwardedStreams.clear();
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
       pending.clearRetry?.();
-      if (pending.streamController) {
-        pending.streamController.error(new Error("Hosted runtime coordinator closed"));
-      } else {
-        pending.reject(new Error("Hosted runtime coordinator closed"));
-      }
+      pending.reject(new Error("Hosted runtime coordinator closed"));
     }
     this.pending.clear();
     this.eventTarget.removeEventListener?.("online", this.handleNetworkChange);
@@ -253,8 +234,7 @@ class BrowserRuntimeCoordinator {
     this.writerId = this.tabId;
     this.writeWriterHint();
     this.role = "writer";
-    // Read at each takeover: the key can change while this tab is open.
-    const host = this.createHost({ sessionCredential: readSessionCredential(this.sessionStorage) });
+    const host = this.createHost();
     this.host = host;
     this.unsubscribeHost = host.subscribe?.((message) => {
       if (this.host !== host || this.role !== "writer" || this.disposed) return;
@@ -390,15 +370,6 @@ class BrowserRuntimeCoordinator {
   }
 
   async stopWriter() {
-    // A yielded writer must not keep a forwarded run alive while the next
-    // lock owner is starting. Abort both the runtime request and its reader:
-    // cancellation can arrive before `streamRequest()` has returned.
-    const activeStreams = [...this.activeForwardedStreams.values()];
-    this.activeForwardedStreams.clear();
-    for (const active of activeStreams) {
-      active.controller.abort();
-      void active.reader?.cancel("Hosted writer yielded the stream");
-    }
     const host = this.host;
     this.host = null;
     this.unsubscribeHost?.();
@@ -495,56 +466,6 @@ class BrowserRuntimeCoordinator {
     });
   }
 
-  forwardStream(payload, signal) {
-    const requestId = randomId();
-    let streamController;
-    const stream = new ReadableStream({
-      start(controller) {
-        streamController = controller;
-      },
-    });
-    const onTimeout = () => {
-      signal?.removeEventListener("abort", abort);
-      this.pending.delete(requestId);
-      this.post({ type: "cancel", epoch: this.epoch, requestId, target: this.writerId });
-      streamController.error(new Error("The active hosted tab did not complete the stream"));
-    };
-    const timer = setTimeout(onTimeout, this.requestTimeoutMs);
-    const abort = () => {
-      clearTimeout(this.pending.get(requestId)?.timer ?? timer);
-      this.pending.delete(requestId);
-      this.post({ type: "cancel", epoch: this.epoch, requestId, target: this.writerId });
-      streamController.error(new DOMException("The operation was aborted", "AbortError"));
-    };
-    if (signal?.aborted) abort();
-    else {
-      signal?.addEventListener("abort", abort, { once: true });
-      this.pending.set(requestId, {
-        streamController,
-        timer,
-        timeoutMs: this.requestTimeoutMs,
-        onTimeout,
-        signal,
-        abort,
-      });
-      this.post({
-        type: "request",
-        epoch: this.epoch,
-        requestId,
-        target: this.writerId,
-        kind: "stream",
-        ...payload,
-      });
-    }
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-store",
-      },
-    });
-  }
-
   handleMessage(message) {
     if (!isMessage(message) || message.from === this.tabId || this.disposed) return;
     if (message.type === "hello") {
@@ -577,14 +498,6 @@ class BrowserRuntimeCoordinator {
       this.clearSessionCredential();
       return;
     }
-    if (message.type === "cancel") {
-      if (this.role === "writer" && message.target === this.tabId) {
-        const active = this.activeForwardedStreams.get(message.requestId);
-        active?.controller.abort();
-        void active?.reader?.cancel("Hosted follower cancelled the stream");
-      }
-      return;
-    }
     if (message.type === "request") {
       if (this.role === "writer" && (!message.target || message.target === this.tabId)) {
         void this.handleForwardedRequest(message);
@@ -603,24 +516,6 @@ class BrowserRuntimeCoordinator {
       else pending.reject(new Error(String(message.error || "Hosted writer action failed").slice(0, 500)));
       return;
     }
-    if (message.type === "stream-chunk" || message.type === "stream-end") {
-      if (message.target !== this.tabId || typeof message.requestId !== "string") return;
-      const pending = this.pending.get(message.requestId);
-      if (!pending?.streamController) return;
-      if (message.type === "stream-chunk") {
-        if (isByteArray(message.value)) {
-          pending.streamController.enqueue(Uint8Array.from(message.value));
-          refreshStreamInactivityTimer(pending);
-        }
-        return;
-      }
-      clearTimeout(pending.timer);
-      pending.signal?.removeEventListener("abort", pending.abort);
-      this.pending.delete(message.requestId);
-      if (message.ok) pending.streamController.close();
-      else pending.streamController.error(new Error(String(message.error || "Hosted stream failed").slice(0, 500)));
-      return;
-    }
     if (message.type === "invalidate") this.notify({ type: "invalidate", epoch: this.epoch });
   }
 
@@ -630,10 +525,6 @@ class BrowserRuntimeCoordinator {
 
   async handleForwardedRequest(message) {
     if (typeof message.requestId !== "string" || typeof message.from !== "string") return;
-    if (message.kind === "stream") {
-      await this.handleForwardedStream(message);
-      return;
-    }
     const host = this.host;
     let operation = this.completed.get(message.requestId);
     if (!operation) {
@@ -665,7 +556,7 @@ class BrowserRuntimeCoordinator {
         value: withoutDurableCheckpoint(value),
       });
       this.broadcastStatus();
-      if (forwardedRequestMutates(message)) this.broadcastInvalidation();
+      if (message.kind === "command") this.broadcastInvalidation();
     } catch (error) {
       // Yielding the writer role stops the host, which fails its open requests.
       // That is not this request's own failure: stay silent, so the follower
@@ -679,63 +570,6 @@ class BrowserRuntimeCoordinator {
         ok: false,
         error: error instanceof Error ? error.message : String(error),
       });
-    }
-  }
-
-  async handleForwardedStream(message) {
-    const controller = new AbortController();
-    const active = { controller, reader: null };
-    this.activeForwardedStreams.set(message.requestId, active);
-    try {
-      const host = await this.waitForWriterReady();
-      const response = await host.streamRequest(
-        message.operation,
-        message.payload ?? {},
-        { signal: controller.signal },
-      );
-      if (!response.ok || !response.body) throw new Error("Hosted writer could not start the stream");
-      const reader = response.body.getReader();
-      active.reader = reader;
-      if (controller.signal.aborted) {
-        await reader.cancel("Hosted follower cancelled before the stream started");
-        return;
-      }
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (controller.signal.aborted) {
-          await reader.cancel("Hosted follower cancelled the stream");
-          return;
-        }
-        for (let offset = 0; offset < value.byteLength; offset += MAX_FORWARDED_CHUNK_BYTES) {
-          this.post({
-            type: "stream-chunk",
-            epoch: this.epoch,
-            requestId: message.requestId,
-            target: message.from,
-            value: Array.from(value.subarray(offset, offset + MAX_FORWARDED_CHUNK_BYTES)),
-          });
-        }
-      }
-      this.post({
-        type: "stream-end",
-        epoch: this.epoch,
-        requestId: message.requestId,
-        target: message.from,
-        ok: true,
-      });
-      this.broadcastInvalidation();
-    } catch (error) {
-      this.post({
-        type: "stream-end",
-        epoch: this.epoch,
-        requestId: message.requestId,
-        target: message.from,
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      this.activeForwardedStreams.delete(message.requestId);
     }
   }
 
@@ -815,8 +649,7 @@ class BrowserRuntimeCoordinator {
       clearTimeout(pending.timer);
       pending.clearRetry?.();
       pending.signal?.removeEventListener("abort", pending.abort);
-      if (pending.streamController) pending.streamController.error(error);
-      else pending.reject(error);
+      pending.reject(error);
       this.pending.delete(requestId);
     }
   }
@@ -896,16 +729,6 @@ function shouldRecoverUnavailableForwardedCommand(error, command, disposed) {
   );
 }
 
-function refreshStreamInactivityTimer(pending) {
-  if (
-    !pending?.streamController ||
-    typeof pending.timeoutMs !== "number" ||
-    typeof pending.onTimeout !== "function"
-  ) return;
-  clearTimeout(pending.timer);
-  pending.timer = setTimeout(pending.onTimeout, pending.timeoutMs);
-}
-
 function isInteractiveCommand(command) {
   return (
     typeof command?.type === "string" &&
@@ -917,11 +740,6 @@ function isInteractiveCommand(command) {
 function isMutatingRequest(operation, payload) {
   if (operation !== "gui") return false;
   return hostedGuiActionBlocksUpdate(payload?.action);
-}
-
-function forwardedRequestMutates(message) {
-  if (message.kind === "command") return true;
-  return message.kind === "request" && isMutatingRequest(message.operation, message.payload ?? {});
 }
 
 function isRecoverableForwardedGuiRead(payload) {
@@ -958,56 +776,6 @@ function isEpoch(value) {
   return Number.isSafeInteger(value) && value > 0;
 }
 
-function isByteArray(value) {
-  return (
-    Array.isArray(value) &&
-    value.length <= MAX_FORWARDED_CHUNK_BYTES &&
-    value.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)
-  );
-}
-
-function normalizeSessionCredential(value) {
-  if (
-    value?.version === 1 &&
-    value.provider === "openai" &&
-    typeof value.apiKey === "string" &&
-    value.apiKey.trim() &&
-    value.storageMode === "session"
-  ) {
-    return {
-      version: 2,
-      credentials: { openai: { apiKey: value.apiKey.trim(), storageMode: "session" } },
-    };
-  }
-  if (value?.version !== 2 || !value.credentials || typeof value.credentials !== "object") {
-    return null;
-  }
-  const credentials = Object.fromEntries(
-    Object.entries(value.credentials)
-      .filter(
-        ([provider, credential]) =>
-          isFirstClassModelProvider(provider) &&
-          typeof credential?.apiKey === "string" &&
-          credential.apiKey.trim().length > 0 &&
-          credential.storageMode === "session",
-      )
-      .map(([provider, credential]) => [
-        provider,
-        { apiKey: credential.apiKey.trim(), storageMode: "session" },
-      ]),
-  );
-  return Object.keys(credentials).length > 0 ? { version: 2, credentials } : null;
-}
-
-function readSessionCredential(storage) {
-  try {
-    const serialized = storage?.getItem(CREDENTIAL_KEY);
-    return serialized ? normalizeSessionCredential(JSON.parse(serialized)) : null;
-  } catch {
-    return null;
-  }
-}
-
 function readWriterHint(storage) {
   try {
     const serialized = storage?.getItem(WRITER_HINT_KEY);
@@ -1025,7 +793,3 @@ function randomId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-import {
-  isFirstClassModelProvider,
-  modelSetupProviders,
-} from "../../../../src/pi/model-provider-metadata.js";
