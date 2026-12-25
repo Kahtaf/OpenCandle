@@ -25,7 +25,8 @@ const NO_CONTRACT_LINE = /^[\s*_>-]*No contract recommended:[*_]*\s*(.*)$/im;
 // providers use. Words such as "your shares" are not an underlying.
 const SYMBOL = /^\^?[A-Z][A-Z0-9]{0,9}(?:[.-][A-Z0-9]{1,4})?$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const STRIKE = /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
+// A dollar amount as displayed: "$1,234.50", "95".
+const MONEY = /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
 // One display rounding of a listed strike.
 const STRIKE_TOLERANCE = 0.005;
 // A column that prices or places a specific contract (a ranked table's strike,
@@ -125,7 +126,7 @@ export function parseOptionRecommendation(text: string): ParsedOptionRecommendat
       errors.push("Each recommended contract row's Type must be put or call");
       continue;
     }
-    if (!STRIKE.test(strikeText)) {
+    if (!MONEY.test(strikeText)) {
       errors.push("Each recommended contract row's Strike must be a number");
       continue;
     }
@@ -256,8 +257,7 @@ export function assignmentNoticeBasis(
   const slot =
     typeof routerSlotBasis === "number"
       ? routerSlotBasis
-      : typeof routerSlotBasis === "string" &&
-          /^\$?\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(routerSlotBasis.trim())
+      : typeof routerSlotBasis === "string" && MONEY.test(routerSlotBasis.trim())
         ? Number(routerSlotBasis.replace(/[$,\s]/g, ""))
         : Number.NaN;
   return Math.abs(slot - workflowBasis) <= STRIKE_TOLERANCE ? workflowBasis : undefined;

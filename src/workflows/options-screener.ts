@@ -1,6 +1,7 @@
 import {
   buildOptionsScreenerPrompt,
   MISSING_COST_BASIS_INSTRUCTION,
+  optionContext,
 } from "../prompts/workflow-prompts.js";
 import type { OptionsScreenerSlots, SlotResolution } from "../routing/types.js";
 import type { WorkflowDefinition } from "../runtime/prompt-step.js";
@@ -32,18 +33,9 @@ export function buildOptionsScreenerWorkflowDefinition(
   } = {},
 ): WorkflowDefinition {
   const s = resolution.resolved;
-  const isProtectivePutContext = s.optionStrategy === "protective_put";
-  const contractType = s.direction === "bullish" && !isProtectivePutContext ? "calls" : "puts";
+  const { isProtectivePutContext, isCoveredCallContext, strikeGuide, contractType } =
+    optionContext(s);
   const horizonPhrase = describeDteTarget(s.dteTarget);
-  const isCoveredCallContext =
-    !isProtectivePutContext &&
-    (s.optionStrategy === "covered_call" ||
-      s.costBasis !== undefined ||
-      (s.catalystSymbols?.length ?? 0) > 0);
-  const strikeGuide =
-    s.costBasis !== undefined
-      ? "strike above cost basis"
-      : "strike that fits the requested moneyness";
   const rankingInstruction = isProtectivePutContext
     ? "Rank by protection per dollar of premium, expiration fit, moneyness, hedge floor, live liquidity, and premium as a percent of the stock position."
     : isCoveredCallContext

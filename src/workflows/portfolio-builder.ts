@@ -16,7 +16,7 @@ export function buildPortfolioWorkflowDefinition(
   const s = resolution.resolved;
   const allocationConstraintsAreCompatible = s.positionCount * s.maxSinglePositionPct >= 100;
   const split = s.stockBondSplit ? stockBondSplitConstraint(s.stockBondSplit) : undefined;
-  const cryptoDisclosure = holdsCrypto(s.assetScope)
+  const cryptoDisclosure = s.assetScope.toLowerCase().includes("crypto")
     ? "\n- If the table holds any cryptocurrency, put a crypto risk disclosure above the allocation table, right after the Bottom line, in one sentence: the crypto share of the portfolio and the drawdown or volatility the tools returned for the coins."
     : "";
   const riskReviewPrompt = `Now review the risk and diversification of the selected candidates, then propose a risk-appropriate draft allocation:
@@ -96,19 +96,17 @@ Length constraints:
 
 /** Steps 1 to 4 of the risk review: the risk tools each asset universe may use. */
 function riskReviewSteps(s: PortfolioSlots): string {
-  switch (portfolioUniverse(s.assetScope)) {
+  const universe = portfolioUniverse(s.assetScope);
+  switch (universe) {
     case "stocks_and_crypto":
+    case "etfs_and_crypto": {
+      const kind = universe === "stocks_and_crypto" ? "stock" : "fund";
       return `${riskLookbackInstruction(s.timeHorizon)}
-1. For each selected stock candidate, use analyze_risk for volatility and max drawdown. Use analyze_correlation only across the stock positions.
+1. For each selected ${kind} candidate, use analyze_risk for volatility and max drawdown. Use analyze_correlation only across the ${kind} positions.
 2. For each cryptocurrency candidate, use get_crypto_history with its canonical CoinGecko id to assess the available dated volatility and drawdown evidence. Do not send cryptocurrencies to stock-only risk or correlation tools.
-3. Assess stock/crypto diversification from the available evidence and disclose that a cross-asset correlation matrix is unavailable instead of inventing one.
+3. Assess ${kind}/crypto diversification from the available evidence and disclose that a cross-asset correlation matrix is unavailable instead of inventing one.
 4. If any candidate's risk evidence undermines its intended role, lower its allocation, replace it with an eligible role-equivalent candidate, or explicitly justify why it remains.`;
-    case "etfs_and_crypto":
-      return `${riskLookbackInstruction(s.timeHorizon)}
-1. For each selected fund candidate, use analyze_risk for volatility and max drawdown. Use analyze_correlation only across the fund positions.
-2. For each cryptocurrency candidate, use get_crypto_history with its canonical CoinGecko id to assess the available dated volatility and drawdown evidence. Do not send cryptocurrencies to stock-only risk or correlation tools.
-3. Assess fund/crypto diversification from the available evidence and disclose that a cross-asset correlation matrix is unavailable instead of inventing one.
-4. If any candidate's risk evidence undermines its intended role, lower its allocation, replace it with an eligible role-equivalent candidate, or explicitly justify why it remains.`;
+    }
     case "crypto_only":
       return `1. For each cryptocurrency candidate, use get_crypto_history with its canonical CoinGecko id to assess the available dated volatility and drawdown evidence. Do not send cryptocurrencies to stock-only risk or correlation tools.
 2. Disclose that a correlation matrix across the cryptocurrencies is unavailable instead of inventing one.
@@ -124,15 +122,4 @@ function riskReviewSteps(s: PortfolioSlots): string {
 3. If correlation is too high (>0.7 between any pair), suggest a role-equivalent replacement to improve diversification.
 4. If any candidate's risk metrics undermine its intended role, lower its allocation, replace it with a role-equivalent candidate, or explicitly justify why it remains.`;
   }
-}
-
-/** Whether a portfolio in this scope can hold cryptocurrency. */
-function holdsCrypto(assetScope: string): boolean {
-  const universe = portfolioUniverse(assetScope);
-  return (
-    universe === "crypto_only" ||
-    universe === "stocks_and_crypto" ||
-    universe === "etfs_and_crypto" ||
-    assetScope.toLowerCase().includes("crypto")
-  );
 }
