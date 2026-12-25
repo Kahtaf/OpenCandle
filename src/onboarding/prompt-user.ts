@@ -1,27 +1,11 @@
 // Shared prompt primitive used by both the `ask_user` tool and the
 // credential-interception handler in the Pi `tool_result` hook.
-//
-// The original `ask_user` tool embedded its UI routing in a closure inside
-// `execute()`. Extracting it here means the `tool_result` handler can call
-// the same logic without synthesizing a fake tool call (Pi has no "execute
-// a tool now" API), and the headless harness's `askUserHandler` injection
-// point is preserved for automated flows.
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AskUserHandler } from "../types/index.js";
 
-export interface PromptOptions {
-  question: string;
-  questionType: "select" | "text" | "confirm";
-  options?: string[];
-  placeholder?: string;
-  reason?: string;
-}
-
-export interface PromptResult {
-  answer: string | null;
-  cancelled: boolean;
-}
+type PromptOptions = Parameters<AskUserHandler>[0];
+export type PromptResult = Awaited<ReturnType<AskUserHandler>>;
 
 /**
  * Ask the user a structured question, routing to the appropriate UI primitive
@@ -60,16 +44,7 @@ async function askOnce(
     signal || toolCallId ? [{ ...(signal && { signal }), ...(toolCallId && { toolCallId }) }] : [];
   // Priority: injected handler > UI > no-UI fallback.
   if (handler) {
-    const result = await handler(
-      {
-        question: opts.question,
-        questionType: opts.questionType,
-        options: opts.options,
-        placeholder: opts.placeholder,
-        reason: opts.reason,
-      },
-      ...handlerOptions,
-    );
+    const result = await handler(opts, ...handlerOptions);
     if (result.cancelled) {
       return { answer: null, cancelled: true };
     }

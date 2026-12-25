@@ -8,7 +8,6 @@ import { buildDoctorReport } from "../../../src/doctor/report.js";
 import {
   type CommandRunner,
   clearProviderStatusCache,
-  formatProviderStatus,
   probeProviderStatus,
 } from "../../../src/onboarding/provider-status.js";
 import { getProvider } from "../../../src/onboarding/providers.js";
@@ -83,7 +82,6 @@ describe("provider status probes", () => {
       });
       expect(report.status).toBe("ready");
       expect(report.sections.find((section) => section.id === "providers")?.status).toBe("ready");
-      expect(formatProviderStatus(status)).toBe("London Strategic Edge: missing (absent)");
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

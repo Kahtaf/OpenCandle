@@ -174,13 +174,6 @@ export function markWelcomeShown(state: OnboardingState): OnboardingState {
 // Pure queries
 // -----------------------------------------------------------------------------
 
-export function getProviderEntry(
-  state: OnboardingState,
-  id: ProviderId,
-): ProviderOnboardingEntry | undefined {
-  return state.providers[id];
-}
-
 export interface ShouldPromptOptions {
   /**
    * When true, treats a `completed` entry as eligible for re-prompt. This is

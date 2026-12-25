@@ -460,17 +460,6 @@ export function listAllProviders(): readonly ProviderDescriptor[] {
   return PROVIDERS;
 }
 
-export function getHostedBrowserCapabilityReport(): {
-  direct: readonly ProviderDescriptor[];
-  unavailable: readonly ProviderDescriptor[];
-} {
-  const direct = PROVIDERS.filter((provider) => provider.browserTransport.mode === "direct");
-  return {
-    direct,
-    unavailable: PROVIDERS.filter((provider) => provider.browserTransport.mode !== "direct"),
-  };
-}
-
 export function resolveHostedBrowserCapabilityReport(relayProviders: readonly string[] = []): {
   direct: readonly ProviderDescriptor[];
   relayed: readonly ProviderDescriptor[];
@@ -611,30 +600,11 @@ export function resolveProviderFromArgument(
     if ((p.aliases as readonly string[]).includes(needle)) return p;
   }
 
-  // 3. Category match: if the needle matches a category name, return the
-  //    providers in that category. One match → single descriptor. Multiple
-  //    matches → array (triggers the sub-picker in the /connect handler).
-  const categories: readonly ProviderCategory[] = [
-    "fundamentals",
-    "macro",
-    "news",
-    "web_search",
-    "sentiment",
-    "market",
-  ];
-  const normalizedCategory = needle.replace("-", "_");
-  if ((categories as readonly string[]).includes(normalizedCategory)) {
-    const group = getProvidersByCategory(normalizedCategory as ProviderCategory);
-    if (group.length === 1) return group[0];
-    if (group.length > 1) return group;
-  }
-
-  // 4. Special shared alias: "search" → both web_search providers.
-  if (needle === "search" || needle === "web" || needle === "web-search") {
-    const searchProviders = getProvidersByCategory("web_search");
-    if (searchProviders.length === 1) return searchProviders[0];
-    if (searchProviders.length > 1) return searchProviders;
-  }
-
-  return undefined;
+  // 3. Category match; "search" and "web" also name the web_search category.
+  //    One provider → single descriptor. Several → array (triggers the
+  //    sub-picker in the /connect handler).
+  const category =
+    needle === "search" || needle === "web" ? "web_search" : needle.replace("-", "_");
+  const group = PROVIDERS.filter((p) => p.category === category);
+  return group.length > 1 ? group : group[0];
 }

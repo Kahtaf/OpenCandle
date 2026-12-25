@@ -10,6 +10,7 @@ import {
   isApiKeyProvider,
   isExternalToolProvider,
   isPublicHttpProvider,
+  listAllProviders,
 } from "./providers.js";
 import { loadOnboardingState } from "./state.js";
 
@@ -149,26 +150,11 @@ export async function probeProviderStatus(
 export async function probeAllProviderStatuses(
   options: Omit<ProbeProviderStatusOptions, "mode"> = {},
 ): Promise<ProviderStatus[]> {
-  const { listAllProviders } = await import("./providers.js");
   const statuses: ProviderStatus[] = [];
   for (const provider of listAllProviders()) {
     statuses.push(await probeProviderStatus(provider.id, options));
   }
   return statuses;
-}
-
-export function formatProviderStatus(status: ProviderStatus): string {
-  const provider = getProvider(status.providerId);
-  if (status.kind === "api-key") {
-    return `${provider.displayName}: ${status.state} (${status.credentialSource})`;
-  }
-  if (status.kind === "external-tool") {
-    const suffix = status.message ? ` - ${status.message}` : "";
-    return `${provider.displayName}: ${status.state} (${status.mode})${suffix}`;
-  }
-  const http = status.statusCode === undefined ? "" : ` HTTP ${status.statusCode}`;
-  const suffix = status.message ? ` - ${status.message}` : "";
-  return `${provider.displayName}: ${status.state}${http}${suffix}`;
 }
 
 async function probeExternalTool(
@@ -185,6 +171,19 @@ async function probeExternalTool(
     mode === "install"
       ? ["--version"]
       : (provider.sessionProbeArgs ?? ["feed", "--max", "1", "--json"]);
+  const status = (
+    state: ExternalToolProviderStatus["state"],
+    message?: string,
+  ): ExternalToolProviderStatus => ({
+    providerId,
+    kind: "external-tool",
+    mode,
+    state,
+    installCmd: provider.installCmd,
+    message,
+    checkedAt: options.now.toISOString(),
+    cacheHit: false,
+  });
   try {
     const result = await options.commandRunner(provider.binary, args, {
       timeoutMs: COMMAND_TIMEOUT_MS,
@@ -192,66 +191,19 @@ async function probeExternalTool(
     const output = redactSensitiveOutput(`${result.stderr}\n${result.stdout}`.trim());
 
     if (mode === "install") {
-      return {
-        providerId,
-        kind: "external-tool",
-        mode,
-        state: result.code === 0 ? "installed" : "error",
-        installCmd: provider.installCmd,
-        message: result.code === 0 ? undefined : output,
-        checkedAt: options.now.toISOString(),
-        cacheHit: false,
-      };
+      return result.code === 0 ? status("installed") : status("error", output);
     }
-
     if (result.code === 0) {
-      const parsed = parseCliEnvelope(result.stdout, provider.binary);
-      const session = classifySessionEnvelope(providerId, parsed);
-      return {
+      const session = classifySessionEnvelope(
         providerId,
-        kind: "external-tool",
-        mode,
-        state: session.state,
-        installCmd: provider.installCmd,
-        message: session.message,
-        checkedAt: options.now.toISOString(),
-        cacheHit: false,
-      };
+        parseCliEnvelope(result.stdout, provider.binary),
+      );
+      return status(session.state, session.message);
     }
-
-    return {
-      providerId,
-      kind: "external-tool",
-      mode,
-      state: classifySessionFailure(output),
-      installCmd: provider.installCmd,
-      message: output,
-      checkedAt: options.now.toISOString(),
-      cacheHit: false,
-    };
+    return status(classifySessionFailure(output), output);
   } catch (err) {
-    const nodeError = err as NodeJS.ErrnoException;
-    if (nodeError.code === "ENOENT") {
-      return {
-        providerId,
-        kind: "external-tool",
-        mode,
-        state: "missing",
-        installCmd: provider.installCmd,
-        checkedAt: options.now.toISOString(),
-        cacheHit: false,
-      };
-    }
-    return {
-      providerId,
-      kind: "external-tool",
-      mode,
-      state: "error",
-      installCmd: provider.installCmd,
-      message: redactSensitiveOutput(err instanceof Error ? err.message : String(err)),
-      checkedAt: options.now.toISOString(),
-      cacheHit: false,
-    };
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return status("missing");
+    return status("error", redactSensitiveOutput(err instanceof Error ? err.message : String(err)));
   }
 }
 
