@@ -176,7 +176,7 @@
         "src/tool-kit.ts": [15, 15, 3, 3, 12, 12, 15, 15],
         "src/tools/formatting.ts": [4, 4, 1, 1, 6, 6, 7, 7],
         "src/tools/fundamentals/company-overview.ts": [9, 13, 3, 3, 4, 20, 9, 14],
-        "src/tools/fundamentals/comps.ts": [71, 77, 24, 25, 27, 44, 78, 90],
+        "src/tools/fundamentals/comps.ts": [75, 76, 28, 28, 40, 45, 88, 91],
         "src/tools/fundamentals/dcf.ts": [126, 135, 24, 24, 105, 125, 143, 153],
         "src/tools/fundamentals/earnings.ts": [7, 18, 3, 4, 1, 8, 7, 19],
         "src/tools/fundamentals/financials.ts": [51, 57, 11, 11, 34, 42, 57, 65],
