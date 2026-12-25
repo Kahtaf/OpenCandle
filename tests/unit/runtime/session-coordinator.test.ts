@@ -1737,6 +1737,60 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     );
   });
 
+  it.each([
+    {
+      capture: "session entries",
+      first: "SIGNAL: BUY\nCONVICTION: 15\nTHESIS: Overconfident.",
+      retry: "SIGNAL: BUY\nCONVICTION: 8\nTHESIS: Growth supports upside.",
+      expected: { signal: "BUY", conviction: 8, thesis: "Growth supports upside." },
+    },
+    {
+      capture: "streamed text",
+      first: "SIGNAL: BUY\nCONVICTION: 8",
+      retry: "SIGNAL: HOLD\nCONVICTION: 6\nTHESIS: Fairly valued.",
+      expected: { signal: "HOLD", conviction: 6, thesis: "Fairly valued." },
+    },
+  ])(
+    "records the corrected analyst answer, not the rejected one, from $capture",
+    async ({ capture, first, retry, expected }) => {
+      vi.useFakeTimers();
+      const coord = new SessionCoordinator();
+      const entries: SessionEntry[] = [];
+      const handlers = new Map<string, (event: never) => void>();
+      const answers = [first, retry];
+      const pi = {
+        on: vi.fn((name: string, handler: (event: never) => void) => {
+          handlers.set(name, handler);
+        }),
+        sendUserMessage: vi.fn((prompt: string) => {
+          entries.push(userTextEntry(prompt));
+          const answer = answers.shift() ?? "";
+          setTimeout(() => {
+            if (capture === "streamed text") {
+              handlers.get("message_update")?.({
+                assistantMessageEvent: { type: "text_delta", delta: answer },
+              } as never);
+            }
+            entries.push(assistantTextEntry(answer));
+          }, 10);
+        }),
+        appendEntry: vi.fn(),
+      };
+
+      coord.executeWorkflow(
+        pi as never,
+        analystWorkflowDefinition(),
+        fakeQueueContext(() => true, entries),
+      );
+      await vi.advanceTimersByTimeAsync(800);
+
+      const output = coord.getRunner().getActiveRun()?.stepOutputs.get(0);
+      expect(pi.sendUserMessage).toHaveBeenCalledTimes(2);
+      expect(output?.parsed).toBe(true);
+      expect(output?.analystOutput).toMatchObject(expected);
+    },
+  );
+
   it("runs the rebuttal when fewer than two analysts parsed (no trustworthy consensus)", async () => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();
@@ -2088,6 +2142,73 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       mismatches: expect.any(Array),
       skipped_unparsed: [],
     });
+  });
+
+  it("does not report a pass when the tool result was too long to check", async () => {
+    vi.useFakeTimers();
+    const coord = new SessionCoordinator();
+    const entries: SessionEntry[] = [];
+    type Handler = (event: never) => void;
+    const handlers = new Map<string, Handler[]>();
+    const emit = (name: string, event: unknown) => {
+      for (const handler of handlers.get(name) ?? []) {
+        handler(event as never);
+      }
+    };
+    const responses = [
+      "Valuation work. The price is 101.\nSIGNAL: BUY\nCONVICTION: 8\nTHESIS: Growth supports upside.",
+      "Momentum work.\nSIGNAL: HOLD\nCONVICTION: 6\nTHESIS: Price action is balanced.",
+      "BULL THESIS: Upside remains plausible.\nKEY RISK TO THIS THESIS: Support breaks.",
+      "BEAR THESIS: Downside evidence is stronger.\nWHAT WOULD CHANGE MY MIND: Breakout above resistance.",
+      "VERDICT: BUY\nCONFIDENCE: 6\nDEBATE WINNER: BULL\nREVERSAL CONDITION: The price is 100.",
+    ];
+    const pi = {
+      on: vi.fn((name: string, handler: Handler) => {
+        handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+      }),
+      sendUserMessage: vi.fn((prompt: string) => {
+        entries.push(userTextEntry(prompt));
+        const response = responses.shift() ?? "";
+        setTimeout(() => {
+          if (prompt === "valuation prompt") {
+            emit("tool_execution_start", {
+              toolCallId: "tc-price",
+              toolName: "seed_validation",
+              args: {},
+            });
+            emit("tool_execution_end", {
+              toolCallId: "tc-price",
+              toolName: "seed_validation",
+              result: { price: 101, note: "x".repeat(600) },
+              isError: false,
+            });
+          }
+          entries.push(assistantTextEntry(response));
+        }, 10);
+      }),
+      appendEntry: vi.fn(),
+    };
+
+    coord.executeWorkflow(
+      pi as never,
+      deterministicWorkflowDefinition(),
+      fakeQueueContext(() => true, entries),
+    );
+
+    await vi.advanceTimersByTimeAsync(1400);
+
+    // The 500-character digest is no longer JSON, so "The price is 100."
+    // was never compared with the fetched 101.
+    expect(pi.appendEntry).toHaveBeenCalledWith("opencandle-validation", {
+      passed: null,
+      mismatches: [],
+      skipped_unparsed: [],
+    });
+    const eventTypes = pi.appendEntry.mock.calls
+      .filter(([type]) => type === "opencandle-workflow-event")
+      .map(([, data]) => data.eventType);
+    expect(eventTypes).toContain("validation_skipped");
+    expect(eventTypes).not.toContain("validation_passed");
   });
 });
 
@@ -2767,6 +2888,52 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
     expect(prompt).toContain("explicitly mention the saved quantity, average cost, and cost basis");
     expect(prompt).toContain("price_crosses_above");
     expect(prompt).toContain("Morning watchlist");
+  });
+
+  it("caps saved alert rules at eight and report templates at five in prompt context", () => {
+    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
+    process.env.OPENCANDLE_HOME = openCandleHome;
+
+    const db = initDefaultDatabase();
+    const service = new MarketStateService(db);
+    const thresholds = Array.from({ length: 10 }, (_, index) => 101 + index);
+    const item = service.addWatchlistItem({
+      instrument: { symbol: "ASTS", assetType: "equity", currency: "USD", provider: "yahoo" },
+    });
+    for (const threshold of thresholds) {
+      service.createAlertRule({
+        scopeType: "instrument",
+        instrumentId: item.instrumentId,
+        conditionType: "price_crosses_above",
+        conditionVersion: 1,
+        condition: { threshold },
+        timeframe: "quote",
+        cooldownSeconds: 3600,
+      });
+      service.createReportTemplate({
+        name: `Report ${threshold}`,
+        reportType: "watchlist_daily",
+        cadence: "daily",
+        timezone: "America/Toronto",
+        localTime: "08:00",
+        config: {},
+      });
+    }
+    db.close();
+
+    const coord = new SessionCoordinator({ stateDatabaseFactory: initDefaultDatabase });
+    coord.initSession("test-session");
+    const prompt = coord.buildSystemPrompt(
+      "base",
+      undefined,
+      undefined,
+      resolvedTurnContext("agent_task"),
+    );
+
+    const alertsShown = thresholds.filter((value) => prompt.includes(`"threshold":${value}`));
+    const reportsShown = thresholds.filter((value) => prompt.includes(`- Report ${value}:`));
+    expect(alertsShown).toHaveLength(8);
+    expect(reportsShown).toHaveLength(5);
   });
 
   it("does not inject saved market state into unrelated prompts without route context", () => {

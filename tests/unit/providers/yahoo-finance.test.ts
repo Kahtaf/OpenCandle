@@ -685,7 +685,11 @@ describe("yahoo-finance provider", () => {
       expect(statements[0]).toMatchObject({
         fiscalDate: "2025-09-27",
         operatingCashFlow: 122_333_000_000,
-        freeCashFlow: 0,
+        freeCashFlow: null,
+        revenue: null,
+        netIncome: null,
+        eps: null,
+        totalAssets: null,
       });
     });
 

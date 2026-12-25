@@ -7,6 +7,7 @@ import { buildComprehensiveAnalysisDefinition } from "../../../src/analysts/orch
 import { resetConfigCache } from "../../../src/config.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js";
+import { MemoryStorage } from "../../../src/memory/storage.js";
 import {
   loadOnboardingState,
   markProviderNeverAsk,
@@ -811,6 +812,72 @@ describe("opencandle extension", () => {
       );
       expect(result.systemPrompt).toContain("risk_profile");
       expect(result.systemPrompt).toContain("conservative");
+    });
+  });
+
+  describe("saved preferences and the current request", () => {
+    async function systemPromptsForPortfolioRequest(text: string, riskSource: string) {
+      const database = initDatabase(":memory:");
+      new MemoryStorage(database).upsertPreference({
+        key: "risk_profile",
+        valueJson: JSON.stringify("conservative"),
+        confidence: "high",
+        source: "inferred",
+      });
+      const riskProfile = riskSource === "user" ? "aggressive" : "conservative";
+      const routed = {
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: { symbols: [], budget: 10_000, riskProfile },
+        slots: {
+          budget: { value: 10_000, source: "user", confidence: "high" },
+          risk_profile: { value: riskProfile, source: riskSource, confidence: "high" },
+        },
+        preference_updates: [],
+        missing_required: [],
+        reasoning: "",
+      };
+      const fake = createFakeApi();
+      openCandleExtension(fake.api, {
+        routerLlmClient: { complete: async () => JSON.stringify(routed) },
+        stateDatabaseFactory: () => database,
+      });
+      const ctx = {
+        hasUI: false,
+        isIdle: () => true,
+        ui: { notify: vi.fn() },
+        model: { id: "m" },
+        sessionManager: { getBranch: () => [], getSessionId: () => "sid" },
+      };
+      await fake.handlers.get("session_start")?.[0]({ type: "session_start" }, ctx);
+      await fake.handlers.get("input")?.[0]({ type: "input", text, source: "interactive" }, ctx);
+
+      const prompts: string[] = [];
+      // The routed prompt, then a later step of the same workflow run.
+      for (const prompt of ["first step", "second step"]) {
+        const result = await fake.handlers.get("before_agent_start")?.[0](
+          { type: "before_agent_start", prompt, systemPrompt: "BASE" },
+          {},
+        );
+        prompts.push(result.systemPrompt);
+      }
+      return prompts;
+    }
+
+    it("leaves out a saved risk profile the user overrides, for the whole workflow", async () => {
+      const prompts = await systemPromptsForPortfolioRequest(
+        "build me an aggressive portfolio with $10k",
+        "user",
+      );
+      for (const prompt of prompts) expect(prompt).not.toContain("risk_profile: conservative");
+    });
+
+    it("keeps a saved risk profile that the request itself relies on", async () => {
+      const prompts = await systemPromptsForPortfolioRequest(
+        "build me a portfolio with $10k",
+        "preference",
+      );
+      for (const prompt of prompts) expect(prompt).toContain("risk_profile: conservative");
     });
   });
 

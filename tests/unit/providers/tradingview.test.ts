@@ -77,6 +77,26 @@ describe("TradingView provider", () => {
     );
   });
 
+  it("keeps a missing move and volume null instead of reporting a flat day", async () => {
+    const response = structuredClone(bareQuotesFixture) as {
+      fields: string[];
+      symbols: Array<{ f: unknown[] }>;
+    };
+    for (const row of response.symbols)
+      for (const field of ["change", "change_abs", "volume"])
+        row.f[response.fields.indexOf(field)] = null;
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => response });
+
+    const [quote] = await getQuotes(["AAPL"]);
+
+    expect(quote).toMatchObject({
+      price: 190.5,
+      change: null,
+      changePercent: null,
+      volume: null,
+    });
+  });
+
   it("resolves bare US equity symbols through an america name lookup, not unqualified tickers", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
