@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildComprehensiveAnalysisDefinition } from "../../../src/analysts/orchestrator.js";
 import { resetConfigCache } from "../../../src/config.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import {
   loadOnboardingState,
@@ -17,6 +18,14 @@ import {
   startSessionRun,
 } from "../../../src/pi/session-cancellation.js";
 import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
+import {
+  resetRdtCommandRunnerForTests,
+  setRdtCommandRunnerForTests,
+} from "../../../src/providers/reddit-cli.js";
+import {
+  resetTwitterCliCommandRunnerForTests,
+  setTwitterCliCommandRunnerForTests,
+} from "../../../src/providers/twitter-cli.js";
 import type { RouterLlmClient, RouterOutput } from "../../../src/routing/router-types.js";
 import { DCF_CURRENCY_NOTICE_TYPE } from "../../../src/runtime/dcf-currency-notice.js";
 import { OPTION_QUOTE_NOTICE_TYPE } from "../../../src/runtime/quote-notice.js";
@@ -2065,6 +2074,134 @@ describe("opencandle extension", () => {
         expect(second?.content[0]?.text).toContain("[OPENCANDLE_SKIPPED provider=reddit");
         expect(second?.content[0]?.text).not.toContain("silenced=true");
       }
+    });
+
+    describe("setup prompts asked inside the sentiment tools", () => {
+      beforeEach(() => {
+        vi.useRealTimers();
+        vi.spyOn(rateLimiter, "acquire").mockResolvedValue(undefined);
+        const missing = async () => {
+          throw Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+        };
+        setRdtCommandRunnerForTests(missing);
+        setTwitterCliCommandRunnerForTests(missing);
+      });
+
+      afterEach(() => {
+        resetRdtCommandRunnerForTests();
+        resetTwitterCliCommandRunnerForTests();
+      });
+
+      function setup(answer: (question: string) => string | Promise<string>) {
+        const askUserHandler = vi.fn(async ({ question }: { question: string }) => ({
+          answer: await answer(question),
+        }));
+        const fake = createFakeApi();
+        openCandleExtension(fake.api, { askUserHandler });
+        const ctx = { hasUI: false, ui: { notify: vi.fn() } };
+        const run = async (name: string, signal?: AbortSignal): Promise<string> => {
+          const tool = fake.tools.find((candidate) => candidate.name === name);
+          const result = await tool.execute("call", { query: "AAPL" }, signal, undefined, ctx);
+          return result.content[0].text;
+        };
+        return { askUserHandler, fake, run };
+      }
+
+      const startSession = (fake: ReturnType<typeof createFakeApi>, sessionId: string) =>
+        fake.handlers.get("session_start")![0]!(
+          { type: "session_start" },
+          { hasUI: false, sessionManager: { getSessionId: () => sessionId } },
+        );
+
+      const TOOLS = [
+        ["get_reddit_sentiment", "reddit", "Reddit"],
+        ["get_twitter_sentiment", "twitter", "X/Twitter"],
+      ] as const;
+
+      it.each(TOOLS)("%s asks once per session after a one-time skip", async (name, id, label) => {
+        const { askUserHandler, fake, run } = setup(() => `Skip ${label} once`);
+
+        await run(name);
+        const second = await run(name);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(1);
+        expect(second).toContain(`[OPENCANDLE_SKIPPED provider=${id}`);
+        expect(second).not.toContain("silenced=true");
+        expect(second).toContain("chose to skip");
+
+        await startSession(fake, `next-session-${id}`);
+        await run(name);
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+
+      // The GUI builds a new agent session for every message in a reopened chat.
+      it.each(TOOLS)(
+        "%s keeps a skip when the chat's session is rebuilt",
+        async (name, id, label) => {
+          const answer = () => `Skip ${label} once`;
+          const [first, rebuilt, otherChat] = [setup(answer), setup(answer), setup(answer)];
+          await startSession(first.fake, `chat-${id}`);
+          await startSession(rebuilt.fake, `chat-${id}`);
+          await startSession(otherChat.fake, `other-chat-${id}`);
+
+          await first.run(name);
+          await rebuilt.run(name);
+          await otherChat.run(name);
+
+          expect(first.askUserHandler).toHaveBeenCalledTimes(1);
+          expect(rebuilt.askUserHandler).not.toHaveBeenCalled();
+          expect(otherChat.askUserHandler).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it.each(TOOLS)("%s may ask again after 'Continue'", async (name, _id, label) => {
+        const { askUserHandler, run } = setup(() => `Continue after installing ${label}`);
+
+        await run(name);
+        await run(name);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+
+      it.each(TOOLS)("parallel %s calls share one question", async (name, id, label) => {
+        const { askUserHandler, run } = setup(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return `Skip ${label} once`;
+        });
+
+        const texts = await Promise.all([run(name), run(name)]);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(1);
+        for (const text of texts) expect(text).toContain(`[OPENCANDLE_SKIPPED provider=${id}`);
+      });
+
+      it.each(TOOLS)("%s asks again when Stop dismissed the question", async (name, _id, label) => {
+        const controller = new AbortController();
+        const { askUserHandler, run } = setup(() => {
+          controller.abort();
+          return `Skip ${label} once`;
+        });
+
+        await run(name, controller.signal);
+        await run(name);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+
+      it("the sentiment summary honours skips from the single-source tools", async () => {
+        const { askUserHandler, run } = setup((question) =>
+          question.startsWith("Reddit") ? "Skip Reddit once" : "Skip X/Twitter once",
+        );
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+          async () => new Response("", { status: 404 }),
+        );
+
+        await run("get_reddit_sentiment");
+        await run("get_twitter_sentiment");
+        await run("get_sentiment_summary");
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
     });
 
     it("uses the requested external-tool provider in continue responses", async () => {

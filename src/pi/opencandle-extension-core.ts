@@ -18,6 +18,12 @@ import { createDegradationAccumulator } from "../onboarding/degradation-accumula
 import { promptUser } from "../onboarding/prompt-user.js";
 import { getProvider, type ProviderId } from "../onboarding/providers.js";
 import {
+  askSetupOncePerSession,
+  createSessionSetupPrompts,
+  runWithSessionSetupPrompts,
+  sessionSetupPromptsFor,
+} from "../onboarding/session-setup-prompts.js";
+import {
   loadOnboardingState,
   markProviderNeverAsk,
   markProviderSnoozed,
@@ -148,6 +154,9 @@ export default function openCandleExtension(
   //      results inline — soft-degraded tags remain visible to the LLM so its
   //      final answer can surface them in a **Data gaps** section.
   const sessionPromptedSet = new Set<ProviderId>();
+  // External-tool (Reddit, X) setup answers; replaced by the session's own on
+  // session_start.
+  let setupPrompts = createSessionSetupPrompts();
   let hardPromptFiredInWorkflow = false;
   const degradationAccumulator = createDegradationAccumulator();
   // LLM session-title state: one title attempt per session per process.
@@ -179,7 +188,9 @@ export default function openCandleExtension(
         try {
           result = await runWithProviderOutcomeLog(outcomes, () =>
             runWithProviderTracker(tracker, () =>
-              runWithRunThrottle(tracker?.throttle ?? promptThrottle, () => tool.execute(...args)),
+              runWithRunThrottle(tracker?.throttle ?? promptThrottle, () =>
+                runWithSessionSetupPrompts(setupPrompts, () => tool.execute(...args)),
+              ),
             ),
           );
           return result as Awaited<ReturnType<typeof tool.execute>>;
@@ -311,6 +322,7 @@ export default function openCandleExtension(
   pi.on("session_start", async (_event, ctx) => {
     coordinator.initSession(ctx.sessionManager.getSessionId());
     sessionPromptedSet.clear();
+    setupPrompts = sessionSetupPromptsFor(ctx.sessionManager.getSessionId());
     hardPromptFiredInWorkflow = false;
     sessionTitleAttempted = false;
 
@@ -597,10 +609,36 @@ export default function openCandleExtension(
             ],
           };
         }
-        // A one-time skip settles the provider for this session, as it does for
-        // credential prompts. "Continue" clears it below so a retry that still
-        // needs setup can ask again.
-        if (sessionPromptedSet.has(parsed.provider)) {
+        const setupLabel =
+          parsed.reason === "not_installed"
+            ? `Continue after installing ${descriptor.displayName}`
+            : `Continue after logging in to ${descriptor.displayName}`;
+        const skipLabel = `Skip ${descriptor.displayName} once`;
+        const neverLabel = `Always skip ${descriptor.displayName}`;
+        const installOrLogin =
+          parsed.reason === "not_installed"
+            ? `Install command: ${parsed.installCmd}.`
+            : `Login command: ${parsed.loginCmd ?? "rdt login"}.`;
+        const questionBody =
+          `${descriptor.displayName} requires a local external tool before this data can be fetched. ` +
+          `${installOrLogin} How would you like to proceed?`;
+
+        const promptResult = await askSetupOncePerSession(
+          parsed.provider,
+          () =>
+            promptUser(
+              ctx,
+              {
+                question: questionBody,
+                questionType: "select",
+                options: [setupLabel, skipLabel, neverLabel],
+              },
+              options?.askUserHandler,
+            ),
+          undefined,
+          setupPrompts,
+        );
+        if (!promptResult) {
           return {
             content: [
               {
@@ -616,30 +654,6 @@ export default function openCandleExtension(
             ],
           };
         }
-        const setupLabel =
-          parsed.reason === "not_installed"
-            ? `Continue after installing ${descriptor.displayName}`
-            : `Continue after logging in to ${descriptor.displayName}`;
-        const skipLabel = `Skip ${descriptor.displayName} once`;
-        const neverLabel = `Always skip ${descriptor.displayName}`;
-        const installOrLogin =
-          parsed.reason === "not_installed"
-            ? `Install command: ${parsed.installCmd}.`
-            : `Login command: ${parsed.loginCmd ?? "rdt login"}.`;
-        const questionBody =
-          `${descriptor.displayName} requires a local external tool before this data can be fetched. ` +
-          `${installOrLogin} How would you like to proceed?`;
-
-        sessionPromptedSet.add(parsed.provider);
-        const promptResult = await promptUser(
-          ctx,
-          {
-            question: questionBody,
-            questionType: "select",
-            options: [setupLabel, skipLabel, neverLabel],
-          },
-          options?.askUserHandler,
-        );
 
         const answer = promptResult.cancelled ? skipLabel : (promptResult.answer ?? skipLabel);
         if (answer.startsWith("Always")) {
@@ -647,7 +661,6 @@ export default function openCandleExtension(
         }
 
         if (answer.startsWith("Continue")) {
-          sessionPromptedSet.delete(parsed.provider);
           return {
             content: [
               {
