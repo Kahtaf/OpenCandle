@@ -578,7 +578,12 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
           timestamp: new Date().toISOString(),
           message: {
             role: "assistant",
-            content: "First.\n\nSecond.\n\n### Steps\n\nIntro.\n\n1. Check P/E\n2. Compare peers",
+            content: [
+              {
+                type: "text",
+                text: "First.\n\nSecond.\n\n### Steps\n\nIntro.\n\n1. Check P/E\n2. Compare peers",
+              },
+            ],
           },
         },
       ],
