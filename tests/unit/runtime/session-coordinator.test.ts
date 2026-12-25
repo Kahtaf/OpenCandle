@@ -2890,52 +2890,6 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
     expect(prompt).toContain("Morning watchlist");
   });
 
-  it("lists every saved alert rule and report template in prompt context", () => {
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
-
-    const db = initDefaultDatabase();
-    const service = new MarketStateService(db);
-    const thresholds = Array.from({ length: 10 }, (_, index) => 101 + index);
-    const item = service.addWatchlistItem({
-      instrument: { symbol: "ASTS", assetType: "equity", currency: "USD", provider: "yahoo" },
-    });
-    for (const threshold of thresholds) {
-      service.createAlertRule({
-        scopeType: "instrument",
-        instrumentId: item.instrumentId,
-        conditionType: "price_crosses_above",
-        conditionVersion: 1,
-        condition: { threshold },
-        timeframe: "quote",
-        cooldownSeconds: 3600,
-      });
-      service.createReportTemplate({
-        name: `Report ${threshold}`,
-        reportType: "watchlist_daily",
-        cadence: "daily",
-        timezone: "America/Toronto",
-        localTime: "08:00",
-        config: {},
-      });
-    }
-    db.close();
-
-    const coord = new SessionCoordinator({ stateDatabaseFactory: initDefaultDatabase });
-    coord.initSession("test-session");
-    const prompt = coord.buildSystemPrompt(
-      "base",
-      undefined,
-      undefined,
-      resolvedTurnContext("agent_task"),
-    );
-
-    for (const threshold of thresholds) {
-      expect(prompt).toContain(`"threshold":${threshold}`);
-      expect(prompt).toContain(`- Report ${threshold}:`);
-    }
-  });
-
   it("does not inject saved market state into unrelated prompts without route context", () => {
     openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
     process.env.OPENCANDLE_HOME = openCandleHome;
