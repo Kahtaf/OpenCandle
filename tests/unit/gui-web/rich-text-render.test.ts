@@ -88,6 +88,11 @@ describe("rich text rendering", () => {
       "1. Valuation\n   1. P/E\n   2. EV/EBITDA\n\n   Compare both.\n2. Growth",
       '<ol><li>Valuation</li></ol><ol><li>P/E</li><li>EV/EBITDA</li></ol><p>Compare both.</p><ol start="2"><li>Growth</li></ol>',
     ],
+    [
+      "a second list that restarts at 1 after a blank line",
+      "1. Valuation\n2. Growth\n\n1. Rates\n2. Demand",
+      "<ol><li>Valuation</li><li>Growth</li></ol><ol><li>Rates</li><li>Demand</li></ol>",
+    ],
   ])("renders numbered lists: %s", (_case, markdown, html) => {
     expect(renderRichText(markdown)).toBe(html);
   });
@@ -104,6 +109,9 @@ describe("rich text rendering", () => {
     );
     expect(renderRichText("1. Growth\n   Revenue peaked in\n   2025. It fell.\n2. Debt")).toBe(
       "<ol><li>Growth Revenue peaked in 2025. It fell.</li><li>Debt</li></ol>",
+    );
+    expect(renderRichText("1. Growth\n2. Debt\n\n## Outlook\nMargins rise in Q\n3. It holds.")).toBe(
+      "<ol><li>Growth</li><li>Debt</li></ol><h3>Outlook</h3><p>Margins rise in Q 3. It holds.</p>",
     );
     expect(renderRichText("1.5 times sales")).toBe("<p>1.5 times sales</p>");
   });

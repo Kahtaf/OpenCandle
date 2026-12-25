@@ -28,12 +28,15 @@ export function renderRichText(markdown, options = {}) {
   const pushListItem = (tag, item, indent, start) => {
     flushParagraph();
     // Lists are not nested, so a numbered list at another depth is its own list;
-    // otherwise its items would renumber the outer ones.
-    if (list?.tag !== tag || (tag === "ol" && list.indent !== indent)) {
+    // otherwise its items would renumber the outer ones. A "1." after a higher
+    // number starts the next list; a list may also repeat "1." for every item.
+    const restarts = start === 1 && list?.last > 1;
+    if (list?.tag !== tag || (tag === "ol" && list.indent !== indent) || restarts) {
       flushList();
       list = { tag, start, items: [] };
     }
     list.indent = indent;
+    list.last = start;
     list.items.push(item);
   };
   const flushTable = () => {
@@ -93,6 +96,7 @@ export function renderRichText(markdown, options = {}) {
     }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
+      itemNumbers.clear();
       flushList();
       flushParagraph();
       const level = Math.min(5, Math.max(3, heading[1].length));
