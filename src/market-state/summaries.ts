@@ -1,12 +1,10 @@
 import { formatUnitMoney } from "../tools/formatting.js";
 import type { PortfolioLotRecord, ReportRunRecord, WatchlistItemRecord } from "./service.js";
 
-const SUMMARY_LIMIT = 8;
-
 export function formatPortfolioSummary(lots: PortfolioLotRecord[]): string[] {
   if (lots.length === 0) return [];
   const lines = ["Portfolio lots:"];
-  for (const lot of lots.slice(0, SUMMARY_LIMIT)) {
+  for (const lot of lots) {
     const costBasis = formatUnitMoney(lot.quantity * lot.avgCost, lot.currency);
     const name = lot.name ? ` (${lot.name})` : "";
     lines.push(
@@ -19,7 +17,7 @@ export function formatPortfolioSummary(lots: PortfolioLotRecord[]): string[] {
 export function formatWatchlistSummary(items: WatchlistItemRecord[]): string[] {
   if (items.length === 0) return [];
   const lines = ["Watchlist:"];
-  for (const item of items.slice(0, SUMMARY_LIMIT)) {
+  for (const item of items) {
     lines.push(`- ${item.symbol}${item.name ? ` (${item.name})` : ""}`);
   }
   return lines;
