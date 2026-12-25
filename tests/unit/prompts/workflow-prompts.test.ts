@@ -250,6 +250,7 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toContain(
       "Treat this as selling covered calls against an existing DRAM share position",
     );
+    expect(prompt).not.toMatch(/memory/i);
     expect(prompt).toContain("compare it with the $51 cost basis");
   });
 
@@ -492,6 +493,12 @@ describe("buildCompareAssetsPrompt", () => {
 });
 
 describe("buildDisclosureBlock", () => {
+  it("leaves out a sourced slot that has no value", () => {
+    const block = buildDisclosureBlock({ symbol: "AAPL" }, { symbol: "user", budget: "user" });
+    expect(block).toContain("User-specified: symbol (AAPL)");
+    expect(block).not.toContain("budget");
+  });
+
   it("groups slots by source category", () => {
     const block = buildDisclosureBlock(
       {

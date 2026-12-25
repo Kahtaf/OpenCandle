@@ -1,6 +1,6 @@
 import { buildCompareAssetsPrompt } from "../prompts/workflow-prompts.js";
 import { areLikelyFundOrIndexSymbols, isFundOrIndexAssetScope } from "../routing/fund-symbols.js";
-import { isLongInvestmentHorizon } from "../routing/horizon.js";
+import { horizonEvidencePriority, isLongInvestmentHorizon } from "../routing/horizon.js";
 import type { CompareAssetsSlots, SlotResolution } from "../routing/types.js";
 import type { WorkflowDefinition } from "../runtime/prompt-step.js";
 import { promptStep } from "../runtime/prompt-step.js";
@@ -28,7 +28,7 @@ export function buildCompareAssetsWorkflowDefinition(
   const horizonGuidance = timeHorizon
     ? `
 - Start by directly answering whether these assets are reasonable to compare for a ${timeHorizon} horizon.
-- Rank the evidence for that horizon: near-term catalysts, earnings/guidance, estimate revisions, forward-looking valuation evidence, sentiment, macro sensitivity, and company-specific risks before long-term historical metrics.
+- For that horizon, ${horizonEvidencePriority(timeHorizon)}.
 - Treat unavailable forward-looking evidence as a caveat instead of replacing it with unrelated historical certainty.`
     : "";
   const macroHedgeGuidance = isMacroHedge
