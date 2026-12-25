@@ -1,6 +1,10 @@
 import { parseDteTarget } from "../routing/defaults.js";
 import { areLikelyFundOrIndexSymbols, isFundOrIndexAssetScope } from "../routing/fund-symbols.js";
-import { isLongInvestmentHorizon, riskLookbackInstruction } from "../routing/horizon.js";
+import {
+  horizonEvidencePriority,
+  isLongInvestmentHorizon,
+  riskLookbackInstruction,
+} from "../routing/horizon.js";
 import { portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { RouterOutput } from "../routing/router-types.js";
 import type {
@@ -10,6 +14,7 @@ import type {
   SlotResolution,
   SlotSource,
 } from "../routing/types.js";
+import { optionPosition } from "../workflows/option-recommendation.js";
 import { formatStockBondSplit } from "../workflows/portfolio-output-validation.js";
 import { buildProtectivePutSizingContract } from "../workflows/protective-put-output-validation.js";
 
@@ -53,6 +58,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   objective: "objective",
   moneynessPreference: "moneyness",
   liquidityMinimum: "liquidity",
+  maxPremium: "max premium",
   optionStrategy: "option strategy",
   costBasis: "cost basis",
   shareQuantity: "share quantity",
@@ -87,6 +93,7 @@ export function buildDisclosureBlock(
 
   for (const [key, source] of Object.entries(slotSources)) {
     const val = slotValues[key];
+    if (val === undefined) continue;
     const label = DISPLAY_NAMES[key] ?? key;
     const display = `${label} (${val})`;
     switch (source) {
@@ -250,12 +257,9 @@ export function buildOptionsScreenerPrompt(
   }
 
   const isBalanced = s.objective.includes("balanced");
-  const isProtectivePutContext = s.optionStrategy === "protective_put";
-  const isCoveredCallContext =
-    !isProtectivePutContext &&
-    (s.optionStrategy === "covered_call" ||
-      s.costBasis !== undefined ||
-      (s.catalystSymbols?.length ?? 0) > 0);
+  const { strategy, contractType } = optionPosition(s);
+  const isProtectivePutContext = strategy === "protective_put";
+  const isCoveredCallContext = strategy === "covered_call";
   const isMissingCoveredCallBasis = isCoveredCallContext && s.costBasis === undefined;
   const strikeGuide =
     s.costBasis !== undefined
@@ -292,6 +296,7 @@ For LEAPS / long-dated options:
       objective: s.objective,
       moneynessPreference: s.moneynessPreference,
       liquidityMinimum: s.liquidityMinimum,
+      ...(s.budget !== undefined ? { budget: formatBudget(s.budget) } : {}),
       ...(s.maxPremium !== undefined ? { maxPremium: formatBudget(s.maxPremium) } : {}),
       ...(s.optionStrategy ? { optionStrategy: s.optionStrategy } : {}),
       ...(s.costBasis !== undefined ? { costBasis: formatBudget(s.costBasis) } : {}),
@@ -324,7 +329,7 @@ For LEAPS / long-dated options:
 Covered-call sale guidance:
 - Treat this as selling covered calls against an existing ${s.symbol} share position, not buying calls.
 - Treat ${s.symbol} as the option-chain underlying.
-- Because the user phrased ${s.symbol} as an existing holding, briefly state that you are treating ${s.symbol} as the held ticker. If they meant memory exposure or a different ticker, tell them to clarify and do not silently switch to another underlying.
+- Because the user phrased ${s.symbol} as an existing holding, briefly state that you are treating ${s.symbol} as the held ticker. If they meant a different ticker, tell them to clarify and do not silently switch to another underlying.
 - Do not substitute catalyst/context tickers as the option-chain underlying.
 - Use catalyst/context tickers only to frame event risk, sympathy moves, and whether a nearer expiration is appropriate.
 - Rank by premium collected, ${strikeGuide}, assignment risk, event risk, and live liquidity.
@@ -369,7 +374,7 @@ Screen and rank options contracts for ${s.symbol}:
 Steps:
 1. Use get_stock_quote for ${s.symbol} to get current price and recent movement.
 2. Use get_option_chain for ${s.symbol} to get the full chain with Greeks. If you filter by contract type, pass \`type: "call"\` or \`type: "put"\` in lowercase. Call it in this turn even if a chain was fetched earlier in the conversation; earlier quotes may be stale.
-3. Filter contracts matching: ${s.direction === "bullish" && !isProtectivePutContext ? "calls" : "puts"}, DTE near ${s.dteTarget}, ${s.moneynessPreference} strikes.
+3. Filter contracts matching: ${contractType}, DTE near ${s.dteTarget}, ${s.moneynessPreference} strikes.
 4. ${isProtectivePutContext ? "Rank by hedge quality: protection per dollar of premium, expiration fit, moneyness, liquidity, and hedge floor." : `Rank by ${s.objective}: balance premium cost, delta exposure, and probability of profit.`}${s.maxPremium !== undefined ? ` Do not rank contracts above the user's max premium of ${formatBudget(s.maxPremium)} unless no contracts under that cap are liquid; if so, say the cap could not be met.` : ""}
 5. Filter for ${s.liquidityMinimum}: high open interest and tight bid-ask spread.
 ${
@@ -391,7 +396,7 @@ ${disclosureBlock}
 
 Response format:
 ${ASSUMPTIONS_RESPONSE_INSTRUCTION}
-- ${isCoveredCallContext ? `Start with an Interpretation line: "Interpretation: Treating ${s.symbol} as the held ticker because you phrased it as an existing position. If you meant ${s.symbol} as memory exposure or another ticker, clarify before trading."` : isProtectivePutContext ? `Start with an Interpretation line: "Interpretation: Treating this as buying protective puts on an existing long ${s.symbol} share position."` : "State the interpretation only if the user's requested underlying is ambiguous."}
+- ${isCoveredCallContext ? `Start with an Interpretation line: "Interpretation: Treating ${s.symbol} as the held ticker because you phrased it as an existing position. If you meant another ticker, clarify before trading."` : isProtectivePutContext ? `Start with an Interpretation line: "Interpretation: Treating this as buying protective puts on an existing long ${s.symbol} share position."` : "State the interpretation only if the user's requested underlying is ambiguous."}
 - State the requested DTE target (${s.dteTarget}) and each candidate's numeric days to expiration alongside its expiry date, so the answer visibly confirms that the selected contracts fit the user's window.
 - Present top 3-5 ranked contracts in a table: strike, expiry, premium, delta, gamma, theta, vega, rho, IV, OI, bid-ask spread${isProtectivePutContext ? ", qualitative hedge-floor mechanics" : ""}.
 - ${topPickExplanation}
@@ -488,13 +493,12 @@ macro hedge decision guidance:
   const budgetLine = budget !== undefined ? `\nBudget: ${formatBudget(budget)}` : "";
   const horizonSteps = timeHorizon
     ? `
-${technicalEndStep + (includeSentiment ? 1 : 0) + (isInterestRateSensitive ? 1 : 0) + 1}. Adapt the comparison to the ${timeHorizon} horizon: prioritize near-term catalysts, earnings/guidance, estimate revisions, sentiment, and forward-looking valuation evidence over long-term historical averages.
+${technicalEndStep + (includeSentiment ? 1 : 0) + (isInterestRateSensitive ? 1 : 0) + 1}. Adapt the comparison to the ${timeHorizon} horizon: ${horizonEvidencePriority(timeHorizon)}.
 ${technicalEndStep + (includeSentiment ? 1 : 0) + (isInterestRateSensitive ? 1 : 0) + 2}. Use historical risk and technical metrics as context, but explain what they do and do not imply over ${timeHorizon}.`
     : "";
   const horizonResponse = timeHorizon
     ? `
 - Start the verdict by directly answering whether the assets should compare for a ${timeHorizon} horizon and why.
-- Prioritize the evidence that matters most over ${timeHorizon}: near-term catalysts, earnings/guidance, forward-looking valuation/estimates, sentiment, macro sensitivity, and company-specific risks.
 - Call out evidence that is missing or unavailable, especially forward-looking estimates or company-specific catalysts.`
     : "";
   const actionPlanResponse = timeHorizon

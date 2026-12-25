@@ -81,7 +81,7 @@ export interface RouterInputContext {
    * the user's words, re-derived from the session branch each turn.
    */
   rememberedCostBases?: RememberedCostBasis[];
-  /** Last 3 workflow_runs, compact summaries. */
+  /** Last 3 workflow_runs, compact summaries (most recent last). */
   recentWorkflowRuns: Array<{
     workflowType: string;
     turnType: string;

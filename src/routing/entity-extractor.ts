@@ -436,7 +436,8 @@ function extractHeldSymbol(input: string, symbols: string[]): string | undefined
   const patterns = [
     /\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?([A-Za-z]{1,5})\b/i,
     /\b(?:my\s+)?\d+(?:,\d{3})*\s+\$?([A-Za-z]{1,5})\s+shares?\b/i,
-    /\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\$?([A-Za-z]{1,5})\b/i,
+    // "long AMD calls" is an option position, not held shares.
+    /\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\$?([A-Za-z]{1,5})\b(?!\s+(?:calls?|puts?|options?)\b)/i,
     /\bmy\s+\$?([A-Za-z]{1,5})\s+(?:position|shares?|stock)\b/i,
   ];
   for (const pattern of patterns) {
