@@ -4,8 +4,8 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
-import { settingsSectionRegistry } from "../../../gui/web/src/features/settings/section-registry.jsx";
-import { DiagnosticsSection } from "../../../gui/web/src/features/settings/sections/DiagnosticsSection.jsx";
+import { DiagnosticsContent } from "../../../gui/web/src/features/diagnostics/DiagnosticsPage.jsx";
+import { settingsSectionList } from "../../../gui/web/src/features/settings/section-registry.jsx";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -67,7 +67,7 @@ function render(props: Record<string, unknown> = {}) {
       React.createElement(
         TooltipProvider,
         null,
-        React.createElement(DiagnosticsSection, {
+        React.createElement(DiagnosticsContent, {
           role: "writer",
           initialReport: REPORT,
           ...props,
@@ -89,9 +89,11 @@ function click(element: Element | null | undefined) {
   });
 }
 
-describe("DiagnosticsSection", () => {
+describe("Diagnostics section", () => {
   it("is the registered body for the diagnostics section", () => {
-    expect(settingsSectionRegistry.diagnostics.Component).toBe(DiagnosticsSection);
+    expect(settingsSectionList.find(({ slug }) => slug === "diagnostics")?.Component).toBe(
+      DiagnosticsContent,
+    );
   });
 
   it("renders the health report inside the settings frame", () => {

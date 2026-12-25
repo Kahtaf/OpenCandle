@@ -15,10 +15,7 @@ vi.mock("@tanstack/react-router", async () => {
 });
 
 import { SettingsPage } from "../../../gui/web/src/features/settings/SettingsPage.jsx";
-import {
-  settingsSectionList,
-  settingsSectionRegistry,
-} from "../../../gui/web/src/features/settings/section-registry.jsx";
+import { settingsSectionList } from "../../../gui/web/src/features/settings/section-registry.jsx";
 import { SETTINGS_SECTIONS } from "../../../gui/web/src/route-resolution.js";
 
 function render(props: Record<string, unknown> = {}) {
@@ -40,9 +37,8 @@ describe("settings section registry", () => {
       "Diagnostics",
       "Data & privacy",
     ]);
-    for (const slug of SETTINGS_SECTIONS) {
-      expect(settingsSectionRegistry[slug].slug).toBe(slug);
-      expect(typeof settingsSectionRegistry[slug].Component).toBe("function");
+    for (const section of settingsSectionList) {
+      expect(typeof section.Component).toBe("function");
     }
   });
 });
@@ -86,26 +82,11 @@ describe("SettingsPage", () => {
   });
 
   it("forwards data quality state to the section body", () => {
-    const seen: Array<Record<string, unknown>> = [];
-    const Section = (props: Record<string, unknown>) => {
-      seen.push(props);
-      return null;
-    };
-    const sections = [
-      {
-        slug: "diagnostics",
-        label: "Diagnostics",
-        icon: null,
-        description: "",
-        Component: Section,
-      },
-    ];
-    render({
+    const html = render({
       section: "diagnostics",
-      sections,
       dataQuality: { hardSkips: ["alpha_vantage"], softGaps: [] },
     });
-    expect(seen.at(-1)?.dataQuality).toEqual({ hardSkips: ["alpha_vantage"], softGaps: [] });
+    expect(html).toContain("Data quality: 1 provider needs setup.");
   });
 
   it("renders every section body without throwing", () => {

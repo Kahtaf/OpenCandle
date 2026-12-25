@@ -6,9 +6,8 @@ import { ConnectModelPanel } from "../../onboarding/ConnectModelPanel.jsx";
  * Settings -> Model.
  *
  * The same `ConnectModelPanel` the onboarding dialog shows, in a page card
- * instead of a modal. Nothing about key entry, probe-before-save, the inline
- * error band, or hosted key retention changes here: this section only supplies
- * the frame and the reasoning default that has no home in the panel.
+ * instead of a modal. This section only supplies the frame and the reasoning
+ * default that has no home in the panel.
  */
 export function ModelSection({ modelSetup, role = "writer", send }) {
   const hosted = modelSetup?.hosted === true;
@@ -44,10 +43,7 @@ export function ModelSection({ modelSetup, role = "writer", send }) {
                 disabled={setupDisabled}
                 data-slot="thinking-level-option"
                 className="capitalize"
-                onClick={() => {
-                  if (setupDisabled) return;
-                  send?.("model.setup.set_thinking", { level });
-                }}
+                onClick={() => send?.("model.setup.set_thinking", { level })}
               >
                 {level}
               </Button>

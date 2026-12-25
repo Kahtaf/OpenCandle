@@ -3,7 +3,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { settingsSectionRegistry } from "../../../gui/web/src/features/settings/section-registry.jsx";
+import { settingsSectionList } from "../../../gui/web/src/features/settings/section-registry.jsx";
 import { ModelSection } from "../../../gui/web/src/features/settings/sections/ModelSection.jsx";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -139,7 +139,7 @@ describe("Settings model section", () => {
   });
 
   it("is the registered component for the model section", () => {
-    expect(settingsSectionRegistry.model.Component).toBe(ModelSection);
+    expect(settingsSectionList.find(({ slug }) => slug === "model")?.Component).toBe(ModelSection);
   });
 
   it("renders the provider list, model select, and refresh with no dialog around them", () => {
