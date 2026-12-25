@@ -709,6 +709,34 @@ describe("sessionEntriesToChatEvents", () => {
     });
   });
 
+  it("retries the user's own words when the original-input marker follows the message", () => {
+    const events = sessionEntriesToChatEvents(
+      [
+        messageEntry("u1", {
+          role: "user",
+          content:
+            "am I too concentrated?\n\n[Attached by user — portfolio]\nPortfolio lots:\n- ASTS",
+          timestamp: Date.now(),
+        } as Message),
+        customEntry("original", "opencandle-user-input", { original: "am I too concentrated?" }),
+        messageEntry("a1", {
+          role: "assistant",
+          content: [],
+          stopReason: "aborted",
+          timestamp: Date.now(),
+        } as unknown as Message),
+      ],
+      { sessionId: "s1", startSeq: 1 },
+    );
+
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        customType: "opencandle-run-cancelled",
+        details: expect.objectContaining({ prompt: "am I too concentrated?" }),
+      }),
+    );
+  });
+
   it("does not expose an internal workflow prompt after a retroactive attachment marker", () => {
     const events = sessionEntriesToChatEvents(
       [

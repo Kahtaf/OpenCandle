@@ -472,10 +472,6 @@
     display: none;
   }
 
-  .evidence-branch--center {
-    stroke-width: 2.5;
-  }
-
   .evidence-branch-start {
     stop-color: hsl(var(--tw-foreground));
     stop-opacity: 0.34;
@@ -1979,7 +1975,7 @@
       height: 18px;
     }
 
-    .product-topbar {
+    .product-mock .product-topbar {
       display: none;
     }
 

@@ -17,6 +17,7 @@ export type MarketQuoteResult =
       volume: number;
       high: number;
       low: number;
+      previousClose: number;
       week52High: number;
       week52Low: number;
       marketCap: number;
@@ -145,6 +146,7 @@ export async function buildMarketQuoteSnapshot(
       volume: quote.volume,
       dayHigh: quote.high,
       dayLow: quote.low,
+      previousClose: quote.previousClose,
       week52High: quote.week52High,
       week52Low: quote.week52Low,
       currency: quote.currency,

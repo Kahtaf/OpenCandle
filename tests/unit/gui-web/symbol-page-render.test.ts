@@ -848,6 +848,32 @@ describe("symbol page", () => {
     expect(refreshQuotes).toHaveBeenCalledOnce();
   });
 
+  it("reports an add that needs a choice instead of treating it as saved", async () => {
+    const refresh = vi.fn();
+    const setToast = vi.fn();
+    const text = "Could not verify XYZ. Choose one of the returned candidates.";
+    const saved = await invokeSymbolMutation({
+      role: "writer",
+      toolName: "manage_watchlist",
+      args: { action: "add", symbol: "XYZ" },
+      invokeTool: vi.fn().mockResolvedValue({
+        toolCallId: "ui-1",
+        result: {
+          content: [{ type: "text", text }],
+          details: { status: "needs_selection", query: "XYZ", candidates: [] },
+        },
+        isError: false,
+      }),
+      setToast,
+      refresh,
+      refreshQuotes: vi.fn(),
+    });
+
+    expect(saved).toBe(false);
+    expect(setToast).toHaveBeenCalledWith(text, { destructive: true });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("fills the desktop canvas with a primary column beside a fixed detail rail", () => {
     const html = renderSymbolPage({
       ticker: "MSFT",

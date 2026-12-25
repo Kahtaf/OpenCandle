@@ -208,6 +208,7 @@ const sessionActionsController = createSessionActionsController({
   broadcastSessions: () => wsHub.broadcastSessions(),
   localSessionCoordinator,
   detachedSessions,
+  hasActiveRun: runRegistry.has,
 });
 wsHub = createWsHub({
   getActiveRunActionId: runRegistry.activeActionId,
