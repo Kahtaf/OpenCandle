@@ -1,11 +1,7 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskUserHandler } from "../../../src/types/index.js";
-import {
-  drainOpenCandleCustomEntries,
-  runOpenCandleSession,
-  toEvalTrace,
-} from "../../harness/opencandle-runner.js";
+import { runOpenCandleSession, toEvalTrace } from "../../harness/opencandle-runner.js";
 import type { AgentTrace } from "../../harness/types.js";
 import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
 
@@ -24,21 +20,6 @@ const NO_USAGE_STATS = {
 };
 
 describe("OpenCandle harness runner helpers", () => {
-  it("drains only opencandle custom entries in append order", () => {
-    const sm = SessionManager.inMemory();
-    sm.appendCustomEntry("opencandle-router", { output: { routeKind: "workflow_dispatch" } });
-    sm.appendCustomEntry("other-extension", { ignored: true });
-    sm.appendCustomEntry("opencandle-workflow", { workflow: "portfolio_builder" });
-
-    const entries = drainOpenCandleCustomEntries(sm);
-
-    expect(entries.map((entry) => entry.customType)).toEqual([
-      "opencandle-router",
-      "opencandle-workflow",
-    ]);
-    expect(entries[0]?.data).toEqual({ output: { routeKind: "workflow_dispatch" } });
-  });
-
   it("flattens AgentTrace into the EvalTrace shape used by scorers", () => {
     const agentTrace: AgentTrace = {
       prompt: "Compare AAPL and MSFT",

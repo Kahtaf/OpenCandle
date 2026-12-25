@@ -78,15 +78,6 @@ describe("resolveNpmCommand on Windows", () => {
       env: { npm_execpath: WINDOWS_NPM_EXECPATH },
     });
 
-    expect(() =>
-      resolveNpmCommand("npm", {
-        platform: "win32",
-        execPath: WINDOWS_EXEC_PATH,
-        env: { npm_execpath: WINDOWS_NPM_EXECPATH },
-        exists: () => false,
-      }),
-    ).toThrow(/Cannot locate the npm JavaScript entrypoint on Windows/i);
-
     // The error must name the exact paths that were attempted so a Windows
     // failure is diagnosable without the shim.
     let message = "";
@@ -100,6 +91,7 @@ describe("resolveNpmCommand on Windows", () => {
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
     }
+    expect(message).toMatch(/Cannot locate the npm JavaScript entrypoint on Windows/i);
     for (const candidate of candidates) {
       expect(message).toContain(candidate);
     }

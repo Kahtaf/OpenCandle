@@ -29,23 +29,16 @@ describe("resolveCredentialRequired — missing entry cases", () => {
     const result = resolveCredentialRequired(
       input({ sessionPromptedSet: new Set(["alpha_vantage"]) }),
     );
-    expect(result.action).toBe("skip");
+    expect(result).toMatchObject({
+      action: "skip",
+      provider: "alpha_vantage",
+      remediation: expect.stringContaining("/connect"),
+    });
   });
 });
 
 describe("resolveCredentialRequired — never_ask", () => {
-  it("skips silently regardless of session or stale status", () => {
-    const state: OnboardingState = {
-      version: 2,
-      providers: {
-        alpha_vantage: { status: "never_ask", lastPromptAt: "2026-04-01T00:00:00.000Z" },
-      },
-    };
-    expect(resolveCredentialRequired(input({ state })).action).toBe("skip");
-    expect(resolveCredentialRequired(input({ state, reason: "stale" })).action).toBe("skip");
-  });
-
-  it("the skipped placeholder carries silenced=true for never_ask", () => {
+  it("skips with silenced=true, even for a stale credential", () => {
     const state: OnboardingState = {
       version: 2,
       providers: {
@@ -53,10 +46,8 @@ describe("resolveCredentialRequired — never_ask", () => {
       },
     };
     const result = resolveCredentialRequired(input({ state }));
-    expect(result.action).toBe("skip");
-    if (result.action === "skip") {
-      expect(result.silenced).toBe(true);
-    }
+    expect(result).toMatchObject({ action: "skip", silenced: true });
+    expect(resolveCredentialRequired(input({ state, reason: "stale" })).action).toBe("skip");
   });
 });
 
@@ -138,28 +129,5 @@ describe("resolveCredentialRequired — per-workflow cap", () => {
       }),
     );
     expect(result.action).toBe("skip");
-  });
-
-  it("allows the first hard prompt in a workflow to proceed", () => {
-    const result = resolveCredentialRequired(
-      input({
-        provider: "fred",
-        hardPromptFiredInWorkflow: false,
-      }),
-    );
-    expect(result.action).toBe("prompt");
-  });
-});
-
-describe("resolveCredentialRequired — skip placeholder metadata", () => {
-  it("includes provider id and remediation in the skip action", () => {
-    const result = resolveCredentialRequired(
-      input({ sessionPromptedSet: new Set(["alpha_vantage"]) }),
-    );
-    expect(result.action).toBe("skip");
-    if (result.action === "skip") {
-      expect(result.provider).toBe("alpha_vantage");
-      expect(result.remediation).toContain("/connect");
-    }
   });
 });

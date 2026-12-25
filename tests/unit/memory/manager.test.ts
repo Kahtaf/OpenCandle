@@ -81,7 +81,7 @@ describe("MemoryManager", () => {
 
     const entries = manager.retrieve("portfolio_builder");
     const historyEntries = entries.filter((e) => e.category === "workflow_history");
-    expect(historyEntries.length).toBeGreaterThan(0);
+    expect(historyEntries).toHaveLength(1);
     expect(historyEntries[0].value).toContain("portfolio_builder");
   });
 
@@ -99,7 +99,7 @@ describe("MemoryManager", () => {
 
     const entries = manager.retrieve("portfolio_builder");
     const historyEntries = entries.filter((e) => e.category === "workflow_history");
-    expect(historyEntries.length).toBeLessThanOrEqual(3);
+    expect(historyEntries).toHaveLength(3);
   });
 
   it("builds compact context string", () => {
@@ -116,47 +116,19 @@ describe("MemoryManager", () => {
 });
 
 describe("isStale", () => {
-  it("investor profile is not stale at 30 days", () => {
+  it.each([
+    ["investor_profile", 30, false],
+    ["investor_profile", 91, true],
+    ["workflow_history", 8, true],
+    ["interaction_feedback", 7, false],
+  ] as const)("%s at %i days: stale = %s", (category, ageDays, expected) => {
     const now = new Date("2026-04-02T00:00:00Z");
     const entry: MemoryEntry = {
-      key: "risk_profile",
-      value: "moderate",
-      category: "investor_profile",
-      recordedAt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+      key: "key",
+      value: "value",
+      category,
+      recordedAt: new Date(now.getTime() - ageDays * 24 * 60 * 60 * 1000).toISOString(),
     };
-    expect(isStale(entry, now)).toBe(false);
-  });
-
-  it("investor profile is stale at 91 days", () => {
-    const now = new Date("2026-04-02T00:00:00Z");
-    const entry: MemoryEntry = {
-      key: "risk_profile",
-      value: "moderate",
-      category: "investor_profile",
-      recordedAt: new Date(now.getTime() - 91 * 24 * 60 * 60 * 1000).toISOString(),
-    };
-    expect(isStale(entry, now)).toBe(true);
-  });
-
-  it("workflow history is stale at 8 days", () => {
-    const now = new Date("2026-04-02T00:00:00Z");
-    const entry: MemoryEntry = {
-      key: "run_1",
-      value: "portfolio_builder",
-      category: "workflow_history",
-      recordedAt: new Date(now.getTime() - 8 * 24 * 60 * 60 * 1000).toISOString(),
-    };
-    expect(isStale(entry, now)).toBe(true);
-  });
-
-  it("interaction feedback is not stale at 7 days", () => {
-    const now = new Date("2026-04-02T00:00:00Z");
-    const entry: MemoryEntry = {
-      key: "correction",
-      value: "use shorter output",
-      category: "interaction_feedback",
-      recordedAt: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-    };
-    expect(isStale(entry, now)).toBe(false);
+    expect(isStale(entry, now)).toBe(expected);
   });
 });

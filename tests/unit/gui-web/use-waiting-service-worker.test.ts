@@ -158,9 +158,11 @@ describe("useWaitingServiceWorker", () => {
     Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
     await renderProbe();
     act(() => root.unmount());
-    resolveLookup({ waiting: fakeWorker() });
-    await Promise.resolve();
-    expect(latest).toBeNull();
+    const waiting = fakeWorker();
+    const subscribe = vi.spyOn(waiting, "addEventListener");
+    resolveLookup({ waiting });
+    await flush();
+    expect(subscribe).not.toHaveBeenCalled();
     root = createRoot(container);
   });
 

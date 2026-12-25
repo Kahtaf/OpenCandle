@@ -14,11 +14,9 @@ import {
   resolveChromiumExecutable,
 } from "../support/gui/browser-helpers.js";
 import {
-  installConcurrentSessionRunMock,
   installMockHttpBootstrap,
   installMockMarketState,
   installMockSocket,
-  installTwoClientCoordinatorMock,
   longTranscriptEntries,
   toolRunEntries,
 } from "../support/gui/browser-mocks.js";
@@ -76,56 +74,6 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     coveragePages.push(created);
     return created;
   }
-
-  it("renders missing API-key onboarding in a browser", async () => {
-    const mocked = await newPage({ viewport: { width: 815, height: 938 } });
-    await installMockSocket(mocked, {
-      modelSetup: {
-        requirement: "connect_auth",
-        providers: [
-          {
-            id: "google",
-            label: "Google Gemini",
-            envVar: "GEMINI_API_KEY",
-            defaultModel: "gemini-2.5-flash",
-            signupUrl: "https://aistudio.google.com/app/apikey",
-          },
-        ],
-        availableModels: [],
-      },
-    });
-
-    await mocked.goto(guiUrl, { waitUntil: "networkidle" });
-
-    // First run auto-opens the onboarding carousel as a modal dialog; the key
-    // form is its last step, and the provider is chosen before its key.
-    const setupDialog = mocked.getByRole("dialog", { name: "Welcome to OpenCandle" });
-    await expectVisible(setupDialog);
-    await expectVisible(mocked.getByText("Open source market research"));
-
-    await setupDialog.getByRole("button", { name: "Skip" }).click();
-    await expectVisible(setupDialog.getByRole("heading", { name: "Connect an AI model" }));
-    await setupDialog.getByRole("button", { name: /Google Gemini/ }).click();
-    await expectVisible(mocked.getByLabel("API key"));
-    await expectVisible(mocked.getByRole("button", { name: "Save key" }));
-
-    // Setup must not strand the user: Escape dismisses, and drafting is then
-    // fully available with sending still blocked until a model is connected.
-    await mocked.keyboard.press("Escape");
-    await setupDialog.waitFor({ state: "hidden" });
-    const composer = mocked.getByLabel("Message OpenCandle");
-    await expect(composer.isEnabled()).resolves.toBe(true);
-    await composer.click();
-    await mocked.keyboard.type("Draft while I find my key");
-    await expect(composer.inputValue()).resolves.toBe("Draft while I find my key");
-    await expect(mocked.getByRole("button", { name: "Send message" }).isDisabled()).resolves.toBe(
-      true,
-    );
-
-    // Re-entry stays discoverable from the composer's model control.
-    await mocked.getByRole("button", { name: "No model connected" }).click();
-    await expectVisible(mocked.getByRole("menuitem", { name: "Manage model keys…" }));
-  });
 
   it("lets users manage model keys from the composer selector", async () => {
     const mocked = await newPage({ viewport: { width: 1024, height: 720 } });
@@ -228,13 +176,6 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     await mocked.goto(guiUrl, { waitUntil: "networkidle" });
     await expectVisible(mocked.getByRole("button", { name: "Send message" }));
     await expect(mocked.getByRole("button", { name: "Stop response" }).count()).resolves.toBe(0);
-    await expect(mocked.getByRole("button", { name: "Retry last prompt" }).count()).resolves.toBe(
-      0,
-    );
-    await expect(
-      mocked.getByRole("button", { name: "Copy latest assistant response" }).count(),
-    ).resolves.toBe(0);
-
     await mocked.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
     await expectVisible(mocked.getByRole("dialog", { name: "Catalog" }));
     await mocked.keyboard.press("Escape");
@@ -243,24 +184,7 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
 
   it("sends portfolio attachments through the shared chat request", async () => {
     const mocked = await newPage({ viewport: { width: 1024, height: 720 } });
-    await installMockSocket(mocked, {
-      dashboard: {
-        watchlist: [],
-        activeAnalyses: [],
-        recentResearch: [],
-        dataQuality: { softGaps: [], hardSkips: [] },
-        lastTurn: {
-          routeKind: "workflow",
-          workflow: "portfolio_builder",
-          symbols: ["AAPL", "MSFT"],
-          slotSources: { user: 1, default: 1 },
-          priorTurnCount: 2,
-          savedStateIncluded: true,
-          attachmentCount: 1,
-          validation: { passed: false, mismatchCount: 2 },
-        },
-      },
-    });
+    await installMockSocket(mocked);
     await installMockMarketState(mocked, {
       portfolios: [{ id: 1, name: "Portfolio" }],
       portfolio: [
@@ -515,9 +439,7 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     await mocked.goto(`${guiUrl}/watchlists`, { waitUntil: "networkidle" });
     await expectVisible(mocked.getByRole("button", { name: "New chat", exact: true }));
     await expectVisible(mocked.getByRole("heading", { name: "Watchlists" }));
-    await expect(mocked.getByRole("button", { name: "Quotes" }).count()).resolves.toBe(0);
     await expectVisible(mocked.getByRole("link", { name: "Portfolios" }));
-    await expect(mocked.getByLabel("Market state sections").count()).resolves.toBe(0);
     await expect(
       mocked.getByRole("heading", { name: "Watchlists" }).evaluate(hasScrollableAncestor),
     ).resolves.toBe(true);
@@ -625,7 +547,10 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
               type: "message",
               id: "session-b-assistant",
               timestamp: new Date().toISOString(),
-              message: { role: "assistant", content: "Session B answer" },
+              message: {
+                role: "assistant",
+                content: [{ type: "text", text: "Session B answer" }],
+              },
             },
           ],
         },
@@ -660,19 +585,6 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
       const top = anchorBox.top - viewportBox.top;
       return top >= 0 && top < viewport.clientHeight / 4;
     });
-    const anchorPosition = await mocked.evaluate(() => {
-      const viewport = document.querySelector("[data-chat-transcript]");
-      const anchor = document.querySelector('[data-message-id="user-31"]');
-      const viewportBox = viewport.getBoundingClientRect();
-      const anchorBox = anchor.getBoundingClientRect();
-      return {
-        top: anchorBox.top - viewportBox.top,
-        quarter: viewport.clientHeight / 4,
-      };
-    });
-    expect(anchorPosition.top).toBeGreaterThanOrEqual(0);
-    expect(anchorPosition.top).toBeLessThan(anchorPosition.quarter);
-
     await mocked.locator("[data-chat-transcript]").evaluate((element) => {
       element.scrollTop = 0;
       element.dispatchEvent(new Event("scroll", { bubbles: true }));
@@ -721,9 +633,6 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     await expectVisible(mocked.getByText("Configured").first());
     await expectVisible(mocked.getByText(/…-key/).first());
     await expectVisible(mocked.getByRole("button", { name: "Replace key" }));
-
-    const pageContent = await mocked.content();
-    expect(pageContent).not.toContain("fred-file-key");
   });
 
   it("opens session context menu and sends rename/delete actions", async () => {
@@ -778,43 +687,7 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     const mocked = await newPage({ viewport: { width: 1024, height: 720 } });
     await installMockSocket(mocked);
     await mocked.addInitScript(() => {
-      window.fetch = (input) => {
-        const url = typeof input === "string" ? input : input.url;
-        if (url.includes("/api/sessions/actual-run-session/bootstrap")) {
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                role: "writer",
-                sessionId: "actual-run-session",
-                sessions: [],
-                catalog: { tools: [], workflows: [], providers: [] },
-                modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-                askUserPrompts: [],
-                snapshot: {
-                  sessionId: "actual-run-session",
-                  entries: [],
-                  events: [
-                    {
-                      type: "message.completed",
-                      sessionId: "actual-run-session",
-                      messageId: "assistant-live",
-                      role: "assistant",
-                      content: [{ type: "text", text: "Routed answer" }],
-                      seq: 1,
-                    },
-                  ],
-                  state: {
-                    watchlist: [],
-                    activeAnalyses: [],
-                    recentResearch: [],
-                    dataQuality: { softGaps: [], hardSkips: [] },
-                  },
-                },
-              }),
-              { status: 200, headers: { "content-type": "application/json" } },
-            ),
-          );
-        }
+      window.fetch = () => {
         const encoder = new TextEncoder();
         let releaseRemainder: (() => void) | undefined;
         window.__releaseSseRemainder = () => releaseRemainder?.();
@@ -1192,126 +1065,17 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     await expect.poll(() => suggestion.isDisabled(), { timeout: 5_000 }).toBe(false);
   }, 30_000);
 
-  it("keeps two browser clients on one coordinated session", async () => {
-    const first = await newPage({ viewport: { width: 1024, height: 720 } });
-    const second = await newPage({ viewport: { width: 1024, height: 720 } });
-    const sessionId = "coordinated-session";
-    await installTwoClientCoordinatorMock(first, sessionId);
-    await installTwoClientCoordinatorMock(second, sessionId);
-
-    await first.goto(`${guiUrl}/sessions/${sessionId}`, { waitUntil: "networkidle" });
-    await second.goto(`${guiUrl}/sessions/${sessionId}`, { waitUntil: "networkidle" });
-    await expectVisible(first.getByRole("heading", { name: "What are we watching?" }));
-    await expectVisible(second.getByRole("heading", { name: "What are we watching?" }));
-
-    await first.getByLabel("Message OpenCandle").fill("First browser prompt");
-    await first.getByRole("button", { name: "Send" }).click();
-    await second.getByLabel("Message OpenCandle").fill("Second browser prompt");
-    await second.getByRole("button", { name: "Send" }).click();
-
-    await expectVisible(first.getByText("First browser answer"));
-    await expectVisible(second.getByText("OpenCandle is still working in this session").first());
-
-    const firstRequests = await first.evaluate(() => window.__coordinatedRequests);
-    const secondRequests = await second.evaluate(() => window.__coordinatedRequests);
-    expect([...firstRequests, ...secondRequests]).toEqual([
-      expect.objectContaining({
-        url: `/api/sessions/${sessionId}/runs`,
-        prompt: "First browser prompt",
-      }),
-      expect.objectContaining({
-        url: `/api/sessions/${sessionId}/runs`,
-        prompt: "Second browser prompt",
-      }),
-    ]);
-  }, 30_000);
-
-  it("drives two routed sessions concurrently and stops only the targeted session", async () => {
-    const first = await newPage({ viewport: { width: 1024, height: 720 } });
-    const second = await newPage({ viewport: { width: 1024, height: 720 } });
-    await installConcurrentSessionRunMock(first, {
-      sessionId: "session-a",
-      prompt: "Background session prompt",
-      holdOpen: true,
-      answer: "Session A should not complete before stop",
-    });
-    await installConcurrentSessionRunMock(second, {
-      sessionId: "session-b",
-      prompt: "Foreground session prompt",
-      holdOpen: false,
-      answer: "Session B completed independently",
-    });
-
-    await first.goto(`${guiUrl}/sessions/session-a`, { waitUntil: "networkidle" });
-    await second.goto(`${guiUrl}/sessions/session-b`, { waitUntil: "networkidle" });
-    await first.getByLabel("Message OpenCandle").fill("Background session prompt");
-    await first.getByRole("button", { name: "Send message" }).click();
-    await expectVisible(first.getByRole("button", { name: "Stop response" }));
-
-    await second.getByLabel("Message OpenCandle").fill("Foreground session prompt");
-    await second.getByRole("button", { name: "Send message" }).click();
-    await expectVisible(second.getByText("Session B completed independently"));
-
-    await first.getByRole("button", { name: "Stop response" }).click();
-    // Scope to the visible toast description by exact text. Radix also mounts a
-    // screen-reader announcer ("Notification Stopped response.") with
-    // role=status, so the non-exact text locator is ambiguous once that
-    // announcement lands in the same frame.
-    await expectVisible(first.getByText("Stopped response.", { exact: true }));
-    const firstRequests = await first.evaluate(() => window.__concurrentSessionRequests);
-    const secondRequests = await second.evaluate(() => window.__concurrentSessionRequests);
-    expect(firstRequests).toContainEqual(
-      expect.objectContaining({
-        sessionId: "session-a",
-        prompt: "Background session prompt",
-        aborted: true,
-      }),
-    );
-    expect(secondRequests).toContainEqual(
-      expect.objectContaining({
-        sessionId: "session-b",
-        prompt: "Foreground session prompt",
-        aborted: false,
-      }),
-    );
-  }, 30_000);
-
   // These cases replace the GUI source-text assertions that used to live in
   // tests/unit/gui-web/session-drawer-focus.test.ts (deleted) and the
   // source/CSS case of tests/unit/gui-web/transcript-scroller.test.ts (removed;
   // its two pure anchor cases remain).
-
-  // Replacement for session-drawer-focus.test.ts: opening the mobile drawer
-  // moves focus inside it, and Escape dismisses it.
-  it("moves focus into the mobile session drawer and closes it on Escape", async () => {
-    const mocked = await newPage({ viewport: { width: 390, height: 844 } });
-    await installMockSocket(mocked);
-    await installMockMarketState(mocked);
-    await mocked.goto(`${guiUrl}/alerts`, { waitUntil: "networkidle" });
-
-    const trigger = mocked.getByRole("button", { name: "Open sidebar" });
-    await expectVisible(trigger);
-    await trigger.click();
-
-    const dialog = mocked.getByRole("dialog", { name: "Sessions" });
-    await expectVisible(dialog);
-    await mocked.waitForFunction(() => {
-      const openDialog = document.querySelector('[role="dialog"]');
-      return Boolean(openDialog?.contains(document.activeElement));
-    });
-    const focusedTag = await mocked.evaluate(() => document.activeElement?.tagName ?? "");
-    expect(focusedTag).not.toBe("BODY");
-
-    await mocked.keyboard.press("Escape");
-    await dialog.waitFor({ state: "hidden" });
-  }, 30_000);
 
   // Regression guard for a fixed focus bug: the drawer opener is a plain button
   // rather than a Drawer.Trigger, so Radix/vaul alone left focus on <body>
   // after closing the mobile drawer. SessionDrawer now restores focus to the
   // opener via `returnFocusRef` in `onCloseAutoFocus`. The old source check
   // only asserted the open-side autoFocus and never covered this.
-  it("returns focus to the mobile drawer trigger after Escape", async () => {
+  it("moves focus into the mobile session drawer and returns it to the trigger on Escape", async () => {
     const mocked = await newPage({ viewport: { width: 390, height: 844 } });
     await installMockSocket(mocked);
     await installMockMarketState(mocked);
@@ -1324,6 +1088,10 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
 
     const dialog = mocked.getByRole("dialog", { name: "Sessions" });
     await expectVisible(dialog);
+    await mocked.waitForFunction(() => {
+      const openDialog = document.querySelector('[role="dialog"]');
+      return Boolean(openDialog?.contains(document.activeElement));
+    });
     await mocked.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
 

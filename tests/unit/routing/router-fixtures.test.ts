@@ -78,45 +78,39 @@ describe("Router deterministic fixtures", () => {
     });
   }
 
-  it("fixtures expose planning expectations without dropping route metadata", async () => {
-    const expectedPlanningByFixture = new Map([
-      ["005-compare-assets.json", { taskFamily: "asset_compare", policyCardId: "asset_compare" }],
-      [
-        "009-general-qa.json",
-        { taskFamily: "concept_explainer", policyCardId: "concept_explainer" },
-      ],
-    ]);
+  it.each([
+    ["005-compare-assets.json", "asset_compare"],
+    ["009-general-qa.json", "concept_explainer"],
+  ])("fixture %s plans as %s without dropping route metadata", async (fixtureName, family) => {
+    const fixture = fixtures.find((fixture) => fixture.name === fixtureName);
+    if (!fixture) throw new Error(`Missing router fixture ${fixtureName}`);
+    const { data } = fixture;
+    const result = await route(
+      {
+        text: data.input,
+        priorTurns: data.priorTurns,
+        profileSnapshot: data.profileSnapshot,
+        portfolioPositions: data.portfolioPositions,
+        recentWorkflowRuns: [],
+      },
+      mockClient(data.expectedRouterOutput),
+    );
+    const resolved = buildResolvedTurnContext(
+      {
+        text: data.input,
+        priorTurns: data.priorTurns,
+        profileSnapshot: data.profileSnapshot,
+        recentWorkflowRuns: [],
+      },
+      result,
+    );
 
-    for (const { name, data } of fixtures) {
-      const expected = expectedPlanningByFixture.get(name);
-      if (!expected) continue;
-      const result = await route(
-        {
-          text: data.input,
-          priorTurns: data.priorTurns,
-          profileSnapshot: data.profileSnapshot,
-          portfolioPositions: data.portfolioPositions,
-          recentWorkflowRuns: [],
-        },
-        mockClient(data.expectedRouterOutput),
-      );
-      const resolved = buildResolvedTurnContext(
-        {
-          text: data.input,
-          priorTurns: data.priorTurns,
-          profileSnapshot: data.profileSnapshot,
-          recentWorkflowRuns: [],
-        },
-        result,
-      );
-
-      expect(resolved.routeKind).toBe(data.expectedRouterOutput.routeKind);
-      expect(resolved.workflow).toBe(data.expectedRouterOutput.workflow);
-      expect(resolved.entities).toEqual(data.expectedRouterOutput.entities);
-      expect(resolved.toolBundles).toEqual(data.expectedRouterOutput.tool_bundles);
-      expect(resolved.planning.taskFamily).toBe(expected.taskFamily);
-      expect(resolved.planning.policyCardId).toBe(expected.policyCardId);
-    }
+    expect(resolved.routeKind).toBe(data.expectedRouterOutput.routeKind);
+    expect(resolved.workflow).toBe(data.expectedRouterOutput.workflow);
+    expect(resolved.entities).toEqual(data.expectedRouterOutput.entities);
+    expect(resolved.toolBundles).toEqual(data.expectedRouterOutput.tool_bundles);
+    expect(resolved.planning.taskFamily).toBe(family);
+    expect(resolved.planning.policyCardId).toBe(family);
   });
 });
 

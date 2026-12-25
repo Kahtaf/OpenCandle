@@ -65,7 +65,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("quickly compare AAPL and MSFT");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain("Session transcript</h1>");
-    expect(html).not.toContain("Current date: 2026-06-12 Compare these assets");
     expect(html).not.toContain('data-slot="home-dashboard"');
   });
 
@@ -129,7 +128,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("am I too concentrated?");
     expect(html).toContain("Portfolio");
     expect(html).toContain('src="data:image/png;base64,iVBORw0KGgo="');
-    expect(html).not.toContain("[Attached by user");
   });
 
   it("renders bare dashboard-known symbols as entity chips in chat messages", () => {
@@ -176,7 +174,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("X/Twitter sentiment requires twitter-cli");
     expect(html).toContain("Continue after installing twitter-cli");
     expect(html).toContain("Skip X/Twitter once");
-    expect(html).not.toContain("Browse tools");
   });
 
   it("shows receipt and forwarding progress before the canonical stream arrives", () => {
@@ -284,35 +281,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).not.toContain("**Reviewing");
     expect(html).not.toContain("- Comparing volume");
     expect(html).not.toContain('data-slot="home-dashboard"');
-  });
-
-  it("shows a running tool's latest status line, such as a rate-limit wait (#373)", () => {
-    const html = renderChatPanelHtml({
-      runState: "streaming",
-      liveEvents: [
-        { type: "run.started", sessionId: "session-1", runId: "run-1", seq: 1 },
-        {
-          type: "tool.started",
-          sessionId: "session-1",
-          runId: "run-1",
-          toolCallId: "call-1",
-          messageId: "assistant-1",
-          name: "get_crypto_price",
-          input: { id: "bitcoin" },
-          seq: 2,
-        },
-        {
-          type: "tool.delta",
-          sessionId: "session-1",
-          runId: "run-1",
-          toolCallId: "call-1",
-          chunk: { content: [{ type: "text", text: "CoinGecko rate limit: retrying in 30s" }] },
-          seq: 3,
-        },
-      ],
-    });
-
-    expect(html).toContain("Get Crypto Price: CoinGecko rate limit: retrying in 30s");
   });
 
   it("shows a tool's rate-limit status ahead of the model's completed thinking (#373)", () => {

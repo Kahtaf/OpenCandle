@@ -93,11 +93,8 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     );
 
     expect(followUp).toContain("Do not assume or invent a cost basis");
-    expect(followUp).not.toContain("compare it with the user's cost basis");
-    expect(followUp).not.toContain("using the user's cost basis");
     expect(followUp).not.toContain("violate the user's cost basis");
     expect(followUp).not.toContain("calculate static premium yield and return-if-assigned");
-    expect(followUp).not.toContain("strike above the current share price");
     expect(followUp).toContain("strike that fits the requested moneyness");
     expect(followUp).not.toContain("strike above cost basis");
   });

@@ -258,7 +258,7 @@ describe("get_stock_quote tool", () => {
     expect(text.text).not.toContain("N/A");
   });
 
-  it("discloses weekend-stale provider dates without the old cached prefix", async () => {
+  it("discloses weekend-stale provider dates", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(weekendStaleQuoteFixture),
@@ -271,7 +271,7 @@ describe("get_stock_quote tool", () => {
     expect(text).toContain("This is not a live quote.");
   });
 
-  it("uses the shared stale-cache wording instead of the old stale prefix", async () => {
+  it("uses the shared stale-cache wording for a stale quote", async () => {
     const staleQuote: StockQuote = {
       symbol: "AAPL",
       price: 171.25,

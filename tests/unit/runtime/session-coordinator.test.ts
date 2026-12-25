@@ -1151,71 +1151,45 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     expect(pi.appendEntry).toHaveBeenCalledWith("opencandle-test-record", { text: "REPAIR_OK" });
   });
 
-  it("does not record the structured output of a step that fails validation", async () => {
-    vi.useFakeTimers();
-    const coord = new SessionCoordinator();
-    const entries: SessionEntry[] = [];
-    let idle = false;
-    const pi = {
-      sendUserMessage: vi.fn((prompt: string) => {
-        idle = false;
-        entries.push(userTextEntry(prompt));
-        setTimeout(() => {
-          entries.push(assistantTextEntry("still a draft"));
-          idle = true;
-        }, 10);
-      }),
-      appendEntry: vi.fn(),
-      sendMessage: vi.fn(),
-    };
-    const record = vi.fn(() => ({ customType: "opencandle-test-record", data: {} }));
+  it.each([
+    ["fails the step", undefined, "failed"],
+    ["continues as a disclosed gap", () => "evidence was unavailable", "completed"],
+  ])(
+    "does not record the output of a failed repair that %s",
+    async (_outcome, evidenceGap, status) => {
+      vi.useFakeTimers();
+      const coord = new SessionCoordinator();
+      const entries: SessionEntry[] = [];
+      let idle = false;
+      const pi = {
+        sendUserMessage: vi.fn((prompt: string) => {
+          idle = false;
+          entries.push(userTextEntry(prompt));
+          setTimeout(() => {
+            entries.push(assistantTextEntry("still a draft"));
+            idle = true;
+          }, 10);
+        }),
+        appendEntry: vi.fn(),
+        sendMessage: vi.fn(),
+      };
+      const record = vi.fn(() => ({ customType: "opencandle-test-record", data: {} }));
 
-    coord.executeWorkflow(
-      pi as never,
-      validationWorkflowDefinition(record),
-      fakeQueueContext(() => idle, entries),
-    );
-    await vi.advanceTimersByTimeAsync(500);
-    await coord.waitForActiveWorkflow();
+      coord.executeWorkflow(
+        pi as never,
+        validationWorkflowDefinition(record, evidenceGap),
+        fakeQueueContext(() => idle, entries),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      await coord.waitForActiveWorkflow();
 
-    expect(coord.getRunner().getActiveRun()?.status).toBe("failed");
-    expect(record).not.toHaveBeenCalled();
-    expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
-  });
-
-  it("does not record the output of a failed repair that continues as a disclosed gap", async () => {
-    vi.useFakeTimers();
-    const coord = new SessionCoordinator();
-    const entries: SessionEntry[] = [];
-    let idle = false;
-    const pi = {
-      sendUserMessage: vi.fn((prompt: string) => {
-        idle = false;
-        entries.push(userTextEntry(prompt));
-        setTimeout(() => {
-          entries.push(assistantTextEntry("still a draft"));
-          idle = true;
-        }, 10);
-      }),
-      appendEntry: vi.fn(),
-      sendMessage: vi.fn(),
-    };
-    const record = vi.fn(() => ({ customType: "opencandle-test-record", data: {} }));
-
-    coord.executeWorkflow(
-      pi as never,
-      validationWorkflowDefinition(record, () => "evidence was unavailable"),
-      fakeQueueContext(() => idle, entries),
-    );
-    await vi.advanceTimersByTimeAsync(500);
-    await coord.waitForActiveWorkflow();
-
-    // The repair still failed validation; the step continues only because the
-    // gap was disclosed, so its output is not a validated record.
-    expect(coord.getRunner().getActiveRun()?.status).toBe("completed");
-    expect(record).not.toHaveBeenCalled();
-    expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
-  });
+      // The repair still failed validation. A disclosed gap lets the step continue,
+      // but its output is still not a validated record.
+      expect(coord.getRunner().getActiveRun()?.status).toBe(status);
+      expect(record).not.toHaveBeenCalled();
+      expect(pi.appendEntry).not.toHaveBeenCalledWith("opencandle-test-record", expect.anything());
+    },
+  );
 
   it("settles a transformed first step from Pi's persisted original user input", async () => {
     vi.useFakeTimers();
@@ -1611,7 +1585,15 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     });
   });
 
-  it("treats an empty analyst response as a parse failure with re-prompt and entry", async () => {
+  it.each([
+    ["an empty response", ""],
+    // CONVICTION: 15 is outside the 1-10 contract; parseAnalystOutput would
+    // silently default it to 5 and feed a fabricated value into the tally.
+    [
+      "an out-of-range conviction",
+      "Sure of it.\nSIGNAL: BUY\nCONVICTION: 15\nTHESIS: Overconfident.",
+    ],
+  ])("treats %s as a parse failure with re-prompt and entry", async (_case, reply) => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();
     const entries: SessionEntry[] = [];
@@ -1619,7 +1601,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       sendUserMessage: vi.fn((prompt: string) => {
         entries.push(userTextEntry(prompt));
         setTimeout(() => {
-          entries.push(assistantTextEntry(""));
+          entries.push(assistantTextEntry(reply));
         }, 10);
       }),
       appendEntry: vi.fn(),
@@ -1634,47 +1616,10 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     await vi.advanceTimersByTimeAsync(800);
     const run = coord.getRunner().getActiveRun();
 
-    // Empty text is a parse failure, not an invisible non-event: one
-    // re-prompt, then a parsed:false entry so the projector and
+    // One re-prompt, then a parsed:false entry so the projector and
     // skipped_unparsed accounting can see the step.
     expect(pi.sendUserMessage).toHaveBeenCalledTimes(2);
     expect(run?.steps[0].status).toBe("completed");
-    expect(run?.stepOutputs.get(0)?.parsed).toBe(false);
-    expect(pi.appendEntry).toHaveBeenCalledWith(
-      "opencandle-analyst-step",
-      expect.objectContaining({ stage: "analyst_valuation", parsed: false }),
-    );
-  });
-
-  it("rejects out-of-range conviction instead of recording a fabricated default", async () => {
-    vi.useFakeTimers();
-    const coord = new SessionCoordinator();
-    const entries: SessionEntry[] = [];
-    const pi = {
-      sendUserMessage: vi.fn((prompt: string) => {
-        entries.push(userTextEntry(prompt));
-        setTimeout(() => {
-          entries.push(
-            assistantTextEntry("Sure of it.\nSIGNAL: BUY\nCONVICTION: 15\nTHESIS: Overconfident."),
-          );
-        }, 10);
-      }),
-      appendEntry: vi.fn(),
-    };
-
-    coord.executeWorkflow(
-      pi as never,
-      analystWorkflowDefinition(),
-      fakeQueueContext(() => true, entries),
-    );
-
-    await vi.advanceTimersByTimeAsync(800);
-    const run = coord.getRunner().getActiveRun();
-
-    // CONVICTION: 15 is outside the 1-10 contract; parseAnalystOutput would
-    // silently default it to 5, fabricating a conviction that feeds the
-    // weighted tally. The step must take the parse-failure path instead.
-    expect(pi.sendUserMessage).toHaveBeenCalledTimes(2);
     expect(run?.stepOutputs.get(0)?.parsed).toBe(false);
     expect(pi.appendEntry).toHaveBeenCalledWith(
       "opencandle-analyst-step",
@@ -2497,7 +2442,6 @@ describe("SessionCoordinator.buildPriorTurns", () => {
       ]),
     );
     // 7 qualifying entries → keep the last 5; u1 and a1 are dropped.
-    expect(turns).toHaveLength(5);
     expect(turns).toEqual([
       { role: "user", text: "u2" },
       { role: "assistant", text: "a2" },

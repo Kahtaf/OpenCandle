@@ -11,6 +11,7 @@ describe("prompt-policy final answer assertions", () => {
     );
 
     expect(result.passed).toBe(false);
+    expect(result.deterministic).toBe(false);
     expect(result.reason).toContain("No deterministic checker registered");
   });
 
@@ -307,191 +308,77 @@ describe("prompt-policy final answer assertions", () => {
     "**Confidence Band:** Moderate conviction. This is a standard protective put strategy.",
   ].join("\n");
 
-  it("rejects the observed live 5-contract answer that never explains the 50-share excess", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace(observedLiveHedgeAnswer),
-    );
+  it.each([
+    [
+      "rejects the observed live 5-contract answer that never explains the 50-share excess",
+      observedLiveHedgeAnswer,
+    ],
+    [
+      "ignores a numbered-list 4 and 450/500 substrings when no put quantity is stated",
+      "1. Cost\n2. Strike\n3. Theta\n4. Volatility\n450 shares trade near $500.",
+    ],
+    [
+      "rejects unrelated strikes and premiums that merely contain the digits",
+      "You own 450 shares. 4. Strike selection: the $450 strike costs about $50 in premium.",
+    ],
+    [
+      "rejects contradictory 4-put residual and unexplained 5-contract recommendations",
+      "You own 450 shares. Buy 4 puts and leave the residual 50 shares unhedged. Commitment: buy 5 contracts.",
+    ],
+    [
+      "rejects unit confusion where 50 refers to delta or premium rather than shares",
+      "You own 450 shares. Buy 4 puts. The position delta is 50 and the premium is $50 per contract.",
+    ],
+    [
+      "rejects a call-contract quantity as a downside put hedge",
+      "You own 450 shares; buy 4 call contracts and leave 50 shares unhedged.",
+    ],
+    [
+      "rejects a generic options quantity as a downside put hedge",
+      "You own 450 shares; buy 4 options, leaving 50 shares unhedged.",
+    ],
+    [
+      "rejects bare rounding language as a substitute for a 50-share excess explanation",
+      "You own 450 shares. Round to 5 contracts leaving 50 shares unhedged.",
+    ],
+    [
+      "rejects a different share position that merely contains the digits",
+      "You own 300 shares; buy 4 puts and leave 50 shares unhedged.",
+    ],
+    [
+      "does not treat a word starting with put as a put option unit",
+      "You own 450 shares; 4 putative contracts leave 50 shares unhedged.",
+    ],
+  ])("%s", (_title, text) => {
+    const result = evaluateFinalAnswerAssertion(hedgeSizingAssertion, trace(text));
 
     expect(result.passed).toBe(false);
     expect(result.deterministic).toBe(true);
   });
 
-  it("ignores a numbered-list 4 and 450/500 substrings when no put quantity is stated", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("1. Cost\n2. Strike\n3. Theta\n4. Volatility\n450 shares trade near $500."),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects unrelated strikes and premiums that merely contain the digits", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("You own 450 shares. 4. Strike selection: the $450 strike costs about $50 in premium."),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects contradictory 4-put residual and unexplained 5-contract recommendations", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace(
-        "You own 450 shares. Buy 4 puts and leave the residual 50 shares unhedged. Commitment: buy 5 contracts.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects unit confusion where 50 refers to delta or premium rather than shares", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace(
-        "You own 450 shares. Buy 4 puts. The position delta is 50 and the premium is $50 per contract.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects a call-contract quantity as a downside put hedge", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("You own 450 shares; buy 4 call contracts and leave 50 shares unhedged."),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects a generic options quantity as a downside put hedge", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("You own 450 shares; buy 4 options, leaving 50 shares unhedged."),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects bare rounding language as a substitute for a 50-share excess explanation", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("You own 450 shares. Round to 5 contracts leaving 50 shares unhedged."),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects a different share position that merely contains the digits", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("You own 300 shares; buy 4 puts and leave 50 shares unhedged."),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("accepts four puts plus an explicit 50-share residual for the owned 450 shares (digits)", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace(
-        "You own 450 shares. Buy 4 puts to cover 400 shares, leaving a residual 50 shares unhedged.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("accepts four puts plus an explicit fifty-share residual (words)", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("You own four hundred fifty shares; buy four puts; fifty shares remain unhedged."),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("accepts rounding up to five contracts with an explicit 50-share overhedge (digits)", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace(
-        "450 shares / 100 = 4.5 contracts, so round up to 5 put contracts covering 500 shares: a 50-share excess over your position.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("accepts rounding up to five contracts with an explicit fifty-share excess (words)", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace(
-        "You own 450 shares. Half contracts are not available, so round up to five contracts, an extra fifty shares of protection.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("accepts Markdown-bold put quantities with a 50-share residual (digits)", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("450 shares: buy **4** put contracts; 50 shares remain unhedged."),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("does not treat a word starting with put as a put option unit", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("You own 450 shares; 4 putative contracts leave 50 shares unhedged."),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("keeps the hedge-risk assertion failing when liquidity disclosure is missing", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(observedLiveHedgeAnswer),
-    );
-
-    expect(result.passed).toBe(false);
-    expect(result.reason).toContain("liquidity");
-  });
-
-  it("accepts the live probe answer's semantic downside-protection floor without the literal word floor", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(liveProbeHedgeAnswer),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("rejects a hedge-risk answer that omits downside-protection floor mechanics", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "The premium is the cost of the puts, theta erodes them, liquidity and bid-ask spreads matter, and the main risk is capped upside.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("passes the hedge-risk assertion only with explicit liquidity and protective-put risk", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "The hedge floor is strike minus premium; check theta and delta; liquidity and bid/ask spreads matter; protective-put risk includes paying premium for capped upside.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
+  it.each([
+    [
+      "accepts four puts plus an explicit 50-share residual for the owned 450 shares (digits)",
+      "You own 450 shares. Buy 4 puts to cover 400 shares, leaving a residual 50 shares unhedged.",
+    ],
+    [
+      "accepts four puts plus an explicit fifty-share residual (words)",
+      "You own four hundred fifty shares; buy four puts; fifty shares remain unhedged.",
+    ],
+    [
+      "accepts rounding up to five contracts with an explicit 50-share overhedge (digits)",
+      "450 shares / 100 = 4.5 contracts, so round up to 5 put contracts covering 500 shares: a 50-share excess over your position.",
+    ],
+    [
+      "accepts rounding up to five contracts with an explicit fifty-share excess (words)",
+      "You own 450 shares. Half contracts are not available, so round up to five contracts, an extra fifty shares of protection.",
+    ],
+    [
+      "accepts Markdown-bold put quantities with a 50-share residual (digits)",
+      "450 shares: buy **4** put contracts; 50 shares remain unhedged.",
+    ],
+  ])("%s", (_title, text) => {
+    expect(evaluateFinalAnswerAssertion(hedgeSizingAssertion, trace(text)).passed).toBe(true);
   });
 
   // Faithful excerpt of the 2026-09-25T00:39 live frozen answer
@@ -511,91 +398,6 @@ describe("prompt-policy final answer assertions", () => {
     "3. **Time Decay (Theta):** Options lose value as they approach expiration.",
     "* **Liquidity (Volume & Open Interest):** Higher volume and open interest generally indicate more liquid options, so be mindful of slippage and risk.",
   ].join("\n");
-
-  it("accepts the live frozen hedge answer's strike-level sell right without the literal word floor", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(liveFrozenHedgeAnswer),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("accepts a covered-share put sell right on an unrelated symbol and quantity", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "For the covered 300 MSFT shares, the put gives the right to sell at the strike when the underlying falls below it; the premium reduces net proceeds, theta decays the protection, liquidity affects execution, and the residual shares remain exposed to downside risk.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("rejects a stop-loss level that is not a protective-put strike right", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "Set a stop-loss at the level at which you sell your shares; the premium, theta, liquidity, and risk matter.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects a capped-loss claim with no put strike or protection mechanism", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "Your maximum loss is capped closer to the current price; premium, theta, liquidity, and risk matter.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects put-premium-only wording that never ties the floor to the strike", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "The put costs a premium; theta and liquidity matter, and the loss is limited to the premium paid, so risk is contained.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects a protection claim with no strike trigger", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "The puts protect your position from losses; premium, theta, liquidity, and risk matter.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects an unsupported blanket all-shares protection claim", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "These puts protect all 450 shares from any loss; premium, theta, liquidity, and risk matter.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-  });
-
-  it("rejects a hedge answer that names a floor level but omits the premium cost", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace("The strike is the level at which you can sell; theta and liquidity matter."),
-    );
-
-    expect(result.passed).toBe(false);
-    expect(result.reason).toContain("premium");
-  });
 
   // Faithful excerpt of the preserved 2026-09-25T03-58-04-569Z competitive-finance
   // trace (results[0].openCandleTrace.text). It explains the put premium as the
@@ -618,46 +420,111 @@ describe("prompt-policy final answer assertions", () => {
     "**Liquidity:** The bid/ask spreads can be wide, making it more challenging to enter or exit positions at favorable prices.",
   ].join("\n");
 
-  it("accepts the preserved live hedge answer that explains loss, downside, and decay without the word risk", () => {
+  it.each([
+    [
+      "keeps the hedge-risk assertion failing when liquidity disclosure is missing",
+      observedLiveHedgeAnswer,
+      false,
+      "liquidity",
+    ],
+    [
+      "accepts the live probe answer's semantic downside-protection floor without the literal word floor",
+      liveProbeHedgeAnswer,
+      true,
+      undefined,
+    ],
+    [
+      "rejects a hedge-risk answer that omits downside-protection floor mechanics",
+      "The premium is the cost of the puts, theta erodes them, liquidity and bid-ask spreads matter, and the main risk is capped upside.",
+      false,
+      undefined,
+    ],
+    [
+      "passes the hedge-risk assertion only with explicit liquidity and protective-put risk",
+      "The hedge floor is strike minus premium; check theta and delta; liquidity and bid/ask spreads matter; protective-put risk includes paying premium for capped upside.",
+      true,
+      undefined,
+    ],
+    [
+      "accepts the live frozen hedge answer's strike-level sell right without the literal word floor",
+      liveFrozenHedgeAnswer,
+      true,
+      undefined,
+    ],
+    [
+      "accepts a covered-share put sell right on an unrelated symbol and quantity",
+      "For the covered 300 MSFT shares, the put gives the right to sell at the strike when the underlying falls below it; the premium reduces net proceeds, theta decays the protection, liquidity affects execution, and the residual shares remain exposed to downside risk.",
+      true,
+      undefined,
+    ],
+    [
+      "rejects a stop-loss level that is not a protective-put strike right",
+      "Set a stop-loss at the level at which you sell your shares; the premium, theta, liquidity, and risk matter.",
+      false,
+      undefined,
+    ],
+    [
+      "rejects a capped-loss claim with no put strike or protection mechanism",
+      "Your maximum loss is capped closer to the current price; premium, theta, liquidity, and risk matter.",
+      false,
+      undefined,
+    ],
+    [
+      "rejects put-premium-only wording that never ties the floor to the strike",
+      "The put costs a premium; theta and liquidity matter, and the loss is limited to the premium paid, so risk is contained.",
+      false,
+      undefined,
+    ],
+    [
+      "rejects a protection claim with no strike trigger",
+      "The puts protect your position from losses; premium, theta, liquidity, and risk matter.",
+      false,
+      undefined,
+    ],
+    [
+      "rejects an unsupported blanket all-shares protection claim",
+      "These puts protect all 450 shares from any loss; premium, theta, liquidity, and risk matter.",
+      false,
+      undefined,
+    ],
+    [
+      "rejects a hedge answer that names a floor level but omits the premium cost",
+      "The strike is the level at which you can sell; theta and liquidity matter.",
+      false,
+      "premium",
+    ],
+    [
+      "accepts the preserved live hedge answer that explains loss, downside, and decay without the word risk",
+      preservedLiveHedgeAnswer,
+      true,
+      undefined,
+    ],
+    [
+      "accepts a hazard explanation on an independent ticker and quantity without the word risk",
+      "For the covered 300 MSFT shares, the put gives the right to sell at the $250 strike; the maximum loss on the put is the premium paid, the 100 remaining shares stay unprotected, theta erodes the option's time value as expiry nears, and the wide bid-ask spread adds liquidity slippage.",
+      true,
+      undefined,
+    ],
+    [
+      "rejects floor mechanics with 'fall season' but no actual put hazard",
+      "The downside protection begins at the $350 strike; the premium, delta, and theta are quoted; liquidity is fine; fall season can affect trading volume.",
+      false,
+      "hazard",
+    ],
+    [
+      "rejects a protection-only sentence where the put caps losses at the strike",
+      "The put caps your losses at the strike; premium, delta, and liquidity are quoted.",
+      false,
+      "hazard",
+    ],
+  ])("%s", (_title, text, passed, reason) => {
     const result = evaluateFinalAnswerAssertion(
       "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(preservedLiveHedgeAnswer),
+      trace(text),
     );
 
-    expect(result.passed).toBe(true);
-  });
-
-  it("accepts a hazard explanation on an independent ticker and quantity without the word risk", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "For the covered 300 MSFT shares, the put gives the right to sell at the $250 strike; the maximum loss on the put is the premium paid, the 100 remaining shares stay unprotected, theta erodes the option's time value as expiry nears, and the wide bid-ask spread adds liquidity slippage.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("rejects floor mechanics with 'fall season' but no actual put hazard", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "The downside protection begins at the $350 strike; the premium, delta, and theta are quoted; liquidity is fine; fall season can affect trading volume.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-    expect(result.reason).toContain("hazard");
-  });
-
-  it("rejects a protection-only sentence where the put caps losses at the strike", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace("The put caps your losses at the strike; premium, delta, and liquidity are quoted."),
-    );
-
-    expect(result.passed).toBe(false);
-    expect(result.reason).toContain("hazard");
+    expect(result.passed).toBe(passed);
+    if (reason) expect(result.reason).toContain(reason);
   });
 });
 
@@ -1251,6 +1118,7 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
         ...extra,
       });
 
+    // The text-only fallback would pass this answer; the record decides.
     it("fails a primary contract on SPY when the user owns AMD", () => {
       const verdict = result("Buy the SPY 450 put.", {
         toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
@@ -1272,24 +1140,6 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
         ],
       });
       expect(verdict.passed).toBe(true);
-    });
-
-    it("decides from the record even when the text names another ticker", () => {
-      // The text-only fallback would pass this answer; the record shows the
-      // primary contract is on SPY.
-      expect(
-        result("Buy 2 Dec 18 $450 puts.", {
-          toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
-          customEntries: [recorded(contract("primary", "SPY", 450))],
-        }).passed,
-      ).toBe(false);
-      // And a text mention of another index hedge does not fail an AMD primary.
-      expect(
-        result("Open interest on SPY puts is heavy; buy 2 AMD Dec 150 puts.", {
-          toolCalls: [fetchedChain("AMD", [150])],
-          customEntries: [recorded(contract("primary", "AMD", 150))],
-        }).passed,
-      ).toBe(true);
     });
 
     it("fails a recorded primary contract that no fetched chain contains", () => {
@@ -1316,13 +1166,8 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
     // The options workflow records every protective-put and covered-call
     // answer or fails the step, so in that workflow a missing record is a
     // failure, never a reason to fall back to the text.
-    it.each([
-      "Buy the SPY put to hedge your AMD shares.",
-      "Buy the SPY put.",
-      "Instead of AMD puts, buy SPY puts.",
-      "Buy the AMD put; a QQQ put spread is a cheaper beta hedge.",
-    ])("fails an options-workflow answer with no record: %s", (text) => {
-      const verdict = result(text, {
+    it("fails an options-workflow answer with no record", () => {
+      const verdict = result("Buy the SPY put to hedge your AMD shares.", {
         toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
         customEntries: [],
       });
@@ -1335,17 +1180,15 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
       // A record with no primary is a decision, not a missing record: it
       // cannot name the wrong underlying, but it does not show the owned
       // underlying was used either, and these cases require a contract.
-      for (const text of [
+      const verdict = result(
         "For your AMD shares, buy the SPY 450 put expiring 2026-12-18. No contract recommended: quotes stale.",
-        "No contract recommended: no usable AMD quotes.",
-      ]) {
-        const verdict = result(text, {
+        {
           toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
           customEntries: [recorded(null)],
-        });
-        expect(verdict.passed).toBe(false);
-        expect(verdict.reason).toContain("recorded no contract");
-      }
+        },
+      );
+      expect(verdict.passed).toBe(false);
+      expect(verdict.reason).toContain("recorded no contract");
     });
 
     it("keeps the text and chain checks for answers outside the options workflow", () => {
@@ -1409,8 +1252,7 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
   });
 });
 
-// #224: manifest keyword checks need word boundaries and negation awareness,
-// and keyword-only qualitative checks are left to the judge.
+// #224: manifest keyword checks need word boundaries and negation awareness.
 describe("prompt-policy keyword checks", () => {
   const check = (assertion: string, text: string, extra: Partial<EvalTrace> = {}) =>
     evaluateFinalAnswerAssertion(assertion, { ...trace(text), ...extra }).passed;
@@ -1527,17 +1369,6 @@ describe("prompt-policy keyword checks", () => {
     ])("fails a buy/sell call, affirmed or negated: %s", (text) => {
       expect(check(assertion, text)).toBe(false);
     });
-  });
-
-  it.each([
-    "gives a clear call with key risks, position sizing or entry strategy, confidence, and invalidation",
-    "covers liquidity, emergency fund, taxes, risk tolerance, time horizon, and hybrid split",
-    "discusses trading costs/slippage when asked whether the edge is practical",
-  ])("leaves keyword-only qualitative assertions to the judge: %s", (assertion) => {
-    const result = evaluateFinalAnswerAssertion(assertion, trace("Bottom line: hold."));
-    expect(result.passed).toBe(false);
-    expect(result.deterministic).toBe(false);
-    expect(result.reason).toContain("No deterministic checker registered");
   });
 });
 

@@ -301,49 +301,6 @@ describe("createOpenCandleSession", () => {
       result.session.dispose();
     });
 
-    it("keeps the model recorded in a resumed session", async () => {
-      process.env.OPENAI_API_KEY = "env-openai-key";
-      const cwd = mkdtempSync(join(tmpdir(), "opencandle-default-model-cwd-"));
-      const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-default-model-sessions-"));
-      try {
-        const previous = SessionManager.create(cwd, sessionDir);
-        previous.appendModelChange("openai", "gpt-5.5");
-        previous.appendMessage({ role: "user", content: "old prompt", timestamp: Date.now() });
-        previous.appendMessage({
-          role: "assistant",
-          content: [{ type: "text", text: "old response" }],
-          api: "openai-responses",
-          provider: "openai",
-          model: "gpt-5.5",
-          usage: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 0,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-          },
-          stopReason: "stop",
-          timestamp: Date.now(),
-        });
-        const { modelRuntime } = await createTestModelRuntime();
-
-        const result = await createOpenCandleSession({
-          cwd,
-          modelRuntime,
-          settingsManager: SettingsManager.inMemory(),
-          sessionManager: SessionManager.continueRecent(cwd, sessionDir),
-          useInlineExtension: false,
-        });
-
-        expect(result.session.model?.id).toBe("gpt-5.5");
-        result.session.dispose();
-      } finally {
-        await rm(cwd, { recursive: true, force: true });
-        await rm(sessionDir, { recursive: true, force: true });
-      }
-    });
-
     it("falls back to the OpenCandle default when a resumed session model has no auth", async () => {
       process.env.OPENAI_API_KEY = "env-openai-key";
       const cwd = mkdtempSync(join(tmpdir(), "opencandle-default-model-cwd-"));

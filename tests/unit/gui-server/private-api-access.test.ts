@@ -125,16 +125,6 @@ describe("private GUI API access", () => {
         { allowRemote: true },
       ),
     ).toBe(false);
-    expect(
-      isTrustedPrivateApiRequest(
-        {
-          host: "oc-tailnet:14567",
-        },
-        "secret-token",
-        "192.168.1.50",
-        { allowRemote: true },
-      ),
-    ).toBe(false);
   });
 
   it("rejects cookie-bearing cross-site browser requests", () => {

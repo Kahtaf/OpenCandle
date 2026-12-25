@@ -6,32 +6,16 @@ import {
 } from "../../../src/runtime/workflow-types.js";
 
 describe("isValidStepTransition", () => {
-  it("allows pending → running", () => {
-    expect(isValidStepTransition("pending", "running")).toBe(true);
-  });
-
-  it("allows pending → skipped", () => {
-    expect(isValidStepTransition("pending", "skipped")).toBe(true);
-  });
-
-  it("allows running → completed", () => {
-    expect(isValidStepTransition("running", "completed")).toBe(true);
-  });
-
-  it("allows running → failed", () => {
-    expect(isValidStepTransition("running", "failed")).toBe(true);
-  });
-
-  it("allows running → skipped", () => {
-    expect(isValidStepTransition("running", "skipped")).toBe(true);
-  });
-
-  it("rejects completed → running", () => {
-    expect(isValidStepTransition("completed", "running")).toBe(false);
-  });
-
-  it("rejects pending → completed (must go through running)", () => {
-    expect(isValidStepTransition("pending", "completed")).toBe(false);
+  it.each([
+    ["pending", "running", true],
+    ["pending", "skipped", true],
+    ["running", "completed", true],
+    ["running", "failed", true],
+    ["running", "skipped", true],
+    ["completed", "running", false],
+    ["pending", "completed", false],
+  ] as const)("%s → %s is %s", (from, to, valid) => {
+    expect(isValidStepTransition(from, to)).toBe(valid);
   });
 });
 

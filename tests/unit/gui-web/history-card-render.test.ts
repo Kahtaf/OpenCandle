@@ -47,6 +47,12 @@ describe("HistoryCard currency", () => {
     expect(html).toContain("GBP 197.00");
     expect(html).not.toContain("$");
   });
+
+  it("keeps crypto history in dollars", async () => {
+    // No ticker in the text, so only the crypto tool name can supply the currency.
+    const html = await renderHistory({ toolName: "get_crypto_history", details: { bars } }, "");
+    expect(html).toContain("$197.00");
+  });
 });
 
 describe("HistoryCard", () => {
@@ -66,6 +72,7 @@ describe("HistoryCard", () => {
 
     expect(html).toContain('dateTime="2026-07-14T00:00:00.000Z"');
     expect(html).toContain('dateTime="2026-07-15T00:00:00.000Z"');
+    expect(html).toContain("→");
   });
 
   it("maps finite epoch-second timestamps to MarketChart bar times", async () => {
@@ -80,13 +87,6 @@ describe("HistoryCard", () => {
 
     expect(html).toContain(`dateTime="${new Date(1_784_048_400_000).toISOString()}"`);
     expect(html).toContain(`dateTime="${new Date(1_784_048_700_000).toISOString()}"`);
-  });
-
-  it("renders crypto history through the same MarketChart-backed card", async () => {
-    const html = await renderHistory({ toolName: "get_crypto_history", details: { bars } });
-
-    expect(html).toContain('data-slot="market-chart"');
-    expect(html).toContain("$197.00");
   });
 
   it("shows unavailable volume and source caveats instead of placeholder zeros", async () => {
@@ -107,13 +107,5 @@ describe("HistoryCard", () => {
     for (const caveat of caveats) {
       expect(html).toContain(caveat);
     }
-  });
-
-  it("states the first-to-last bar-date window", async () => {
-    const html = await renderHistory();
-
-    expect(html).toContain("2026-07-14");
-    expect(html).toContain("→");
-    expect(html).toContain("2026-07-15");
   });
 });

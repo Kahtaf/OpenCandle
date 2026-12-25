@@ -56,6 +56,7 @@ describe("planning layer", () => {
     expect(planning.evidencePlanId).toBe("placeholder_asset_compare");
     expect(planning.answerContractId).toBe("asset_compare_tradeoff");
     expect(planning.structuredCheckIds).toContain("capability_gap_disclosure");
+    expect(planning.capabilityGapIds).toEqual(["etf_holdings_overlap"]);
     expect(planning.behaviorMode).toBe("replacement_active");
   });
 
@@ -287,20 +288,6 @@ describe("planning layer", () => {
       buildPlanningEnvelope(
         {
           ...input,
-          text: "Look at COIN's latest 10-Q. Separate SEC filing evidence from news.",
-        },
-        {
-          ...singleAssetOutput,
-          entities: { symbols: ["COIN"] },
-          tool_bundles: ["core_market", "sec"],
-        },
-      ).taskFamily,
-    ).toBe("filing_thesis_review");
-
-    expect(
-      buildPlanningEnvelope(
-        {
-          ...input,
           text: "Why did Boeing move today? I want the actual catalyst.",
         },
         {
@@ -356,24 +343,6 @@ describe("planning layer", () => {
     expect(planning.behaviorMode).toBe("replacement_active");
   });
 
-  it("sets compare_tradeoffs mode for cash-placement tradeoff prompts", () => {
-    const retail = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Where should I keep cash I might need in 6-12 months: HYSA, money-market fund, T-bills, CDs, or a bond ETF?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: [],
-      },
-    );
-    expect(retail.taskFamily).toBe("retail_finance_tradeoff");
-    expect(retail.commitmentMode).toBe("compare_tradeoffs");
-  });
-
   it("runs the retail finance migration slice in replacement-active mode by default", () => {
     const planning = buildPlanningEnvelope(
       {
@@ -390,6 +359,7 @@ describe("planning layer", () => {
     );
 
     expect(planning.taskFamily).toBe("retail_finance_tradeoff");
+    expect(planning.commitmentMode).toBe("compare_tradeoffs");
     expect(planning.policyCardId).toBe("retail_finance_tradeoff");
     expect(planning.evidencePlanId).toBe("placeholder_retail_finance_tradeoff");
     expect(planning.answerContractId).toBe("retail_tradeoff_framework");
@@ -401,24 +371,6 @@ describe("planning layer", () => {
       ]),
     );
     expect(planning.behaviorMode).toBe("replacement_active");
-  });
-
-  it("discloses the ETF overlap gap for asset comparisons", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "If I have $5,000 for 10-15 years, should I prioritize VYM or SCHD, or something more growth-oriented like VOO or QQQ?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "workflow_dispatch",
-        workflow: "compare_assets",
-        entities: { symbols: ["VYM", "SCHD", "VOO", "QQQ"], compareMetrics: ["overlap"] },
-        tool_bundles: ["core_market", "macro", "sentiment"],
-      },
-    );
-
-    expect(planning.capabilityGapIds).toEqual(["etf_holdings_overlap"]);
   });
 
   it("runs the single-asset decision migration slice in replacement-active mode by default", () => {

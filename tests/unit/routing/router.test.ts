@@ -260,26 +260,6 @@ describe("validateRouterOutput", () => {
 });
 
 describe("route()", () => {
-  it("keeps a valid LLM route kind authoritative", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "analyze NVDA" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: ["NVDA"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          diagnostics: [],
-          reasoning: "valid llm classification",
-        }),
-      ),
-    );
-
-    expect(result.routeKind).toBe("agent_task");
-    expect(result.workflow).toBeUndefined();
-  });
-
   it("returns validated output on first successful call", async () => {
     const expected = {
       routeKind: "workflow_dispatch",
@@ -759,37 +739,7 @@ describe("route()", () => {
     );
   });
 
-  it("drops finance acronyms without a direct ticker signal from LLM output", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Compare these assets: IV, ASTS",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["IV", "ASTS"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "compare requested assets",
-        }),
-      ),
-    );
-
-    expect(result.entities.symbols).toEqual(["ASTS"]);
-    expect(result.diagnostics).toContainEqual(
-      expect.objectContaining({
-        code: "symbol_dropped",
-        message: expect.stringContaining("IV"),
-      }),
-    );
-  });
-
-  it("removes dropped finance acronyms from router symbol slots before missing-slot checks", async () => {
+  it("drops a finance acronym from router symbols and slots before missing-slot checks", async () => {
     const result = await route(
       {
         ...BASE_INPUT,
@@ -816,6 +766,12 @@ describe("route()", () => {
     expect(result.entities.symbols).toEqual(["ASTS"]);
     expect(result.slots.symbols?.value).toEqual(["ASTS"]);
     expect(result.missing_required).toEqual(["symbols"]);
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: "symbol_dropped",
+        message: expect.stringContaining("IV"),
+      }),
+    );
   });
 
   it("corrects macro metric comparisons after acronym slot cleanup leaves one ticker", async () => {
@@ -2326,18 +2282,6 @@ describe("Fallback playbook rendering — missing_required assertion (task 9.2)"
     expect(prompt).toContain("symbol");
     expect(prompt).toContain("ask_user");
   });
-
-  it("omits the missing-info section when missing_required is empty", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      fallbackContext: {
-        assumptionsBlock: "Assumptions: (none)",
-        missingRequired: [],
-      },
-    });
-    const prompt = builder.build();
-    expect(prompt).not.toContain("Missing Required Information");
-  });
 });
 
 describe("live-router deterministic context recovery", () => {
@@ -2758,53 +2702,6 @@ describe("portfolio asset scope from the router classification", () => {
     expect(result.entities.stockBondSplit).toBeUndefined();
   });
 
-  it.each([
-    ["Build a $30k 60/40 portfolio of three stock ETFs and two bond ETFs", 5],
-    ["Build me a $50k 60/40 stock and bond portfolio of a dozen funds", 12],
-  ])(
-    "keeps the router's count on a split request that states it in words: %s (#374)",
-    async (text, routerCount) => {
-      const result = await portfolioRoute(text, {
-        symbols: [],
-        budget: 30000,
-        positionCount: routerCount,
-        stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
-      });
-
-      expect(result.entities.positionCount).toBe(routerCount);
-    },
-  );
-
-  it("keeps a count the router carries from an earlier turn into a split request (#374)", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Make it 60/40 stocks and bonds",
-        priorTurns: [{ role: "user", text: "Build me a $50k portfolio of 5 ETFs" }],
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: {
-            symbols: [],
-            budget: 50000,
-            positionCount: 5,
-            stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
-          },
-          slots: {
-            position_count: { value: 5, source: "prior_context", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "portfolio follow-up",
-        }),
-      ),
-    );
-
-    expect(result.entities.positionCount).toBe(5);
-  });
-
   it("keeps a count of two the router carries from an earlier turn (#374)", async () => {
     const result = await route(
       {
@@ -2864,6 +2761,23 @@ describe("portfolio asset scope from the router classification", () => {
 
     expect(result.entities.positionCount).toBe(routerCount);
   });
+
+  it.each([
+    ["Build a $30k 60/40 portfolio of three stock ETFs and two bond ETFs", 5],
+    ["Build me a $50k 60/40 stock and bond portfolio of a dozen funds", 12],
+  ])(
+    "keeps the router's count on a split request that states it in words: %s (#374)",
+    async (text, routerCount) => {
+      const result = await portfolioRoute(text, {
+        symbols: [],
+        budget: 30000,
+        positionCount: routerCount,
+        stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
+      });
+
+      expect(result.entities.positionCount).toBe(routerCount);
+    },
+  );
 
   it.each([
     ["Build me a $30k portfolio with three ETFs and two bonds", 5],
@@ -3004,20 +2918,6 @@ describe("lasting asset-scope and horizon preferences from the router (#374 veri
     value,
     confidence: "high",
     source: "inferred",
-  });
-
-  it.each([
-    "from now on only ETFs",
-    "From now on, only use ETFs when you build my portfolios",
-    "Going forward I want ETF-only portfolios",
-  ])("saves an asset scope the router marks as lasting: %s", async (text) => {
-    const result = await preferenceRoute(
-      text,
-      { assetScope: "etf_focused", assetScopeAppliesTo: "future_requests" },
-      [scopeUpdate("etf_focused")],
-    );
-
-    expect(result.preference_updates).toEqual([scopeUpdate("etf_focused")]);
   });
 
   it.each([

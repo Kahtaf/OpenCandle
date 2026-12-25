@@ -53,7 +53,12 @@ describe("WebAdapter", () => {
   });
 
   it("uses URL origin+pathname as sourceId", () => {
-    const records = adapter.mapToRecords(mockEnvelope, "AAPL");
-    expect(records[0].sourceId).toContain("reuters.com");
+    const url = "https://reuters.com/article/apple-earnings-2026?utm_source=feed#top";
+    const [record] = adapter.mapToRecords(
+      { ...mockEnvelope, results: [{ ...mockEnvelope.results[0], url }] },
+      "AAPL",
+    );
+    expect(record.sourceId).toBe("https://reuters.com/article/apple-earnings-2026");
+    expect(record.url).toBe(url);
   });
 });

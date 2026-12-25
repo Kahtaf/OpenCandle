@@ -149,48 +149,20 @@ describe("validateCredential", () => {
   });
 
   describe("finnhub", () => {
-    it("returns valid on 200", async () => {
-      mockFetchOnce({
-        status: 200,
-        body: JSON.stringify({ c: 123.45, h: 125, l: 122, o: 124, pc: 123, t: Date.now() }),
-      });
-      const result = await validateCredential("finnhub", "finnhub-key");
-      expect(result.status).toBe("valid");
-    });
-
-    it("returns invalid on 401", async () => {
-      mockFetchOnce({ status: 401 });
-      const result = await validateCredential("finnhub", "bad");
-      expect(result.status).toBe("invalid");
-    });
-
     it("sends the key via token query parameter", async () => {
       const getRequest = mockFetchOnce({ status: 200, body: "{}" });
-      await validateCredential("finnhub", "fh-xyz");
+      const result = await validateCredential("finnhub", "fh-xyz");
+      expect(result.status).toBe("valid");
       const req = getRequest();
       expect(req.url).toContain("token=fh-xyz");
     });
   });
 
   describe("brave", () => {
-    it("returns valid on 200", async () => {
-      mockFetchOnce({
-        status: 200,
-        body: JSON.stringify({ web: { results: [] } }),
-      });
-      const result = await validateCredential("brave", "brave-sub-token");
-      expect(result.status).toBe("valid");
-    });
-
-    it("returns invalid on 401", async () => {
-      mockFetchOnce({ status: 401 });
-      const result = await validateCredential("brave", "bad");
-      expect(result.status).toBe("invalid");
-    });
-
     it("sends the key via X-Subscription-Token header", async () => {
       const getRequest = mockFetchOnce({ status: 200, body: "{}" });
-      await validateCredential("brave", "brave-key");
+      const result = await validateCredential("brave", "brave-key");
+      expect(result.status).toBe("valid");
       const req = getRequest();
       expect(req.headers.get("X-Subscription-Token")).toBe("brave-key");
       // Key must NOT be in the URL for Brave.
@@ -199,24 +171,10 @@ describe("validateCredential", () => {
   });
 
   describe("exa", () => {
-    it("returns valid on 200", async () => {
-      mockFetchOnce({
-        status: 200,
-        body: JSON.stringify({ results: [] }),
-      });
-      const result = await validateCredential("exa", "exa-key");
-      expect(result.status).toBe("valid");
-    });
-
-    it("returns invalid on 401", async () => {
-      mockFetchOnce({ status: 401 });
-      const result = await validateCredential("exa", "bad");
-      expect(result.status).toBe("invalid");
-    });
-
     it("sends the key via Exa's supported x-api-key header", async () => {
       const getRequest = mockFetchOnce({ status: 200, body: "{}" });
-      await validateCredential("exa", "exa-key");
+      const result = await validateCredential("exa", "exa-key");
+      expect(result.status).toBe("valid");
       const req = getRequest();
       expect(req.method).toBe("POST");
       expect(req.headers.get("authorization")).toBeNull();

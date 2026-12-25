@@ -46,19 +46,16 @@ REMAINING CONVICTION: 7`;
     expect(result.remainingConviction).toBe(7);
   });
 
-  it("detects rebuttal skipped — em dash variant", () => {
-    const result = parseDebateOutput("bull", "REBUTTAL SKIPPED — consensus reached.");
-    expect(result.thesis).toBe("");
-    expect(result.concessions).toEqual([]);
-    expect(result.remainingConviction).toBe(0);
-    expect(result.rawText).toContain("REBUTTAL SKIPPED");
-  });
-
-  it("detects rebuttal skipped — lowercase", () => {
-    const result = parseDebateOutput("bull", "Rebuttal skipped.");
-    expect(result.thesis).toBe("");
-    expect(result.concessions).toEqual([]);
-  });
+  it.each(["REBUTTAL SKIPPED — consensus reached.", "Rebuttal skipped."])(
+    "detects a skipped rebuttal: %s",
+    (text) => {
+      const result = parseDebateOutput("bull", text);
+      expect(result.thesis).toBe("");
+      expect(result.concessions).toEqual([]);
+      expect(result.remainingConviction).toBe(0);
+      expect(result.rawText).toBe(text);
+    },
+  );
 
   it("falls back gracefully on malformed output", () => {
     const text = "This response has no expected markers at all.";

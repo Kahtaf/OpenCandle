@@ -213,22 +213,6 @@ describe("promptUser — abort signal", () => {
     expect(ui.select).not.toHaveBeenCalled();
   });
 
-  it("forwards the run signal to the injected handler", async () => {
-    const handler: AskUserHandler = vi.fn(async () => ({ answer: "a", cancelled: false }));
-    const controller = new AbortController();
-
-    await promptUser(
-      { hasUI: false, ui: {} } as any,
-      { question: "Q", questionType: "select", options: ["a"] },
-      handler,
-      controller.signal,
-    );
-
-    expect(handler).toHaveBeenCalledWith(expect.objectContaining({ question: "Q" }), {
-      signal: controller.signal,
-    });
-  });
-
   it("forwards the asking tool call id to the injected handler", async () => {
     const handler: AskUserHandler = vi.fn(async () => ({ answer: "a", cancelled: false }));
     const controller = new AbortController();

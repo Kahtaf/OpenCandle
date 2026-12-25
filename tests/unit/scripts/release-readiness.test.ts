@@ -245,8 +245,6 @@ describe("CI workflow contract", () => {
       expect(job, `ci:${shard} runtime`).toContain("node-version: 24.x");
       expect(job, `ci:${shard} check name`).toMatch(/(^|\n) {4}name: test \(24\.x\) [a-z]+\n/);
     }
-    // The single-job full gate is gone from CI; the shards replace it.
-    expect(ciWorkflow).not.toContain("npm run gates:full");
   });
 
   it("keeps packed install and CLI boot proof on Node 24", () => {
@@ -274,12 +272,12 @@ describe("preserved release-readiness contracts", () => {
   it("loads .env before GUI and monitor command handlers read process env", () => {
     const cliMain = read("src/cli-main.ts");
 
-    expect(cliMain.indexOf("loadEnv();")).toBeLessThan(
-      cliMain.indexOf("await handleGuiCommand(rawArgs, cwd)"),
-    );
-    expect(cliMain.indexOf("loadEnv();")).toBeLessThan(
-      cliMain.indexOf("await handleMonitorCommand(rawArgs, cwd)"),
-    );
+    const load = cliMain.indexOf("loadEnv();");
+
+    // indexOf is -1 for a missing call, which would sort before every handler.
+    expect(load).toBeGreaterThan(-1);
+    expect(load).toBeLessThan(cliMain.indexOf("await handleGuiCommand(rawArgs, cwd)"));
+    expect(load).toBeLessThan(cliMain.indexOf("await handleMonitorCommand(rawArgs, cwd)"));
   });
 
   it("rejects denied package artifacts below published runtime directories", async () => {

@@ -323,23 +323,6 @@ describe("symbol page", () => {
     expect(html).not.toContain("—");
   });
 
-  it("renders labelled hero skeletons while the quote and stats load", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(SymbolHero, {
-        ticker: "MSFT",
-        descriptor: assetDescriptor("stock"),
-        viewModel: EMPTY_VIEW_MODEL,
-        overview: null,
-        quote: null,
-        quoteLoading: true,
-        statsLoading: true,
-      }),
-    );
-
-    expect(html).toContain("Loading MSFT</span>");
-    expect(html.match(/data-slot="skeleton"/g)?.length).toBeGreaterThan(3);
-  });
-
   it("prices key levels in the quote currency with a signed distance and an alert link", () => {
     const html = renderToStaticMarkup(
       React.createElement(KeyLevelsCard, {

@@ -325,109 +325,56 @@ describe("release package proof helpers", () => {
     expect(evaluatePackageProof(validInput())).toEqual({ ok: true, errors: [] });
   });
 
-  it("rejects a missing proof", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({ ...input, proof: undefined });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/missing/i);
+  type Input = ReturnType<typeof validInput>;
+  const withProof = (input: Input, fields: Record<string, unknown>) => ({
+    ...input,
+    proof: { ...input.proof, ...fields },
   });
 
-  it("rejects an unsupported schema version", async () => {
+  it.each<[string, (input: Input) => object, RegExp]>([
+    ["a missing proof", (input) => ({ ...input, proof: undefined }), /missing/i],
+    [
+      "an unsupported schema version",
+      (input) => withProof(input, { schemaVersion: 2 }),
+      /schemaVersion/i,
+    ],
+    [
+      "a manifest version mismatch",
+      (input) => withProof(input, { packageVersion: "9.9.9" }),
+      /packageVersion/i,
+    ],
+    [
+      "a proof that never passed the smoke",
+      (input) => withProof(input, { smokePassed: false }),
+      /smokePassed/i,
+    ],
+    [
+      "a symlinked tarball",
+      (input) => ({
+        ...input,
+        tarballStat: { isFile: () => true, isSymbolicLink: () => true },
+      }),
+      /symlink/i,
+    ],
+    [
+      "a non-.tgz tarball name",
+      (input) => withProof(input, { tarball: "package.tar.gz" }),
+      /tarball must be a \.tgz/i,
+    ],
+    [
+      "another package's tarball filename even if the hash matches",
+      (input) => withProof(input, { tarball: "other-0.15.0.tgz" }),
+      /opencandle-0\.15\.0\.tgz/,
+    ],
+    ["a malformed node field", (input) => withProof(input, { node: "garbage" }), /node/i],
+    ["an empty platform field", (input) => withProof(input, { platform: "" }), /platform/i],
+  ])("rejects %s", async (_label, patch, expected) => {
     const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
 
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, schemaVersion: 2 },
-    });
+    const result = evaluatePackageProof(patch(validInput()));
 
     expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/schemaVersion/i);
-  });
-
-  it("rejects a manifest version mismatch", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, packageVersion: "9.9.9" },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/packageVersion/i);
-  });
-
-  it("rejects a proof that never passed the smoke", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, smokePassed: false },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/smokePassed/i);
-  });
-
-  it("rejects a symlinked tarball", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      tarballStat: { isFile: () => true, isSymbolicLink: () => true },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/symlink/i);
-  });
-
-  it("rejects a non-.tgz tarball name", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, tarball: "package.tar.gz" },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/tarball must be a \.tgz/i);
-  });
-
-  it("rejects a tarball filename for a different package even if the hash matches", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, tarball: "other-0.15.0.tgz" },
-    });
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toContain("opencandle-0.15.0.tgz");
-  });
-
-  it("rejects malformed node and platform fields", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const badNode = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, node: "garbage" },
-    });
-    expect(badNode.ok).toBe(false);
-    expect(badNode.errors.join(" ")).toMatch(/node/i);
-
-    const badPlatform = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, platform: "" },
-    });
-    expect(badPlatform.ok).toBe(false);
-    expect(badPlatform.errors.join(" ")).toMatch(/platform/i);
+    expect(result.errors.join(" ")).toMatch(expected);
   });
 
   it("restricts proof output to the gitignored validation-output tree", async () => {

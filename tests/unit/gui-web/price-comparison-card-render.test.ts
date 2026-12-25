@@ -64,10 +64,14 @@ describe("PriceComparisonCard", () => {
   it("keeps positional legend and end-label colors when a requested symbol is unavailable", async () => {
     const html = await renderComparison({ ...details, unavailableSymbols: ["GOOG"] });
 
-    expect(html).toContain(`background-color:${SERIES_COLORS[0]}`);
-    expect(html).toContain(`background-color:${SERIES_COLORS[1]}`);
-    expect(html).toMatch(/data-symbol="AAPL"[\s\S]*?background-color:[^;"]+/);
-    expect(html).toMatch(/data-symbol="MSFT"[\s\S]*?background-color:[^;"]+/);
+    for (const [index, symbol] of ["AAPL", "MSFT"].entries()) {
+      // The swatch and the end label sit beside their own symbol, with no other
+      // symbol or color in between.
+      const own = `data-symbol="${symbol}"(?:(?!data-symbol=)[\\s\\S])*?`;
+      const colors = [...html.matchAll(new RegExp(`${own}background-color:([^;"]+)`, "g"))];
+      // Once for the legend, once for the end label.
+      expect(colors.map((match) => match[1])).toEqual([SERIES_COLORS[index], SERIES_COLORS[index]]);
+    }
   });
 
   it("renders direct end-of-line symbol labels for four or fewer series", async () => {

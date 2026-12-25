@@ -195,7 +195,7 @@ describe("first-run model setup dialog in ChatPanel", () => {
     expect(localStorage.getItem("opencandle.onboarding.first-run-dismissed.v1")).toBeNull();
   });
 
-  it("stays closed across fresh mounts once onboarding has been seen", () => {
+  it("stays closed across later mounts once onboarding has been seen", () => {
     renderPanel();
     closeDialog();
     expect(dialog()).toBe(null);
@@ -203,13 +203,11 @@ describe("first-run model setup dialog in ChatPanel", () => {
     // Starting a new chat, changing route, reloading, or opening a second tab.
     remountPanel();
     expect(dialog()).toBe(null);
-    remountPanel({ modelSetup: { ...NEEDS_SETUP, requirement: "api_key" } });
-    expect(dialog()).toBe(null);
-  });
 
-  it("never auto-opens again after setup is satisfied and later regresses", () => {
-    renderPanel();
-    closeDialog();
+    // A reconnecting mount reports no requirement yet, and must not forget.
+    remountPanel({ role: "connecting", modelSetup: undefined });
+    expect(dialog()).toBe(null);
+    expect(seenRecord()).toBe("true");
 
     // A saved key satisfies setup.
     remountPanel({ modelSetup: { requirement: "ready", providers: [], availableModels: [] } });
@@ -235,19 +233,6 @@ describe("first-run model setup dialog in ChatPanel", () => {
 
     renderPanel({ modelSetup: NEEDS_SETUP });
     expect(dialog()).toBeNull();
-  });
-
-  it("keeps the seen record while the connection is still being established", () => {
-    renderPanel();
-    closeDialog();
-
-    // A reconnecting mount reports no requirement yet, and a later ready
-    // broadcast is no longer a reason to forget anything either.
-    remountPanel({ role: "connecting", modelSetup: undefined });
-    expect(dialog()).toBe(null);
-    expect(seenRecord()).toBe("true");
-    remountPanel({ modelSetup: { ...NEEDS_SETUP } });
-    expect(dialog()).toBe(null);
   });
 
   it("moves focus to the composer when the first-run dialog closes", async () => {

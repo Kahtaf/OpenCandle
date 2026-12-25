@@ -60,21 +60,6 @@ describe("model recovery controls", () => {
     expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Retry<\/button>/);
   });
 
-  it("renders model-key validation errors inline in setup", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(ConnectModelPanel, {
-        modelSetup: {
-          requirement: "connect_auth",
-          availableModels: [],
-          providers: [],
-          error: "Key was rejected by OpenAI. The existing configuration was not changed.",
-        },
-      }),
-    );
-
-    expect(html).toContain("Key was rejected by OpenAI");
-  });
-
   it("explains hosted key storage and offers persistent and session-only choices", () => {
     const html = renderToStaticMarkup(
       React.createElement(ConnectModelPanel, {

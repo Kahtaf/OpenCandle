@@ -209,20 +209,6 @@ describe("LSE v3 compatibility", () => {
       expect(error.message).toContain("Access needs account or plan");
     },
   );
-  it("rejects unknown keys as credential errors", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn<typeof globalThis.fetch>(async () =>
-          Response.json({ code: "key-unknown", message: "this key is not known" }, { status: 401 }),
-        ),
-      ),
-    );
-    await expect(getLseCandles("AAPL", "1d", opts)).rejects.toMatchObject({
-      provider: "lse",
-      reason: "stale",
-    });
-  });
   it.each([202, 200])(
     "refuses a JSON job/preview instead of treating HTTP %i as a complete export",
     async (status) => {

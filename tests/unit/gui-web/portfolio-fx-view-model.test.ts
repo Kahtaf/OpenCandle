@@ -30,7 +30,7 @@ it("mixed acquisition currencies never blend costs or fill unknown reporting P&L
   expect(rows[0].marketValue).toBe(24);
   expect(rows[0].dayMove).toBeNull();
 });
-it("a portfolio daily move needs every holding and historical FX", () => {
+it("a portfolio daily move needs every holding's daily change", () => {
   expect(
     derivePortfolioDayMove([
       { marketValue: 20, changePercent: 10 },

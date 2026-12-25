@@ -195,23 +195,7 @@ describe("formatAlertObservedValue", () => {
     );
   });
 
-  it("uses condition context and human units for every alert condition", () => {
-    expect(
-      formatAlertObservedValue(
-        "price_crosses_above",
-        { threshold: 80 },
-        { field: "last_price", value: 83.55 },
-        "USD",
-      ),
-    ).toBe("price $83.55 · above $80.00, waiting for next upward cross");
-    expect(
-      formatAlertObservedValue(
-        "price_crosses_below",
-        { threshold: 80 },
-        { field: "last_price", value: 78.25 },
-        "USD",
-      ),
-    ).toBe("price $78.25 · below $80.00, waiting for next downward cross");
+  it("uses condition context and human units for indicator and move conditions", () => {
     expect(
       formatAlertObservedValue(
         "price_crosses_sma",

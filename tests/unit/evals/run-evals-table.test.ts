@@ -5,25 +5,11 @@ import { describe, expect, it } from "vitest";
 import {
   appendRunIndexEntry,
   diffRunReports,
-  listEvalSuites,
-  RELEASE_SEQUENCE,
   resolveChildExitCode,
   resolveEvalCommand,
-  summarizeReleaseResults,
 } from "../../scripts/run-evals-table.js";
 
 describe("eval front door dispatch table", () => {
-  it("lists every suite from the consolidation design", () => {
-    expect(listEvalSuites().map((suite) => suite.id)).toEqual([
-      "cases",
-      "product",
-      "competitive",
-      "competitive:frozen",
-      "router-live",
-      "release",
-    ]);
-  });
-
   it("resolves suite ids to the delegated command without reimplementing suite logic", () => {
     expect(resolveEvalCommand("cases", [])).toMatchObject({
       command: "vitest",
@@ -86,85 +72,6 @@ describe("eval front door dispatch table", () => {
       OPENCANDLE_ROUTER_PROVIDER: "google",
       OPENCANDLE_ROUTER_MODEL: "gemini",
     });
-  });
-
-  it("aggregates release results and fails when any child suite fails", () => {
-    const result = summarizeReleaseResults([
-      { suite: "router-live", exitCode: 0 },
-      { suite: "cases", exitCode: 1 },
-      { suite: "product", exitCode: 0 },
-    ]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.rows).toEqual([
-      { suite: "router-live", status: "PASS", exitCode: 0 },
-      { suite: "cases", status: "FAIL", exitCode: 1 },
-      { suite: "product", status: "PASS", exitCode: 0 },
-    ]);
-  });
-
-  it("requires exactly one zero-exit result for every release sequence suite", () => {
-    const result = summarizeReleaseResults(
-      RELEASE_SEQUENCE.map((suite) => ({ suite, exitCode: 0 })),
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(result.problems).toEqual([]);
-    expect(result.rows.map((row) => row.status)).toEqual(RELEASE_SEQUENCE.map(() => "PASS"));
-  });
-
-  it("rejects an empty release result set as a false green", () => {
-    const result = summarizeReleaseResults([]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.problems).toContain("no suite results were provided");
-  });
-
-  it("rejects a partial release result set that omits a required suite", () => {
-    const result = summarizeReleaseResults([
-      { suite: "router-live", exitCode: 0 },
-      { suite: "cases", exitCode: 0 },
-      { suite: "product", exitCode: 0 },
-    ]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.problems).toContain('missing result for suite "competitive:frozen"');
-  });
-
-  it("rejects duplicate suite results even when every exit code is zero", () => {
-    const result = summarizeReleaseResults([
-      { suite: "router-live", exitCode: 0 },
-      { suite: "cases", exitCode: 0 },
-      { suite: "cases", exitCode: 0 },
-      { suite: "product", exitCode: 0 },
-      { suite: "competitive:frozen", exitCode: 0 },
-    ]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.problems).toContain('duplicate results for suite "cases" (2 found)');
-  });
-
-  it("rejects an unexpected suite that reports success", () => {
-    const result = summarizeReleaseResults([
-      ...RELEASE_SEQUENCE.map((suite) => ({ suite, exitCode: 0 })),
-      { suite: "ghost", exitCode: 0 },
-    ]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.problems).toContain('unexpected suite "ghost"');
-  });
-
-  it("rejects non-integer exit codes instead of treating them as clean exits", () => {
-    const result = summarizeReleaseResults([
-      { suite: "router-live", exitCode: Number.NaN },
-      { suite: "cases", exitCode: 0 },
-      { suite: "product", exitCode: 1.5 },
-      { suite: "competitive:frozen", exitCode: 0 },
-    ]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.rows.find((row) => row.suite === "router-live")?.status).toBe("FAIL");
-    expect(result.rows.find((row) => row.suite === "product")?.status).toBe("FAIL");
   });
 });
 

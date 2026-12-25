@@ -59,7 +59,7 @@ describe("screen_stocks tool", () => {
     expect((result.details as any).freshness).toBeUndefined();
   });
 
-  it("accepts natural comparison and field aliases from screener prompts", async () => {
+  it("accepts natural comparison and field aliases in any letter case", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",
       data: await fn(),
@@ -70,10 +70,10 @@ describe("screen_stocks tool", () => {
       market: "america",
       columns: ["name", "RSI|14D", "total_volume", "market_cap"],
       filter: [
-        { field: "market_cap", op: "gte", value: "10B" },
+        { field: "market_cap", op: "GTE", value: "10B" },
         { field: "RSI|14D", op: "lt", value: 30 },
       ],
-      sort: { field: "total_volume", direction: "desc" },
+      sort: { field: "total_volume", direction: "DESC" },
       limit: 10,
     };
 
@@ -83,39 +83,6 @@ describe("screen_stocks tool", () => {
     expect(screenStocks).toHaveBeenCalledWith({
       market: "america",
       columns: ["name", "RSI", "volume", "market_cap_basic"],
-      filter: [
-        { field: "market_cap_basic", op: "egreater", value: 10_000_000_000 },
-        { field: "RSI", op: "less", value: 30 },
-      ],
-      sort: { field: "volume", direction: "desc" },
-      limit: 10,
-    });
-  });
-
-  it("accepts uppercase sort directions and filter aliases before execution", async () => {
-    vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
-      status: "ok",
-      data: await fn(),
-      timestamp: "2026-06-01T00:00:00.000Z",
-    }));
-    vi.mocked(screenStocks).mockResolvedValue([]);
-    const args = {
-      market: "america",
-      columns: ["name", "RSI|14D", "volume"],
-      filter: [
-        { field: "market_cap_basic", op: "GTE", value: 10_000_000_000 },
-        { field: "RSI|14D", op: "LT", value: 30 },
-      ],
-      sort: { field: "volume", direction: "DESC" },
-      limit: 10,
-    };
-
-    expect(Value.Check(screenStocksTool.parameters, args)).toBe(true);
-    await screenStocksTool.execute("call-uppercase", args as any);
-
-    expect(screenStocks).toHaveBeenCalledWith({
-      market: "america",
-      columns: ["name", "RSI", "volume"],
       filter: [
         { field: "market_cap_basic", op: "egreater", value: 10_000_000_000 },
         { field: "RSI", op: "less", value: 30 },

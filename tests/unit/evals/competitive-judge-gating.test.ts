@@ -10,7 +10,6 @@ import {
   isUnsupportedTemperatureError,
   mandatoryOutcomeFromResult,
   selectCompetitiveJudgeModel,
-  selectCompetitiveJudgeModelOverride,
   stampComparisonJudgment,
   summarizeCompetitiveResults,
 } from "../../evals/competitive-finance.js";
@@ -259,19 +258,6 @@ describe("competitive judge preference never implies correctness", () => {
       rubricVersion: "legacy",
     });
   });
-
-  it("lets the judge model be overridden separately from the model under test", () => {
-    expect(selectCompetitiveJudgeModelOverride({})).toBeNull();
-    expect(
-      selectCompetitiveJudgeModelOverride({
-        OPENCANDLE_COMPETITIVE_JUDGE_PROVIDER: "openai",
-        OPENCANDLE_COMPETITIVE_JUDGE_MODEL: "gpt-6-luna",
-      }),
-    ).toEqual({ provider: "openai", model: "gpt-6-luna" });
-    expect(() =>
-      selectCompetitiveJudgeModelOverride({ OPENCANDLE_COMPETITIVE_JUDGE_MODEL: "gpt-6-luna" }),
-    ).toThrow(/OPENCANDLE_COMPETITIVE_JUDGE_PROVIDER/);
-  });
 });
 
 describe("competitive judge selection", () => {
@@ -295,6 +281,9 @@ describe("competitive judge selection", () => {
     expect(() =>
       selectCompetitiveJudgeModel({ OPENCANDLE_COMPETITIVE_JUDGE_PROVIDER: "openai" }),
     ).toThrow(/OPENCANDLE_COMPETITIVE_JUDGE_MODEL/);
+    expect(() =>
+      selectCompetitiveJudgeModel({ OPENCANDLE_COMPETITIVE_JUDGE_MODEL: "gpt-6-luna" }),
+    ).toThrow(/OPENCANDLE_COMPETITIVE_JUDGE_PROVIDER/);
   });
 
   it("omits temperature up front when the calibrated judge is pinned explicitly", () => {

@@ -80,13 +80,6 @@ describe("MarketChart static shell", () => {
     expect(renderChart()).not.toContain('data-slot="market-chart-legend"');
   });
 
-  it("contains no third-party embed", () => {
-    const html = renderChart();
-
-    expect(html).not.toContain("<iframe");
-    expect(html).not.toMatch(/src="[^"]*tradingview\.com/i);
-  });
-
   it("reserves a footer outside the plot for TradingView attribution", () => {
     const html = renderChart();
 

@@ -79,23 +79,6 @@ describe("sessionEntriesToChatEvents", () => {
     ]);
   });
 
-  it("shows no failure card for an empty reply that the same turn recovered from", () => {
-    const events = sessionEntriesToChatEvents(
-      [
-        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
-        messageEntry("a1", silentOverflowReply()),
-        compactionEntry("c1", "u1"),
-        messageEntry("a2", assistantMessage("NVDA closed at its last recorded price.")),
-      ],
-      { sessionId: "s1", startSeq: 1 },
-    );
-
-    expect(transcriptOf(events)).toEqual([
-      { role: "user", customType: undefined, text: "What is NVDA?" },
-      { role: "assistant", customType: undefined, text: "NVDA closed at its last recorded price." },
-    ]);
-  });
-
   it("keeps the failure card when no reply follows the empty one in its turn", () => {
     // Pi compacts after a silent overflow but does not retry a stop reply, so
     // the question is still unanswered and Retry is the way forward.
@@ -240,126 +223,6 @@ describe("sessionEntriesToChatEvents", () => {
         )
         .map((event) => (event.type === "custom.message" ? event.messageId : "")),
     ).toEqual(["cm1", "model-error-a2"]);
-  });
-
-  it("converts messages and paired tool calls into canonical events", () => {
-    const events = sessionEntriesToChatEvents(
-      [
-        messageEntry("u1", {
-          role: "user",
-          content: "quote NVDA",
-          timestamp: Date.now(),
-        } as Message),
-        messageEntry("a1", {
-          role: "assistant",
-          content: [
-            {
-              type: "toolCall",
-              id: "call-1",
-              name: "get_stock_quote",
-              arguments: { symbol: "NVDA" },
-            },
-          ],
-          api: "openai-responses",
-          provider: "openai",
-          model: "test",
-          usage: usage(),
-          stopReason: "tool_calls",
-          timestamp: Date.now(),
-        } as Message),
-        messageEntry("t1", {
-          role: "toolResult",
-          toolCallId: "call-1",
-          toolName: "get_stock_quote",
-          content: [{ type: "text", text: "NVDA quote" }],
-          details: {
-            source: "ui",
-            args: { symbol: "NVDA" },
-            value: { symbol: "NVDA", price: 185 },
-          },
-          isError: false,
-          timestamp: Date.now(),
-        } as Message),
-      ],
-      { sessionId: "s1", startSeq: 1 },
-    );
-
-    expect(events.map((event) => event.type)).toEqual([
-      "session.updated",
-      "message.created",
-      "message.completed",
-      "message.created",
-      "tool.started",
-      "message.completed",
-      "tool.completed",
-    ]);
-    expect(events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(events.find((event) => event.type === "tool.completed")).toMatchObject({
-      toolCallId: "call-1",
-      output: { source: "ui" },
-    });
-  });
-
-  it("renders the original user text for workflow-transformed turns", () => {
-    const events = sessionEntriesToChatEvents(
-      [
-        {
-          type: "custom",
-          id: "c1",
-          parentId: null,
-          timestamp: new Date().toISOString(),
-          customType: "opencandle-user-input",
-          data: { original: "I own 200 ASTS shares. Worth selling covered calls?" },
-        } as unknown as SessionEntry,
-        messageEntry("u1", {
-          role: "user",
-          content: "Current date: 2026-06-12 Screen and rank options contracts for ASTS: ...",
-          timestamp: Date.now(),
-        } as Message),
-      ],
-      { sessionId: "s1", startSeq: 1 },
-    );
-
-    const completed = events.find((event) => event.type === "message.completed");
-    expect(completed).toMatchObject({
-      content: [{ type: "text", text: "I own 200 ASTS shares. Worth selling covered calls?" }],
-    });
-    // The marker entry itself must not render as a separate message.
-    expect(events.filter((event) => event.type === "message.created")).toHaveLength(1);
-  });
-
-  it("preserves a slash command persisted immediately before its workflow marker", () => {
-    const events = sessionEntriesToChatEvents(
-      [
-        customEntry("original", "opencandle-user-input", {
-          original: "/analyze MSFT",
-          attachments: [],
-        }),
-        customEntry("workflow", "opencandle-workflow", {
-          workflow: "comprehensive_analysis",
-          analystsTotal: 5,
-        }),
-        messageEntry("workflow-user-1", {
-          role: "user",
-          content: "Begin comprehensive analysis of MSFT.",
-          timestamp: Date.now(),
-        } as Message),
-      ],
-      { sessionId: "s1", startSeq: 1 },
-    );
-
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: "message.completed",
-        content: [{ type: "text", text: "/analyze MSFT" }],
-      }),
-    );
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: "custom.message",
-        customType: "opencandle-workflow-step",
-      }),
-    );
   });
 
   it("adapts persisted workflow prompts into steps while preserving genuine user turns", () => {
@@ -644,6 +507,8 @@ describe("sessionEntriesToChatEvents", () => {
       content: [{ type: "text", text: "am I too concentrated?" }],
       attachments: [{ kind: "portfolio", label: "Portfolio" }],
     });
+    // The marker entry itself must not render as a separate message.
+    expect(events.filter((event) => event.type === "message.created")).toHaveLength(1);
   });
 
   it("applies original-input attachments when the marker follows the accepted user message", () => {
@@ -747,6 +612,12 @@ describe("sessionEntriesToChatEvents", () => {
         content: [{ type: "text", text: "/analyze MSFT" }],
       }),
     );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "custom.message",
+        customType: "opencandle-workflow-step",
+      }),
+    );
   });
 
   it("preserves visible custom messages as custom chat events", () => {
@@ -759,6 +630,7 @@ describe("sessionEntriesToChatEvents", () => {
           timestamp: new Date().toISOString(),
           customType: "opencandle-model-setup",
           content: "Connect a model before chat can run.",
+          details: { source: "gui", requirement: "connect_model" },
         } as unknown as SessionEntry,
       ],
       { sessionId: "s1", startSeq: 1 },
@@ -770,6 +642,7 @@ describe("sessionEntriesToChatEvents", () => {
       messageId: "setup-1",
       customType: "opencandle-model-setup",
       content: [{ type: "text", text: "Connect a model before chat can run." }],
+      details: { source: "gui", requirement: "connect_model" },
       seq: 2,
     });
     expect(events.some((event) => event.type === "message.created")).toBe(false);
@@ -938,6 +811,7 @@ describe("sessionEntriesToChatEvents", () => {
           toolName: "get_option_chain",
           content: [{ type: "text", text: "AAPL options chain" }],
           details: {
+            source: "ui",
             symbol: "AAPL",
             underlyingPrice: 293.32,
             calls: [],
@@ -976,9 +850,11 @@ describe("sessionEntriesToChatEvents", () => {
       "message.created",
       "message.completed",
     ]);
+    expect(events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(events.find((event) => event.type === "tool.completed")).toMatchObject({
       toolCallId: "call-1",
       output: {
+        source: "ui",
         details: {
           symbol: "AAPL",
           underlyingPrice: 293.32,
@@ -1195,10 +1071,6 @@ describe("sessionEntriesToChatEvents", () => {
         seq: 4,
       },
     ]);
-    const userMessages = events.filter(
-      (event) => event.type === "message.created" && event.role === "user",
-    );
-    expect(userMessages).toHaveLength(1);
   });
 
   it("renders a Stop mid answer stream as a stopped turn that keeps the partial answer", () => {
@@ -1614,31 +1486,6 @@ function usage() {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   };
 }
-
-describe("custom message details", () => {
-  it("passes entry details through to the custom.message event", () => {
-    const events = sessionEntriesToChatEvents(
-      [
-        {
-          type: "custom_message",
-          id: "cm1",
-          parentId: null,
-          timestamp: new Date().toISOString(),
-          customType: "opencandle-model-run-failed",
-          content: "Chat could not authenticate the configured model key.",
-          details: { source: "gui", reason: "model_auth", prompt: "quote NVDA" },
-        } as unknown as SessionEntry,
-      ],
-      { sessionId: "s1", startSeq: 1 },
-    );
-
-    const custom = events.find((event) => event.type === "custom.message");
-    expect(custom).toMatchObject({
-      customType: "opencandle-model-run-failed",
-      details: { source: "gui", reason: "model_auth", prompt: "quote NVDA" },
-    });
-  });
-});
 
 describe("provider retry failures", () => {
   it("shows one terminal failure after automatic provider retries in a user turn", () => {

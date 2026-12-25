@@ -257,7 +257,6 @@ describe("GUI route authorization HTTP integration", () => {
       sentinel.mockClear();
       const authorized = await fetch(`${endpoint}${path}`, { method, headers: trustedHeaders });
 
-      expect(authorized.status).not.toBe(404);
       expect(authorized.status).toBe(200);
       expect(sentinel).toHaveBeenCalledTimes(1);
     },

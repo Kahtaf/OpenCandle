@@ -5,9 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { BrowserHostedGuiRuntime } from "../../../gui/hosted/runtime/browser-hosted-gui-runtime.js";
 import { parseGuiRequest } from "../../../gui/hosted/runtime/request-contract.js";
 import { createBrowserRuntimeHost } from "../../../gui/hosted/src/runtime/browser-runtime-host.js";
-import { HOSTED_GUI_READ_ACTIONS } from "../../../gui/shared/hosted-gui-protocol.js";
+import { MemoryManager } from "../../../src/memory/manager.js";
 import { buildPreferencesSnapshot } from "../../../src/memory/preferences-view.js";
-import { buildMemoryContext } from "../../../src/memory/retrieval.js";
 import { initializeStateDatabase } from "../../../src/memory/sqlite.js";
 import { MemoryStorage } from "../../../src/memory/storage.js";
 import { setDefault } from "../../../src/memory/tool-defaults.js";
@@ -55,12 +54,6 @@ describe("hosted preferences request contract", () => {
       }),
     ).toThrow(/parameter/i);
   });
-
-  it("treats listing as a read and deleting as a mutation", () => {
-    expect(HOSTED_GUI_READ_ACTIONS).toContain("preferences_list");
-    expect(HOSTED_GUI_READ_ACTIONS).not.toContain("preferences_delete");
-    expect(HOSTED_GUI_READ_ACTIONS).not.toContain("tool_defaults_delete");
-  });
 });
 
 describe("hosted preferences runtime", () => {
@@ -102,7 +95,9 @@ describe("hosted preferences runtime", () => {
         toolDefaults: [{ paramPath: "range" }],
       });
       // The reader that feeds agent prompt context no longer sees it either.
-      expect(buildMemoryContext(new MemoryStorage(restored))).not.toContain("risk_profile");
+      expect(
+        new MemoryManager(new MemoryStorage(restored)).buildContext("portfolio_builder"),
+      ).not.toContain("risk_profile");
     });
   });
 

@@ -163,10 +163,12 @@ describe("resolveCodexBinary", () => {
 
 describe.skipIf(process.platform === "win32")("check-codex-version CLI binary selection", () => {
   function runCli(env: NodeJS.ProcessEnv) {
+    const childEnv = { ...env };
+    delete childEnv.AUTOREVIEW_ENGINE;
     return spawnSync(process.execPath, [resolve(repoRoot, "scripts/check-codex-version.mjs")], {
       cwd: repoRoot,
       encoding: "utf8",
-      env,
+      env: childEnv,
     });
   }
 
@@ -385,15 +387,16 @@ describe("review:pr preflight", () => {
     const command = join(root, "autoreview");
     writeFileSync(command, "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
     const code = runAutoreviewCommand(command, []);
-    expect(code).not.toBe(0);
-    expect(typeof code).toBe("number");
+    expect(code).toBe(1);
   });
 
   it("exits non-zero from the CLI when an unreachable minimum is required", () => {
+    const env = { ...process.env };
+    delete env.AUTOREVIEW_ENGINE;
     const result = spawnSync(
       process.execPath,
       [resolve(repoRoot, "scripts/check-codex-version.mjs"), "999999.0.0"],
-      { cwd: repoRoot, encoding: "utf8" },
+      { cwd: repoRoot, encoding: "utf8", env },
     );
 
     expect(result.status).not.toBe(0);

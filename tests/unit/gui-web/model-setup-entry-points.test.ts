@@ -213,25 +213,6 @@ describe("composer model chip key management", () => {
 
     expect(buttonNamed("Model unavailable")).toBeTruthy();
   });
-
-  it("threads the chat panel's model-setup entry point down to the chip", () => {
-    const onOpenModelSetup = vi.fn();
-    renderChatPanel({ onOpenModelSetup });
-
-    click(buttonNamed("Manage model keys…"));
-
-    expect(onOpenModelSetup).toHaveBeenCalledTimes(1);
-    expect(dialog()).toBe(null);
-  });
-
-  it("routes the transcript key-repair action through the same entry point", () => {
-    const onOpenModelSetup = vi.fn();
-    renderChatPanel({ onOpenModelSetup, events: MODEL_FAILURE_EVENTS });
-
-    click(buttonNamed("Fix model key"));
-
-    expect(onOpenModelSetup).toHaveBeenCalledTimes(1);
-  });
 });
 
 // Issue #386: a stored chat's model change can wait out a crashed process's

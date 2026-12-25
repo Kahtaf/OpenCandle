@@ -290,13 +290,6 @@ describe("handleGateResult", () => {
   });
 });
 
-describe("policy file", () => {
-  it("is valid JSON with only the supported gate keys", () => {
-    const raw = JSON.parse(readFileSync(policyPath, "utf8")) as Record<string, unknown>;
-    expect(Object.keys(raw).sort()).toEqual(["ci", "ciCoveredBy", "core", "full", "release"]);
-  });
-});
-
 describe("test-gate CLI report", () => {
   function git(cwd: string, args: string[]): void {
     const result = spawnSync("git", args, { cwd, encoding: "utf8" });

@@ -88,17 +88,6 @@ describe("GUI model setup", () => {
     ]);
   });
 
-  it("is ready when the active model has configured auth", () => {
-    const active = model("anthropic", "claude-haiku-4-5");
-
-    const state = buildModelSetupState(
-      registry([active], new Set(["anthropic/claude-haiku-4-5"])),
-      active,
-    );
-
-    expect(state.requirement).toBe("ready");
-  });
-
   it("projects Pi thinking controls into the shared model setup state", () => {
     const active = model("openai", "gpt-5-mini");
 
@@ -108,6 +97,7 @@ describe("GUI model setup", () => {
     });
 
     expect(state).toMatchObject({
+      requirement: "ready",
       currentThinkingLevel: "medium",
       availableThinkingLevels: ["off", "low", "medium", "high"],
     });
@@ -197,39 +187,21 @@ describe("GUI model setup", () => {
     ]);
   });
 
-  it("does not save a model key rejected by its provider", async () => {
-    globalThis.fetch = vi.fn(
-      async () => new Response("Unauthorized", { status: 401 }),
-    ) as unknown as typeof fetch;
-    const auth = new Map<string, unknown>();
-    const session = {
-      modelRuntime: {
-        login: async () => {},
-        getAvailableSnapshot: () => [model("openai", "gpt-5-mini")],
-        hasConfiguredAuth: () => true,
-        getModel: () => model("openai", "gpt-5-mini"),
-        refresh: async () => {},
+  it.each([
+    {
+      failure: "the provider rejects it",
+      probe: async () => new Response("Unauthorized", { status: 401 }),
+      message: "Key was rejected by Anthropic",
+    },
+    {
+      failure: "its probe has a network failure",
+      probe: async () => {
+        throw new Error("offline");
       },
-      setModel: async () => {},
-      settingsManager: { flush: async () => {} },
-    };
-    const controller = createModelSetupController({
-      role: "writer",
-      getSession: () => session,
-      getSessionManager: () => ({ appendCustomMessageEntry: () => {} }),
-      broadcastState: () => {},
-    });
-
-    await expect(controller.handleSaveModelApiKey("openai", "bad-key")).rejects.toThrow(
-      "Key was rejected by OpenAI",
-    );
-    expect(auth).toHaveLength(0);
-  });
-
-  it("does not save a model key when its probe has a network failure", async () => {
-    globalThis.fetch = vi.fn(async () => {
-      throw new Error("offline");
-    }) as unknown as typeof fetch;
+      message: "Couldn't verify",
+    },
+  ])("does not save a model key when $failure", async ({ probe, message }) => {
+    globalThis.fetch = vi.fn(probe) as unknown as typeof fetch;
     const anthropic = model("anthropic", "claude-haiku-4-5");
     const login = vi.fn(async () => {});
     const session = {
@@ -250,9 +222,7 @@ describe("GUI model setup", () => {
       broadcastState: () => {},
     });
 
-    await expect(controller.handleSaveModelApiKey("anthropic", "network-key")).rejects.toThrow(
-      "Couldn't verify",
-    );
+    await expect(controller.handleSaveModelApiKey("anthropic", "bad-key")).rejects.toThrow(message);
 
     expect(login).not.toHaveBeenCalled();
   });
@@ -673,23 +643,6 @@ describe("GUI model setup", () => {
       expect(readWriterLock(file)).toBeNull();
     });
 
-    it("holds the chat's writer lock while it writes the change", async () => {
-      const { controller, file, sessionId, hooks } = await storedChatSetup();
-      const lockOwnersDuringWrite: Array<number | undefined> = [];
-      hooks.onResolve = (opened) => {
-        const append = opened.appendModelChange.bind(opened);
-        opened.appendModelChange = (provider, modelId) => {
-          lockOwnersDuringWrite.push(readWriterLock(file)?.pid);
-          return append(provider, modelId);
-        };
-      };
-
-      await controller.handleSelectModel("openai", "gpt-5.5", sessionId);
-
-      expect(lockOwnersDuringWrite).toEqual([process.pid]);
-      expect(readWriterLock(file)).toBeNull();
-    });
-
     it("refuses while another process holds the chat, and leaves that process's lock alone", async () => {
       const { controller, file, sessionId, reopen } = await storedChatSetup();
       await acquireWriterLock(file, "tui", { pid: otherPid, ownerId: `${otherPid}:other` });
@@ -749,19 +702,26 @@ describe("GUI model setup", () => {
       expect(readWriterLock(file)).toBeNull();
     });
 
-    it("writes the key-save note inside the chat's writer lock", async () => {
+    it("writes the key-save model change and note inside the chat's writer lock", async () => {
       const { controller, file, sessionId, hooks } = await storedChatSetup();
+      const lockOwnersDuringModelChange: Array<number | undefined> = [];
       const lockOwnersDuringNote: Array<number | undefined> = [];
       hooks.onResolve = (opened) => {
-        const append = opened.appendCustomMessageEntry.bind(opened);
-        opened.appendCustomMessageEntry = (...args: Parameters<typeof append>) => {
+        const appendModelChange = opened.appendModelChange.bind(opened);
+        opened.appendModelChange = (provider, modelId) => {
+          lockOwnersDuringModelChange.push(readWriterLock(file)?.pid);
+          return appendModelChange(provider, modelId);
+        };
+        const appendNote = opened.appendCustomMessageEntry.bind(opened);
+        opened.appendCustomMessageEntry = (...args: Parameters<typeof appendNote>) => {
           lockOwnersDuringNote.push(readWriterLock(file)?.pid);
-          return append(...args);
+          return appendNote(...args);
         };
       };
 
       await controller.handleSaveModelApiKey("openai", "sk-test", sessionId);
 
+      expect(lockOwnersDuringModelChange).toEqual([process.pid]);
       expect(lockOwnersDuringNote).toEqual([process.pid]);
       expect(readWriterLock(file)).toBeNull();
     });

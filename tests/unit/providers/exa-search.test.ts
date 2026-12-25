@@ -410,22 +410,17 @@ describe("exaSearch (MCP path)", () => {
   });
 
   it("falls back to stale cache on error", async () => {
-    globalThis.fetch = mockFetchResponse(sseFixture, { contentType: "text/event-stream" });
-    await exaSearch("AAPL", { category: "news", freshness: "month", limit: 5 });
-
-    // Expire cache, set as stale
-    cache.clear();
-    (cache as any).store.set("web:exa:AAPL:news:month:5", {
-      value: {
+    cache.set(
+      "web:exa:AAPL:news:month:5",
+      {
+        provider: "exa",
         query: "AAPL",
         results: [],
         resultCount: 0,
         fetchedAt: "2026-04-11T00:00:00Z",
-        provider: "exa",
       },
-      expiresAt: Date.now() - 1000,
-      cachedAt: Date.now() - 60_000,
-    });
+      -1,
+    );
 
     globalThis.fetch = vi.fn().mockRejectedValue(new Error("network down"));
 
@@ -499,11 +494,7 @@ describe("exaSearch (API path)", () => {
     await exaSearch("AAPL", { category: "news", freshness: "week", limit: 5 });
 
     const body = JSON.parse(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body as string);
-    expect(body.startPublishedDate).toBeDefined();
-    // Should be roughly 7 days ago
-    const pubDate = new Date(body.startPublishedDate).getTime();
-    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    expect(Math.abs(pubDate - sevenDaysAgo)).toBeLessThan(5000); // within 5s
+    expect(body.startPublishedDate).toBe("2026-04-08T00:00:00.000Z");
   });
 
   it("does not enrich query with freshness text (uses startPublishedDate instead)", async () => {

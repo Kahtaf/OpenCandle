@@ -12,7 +12,6 @@ describe("createDegradationAccumulator", () => {
     const acc = createDegradationAccumulator();
     acc.record("brave");
     expect(acc.isEmpty()).toBe(false);
-    expect(acc.size()).toBe(1);
 
     const annotation = acc.buildCombinedAnnotation(emptyState());
     expect(annotation).not.toBeNull();
@@ -33,7 +32,7 @@ describe("createDegradationAccumulator", () => {
     acc.record("brave");
     acc.record("brave");
     acc.record("brave");
-    expect(acc.size()).toBe(1);
+    expect(acc.buildCombinedAnnotation(emptyState())?.split("\n")).toHaveLength(1);
   });
 
   it("builds one skipped tag per distinct recorded provider", () => {
@@ -54,35 +53,6 @@ describe("createDegradationAccumulator", () => {
       if (parsed?.kind === "skipped") providers.add(parsed.provider);
     }
     expect(providers).toEqual(new Set(["brave", "exa", "finnhub"]));
-  });
-
-  it("marks silenced=true in the emitted tag when the provider is never_ask", () => {
-    // 11.3 — when state.providers[id].status === "never_ask", the emitted
-    // remediation string must contain `(silenced)` so the system-prompt
-    // instruction suppresses the `/connect` link in the final answer.
-    const acc = createDegradationAccumulator();
-    acc.record("finnhub");
-
-    const state: OnboardingState = {
-      version: 2,
-      providers: {
-        finnhub: {
-          status: "never_ask",
-          lastPromptAt: "2026-04-01T00:00:00.000Z",
-        },
-      },
-    };
-
-    const annotation = acc.buildCombinedAnnotation(state);
-    expect(annotation).not.toBeNull();
-    expect(annotation).toContain("(silenced)");
-
-    const parsed = parseToolTag(annotation!);
-    expect(parsed?.kind).toBe("skipped");
-    if (parsed?.kind === "skipped") {
-      expect(parsed.silenced).toBe(true);
-      expect(parsed.remediation).toContain("(silenced)");
-    }
   });
 
   it("non-never_ask providers get a normal remediation even when mixed with never_ask ones", () => {
@@ -113,7 +83,11 @@ describe("createDegradationAccumulator", () => {
     const brave = parsedByProvider.get("brave");
     expect(finnhub?.kind).toBe("skipped");
     expect(brave?.kind).toBe("skipped");
-    if (finnhub?.kind === "skipped") expect(finnhub.silenced).toBe(true);
+    // The system prompt suppresses the `/connect` link on a `(silenced)` remediation.
+    if (finnhub?.kind === "skipped") {
+      expect(finnhub.silenced).toBe(true);
+      expect(finnhub.remediation).toContain("(silenced)");
+    }
     if (brave?.kind === "skipped") {
       expect(brave.silenced).toBeUndefined();
       expect(brave.remediation).not.toContain("(silenced)");

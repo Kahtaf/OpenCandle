@@ -62,11 +62,12 @@ describe("hosted deploy build environment guard", () => {
 
   it("fails when the WebContainer key is set in the shell", () => {
     const problems = findDeployEnvProblems({
-      env: { VITE_WEBCONTAINER_API_KEY: "k" },
+      env: { VITE_WEBCONTAINER_API_KEY: "from-shell" },
       envDir: envDir(),
     });
-    expect(problems.join("\n")).toContain("VITE_WEBCONTAINER_API_KEY");
-    expect(problems.join("\n")).not.toContain("k\n");
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("VITE_WEBCONTAINER_API_KEY");
+    expect(problems[0]).not.toContain("from-shell");
   });
 
   it.each([".env", ".env.local", ".env.production", ".env.production.local"])(

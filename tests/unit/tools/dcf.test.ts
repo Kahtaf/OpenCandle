@@ -52,9 +52,9 @@ describe("computeDCF", () => {
 
   it("computes intrinsic value per share", () => {
     const result = computeDCF(baseParams);
-    expect(result.intrinsicValue).toBeGreaterThan(0);
-    expect(typeof result.intrinsicValue).toBe("number");
-    expect(Number.isFinite(result.intrinsicValue)).toBe(true);
+    // Growth equals the discount rate, so each of the five mid-year PVs is
+    // sqrt(1.1) per share, and the discounted terminal value is 1.03 / 0.07.
+    expect(result.intrinsicValue).toBeCloseTo(5 * Math.sqrt(1.1) + 1.03 / 0.07, 8);
   });
 
   it("projected cash flows grow at the specified rate", () => {
@@ -83,14 +83,12 @@ describe("computeDCF", () => {
 
   it("builds a sensitivity table", () => {
     const result = computeDCF(baseParams);
-    expect(result.sensitivityTable.length).toBeGreaterThan(0);
-    // Each entry should have growth, discount, and intrinsic value
-    for (const entry of result.sensitivityTable) {
-      expect(entry).toHaveProperty("growthRate");
-      expect(entry).toHaveProperty("discountRate");
-      expect(entry).toHaveProperty("intrinsicValue");
-      expect(entry.intrinsicValue).toBeGreaterThan(0);
-    }
+    expect(result.sensitivityTable).toHaveLength(25);
+    // The table has its own copy of the formula; the centre cell must agree.
+    const centre = result.sensitivityTable[12];
+    expect(centre.growthRate).toBeCloseTo(baseParams.growthRate, 10);
+    expect(centre.discountRate).toBeCloseTo(baseParams.discountRate, 10);
+    expect(centre.intrinsicValue).toBeCloseTo(result.intrinsicValue, 8);
   });
 
   it("higher growth rate produces higher intrinsic value", () => {

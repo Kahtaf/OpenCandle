@@ -41,7 +41,7 @@ interface Trace {
   finalText: string;
 }
 
-function runHarness(prompt: string): Trace {
+async function runHarness(prompt: string): Promise<Trace> {
   const ipcDir = mkdtempSync(join(tmpdir(), "oc-harness-dcf-"));
   const child = spawn(
     "npx",
@@ -60,7 +60,7 @@ function runHarness(prompt: string): Trace {
     stderr += String(chunk);
   });
   try {
-    waitForHarness(ipcDir, [], 10 * 60 * 1000, () => ({ stdout, stderr }));
+    await waitForHarness(ipcDir, [], 10 * 60 * 1000, () => ({ stdout, stderr }));
     return readTrace(ipcDir);
   } finally {
     child.kill();
@@ -68,12 +68,18 @@ function runHarness(prompt: string): Trace {
   }
 }
 
-function waitForHarness(
+// spawnSync blocks the event loop, so the `run` child's pipes are only read
+// when we yield. Without this its stdout/stderr never reach the error messages.
+function drainChildPipes(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 100));
+}
+
+async function waitForHarness(
   ipcDir: string,
   answers: string[],
   timeoutMs: number,
   childOutput: () => { stdout: string; stderr: string },
-): void {
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let answerIndex = 0;
   while (Date.now() < deadline) {
@@ -83,6 +89,7 @@ function waitForHarness(
       ["tsx", "tests/harness/cli.ts", "wait", "--ipc", ipcDir, "--timeout", String(waitMs)],
       { cwd: process.cwd(), encoding: "utf-8", timeout: waitMs + 10_000 },
     );
+    await drainChildPipes();
     if (result.status === 0) return;
     if (result.status === 100) {
       const answer = answers[answerIndex++];
@@ -132,7 +139,7 @@ function assert(condition: boolean, message: string): void {
 }
 
 console.log("harness-dcf e2e: running 'Run a DCF on AAPL and tell me the intrinsic value'...");
-const trace = runHarness("Run a DCF on AAPL and tell me the intrinsic value");
+const trace = await runHarness("Run a DCF on AAPL and tell me the intrinsic value");
 
 assert(
   trace.toolSequence.includes("compute_dcf"),

@@ -426,16 +426,16 @@ describe("competitive finance benchmarking", () => {
     );
   });
 
-  it("builds a portable agent PATH without user-specific toolchain paths", () => {
+  it("builds a portable agent PATH without inherited node_modules/.bin entries", () => {
     const path = buildPortableAgentPath({
       HOME: "/home/alice",
-      PATH: "/usr/bin:/bin",
+      PATH: "/repo/node_modules/.bin:/usr/bin:/bin",
       execPath: "/opt/node/bin/node",
     });
 
     expect(path).toContain("/home/alice/.local/bin");
     expect(path).toContain("/opt/node/bin");
-    expect(path).not.toContain("/Users/");
+    expect(path).not.toContain("node_modules/.bin");
   });
 
   // npm prepends the invoking project's node_modules/.bin to PATH for every
@@ -452,16 +452,6 @@ describe("competitive finance benchmarking", () => {
     ).toBe("/usr/bin:/opt/homebrew/bin");
     expect(stripNodeModulesBinSegments("/usr/bin:/bin")).toBe("/usr/bin:/bin");
     expect(stripNodeModulesBinSegments("")).toBe("");
-  });
-
-  it("never reintroduces a node_modules/.bin entry through the inherited PATH", () => {
-    const path = buildPortableAgentPath({
-      HOME: "/home/alice",
-      PATH: "/repo/node_modules/.bin:/usr/bin:/bin",
-      execPath: "/opt/node/bin/node",
-    });
-
-    expect(path).not.toContain("node_modules/.bin");
   });
 
   describe("resolveAdapterBinary", () => {

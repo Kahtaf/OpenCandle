@@ -42,6 +42,18 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
     await browser?.close();
   });
 
+  // Card checks read the tool timeline, never the whole page: the echoed prompt
+  // already contains the tool label and the symbol.
+  async function expectToolStep(label: string, symbol?: string) {
+    const card = page.locator("[data-run-status] button[aria-expanded]").first();
+    await expectVisible(card, 45_000);
+    await waitForRunIdle(page);
+    await card.click();
+    const timeline = page.getByLabel("Tool run timeline");
+    await expectVisible(timeline.getByText(label).first());
+    if (symbol) await expectVisible(timeline.getByText(symbol).first());
+  }
+
   it("renders a stock quote prompt and updates context", async () => {
     await page.goto(guiUrl, { waitUntil: "load" });
     await page
@@ -56,17 +68,15 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
 
   it("renders options, filings, macro, and news tool cards", async () => {
     await page.goto(guiUrl, { waitUntil: "load" });
+    // The card check reads the first card, so no earlier chat may be on screen.
+    await startNewChat(page);
 
     await submitPrompt(page, "Show options chain for AAPL");
-    await expectVisible(page.getByText("Options chain").first(), 45_000);
-    await expectVisible(page.getByText("AAPL").first(), 45_000);
-    await waitForRunIdle(page);
+    await expectToolStep("Options chain", "AAPL");
 
     await startNewChat(page);
     await submitPrompt(page, "Use get_sec_filings to show recent SEC filings for MSFT");
-    await expectVisible(page.getByText("SEC filings").first(), 45_000);
-    await expectVisible(page.getByText("MSFT").first(), 45_000);
-    await waitForRunIdle(page);
+    await expectToolStep("SEC filings", "MSFT");
 
     await startNewChat(page);
     await submitPrompt(page, "Use get_fear_greed to show the current market fear and greed index");
@@ -75,8 +85,7 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
 
     await startNewChat(page);
     await submitPrompt(page, "Use search_web for latest TSLA financial news headlines");
-    await expectVisible(page.getByText("Web search").first(), 45_000);
-    await expectVisible(page.getByText("TSLA").first(), 45_000);
+    await expectToolStep("Web search", "TSLA");
   }, 240_000);
 
   it("shows chat history on mobile", async () => {

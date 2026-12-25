@@ -153,7 +153,7 @@ describe("portfolioTrackerTool", () => {
     reload.close();
   });
 
-  it("adds a resolved holding to SQLite without creating portfolio.json", async () => {
+  it("adds a resolved holding to SQLite", async () => {
     const result = await portfolioTrackerTool.execute("test", {
       action: "add",
       symbol: "VTI",
@@ -169,7 +169,6 @@ describe("portfolioTrackerTool", () => {
       avgCost: 250,
     });
     expect(existsSync(join(openCandleHome, "state.db"))).toBe(true);
-    expect(existsSync(join(openCandleHome, "portfolio.json"))).toBe(false);
   });
 
   it("rejects zero shares and cost as invalid instead of treating them as missing", async () => {
@@ -822,7 +821,7 @@ describe("portfolioTrackerTool", () => {
       shares: 2,
       avg_cost: 250,
     });
-    const second = await portfolioTrackerTool.execute("test", {
+    await portfolioTrackerTool.execute("test", {
       action: "add",
       symbol: "VTI",
       shares: 3,
@@ -830,7 +829,6 @@ describe("portfolioTrackerTool", () => {
     });
 
     const firstLotId = (first.details as { id: number }).id;
-    const secondLotId = (second.details as { id: number }).id;
     const remove = await portfolioTrackerTool.execute("test", {
       action: "remove",
       lot_id: firstLotId,
@@ -852,8 +850,6 @@ describe("portfolioTrackerTool", () => {
         }),
       ],
     });
-    expect((view.details as { positions: unknown[] }).positions).toHaveLength(1);
-    expect(secondLotId).not.toBe(firstLotId);
   });
 
   it("does not remove a lot from a different named portfolio", async () => {

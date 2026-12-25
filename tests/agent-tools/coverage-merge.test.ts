@@ -375,38 +375,6 @@ describe("optional browser lane merge", () => {
       total: 2,
     });
   });
-
-  it("merges the browser lane from the command line and fails when it is absent", () => {
-    const base = webRepo();
-    const { rootPath, relayPath } = writeNodeAndRelay(base);
-    const browserPath = writeBrowser(base);
-    const script = resolve(repoRoot, "scripts/coverage-merge.mjs");
-    const run = (browser: string) =>
-      spawnSync(
-        process.execPath,
-        [
-          script,
-          "--repo-root",
-          base.root,
-          "--root",
-          rootPath,
-          "--relay",
-          relayPath,
-          "--browser",
-          browser,
-          "--out",
-          join(base.root, "coverage"),
-        ],
-        { encoding: "utf8" },
-      );
-
-    const ok = run(browserPath);
-    expect(ok.status, ok.stderr).toBe(0);
-
-    const missing = run(join(base.root, "coverage", "browser", "nope.json"));
-    expect(missing.status).toBe(2);
-    expect(`${missing.stdout}${missing.stderr}`).toMatch(/missing/i);
-  });
 });
 
 describe("node hit retention across a browser merge", () => {
@@ -499,6 +467,7 @@ describe("informational browser merge output", () => {
     );
 
     expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("merged browser lane");
     expect(existsSync(join(mergedDir, "coverage-summary.json"))).toBe(true);
     expect(readFileSync(join(canonical, "coverage-summary.json"), "utf8")).toBe(
       '{"canonical":"node-only"}',

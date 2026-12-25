@@ -52,7 +52,6 @@ type SetupProps = Record<string, unknown>;
 
 function renderCard(props: SetupProps = {}) {
   const send = vi.fn();
-  const setToast = vi.fn();
   const onOpenChange = vi.fn();
   act(() => {
     root.render(
@@ -66,17 +65,15 @@ function renderCard(props: SetupProps = {}) {
           availableModels: [],
         },
         send,
-        setToast,
         ...props,
       }),
     );
   });
-  return { send, setToast, onOpenChange };
+  return { send, onOpenChange };
 }
 
 function renderDialog(props: SetupProps = {}) {
   const send = vi.fn();
-  const setToast = vi.fn();
   act(() => {
     root.render(
       React.createElement(ModelSetupDialog, {
@@ -88,12 +85,11 @@ function renderDialog(props: SetupProps = {}) {
           availableModels: [],
         },
         send,
-        setToast,
         ...props,
       }),
     );
   });
-  return { send, setToast };
+  return { send };
 }
 
 function query<T extends Element>(selector: string): T | null {
@@ -303,7 +299,7 @@ describe("onboarding carousel", () => {
   });
 
   it("refuses an empty key with an inline field error instead of a toast", () => {
-    const { send, setToast } = renderCard();
+    const { send } = renderCard();
     goToConnectStep();
     chooseProvider("OpenAI");
 
@@ -316,14 +312,13 @@ describe("onboarding carousel", () => {
     expect(keyInput()?.getAttribute("aria-invalid")).toBe("true");
     expect(keyInput()?.getAttribute("aria-describedby")).toContain(fieldError?.id);
     expect(send).not.toHaveBeenCalled();
-    expect(setToast).not.toHaveBeenCalled();
 
     setValue(keyInput() as HTMLInputElement, "sk-recovered");
     expect(query('[data-slot="provider-key-error"]')).toBe(null);
   });
 
   it("shows an inline pending state on save instead of a saving toast", () => {
-    const { setToast } = renderCard();
+    renderCard();
     goToConnectStep();
     chooseProvider("OpenAI");
     setValue(keyInput() as HTMLInputElement, "sk-pending");
@@ -332,11 +327,10 @@ describe("onboarding carousel", () => {
     expect(saveButton()?.textContent).toContain("Saving");
     expect(saveButton()?.disabled).toBe(true);
     expect(saveButton()?.getAttribute("aria-busy")).toBe("true");
-    expect(setToast).not.toHaveBeenCalled();
   });
 
   it("disables local follower setup and never sends from that state", () => {
-    const { send, setToast } = renderCard({ role: "follower" });
+    const { send } = renderCard({ role: "follower" });
     goToConnectStep();
 
     expect(visibleText()).toContain("Model setup changes are unavailable");
@@ -344,7 +338,6 @@ describe("onboarding carousel", () => {
 
     chooseProvider("OpenAI");
     expect(send).not.toHaveBeenCalled();
-    expect(setToast).not.toHaveBeenCalled();
   });
 
   it("keeps hosted followers fully enabled and free of the unavailable banner", () => {
@@ -382,33 +375,6 @@ describe("onboarding carousel", () => {
     expect(alert?.getAttribute("role")).toBe("alert");
     expect(alert?.textContent).toContain("Key was rejected by OpenAI");
     expect(alert?.closest('[data-slot="connect-model-panel"]')).toBeTruthy();
-  });
-
-  it("dispatches select_model from the available-model picker", () => {
-    const { send } = renderCard({
-      modelSetup: {
-        requirement: "select_model",
-        providers: LOCAL_PROVIDERS,
-        availableModels: [
-          { provider: "openai", id: "gpt-5-mini", label: "openai/gpt-5-mini" },
-          { provider: "openai", id: "gpt-4.1-mini", label: "openai/gpt-4.1-mini" },
-        ],
-      },
-    });
-    goToConnectStep();
-
-    const select = query<HTMLSelectElement>("select");
-    expect(select).toBeTruthy();
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
-    act(() => {
-      setter?.call(select, "openai/gpt-4.1-mini");
-      select?.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-
-    expect(send).toHaveBeenCalledWith("model.setup.select_model", {
-      provider: "openai",
-      modelId: "gpt-4.1-mini",
-    });
   });
 
   it("sends model.setup.refresh from the setup step", () => {

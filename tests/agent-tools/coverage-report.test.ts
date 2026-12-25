@@ -237,8 +237,6 @@ describe("compareToBaseline", () => {
     const baseline = baselineForCurrent(currentWith([8, 10]));
 
     expect(DEFAULT_TOLERANCE_POINTS).toBeLessThan(0.01);
-    const identical = compareToBaseline({ current: currentWith([8, 10]), baseline });
-    expect(identical.ok).toBe(true);
 
     // 79.9% vs 80% is a real 0.1 point loss and must fail the initial baseline.
     const smallRealDrop = compareToBaseline({ current: currentWith([799, 1000]), baseline });

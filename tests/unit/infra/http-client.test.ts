@@ -209,7 +209,10 @@ describe("httpGet", () => {
     expect(aborted).toBe(true);
   });
 
-  it("caps oversized Retry-After delays to the safe default", async () => {
+  it.each([
+    ["the safe default", {}, 5_000],
+    ["the configured maximum", { maxRetryAfterMs: 250 }, 250],
+  ])("caps oversized Retry-After delays to %s", async (_label, capOptions, capMs) => {
     vi.useFakeTimers();
     globalThis.fetch = vi
       .fn()
@@ -228,39 +231,10 @@ describe("httpGet", () => {
     const resultPromise = httpGet("https://api.example.com/limited", {
       maxRetries: 1,
       retryDelayMs: 1,
+      ...capOptions,
     });
 
-    await vi.advanceTimersByTimeAsync(4_999);
-    expect(fetch).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(1);
-    await expect(resultPromise).resolves.toEqual({ recovered: true });
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it("caps oversized Retry-After delays to the configured maximum", async () => {
-    vi.useFakeTimers();
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: { get: (name: string) => (name.toLowerCase() === "retry-after" ? "60" : null) },
-        text: () => Promise.resolve("Rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ recovered: true }),
-      });
-
-    const resultPromise = httpGet("https://api.example.com/limited", {
-      maxRetries: 1,
-      retryDelayMs: 1,
-      maxRetryAfterMs: 250,
-    });
-
-    await vi.advanceTimersByTimeAsync(249);
+    await vi.advanceTimersByTimeAsync(capMs - 1);
     expect(fetch).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(1);

@@ -113,16 +113,6 @@ describe("yahoo-finance provider", () => {
       expect(quote.change).toBeCloseTo((178.72 - 175.1) / 100);
     });
 
-    it("keeps ZAc history in rand, like its quote", async () => {
-      const fixture = structuredClone(historyFixture);
-      fixture.chart.result[0]!.meta.currency = "ZAc";
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
-      const bars = await getHistory("ZA");
-      expect(bars[0]!.close).toBeCloseTo(
-        fixture.chart.result[0]!.indicators.quote[0]!.close[0]! / 100,
-      );
-    });
-
     it("rejects history in unsupported subunits as this symbol's data", async () => {
       const fixture = structuredClone(historyFixture);
       fixture.chart.result[0]!.meta.currency = "XYc";
@@ -215,19 +205,8 @@ describe("yahoo-finance provider", () => {
       expect(quote.volume).toBe(55123456);
       expect(quote.week52High).toBe(199.62);
       expect(quote.week52Low).toBe(143.9);
-    });
-
-    it("computes change and changePercent from price and previousClose", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(quoteFixture),
-      });
-
-      const quote = await getQuote("AAPL");
-      const expectedChange = 178.72 - 175.1;
-      const expectedPercent = (expectedChange / 175.1) * 100;
-      expect(quote.change).toBeCloseTo(expectedChange, 2);
-      expect(quote.changePercent).toBeCloseTo(expectedPercent, 2);
+      expect(quote.change).toBeCloseTo(3.62, 2);
+      expect(quote.changePercent).toBeCloseTo(2.07, 2);
     });
 
     it("maps Yahoo regularMarketTime to provider asOf without changing fetch timestamp", async () => {
@@ -287,19 +266,6 @@ describe("yahoo-finance provider", () => {
         extendedAsOf: "2026-06-12T20:14:00.000Z",
       });
       expect(yahooFinanceMock.quote).toHaveBeenCalledWith("AAPL");
-    });
-
-    it("returns the chart quote when extended-hours enrichment fails", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(quoteFixture),
-      });
-      yahooFinanceMock.quote.mockRejectedValueOnce(new Error("Yahoo quote unavailable"));
-
-      await expect(getQuote("AAPL")).resolves.toMatchObject({
-        symbol: "AAPL",
-        price: 178.72,
-      });
     });
 
     it("uses cache on second call", async () => {

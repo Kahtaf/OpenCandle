@@ -13,11 +13,12 @@ import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent
 import { getConfig } from "../../src/config.js";
 import { createOpenCandleSession } from "../../src/index.js";
 import { cache } from "../../src/infra/cache.js";
+import { promptAndWaitForCompletion } from "../harness/session-settle.js";
 
 const config = getConfig();
 const openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-cli-test-"));
 process.env.OPENCANDLE_HOME = openCandleHome;
-const { session } = await createOpenCandleSession({
+const created = await createOpenCandleSession({
   cwd: process.cwd(),
   sessionManager: SessionManager.inMemory(),
   settingsManager: SettingsManager.inMemory({
@@ -26,6 +27,7 @@ const { session } = await createOpenCandleSession({
   }),
   useInlineExtension: true,
 });
+const { session } = created;
 
 let passed = 0;
 let failed = 0;
@@ -34,38 +36,21 @@ const failures: string[] = [];
 async function queryAgent(prompt: string): Promise<{ text: string; toolCalls: string[] }> {
   let text = "";
   const toolCalls: string[] = [];
-  let lastEventAt = Date.now();
-  let sawAgentEnd = false;
 
   const unsubscribe = session.subscribe((event: AgentSessionEvent) => {
-    switch (event.type) {
-      case "message_update":
-        lastEventAt = Date.now();
-        if (event.assistantMessageEvent.type === "text_delta") {
-          text += event.assistantMessageEvent.delta;
-        }
-        break;
-      case "tool_execution_start":
-        lastEventAt = Date.now();
-        toolCalls.push(event.toolName);
-        break;
-      case "tool_execution_end":
-        lastEventAt = Date.now();
-        break;
-      case "agent_end":
-        lastEventAt = Date.now();
-        sawAgentEnd = true;
-        break;
+    if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
+      text += event.assistantMessageEvent.delta;
     }
+    if (event.type === "tool_execution_start") toolCalls.push(event.toolName);
   });
 
   try {
-    await session.prompt(prompt, { streamingBehavior: "followUp" });
-    const deadline = Date.now() + 60_000;
-    while (Date.now() < deadline) {
-      const quietForMs = Date.now() - lastEventAt;
-      if (sawAgentEnd && quietForMs >= 5_000) break;
-      await new Promise((resolve) => setTimeout(resolve, 250));
+    const outcome = await promptAndWaitForCompletion(created, prompt, {
+      timeoutMs: 900_000,
+      resolveSettleMs: () => 5_000,
+    });
+    if (outcome.status === "incomplete") {
+      throw new Error(`run did not finish (${outcome.reason}) after ${outcome.timeoutMs}ms`);
     }
     return { text, toolCalls };
   } finally {

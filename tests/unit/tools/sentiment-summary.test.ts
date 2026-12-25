@@ -78,7 +78,6 @@ vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
 import { getConfig } from "../../../src/config.js";
 import { getCompanyNews } from "../../../src/providers/finnhub.js";
 import { getPostComments } from "../../../src/providers/reddit.js";
-import { getTwitterSentiment } from "../../../src/providers/twitter.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
@@ -87,7 +86,6 @@ import {
   sentimentSummaryTool,
 } from "../../../src/tools/sentiment/sentiment-summary.js";
 
-const _mockedGetTwitterSentiment = vi.mocked(getTwitterSentiment);
 const mockedGetPostComments = vi.mocked(getPostComments);
 const mockedWrapProvider = vi.mocked(wrapProvider);
 const mockedSearchWeb = vi.mocked(searchWeb);
@@ -576,7 +574,8 @@ describe("get_sentiment_summary tool", () => {
     mockedSearchWeb.mockResolvedValue({ status: "unavailable", reason: "failed" } as any);
 
     const result = await sentimentSummaryTool.execute("call-2", { query: "XYZ" });
-    expect(result.content[0].text).toContain("unavailable");
+    expect(result.content[0].text).toContain("no sources returned data");
+    expect(result.details).toBeNull();
   });
 
   it("includes Finnhub in output when API key is configured and ticker query", async () => {
@@ -604,8 +603,7 @@ describe("get_sentiment_summary tool", () => {
     const result = await sentimentSummaryTool.execute("call-3", { query: "AAPL" });
     const text = result.content[0].text;
 
-    expect(text).toContain("Finnhub");
-    expect(text).toContain("Sentiment summary");
+    expect(text).toMatch(/\|\s*Finnhub\s*\|/);
   });
 
   it("does not fetch Finnhub when no API key is configured, but emits a soft-degraded tag", async () => {

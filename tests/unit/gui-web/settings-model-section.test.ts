@@ -61,19 +61,17 @@ const READY_SETUP = {
 
 function renderSection(props: Record<string, unknown> = {}) {
   const send = vi.fn();
-  const setToast = vi.fn();
   act(() => {
     root.render(
       React.createElement(ModelSection, {
         modelSetup: READY_SETUP,
         role: "writer",
         send,
-        setToast,
         ...props,
       }),
     );
   });
-  return { send, setToast };
+  return { send };
 }
 
 function query<T extends Element>(selector: string): T | null {
@@ -152,7 +150,7 @@ describe("Settings model section", () => {
   });
 
   it("saves a key through the same probe-before-save command with an inline pending state", () => {
-    const { send, setToast } = renderSection();
+    const { send } = renderSection();
     chooseProvider("OpenAI");
 
     const input = keyInput();
@@ -167,11 +165,10 @@ describe("Settings model section", () => {
     });
     expect(saveButton()?.disabled).toBe(true);
     expect(saveButton()?.getAttribute("aria-busy")).toBe("true");
-    expect(setToast).not.toHaveBeenCalled();
   });
 
   it("reports a rejected key in the inline error band rather than a toast", () => {
-    const { setToast } = renderSection({
+    renderSection({
       modelSetup: {
         ...READY_SETUP,
         error: "Key was rejected by OpenAI. The existing configuration was not changed.",
@@ -182,7 +179,6 @@ describe("Settings model section", () => {
     expect(band?.getAttribute("role")).toBe("alert");
     expect(band?.textContent).toContain("Key was rejected by OpenAI");
     expect(band?.closest('[data-slot="connect-model-panel"]')).toBeTruthy();
-    expect(setToast).not.toHaveBeenCalled();
   });
 
   it("dispatches model.setup.select_model from the model picker", () => {

@@ -20,7 +20,6 @@ type MockChartApi = {
   addedSeries: MockSeriesApi[];
   scaleOptions: Map<string, ReturnType<typeof vi.fn>>;
   crosshairCallback: ((param: unknown) => void) | undefined;
-  visibleRangeCallback: (() => void) | undefined;
   addSeries: ReturnType<typeof vi.fn>;
   removeSeries: ReturnType<typeof vi.fn>;
   remove: ReturnType<typeof vi.fn>;
@@ -33,7 +32,6 @@ type MockChartApi = {
 
 const mocks = vi.hoisted(() => {
   const AreaSeries = { type: "area" };
-  const CandlestickSeries = { type: "candlestick" };
   const LineSeries = { type: "line" };
   const HistogramSeries = { type: "histogram" };
   const charts: MockChartApi[] = [];
@@ -44,7 +42,6 @@ const mocks = vi.hoisted(() => {
       addedSeries,
       scaleOptions,
       crosshairCallback: undefined as ((param: unknown) => void) | undefined,
-      visibleRangeCallback: undefined as (() => void) | undefined,
       addSeries: vi.fn((definition: unknown, options: Record<string, unknown>) => {
         const priceLine = { id: Symbol("price-line") };
         const api = {
@@ -69,9 +66,7 @@ const mocks = vi.hoisted(() => {
       timeScale: vi.fn(() => ({
         timeToCoordinate: vi.fn(() => 480),
         fitContent: vi.fn(),
-        subscribeVisibleTimeRangeChange: vi.fn((callback: () => void) => {
-          chart.visibleRangeCallback = callback;
-        }),
+        subscribeVisibleTimeRangeChange: vi.fn(),
         unsubscribeVisibleTimeRangeChange: vi.fn(),
       })),
       subscribeCrosshairMove: vi.fn((callback: (param: unknown) => void) => {
@@ -82,12 +77,11 @@ const mocks = vi.hoisted(() => {
     charts.push(chart);
     return chart;
   });
-  return { AreaSeries, CandlestickSeries, LineSeries, HistogramSeries, charts, createChart };
+  return { AreaSeries, LineSeries, HistogramSeries, charts, createChart };
 });
 
 vi.mock("lightweight-charts", () => ({
   AreaSeries: mocks.AreaSeries,
-  CandlestickSeries: mocks.CandlestickSeries,
   LineSeries: mocks.LineSeries,
   HistogramSeries: mocks.HistogramSeries,
   createChart: mocks.createChart,
@@ -193,24 +187,6 @@ describe("MarketChart chart behavior", () => {
     );
   });
 
-  it("maps candlestick bars to OHLC and uses wrapped semantic token colors", async () => {
-    mounted.push(await mount(chartElement({ mode: "candlestick" })));
-
-    const candle = addedByDefinition(latestChart(), mocks.CandlestickSeries)[0];
-    expect(candle.setData).toHaveBeenCalledWith(
-      bars.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })),
-    );
-    expect(candle.options).toMatchObject({
-      upColor: "hsl(142 71% 35%)",
-      downColor: "hsl(0 84% 60%)",
-      wickUpColor: "hsl(142 71% 35%)",
-      wickDownColor: "hsl(0 84% 60%)",
-    });
-    expect(candle.options.autoscaleInfoProvider(() => null)).toEqual(
-      getChartPriceAutoscaleInfo(bars, "candlestick"),
-    );
-  });
-
   it("rebases indexed series to 100 when no indexed arrays are provided", async () => {
     mounted.push(
       await mount(
@@ -278,52 +254,6 @@ describe("MarketChart chart behavior", () => {
     expect(new Set(indexedColors)).toHaveLength(4);
   });
 
-  it.each([2, 3, 4])("renders direct line-end labels for %i indexed series", async (count) => {
-    const view = await mount(
-      chartElement({
-        mode: "indexed",
-        series: Array.from({ length: count }, (_, index) => makeSeries(`SYM${index}`)),
-      }),
-    );
-    mounted.push(view);
-
-    const labels = [...view.container.querySelectorAll('[data-slot="market-chart-line-label"]')];
-    expect(labels).toHaveLength(count);
-    expect(labels.map((label) => label.textContent)).toEqual(
-      Array.from({ length: count }, (_, index) => `SYM${index}`),
-    );
-  });
-
-  it("repositions direct labels when the visible time range changes", async () => {
-    const view = await mount(
-      chartElement({ mode: "indexed", series: [makeSeries("AAPL"), makeSeries("MSFT")] }),
-    );
-    mounted.push(view);
-    const chart = latestChart();
-    const labels = [...view.container.querySelectorAll('[data-slot="market-chart-line-label"]')];
-    expect(chart.visibleRangeCallback).toBeTypeOf("function");
-    expect((labels[0] as HTMLElement).style.top).not.toBe("");
-
-    addedByDefinition(chart, mocks.LineSeries)[0].priceToCoordinate.mockReturnValue(42);
-    await act(async () => chart.visibleRangeCallback?.());
-
-    expect((labels[0] as HTMLElement).style.top).toBe("42px");
-  });
-
-  it.each([5, 6])("omits direct line-end labels for %i indexed series", async (count) => {
-    const view = await mount(
-      chartElement({
-        mode: "indexed",
-        series: Array.from({ length: count }, (_, index) => makeSeries(`SYM${index}`)),
-      }),
-    );
-    mounted.push(view);
-
-    expect(view.container.querySelectorAll('[data-slot="market-chart-line-label"]')).toHaveLength(
-      0,
-    );
-  });
-
   it("replaces a changed previous-close line and removes it when no longer finite", async () => {
     const view = await mount(chartElement({ prevClose: 100 }));
     mounted.push(view);
@@ -341,7 +271,7 @@ describe("MarketChart chart behavior", () => {
   });
 
   it("confines volume to a dedicated hidden-axis bottom scale", async () => {
-    mounted.push(await mount(chartElement({ mode: "candlestick", showVolume: true })));
+    mounted.push(await mount(chartElement({ showVolume: true })));
 
     const chart = latestChart();
     const volume = addedByDefinition(chart, mocks.HistogramSeries)[0];
@@ -367,27 +297,24 @@ describe("MarketChart chart behavior", () => {
     expect(options.localization.priceFormatter(216)).toBe("216.00");
   });
 
-  it("renders hovered candlestick details in a tooltip", async () => {
-    const view = await mount(chartElement({ mode: "candlestick", showVolume: true }));
+  it("renders hovered bar details in a tooltip", async () => {
+    const view = await mount(chartElement({ showVolume: true }));
     mounted.push(view);
     const chart = latestChart();
-    const candle = addedByDefinition(chart, mocks.CandlestickSeries)[0];
+    const area = addedByDefinition(chart, mocks.AreaSeries)[0];
 
     await act(async () => {
       chart.crosshairCallback({
         point: { x: 120, y: 80 },
         time: bars[0].time,
-        seriesData: new Map([[candle, bars[0]]]),
+        seriesData: new Map([[area, { time: bars[0].time, value: bars[0].close }]]),
       });
     });
 
     const tooltip = view.container.querySelector('[data-slot="market-chart-tooltip"]');
     expect(tooltip).not.toBeNull();
     expect(tooltip?.textContent).toContain("2026-07-16 12:15");
-    expect(tooltip?.textContent).toContain("O 190.00");
-    expect(tooltip?.textContent).toContain("H 192.00");
-    expect(tooltip?.textContent).toContain("L 189.00");
-    expect(tooltip?.textContent).toContain("C 191.00");
+    expect(tooltip?.textContent).toContain("Price 191.00");
     expect(tooltip?.textContent).toContain("Volume 10K");
   });
 

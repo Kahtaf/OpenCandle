@@ -47,7 +47,7 @@ describe("watchlistTool", () => {
     vi.clearAllMocks();
   });
 
-  it("adds a resolved symbol to SQLite without creating watchlist.json", async () => {
+  it("adds a resolved symbol to SQLite", async () => {
     const result = await watchlistTool.execute("test", {
       action: "add",
       symbol: "AAPL",
@@ -58,7 +58,6 @@ describe("watchlistTool", () => {
       symbol: "AAPL",
     });
     expect(existsSync(join(openCandleHome, "state.db"))).toBe(true);
-    expect(existsSync(join(openCandleHome, "watchlist.json"))).toBe(false);
   });
 
   it("ignores pre-existing watchlist.json as a state source", async () => {

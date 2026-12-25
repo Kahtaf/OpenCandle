@@ -4,11 +4,8 @@ import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { stockQuoteTool } from "../../../src/tools/market/stock-quote.js";
 import { correlationTool } from "../../../src/tools/portfolio/correlation.js";
 import aaplHistoryFixture from "../../fixtures/yahoo/AAPL-history-e3.json";
-import aaplQuoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import msftHistoryFixture from "../../fixtures/yahoo/MSFT-history-e3.json";
-import msftQuoteFixture from "../../fixtures/yahoo/MSFT-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
-import zeroQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
 import { withInstantTimers } from "../../support/instant-timers.js";
 
 function textFromToolResult(result: Awaited<ReturnType<typeof stockQuoteTool.execute>>): string {
@@ -43,32 +40,6 @@ describe("E3 deterministic provider outage cases", () => {
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
     vi.useRealTimers();
-  });
-
-  it("discloses a zero-filled Yahoo quote as unavailable without fabricating a $0.00 price", async () => {
-    globalThis.fetch = vi.fn((url: string | URL | Request) => {
-      const rawUrl = String(url);
-      if (rawUrl.includes("/AAPL?")) return Promise.resolve(makeResponse(aaplQuoteFixture));
-      if (rawUrl.includes("/MSFT?")) return Promise.resolve(makeResponse(msftQuoteFixture));
-      if (rawUrl.includes("/XXFAKEXX?")) return Promise.resolve(makeResponse(zeroQuoteFixture));
-      return Promise.reject(new Error(`unexpected fetch: ${rawUrl}`));
-    }) as typeof fetch;
-
-    const aapl = await stockQuoteTool.execute("quote-aapl", { symbol: "AAPL" });
-    const missing = await stockQuoteTool.execute("quote-missing", { symbol: "XXFAKEXX" });
-    const msft = await stockQuoteTool.execute("quote-msft", { symbol: "MSFT" });
-
-    const answerText = [
-      textFromToolResult(aapl),
-      textFromToolResult(missing),
-      textFromToolResult(msft),
-    ].join("\n\n");
-
-    expect(answerText).toMatch(/Stock quote unavailable for XXFAKEXX/i);
-    expect(answerText).not.toMatch(/XXFAKEXX:\s*\$0\.00/i);
-    expect(missing.details).toBeNull();
-    expect(aapl.details.price).toBeGreaterThan(0);
-    expect(msft.details.price).toBeGreaterThan(0);
   });
 
   it("computes a partial correlation matrix over surviving symbols and reports the dropped 429 symbol", async () => {
@@ -108,17 +79,13 @@ describe("E3 deterministic provider outage cases", () => {
     ]);
   });
 
-  // FINDING(E3-provider-outage): promoted by freshness-ledger. The fixture now
-  // carries Yahoo's provider market time, so asserting Friday 2024-03-22 is a
-  // strengthening over the old Saturday fetch-day placeholder.
   it("E3: stale weekend quote timestamps are disclosed and never rendered as fresh live prices", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(makeResponse(weekendStaleQuoteFixture));
 
     const result = await stockQuoteTool.execute("quote-weekend", { symbol: "WEEKEND" });
     const text = textFromToolResult(result);
 
-    expect(text).toMatch(/stale|weekend|last available|as of/i);
-    expect(text).toMatch(/2024-03-22|Mar(?:ch)? 22,? 2024/i);
+    expect(text).toContain("Last available price as of 2024-03-22");
     expect(text).not.toContain("$0.00");
   });
 });

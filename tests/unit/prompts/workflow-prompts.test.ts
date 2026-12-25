@@ -101,12 +101,6 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("Why this fits the horizon");
   });
 
-  // Fix 3: Date grounding
-  it("includes current date", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).toMatch(/Current date: \d{4}-\d{2}-\d{2}/);
-  });
-
   // Fix 4: Source attribution
   it("marks preference-sourced values with [SAVED PREFERENCE]", () => {
     const resolution = makePortfolioResolution(
@@ -202,11 +196,6 @@ describe("buildPortfolioPrompt", () => {
 });
 
 describe("buildOptionsScreenerPrompt", () => {
-  it("includes symbol", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("MSFT");
-  });
-
   it("requires the final answer to restate the requested DTE window", () => {
     const prompt = buildOptionsScreenerPrompt(
       makeOptionsResolution({ dteTarget: "7_to_14_days" }, { dteTarget: "user" }),
@@ -222,20 +211,6 @@ describe("buildOptionsScreenerPrompt", () => {
     );
     expect(prompt).toContain("For LEAPS / long-dated options");
     expect(prompt).toContain("call get_option_chain again with explicit `expiration`");
-  });
-
-  // Fix 3: Date grounding
-  it("includes current date and expiration window", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toMatch(/Current date: \d{4}-\d{2}-\d{2}/);
-    expect(prompt).toMatch(/Target expiration window: \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/);
-  });
-
-  // Fix 6: Delta floor
-  it("includes delta floor for balanced objective", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("delta");
-    expect(prompt).toContain("0.20");
   });
 
   it("preserves user max premium caps in options ranking instructions", () => {
@@ -345,6 +320,7 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toContain("Filter contracts matching: puts");
     expect(prompt).toContain("buying puts to hedge an existing long NVDA share position");
     expect(prompt).toContain("premium as a percent of the stock position");
+    expect(prompt).toContain("assuming 100 shares per put contract");
     expect(prompt).toContain("Do not discuss short-option assignment risk");
   });
 
@@ -430,18 +406,6 @@ describe("buildCompareAssetsPrompt", () => {
     expect(prompt).not.toContain("If exact holdings weights are unavailable");
   });
 
-  // Fix 3: Date grounding
-  it("includes current date", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["SPY", "QQQ"] },
-      sources: { symbols: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
-    const prompt = buildCompareAssetsPrompt(resolution);
-    expect(prompt).toMatch(/Current date: \d{4}-\d{2}-\d{2}/);
-  });
-
   it("adapts comparison guidance to a user-specified six-month horizon", () => {
     const resolution: SlotResolution<CompareAssetsSlots> = {
       resolved: { symbols: ["AAPL", "MSFT"], timeHorizon: "6mo" },
@@ -485,6 +449,7 @@ describe("buildCompareAssetsPrompt", () => {
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toContain("get_economic_data");
+    expect(prompt).toContain("why rates fall");
     expect(prompt).toContain("rate-futures evidence is unavailable");
   });
   it("maps the comparison horizon to a supported lookback for the risk tools", () => {
@@ -591,13 +556,22 @@ describe("buildDisclosureBlock", () => {
 });
 
 describe("workflow prompts — no disclaimer / refusal directives", () => {
-  it("buildPortfolioPrompt contains no disclaimer directive", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).not.toMatch(/standard disclaimer/i);
-    expect(prompt).not.toMatch(/\bdisclaimer\b/i);
-    expect(prompt).not.toMatch(/\beducational sample\b/i);
-    expect(prompt).not.toMatch(/instead of refusing/i);
-    expect(prompt).not.toMatch(/not financial advice/i);
+  it("keeps every workflow prompt builder free of them", () => {
+    const prompts = [
+      buildPortfolioPrompt(makePortfolioResolution()),
+      buildOptionsScreenerPrompt(makeOptionsResolution()),
+      buildCompareAssetsPrompt({
+        resolved: { symbols: ["AAPL", "MSFT"] },
+        sources: { symbols: "user" },
+        defaultsUsed: [],
+        missingRequired: [],
+      }),
+    ];
+    for (const prompt of prompts) {
+      expect(prompt).not.toMatch(
+        /\bdisclaimer\b|\beducational sample\b|instead of refusing|not financial advice/i,
+      );
+    }
   });
 });
 

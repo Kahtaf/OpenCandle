@@ -3,7 +3,6 @@ import {
   buildChatRunRequestBody,
   buildRetryChatRunOptions,
   buildRunCancelRequestBody,
-  chatRunEndpoint,
   createSessionActionId,
   isDuplicateChatRunAck,
   isSessionChangedChatRunError,
@@ -12,17 +11,6 @@ import {
 } from "../../../gui/web/src/hooks/useChatRun.jsx";
 
 describe("chat run request helpers", () => {
-  it("uses a session-addressed run endpoint when a session id is provided", () => {
-    expect(chatRunEndpoint("session-1")).toBe("/api/sessions/session-1/runs");
-    expect(chatRunEndpoint("session/with/slash")).toBe("/api/sessions/session%2Fwith%2Fslash/runs");
-  });
-
-  it("rejects chat run endpoints without an explicit session id", () => {
-    expect(() => chatRunEndpoint()).toThrow("sessionId is required");
-    expect(() => chatRunEndpoint("")).toThrow("sessionId is required");
-    expect(() => chatRunEndpoint("   ")).toThrow("sessionId is required");
-  });
-
   it("includes images and saved context attachments in session-addressed run bodies", () => {
     expect(
       buildChatRunRequestBody("review this", "session-a", "chat-1", {

@@ -261,12 +261,6 @@ function titleForPrompt(text: string): string {
   if (text.includes("Compare AAPL and MSFT")) return "AAPL MSFT compare probe";
   if (text.includes("AAPL")) return "AAPL quote journey";
   if (text.includes("MSFT")) return "MSFT quote journey";
-  if (text.includes("aggressive")) return "Aggressive investor profile";
-  if (text.includes("unless I press Stop")) return "Horizon stop probe";
-  if (text.includes("Ask me which horizon")) return "Horizon plan";
-  if (text.includes("Hold the NVDA router")) return "NVDA router hold probe";
-  if (text.includes("Stream the NVDA answer")) return "NVDA answer hold probe";
-  if (text.includes("Hold the NVDA tool")) return "NVDA tool hold probe";
   return "GUI journey session";
 }
 

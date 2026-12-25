@@ -101,7 +101,6 @@ describe("HostedStatusPill", () => {
     );
 
     expect(container.innerHTML).toBe("");
-    expect(container.textContent).not.toContain("Running on this device");
   });
 
   it("installs a waiting update from the pill and returns to nothing", async () => {

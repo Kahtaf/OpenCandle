@@ -119,60 +119,29 @@ describe("loadConfig", () => {
     expect(config.fredApiKey).toBe("fred");
   });
 
-  it("loads finance-provider keys from ~/.opencandle/config.json", () => {
+  const PROVIDER_KEYS = [
+    ["ALPHA_VANTAGE_API_KEY", "alphaVantage", "alphaVantageApiKey"],
+    ["FRED_API_KEY", "fred", "fredApiKey"],
+    ["BRAVE_API_KEY", "brave", "braveApiKey"],
+    ["EXA_API_KEY", "exa", "exaApiKey"],
+    ["FINNHUB_API_KEY", "finnhub", "finnhubApiKey"],
+    ["LSE_API_KEY", "lse", "lseApiKey"],
+  ] as const;
+
+  it.each(PROVIDER_KEYS)("resolves %s from env, then config.json", (envKey, provider, field) => {
+    expect(loadConfig()[field]).toBeUndefined();
+
     mockedExistsSync.mockImplementation((path) => path === configPath);
     mockedReadFileSync.mockImplementation((path) => {
       if (path === configPath) {
-        return JSON.stringify({
-          providers: {
-            alphaVantage: { apiKey: "av-file" },
-            fred: { apiKey: "fred-file" },
-          },
-        });
+        return JSON.stringify({ providers: { [provider]: { apiKey: "file-key" } } });
       }
       throw new Error("ENOENT");
     });
+    expect(loadConfig()[field]).toBe("file-key");
 
-    const config = loadConfig();
-
-    expect(config.alphaVantageApiKey).toBe("av-file");
-    expect(config.fredApiKey).toBe("fred-file");
-  });
-
-  it("environment variables override ~/.opencandle/config.json", () => {
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) {
-        return JSON.stringify({
-          providers: {
-            alphaVantage: { apiKey: "av-file" },
-            fred: { apiKey: "fred-file" },
-          },
-        });
-      }
-      throw new Error("ENOENT");
-    });
-    process.env.ALPHA_VANTAGE_API_KEY = "av-env";
-    process.env.FRED_API_KEY = "fred-env";
-
-    const config = loadConfig();
-
-    expect(config.alphaVantageApiKey).toBe("av-env");
-    expect(config.fredApiKey).toBe("fred-env");
-  });
-
-  it("optional keys are undefined when not set", () => {
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === ".env") {
-        return "OPENAI_API_KEY=openai";
-      }
-      throw new Error("ENOENT");
-    });
-    delete process.env.ALPHA_VANTAGE_API_KEY;
-    delete process.env.FRED_API_KEY;
-    const config = loadConfig();
-    expect(config.alphaVantageApiKey).toBeUndefined();
-    expect(config.fredApiKey).toBeUndefined();
+    process.env[envKey] = "env-key";
+    expect(loadConfig()[field]).toBe("env-key");
   });
 
   it("handles missing provider blocks in config.json", () => {
@@ -229,99 +198,6 @@ describe("loadConfig", () => {
     expect(() => loadConfig()).toThrowError(
       'Invalid OPENCANDLE_ROUTER_MODE="regex". Allowed value: "llm" (default).',
     );
-  });
-
-  it("loads braveApiKey from providers.brave.apiKey in config file", () => {
-    delete process.env.BRAVE_API_KEY;
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) {
-        return JSON.stringify({
-          providers: { brave: { apiKey: "brave-file-key" } },
-        });
-      }
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.braveApiKey).toBe("brave-file-key");
-  });
-
-  it("env var BRAVE_API_KEY overrides file config", () => {
-    process.env.BRAVE_API_KEY = "brave-env-override";
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) {
-        return JSON.stringify({
-          providers: { brave: { apiKey: "brave-file-key" } },
-        });
-      }
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.braveApiKey).toBe("brave-env-override");
-    delete process.env.BRAVE_API_KEY;
-  });
-
-  it("loads finnhubApiKey from providers.finnhub.apiKey in config file", () => {
-    delete process.env.FINNHUB_API_KEY;
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) {
-        return JSON.stringify({
-          providers: { finnhub: { apiKey: "finnhub-file-key" } },
-        });
-      }
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.finnhubApiKey).toBe("finnhub-file-key");
-  });
-
-  it("env var FINNHUB_API_KEY overrides file config", () => {
-    process.env.FINNHUB_API_KEY = "finnhub-env-override";
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) {
-        return JSON.stringify({
-          providers: { finnhub: { apiKey: "finnhub-file-key" } },
-        });
-      }
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.finnhubApiKey).toBe("finnhub-env-override");
-    delete process.env.FINNHUB_API_KEY;
-  });
-
-  it("loads lseApiKey from providers.lse.apiKey in config file", () => {
-    delete process.env.LSE_API_KEY;
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) {
-        return JSON.stringify({
-          providers: { lse: { apiKey: "lse-file-key" } },
-        });
-      }
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.lseApiKey).toBe("lse-file-key");
-  });
-
-  it("env var LSE_API_KEY overrides file config", () => {
-    process.env.LSE_API_KEY = "lse-env-override";
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) {
-        return JSON.stringify({
-          providers: { lse: { apiKey: "lse-file-key" } },
-        });
-      }
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.lseApiKey).toBe("lse-env-override");
-    delete process.env.LSE_API_KEY;
   });
 
   describe("sentiment config", () => {

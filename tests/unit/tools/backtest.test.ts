@@ -57,13 +57,11 @@ describe("runBacktest", () => {
     expect(result.trades).toBe(0);
   });
 
-  it("win rate is between 0 and 1", () => {
+  it("counts round trips and wins on oscillating data", () => {
     const bars = makeOscillating(200);
     const result = runBacktest(bars, "rsi_mean_reversion");
-    if (result.trades > 0) {
-      expect(result.winRate).toBeGreaterThanOrEqual(0);
-      expect(result.winRate).toBeLessThanOrEqual(1);
-    }
+    expect(result.trades).toBe(6);
+    expect(result.winRate).toBe(1);
   });
 
   it("returns zero trades when insufficient data", () => {

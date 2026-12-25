@@ -88,16 +88,6 @@ describe("cost basis provenance: the holding is always known (#248)", () => {
       text: "I own 100 AAPL at $150, covered call?",
     });
   });
-
-  it("has no basis without a holding", async () => {
-    const result = await routeWith("My cost basis is $150. What should I do?", {
-      symbols: [],
-      costBasis: 150,
-      costBasisSource: current("$150"),
-    });
-
-    expect(result.entities.costBasis).toBeUndefined();
-  });
 });
 
 describe("cost basis provenance: which amount in a turn is the basis is the router's reading (#248)", () => {
@@ -396,39 +386,44 @@ describe("cost basis provenance: the check and the workflow share one underlying
     expect(result.entities.costBasis).toBeUndefined();
   });
 
-  it.each<[string, string, Record<string, unknown>, Record<string, unknown>]>([
+  it.each<[string, string, Record<string, unknown>, Record<string, unknown>, number | undefined]>([
     [
       "held symbol listed after a catalyst",
       "I've got MSFT shares at $300 and AAPL at $150. With AAPL earnings next week, covered calls on MSFT?",
       { ...catalystFirst, costBasis: 300, costBasisSource: current("MSFT shares at $300") },
       {},
+      300,
     ],
     [
       "underlying named only in a symbol slot",
       "My AAPL basis is $150. Covered calls?",
       { symbols: [], costBasis: 150, costBasisSource: current("$150") },
       { symbol: { value: "AAPL", source: "user", confidence: "high" } },
+      150,
     ],
     [
       "symbol slot listing more holdings than the entities",
       "My AAPL basis is $150 and MSFT is $300. Covered calls?",
       { symbols: ["MSFT"], costBasis: 300, costBasisSource: current("MSFT is $300") },
       { symbols: { value: ["AAPL", "MSFT"], source: "user", confidence: "high" } },
+      undefined,
     ],
     [
       "extracted held symbol",
       "I own 100 shares of AAPL at $150. Covered calls with MSFT earnings coming?",
       { symbols: ["MSFT", "AAPL"], costBasis: 150, costBasisSource: current("$150") },
       {},
+      150,
     ],
   ])(
     "records any basis for the symbol the workflow runs on: %s",
-    async (_name, text, entities, slots) => {
+    async (_name, text, entities, slots, basis) => {
       const result = await routeWith(text, entities, {}, { workflow: "options_screener", slots });
 
-      if (result.entities.costBasis !== undefined) {
-        expect(result.entities.costBasisCitation?.symbol).toBe(workflowUnderlying(result));
-      }
+      expect(result.entities.costBasis).toBe(basis);
+      expect(result.entities.costBasisCitation?.symbol).toBe(
+        basis === undefined ? undefined : workflowUnderlying(result),
+      );
       expect(optionUnderlying(workflowEntities(result))).toBe(workflowUnderlying(result));
     },
   );

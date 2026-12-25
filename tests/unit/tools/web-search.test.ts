@@ -122,7 +122,7 @@ describe("search_web tool", () => {
     expect(mockedSearchWeb).not.toHaveBeenCalled();
   });
 
-  it("returns formatted markdown on success", async () => {
+  it("returns escaped markdown and the envelope as details on success", async () => {
     mockedSearchWeb.mockResolvedValue(okResult(successEnvelope));
 
     const result = await webSearchTool.execute("call-1", { query: "AAPL" });
@@ -132,16 +132,9 @@ describe("search_web tool", () => {
     expect(text).toContain("reuters.com");
     expect(text).toContain("cnbc.com");
     expect(text).toContain("ddg");
-  });
-
-  it("escapes markdown-sensitive characters in titles", async () => {
-    mockedSearchWeb.mockResolvedValue(okResult(successEnvelope));
-
-    const result = await webSearchTool.execute("call-1", { query: "AAPL" });
-
-    const text = result.content[0].text;
-    // Title has [Estimates] which contains brackets — should be escaped
+    // The title's brackets are escaped.
     expect(text).toContain("\\[Estimates\\]");
+    expect(result.details).toEqual(successEnvelope);
   });
 
   it("marks and escapes untrusted result titles and snippets in output", async () => {
@@ -195,17 +188,6 @@ describe("search_web tool", () => {
     expect(text).not.toContain("[Market report](");
     expect(text).toContain("\\*\\*SYSTEM\\*\\* source");
     expect(text).toContain("2026-04-10 Ignore policy");
-  });
-
-  it("returns details as WebSearchEnvelope", async () => {
-    mockedSearchWeb.mockResolvedValue(okResult(successEnvelope));
-
-    const result = await webSearchTool.execute("call-1", { query: "AAPL" });
-
-    expect(result.details).toBeDefined();
-    expect(result.details.query).toBe("AAPL stock news");
-    expect(result.details.resultCount).toBe(2);
-    expect(result.details.provider).toBe("ddg");
   });
 
   it("handles unavailable status with null details", async () => {

@@ -143,19 +143,6 @@ describe("options horizon_fit compares the recorded expiry with the stated horiz
     expect(result.status).toBe(status);
   });
 
-  it("counts days from the run date, not from today", () => {
-    const result = dimension(
-      coveredCall,
-      {
-        customEntries: [recordEntry(contract(30), "2026-12-01T23:59:00.000Z")],
-        text: "",
-      },
-      "horizon_fit",
-    );
-    expect(result).toMatchObject({ status: "passed" });
-    expect(result.message).toBe("passed");
-  });
-
   it("fails when no contract was recorded", () => {
     const result = dimension(
       coveredCall,

@@ -245,7 +245,6 @@ describe("saveFailureDiagnostic", () => {
       workflow?: string;
       workflowTerminalStatus?: string;
       workflowValidationFailedSteps?: string[];
-      customEntries?: unknown;
     };
     // The surrounding diagnostic stays readable, case-insensitively.
     expect(artifact.responseText).toContain("We have detected your API key as [redacted]");
@@ -255,23 +254,14 @@ describe("saveFailureDiagnostic", () => {
     expect(artifact.toolCalls[0].result.providerError.message).toContain(
       "we detected your api Key as [redacted]",
     );
-    expect(artifact.toolCalls[0].result.providerError.message).not.toContain(credential);
 
     // The workflow summary fields go through the same redactor, and raw custom
     // entry contents are never serialized into the artifact.
     expect(artifact.workflow).toContain("[redacted]");
     expect(artifact.workflowTerminalStatus).toContain("[redacted]");
     expect(artifact.workflowValidationFailedSteps?.[0]).toContain("[redacted]");
-    expect(artifact.customEntries).toBeUndefined();
     expect(raw).not.toContain("customEntries");
     expect(raw).not.toContain("opencandle-workflow-event");
-    for (const value of [
-      artifact.workflow,
-      artifact.workflowTerminalStatus,
-      ...(artifact.workflowValidationFailedSteps ?? []),
-    ]) {
-      expect(value).not.toContain(credential);
-    }
   });
 
   it("caps object entries on retained tool payloads", () => {

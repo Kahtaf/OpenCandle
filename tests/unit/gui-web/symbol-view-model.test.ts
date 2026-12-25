@@ -67,10 +67,13 @@ describe("deriveHorizonReturns", () => {
       "fromHigh52w",
     ]);
     const byKey = new Map(entries.map((entry) => [entry.key, entry.percent]));
-    // Closes run 100..499; the bar seven days before the last one closed at 492.
+    // Closes run 100..499, one per day, ending 2026-08-05. Baselines are the
+    // closes of 07-29 (492), 07-05 (468), 2025-12-31 (282) and 2025-08-05 (134).
     expect(byKey.get("week")).toBeCloseTo((500 / 492 - 1) * 100, 6);
+    expect(byKey.get("month")).toBeCloseTo((500 / 468 - 1) * 100, 6);
+    expect(byKey.get("ytd")).toBeCloseTo((500 / 282 - 1) * 100, 6);
+    expect(byKey.get("year")).toBeCloseTo((500 / 134 - 1) * 100, 6);
     expect(byKey.get("fromHigh52w")).toBeCloseTo(0, 6);
-    for (const percent of byKey.values()) expect(Number.isFinite(percent)).toBe(true);
   });
 
   it("omits horizons the history cannot reach instead of reporting zero", () => {

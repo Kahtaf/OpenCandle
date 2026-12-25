@@ -62,11 +62,10 @@ describe("ListHeader", () => {
     expect(html).toContain('tabindex="-1"');
   });
 
-  it("hides the rename control when the surface is read only", () => {
+  it("disables the rename control when the surface is read only", () => {
     const html = renderToStaticMarkup(React.createElement(ListTabs, tabsProps({ readOnly: true })));
 
-    expect(html).toContain('aria-label="Rename watchlist Core"');
-    expect(html).toContain("disabled");
+    expect(html).toMatch(/<button(?=[^>]*aria-label="Rename watchlist Core")[^>]* disabled=""/);
   });
 
   it("moves between tabs with arrow keys", () => {

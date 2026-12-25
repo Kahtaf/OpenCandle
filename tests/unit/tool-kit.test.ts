@@ -29,10 +29,9 @@ describe("registerTools", () => {
     registerTools(pi, [tool]);
 
     expect(pi.registerTool).toHaveBeenCalledTimes(2);
-    expect(getAddonToolDescriptions()).toContainEqual({
-      name: "example_tool",
-      description: "Example description",
-    });
+    expect(getAddonToolDescriptions().filter((entry) => entry.name === "example_tool")).toEqual([
+      { name: "example_tool", description: "Example description" },
+    ]);
   });
 
   it("warns to stderr when registering a duplicate tool name", () => {

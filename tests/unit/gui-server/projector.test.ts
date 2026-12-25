@@ -389,8 +389,8 @@ describe("projectDashboard", () => {
     expect(state.dataQuality.softGaps.map((gap) => gap.provider)).toEqual(["reddit"]);
   });
 
-  it("does not double count soft gaps that are present in tool results and turn sidecars", () => {
-    const state = projectDashboard([
+  it("counts a soft gap in a tool result and its turn sidecar once, at the later time", () => {
+    const entries = [
       messageEntry({
         role: "toolResult",
         toolCallId: "call-1",
@@ -409,18 +409,29 @@ describe("projectDashboard", () => {
         annotation:
           '[OPENCANDLE_SKIPPED provider=brave reason=credential_not_provided remediation="run /connect brave to unlock"]',
       }),
-    ]);
+    ];
+    const state = projectDashboard(entries);
 
-    expect(state.dataQuality.softGaps.map((gap) => gap.provider)).toEqual(["brave"]);
+    expect(state.dataQuality.softGaps).toEqual([
+      { provider: "brave", lastSeen: entries[1].timestamp },
+    ]);
   });
 });
+
+// Entries one second apart: with the real clock, whether two landed in the same
+// millisecond decided which branch ran.
+let entryCount = 0;
+function nextTimestamp(): string {
+  entryCount += 1;
+  return new Date(Date.UTC(2026, 0, 5, 12, 0, entryCount)).toISOString();
+}
 
 function messageEntry(message: Message): SessionEntry {
   return {
     type: "message",
     id: crypto.randomUUID(),
     parentId: null,
-    timestamp: new Date().toISOString(),
+    timestamp: nextTimestamp(),
     message,
   } as SessionEntry;
 }
@@ -430,7 +441,7 @@ function customEntry(customType: string, data: unknown): SessionEntry {
     type: "custom",
     id: crypto.randomUUID(),
     parentId: null,
-    timestamp: new Date().toISOString(),
+    timestamp: nextTimestamp(),
     customType,
     data,
   } as SessionEntry;

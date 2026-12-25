@@ -233,7 +233,7 @@ describe("EntityPopover", () => {
       }),
     );
 
-    expect(html).toContain("disabled");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Add to /);
     expect(html).toContain("unresolved symbol");
   });
 });

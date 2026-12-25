@@ -60,7 +60,6 @@ describe("get_technical_indicators currency labels", () => {
 
     expect(text).toContain(`Price: JPY ${lastClose.toFixed(0)}`);
     expect(text).toMatch(/SMA\(20\): JPY \d+ \|/);
-    expect(text).toMatch(/SMA\(20\): JPY \d/);
     expect(text).toMatch(/Bollinger Bands: Upper JPY \d/);
     expect(text).not.toContain("$");
   });

@@ -17,19 +17,6 @@ describe("MemoryStorage", () => {
   });
 
   describe("user_preferences", () => {
-    it("inserts and retrieves a preference", () => {
-      storage.upsertPreference({
-        namespace: "global",
-        key: "risk_profile",
-        valueJson: JSON.stringify("balanced"),
-        confidence: "high",
-        source: "explicit",
-      });
-      const pref = storage.getPreference("global", "risk_profile");
-      expect(pref).toBeTruthy();
-      expect(JSON.parse(pref?.value_json as string)).toBe("balanced");
-    });
-
     it("upserts existing preference", () => {
       storage.upsertPreference({
         namespace: "global",
@@ -115,13 +102,14 @@ describe("MemoryStorage", () => {
         sessionId: "pi-session-1",
         workflowType: "options_screener",
         inputSlotsJson: "{}",
-        resolvedSlotsJson: "{}",
+        resolvedSlotsJson: '{"budget":10000}',
         defaultsUsedJson: "[]",
       });
 
       const runs = storage.getRecentWorkflowRuns(5);
       expect(runs).toHaveLength(2);
       expect(runs[0].workflow_type).toBe("options_screener");
+      expect(runs[0].resolved_slots_json).toBe('{"budget":10000}');
     });
 
     it("updates workflow output summary after the run completes", () => {

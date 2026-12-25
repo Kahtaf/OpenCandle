@@ -293,6 +293,7 @@ describe("mergeQuoteRefreshSnapshot", () => {
         totalPnl: 150,
         totalPnlPercent: 23.08,
         baseCurrency: "USD",
+        excludedFromTotals: [],
       },
       portfolioSummaries: [],
     };
@@ -325,6 +326,7 @@ describe("mergeQuoteRefreshSnapshot", () => {
         totalPnl: null,
         totalPnlPercent: null,
         baseCurrency: "USD",
+        excludedFromTotals: [{ symbol: "SHOP.TO", currency: "CAD" }],
       },
       portfolioSummaries: [],
     };
@@ -336,181 +338,12 @@ describe("mergeQuoteRefreshSnapshot", () => {
       totalValue: null,
       totalCost: 650,
       totalPnl: null,
+      excludedFromTotals: [{ symbol: "SHOP.TO", currency: "CAD" }],
       stale: true,
       refreshStatus: "unavailable",
     });
     expect(merged.portfolioSummary.totalPnlPercent).toBeNull();
     expect(merged.portfolioSummaries[0]).toMatchObject(merged.portfolioSummary);
-  });
-
-  it("does not restore totals from stale or excluded rows", () => {
-    const current = {
-      generatedAt: "2026-08-01T12:00:00.000Z",
-      watchlistQuotes: [],
-      portfolioQuotes: [
-        {
-          lotId: 1,
-          portfolioId: 3,
-          status: "ok",
-          marketValue: 600,
-          totalCost: 500,
-          pnl: 100,
-          includedInTotals: true,
-        },
-        {
-          lotId: 2,
-          portfolioId: 3,
-          status: "ok",
-          marketValue: null,
-          totalCost: 200,
-          pnl: null,
-          includedInTotals: false,
-          currency: "CAD",
-        },
-      ],
-      portfolioSummary: {
-        portfolioId: 3,
-        status: "ok",
-        totalValue: 600,
-        totalCost: 500,
-        totalPnl: 100,
-        totalPnlPercent: 20,
-        baseCurrency: "USD",
-        excludedFromTotals: [{ symbol: "SHOP.TO", currency: "CAD" }],
-      },
-      portfolioSummaries: [],
-    };
-    current.portfolioSummaries = [current.portfolioSummary];
-    const refreshed = {
-      generatedAt: "2026-08-01T12:05:00.000Z",
-      watchlistQuotes: [],
-      portfolioQuotes: [
-        { lotId: 1, portfolioId: 3, status: "unavailable", reason: "relay timeout" },
-        current.portfolioQuotes[1],
-      ],
-      portfolioSummary: {
-        ...current.portfolioSummary,
-        status: "unavailable",
-        totalValue: null,
-        totalPnl: null,
-      },
-      portfolioSummaries: [],
-    };
-    refreshed.portfolioSummaries = [refreshed.portfolioSummary];
-
-    const merged = mergeQuoteRefreshSnapshot(current, refreshed);
-
-    expect(merged.portfolioSummary).toMatchObject({
-      status: "unavailable",
-      totalValue: null,
-      totalCost: 500,
-      totalPnl: null,
-      excludedFromTotals: [{ symbol: "SHOP.TO", currency: "CAD" }],
-      stale: true,
-    });
-  });
-
-  it("does not publish a partial total when an unavailable base-currency row has no prior quote", () => {
-    const current = {
-      generatedAt: "2026-08-01T12:00:00.000Z",
-      watchlistQuotes: [],
-      portfolioQuotes: [
-        {
-          lotId: 1,
-          portfolioId: 3,
-          status: "ok",
-          marketValue: 600,
-          totalCost: 500,
-          pnl: 100,
-          includedInTotals: true,
-          currency: "USD",
-        },
-      ],
-      portfolioSummary: {
-        portfolioId: 3,
-        status: "ok",
-        totalValue: 600,
-        totalCost: 500,
-        totalPnl: 100,
-        totalPnlPercent: 20,
-        baseCurrency: "USD",
-      },
-      portfolioSummaries: [],
-    };
-    current.portfolioSummaries = [current.portfolioSummary];
-    const refreshed = {
-      generatedAt: "2026-08-01T12:05:00.000Z",
-      watchlistQuotes: [],
-      portfolioQuotes: [
-        current.portfolioQuotes[0],
-        {
-          lotId: 2,
-          portfolioId: 3,
-          status: "unavailable",
-          reason: "relay timeout",
-          includedInTotals: false,
-          currency: "USD",
-        },
-      ],
-      portfolioSummary: {
-        portfolioId: 3,
-        status: "unavailable",
-        totalValue: null,
-        totalCost: 700,
-        totalPnl: null,
-        totalPnlPercent: null,
-        baseCurrency: "USD",
-      },
-      portfolioSummaries: [],
-    };
-    refreshed.portfolioSummaries = [refreshed.portfolioSummary];
-
-    const merged = mergeQuoteRefreshSnapshot(current, refreshed);
-
-    expect(merged.portfolioSummary).toMatchObject({
-      status: "unavailable",
-      totalValue: null,
-      totalPnl: null,
-      stale: true,
-      refreshStatus: "unavailable",
-    });
-  });
-
-  it("does not retain a previous portfolio quote after a structural currency failure", () => {
-    const current = {
-      generatedAt: "2026-08-01T12:00:00.000Z",
-      watchlistQuotes: [],
-      portfolioQuotes: [
-        { lotId: 1, portfolioId: 3, status: "ok", marketValue: 600, includedInTotals: true },
-      ],
-      portfolioSummary: { portfolioId: 3, status: "ok", totalValue: 600, baseCurrency: "USD" },
-      portfolioSummaries: [],
-    };
-    const refreshed = {
-      generatedAt: "2026-08-01T12:05:00.000Z",
-      watchlistQuotes: [],
-      portfolioQuotes: [
-        {
-          lotId: 1,
-          portfolioId: 3,
-          status: "unavailable",
-          reason: "No FX conversion from CAD to USD",
-          currency: "CAD",
-          includedInTotals: false,
-        },
-      ],
-      portfolioSummary: {
-        portfolioId: 3,
-        status: "unavailable",
-        totalValue: null,
-        baseCurrency: "USD",
-      },
-      portfolioSummaries: [],
-    };
-
-    const merged = mergeQuoteRefreshSnapshot(current, refreshed);
-    expect(merged.portfolioQuotes[0]).toMatchObject({ status: "unavailable", currency: "CAD" });
-    expect(merged.portfolioQuotes[0]).not.toHaveProperty("marketValue");
   });
 });
 

@@ -73,19 +73,21 @@ describe("router-live contract normalization", () => {
     });
   });
 
-  it("uses the canonical DTE slot instead of duplicate options horizon prose", () => {
+  it("uses the canonical DTE slot instead of duplicate options horizon prose and slots", () => {
     const normalized = stripNonContract(
       output({
         workflow: "options_screener",
-        entities: { symbols: ["AMD"], timeHorizon: "1-2 weeks", dteHint: "1-2 weeks" },
+        entities: { symbols: ["AMD"], timeHorizon: "1-2 weeks" },
         slots: {
+          time_horizon: { value: "1-2 weeks", source: "user", confidence: "high" },
           dte_target: { value: "7_to_14_days", source: "user", confidence: "high" },
         },
       }),
-    );
+      { slotKeys: ["time_horizon", "dte_target"], toolBundles: [] },
+    ) as { entities: object; slots: object };
 
-    expect(normalized).toMatchObject({ entities: { symbols: ["AMD"] } });
-    expect((normalized as { entities: object }).entities).not.toHaveProperty("timeHorizon");
+    expect(normalized.entities).toEqual({ symbols: ["AMD"] });
+    expect(normalized.slots).toEqual({ dte_target: "7_to_14_days" });
   });
 
   it("ignores volunteered horizon prose and empty catalyst lists", () => {
@@ -102,36 +104,12 @@ describe("router-live contract normalization", () => {
     expect((normalized as { entities: object }).entities).not.toHaveProperty("catalystSymbols");
   });
 
-  it("does not require duplicate time-horizon slots when canonical DTE is present", () => {
-    const normalized = stripNonContract(
-      output({
-        workflow: "options_screener",
-        entities: { symbols: ["AMD"] },
-        slots: {
-          dte_target: { value: "7_to_14_days", source: "user", confidence: "high" },
-        },
-      }),
-      { slotKeys: ["time_horizon", "dte_target"], toolBundles: [] },
-    );
-
-    expect(normalized).toMatchObject({ slots: { dte_target: "7_to_14_days" } });
-    expect((normalized as { slots: object }).slots).not.toHaveProperty("time_horizon");
-  });
-
   it("keeps every expected tool bundle contractual while ignoring extras", () => {
     const normalized = stripNonContract(
-      output({
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["SPY"], compareMetrics: ["interest_rates"] },
-        tool_bundles: ["core_market", "macro"],
-      }),
-      {
-        slotKeys: [],
-        toolBundles: ["core_market", "macro", "sentiment", "sec", "clarification"],
-      },
+      output({ tool_bundles: ["core_market", "sentiment", "sec", "options"] }),
+      { slotKeys: [], toolBundles: ["core_market", "sentiment", "sec"] },
     );
 
-    expect(normalized).toMatchObject({ tool_bundles: ["core_market", "macro"] });
+    expect(normalized).toMatchObject({ tool_bundles: ["core_market", "sec", "sentiment"] });
   });
 });

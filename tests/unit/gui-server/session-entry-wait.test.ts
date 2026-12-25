@@ -241,18 +241,6 @@ describe("settleIdleGraceMsForPrompt", () => {
     expect(settleIdleGraceMsForPrompt("deep dive on $NVDA", [], new Set())).toBe(30_000);
   });
 
-  it("widens the grace when the session already shows a dispatched multi-step workflow", () => {
-    const entries = [
-      {
-        id: "new-1",
-        type: "custom",
-        customType: "opencandle-workflow",
-        data: { workflow: "portfolio_builder" },
-      },
-    ] as unknown[] as Parameters<typeof settleIdleGraceMsForPrompt>[1];
-    expect(settleIdleGraceMsForPrompt("build me a portfolio", entries, new Set())).toBe(30_000);
-  });
-
   it("does not widen the grace for a multi-step workflow entry from a previous prompt", () => {
     const entries = [
       {
@@ -271,25 +259,28 @@ describe("settleIdleGraceMsForPrompt", () => {
     ).toBeUndefined();
   });
 
-  it("widens the grace for a multi-step workflow entry added by the current prompt", () => {
-    const entries = [
-      {
-        id: "old-1",
-        type: "custom",
-        customType: "opencandle-workflow",
-        data: { workflow: "portfolio_builder" },
-      },
-      {
-        id: "new-1",
-        type: "custom",
-        customType: "opencandle-workflow",
-        data: { workflow: "options_screener" },
-      },
-    ] as unknown[] as Parameters<typeof settleIdleGraceMsForPrompt>[1];
-    expect(
-      settleIdleGraceMsForPrompt("what is NVDA trading at?", entries, new Set(["old-1"])),
-    ).toBe(30_000);
-  });
+  it.each(["portfolio_builder", "options_screener"])(
+    "widens the grace for a %s entry added by the current prompt",
+    (workflow) => {
+      const entries = [
+        {
+          id: "old-1",
+          type: "custom",
+          customType: "opencandle-workflow",
+          data: { workflow: "portfolio_builder" },
+        },
+        {
+          id: "new-1",
+          type: "custom",
+          customType: "opencandle-workflow",
+          data: { workflow },
+        },
+      ] as unknown[] as Parameters<typeof settleIdleGraceMsForPrompt>[1];
+      expect(
+        settleIdleGraceMsForPrompt("what is NVDA trading at?", entries, new Set(["old-1"])),
+      ).toBe(30_000);
+    },
+  );
 
   it("does not widen the grace for a workflow type that settles in one turn", () => {
     const entries = [

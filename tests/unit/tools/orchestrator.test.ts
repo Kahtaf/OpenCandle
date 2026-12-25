@@ -10,34 +10,14 @@ import {
 } from "../../../src/analysts/orchestrator.js";
 
 describe("isAnalysisRequest", () => {
-  it("matches 'analyze $TSLA'", () => {
-    const result = isAnalysisRequest("analyze $TSLA");
-    expect(result.match).toBe(true);
-    expect(result.symbol).toBe("TSLA");
-  });
-
-  it("matches 'full analysis of MSFT'", () => {
-    const result = isAnalysisRequest("full analysis of MSFT");
-    expect(result.match).toBe(true);
-    expect(result.symbol).toBe("MSFT");
-  });
-
-  it("matches 'deep dive on NVDA'", () => {
-    const result = isAnalysisRequest("deep dive on NVDA");
-    expect(result.match).toBe(true);
-    expect(result.symbol).toBe("NVDA");
-  });
-
-  it("is case insensitive", () => {
-    const result = isAnalysisRequest("ANALYZE aapl");
-    expect(result.match).toBe(true);
-    expect(result.symbol).toBe("AAPL");
-  });
-
-  it("matches class-share symbols like BRK.B", () => {
-    const result = isAnalysisRequest("analyze BRK.B");
-    expect(result.match).toBe(true);
-    expect(result.symbol).toBe("BRK.B");
+  it.each([
+    ["analyze $TSLA", "TSLA"],
+    ["full analysis of MSFT", "MSFT"],
+    ["deep dive on NVDA", "NVDA"],
+    ["ANALYZE aapl", "AAPL"],
+    ["analyze BRK.B", "BRK.B"],
+  ])("matches %s", (input, symbol) => {
+    expect(isAnalysisRequest(input)).toMatchObject({ match: true, symbol });
   });
 
   it("does not match random text", () => {

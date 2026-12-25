@@ -333,7 +333,11 @@ describe("OpenCandle harness planning telemetry", () => {
               policyCardId: "portfolio_rebalance_review",
               evidencePlanId: "placeholder_portfolio_review",
               answerContractId: "portfolio_review",
-              structuredCheckIds: ["required_evidence_present"],
+              structuredCheckIds: [
+                "required_evidence_present",
+                "assumption_disclosed",
+                "target_bands_present",
+              ],
               workspacePlaceholderIds: [],
               artifactPlaceholderIds: [],
               capabilityGapIds: ["etf_holdings_overlap"],
@@ -357,15 +361,10 @@ describe("OpenCandle harness planning telemetry", () => {
         }),
       ]),
     );
-    expect(trace.planning?.structuredCheckFailures.map((failure) => failure.checkId)).not.toEqual(
-      expect.arrayContaining([
-        "data_gap_disclosed",
-        "source_coverage_disclosed",
-        "capability_gap_disclosure",
-        "assumption_disclosed",
-        "target_bands_present",
-      ]),
-    );
+    expect(trace.planning?.structuredCheckFailures.map((failure) => failure.checkId)).toEqual([
+      "commitment_mode_respected",
+      "required_final_fields_present",
+    ]);
   });
 });
 

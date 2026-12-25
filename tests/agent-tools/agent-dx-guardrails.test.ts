@@ -46,7 +46,9 @@ function envWithFakeCodex(version: string): NodeJS.ProcessEnv {
   tempRoots.push(root);
   const codexPath = join(root, "codex");
   writeFileSync(codexPath, `#!/bin/sh\necho "codex-cli ${version}"\n`, { mode: 0o755 });
-  return { ...process.env, PATH: `${root}${delimiter}${process.env.PATH ?? ""}` };
+  const env = { ...process.env, PATH: `${root}${delimiter}${process.env.PATH ?? ""}` };
+  delete env.CODEX_BIN;
+  return env;
 }
 
 afterEach(() => {
@@ -70,11 +72,7 @@ describe("agent developer guardrails", () => {
       scripts: Record<string, string>;
     };
 
-    for (const requiredScript of ["check", "gates", "gates:full", "bootstrap:agent", "typecheck"]) {
-      expect(packageJson.scripts, `expected a "${requiredScript}" script`).toHaveProperty(
-        requiredScript,
-      );
-    }
+    expect(packageJson.scripts["bootstrap:agent"]).toBe("node scripts/agent-bootstrap.mjs");
 
     // `gates` dispatches the shared core policy. Scripts may delegate through
     // an intermediate script (e.g. a shared `check` script bundling typecheck +

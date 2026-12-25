@@ -112,7 +112,7 @@ describe("buildHoldingRows", () => {
   });
 
   it("sorts rows by market value descending", () => {
-    const rows = buildHoldingRows(LOTS, QUOTES);
+    const rows = buildHoldingRows([...LOTS].reverse(), QUOTES);
     expect(rows.map((row) => row.symbol)).toEqual(["AAPL", "NVDA"]);
   });
 

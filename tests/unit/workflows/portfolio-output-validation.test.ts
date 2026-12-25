@@ -691,10 +691,11 @@ describe("validatePortfolioOutput", () => {
       ]);
     });
 
-    it("names the requested split in the repair prompt", () => {
-      expect(buildPortfolioRepairPrompt(["split missed"], sixty40, "stocks_and_etfs")).toContain(
-        "60% stocks / 40% bonds",
-      );
+    it("names the requested split and how to report missing it in the repair prompt (#374)", () => {
+      const prompt = buildPortfolioRepairPrompt(["split missed"], sixty40, "stocks_and_etfs");
+
+      expect(prompt).toContain("60% stocks / 40% bonds");
+      expect(prompt).toContain("cannot reach that split");
     });
   });
 

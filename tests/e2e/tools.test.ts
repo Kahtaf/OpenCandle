@@ -24,13 +24,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getConfig, loadConfig } from "../../src/config.js";
-import { scoreSentiment } from "../../src/providers/reddit.js";
 import { searchFilings } from "../../src/providers/sec-edgar.js";
-import { getHistory } from "../../src/providers/yahoo-finance.js";
-import { computeComps } from "../../src/tools/fundamentals/comps.js";
-import { computeDCF } from "../../src/tools/fundamentals/dcf.js";
 import { getAllTools } from "../../src/tools/index.js";
-import { computeOBV, computeVWAP } from "../../src/tools/technical/indicators.js";
 import { type CanaryCaseResult, resolveStrictMode, runCases, skip } from "./live-canary-results.js";
 
 const strict = resolveStrictMode();
@@ -84,32 +79,8 @@ function test(name: string, run: () => Promise<void>, options: { optional?: bool
 }
 
 // ---------------------------------------------------------------------------
-// Core: config, pure math, registered tools that only need Yahoo/SEC/public
+// Core: registered tools and providers that only need Yahoo/SEC/public
 // ---------------------------------------------------------------------------
-
-test("indicators: computeOBV with real SPY data", async () => {
-  const bars = await getHistory("SPY", "3mo", "1d");
-  const obv = computeOBV(bars);
-  assert(obv.length === bars.length, `OBV length ${obv.length} !== bars ${bars.length}`);
-  assert(obv[0] === 0, "OBV[0] should be 0");
-  assert(
-    obv.filter((value) => value !== 0).length > 0,
-    "OBV is all zeros — no volume movement detected",
-  );
-});
-
-test("indicators: computeVWAP with real SPY data", async () => {
-  const bars = await getHistory("SPY", "3mo", "1d");
-  const vwap = computeVWAP(bars);
-  assert(vwap.length === bars.length, "VWAP length mismatch");
-  assert(vwap[0] > 0, "VWAP[0] should be positive");
-  const lastPrice = bars[bars.length - 1].close;
-  const lastVwap = vwap[vwap.length - 1];
-  assert(
-    lastVwap > lastPrice * 0.5 && lastVwap < lastPrice * 1.5,
-    `VWAP $${lastVwap.toFixed(2)} is far from price $${lastPrice.toFixed(2)}`,
-  );
-});
 
 test("indicators: get_technical_indicators includes OBV and VWAP", async () => {
   const tool = getTool("get_technical_indicators");
@@ -117,82 +88,11 @@ test("indicators: get_technical_indicators includes OBV and VWAP", async () => {
   const text = toolText(result);
   assert(text.includes("OBV"), "OBV missing from output text");
   assert(text.includes("VWAP"), "VWAP missing from output text");
-  assert(result.details.obv.length > 0, "obv array empty in details");
-  assert(result.details.vwap.length > 0, "vwap array empty in details");
-});
-
-test("sentiment: scoreSentiment pure function", async () => {
-  const bullish = scoreSentiment([{ title: "AAPL to the moon! Buy the dip!" }]);
-  assert(bullish.score > 0, `expected positive, got ${bullish.score}`);
-  assert(bullish.bullish > 0, "bullish count should be > 0");
-
-  const bearish = scoreSentiment([{ title: "Market crash incoming, sell everything" }]);
-  assert(bearish.score < 0, `expected negative, got ${bearish.score}`);
-
-  const neutral = scoreSentiment([{ title: "Earnings report next Tuesday" }]);
-  assert(neutral.score === 0, `expected 0, got ${neutral.score}`);
-});
-
-test("fundamentals: computeDCF pure function with known inputs", async () => {
-  const result = computeDCF({
-    freeCashFlow: 100_000_000_000,
-    growthRate: 0.08,
-    discountRate: 0.1,
-    terminalGrowth: 0.03,
-    years: 5,
-    netDebt: 50_000_000_000,
-    sharesOutstanding: 15_000_000_000,
-  });
-  assert(result.intrinsicValue > 0, `intrinsic=${result.intrinsicValue}`);
-  assert(result.projectedCashFlows.length === 5, "should have 5 projected years");
-  assert(result.sensitivityTable.length > 0, "sensitivity table empty");
-  assert(Array.isArray(result.warnings), "warnings not an array");
-  const year1 = result.projectedCashFlows[0];
-  assert(year1.presentValue > year1.fcf / 1.1 ** 1, "mid-year convention not applied");
-});
-
-test("fundamentals: computeDCF warns on narrow spread", async () => {
-  const result = computeDCF({
-    freeCashFlow: 1_000_000,
-    growthRate: 0.05,
-    discountRate: 0.06,
-    terminalGrowth: 0.05,
-    years: 5,
-    netDebt: 0,
-    sharesOutstanding: 1000,
-  });
   assert(
-    result.warnings.some((warning) => warning.toLowerCase().includes("terminal growth")),
-    "missing terminal growth warning",
+    result.details.obv.some((value: number) => value !== 0),
+    "OBV is empty or all zeros — no volume movement detected",
   );
-});
-
-test("fundamentals: computeComps includes p25/p75 percentiles", async () => {
-  const company = (symbol: string, index: number) => ({
-    symbol,
-    name: symbol,
-    description: "",
-    exchange: "",
-    sector: "",
-    industry: "",
-    marketCap: (index + 1) * 1e9,
-    pe: (index + 1) * 10,
-    forwardPe: (index + 1) * 9,
-    eps: 6 - index,
-    dividendYield: 0.02 - index * 0.005,
-    beta: 0.8 + index * 0.3,
-    week52High: 100 + index * 40,
-    week52Low: 80 + index * 10,
-    avgVolume: 1e6 * (index + 1),
-    profitMargin: 0.2 + index * 0.05,
-    revenueGrowth: 0.1 + index * 0.05,
-  });
-  const result = computeComps([company("A", 0), company("B", 1), company("C", 2)]);
-  const pe = result.metrics.find((metric) => metric.metric === "P/E");
-  assert(pe?.p25 != null, "p25 missing");
-  assert(pe?.p75 != null, "p75 missing");
-  assert(pe.p25! <= pe.median!, `p25 ${pe.p25} > median ${pe.median}`);
-  assert(pe.p75! >= pe.median!, `p75 ${pe.p75} < median ${pe.median}`);
+  assert(result.details.vwap.length > 0, "vwap array empty in details");
 });
 
 test("sec: searchFilings returns AAPL filings from EDGAR", async () => {
@@ -250,20 +150,13 @@ test(
   "sentiment: get_reddit_sentiment returns score in [-1, 1]",
   async () => {
     const tool = getTool("get_reddit_sentiment");
-    let result: Awaited<ReturnType<typeof tool.execute>>;
-    try {
-      result = await tool.execute("e2e", { subreddit: "stocks", limit: 10 });
-    } catch (error) {
-      const reason = errorMessage(error);
-      if (/403|rate|reddit|ENOENT|not installed|session|login|unauthor/i.test(reason)) {
-        skip(`Reddit unavailable: ${reason}`);
-      }
-      throw error;
-    }
+    const result = await tool.execute("e2e", { subreddit: "stocks", limit: 10 });
     const details = result.details;
     if (details == null || typeof details.sentimentScore !== "number") {
+      // Only environment limits skip. The tool's generic "unavailable" text also
+      // covers provider drift (bad rdt-cli output), which must fail.
       const text = toolText(result);
-      if (/unavailable|not installed|session|403|rate limit|expired|login|auth/i.test(text)) {
+      if (/\[OPENCANDLE_(EXTERNAL_TOOL_REQUIRED|SKIPPED) |\b(403|429)\b|rate limited/i.test(text)) {
         skip(`Reddit unavailable: ${text}`);
       }
       throw new Error(`Reddit returned no usable details: ${text}`);

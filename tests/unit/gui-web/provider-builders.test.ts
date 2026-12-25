@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { ApiKeyProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/api-key-provider-builder.jsx";
 import { ExternalToolProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/external-tool-provider-builder.jsx";
-import { ProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/provider-builder.jsx";
 import { providerStatus } from "../../../gui/web/src/features/settings/provider-builders/provider-status-info.js";
 import { PublicHttpProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/public-http-provider-builder.jsx";
 
@@ -235,25 +234,5 @@ describe("PublicHttpProviderBuilder", () => {
 
     expect(buttonNamed("Check reachability")).toBeUndefined();
     expect(container.textContent).toContain("negotiated with the relay");
-  });
-});
-
-describe("ProviderBuilder dispatcher", () => {
-  it("renders the builder that matches the provider kind", () => {
-    expect(
-      staticMarkup(
-        React.createElement(ProviderBuilder, { provider: API_KEY_PROVIDER, send: vi.fn() }),
-      ),
-    ).toContain("Save key");
-    expect(
-      staticMarkup(
-        React.createElement(ProviderBuilder, { provider: EXTERNAL_TOOL_PROVIDER, send: vi.fn() }),
-      ),
-    ).toContain("Check install");
-    expect(
-      staticMarkup(
-        React.createElement(ProviderBuilder, { provider: PUBLIC_HTTP_PROVIDER, send: vi.fn() }),
-      ),
-    ).toContain("Check reachability");
   });
 });

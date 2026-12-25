@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { HttpError, httpGet } from "../../../src/infra/http-client.js";
 import fixture from "../../fixtures/finnhub/company-news.json";
@@ -10,13 +10,8 @@ vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {
 
 const mockedHttpGet = vi.mocked(httpGet);
 
-const originalFetch = globalThis.fetch;
 beforeEach(() => {
   cache.clear();
-  vi.clearAllMocks();
-});
-afterEach(() => {
-  globalThis.fetch = originalFetch;
   vi.clearAllMocks();
 });
 
@@ -51,11 +46,7 @@ describe("getCompanyNews", () => {
     const articles = await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
 
     expect(mockedHttpGet).toHaveBeenCalledWith(expect.stringContaining("symbol=AAPL"));
-    expect(articles.length).toBeGreaterThan(0);
-    expect(articles[0]).toHaveProperty("headline");
-    expect(articles[0]).toHaveProperty("summary");
-    expect(articles[0]).toHaveProperty("source");
-    expect(articles[0]).toHaveProperty("datetime");
+    expect(articles).toEqual(fixture.slice(0, 3));
   });
 
   it("returns empty array when API returns no articles", async () => {
@@ -94,66 +85,41 @@ describe("getCompanyNews", () => {
 
   it("returns stale cache on failure when available", async () => {
     const { getCompanyNews } = await import("../../../src/providers/finnhub.js");
-    // Prime cache
-    mockedHttpGet.mockResolvedValueOnce(fixture);
-    await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
-
-    // Expire the cache
-    cache.clear();
-    // Manually insert a stale entry
-    cache.set("finnhub:news:AAPL:2026-04-10:2026-04-11", fixture.slice(0, 3), 1); // TTL 1ms
-    await new Promise((r) => setTimeout(r, 5)); // let it expire
+    cache.set("finnhub:news:AAPL:2026-04-10:2026-04-11", fixture.slice(0, 3), -1);
 
     // Now API fails
     mockedHttpGet.mockRejectedValueOnce(new Error("network error"));
 
     const articles = await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
-    expect(articles.length).toBeGreaterThan(0);
+    expect(articles).toEqual(fixture.slice(0, 3));
   });
 
   it("returns cached result within TTL without API call", async () => {
     const { getCompanyNews } = await import("../../../src/providers/finnhub.js");
     mockedHttpGet.mockResolvedValueOnce(fixture);
 
-    await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
+    const first = await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
     const second = await getCompanyNews("AAPL", "2026-04-10", "2026-04-11", "test-key");
 
     expect(mockedHttpGet).toHaveBeenCalledTimes(1);
-    expect(second.length).toBeGreaterThan(0);
+    expect(second).toEqual(first);
   });
 });
 
 describe("relevance filter", () => {
-  it("keeps articles mentioning the ticker in headline", async () => {
+  it("keeps only articles naming the ticker or company in headline or summary, newest first", async () => {
     const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
-    const result = filterByRelevance(fixture, "AAPL");
-    const headlines = result.map((a) => a.headline);
-    expect(headlines).toContain(
-      "2.5 Billion Reasons Apple Might Be the Best AI Stock to Buy Today",
-    );
-  });
+    const summaryOnly = {
+      ...fixture[0],
+      id: 1,
+      datetime: 1,
+      headline: "Supplier outlook",
+      summary: "Apple is the largest customer.",
+    };
 
-  it("keeps articles mentioning the company name in summary", async () => {
-    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
-    const result = filterByRelevance(fixture, "AAPL");
-    const ids = result.map((a) => a.id);
-    // "Apple Inc. has hired..." in summary
-    expect(ids).toContain(139738251);
-  });
+    const result = filterByRelevance([summaryOnly, ...fixture].reverse(), "AAPL");
 
-  it("filters out irrelevant articles", async () => {
-    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
-    const result = filterByRelevance(fixture, "AAPL");
-    const headlines = result.map((a) => a.headline);
-    expect(headlines).not.toContain(
-      "VTSAX vs VOO ETF: Which Vanguard Fund Should You Buy in 2026?",
-    );
-    expect(headlines).not.toContain(
-      "Japan Bets $16 Billion to Propel Rapidus in Global AI Chip Race",
-    );
-    expect(headlines).not.toContain(
-      "Gary Black Says Tesla's 8-Week Slide Driven By Disappointing Deliveries",
-    );
+    expect(result.map((a) => a.id)).toEqual([139739692, 139738251, 139733693, 1]);
   });
 });
 

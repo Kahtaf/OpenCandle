@@ -270,7 +270,6 @@ describe("GUI WS hub", () => {
       ...baseHubOptions(),
       getSession: () =>
         ({
-          modelRegistry: { refresh: vi.fn() },
           subscribe: vi.fn(() => vi.fn()),
           isStreaming: false,
           pendingMessageCount: 0,
@@ -598,7 +597,6 @@ describe("GUI WS hub", () => {
       sessionDir,
       getSession: () =>
         ({
-          modelRegistry: { refresh: vi.fn() },
           subscribe: vi.fn(() => vi.fn()),
         }) as unknown as AgentSession,
       getSessionManager: () =>

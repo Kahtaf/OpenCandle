@@ -4,7 +4,6 @@ import * as configModule from "../../../src/config.js";
 import {
   getCredential,
   getCredentialSource,
-  getHostedBrowserCapabilityReport,
   getProvider,
   getProvidersByCategory,
   hasCredential,
@@ -57,7 +56,7 @@ afterEach(() => {
 
 describe("provider registry — shape", () => {
   it("classifies every provider for hosted-browser transport and fails closed", () => {
-    const report = getHostedBrowserCapabilityReport();
+    const report = resolveHostedBrowserCapabilityReport();
 
     expect(report.direct.map((provider) => provider.id)).toEqual([
       "alpha_vantage",
@@ -108,41 +107,25 @@ describe("provider registry — shape", () => {
     expect(report.unavailable.map((provider) => provider.id)).toContain("twitter");
   });
 
-  it("every descriptor has all required fields", () => {
+  it("every descriptor satisfies the constraints its types cannot state", () => {
     for (const p of PROVIDERS) {
-      expect(["api-key", "external-tool", "public-http"]).toContain(p.kind);
       expect(p.id).toBeTruthy();
       expect(p.displayName).toBeTruthy();
-      expect(["fundamentals", "macro", "news", "web_search", "sentiment", "market"]).toContain(
-        p.category,
-      );
-      expect(["hard", "soft"]).toContain(p.tier);
-      expect(Array.isArray(p.aliases)).toBe(true);
       expect(p.aliases.length).toBeGreaterThan(0);
-      expect(Array.isArray(p.unlocks)).toBe(true);
       expect(p.unlocks.length).toBeGreaterThan(0);
       expect(p.snoozeDurationDays).toBeGreaterThan(0);
       expect(p.instructionsHint).toBeTruthy();
-      // fallbackDescription may be null or string, never undefined
-      expect(p.fallbackDescription === null || typeof p.fallbackDescription === "string").toBe(
-        true,
-      );
 
       if (isApiKeyProvider(p)) {
         expect(p.signupUrl).toMatch(/^https:\/\//);
-        expect(typeof p.freeTier).toBe("boolean");
         expect(p.envVar).toMatch(/^[A-Z][A-Z0-9_]*$/);
         expect(p.configPath.length).toBeGreaterThan(0);
       } else if (isExternalToolProvider(p)) {
         expect(p.binary).toBeTruthy();
         expect(p.installCmd).toContain(p.binary);
         expect(p.sessionSource).toBeTruthy();
-        expect("envVar" in p).toBe(false);
-        expect("signupUrl" in p).toBe(false);
       } else if (isPublicHttpProvider(p)) {
         expect(p.probeUrl).toMatch(/^https:\/\//);
-        expect("envVar" in p).toBe(false);
-        expect("signupUrl" in p).toBe(false);
       }
     }
   });

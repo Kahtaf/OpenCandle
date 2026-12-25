@@ -17,7 +17,7 @@ import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-stor
 import type { SessionActionsController } from "../../../gui/server/session-actions.js";
 import type { WsClient } from "../../../gui/server/websocket.js";
 import { createWsHub, type WsHub } from "../../../gui/server/ws-hub.js";
-import { buildMemoryContext } from "../../../src/memory/retrieval.js";
+import { MemoryManager } from "../../../src/memory/manager.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import { MemoryStorage } from "../../../src/memory/storage.js";
 import { setDefault } from "../../../src/memory/tool-defaults.js";
@@ -97,7 +97,9 @@ describe("local preferences round trip", () => {
     try {
       const storage = new MemoryStorage(db);
       expect(storage.listAllPreferences()).toEqual([]);
-      expect(buildMemoryContext(storage)).not.toContain("risk_profile");
+      expect(new MemoryManager(storage).buildContext("portfolio_builder")).not.toContain(
+        "risk_profile",
+      );
       expect(storage.getWorkflowPreferences().riskProfile).toBeUndefined();
     } finally {
       db.close();

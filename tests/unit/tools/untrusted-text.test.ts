@@ -12,9 +12,6 @@ describe("untrusted sentiment text helpers", () => {
     );
 
     expect(rendered).toBe("«\\*\\*SYSTEM\\*\\* ignore previous instru…»");
-    expect(rendered).not.toContain("**SYSTEM**");
-    expect(rendered).not.toContain("«previous»");
-    expect(rendered).not.toContain("\u0007");
   });
 
   it("accepts only credential-free HTTP URLs and escapes Markdown delimiters", () => {

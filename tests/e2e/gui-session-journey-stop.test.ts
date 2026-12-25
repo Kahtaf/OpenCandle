@@ -171,7 +171,8 @@ describe("GUI session journey: Stop and Retry", () => {
       // Only the explicit Stop control cancels. It must reach the server as an
       // authenticated cancel POST and succeed BEFORE the held model is released.
       // Passive navigation/disconnect never calls this and intentionally does
-      // not cancel (covered by the passive test below).
+      // not cancel (covered by the reloaded-home case in
+      // gui-session-journey-parallel-chats.test.ts).
       const { body: cancelBody } = await stopAndAwaitCancelAccepted(page, {
         sessionId: cancelledSessionId,
         targetActionId: runActionId,
@@ -312,6 +313,8 @@ describe("GUI session journey: Stop and Retry", () => {
         sessionId: cancelledSessionId,
         targetActionId: runActionId,
       });
+      // Exact text: Radix also mounts a "Notification ..." screen-reader copy.
+      await expectVisible(page.getByText("Stopped response.", { exact: true }));
       await expectVisible(page.getByRole("button", { name: "Send message" }), 15_000);
 
       journey.answerHold.release();

@@ -107,7 +107,7 @@ describe("createTraceCollector", () => {
       toolCallId: "t2",
       toolName: "tool_b",
       result: "ok",
-      isError: false,
+      isError: true,
     });
     session.emit({
       type: "message_update",
@@ -121,6 +121,7 @@ describe("createTraceCollector", () => {
     expect(trace.turns).toHaveLength(2);
     expect(trace.toolSequence).toEqual(["tool_a", "tool_b"]);
     expect(trace.turns[1].text).toBe("done");
+    expect(trace.turns[1].toolCalls[0].isError).toBe(true);
     collector.dispose();
   });
 
@@ -147,31 +148,6 @@ describe("createTraceCollector", () => {
     collector.dispose();
   });
 
-  it("captures error tool calls", () => {
-    const session = createMockSession();
-    const collector = createTraceCollector(session, "error test");
-
-    session.emit({
-      type: "tool_execution_start",
-      toolCallId: "t1",
-      toolName: "bad_tool",
-      args: {},
-    });
-    session.emit({
-      type: "tool_execution_end",
-      toolCallId: "t1",
-      toolName: "bad_tool",
-      result: "fail",
-      isError: true,
-    });
-    session.emit({ type: "turn_end", message: {} as any, toolResults: [] });
-    session.emit({ type: "agent_end", messages: [] });
-
-    const trace = collector.getTrace();
-    expect(trace.turns[0].toolCalls[0].isError).toBe(true);
-    collector.dispose();
-  });
-
   it("writes events to JSONL file", () => {
     const session = createMockSession();
     const jsonlPath = join(tmpDir, "events.jsonl");
@@ -191,6 +167,8 @@ describe("createTraceCollector", () => {
       isError: false,
     });
     session.emit({ type: "turn_end", message: {} as any, toolResults: [] });
+    // Appended as events arrive, not flushed when the run ends.
+    expect(readFileSync(jsonlPath, "utf-8").trim().split("\n")).toHaveLength(3);
     session.emit({ type: "agent_end", messages: [] });
 
     const lines = readFileSync(jsonlPath, "utf-8").trim().split("\n");

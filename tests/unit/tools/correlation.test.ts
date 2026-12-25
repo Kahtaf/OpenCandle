@@ -29,7 +29,7 @@ describe("computeCorrelation", () => {
     const a = [0.01, -0.01, 0.01, -0.01, 0.01, -0.01, 0.01, -0.01];
     const b = [0.01, 0.01, -0.01, -0.01, 0.01, 0.01, -0.01, -0.01];
     const r = computeCorrelation(a, b);
-    expect(Math.abs(r)).toBeLessThan(0.5);
+    expect(r).toBeCloseTo(0, 10);
   });
 
   it("returns 0 when one series has zero variance", () => {
@@ -121,7 +121,7 @@ describe("alignReturnsByDate", () => {
           ["B", barsB],
         ]),
       ),
-    ).toThrow();
+    ).toThrow(/Insufficient date overlap/);
   });
 });
 

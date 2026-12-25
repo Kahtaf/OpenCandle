@@ -129,7 +129,6 @@ describe("buildPortfolioWorkflowDefinition", () => {
     const def = buildPortfolioWorkflowDefinition(makeResolution());
     const synthesize = def.steps.find((step) => step.stepType === "synthesize");
 
-    expect(synthesize?.prompt).not.toContain("estimated volatility");
     expect(synthesize?.prompt).toMatch(
       /volatility and drawdown the risk tools returned for the holdings[^\n]*no portfolio-level figure/,
     );
@@ -160,20 +159,13 @@ describe("buildPortfolioWorkflowDefinition", () => {
       expect(prompt).toContain("risk profile for a 10y investment horizon");
     });
 
-    it("maps a month-based horizon to the nearest supported lookback", () => {
-      const prompt = promptAt(1, makeResolution({ timeHorizon: "18mo" }));
-      expect(prompt).toContain(
-        "Use a 2y lookback window for analyze_risk and analyze_correlation (investment horizon: 18mo).",
-      );
-    });
-
     it("states the lookback in the stock and crypto risk review too", () => {
       const prompt = promptAt(
         1,
-        makeResolution({ assetScope: "stocks_and_crypto", timeHorizon: "3y" }),
+        makeResolution({ assetScope: "stocks_and_crypto", timeHorizon: "18mo" }),
       );
       expect(prompt).toContain(
-        "Use a 5y lookback window for analyze_risk and analyze_correlation (investment horizon: 3y).",
+        "Use a 2y lookback window for analyze_risk and analyze_correlation (investment horizon: 18mo).",
       );
     });
 

@@ -4,7 +4,7 @@
  * Uses synthetic session events (no LLM needed).
  */
 
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
@@ -125,6 +125,7 @@ describe("harness integration", () => {
     });
 
     expect(result).toEqual({ answer: "Moderate", cancelled: false });
+    expect(IpcChannel.readStatus(ipcDir)).toBe("running");
 
     // Continue with more tool calls after answer
     session.emit({
@@ -164,42 +165,17 @@ describe("harness integration", () => {
     collector.dispose();
   });
 
-  it("events.jsonl is written continuously during the run", () => {
+  it("ask_user returns cancelled on timeout and records a null answer", async () => {
     const session = createMockSession();
-    const jsonlPath = join(ipcDir, "events.jsonl");
-    const collector = createTraceCollector(session, "streaming test", { jsonlPath });
+    const collector = createTraceCollector(session, "test");
+    const handler = createIpcAskHandler(new IpcChannel(ipcDir), collector, 200);
 
-    // First tool call
-    session.emit({ type: "tool_execution_start", toolCallId: "t1", toolName: "tool_a", args: {} });
-    const afterFirst = readFileSync(jsonlPath, "utf-8").trim().split("\n");
-    expect(afterFirst).toHaveLength(1);
+    const result = await handler({ question: "Waiting forever?", questionType: "text" });
 
-    // Second event
-    session.emit({
-      type: "tool_execution_end",
-      toolCallId: "t1",
-      toolName: "tool_a",
-      result: "ok",
-      isError: false,
-    });
-    const afterSecond = readFileSync(jsonlPath, "utf-8").trim().split("\n");
-    expect(afterSecond).toHaveLength(2);
-
-    // Turn end
-    session.emit({ type: "turn_end", message: {} as any, toolResults: [] });
-    const afterTurn = readFileSync(jsonlPath, "utf-8").trim().split("\n");
-    expect(afterTurn).toHaveLength(3);
-
-    // Agent end
-    session.emit({ type: "agent_end", messages: [] });
-    const afterEnd = readFileSync(jsonlPath, "utf-8").trim().split("\n");
-    expect(afterEnd).toHaveLength(4);
-
-    // Each line is valid JSON
-    for (const line of afterEnd) {
-      expect(() => JSON.parse(line)).not.toThrow();
-    }
-
+    expect(result).toEqual({ answer: null, cancelled: true });
+    const trace = collector.getTrace();
+    expect(trace.interactions).toHaveLength(1);
+    expect(trace.interactions[0].answer).toBeNull();
     collector.dispose();
   });
 });

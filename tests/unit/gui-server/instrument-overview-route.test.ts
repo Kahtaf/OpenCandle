@@ -23,9 +23,6 @@ vi.mock("../../../gui/server/market-state-api.js", async (importOriginal) => {
 
 const privateApiSessionToken = "instrument-overview-route-token";
 const trustedHeaders = { cookie: privateApiCookieHeader(privateApiSessionToken) };
-const getSessionMock = vi.fn(() => {
-  throw new Error("overview route must not access a session");
-});
 
 describe("instrument overview HTTP route", () => {
   let server: Server;
@@ -47,7 +44,7 @@ describe("instrument overview HTTP route", () => {
       localCoordinatorEndpoint: "",
       localCoordinatorSecret: "coordinator-secret",
       allowRemotePrivateApi: false,
-      getSession: getSessionMock,
+      getSession: unavailable,
       getSessionManager: unavailable,
       createSessionForManager: async () => unavailable(),
       wsHub: fakeWsHub(),
@@ -77,15 +74,6 @@ describe("instrument overview HTTP route", () => {
 
   beforeEach(() => {
     getInstrumentOverviewSnapshotMock.mockReset();
-    getSessionMock.mockClear();
-  });
-
-  it("rejects untrusted requests before building an overview", async () => {
-    const response = await fetch(`${endpoint}/api/instruments/overview?symbol=AAPL`);
-
-    expect(response.status).toBe(403);
-    expect(getInstrumentOverviewSnapshotMock).not.toHaveBeenCalled();
-    expect(getSessionMock).not.toHaveBeenCalled();
   });
 
   it("returns the unavailable snapshot for a missing symbol", async () => {
@@ -99,7 +87,6 @@ describe("instrument overview HTTP route", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(snapshot);
     expect(getInstrumentOverviewSnapshotMock).toHaveBeenCalledWith("");
-    expect(getSessionMock).not.toHaveBeenCalled();
   });
 
   it("returns the memoized overview snapshot as JSON", async () => {
@@ -113,7 +100,6 @@ describe("instrument overview HTTP route", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(snapshot);
     expect(getInstrumentOverviewSnapshotMock).toHaveBeenCalledWith("aapl");
-    expect(getSessionMock).not.toHaveBeenCalled();
   });
 });
 

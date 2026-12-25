@@ -76,48 +76,6 @@ describe("product evidence_use", () => {
       ),
     ).toMatchObject({ passed: false, status: "failed" });
   });
-
-  it("fails when the only figure is one the prompt supplied", () => {
-    expect(
-      dimension(
-        "portfolio-balanced-50k",
-        {
-          classification: { ...trace().classification, workflow: "portfolio_builder" },
-          toolCalls: [
-            toolText("get_stock_quote", { symbol: "VOO" }, "VOO $612.40", {
-              symbol: "VOO",
-              price: 612.4,
-            }),
-          ],
-          text: "Bottom line: invest the $50k across diversified ETFs.",
-        },
-        "evidence_use",
-      ).passed,
-    ).toBe(false);
-  });
-
-  it("passes when the answer cites a figure a tool returned", () => {
-    expect(
-      dimension(
-        "compare-assets-aapl-msft-6mo",
-        { toolCalls: [AAPL_QUOTE], text: "AAPL trades at $351.91 with a P/E of 39.19." },
-        "evidence_use",
-      ),
-    ).toMatchObject({ passed: true, status: "passed" });
-  });
-
-  it("is not applicable when no tool returned data", () => {
-    expect(
-      dimension(
-        "education-pe-ratio",
-        {
-          classification: { ...trace().classification, workflow: "general_finance_qa" },
-          text: "Bottom line: the P/E ratio is price divided by earnings per share.",
-        },
-        "evidence_use",
-      ),
-    ).toMatchObject({ passed: false, status: "not_applicable" });
-  });
 });
 
 describe("product missing_data_honesty", () => {

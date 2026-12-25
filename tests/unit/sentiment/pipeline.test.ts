@@ -53,7 +53,7 @@ describe("SentimentPipeline", () => {
     expect(result.fresh[0].sentiment.method).toBe("keyword");
     expect(result.insight?.positiveDrivers[0]?.label).toBe("bullish");
     expect(result.insight?.negativeDrivers[0]?.label).toBe("crash");
-    expect(result.insight?.confidence.level).toMatch(/low|medium|high/);
+    expect(result.insight?.confidence.level).toBe("medium");
   });
 
   it("inserts scored records into store", async () => {
@@ -61,7 +61,7 @@ describe("SentimentPipeline", () => {
     await pipeline.processRecords(records, "AAPL");
 
     const stored = store.search("AAPL");
-    expect(stored.length).toBeGreaterThanOrEqual(1);
+    expect(stored).toHaveLength(1);
   });
 
   it("returns null trend when store was empty before this fetch", async () => {
@@ -92,8 +92,7 @@ describe("SentimentPipeline", () => {
 
     const freshRecords = [makeRecord({ text: "bullish on AAPL" })];
     const result = await pipeline.processRecords(freshRecords, "AAPL");
-    expect(result.trend).not.toBeNull();
-    expect(result.trend?.length).toBeGreaterThanOrEqual(1);
+    expect(result.trend).toHaveLength(1);
   });
 
   it("returns divergence when sources diverge", async () => {
@@ -117,7 +116,7 @@ describe("SentimentPipeline", () => {
     const result = await pipeline.processRecords(records, "AAPL");
 
     expect(result.insight?.sampleSize).toBe(12);
-    expect(result.insight?.representativeItems.length).toBeLessThanOrEqual(8);
+    expect(result.insight?.representativeItems).toHaveLength(8);
     expect(result.insight?.method).toBe("deterministic-keyword-v1");
   });
 });

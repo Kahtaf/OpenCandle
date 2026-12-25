@@ -155,31 +155,23 @@ describe("alpha-vantage provider", () => {
       await expect(getFinancials("AAPL", "test-key")).rejects.toThrow(/annual EPS/);
     });
 
-    it("merges balance sheet data into financial statements", async () => {
+    it("merges income, balance sheet and cash flow data into one statement", async () => {
       mockThreeStatements();
-      const statements = await getFinancials("AAPL", "test-key");
+      const [latest] = await getFinancials("AAPL", "test-key");
 
-      expect(statements[0].totalAssets).toBe(364980000000);
-      expect(statements[0].totalLiabilities).toBe(308030000000);
-      expect(statements[0].totalEquity).toBe(56950000000);
-    });
-
-    it("merges cash flow data into financial statements", async () => {
-      mockThreeStatements();
-      const statements = await getFinancials("AAPL", "test-key");
-
-      expect(statements[0].operatingCashFlow).toBe(118254000000);
-      // freeCashFlow = operatingCashflow - capitalExpenditures
-      expect(statements[0].freeCashFlow).toBe(118254000000 - 9959000000);
-    });
-
-    it("still includes income statement data", async () => {
-      mockThreeStatements();
-      const statements = await getFinancials("AAPL", "test-key");
-
-      expect(statements[0].fiscalDate).toBe("2024-09-30");
-      expect(statements[0].revenue).toBe(391035000000);
-      expect(statements[0].netIncome).toBe(93736000000);
+      expect(latest).toMatchObject({
+        fiscalDate: "2024-09-30",
+        revenue: 391035000000,
+        netIncome: 93736000000,
+        totalAssets: 364980000000,
+        totalLiabilities: 308030000000,
+        totalEquity: 56950000000,
+        totalDebt: 111088000000,
+        cashAndEquivalents: 29943000000,
+        operatingCashFlow: 118254000000,
+        // freeCashFlow = operatingCashflow - capitalExpenditures
+        freeCashFlow: 118254000000 - 9959000000,
+      });
     });
 
     it("matches data across statements by fiscal date", async () => {
@@ -201,14 +193,6 @@ describe("alpha-vantage provider", () => {
       expect(globalThis.fetch).toHaveBeenCalledTimes(4);
     });
 
-    it("parses totalDebt and cashAndEquivalents from balance sheet", async () => {
-      mockThreeStatements();
-      const statements = await getFinancials("AAPL", "test-key");
-
-      expect(statements[0].totalDebt).toBe(111088000000);
-      expect(statements[0].cashAndEquivalents).toBe(29943000000);
-    });
-
     it("throws on Alpha Vantage rate-limit payloads instead of returning empty financials", async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
@@ -219,21 +203,6 @@ describe("alpha-vantage provider", () => {
       });
 
       await expect(getFinancials("AAPL", "test-key")).rejects.toThrow("Alpha Vantage rate limited");
-    });
-  });
-
-  describe("getEarnings", () => {
-    it("throws on Alpha Vantage information payloads instead of returning empty earnings", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            Information:
-              "Thank you for using Alpha Vantage! Our standard API call frequency is 5 calls per minute.",
-          }),
-      });
-
-      await expect(getEarnings("AAPL", "test-key")).rejects.toThrow("Alpha Vantage rate limited");
     });
   });
 
@@ -379,7 +348,7 @@ describe("alpha-vantage provider", () => {
   });
 
   describe("getOverview", () => {
-    it("does not map a price field to avgVolume", async () => {
+    it("maps overview fields without taking avgVolume from a price field", async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: () =>
@@ -405,8 +374,20 @@ describe("alpha-vantage provider", () => {
       });
 
       const overview = await getOverview("AAPL", "test-key");
-      // avgVolume should NOT be 180.50 (the 50DayMovingAverage price)
-      expect(overview.avgVolume).not.toBe(180.5);
+      expect(overview).toMatchObject({
+        marketCap: 3_000_000_000_000,
+        pe: 30,
+        forwardPe: 28,
+        eps: 6.5,
+        dividendYield: 0.005,
+        beta: 1.25,
+        week52High: 200,
+        week52Low: 150,
+        profitMargin: 0.25,
+        revenueGrowth: 0.08,
+        // OVERVIEW has no volume; the 50-day moving average must not stand in for it.
+        avgVolume: 0,
+      });
     });
   });
 

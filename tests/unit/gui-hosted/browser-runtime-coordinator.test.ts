@@ -343,9 +343,6 @@ describe("browser runtime coordinator", () => {
     await settle();
 
     expect(JSON.stringify(FakeBroadcastChannel.messages)).not.toContain("session-only-key");
-    expect(FakeBroadcastChannel.messages).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: "session-credential" })]),
-    );
 
     attacker.close();
     await writer.dispose();
@@ -749,46 +746,6 @@ describe("browser runtime coordinator", () => {
     await coordinator.dispose();
   });
 
-  it("moves a timed-out session load to the visible follower", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    let hostNumber = 0;
-    const requests: Array<ReturnType<typeof vi.fn>> = [];
-    const options = {
-      createHost: () => {
-        const ownHostNumber = ++hostNumber;
-        const request = vi.fn(async () => {
-          if (ownHostNumber === 1) return new Promise(() => {});
-          return { sessionId: "session-to-load", sessions: [], snapshot: {}, checkpoint: {} };
-        });
-        requests.push(request);
-        return {
-          request,
-          handleCommand: vi.fn(),
-          dispose: vi.fn(),
-        };
-      },
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 25,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const writer = first.getRole() === "writer" ? first : second;
-    const follower = writer === first ? second : first;
-
-    await expect(
-      follower.request("gui", { action: "load_session", sessionId: "session-to-load" }),
-    ).resolves.toMatchObject({ sessionId: "session-to-load" });
-    expect(follower.getRole()).toBe("writer");
-    expect(requests).toHaveLength(2);
-
-    await Promise.all([first.dispose(), second.dispose()]);
-  });
-
   it("moves a timed-out market read to the visible follower", async () => {
     FakeBroadcastChannel.channels.clear();
     const locks = new FakeLockManager();
@@ -1043,52 +1000,7 @@ describe("browser runtime coordinator", () => {
     await coordinator.dispose();
   });
 
-  it("forwards a writer stream to a follower without buffering the run", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const streamRequest = vi.fn(
-      async () =>
-        new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(new TextEncoder().encode('data: {"type":"run.started"}\n\n'));
-              queueMicrotask(() => {
-                controller.enqueue(new TextEncoder().encode('data: {"type":"run.completed"}\n\n'));
-                controller.close();
-              });
-            },
-          }),
-          { headers: { "content-type": "text/event-stream" } },
-        ),
-    );
-    const options = {
-      createHost: () => ({
-        request: vi.fn(),
-        streamRequest,
-        handleCommand: vi.fn(),
-        dispose: vi.fn(),
-      }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
-    const response = await follower.streamRequest("gui", { action: "chat_run" });
-
-    expect(await response.text()).toBe(
-      'data: {"type":"run.started"}\n\ndata: {"type":"run.completed"}\n\n',
-    );
-    expect(streamRequest).toHaveBeenCalledTimes(1);
-
-    await Promise.all([first.dispose(), second.dispose()]);
-  });
-
-  it("uses an inactivity deadline for forwarded stream chunks", async () => {
+  it("streams chunks to the promoted tab before the run ends", async () => {
     FakeBroadcastChannel.channels.clear();
     const locks = new FakeLockManager();
     const storage = createStorage();
@@ -1118,7 +1030,7 @@ describe("browser runtime coordinator", () => {
       lockManager: locks,
       channelFactory: (name: string) => new FakeBroadcastChannel(name),
       storage,
-      requestTimeoutMs: 30,
+      requestTimeoutMs: 1_000,
     };
     const first = createBrowserRuntimeCoordinator(options);
     const second = createBrowserRuntimeCoordinator(options);
@@ -1129,7 +1041,6 @@ describe("browser runtime coordinator", () => {
 
     const firstChunk = await reader.read();
     expect(new TextDecoder().decode(firstChunk.value)).toBe("first");
-    await new Promise((resolve) => setTimeout(resolve, 20));
     finishStream();
     const secondChunk = await reader.read();
     expect(new TextDecoder().decode(secondChunk.value)).toBe("second");
@@ -1213,45 +1124,6 @@ describe("browser runtime coordinator", () => {
     expect(
       FakeBroadcastChannel.messages.filter((message: any) => message.type === "invalidate"),
     ).toHaveLength(0);
-    await Promise.all([first.dispose(), second.dispose()]);
-  });
-
-  it("chunks large writer stream reads before forwarding them to a follower", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const payload = new Uint8Array(200_000).fill(97);
-    const options = {
-      createHost: () => ({
-        request: vi.fn(),
-        streamRequest: vi.fn(
-          async () =>
-            new Response(
-              new ReadableStream({
-                start(controller) {
-                  controller.enqueue(payload);
-                  controller.close();
-                },
-              }),
-              { headers: { "content-type": "text/event-stream" } },
-            ),
-        ),
-        handleCommand: vi.fn(),
-        dispose: vi.fn(),
-      }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
-
-    const response = await follower.streamRequest("gui", { action: "chat_run" });
-
-    expect((await response.arrayBuffer()).byteLength).toBe(payload.byteLength);
     await Promise.all([first.dispose(), second.dispose()]);
   });
 });

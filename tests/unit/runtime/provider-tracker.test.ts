@@ -3,7 +3,7 @@ import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
 
 describe("ProviderTracker", () => {
   it("circuit opens after reaching failure threshold", () => {
-    const tracker = new ProviderTracker(2);
+    const tracker = new ProviderTracker();
     tracker.recordFailure("alpha-vantage");
     expect(tracker.isCircuitOpen("alpha-vantage")).toBe(false);
     tracker.recordFailure("alpha-vantage");

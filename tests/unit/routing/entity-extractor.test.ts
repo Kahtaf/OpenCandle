@@ -72,6 +72,7 @@ describe("extractEntities", () => {
       expect(result.symbols).toEqual(["AMD"]);
       expect(result.heldSymbol).toBe("AMD");
       expect(result.catalystSymbols).toBeUndefined();
+      expect(result.optionStrategy).toBe("covered_call");
 
       const buyResult = extractEntities("thinking to buy puts on my NVDA position");
       expect(buyResult.symbols).toEqual(["NVDA"]);
@@ -147,8 +148,7 @@ describe("extractEntities", () => {
 
     it("does not match common English words as tickers", () => {
       const result = extractEntities("I have money to invest in ETFs");
-      expect(result.symbols).not.toContain("I");
-      expect(result.symbols).not.toContain("ETF");
+      expect(result.symbols).toEqual([]);
     });
 
     it("does not treat macro/source/UI acronyms as tickers unless explicit", () => {
@@ -337,15 +337,6 @@ describe("extractEntities", () => {
     it("detects covered calls", () => {
       const result = extractEntities("Sell a covered call on MSFT");
       expect(result.optionStrategy).toBe("covered_call");
-    });
-
-    it("detects selling calls against owned shares as a covered call", () => {
-      const result = extractEntities(
-        "Should I sell calls against my AMD shares for the next 1-2 weeks?",
-      );
-
-      expect(result.optionStrategy).toBe("covered_call");
-      expect(result.heldSymbol).toBe("AMD");
     });
 
     it("detects protective puts with share quantity and held underlying", () => {

@@ -528,6 +528,7 @@ describe("market-state API helpers", () => {
     expect(snapshot.watchlistQuotes).toEqual([
       expect.objectContaining({
         itemId: watchlist.id,
+        assetType: "equity",
         symbol: "AAPL",
         status: "ok",
         name: "AAPL Holdings",
@@ -550,6 +551,7 @@ describe("market-state API helpers", () => {
     expect(snapshot.portfolioQuotes).toEqual([
       expect.objectContaining({
         lotId: lot.id,
+        assetType: "etf",
         symbol: "VTI",
         status: "ok",
         name: "VTI Holdings",
@@ -563,6 +565,7 @@ describe("market-state API helpers", () => {
       }),
       expect.objectContaining({
         lotId: secondLot.id,
+        assetType: "equity",
         symbol: "MSFT",
         status: "ok",
         name: "MSFT Holdings",
@@ -578,40 +581,6 @@ describe("market-state API helpers", () => {
       totalCost: 850,
       totalPnl: 150,
     });
-    db.close();
-  });
-
-  it("carries asset types without fetching compact sparkline history", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-06-12T20:20:00.000Z"));
-    const db = initDatabase(":memory:");
-    const service = new MarketStateService(db);
-    service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        currency: "USD",
-        provider: "yahoo",
-      },
-    });
-    service.addPortfolioLot({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        currency: "USD",
-        provider: "yahoo",
-      },
-      quantity: 2,
-      avgCost: 150,
-      currency: "USD",
-    });
-    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 190));
-    const snapshot = await buildMarketStateQuoteSnapshot(db);
-
-    expect(snapshot.watchlistQuotes[0]).toMatchObject({ symbol: "AAPL", assetType: "equity" });
-    expect(snapshot.portfolioQuotes[0]).toMatchObject({ symbol: "AAPL", assetType: "equity" });
-    expect(snapshot.watchlistQuotes[0]).not.toHaveProperty("sparkline");
-    expect(snapshot.portfolioQuotes[0]).not.toHaveProperty("sparkline");
     db.close();
   });
 

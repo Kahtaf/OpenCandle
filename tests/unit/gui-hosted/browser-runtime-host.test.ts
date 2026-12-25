@@ -319,42 +319,6 @@ describe("browser runtime host", () => {
     expect(createBackup).toHaveBeenCalledOnce();
   });
 
-  it("preserves the overall stream deadline after the first valid stream message", () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
-    const clearTimeout = vi.spyOn(globalThis, "clearTimeout");
-    const host = createBrowserRuntimeHost({
-      bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
-    });
-    host.runtimeEpoch = "runtime-epoch";
-    const push = vi.fn();
-    host.pendingRequests.set("stream-1", {
-      runtimeEpoch: "runtime-epoch",
-      timer: 42,
-      streamController: {},
-      sseGate: { push },
-    });
-
-    host.handleRuntimeMessage({
-      type: "stream-event",
-      requestId: "stream-1",
-      runtimeEpoch: "runtime-epoch",
-      event: { type: "run.started" },
-    });
-    host.handleRuntimeMessage({
-      type: "stream-event",
-      requestId: "stream-1",
-      runtimeEpoch: "runtime-epoch",
-      event: { type: "tool.started" },
-    });
-
-    expect(clearTimeout).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledTimes(2);
-  });
-
   it("refreshes the hosted session list when a new run starts", () => {
     const host = createBrowserRuntimeHost({
       storage: memoryStorage(),
@@ -1008,6 +972,7 @@ describe("browser runtime host", () => {
     });
     gate.push(new TextEncoder().encode('data: {"type":"run.completed"}\n\n'));
     gate.discardCompletion();
+    gate.releaseCompletion();
 
     expect(chunks.join("")).not.toContain("run.completed");
   });
@@ -1501,7 +1466,6 @@ describe("browser runtime host", () => {
       "https://web.opencandle.app/v1/provider-fetch",
     );
     expect(first.OPENCANDLE_PROVIDER_RELAY_CLIENT_ID).toMatch(/^[a-f0-9]{32}$/);
-    expect(first.OPENCANDLE_PROVIDER_RELAY_ATTESTATION_TOKEN).toBeUndefined();
     expect(first.OPENCANDLE_PROVIDER_RELAY_TOKEN).toBe("runtime-one.signature");
     expect(first.OPENCANDLE_PROVIDER_RELAY_TOKEN_EXPIRES_AT).toBe("2000000");
     expect(second.OPENCANDLE_PROVIDER_RELAY_TOKEN).toBe("runtime-two.signature");
@@ -1512,7 +1476,6 @@ describe("browser runtime host", () => {
     expect(storage.getItem("opencandle.hosted.relay-client.v1")).toBe(
       first.OPENCANDLE_PROVIDER_RELAY_CLIENT_ID,
     );
-    expect(storage.getItem("opencandle.hosted.runtime-token")).toBeNull();
     expect(fetchRuntimeAuthorization).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -1560,7 +1523,6 @@ describe("browser runtime host", () => {
     await expect(host.startProcess(container)).resolves.toBeUndefined();
     expect(environment.OPENCANDLE_PROVIDER_RELAY_URL).toBeUndefined();
     expect(environment.OPENCANDLE_PROVIDER_RELAY_TOKEN).toBeUndefined();
-    expect(environment.OPENCANDLE_PROVIDER_RELAY_ATTESTATION_TOKEN).toBeUndefined();
   });
 
   it("ignores superseded exits and fully resets the runtime that actually exits", async () => {

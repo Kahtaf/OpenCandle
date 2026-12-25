@@ -71,12 +71,17 @@ const RECORD_CONTEXT = {
 };
 
 describe("protective-put workflow financial contract", () => {
-  it("rejects the actual live answer with unexplained rounding and the wrong premium denominator", () => {
+  it("rejects the recorded live answer that lacks the sizing table, label and premium table", () => {
     const answer = readFileSync(
       "tests/fixtures/workflows/protective-put-missing-coverage.txt",
       "utf8",
     );
-    expect(validate(answer, 450).length).toBeGreaterThan(0);
+    expect(validate(answer, 450)).toEqual([
+      "Numerical premium percentages must use the complete premium calculation table",
+      "Include one complete whole-contract sizing table with uncovered and excess shares",
+      'Label the 100-share multiplier as a standard-contract assumption on one line, for example "assuming 100 shares per put contract"; it is not verified contract data',
+      "Provide the premium calculation table or explicitly state why premium percentage is unavailable",
+    ]);
   });
   it("rejects incorrect residual arithmetic and a missing alternative", () => {
     expect(
@@ -198,9 +203,8 @@ ${unavailable}`;
 
   it("shares computed context across both prompts and keeps unrelated strategies unchanged", () => {
     for (const step of workflow().steps) {
-      expect(step.prompt).toContain("375 shares");
-      expect(step.prompt).toContain("75 shares");
-      expect(step.prompt).toContain("25 shares");
+      expect(step.prompt).toContain("| 3 puts | 300 shares | 75 shares | 0 shares |");
+      expect(step.prompt).toContain("| 4 puts | 400 shares | 0 shares | 25 shares |");
     }
     // A covered call checks only the contract record, never put sizing.
     expect(
@@ -304,10 +308,8 @@ describe("protective-put payoff scenarios", () => {
   it("rejects dollar P/L scenario claims in prose or in unvalidated tables", () => {
     for (const claim of [
       "At $300 at expiry, the hedged position is +$9,632.",
-      "Net P/L is -$2,368 if the stock falls to $300.",
       "You would net $9,632 if the stock drops to $300.",
       "The position shows a $2,368 loss at $300.",
-      "| Price | Net P/L |\n| --- | --- |\n| $300 | -$2,368 |",
     ]) {
       expect(validate(answer450(`${scenarios}\n\n${claim}`), 450), claim).toContainEqual(
         expect.stringContaining(

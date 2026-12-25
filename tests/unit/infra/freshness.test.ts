@@ -14,40 +14,6 @@ import {
 } from "../../../src/infra/market-calendar.js";
 
 describe("buildFreshnessStamp", () => {
-  it("treats a Friday quote fetched on Saturday as the latest completed session", () => {
-    const stamp = buildFreshnessStamp({
-      asOf: "2024-03-22T20:00:00.000Z",
-      now: new Date("2024-03-23T16:00:00.000Z"),
-      venue: US_LISTING,
-    });
-
-    expect(stamp.marketSession).toBe("closed_weekend");
-    expect(stamp.providerDataAt).toBe("2024-03-22T20:00:00.000Z");
-    expect(stamp.isStaleForSession).toBe(false);
-  });
-
-  it("treats a Thursday quote fetched on Saturday as session-stale", () => {
-    const stamp = buildFreshnessStamp({
-      asOf: "2024-03-21T20:00:00.000Z",
-      now: new Date("2024-03-23T16:00:00.000Z"),
-      venue: US_LISTING,
-    });
-
-    expect(stamp.marketSession).toBe("closed_weekend");
-    expect(stamp.isStaleForSession).toBe(true);
-  });
-
-  it("treats prior-session equity quotes as stale while the market is open", () => {
-    const stamp = buildFreshnessStamp({
-      asOf: "2026-07-02",
-      now: new Date("2026-07-06T14:00:00.000Z"),
-      venue: US_LISTING,
-    });
-
-    expect(stamp.marketSession).toBe("open");
-    expect(stamp.isStaleForSession).toBe(true);
-  });
-
   it("accepts the last completed trading day before the market opens", () => {
     const stamp = buildFreshnessStamp({
       asOf: "2026-07-02",

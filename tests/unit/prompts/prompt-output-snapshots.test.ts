@@ -234,6 +234,17 @@ describe("prompt output snapshots", () => {
         .build(),
     };
 
-    expect(contexts).toMatchSnapshot();
+    // One assembly is pinned in full. In the others, a section identical to one
+    // of its sections is reduced to its first line.
+    const sections = (prompt: string) => prompt.split(/\n\n(?=## )/);
+    const full = new Set(sections(contexts.workflowDispatch));
+    const differences = (prompt: string) =>
+      sections(prompt).map((section) => (full.has(section) ? section.split("\n")[0] : section));
+
+    expect({
+      workflowDispatch: contexts.workflowDispatch,
+      clarification: differences(contexts.clarification),
+      passThrough: differences(contexts.passThrough),
+    }).toMatchSnapshot();
   });
 });

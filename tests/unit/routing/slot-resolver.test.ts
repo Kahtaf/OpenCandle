@@ -6,19 +6,25 @@ import {
 import type { ExtractedEntities } from "../../../src/routing/types.js";
 
 describe("resolvePortfolioSlots", () => {
-  it("uses user-provided position count and concentration cap", () => {
+  it("keeps user-provided position count, concentration cap, horizon and asset scope", () => {
     const result = resolvePortfolioSlots({
       symbols: [],
       budget: 100_000,
       assetScope: "stocks_only",
       positionCount: 8,
       maxSinglePositionPct: 15,
+      timeHorizon: "short",
     });
 
     expect(result.resolved.positionCount).toBe(8);
     expect(result.resolved.maxSinglePositionPct).toBe(15);
     expect(result.sources.positionCount).toBe("user");
     expect(result.sources.maxSinglePositionPct).toBe("user");
+    expect(result.resolved.timeHorizon).toBe("short");
+    expect(result.sources.timeHorizon).toBe("user");
+    expect(result.resolved.assetScope).toBe("stocks_only");
+    expect(result.sources.assetScope).toBe("user");
+    expect(result.defaultsUsed).toEqual(["riskProfile"]);
   });
   it("keeps a user-stated stock/bond split as a user-specified slot", () => {
     const result = resolvePortfolioSlots({
@@ -88,6 +94,13 @@ describe("resolvePortfolioSlots", () => {
     expect(result.sources.positionCount).toBe("default");
     expect(result.resolved.maxSinglePositionPct).toBe(20);
     expect(result.sources.maxSinglePositionPct).toBe("default");
+    expect(result.defaultsUsed).toEqual([
+      "riskProfile",
+      "timeHorizon",
+      "assetScope",
+      "positionCount",
+      "maxSinglePositionPct",
+    ]);
   });
 
   it("uses risk profile from preferences over default", () => {
@@ -120,47 +133,6 @@ describe("resolvePortfolioSlots", () => {
     const result = resolvePortfolioSlots(entities);
 
     expect(result.missingRequired).toContain("budget");
-  });
-
-  it("tracks which defaults were used", () => {
-    const entities: ExtractedEntities = {
-      symbols: [],
-      budget: 10_000,
-    };
-    const result = resolvePortfolioSlots(entities);
-
-    expect(result.defaultsUsed).toContain("riskProfile");
-    expect(result.defaultsUsed).toContain("timeHorizon");
-    expect(result.defaultsUsed).toContain("assetScope");
-    expect(result.defaultsUsed).toContain("positionCount");
-    expect(result.defaultsUsed).toContain("maxSinglePositionPct");
-    expect(result.defaultsUsed).not.toContain("budget");
-  });
-
-  it("uses time horizon from entities", () => {
-    const entities: ExtractedEntities = {
-      symbols: [],
-      budget: 10_000,
-      timeHorizon: "short",
-    };
-    const result = resolvePortfolioSlots(entities);
-
-    expect(result.resolved.timeHorizon).toBe("short");
-    expect(result.sources.timeHorizon).toBe("user");
-    expect(result.defaultsUsed).not.toContain("timeHorizon");
-  });
-
-  it("uses asset scope from entities", () => {
-    const entities: ExtractedEntities = {
-      symbols: [],
-      budget: 25_000,
-      assetScope: "etf_focused",
-    };
-    const result = resolvePortfolioSlots(entities);
-
-    expect(result.resolved.assetScope).toBe("etf_focused");
-    expect(result.sources.assetScope).toBe("user");
-    expect(result.defaultsUsed).not.toContain("assetScope");
   });
 });
 

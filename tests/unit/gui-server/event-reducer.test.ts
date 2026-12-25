@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEvent, ToolOutput } from "../../../gui/shared/chat-events.js";
-import { createChatRenderState } from "../../../gui/shared/chat-events.js";
-import { applyChatEvent, reduceChatEvents } from "../../../gui/shared/event-reducer.js";
+import { reduceChatEvents } from "../../../gui/shared/event-reducer.js";
 
 describe("chat event reducer", () => {
   it("rebuilds the same state from out-of-order historical events", () => {
@@ -177,24 +176,6 @@ describe("chat event reducer", () => {
     });
   });
 
-  it("records sequence gaps during live application", () => {
-    let state = createChatRenderState();
-    state = applyChatEvent(state, {
-      type: "message.created",
-      messageId: "m1",
-      role: "assistant",
-      seq: 1,
-    });
-    state = applyChatEvent(state, {
-      type: "message.delta",
-      messageId: "m1",
-      text: "after gap",
-      seq: 3,
-    });
-
-    expect(state.gaps).toEqual([{ expected: 2, received: 3 }]);
-  });
-
   it("tracks streaming thinking text for an active run", () => {
     const state = reduceChatEvents([
       { type: "run.started", runId: "r1", sessionId: "s1", seq: 1 },
@@ -244,24 +225,3 @@ function optionsOutput(): ToolOutput {
     details: { symbol: "NVDA", expirations: [{ date: "2026-06-19", calls: [], puts: [] }] },
   };
 }
-
-describe("custom message details reduction", () => {
-  it("keeps custom.message details on the rendered message for per-entry actions", () => {
-    const state = reduceChatEvents([
-      {
-        type: "custom.message",
-        sessionId: "s1",
-        messageId: "cm1",
-        customType: "opencandle-model-run-failed",
-        content: [{ type: "text", text: "Chat could not authenticate the configured model key." }],
-        details: { source: "gui", reason: "model_auth", prompt: "quote NVDA" },
-        seq: 1,
-      },
-    ]);
-
-    expect(state.messages[0]).toMatchObject({
-      customType: "opencandle-model-run-failed",
-      details: { prompt: "quote NVDA" },
-    });
-  });
-});

@@ -16,7 +16,6 @@ import {
   isAlertDraftValid,
   MarketStatePage,
   nextComboboxActiveIndex,
-  nextStateTabIndex,
   normalizeExactHostedSymbol,
   PendingSubmitButton,
   PortfolioCreateForm,
@@ -28,6 +27,7 @@ import {
 import { PortfolioPage } from "../../../gui/web/src/features/market-state/PortfolioPage.jsx";
 import { ReportsPage } from "../../../gui/web/src/features/market-state/ReportsPage.jsx";
 import { WatchlistPage } from "../../../gui/web/src/features/market-state/WatchlistPage.jsx";
+import { getMarketStateStore } from "../../../gui/web/src/hooks/useMarketState.jsx";
 import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
 
 vi.mock("vaul", async () => {
@@ -60,6 +60,28 @@ vi.mock("vaul", async () => {
     },
   };
 });
+
+// A static render never leaves the loading state, which disables the header
+// actions for every role, so load the shared store first.
+function renderLoadedPage(domain: string, role: string) {
+  const transport = { kind: "loopback" } as never;
+  getMarketStateStore(transport).update({ loading: false });
+  return renderToStaticMarkup(
+    React.createElement(
+      RuntimeTransportProvider,
+      { transport },
+      React.createElement(MarketStatePage, { domain, role, navigate: () => undefined }),
+    ),
+  );
+}
+
+function expectDisabledButtons(html: string, label: string) {
+  const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].filter(
+    ([, , body]) => body.includes(label),
+  );
+  expect(buttons.length).toBeGreaterThan(0);
+  for (const [, attributes] of buttons) expect(attributes).toContain('disabled=""');
+}
 
 describe("MarketStatePage rendering", () => {
   it("offers reporting currency on creation and explicit existing portfolio editing", () => {
@@ -241,21 +263,16 @@ describe("MarketStatePage rendering", () => {
 
     expect(html).toContain("Apple Inc. quote name");
     // Chart-first trend cell: no column label, no caption, just the chart.
-    expect(html).not.toContain("24 hr sparkline");
     expect(html).toContain(">Trend</span>");
     expect(html).toContain('data-slot="market-sparkline"');
     expect(html).not.toContain("<img");
     expect(html).not.toMatch(/ticker\s*line/i);
     expect(html).toContain('data-state="loading"');
-    expect(html).toContain("animate-pulse");
     expect(html).toContain('data-slot="mobile-watchlist-row"');
     expect(html).toContain('data-slot="watchlist-inspector-sheet"');
-    expect(html).not.toContain("ticker-line.com");
-    expect(html).not.toContain("ticker-line.dev");
     expect(html).toContain("Price");
     expect(html).toContain("Change");
     expect(html).toContain("Volume");
-    expect(html).not.toContain("Signals");
     expect(html).not.toContain("No alerts");
     expect(html).toContain('data-slot="watchlist-alert-chip"');
     expect(html).toContain('aria-label="1 active alert for AAPL"');
@@ -274,11 +291,9 @@ describe("MarketStatePage rendering", () => {
     expect(html).toContain("52-week range");
     expect(html).toContain("Create alert");
     expect(html).toContain('aria-label="Actions for AAPL"');
-    expect(html).toContain("bg-brand text-brand-foreground");
     // Removal is a quiet secondary that opens the existing confirm dialog.
     expect(html).toContain('data-slot="inspector-remove"');
     expect(html).toContain("Remove from watchlist");
-    expect(html).not.toContain("border-destructive/40 bg-destructive/10 text-foreground");
   });
 
   it("marks no watchlist row as selected while the detail rail is not on screen", () => {
@@ -413,7 +428,6 @@ describe("MarketStatePage rendering", () => {
     );
 
     expect(html.match(/href="\/symbol\/%5EGSPC"/g)).toHaveLength(2);
-    expect(html).toContain("focus-visible:ring-2");
     expect(html).toContain('aria-label="Expand ^GSPC lots"');
   });
 
@@ -537,12 +551,9 @@ describe("MarketStatePage rendering", () => {
     expect(html.indexOf("Market value")).toBeLessThan(html.indexOf("Holdings"));
     expect(html).toContain('data-slot="portfolio-summary"');
     expect(html).toContain('data-slot="portfolio-summary-stats"');
-    expect(html).not.toContain("Portfolio value");
-    expect(html).not.toContain("All time");
     // Today's change is stated in currency, not as a bare percent.
     expect(html).toContain("+$0.95");
     expect(html).toContain("+0.2%");
-    expect(html).not.toContain("today ·");
     // Allocation sits beside the totals it explains, not buried under the table.
     expect(html).toContain('data-slot="allocation-donut-loading"');
     expect(html.indexOf('data-slot="allocation-donut-loading"')).toBeLessThan(
@@ -573,7 +584,6 @@ describe("MarketStatePage rendering", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toMatch(/ticker\s*line/i);
     expect(html).toContain('data-state="loading"');
-    expect(html).not.toContain("ticker-line.dev");
     expect(html).toContain('data-slot="avg-cost-basis"');
     expect(html).toContain('data-slot="mobile-portfolio-holding"');
     expect(html).toContain("Apple Inc. quote name");
@@ -682,15 +692,6 @@ describe("MarketStatePage rendering", () => {
     expect(html).not.toContain("$1,686.40");
   });
 
-  it("moves StateTabs with arrow keys using roving tabindex", () => {
-    expect(nextStateTabIndex(0, 3, "ArrowRight")).toBe(1);
-    expect(nextStateTabIndex(2, 3, "ArrowRight")).toBe(0);
-    expect(nextStateTabIndex(0, 3, "ArrowLeft")).toBe(2);
-    expect(nextStateTabIndex(1, 3, "Home")).toBe(0);
-    expect(nextStateTabIndex(1, 3, "End")).toBe(2);
-    expect(nextStateTabIndex(1, 3, "Enter")).toBe(1);
-  });
-
   it("autofills new holding quantity, average cost, and currency from selected quote data", () => {
     expect(
       getHoldingAutofillValues({
@@ -734,22 +735,6 @@ describe("MarketStatePage rendering", () => {
     ).toEqual({ shares: "25", avg_cost: "40", currency: "CAD" });
   });
 
-  it("renders a portfolio skeleton before the first state response", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(MarketStatePage, {
-        domain: "portfolios",
-        role: "writer",
-        send: () => false,
-        navigate: () => undefined,
-        setToast: () => undefined,
-      }),
-    );
-
-    expect(html).toContain('data-slot="portfolio-skeleton"');
-    expect(html).not.toContain("No holdings yet");
-    expect(html).not.toContain("Skip For Now");
-  });
-
   it("renders named watchlists as tabs with a new-watchlist action", () => {
     const html = renderToStaticMarkup(
       React.createElement(MarketStatePage, {
@@ -781,6 +766,8 @@ describe("MarketStatePage rendering", () => {
       }),
     );
 
+    expect(html).toContain('data-slot="portfolio-skeleton"');
+    expect(html).not.toContain("No holdings yet");
     expect(html).toContain("New Portfolio");
     expect(html).toContain('role="tablist"');
     expect(html).toContain('role="tab"');
@@ -1063,36 +1050,19 @@ describe("MarketStatePage rendering", () => {
   });
 
   it("keeps reconnecting market-state pages readable while disabling mutation actions", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(MarketStatePage, {
-        domain: "alerts",
-        role: "follower",
-        send: () => false,
-        navigate: () => undefined,
-        setToast: () => undefined,
-      }),
-    );
+    const html = renderLoadedPage("alerts", "follower");
 
     expect(html).toContain("Saved-state changes are unavailable");
-    expect(html).toContain("Create alert");
-    expect(html).toContain("Check alerts");
-    expect(html).toContain("disabled");
+    expectDisabledButtons(html, "Create alert");
+    expectDisabledButtons(html, "Check alerts");
   });
 
   it("keeps connecting and disconnected market-state mutations unavailable", () => {
     for (const role of ["connecting", "disconnected"]) {
-      const html = renderToStaticMarkup(
-        React.createElement(MarketStatePage, {
-          domain: "watchlists",
-          role,
-          send: () => false,
-          navigate: () => undefined,
-          setToast: () => undefined,
-        }),
-      );
+      const html = renderLoadedPage("watchlists", role);
 
       expect(html).toContain("Saved-state changes");
-      expect(html).toContain("disabled");
+      expectDisabledButtons(html, "Add ticker");
     }
   });
 

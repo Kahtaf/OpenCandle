@@ -58,6 +58,9 @@ describe("schema-derived catalog forms", () => {
     const symbols = correlation.find((field) => field.name === "symbols");
     expect(symbols?.kind).toBe("symbols");
     expect(symbols?.required).toBe(true);
+
+    const watchlist = fieldsForTool(toolByName("manage_watchlist"));
+    expect(watchlist.find((field) => field.name === "watchlist_name")?.kind).toBe("text");
   });
 
   it("maps numeric params to bounded number inputs", () => {
@@ -79,15 +82,6 @@ describe("schema-derived catalog forms", () => {
     expect(discountRate?.kind).toBe("percent");
     expect(terminalGrowth?.kind).toBe("percent");
     expect(projectionYears?.kind).toBe("number-chips");
-  });
-
-  it("maps watchlist tool params to text inputs", () => {
-    const fields = fieldsForTool(toolByName("manage_watchlist"));
-    const symbol = fields.find((field) => field.name === "symbol");
-    const watchlistName = fields.find((field) => field.name === "watchlist_name");
-
-    expect(symbol?.kind).toBe("symbol");
-    expect(watchlistName?.kind).toBe("text");
   });
 
   it("coerces csv text fields into string arrays and json fields into values", () => {

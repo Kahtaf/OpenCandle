@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MemoryManager } from "../../../src/memory/manager.js";
 import { buildPreferencesSnapshot } from "../../../src/memory/preferences-view.js";
-import { buildMemoryContext } from "../../../src/memory/retrieval.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
 import { MemoryStorage } from "../../../src/memory/storage.js";
 import {
@@ -102,11 +102,13 @@ describe("preference transparency accessors", () => {
         key: "time_horizon",
         valueJson: JSON.stringify("1y_plus"),
       });
-      expect(buildMemoryContext(storage)).toContain("risk_profile");
+      expect(new MemoryManager(storage).buildContext("portfolio_builder")).toContain(
+        "risk_profile",
+      );
 
       storage.deletePreference("global", "risk_profile");
 
-      const context = buildMemoryContext(storage);
+      const context = new MemoryManager(storage).buildContext("portfolio_builder");
       expect(context).not.toContain("risk_profile");
       expect(context).toContain("time_horizon");
       expect(storage.getWorkflowPreferences().riskProfile).toBeUndefined();

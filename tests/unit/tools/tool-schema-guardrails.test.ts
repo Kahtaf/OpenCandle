@@ -27,21 +27,12 @@ describe("tool schema guardrails", () => {
       Value.Check(correlationTool.parameters, { symbols: ["AAPL", "MSFT"], period: "1w" }),
     ).toBe(false);
     expect(
-      Value.Check(correlationTool.parameters, { symbols: ["AAPL", "MSFT"], period: "2y" }),
+      Value.Check(correlationTool.parameters, { symbols: ["AAPL", "MSFT"], period: "5y" }),
     ).toBe(true);
-    expect(Value.Check(riskAnalysisTool.parameters, { symbol: "AAPL", period: "max" })).toBe(false);
-    expect(Value.Check(riskAnalysisTool.parameters, { symbol: "AAPL", period: "6mo" })).toBe(true);
-    expect(Value.Check(riskAnalysisTool.parameters, { symbol: "AAPL", period: "5y" })).toBe(true);
-    expect(Value.Check(riskAnalysisTool.parameters, { symbol: "AAPL", period: "10y" })).toBe(false);
     expect(Value.Check(riskAnalysisTool.parameters, { symbol: "AAPL", period: "5 years" })).toBe(
       false,
     );
-    expect(
-      Value.Check(correlationTool.parameters, { symbols: ["AAPL", "MSFT"], period: "5y" }),
-    ).toBe(true);
-    expect(
-      Value.Check(correlationTool.parameters, { symbols: ["AAPL", "MSFT"], period: "10y" }),
-    ).toBe(false);
+    expect(Value.Check(riskAnalysisTool.parameters, { symbol: "AAPL", period: "5y" })).toBe(true);
     expect(
       Value.Check(backtestTool.parameters, {
         symbol: "AAPL",

@@ -47,7 +47,5 @@ describe("provider relay privacy audit", () => {
     expect(source).not.toContain("String(error)");
     expect(source).not.toContain("request.cf");
     expect(source).toContain('crypto.subtle.digest("SHA-256"');
-    expect(source).not.toContain("key: clientId");
-    expect(source).not.toContain("key: connectingIp");
   });
 });

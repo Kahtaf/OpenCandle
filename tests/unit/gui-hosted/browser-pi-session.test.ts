@@ -119,13 +119,6 @@ describe("BrowserPiSession model history", () => {
       credentials: { anthropic: "anthropic-key" },
       toolDefinitions: [],
     });
-    expect((anthropic as any).session).toEqual(
-      expect.objectContaining({
-        compact: expect.any(Function),
-        setModel: expect.any(Function),
-        setThinkingLevel: expect.any(Function),
-      }),
-    );
     anthropic.dispose();
     database.close();
 

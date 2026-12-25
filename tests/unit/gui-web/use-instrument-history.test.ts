@@ -144,23 +144,4 @@ describe("useInstrumentHistory", () => {
 
     expect(latestResult).toEqual({ snapshot: oneYearBody, loading: false, error: null });
   });
-
-  it("passes stale and dataAsOf through on the snapshot", async () => {
-    const body = {
-      symbol: "AAPL",
-      range: "1D",
-      stale: true,
-      dataAsOf: "2026-07-15",
-      bars: [],
-    };
-    globalThis.fetch = vi.fn().mockResolvedValue(response(body));
-
-    await renderProbe("AAPL", "1D");
-
-    expect(latestResult?.snapshot).toBe(body);
-    expect(latestResult?.snapshot).toMatchObject({
-      stale: true,
-      dataAsOf: "2026-07-15",
-    });
-  });
 });

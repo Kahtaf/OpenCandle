@@ -220,7 +220,6 @@ function isTitleRequest(request: ModelChatRequest): boolean {
 }
 
 interface WorkflowEntrySummary {
-  customTypes: string[];
   workflow: string | undefined;
   completeStatus: string | undefined;
   validationFailedSteps: string[];
@@ -229,7 +228,6 @@ interface WorkflowEntrySummary {
 function summarizeWorkflow(
   entries: Array<{ customType: string; data: unknown }>,
 ): WorkflowEntrySummary {
-  const customTypes = entries.map((entry) => entry.customType);
   const workflowEntry = entries.find((entry) => entry.customType === "opencandle-workflow");
   const completeEntry = [...entries]
     .reverse()
@@ -240,7 +238,6 @@ function summarizeWorkflow(
     .filter((data) => data.eventType === "output_validation_failed")
     .map((data) => String(data.stepType));
   return {
-    customTypes,
     workflow: (workflowEntry?.data as { workflow?: string } | undefined)?.workflow,
     completeStatus: (completeEntry?.data as { status?: string } | undefined)?.status,
     validationFailedSteps,

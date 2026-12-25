@@ -717,12 +717,6 @@ describe("buildReleaseSummary", () => {
       (summary: any) => {
         summary.cases[0].status = "skipped";
       },
-      (summary: any) => {
-        summary.totals.passed = 0;
-        summary.totals.failed = 0;
-        summary.totals.total = 0;
-        summary.cases = [];
-      },
     ]) {
       const repo = makeCandidate();
       seedGate(repo);
@@ -922,13 +916,16 @@ describe("buildReleaseSummary", () => {
 
   it("fails closed on malformed JSON instead of throwing", () => {
     const repo = makeCandidate();
+    seedGate(repo);
     write(repo.root, "validation-output/gates/broken.json", "{not json");
     seedProvider(repo);
     seedEvals(repo);
     seedPackage(repo);
 
-    expect(() => build(repo)).not.toThrow();
-    expect(build(repo).ok).toBe(false);
+    const result = build(repo);
+
+    expect(result.ok).toBe(false);
+    expect(result.errors.join("\n")).toMatch(/broken\.json is missing or unreadable/);
   });
 
   it("fails closed when the checked-in gate policy is missing", () => {

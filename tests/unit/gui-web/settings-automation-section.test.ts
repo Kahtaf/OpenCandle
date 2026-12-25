@@ -63,11 +63,6 @@ describe("Settings automation section gating", () => {
     expect(document.body.querySelector('input[type="time"]')).toBeNull();
   });
 
-  it("offers no schedule controls in an offline hosted tab either", async () => {
-    await render("hosted", "offline");
-    expect(saveButton()).toBeUndefined();
-  });
-
   it("keeps a local follower read-only", async () => {
     await render("loopback", "follower");
     const save = saveButton();

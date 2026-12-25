@@ -35,49 +35,6 @@ import { useSessionJourney } from "../support/gui-journey/session-journey.js";
 describe("GUI session journey: chats beside a held run", () => {
   const journey = useSessionJourney();
 
-  it("passive reload does not cancel; the held run completes normally", async () => {
-    const page = journey.harness.page;
-    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
-
-    // Establish an active run that has already produced the real tool result and
-    // is mid native answer stream, then passively disconnect. This is the
-    // preserved behavior: only explicit Stop cancels.
-    await startNewSession(page);
-    // Capture the hold baseline before submitting: the request can reach the
-    // gate during the submit round-trip, so a post-submit baseline would wait
-    // for a second request that never arrives.
-    const waitCountBefore = journey.answerHold.waitCount;
-    await submitPrompt(page, STREAM_HOLD_PROMPT);
-    const runSessionId = sessionIdFromUrl(page);
-    await expectVisible(page.getByRole("button", { name: "Stop response" }), 30_000);
-    await waitForCondition(() => journey.answerHold.waitCount > waitCountBefore, 10_000);
-    const heldSettlement = heldModelSettlement(
-      journey.harness,
-      "Stream the NVDA answer",
-      "native_answer",
-    );
-    expect(heldSettlement).toBeDefined();
-
-    // Passive disconnect: full page navigation away without pressing Stop.
-    // This is intentionally NOT a cancel; the server-side run must keep going.
-    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
-
-    journey.answerHold.release();
-    // The held upstream request completes normally and the run finishes,
-    // persisting the completed answer. This guards a regression that was fixed
-    // when GUI cancellation became durable: a passive disconnect used to abort
-    // the run at the application layer, persisting the native assistant message
-    // with stopReason "aborted" and only the first streamed half. The provider
-    // HTTP itself completes; only explicit Stop is supposed to cancel.
-    expect(await settlesWithin(heldSettlement!.completed, 10_000)).toBe(true);
-    const completed = await waitFor(
-      () => hasCompletedNvdaAnswer(journey.harness.readSessionEntries(runSessionId)),
-      15_000,
-    );
-    expect(completed).toBe(true);
-    expect(hasCompletedNvdaAnswer(journey.harness.readSessionEntries(runSessionId))).toBe(true);
-  }, 120_000);
-
   it("New chat during a held run starts a second session that completes while the first keeps streaming", async () => {
     const page = journey.harness.page;
     const snapshotRuns = watchSessionSnapshotRuns(page);
@@ -228,6 +185,9 @@ describe("GUI session journey: chats beside a held run", () => {
       expect(sessionIdFromUrl(page)).toBe(sessionB);
       expect(hasCompletedNvdaAnswer(journey.harness.readSessionEntries(sessionA))).toBe(false);
 
+      // The page load above is a passive disconnect, which must not cancel A's
+      // run (only explicit Stop does). It once aborted the run and persisted
+      // only the first streamed half.
       journey.answerHold.release();
       expect(await settlesWithin(heldSettlement!.completed, 10_000)).toBe(true);
       expect(

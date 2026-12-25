@@ -70,12 +70,12 @@ describe("SentimentStore", () => {
 
   describe("search", () => {
     it("returns BM25-ranked results", () => {
-      const rec1 = makeRecord({ text: "AAPL earnings very bullish on AAPL" });
-      const rec2 = makeRecord({ text: "random text with no ticker mentions" });
-      store.insert([rec1, rec2]);
+      // The weaker match goes in first, so insertion order cannot pass for ranking.
+      const weak = makeRecord({ text: "random text with no ticker mentions" });
+      const strong = makeRecord({ text: "AAPL earnings very bullish on AAPL" });
+      store.insert([weak, strong]);
       const results = store.search("AAPL");
-      expect(results.length).toBeGreaterThanOrEqual(1);
-      expect(results[0].text).toContain("AAPL");
+      expect(results.map((r) => r.text)).toEqual([strong.text, weak.text]);
     });
 
     it("filters by source", () => {
@@ -84,7 +84,7 @@ describe("SentimentStore", () => {
         makeRecord({ source: "reddit", text: "NVDA sentiment very bullish" }),
       ]);
       const results = store.search("NVDA", { source: "reddit" });
-      expect(results.every((r) => r.source === "reddit")).toBe(true);
+      expect(results.map((r) => r.source)).toEqual(["reddit"]);
     });
 
     it("filters by time range", () => {
