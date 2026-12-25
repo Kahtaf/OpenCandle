@@ -315,7 +315,8 @@ async function runLlmSetup(
 ): Promise<SetupResult> {
   while (true) {
     const requirement = getLlmSetupRequirement(ctx);
-    if (requirement === "ready") {
+    // /setup reconfigures a working model, so only startup stops here.
+    if (requirement === "ready" && mode === "startup") {
       return "ready";
     }
 
@@ -337,7 +338,9 @@ async function runLlmSetup(
     }
 
     const choice = await ctx.ui.select(
-      "Welcome to OpenCandle — connect one AI model to start chatting",
+      requirement === "ready"
+        ? "Change the OpenCandle AI model connection"
+        : "Welcome to OpenCandle — connect one AI model to start chatting",
       ["Sign in with browser", "Paste API key", "Exit setup"],
     );
 

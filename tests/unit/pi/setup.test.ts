@@ -444,4 +444,46 @@ describe("OpenCandle setup", () => {
       expect(select).not.toHaveBeenCalledWith("Choose a model", expect.anything());
     });
   });
+
+  describe("/setup with a working model", () => {
+    async function reconfigure(ui: ReturnType<typeof createUi>) {
+      const { credentials, modelRuntime, modelRegistry } = await createTestModelRuntime({
+        google: { type: "api_key", key: "old-key" },
+      });
+      guardModelRuntimeApiKeyLogins(modelRuntime);
+      const model = modelRegistry.getAvailable().find((m) => m.provider === "google");
+      const setModel = vi.fn().mockResolvedValue(true);
+      const shutdown = vi.fn();
+      const result = await runOpenCandleSetup(
+        { setModel } as any,
+        { hasUI: true, ui, modelRegistry, model, shutdown } as any,
+        { mode: "manual" },
+        modelRuntime,
+      );
+      return { result, credentials, setModel, shutdown };
+    }
+
+    it("lets the user connect a different provider", async () => {
+      const ui = createUi();
+      ui.select.mockResolvedValueOnce("Paste API key").mockResolvedValueOnce("Anthropic API");
+      ui.input.mockResolvedValueOnce("sk-ant-new");
+
+      const { result, credentials, setModel } = await reconfigure(ui);
+
+      expect(result).toBe("ready");
+      expect(await credentials.read("anthropic")).toEqual({ type: "api_key", key: "sk-ant-new" });
+      expect(setModel.mock.calls[0]?.[0].provider).toBe("anthropic");
+    });
+
+    it("reports cancelled, not complete, when the user exits without changes", async () => {
+      const ui = createUi();
+      ui.select.mockResolvedValueOnce("Exit setup");
+
+      const { result, setModel, shutdown } = await reconfigure(ui);
+
+      expect(result).toBe("cancelled");
+      expect(setModel).not.toHaveBeenCalled();
+      expect(shutdown).not.toHaveBeenCalled();
+    });
+  });
 });
