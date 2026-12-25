@@ -44,6 +44,31 @@ describe("preflightSymbols", () => {
     ]);
   });
 
+  // Yahoo's search finds a share class only by its dashed spelling: "BRK.B"
+  // returns options and look-alikes, "BRK-B" returns BRK-B.
+  it("resolves a dotted share class to the dashed symbol Yahoo lists", async () => {
+    const search = vi.fn(async (query: string) =>
+      query === "BRK.B" ? [candidate("BRKC")] : [candidate(query)],
+    );
+    const cache: SymbolValidationCache = new Map();
+
+    const result = await preflightSymbols(["BRK.B", "JPM"], { cache, search });
+
+    expect(result).toEqual({ valid: ["BRK-B", "JPM"], dropped: [] });
+    expect((await preflightSymbols(["BRK.B"], { cache, search })).valid).toEqual(["BRK-B"]);
+  });
+
+  it("counts two spellings of one share class once", async () => {
+    const search = vi.fn(async () => [candidate("BRK-B")]);
+    expect((await preflightSymbols(["BRK.B", "BRK-B"], { search })).valid).toEqual(["BRK-B"]);
+  });
+
+  it("keeps an exchange suffix that is listed with a dot", async () => {
+    const search = vi.fn(async (query: string) => [candidate(query)]);
+    expect((await preflightSymbols(["BP.L"], { search })).valid).toEqual(["BP.L"]);
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
   it("uses a per-turn cache for repeated validations", async () => {
     const cache: SymbolValidationCache = new Map();
     const search = vi.fn(async (query: string) => [candidate(query.toUpperCase())]);
