@@ -1241,4 +1241,18 @@ describe("MarketStatePage rendering", () => {
     expect(refresh).not.toHaveBeenCalled();
     expect(setToast).toHaveBeenCalledWith("Choose a listing.", { destructive: true });
   });
+
+  it("opens the holding form with the lot being edited", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(HoldingForm, {
+        disabled: false,
+        lot: { symbol: "VOD.L", quantity: 12.5, avgCost: 71.2, currency: "GBP" },
+        onSubmit: () => true,
+      }),
+    );
+
+    expect(html).toContain('value="12.5"');
+    expect(html).toContain('value="71.2"');
+    expect(html).toMatch(/<option[^>]*value="GBP"[^>]*selected=""/);
+  });
 });
