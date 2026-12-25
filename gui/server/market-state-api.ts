@@ -367,6 +367,7 @@ export async function getInstrumentQuoteSnapshot(symbol: string): Promise<
       volume: number;
       high: number;
       low: number;
+      previousClose: number;
       week52High: number;
       week52Low: number;
       marketCap: number;
@@ -397,6 +398,7 @@ export async function getInstrumentQuoteSnapshot(symbol: string): Promise<
     volume: quote.volume,
     high: quote.high,
     low: quote.low,
+    previousClose: quote.previousClose,
     week52High: quote.week52High,
     week52Low: quote.week52Low,
     marketCap: quote.marketCap,
@@ -541,6 +543,7 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
       volume: number;
       high: number;
       low: number;
+      previousClose: number;
       week52High: number;
       week52Low: number;
       marketCap: number;
@@ -595,6 +598,7 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
     volume: result.data.volume,
     high: result.data.high,
     low: result.data.low,
+    previousClose: result.data.previousClose,
     week52High: result.data.week52High,
     week52Low: result.data.week52Low,
     marketCap: result.data.marketCap,
