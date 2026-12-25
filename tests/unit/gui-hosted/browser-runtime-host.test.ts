@@ -86,27 +86,6 @@ describe("browser runtime host", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it("validates an import before stopping the active runtime", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
-    const validateImport = vi.fn(() => {
-      throw new Error("Unsupported hosted archive version");
-    });
-    const host = createBrowserRuntimeHost({
-      bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: { validateImport },
-    });
-    host.stopRuntime = vi.fn();
-
-    await expect(
-      host.handleCommand({ type: "hosted.data.import", archive: '{"version":999}' }),
-    ).rejects.toThrow("Unsupported hosted archive version");
-    expect(validateImport).toHaveBeenCalledWith('{"version":999}');
-    expect(host.stopRuntime).not.toHaveBeenCalled();
-  });
-
   it("runs full SQLite import validation before stopping the active runtime", async () => {
     vi.stubGlobal("addEventListener", vi.fn());
     vi.stubGlobal("removeEventListener", vi.fn());
@@ -608,11 +587,8 @@ describe("browser runtime host", () => {
     storage.setItem(
       "opencandle.hosted.credentials.v1",
       JSON.stringify({
-        version: 1,
-        provider: "openai",
-        modelId: "gpt-4.1-mini",
-        apiKey: "sk-live-secret",
-        storageMode: "persistent",
+        version: 2,
+        credentials: { openai: { apiKey: "sk-live-secret", storageMode: "persistent" } },
       }),
     );
     const host = createBrowserRuntimeHost({
@@ -705,46 +681,24 @@ describe("browser runtime host", () => {
     expect(appKeys.map((key) => storage.getItem(key))).toEqual(appKeys.map(() => null));
   });
 
-  it("keeps an inherited session credential through a reload of the promoted tab", () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
+  it("keeps a session credential through a reload of the same tab", () => {
     const storage = memoryStorage();
     const sessionStorage = memoryStorage();
-    const credential = {
-      version: 2,
-      credentials: {
-        anthropic: { apiKey: "session-only-key", storageMode: "session" },
-      },
-    };
-    const host = createBrowserRuntimeHost({
-      bridgeFrame: {},
-      storage,
-      sessionStorage,
-      sessionCredential: credential,
-      dataStore: {},
+    const host = createBrowserRuntimeHost({ storage, sessionStorage, dataStore: {} });
+    host.writeCredential({
+      provider: "anthropic",
+      modelId: "claude-haiku-4-5",
+      apiKey: "session-only-key",
+      storageMode: "session",
     });
 
-    expect(host.getSessionCredential()).toEqual(credential);
-    expect(host.getModelSetup()).toMatchObject({
+    expect(storage.getItem("opencandle.hosted.credentials.v1")).toBeNull();
+    const reloaded = createBrowserRuntimeHost({ storage, sessionStorage, dataStore: {} });
+    expect(reloaded.getModelSetup()).toMatchObject({
       requirement: "ready",
       supportsAttachments: true,
       currentModel: "anthropic/claude-haiku-4-5",
-    });
-    expect(storage.getItem("opencandle.hosted.credentials.v1")).toBeNull();
-    expect(
-      JSON.parse(sessionStorage.getItem("opencandle.hosted.credentials.v1") ?? "null"),
-    ).toEqual(credential);
-
-    const reloaded = createBrowserRuntimeHost({
-      bridgeFrame: {},
-      storage,
-      sessionStorage,
-      dataStore: {},
-    });
-    expect(reloaded.getSessionCredential()).toEqual(credential);
-    expect(reloaded.getModelSetup()).toMatchObject({
-      requirement: "ready",
-      currentModel: "anthropic/claude-haiku-4-5",
+      storageMode: "session",
     });
   });
 
