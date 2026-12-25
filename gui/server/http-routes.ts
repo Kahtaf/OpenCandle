@@ -88,9 +88,9 @@ import {
   acquireWriterLock,
   isCoordinatorOwnerAlive,
   readWriterLock,
-  refreshWriterLock,
   releaseWriterLock,
   shouldBlockFailedCoordinatorAction as shouldBlockFailedCoordinatorLockAction,
+  startWriterLockHeartbeat,
   writerLockScopeForSession,
 } from "./writer-lock.js";
 import { broadcastModelSetupChange, type WsHub } from "./ws-hub.js";
@@ -1028,7 +1028,7 @@ async function streamAcceptedSseChatRun({
         throw new RunSetupRejected("OpenCandle is reconnecting to this session.", 409, "syncing");
       }
       acquiredLockScope = lockScope;
-      lockHeartbeat = setInterval(() => refreshWriterLock(lockScope), 5000);
+      lockHeartbeat = startWriterLockHeartbeat(lockScope);
     }
 
     createdSession = useCurrentSession
