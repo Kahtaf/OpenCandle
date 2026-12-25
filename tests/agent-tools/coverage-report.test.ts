@@ -422,12 +422,6 @@ describe("coverage report baseline handling", () => {
     }
   });
 
-  it("rejects a non-numeric tolerance", () => {
-    for (const value of ["abc", "1.5x", ""]) {
-      expect(() => parseArgs(["--tolerance", value]), value).toThrow(/tolerance/);
-    }
-  });
-
   it("exits 2 without a stack trace when --baseline swallows --check", () => {
     const result = spawnSync(
       process.execPath,

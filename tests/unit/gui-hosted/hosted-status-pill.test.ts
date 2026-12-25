@@ -12,15 +12,6 @@ import { HostedStatusPill } from "../../../gui/hosted/src/hosted-status-pill.jsx
 describe("hosted status pill view", () => {
   const base = { role: "writer", online: true, busy: false, actionError: "" };
 
-  it("shows the preparing message while the runtime boots", () => {
-    expect(
-      hostedStatusPillView(
-        { ...base, phase: "booting", message: "Preparing browser runtime…" },
-        { updateWaiting: false },
-      ),
-    ).toEqual({ kind: "status", text: "Preparing browser runtime…" });
-  });
-
   it("keeps offline and error phases visible while they persist", () => {
     expect(
       hostedStatusPillView(

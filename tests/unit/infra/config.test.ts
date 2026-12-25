@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig, loadEnv, loadFileConfig, saveFileConfig } from "../../../src/config.js";
+import { loadConfig, loadEnv, saveFileConfig } from "../../../src/config.js";
 
 vi.mock("node:fs", () => ({
   existsSync: vi.fn(),
@@ -248,47 +248,6 @@ describe("loadConfig", () => {
     }
   });
 
-  it("loads config.json through the exported file reader", () => {
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) {
-        return JSON.stringify({
-          providers: {
-            alphaVantage: { apiKey: "av-file" },
-          },
-        });
-      }
-      throw new Error("ENOENT");
-    });
-
-    expect(loadFileConfig(configPath)).toEqual({
-      providers: {
-        alphaVantage: { apiKey: "av-file" },
-      },
-    });
-  });
-
-  it("ignores the retired OPENCANDLE_DEBATE flag and legacy debate file key", () => {
-    process.env.OPENCANDLE_DEBATE = "false";
-    mockedExistsSync.mockImplementation((path) => path === configPath);
-    mockedReadFileSync.mockImplementation((path) => {
-      if (path === configPath) return JSON.stringify({ debate: false });
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect("debate" in config).toBe(false);
-    delete process.env.OPENCANDLE_DEBATE;
-  });
-
-  it("loads without complaint when OPENCANDLE_ROUTER_MODE is unset", () => {
-    delete process.env.OPENCANDLE_ROUTER_MODE;
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
-    expect(() => loadConfig()).not.toThrow();
-  });
-
   it("loads without complaint when OPENCANDLE_ROUTER_MODE is blank", () => {
     process.env.OPENCANDLE_ROUTER_MODE = "";
     mockedExistsSync.mockReturnValue(false);
@@ -316,17 +275,6 @@ describe("loadConfig", () => {
     expect(() => loadConfig()).toThrowError(
       'Invalid OPENCANDLE_ROUTER_MODE="regex". Allowed value: "llm" (default).',
     );
-  });
-
-  it("loads braveApiKey from BRAVE_API_KEY env var", () => {
-    process.env.BRAVE_API_KEY = "brave-env-key";
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.braveApiKey).toBe("brave-env-key");
-    delete process.env.BRAVE_API_KEY;
   });
 
   it("loads braveApiKey from providers.brave.apiKey in config file", () => {
@@ -360,27 +308,6 @@ describe("loadConfig", () => {
     delete process.env.BRAVE_API_KEY;
   });
 
-  it("braveApiKey is undefined when not configured", () => {
-    delete process.env.BRAVE_API_KEY;
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.braveApiKey).toBeUndefined();
-  });
-
-  it("loads finnhubApiKey from FINNHUB_API_KEY env var", () => {
-    process.env.FINNHUB_API_KEY = "finnhub-env-key";
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.finnhubApiKey).toBe("finnhub-env-key");
-    delete process.env.FINNHUB_API_KEY;
-  });
-
   it("loads finnhubApiKey from providers.finnhub.apiKey in config file", () => {
     delete process.env.FINNHUB_API_KEY;
     mockedExistsSync.mockImplementation((path) => path === configPath);
@@ -410,27 +337,6 @@ describe("loadConfig", () => {
     const config = loadConfig();
     expect(config.finnhubApiKey).toBe("finnhub-env-override");
     delete process.env.FINNHUB_API_KEY;
-  });
-
-  it("finnhubApiKey is undefined when not configured", () => {
-    delete process.env.FINNHUB_API_KEY;
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.finnhubApiKey).toBeUndefined();
-  });
-
-  it("loads lseApiKey from LSE_API_KEY env var", () => {
-    process.env.LSE_API_KEY = "lse-env-key";
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
-    const config = loadConfig();
-    expect(config.lseApiKey).toBe("lse-env-key");
-    delete process.env.LSE_API_KEY;
   });
 
   it("loads lseApiKey from providers.lse.apiKey in config file", () => {

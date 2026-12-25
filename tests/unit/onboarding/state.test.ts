@@ -112,20 +112,6 @@ describe("onboarding state — defaults and persistence", () => {
     );
     expect(loadOnboardingState().welcomeShownAt).toBeUndefined();
   });
-
-  it("partial presence in the providers map is legal", () => {
-    const state: OnboardingState = {
-      version: 2,
-      providers: {
-        alpha_vantage: { status: "completed", lastPromptAt: "2026-04-12T00:00:00.000Z" },
-        // fred/finnhub/brave/exa are intentionally absent.
-      },
-    };
-    saveOnboardingState(state);
-    const reloaded = loadOnboardingState();
-    expect(reloaded.providers.alpha_vantage?.status).toBe("completed");
-    expect(reloaded.providers.fred).toBeUndefined();
-  });
 });
 
 describe("onboarding state — provider transitions", () => {

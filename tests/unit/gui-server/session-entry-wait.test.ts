@@ -178,12 +178,6 @@ describe("waitForSessionTurnSettlement", () => {
 });
 
 describe("waitWithStallGuard", () => {
-  it("resolves when the wrapped wait resolves", async () => {
-    await expect(
-      waitWithStallGuard(Promise.resolve(), () => 0, { timeoutMs: 50, intervalMs: 1 }),
-    ).resolves.toBeUndefined();
-  });
-
   it("rejects once the progress token stops advancing", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);

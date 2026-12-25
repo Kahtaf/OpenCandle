@@ -9,7 +9,6 @@ import { ApiKeyProviderBuilder } from "../../../gui/web/src/features/settings/pr
 import { ExternalToolProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/external-tool-provider-builder.jsx";
 import { ProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/provider-builder.jsx";
 import {
-  providerIcon,
   providerStatus,
   statusLabel,
 } from "../../../gui/web/src/features/settings/provider-builders/provider-status-info.js";
@@ -109,11 +108,6 @@ describe("provider status helpers", () => {
     expect(statusLabel("env")).toBe("From environment");
     expect(statusLabel("skipped")).toBe("Skipped");
     expect(statusLabel("absent")).toBe("Not configured");
-  });
-
-  it("picks an icon per provider kind", () => {
-    expect(providerIcon({ kind: "external-tool" })).not.toBe(providerIcon({ kind: "api-key" }));
-    expect(providerIcon({ kind: "public-http" })).not.toBe(providerIcon({ kind: "api-key" }));
   });
 });
 

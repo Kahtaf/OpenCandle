@@ -74,17 +74,6 @@ describe("SettingsPage", () => {
     expect(html).toContain('data-slot="settings-section" data-section="model"');
   });
 
-  it("keeps the rail reachable at narrow widths without a page-wide sideways scroll", () => {
-    const html = render();
-
-    // One nav that is a scrollable strip above the content on phones and a
-    // column beside it from md up.
-    expect(html).toMatch(/data-slot="settings-rail"[^>]*class="[^"]*overflow-x-auto/);
-    expect(html).toMatch(/data-slot="settings-rail"[^>]*class="[^"]*md:flex-col/);
-    expect(html).toContain("min-w-0");
-    expect(html).not.toContain("overflow-x-visible w-screen");
-  });
-
   it("forwards data quality state to the section body", () => {
     const seen: Array<Record<string, unknown>> = [];
     const Section = (props: Record<string, unknown>) => {

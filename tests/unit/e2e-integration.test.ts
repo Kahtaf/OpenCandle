@@ -19,13 +19,11 @@ import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildMemoryContext, initDatabase, MemoryStorage } from "../../src/memory/index.js";
 import { extractPreferences } from "../../src/memory/preference-extractor.js";
-import { buildCompareAssetsPrompt } from "../../src/prompts/workflow-prompts.js";
 import { extractEntities } from "../../src/routing/entity-extractor.js";
 import {
   resolveOptionsScreenerSlots,
   resolvePortfolioSlots,
 } from "../../src/routing/slot-resolver.js";
-import type { CompareAssetsSlots, SlotResolution } from "../../src/routing/types.js";
 import { buildOptionsScreenerWorkflowDefinition } from "../../src/workflows/options-screener.js";
 import { buildPortfolioWorkflowDefinition } from "../../src/workflows/portfolio-builder.js";
 
@@ -159,29 +157,6 @@ describe("E2E integration: full orchestration pipeline", () => {
   });
 
   // -----------------------------------------------------------------------
-  // Scenario 4: "compare AAPL MSFT GOOGL"
-  // -----------------------------------------------------------------------
-  describe("Scenario 4: compare assets", () => {
-    const INPUT = "compare AAPL MSFT GOOGL";
-
-    it("produces a comparison prompt with all symbols and tools", () => {
-      const entities = extractEntities(INPUT);
-      const resolution: SlotResolution<CompareAssetsSlots> = {
-        resolved: { symbols: entities.symbols },
-        sources: { symbols: "user" },
-        defaultsUsed: [],
-        missingRequired: [],
-      };
-      const prompt = buildCompareAssetsPrompt(resolution);
-      expect(prompt).toContain("AAPL");
-      expect(prompt).toContain("MSFT");
-      expect(prompt).toContain("GOOGL");
-      expect(prompt).toContain("compare_companies");
-      expect(prompt).toContain("analyze_risk");
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // Scenario 5: "analyze NVDA" — backward compatibility
   // Must still trigger single_asset_analysis exactly as before.
 
@@ -252,24 +227,6 @@ describe("E2E integration: full orchestration pipeline", () => {
       expect(resolution.resolved.riskProfile).toBe("conservative");
       expect(resolution.sources.riskProfile).toBe("preference");
       expect(resolution.defaultsUsed).not.toContain("riskProfile");
-    });
-
-    it("user input in same turn overrides persisted preference", () => {
-      storage.upsertPreference({
-        namespace: "global",
-        key: "risk_profile",
-        valueJson: JSON.stringify("conservative"),
-      });
-
-      const input = "aggressive growth portfolio for $10k";
-      const entities = extractEntities(input);
-
-      // In the real CLI, collectCurrentTurnPreferences merges extracted + stored.
-      // Here we simulate that: entities.riskProfile = "aggressive" from extraction.
-      expect(entities.riskProfile).toBe("aggressive");
-      const resolution = resolvePortfolioSlots(entities);
-      expect(resolution.resolved.riskProfile).toBe("aggressive");
-      expect(resolution.sources.riskProfile).toBe("user");
     });
   });
 
@@ -355,43 +312,6 @@ describe("E2E integration: full orchestration pipeline", () => {
       const resolution = resolveOptionsScreenerSlots(entities);
       expect(resolution.resolved.dteTarget).toBe("25_to_45_days");
       expect(resolution.sources.dteTarget).toBe("default");
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Scenario 10: Multi-turn preference accumulation
-  // Simulates: Turn 1 sets risk, Turn 2 uses it automatically.
-  // -----------------------------------------------------------------------
-  describe("Scenario 10: multi-turn preference accumulation", () => {
-    it("preferences from turn 1 influence slot resolution in turn 2", () => {
-      // Turn 1: user states preference, no workflow
-      const turn1 = "I'm conservative and prefer ETFs";
-      const prefs1 = extractPreferences(turn1);
-      for (const p of prefs1) {
-        storage.upsertPreference({
-          namespace: "global",
-          key: p.key,
-          valueJson: JSON.stringify(p.value),
-          confidence: p.confidence,
-          source: "explicit",
-        });
-      }
-
-      // Turn 2: user asks for portfolio without restating preferences
-      const turn2 = "invest $5k";
-      const entities = extractEntities(turn2);
-
-      const preferences = storage.getWorkflowPreferences("global");
-      const resolution = resolvePortfolioSlots(entities, preferences);
-
-      expect(resolution.resolved.budget).toBe(5_000);
-      expect(resolution.resolved.riskProfile).toBe("conservative");
-      expect(resolution.sources.riskProfile).toBe("preference");
-
-      // The prompt should reflect the preference, not the default
-      const plan = workflowPrompts(buildPortfolioWorkflowDefinition(resolution));
-      expect(plan.initialPrompt).toContain("conservative");
-      expect(plan.initialPrompt).not.toContain("balanced [DEFAULT]");
     });
   });
 

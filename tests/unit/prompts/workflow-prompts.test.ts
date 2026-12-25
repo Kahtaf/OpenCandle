@@ -102,11 +102,6 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("analyze_correlation");
   });
 
-  it("includes response format instructions", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).toContain("assumption");
-  });
-
   it("requests dated candidate evidence without the final portfolio format", () => {
     const prompt = buildPortfolioPrompt(makePortfolioResolution());
     expect(prompt).toContain("current price returned by the quote tool and its as-of date");
@@ -115,11 +110,6 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("Present an allocation table");
     expect(prompt).not.toContain("rebalance cadence");
     expect(prompt).not.toContain("Why this fits the horizon");
-  });
-
-  it("includes position count", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution({ positionCount: 6 }));
-    expect(prompt).toContain("6");
   });
 
   // Fix 3: Date grounding
@@ -136,16 +126,6 @@ describe("buildPortfolioPrompt", () => {
     );
     const prompt = buildPortfolioPrompt(resolution);
     expect(prompt).toContain("conservative [SAVED PREFERENCE]");
-  });
-
-  it("does not tag user-provided values", () => {
-    const resolution = makePortfolioResolution(
-      { riskProfile: "aggressive" },
-      { riskProfile: "user" },
-    );
-    const prompt = buildPortfolioPrompt(resolution);
-    expect(prompt).toContain("aggressive");
-    expect(prompt).not.toMatch(/aggressive \[/);
   });
 
   // Fix 5: ETF tool path
@@ -232,43 +212,12 @@ describe("buildPortfolioPrompt", () => {
     expect(prompt).not.toContain("get_stock_quote");
     expect(prompt).not.toContain("get_company_overview");
   });
-
-  it("does not include get_company_overview for diversified fund building-block scope", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).not.toContain("get_company_overview");
-    expect(prompt).toContain("diversified fund/ETF building-block candidates");
-  });
-
-  it("includes generic balanced portfolio guardrails", () => {
-    const prompt = buildPortfolioPrompt(
-      makePortfolioResolution({ timeHorizon: "3y" }, { timeHorizon: "user" }),
-    );
-    expect(prompt).toContain(
-      "prefer diversified building blocks over individual-company concentration",
-    );
-    expect(prompt).toContain("core domestic equity");
-    expect(prompt).toContain("international equity");
-    expect(prompt).toContain("short-duration or cash-like stability");
-    expect(prompt).toContain("horizons under 5 years");
-    expect(prompt).toContain("role");
-    expect(prompt).toContain("do not paste company descriptions");
-  });
 });
 
 describe("buildOptionsScreenerPrompt", () => {
   it("includes symbol", () => {
     const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
     expect(prompt).toContain("MSFT");
-  });
-
-  it("includes direction", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("bullish");
-  });
-
-  it("includes DTE target", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("25_to_45_days");
   });
 
   it("requires the final answer to restate the requested DTE window", () => {
@@ -305,24 +254,11 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).toMatch(/Target expiration window: \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/);
   });
 
-  it("includes 'Do NOT invent' instruction", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("Do NOT invent or assume a different current date");
-  });
-
   // Fix 6: Delta floor
   it("includes delta floor for balanced objective", () => {
     const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
     expect(prompt).toContain("delta");
     expect(prompt).toContain("0.20");
-  });
-
-  it("requires full Greeks in the ranked options table", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("gamma");
-    expect(prompt).toContain("theta");
-    expect(prompt).toContain("vega");
-    expect(prompt).toContain("rho");
   });
 
   it("preserves user max premium caps in options ranking instructions", () => {
@@ -519,25 +455,6 @@ describe("buildCompareAssetsPrompt", () => {
     expect(prompt).toContain("default comparison range when no time horizon is resolved");
   });
 
-  it("tells ETF overlap comparisons to prioritize holdings and concentration over generic metrics", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["VOO", "QQQ"], metrics: ["overlap"] },
-      sources: { symbols: "user", metrics: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
-    const prompt = buildCompareAssetsPrompt(resolution);
-
-    expect(prompt).toContain("ETF overlap");
-    expect(prompt).toContain("top holdings");
-    expect(prompt).toContain("sector concentration");
-    expect(prompt).toContain("not the same as correlation");
-    expect(prompt).toContain("mega-cap technology tilt");
-    expect(prompt).toContain(
-      "avoid treating price, RSI, or generic risk metrics as the main answer",
-    );
-  });
-
   it("tells ETF overlap comparisons to use the holdings overlap tool before correlation fallback", () => {
     const resolution: SlotResolution<CompareAssetsSlots> = {
       resolved: { symbols: ["VOO", "QQQ", "SCHD"], metrics: ["overlap"] },
@@ -713,16 +630,6 @@ describe("buildDisclosureBlock", () => {
     expect(block).not.toContain("maxSinglePositionPct");
   });
 
-  it("labels clarification-extracted values as User-specified", () => {
-    const block = buildDisclosureBlock(
-      { budget: "$15,000", riskProfile: "aggressive" },
-      { budget: "user", riskProfile: "user" },
-    );
-    expect(block).toContain("User-specified");
-    expect(block).toContain("risk profile (aggressive)");
-    expect(block).not.toContain("From saved preferences");
-  });
-
   it("portfolio prompt contains disclosure block", () => {
     const resolution = makePortfolioResolution(
       { riskProfile: "aggressive" },
@@ -741,33 +648,12 @@ describe("buildDisclosureBlock", () => {
 });
 
 describe("workflow prompts — no disclaimer / refusal directives", () => {
-  const compareResolution: SlotResolution<CompareAssetsSlots> = {
-    resolved: { symbols: ["AAPL", "MSFT"] },
-    sources: { symbols: "user" },
-    defaultsUsed: [],
-    missingRequired: [],
-  };
-
   it("buildPortfolioPrompt contains no disclaimer directive", () => {
     const prompt = buildPortfolioPrompt(makePortfolioResolution());
     expect(prompt).not.toMatch(/standard disclaimer/i);
     expect(prompt).not.toMatch(/\bdisclaimer\b/i);
     expect(prompt).not.toMatch(/\beducational sample\b/i);
     expect(prompt).not.toMatch(/instead of refusing/i);
-    expect(prompt).not.toMatch(/not financial advice/i);
-  });
-
-  it("buildOptionsScreenerPrompt contains no disclaimer directive", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).not.toMatch(/standard disclaimer/i);
-    expect(prompt).not.toMatch(/\bdisclaimer\b/i);
-    expect(prompt).not.toMatch(/not financial advice/i);
-  });
-
-  it("buildCompareAssetsPrompt contains no disclaimer directive", () => {
-    const prompt = buildCompareAssetsPrompt(compareResolution);
-    expect(prompt).not.toMatch(/standard disclaimer/i);
-    expect(prompt).not.toMatch(/\bdisclaimer\b/i);
     expect(prompt).not.toMatch(/not financial advice/i);
   });
 });

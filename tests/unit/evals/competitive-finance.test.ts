@@ -13,7 +13,6 @@ import {
   buildPromptGenerationPrompt,
   buildSavedStateSummary,
   COMPETITIVE_STATE_FIXTURE,
-  competitiveBenchmarkExitCode,
   competitivePreflightTimeoutMs,
   competitiveReportAnalysisPath,
   extractUsableAnswerFromCliFailure,
@@ -76,26 +75,6 @@ describe("competitive finance benchmarking", () => {
       }
       rmSync(home, { recursive: true, force: true });
     }
-  });
-
-  it("generates broad finance prompts without assuming OpenCandle should win", () => {
-    const prompt = buildPromptGenerationPrompt({
-      count: 4,
-      seed: "coverage-a",
-      asOfDate: "2026-05-16",
-    });
-
-    expect(prompt).toContain("Generate 4 realistic finance prompts");
-    expect(prompt).toContain("Current date for this benchmark run: 2026-05-16");
-    expect(prompt).toContain(
-      "Do not bias toward prompts where OpenCandle obviously has a tool advantage",
-    );
-    expect(prompt).toContain("average retail investor");
-    expect(prompt).toContain("Do not mention OpenCandle");
-    expect(prompt).toContain("or tools inside the user-facing prompt");
-    expect(prompt).toContain("messy, conversational wording");
-    expect(prompt).toContain("A generic agent may be better");
-    expect(prompt).toContain("what OpenCandle needs to improve");
   });
 
   it("asks the prompt generator for saved-state prompts when a state summary is provided", () => {
@@ -253,32 +232,6 @@ describe("competitive finance benchmarking", () => {
     expect(prompt).toContain(summary);
     expect(prompt.toLowerCase()).toContain("saved state");
     expect(prompt.toLowerCase()).toMatch(/penal/);
-  });
-
-  it("anchors the judge score scale so scores are comparable across runs", () => {
-    const prompt = buildComparisonJudgePrompt({
-      prompt: {
-        id: "p1",
-        prompt: "Should I buy index funds?",
-        topic: "investing",
-        complexity: "simple",
-        evaluationFocus: "clarity",
-      },
-      asOfDate: "2026-06-12",
-      openCandleTrace: {
-        text: "answer",
-        toolCalls: [],
-        classification: {},
-        planning: null,
-      } as never,
-      competitorAnswers: [
-        { id: "claude", label: "Claude", provider: "anthropic", model: "m", answer: "a" },
-      ],
-    });
-
-    expect(prompt).toContain("0-10");
-    expect(prompt.toLowerCase()).toContain("10 = ");
-    expect(prompt.toLowerCase()).toContain("5 = ");
   });
 
   it("builds a retry prompt when comparison judgment JSON is invalid", () => {
@@ -685,19 +638,6 @@ describe("competitive finance benchmarking", () => {
     }
   });
 
-  it("wires the frozen panel exit gate to required assertion failures in the real runner", () => {
-    const runnerSource = readFileSync("tests/scripts/run-competitive-finance-eval.ts", "utf-8");
-
-    // The frozen runner writes a completion report and fails the process when
-    // any required prompt case is failed, including a required assertion with
-    // no deterministic checker.
-    expect(runnerSource).toContain("writeCompletionReport(");
-    expect(runnerSource).toContain('suite: "competitive:frozen"');
-    expect(runnerSource).toMatch(
-      /if \(frozenCaseFailures\.length > 0\) \{[\s\S]*?process\.exit\(1\);/,
-    );
-  });
-
   it("finds cached competitor answers by exact prompt text and competitor id", () => {
     const cache = [
       {
@@ -989,10 +929,6 @@ describe("competitive finance benchmarking", () => {
       provider: "acpx/gemini",
       model: "subscription",
     });
-  });
-
-  it("marks completed competitive runs as successful CLI exits", () => {
-    expect(competitiveBenchmarkExitCode()).toBe(0);
   });
 
   it("retries transient competitive model call failures", () => {

@@ -113,23 +113,6 @@ describe("MemoryManager", () => {
     expect(context).toContain("User Preferences:");
     expect(context).toContain("risk_profile: balanced");
   });
-
-  it("returns empty string when no relevant memory", () => {
-    const context = manager.buildContext("general_finance_qa");
-    expect(context).toBe("");
-  });
-
-  it("entries include recordedAt for freshness", () => {
-    storage.upsertPreference({
-      key: "risk_profile",
-      valueJson: JSON.stringify("moderate"),
-      source: "explicit",
-    });
-
-    const entries = manager.retrieve("portfolio_builder");
-    expect(entries[0].recordedAt).toBeTruthy();
-    expect(entries[0].category).toBe("investor_profile");
-  });
 });
 
 describe("isStale", () => {

@@ -52,19 +52,6 @@ describe("fred provider", () => {
     expect(series.observations[0].date).toBe("2024-01-01");
   });
 
-  it("filters out missing values (dots)", async () => {
-    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-      if (url.includes("/series?")) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve(metaFixture) });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(obsFixture) });
-    });
-
-    const series = await getSeries("FEDFUNDS", "test-key");
-    // The "." entry should be filtered out
-    expect(series.observations.every((o) => !Number.isNaN(o.value))).toBe(true);
-  });
-
   it("caches results", async () => {
     globalThis.fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes("/series?")) {

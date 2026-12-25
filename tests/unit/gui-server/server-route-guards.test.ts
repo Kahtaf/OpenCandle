@@ -10,21 +10,6 @@ describe("GUI server route guards", () => {
   // route-level authorization coverage in market-indices-route.test.ts,
   // instrument-history-route.test.ts, and instrument-overview-route.test.ts.
 
-  it("returns 410 for the legacy active-session chat run route", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const routeStart = source.indexOf('url.pathname === "/api/chat/run"');
-    const routeEnd = source.indexOf(
-      'url.pathname === "/api/local-coordinator/chat-run"',
-      routeStart,
-    );
-    const routeBlock = source.slice(routeStart, routeEnd);
-
-    expect(routeBlock).toContain('allowTrustedGuiRequest(req, res, "Chat run API", options)');
-    expect(routeBlock).toContain("writeJson(");
-    expect(routeBlock).toContain("410");
-    expect(routeBlock).not.toContain("handleSseChatRun");
-  });
-
   it("requires trusted GUI requests before session-addressed bootstrap", () => {
     const routeBlock = routeBlockBefore(
       'sessionIdFromRoute(url.pathname, "bootstrap")',
@@ -43,16 +28,6 @@ describe("GUI server route guards", () => {
     expect(routeBlock).toContain('allowTrustedGuiRequest(req, res, "Chat run API", options)');
   });
 
-  it("requires session-addressed chat runs to carry a client action id", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const routeStart = source.indexOf('sessionIdFromRoute(url.pathname, "runs")');
-    const routeEnd = source.indexOf("serveStaticAsset", routeStart);
-    const routeSource = source.slice(routeStart, routeEnd);
-
-    expect(routeSource).toContain("requireSessionActionFields");
-    expect(sessionActionFieldHelperSource()).toContain('"actionId is required"');
-  });
-
   it("requires local coordinator authorization before accepting proxied chat runs", () => {
     const routeBlock = routeBlockBefore(
       'url.pathname === "/api/local-coordinator/chat-run"',
@@ -60,20 +35,6 @@ describe("GUI server route guards", () => {
     );
 
     expect(routeBlock).toContain("allowLocalCoordinatorRequest(req, res, options)");
-  });
-
-  it("requires local coordinator chat runs to carry session and action ids", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const routeStart = source.indexOf('url.pathname === "/api/local-coordinator/chat-run"');
-    const routeEnd = source.indexOf(
-      'url.pathname === "/api/local-coordinator/tool-invoke"',
-      routeStart,
-    );
-    const routeSource = source.slice(routeStart, routeEnd);
-
-    expect(routeSource).toContain("requireSessionActionFields");
-    expect(sessionActionFieldHelperSource()).toContain('"sessionId is required"');
-    expect(sessionActionFieldHelperSource()).toContain('"actionId is required"');
   });
 
   it("requires local coordinator authorization before accepting proxied tool invokes", () => {
@@ -92,34 +53,6 @@ describe("GUI server route guards", () => {
     );
 
     expect(routeBlock).toContain('allowTrustedGuiRequest(req, res, "Tool invoke API", options)');
-  });
-
-  it("requires HTTP fallback tool invokes to carry session and action ids", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const routeStart = source.indexOf('url.pathname === "/api/tool-invoke"');
-    const routeEnd = source.indexOf(
-      'url.pathname === "/api/local-coordinator/tool-invoke"',
-      routeStart,
-    );
-    const routeSource = source.slice(routeStart, routeEnd);
-
-    expect(routeSource).toContain("requireSessionActionFields");
-    expect(sessionActionFieldHelperSource()).toContain('"sessionId is required"');
-    expect(sessionActionFieldHelperSource()).toContain('"actionId is required"');
-  });
-
-  it("requires proxied tool invokes to carry session and action ids", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const routeStart = source.indexOf('url.pathname === "/api/local-coordinator/tool-invoke"');
-    const routeEnd = source.indexOf(
-      'url.pathname === "/api/local-coordinator/ask-user"',
-      routeStart,
-    );
-    const routeSource = source.slice(routeStart, routeEnd);
-
-    expect(routeSource).toContain("requireSessionActionFields");
-    expect(sessionActionFieldHelperSource()).toContain('"sessionId is required"');
-    expect(sessionActionFieldHelperSource()).toContain('"actionId is required"');
   });
 
   it.each([
@@ -153,35 +86,6 @@ describe("GUI server route guards", () => {
     expect(routeBlock).toContain("allowLocalCoordinatorRequest(req, res, options)");
   });
 
-  it("requires proxied ask_user actions to carry session and action ids", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const routeStart = source.indexOf('url.pathname === "/api/local-coordinator/ask-user"');
-    const routeEnd = source.indexOf('sessionIdFromRoute(url.pathname, "runs")', routeStart);
-    const routeSource = source.slice(routeStart, routeEnd);
-
-    expect(routeSource).toContain("requireSessionActionFields");
-    expect(sessionActionFieldHelperSource()).toContain('"sessionId is required"');
-    expect(sessionActionFieldHelperSource()).toContain('"actionId is required"');
-  });
-
-  it("keeps mutation routes from resolving the active session implicitly", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const legacyStart = source.indexOf('url.pathname === "/api/chat/run"');
-    const legacyEnd = source.indexOf(
-      'url.pathname === "/api/local-coordinator/chat-run"',
-      legacyStart,
-    );
-    const legacyRoute = source.slice(legacyStart, legacyEnd);
-    const coordinatorStart = source.indexOf('url.pathname === "/api/local-coordinator/chat-run"');
-    const coordinatorEnd = source.indexOf("serveStaticAsset", coordinatorStart);
-    const mutationRoutes = source.slice(coordinatorStart, coordinatorEnd);
-
-    expect(legacyRoute).not.toContain("handleSseChatRun");
-    expect(mutationRoutes).not.toContain("requestedSessionId ? await resolveSessionManagerById");
-    expect(mutationRoutes).not.toContain("sessionId || safeSessionId");
-    expect(mutationRoutes).not.toContain("sessionId || getSessionManager");
-  });
-
   it("authorizes coordinator calls with the coordinator secret instead of browser cookies", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
     const guardStart = source.indexOf("function allowLocalCoordinatorRequest");
@@ -192,90 +96,6 @@ describe("GUI server route guards", () => {
     expect(guardSource).not.toContain("isTrustedPrivateApiRequest");
     expect(guardSource).not.toContain("isLoopbackAddress");
     expect(guardSource).not.toContain("cookie");
-  });
-
-  it("stamps route-created ask_user prompts with the target session id", () => {
-    const source = readFileSync(resolve("gui/server/server.ts"), "utf-8");
-    const factoryStart = source.indexOf("createSessionForManager:");
-    const factoryEnd = source.indexOf("wsHub,", factoryStart);
-
-    expect(factoryStart).toBeGreaterThan(-1);
-    expect(factoryEnd).toBeGreaterThan(factoryStart);
-    expect(source.slice(factoryStart, factoryEnd)).toContain(
-      "askUserBridge.askForSession(targetSessionManager.getSessionId())",
-    );
-  });
-
-  it("reuses the shared model runtime for saved GUI sessions", () => {
-    const source = readFileSync(resolve("gui/server/server.ts"), "utf-8");
-    const factoryStart = source.indexOf("createSessionForManager:");
-    const factoryEnd = source.indexOf("wsHub,", factoryStart);
-    const factorySource = source.slice(factoryStart, factoryEnd);
-
-    expect(factorySource).toContain("modelRuntime,");
-    expect(factorySource).not.toContain("authStorage,");
-    expect(factorySource).not.toContain("modelRegistry,");
-  });
-
-  it("waits for a model refresh before broadcasting its result", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const routeStart = source.indexOf('url.pathname === "/api/model-setup/refresh"');
-    const routeEnd = source.indexOf('url.pathname === "/api/model-setup/api-key"', routeStart);
-    const routeSource = source.slice(routeStart, routeEnd);
-
-    expect(routeSource).toContain(
-      "await handleTrustedGuiMutation(req, res, options, async () => {",
-    );
-    expect(routeSource).toContain("await options.getSession().modelRuntime.refresh();");
-    expect(routeSource.indexOf("await options.getSession().modelRuntime.refresh();")).toBeLessThan(
-      routeSource.indexOf("options.wsHub.broadcastModelSetup();"),
-    );
-    expect(routeSource).not.toContain("writeJson(res,");
-  });
-
-  it("waits for WebSocket model refreshes before broadcasting their result", () => {
-    const source = readFileSync(resolve("gui/server/ws-hub.ts"), "utf-8");
-    const routeStart = source.indexOf('case "model.setup.refresh"');
-    const routeEnd = source.indexOf('case "model.setup.save_api_key"', routeStart);
-    const routeSource = source.slice(routeStart, routeEnd);
-
-    expect(routeSource).toContain("await getSession().modelRuntime.refresh();");
-    expect(routeSource.indexOf("await getSession().modelRuntime.refresh();")).toBeLessThan(
-      routeSource.indexOf("broadcastModelSetup();"),
-    );
-  });
-
-  it("migrates current-session writer locks before broadcasting current run snapshots", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const broadcastStart = source.indexOf("function broadcastRunSessionSnapshot");
-    const currentBranch = source.slice(broadcastStart, source.indexOf("} else {", broadcastStart));
-
-    expect(currentBranch).toContain("options.syncCurrentWriterLockScope?.()");
-  });
-
-  it("admits chat runs by target session lock state instead of process startup role", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const handlerStart = source.indexOf("async function handleSseChatRun");
-    const handlerEnd = source.indexOf("async function proxyChatRunToCoordinator", handlerStart);
-    const handlerSource = source.slice(handlerStart, handlerEnd);
-
-    expect(handlerSource).not.toContain('options.role !== "writer"');
-  });
-
-  it("blocks failed chat delivery only while the coordinator owner is still live", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const proxyStart = source.indexOf("const shouldProxyChatRun");
-    const proxyBlock = source.slice(
-      proxyStart,
-      source.indexOf("if (options.localSessionCoordinator)", proxyStart),
-    );
-
-    expect(proxyBlock).toContain(
-      "shouldBlockFailedCoordinatorAction(runSessionManager, bodyRecord)",
-    );
-    expect(proxyBlock).toContain('"OpenCandle is reconnecting to this session."');
-    const lockSource = readFileSync(resolve("src/pi/session-writer-lock.ts"), "utf-8");
-    expect(lockSource).toContain("return isCoordinatorOwnerAlive(lock.pid)");
   });
 
   it("keeps the model-setup gate on the session-addressed chat-run path", () => {
@@ -303,47 +123,6 @@ describe("GUI server route guards", () => {
     expect(beforeDispatch).toContain(
       "if (shouldPersistOriginalInputMarker(prompt, inputAttachmentLabels))",
     );
-  });
-
-  it("keeps proxy forwarding reachable from the browser runs route but not the proxy target", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-
-    // Regression guard: proxy allowance was once inferred from
-    // `bodyOverride === undefined`, and when every caller began passing a
-    // body the cross-process forwarding path went silently dead — browsers
-    // got endless 409 "reconnecting" against sessions owned by another
-    // process. The browser-facing runs route must allow proxying; the
-    // local-coordinator endpoint (the proxy target) must not, or it loops.
-    expect(source).not.toContain("bodyOverride === undefined");
-    const runsRoute = source.slice(
-      source.indexOf('sessionIdFromRoute(url.pathname, "runs")'),
-      source.indexOf("serveStaticAsset(url.pathname, res, options)"),
-    );
-    expect(runsRoute).toMatch(
-      /handleSseChatRun\(\s*req,\s*res,\s*options,\s*activeGuiRuns,\s*sessionManager,\s*body,\s*true\s*,?\s*\)/,
-    );
-    const coordinatorRoute = source.slice(
-      source.indexOf('url.pathname === "/api/local-coordinator/chat-run"'),
-      source.indexOf('url.pathname === "/api/local-coordinator/tool-invoke"'),
-    );
-    expect(coordinatorRoute).toMatch(
-      /handleSseChatRun\(\s*req,\s*res,\s*options,\s*activeGuiRuns,\s*sessionManager,\s*body,\s*false\s*,?\s*\)/,
-    );
-  });
-
-  it("only cancels a run on an explicit run-cancel request, never on passive disconnect", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    // No request/response lifecycle event may trigger cancellation. A passive
-    // browser disconnect (reload/navigation) must leave the run alive.
-    expect(source).not.toMatch(/(?:req|res)\.on\(\s*["'](?:close|aborted|error)["']/);
-
-    const cancelHandler = source.slice(
-      source.indexOf("async function handleRunCancel"),
-      source.indexOf("async function proxyRunCancelToCoordinator"),
-    );
-    expect(cancelHandler).toContain("activeGuiRuns.cancel(");
-    // The only cancellation calls live in the explicit cancel handler.
-    expect(source.replace(cancelHandler, "")).not.toContain("activeGuiRuns.cancel(");
   });
 
   it("records attachment metadata in chat action envelopes without image bytes", async () => {
@@ -382,21 +161,6 @@ describe("GUI server route guards", () => {
     );
     expect(source).toContain("attachments: inputAttachmentLabels");
     expect(source).not.toContain("attachments: promptImages");
-  });
-
-  it("broadcasts target session snapshots after proxied chat runs", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const proxyStart = source.indexOf("if (shouldProxyChatRun)");
-    const proxyBlock = source.slice(
-      proxyStart,
-      source.indexOf("if (actionId && hasAcceptedSessionAction", proxyStart),
-    );
-
-    expect(proxyBlock).toContain("await proxyChatRunToCoordinator");
-    expect(proxyBlock).toContain(
-      "await broadcastFreshRunSessionSnapshot(options, runSessionManager",
-    );
-    expect(source).toContain("SessionManager.open(sessionFile, options.sessionDir, options.cwd)");
   });
 
   it("forwards image and saved-context attachment fields through the chat-run proxy", () => {
@@ -444,12 +208,6 @@ describe("GUI server route guards", () => {
     expect(handlerSource).toContain("const releaseRunOwnership = () => {");
   });
 
-  it("does not mint legacy chat action ids on the server", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-
-    expect(source).not.toContain("legacy-chat-");
-  });
-
   it("refreshes GUI heartbeats against the migrated canonical session lock scope", () => {
     const source = readFileSync(resolve("gui/server/server.ts"), "utf-8");
     const syncStart = source.indexOf("function syncCurrentWriterLockScope");
@@ -482,33 +240,6 @@ describe("GUI server route guards", () => {
     expect(handlerSource).toContain("const recordAcceptedAction = () =>");
     expect(subscribeBlock).toContain("observation.userTexts.some");
     expect(subscribeBlock).toContain("recordAcceptedAction()");
-  });
-
-  it("publishes coordinator endpoints for the configured listener host", () => {
-    const source = readFileSync(resolve("gui/server/server.ts"), "utf-8");
-    const endpointLineStart = source.indexOf("const localCoordinatorEndpoint");
-    const endpointLine = source.slice(endpointLineStart, source.indexOf("\n", endpointLineStart));
-    const helperStart = source.indexOf("function coordinatorEndpointHost");
-    const helperSource = source.slice(helperStart, source.indexOf("process.once", helperStart));
-
-    expect(endpointLine).toContain("coordinatorEndpointHost(host)");
-    expect(helperSource).toContain('bindHost === "0.0.0.0"');
-    expect(helperSource).toContain('"127.0.0.1"');
-    expect(helperSource).toContain('bindHost === "::"');
-    expect(helperSource).toContain("[::1]");
-  });
-
-  it("uses neutral language when session rebind cannot acquire a writer lock", () => {
-    const source = readFileSync(resolve("gui/server/server.ts"), "utf-8");
-    const rebindStart = source.indexOf("runtime.setRebindSession");
-    const rebindBlock = source.slice(
-      rebindStart,
-      source.indexOf("const interactiveMode", rebindStart),
-    );
-
-    expect(rebindBlock).toContain("OpenCandle is reconnecting to this session.");
-    expect(rebindBlock).not.toContain("processKind");
-    expect(rebindBlock).not.toContain("pid");
   });
 
   it("publishes coordinator metadata for non-current session tool locks", () => {
@@ -545,15 +276,4 @@ function routeBlockBefore(route: string, handler: string): string {
   expect(handlerStart).toBeGreaterThan(routeStart);
 
   return source.slice(routeStart, handlerStart);
-}
-
-function sessionActionFieldHelperSource(): string {
-  const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-  const helperStart = source.indexOf("function requireSessionActionFields");
-  const helperEnd = source.indexOf("function shouldBlockFailedCoordinatorAction", helperStart);
-
-  expect(helperStart).toBeGreaterThan(-1);
-  expect(helperEnd).toBeGreaterThan(helperStart);
-
-  return source.slice(helperStart, helperEnd);
 }

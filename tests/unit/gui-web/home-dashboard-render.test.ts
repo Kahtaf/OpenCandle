@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -492,79 +490,5 @@ describe("home dashboard widgets", () => {
 
     const emptyPortfolioHtml = renderToStaticMarkup(React.createElement(PortfolioSummaryStrip));
     expect(emptyPortfolioHtml).toContain("No portfolios tracked yet");
-  });
-
-  it("keeps symbol rows navigation-only with no chat-run call site", () => {
-    const rowSources = ["IndicesStrip.jsx", "WatchlistMovers.jsx"]
-      .map((file) => readFileSync(resolve("gui/web/src/features/home", file), "utf-8"))
-      .join("\n");
-
-    expect(rowSources).toContain("symbolPageHref(quote.symbol)");
-    expect(rowSources).not.toContain("startChatRun");
-    expect(rowSources).not.toContain("onPrompt");
-  });
-
-  it("keeps the mobile dashboard single-column and horizontally contained", () => {
-    const dashboardSource = readFileSync(
-      resolve("gui/web/src/features/home/HomeDashboard.jsx"),
-      "utf-8",
-    );
-    const chatPanelSource = readFileSync(
-      resolve("gui/web/src/features/chat/ChatPanel.jsx"),
-      "utf-8",
-    );
-
-    expect(dashboardSource).toContain("grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2");
-    expect(dashboardSource).toContain("w-full max-w-[1040px]");
-    expect(chatPanelSource).toContain("min-w-0 flex-1 flex-col overflow-hidden");
-    expect(dashboardSource).not.toMatch(/min-w-max|overflow-x-(?:auto|scroll)/);
-  });
-
-  it("keeps every widget on the shared design and accessibility contracts", () => {
-    const widgetFiles = [
-      "IndicesStrip.jsx",
-      "WatchlistMovers.jsx",
-      "PortfolioSummaryStrip.jsx",
-      "AlertsCard.jsx",
-      "MarketStateAffordanceCard.jsx",
-    ];
-    const widgetSources = widgetFiles.map((file) => ({
-      file,
-      source: readFileSync(resolve("gui/web/src/features/home", file), "utf-8"),
-    }));
-    const allWidgetSource = widgetSources.map(({ source }) => source).join("\n");
-
-    for (const { file, source } of widgetSources) {
-      expect(source, file).toContain("Panel");
-      expect(source, file).toContain("aria-labelledby");
-    }
-    expect(allWidgetSource).not.toContain("transition-all");
-    expect(allWidgetSource).not.toContain("animate-fade");
-    expect(allWidgetSource).toContain("tabular-nums");
-    expect(allWidgetSource).toContain("active:scale-[0.96]");
-    expect(allWidgetSource).toContain("min-h-10");
-    expect(allWidgetSource).toContain("focus-visible:ring-2");
-    expect(allWidgetSource).toContain("quoteFlashClass");
-    expect(allWidgetSource).toContain("degradedQuoteBadge");
-
-    const moversHtml = renderToStaticMarkup(
-      React.createElement(WatchlistMovers, {
-        watchlistItems: [{ symbol: "DROP" }],
-        quoteSnapshot: {
-          watchlistQuotes: [
-            {
-              symbol: "DROP",
-              assetType: "equity",
-              status: "ok",
-              price: 95,
-              changePercent: -3.2,
-            },
-          ],
-        },
-      }),
-    );
-    expect(moversHtml).not.toMatch(/ticker\s*line/i);
-    expect(moversHtml).toContain('data-state="loading"');
-    expect(moversHtml).toContain("↓");
   });
 });

@@ -216,39 +216,6 @@ describe("OpenCandle setup", () => {
     expect(ui.select.mock.calls[0]?.[0]).toBe("Choose a model");
   });
 
-  it("first-run startup shows only LLM sign-in screens (no data-provider prompts)", async () => {
-    // 14.3 — regression guard: after the finance-setup phase was removed, startup with
-    // no model configured must not emit any data-provider picker. The first select call
-    // must be the LLM entry-method picker.
-    const { modelRuntime, modelRegistry } = await createTestModelRuntime();
-    const ui = createUi({ select: vi.fn().mockResolvedValue("Exit setup") });
-    const ctx = {
-      hasUI: true,
-      ui,
-      modelRegistry,
-      model: undefined,
-      shutdown: vi.fn(),
-    };
-
-    await runOpenCandleSetup(
-      { setModel: vi.fn() } as any,
-      ctx as any,
-      { mode: "startup" },
-      modelRuntime,
-    );
-
-    // The first select call should be the LLM entry-method question.
-    const firstSelectCall = ui.select.mock.calls[0];
-    expect(String(firstSelectCall?.[0] ?? "")).toContain("Welcome to OpenCandle");
-    // No prompt labeled with "finance", "data provider", "Alpha Vantage", or "FRED".
-    for (const call of ui.select.mock.calls) {
-      const label = String(call?.[0] ?? "");
-      expect(label.toLowerCase()).not.toContain("finance");
-      expect(label.toLowerCase()).not.toContain("alpha vantage");
-      expect(label.toLowerCase()).not.toContain("fred");
-    }
-  });
-
   it("subsequent startup with LLM already configured shows zero setup screens", async () => {
     // 14.4 — when getLlmSetupRequirement returns "ready" and mode === "startup",
     // runOpenCandleSetup should short-circuit without touching ctx.ui at all.
@@ -319,29 +286,6 @@ describe("OpenCandle setup", () => {
     const inputStrings = ui.input.mock.calls.map((call: any[]) => String(call[0] ?? ""));
     const allCopy = [...notifyStrings, ...inputStrings].join("\n").toLowerCase();
     expect(allCopy).toContain("opencandle");
-  });
-
-  it("does not call ctx.ui.setHeader or setStatus anywhere in the setup flow", async () => {
-    // 15.5 — renderSetupHeader / setSetupChrome / clearSetupChrome were deleted,
-    // so the UI surface should never receive a header or a per-setup status string.
-    const { modelRuntime, modelRegistry } = await createTestModelRuntime();
-    const ui = createUi();
-    ui.select.mockResolvedValueOnce("Paste API key").mockResolvedValueOnce("Google Gemini API");
-    ui.input.mockResolvedValueOnce("test-google-key-2");
-
-    const setModel = vi.fn().mockResolvedValue(true);
-    const ctx = {
-      hasUI: true,
-      ui,
-      modelRegistry,
-      model: undefined,
-      shutdown: vi.fn(),
-    };
-
-    await runOpenCandleSetup({ setModel } as any, ctx as any, { mode: "manual" }, modelRuntime);
-
-    expect(ui.setHeader).not.toHaveBeenCalled();
-    expect(ui.setStatus).not.toHaveBeenCalled();
   });
 
   it("exits startup setup cleanly when the user declines LLM setup", async () => {

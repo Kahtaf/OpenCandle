@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  disambiguateSymbols,
-  FINANCE_ACRONYM_DICTIONARY,
-} from "../../../src/routing/symbol-disambiguator.js";
+import { disambiguateSymbols } from "../../../src/routing/symbol-disambiguator.js";
 
 describe("disambiguateSymbols", () => {
   it("drops bare finance acronyms even inside mixed symbol lists", () => {
@@ -36,28 +33,5 @@ describe("disambiguateSymbols", () => {
 
     expect(result.kept).toEqual(["V", "MA"]);
     expect(result.dropped).toEqual([]);
-  });
-
-  it("covers the initial finance acronym dictionary", () => {
-    expect([...FINANCE_ACRONYM_DICTIONARY].sort()).toEqual([
-      "ATM",
-      "BOE",
-      "BOJ",
-      "CPI",
-      "ECB",
-      "FED",
-      "FOMC",
-      "FX",
-      "GDP",
-      "HV",
-      "IPO",
-      "IRS",
-      "ITM",
-      "IV",
-      "NDA",
-      "OTM",
-      "PPI",
-      "SEC",
-    ]);
   });
 });

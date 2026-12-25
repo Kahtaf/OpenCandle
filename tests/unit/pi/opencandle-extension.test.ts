@@ -651,10 +651,6 @@ describe("opencandle extension", () => {
       expect(await settle("completed", [notice])).toEqual([]);
     });
 
-    it("sends nothing when the run did not complete", async () => {
-      expect(await settle("aborted")).toEqual([]);
-    });
-
     it("waits when another handler continues the run", async () => {
       expect(await settle("completed", [], true)).toEqual([]);
     });
@@ -700,21 +696,6 @@ describe("opencandle extension", () => {
       const sessionStartHandler = fake.handlers.get("session_start")?.[0];
       await sessionStartHandler!({ type: "session_start" }, createSessionCtx());
     }
-
-    it("initializes storage on session_start", async () => {
-      const fake = createFakeApi();
-      openCandleExtension(fake.api, { stateDatabaseFactory });
-      await initMemory(fake);
-
-      // Storage is initialized — before_agent_start should include system prompt
-      const beforeStartHandler = fake.handlers.get("before_agent_start")?.[0];
-      const result = await beforeStartHandler!(
-        { type: "before_agent_start", prompt: "test", systemPrompt: "BASE" },
-        {},
-      );
-      expect(result.systemPrompt).toContain("BASE");
-      expect(result.systemPrompt).toContain("OpenCandle");
-    });
 
     it("provisions native persistence when loaded as a standalone Pi extension", async () => {
       vi.mocked(initDefaultDatabase).mockClear();
@@ -1204,19 +1185,6 @@ describe("opencandle extension", () => {
       };
     }
 
-    const workflowOutput: RouterOutput = {
-      routeKind: "workflow_dispatch",
-      workflow: "portfolio_builder",
-      entities: { symbols: [], budget: 10_000 },
-      slots: {
-        budget: { value: 10_000, source: "user", confidence: "high" },
-        riskProfile: { value: "balanced", source: "default", confidence: "high" },
-      },
-      preference_updates: [],
-      missing_required: [],
-      reasoning: "",
-    };
-
     const fallbackOutput: RouterOutput = {
       routeKind: "agent_task",
       entities: { symbols: ["ASTS"], timeHorizon: "6mo" },
@@ -1234,33 +1202,6 @@ describe("opencandle extension", () => {
     // manager stub. An empty branch is the right default — these fixtures
     // simulate a fresh turn, not a multi-turn conversation.
     const emptySessionManager = { getBranch: () => [], getSessionId: () => "sid" };
-
-    it("returns a transform result when router dispatches a workflow", async () => {
-      const fake = createFakeApi();
-      openCandleExtension(fake.api, { routerLlmClient: mockClient(workflowOutput) });
-
-      // Init session so storage is available for pref writes.
-      const sessionStart = fake.handlers.get("session_start")?.[0];
-      await sessionStart!(
-        { type: "session_start" },
-        { hasUI: false, sessionManager: { getSessionId: () => "sid" }, ui: { notify: vi.fn() } },
-      );
-
-      const inputHandler = fake.handlers.get("input")?.[0];
-      const ctx = {
-        isIdle: () => true,
-        ui: { notify: vi.fn() },
-        model: { id: "m" },
-        sessionManager: emptySessionManager,
-      };
-
-      const result = await inputHandler!(
-        { type: "input", text: "invest $10k", source: "interactive" },
-        ctx,
-      );
-
-      expect(result).toEqual(expect.objectContaining({ action: "transform" }));
-    });
 
     it("dispatches portfolio workflows using budget supplied only by router slots", async () => {
       const slotOnlyBudgetOutput: RouterOutput = {

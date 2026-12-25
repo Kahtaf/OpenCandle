@@ -196,11 +196,4 @@ describe("ProvidersSection", () => {
     expect(row("reddit")?.textContent).not.toContain("Check install");
     expect(row("reddit")?.textContent).not.toContain("uv tool install rdt-cli");
   });
-
-  it("says so plainly while the catalog has no providers yet", () => {
-    render({ catalog: null });
-
-    expect(container.textContent).toContain("Provider status appears once OpenCandle connects.");
-    expect(container.querySelector('[data-slot="provider-row"]')).toBe(null);
-  });
 });

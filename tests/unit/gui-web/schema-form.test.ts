@@ -90,11 +90,6 @@ describe("schema-derived catalog forms", () => {
     expect(watchlistName?.kind).toBe("text");
   });
 
-  it("marks required fields from the served schema", () => {
-    const fields = fieldsForTool(toolByName("get_stock_quote"));
-    expect(fields.find((field) => field.name === "symbol")?.required).toBe(true);
-  });
-
   it("coerces csv text fields into string arrays and json fields into values", () => {
     expect(coerceFieldValue({ parse: "csv" }, "wallstreetbets, stocks ,")).toEqual([
       "wallstreetbets",

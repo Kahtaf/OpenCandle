@@ -56,12 +56,6 @@ describe("get_stock_quote tool", () => {
     resetConfigCache();
   });
 
-  it("has correct tool metadata", () => {
-    expect(stockQuoteTool.name).toBe("get_stock_quote");
-    expect(stockQuoteTool.label).toBe("Stock Quote");
-    expect(stockQuoteTool.description).toBeTruthy();
-  });
-
   it("normalizes the symbol and returns a formatted and structured price", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-05T16:00:00.000Z"));

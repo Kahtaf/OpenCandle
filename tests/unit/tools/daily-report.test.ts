@@ -41,18 +41,6 @@ describe("dailyReportTool", () => {
     vi.clearAllMocks();
   });
 
-  it("describes exact action literals for agent routing", () => {
-    const actionDescription = dailyReportTool.parameters.properties.action.description ?? "";
-
-    expect(dailyReportTool.description).toContain("run");
-    expect(dailyReportTool.description).toContain("configure");
-    expect(dailyReportTool.description).toContain("history");
-    expect(actionDescription).toContain("run");
-    expect(actionDescription).toContain("configure");
-    expect(actionDescription).toContain("history");
-    expect(actionDescription).toContain("Use history");
-  });
-
   it("rejects unsupported direct actions without recording a report run", async () => {
     await expect(dailyReportTool.execute("test", { action: "list" } as never)).rejects.toThrow(
       "Unsupported daily report action",

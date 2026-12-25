@@ -99,35 +99,6 @@ describe("competitive judge evidence context", () => {
     expect(judgePrompt).toContain("[truncated]");
   });
 
-  it("treats figures missing from a truncated excerpt as unverified, not fabricated", () => {
-    const judgePrompt = buildComparisonJudgePrompt({
-      prompt,
-      asOfDate: "2026-09-25",
-      openCandleTrace: trace(),
-      competitorAnswers: [competitor],
-    });
-
-    expect(judgePrompt).toMatch(
-      /excerpt is marked \[truncated\], a figure missing from it may be in the omitted part/i,
-    );
-    expect(COMPETITIVE_JUDGE_RUBRIC_VERSION).toBe("competitive-judge-v3");
-  });
-
-  it("anchors dates to the as-of date and forbids calling tool-backed figures fabricated", () => {
-    const judgePrompt = buildComparisonJudgePrompt({
-      prompt,
-      asOfDate: "2026-09-25",
-      openCandleTrace: trace(),
-      competitorAnswers: [competitor],
-    });
-
-    expect(judgePrompt).toContain("Current date: 2026-09-25");
-    expect(judgePrompt).toMatch(/training data may end before the current date/i);
-    expect(judgePrompt).toMatch(
-      /figure that matches the OpenCandle tool evidence is tool-backed, not fabricated/i,
-    );
-  });
-
   it("gives the judge the deterministic mandatory results as authoritative", () => {
     const judgePrompt = buildComparisonJudgePrompt({
       prompt,

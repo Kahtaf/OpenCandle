@@ -134,13 +134,6 @@ describe("formatReport truthful per-case status", () => {
 });
 
 describe("saveFailureDiagnostic", () => {
-  it("writes nothing for an all-pass result", () => {
-    const dir = makeTempDir();
-    const path = saveFailureDiagnostic(allPass("ratio-accuracy"), makeTrace(), { dir });
-    expect(path).toBeNull();
-    expect(readdirSync(dir)).toEqual([]);
-  });
-
   it("retains response and tool evidence, redacted, for a failed layer", () => {
     const dir = makeTempDir();
     const result = partialLayerFailure("quote-accuracy");

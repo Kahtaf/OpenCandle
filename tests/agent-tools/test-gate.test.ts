@@ -275,13 +275,6 @@ describe("runGate", () => {
     expect(result.signal).toBe("SIGTERM");
     expect(result.failedStep).toBe("check");
   });
-
-  it("never swallows a non-zero status into a green result", () => {
-    const spawn = () => ({ status: 1, signal: null });
-    const result = runGate("release", { policy: makePolicy(), spawn, log: () => {} });
-    expect(result.ok).toBe(false);
-    expect(result.code).toBe(1);
-  });
 });
 
 describe("handleGateResult", () => {

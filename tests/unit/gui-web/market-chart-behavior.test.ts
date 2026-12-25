@@ -380,23 +380,6 @@ describe("MarketChart chart behavior", () => {
     expect(mocks.createChart.mock.calls.at(-1)?.[1]).not.toHaveProperty("leftPriceScale");
   });
 
-  it("uses sparse horizontal token gridlines and keeps the mobile price scale visible", async () => {
-    mounted.push(await mount(chartElement()));
-
-    expect(mocks.createChart.mock.calls.at(-1)?.[1]).toMatchObject({
-      grid: {
-        vertLines: { visible: false },
-        horzLines: { visible: false },
-      },
-      layout: { textColor: "hsl(240 4% 46%)" },
-      rightPriceScale: {
-        visible: true,
-        minimumWidth: 56,
-        scaleMargins: { top: 0.12, bottom: 0.08 },
-      },
-    });
-  });
-
   it("formats the price axis with separators and disables the in-plot attribution logo", async () => {
     mounted.push(await mount(chartElement()));
 

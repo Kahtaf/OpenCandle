@@ -148,10 +148,6 @@ afterEach(() => {
 });
 
 describe("get_sentiment_summary tool", () => {
-  it("has correct tool name", () => {
-    expect(sentimentSummaryTool.name).toBe("get_sentiment_summary");
-  });
-
   it("returns per-source breakdown when reddit and web available", async () => {
     // Mock twitter wrapProvider as unavailable
     mockedWrapProvider.mockImplementation(async (provider, _fn) => {

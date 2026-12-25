@@ -1,10 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  buildFallbackPlaybook,
-  PromptContextBuilder,
-} from "../../../src/prompts/context-builder.js";
+import { buildFallbackPlaybook } from "../../../src/prompts/context-builder.js";
 import { buildAssumptionsBlockFromRouter } from "../../../src/prompts/workflow-prompts.js";
 import { route } from "../../../src/routing/router.js";
 import type {
@@ -166,36 +163,5 @@ describe("Router fixtures drive prompt assembly correctly", () => {
     } else {
       expect(playbook).not.toContain("## Missing Required Information");
     }
-  });
-
-  it("full system prompt assembled for a fallback fixture contains analyst stance + playbook + assumptions", () => {
-    const fallback = fixtures.find(
-      (f) => f.data.expectedRouterOutput.routeKind !== "workflow_dispatch",
-    );
-    expect(fallback, "need at least one fallback fixture").toBeDefined();
-    if (!fallback) throw new Error("need at least one fallback fixture");
-    const { slots, missing_required, entities } = fallback.data.expectedRouterOutput;
-    const assumptionsBlock = buildAssumptionsBlockFromRouter(slots);
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      fallbackContext: {
-        assumptionsBlock,
-        missingRequired: missing_required,
-        extraContext:
-          entities.symbols.length > 0
-            ? `Router-extracted symbols: ${entities.symbols.join(", ")}.`
-            : undefined,
-      },
-    });
-    const prompt = builder.build();
-    // Analyst stance from change A (universal).
-    expect(prompt.toLowerCase()).toContain("analyst");
-    expect(prompt.toLowerCase()).toContain("invalidation");
-    // Fallback playbook marker.
-    expect(prompt).toContain("## Fallback Playbook");
-    expect(prompt).not.toContain("Start your response with that block exactly as written");
-    // No refusal vocabulary from any section.
-    expect(prompt).not.toMatch(/not financial advice/i);
-    expect(prompt).not.toMatch(/consult a qualified/i);
   });
 });

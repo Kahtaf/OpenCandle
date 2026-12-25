@@ -108,19 +108,6 @@ describe("assetDescriptor", () => {
     expect(assetDescriptor("penny-stock").type).toBe("unknown");
     expect(assetDescriptor().type).toBe("unknown");
   });
-
-  it("writes no em dash in any descriptor copy", () => {
-    for (const type of ASSET_TYPES) {
-      const descriptor = assetDescriptor(type);
-      const copy = [
-        descriptor.typeLabel,
-        descriptor.availabilityNote,
-        descriptor.sessionLabel,
-        ...Object.values(descriptor.statLabels),
-      ];
-      for (const line of copy) expect(String(line ?? "")).not.toContain("—");
-    }
-  });
 });
 
 describe("resolveAssetDescriptor", () => {

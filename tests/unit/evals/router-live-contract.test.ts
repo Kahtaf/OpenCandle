@@ -53,22 +53,6 @@ describe("router-live contract normalization", () => {
     expect(stripNonContract(actual, contract)).not.toEqual(stripNonContract(expected, contract));
   });
 
-  it("preserves exact Alphabet share-class identity", () => {
-    const normalized = stripNonContract(
-      output({
-        entities: { symbols: ["MSFT", "GOOG"] },
-        slots: {
-          symbols: { value: ["MSFT", "GOOG"], source: "user", confidence: "high" },
-        },
-      }),
-    );
-
-    expect(normalized).toMatchObject({
-      entities: { symbols: ["MSFT", "GOOG"] },
-      slots: { symbols: ["MSFT", "GOOG"] },
-    });
-  });
-
   it("does not deduplicate distinct Alphabet share classes", () => {
     const normalized = stripNonContract(
       output({
@@ -149,14 +133,5 @@ describe("router-live contract normalization", () => {
     );
 
     expect(normalized).toMatchObject({ tool_bundles: ["core_market", "macro"] });
-  });
-
-  it("retains sentiment and SEC bundles when the fixture expects them", () => {
-    const normalized = stripNonContract(
-      output({ tool_bundles: ["core_market", "sentiment", "sec", "options"] }),
-      { slotKeys: [], toolBundles: ["core_market", "sentiment", "sec"] },
-    );
-
-    expect(normalized).toMatchObject({ tool_bundles: ["core_market", "sec", "sentiment"] });
   });
 });

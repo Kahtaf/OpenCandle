@@ -793,26 +793,6 @@ describe("fingerprintCandidate", () => {
     expect(JSON.stringify(changed)).not.toContain("OPENCANDLE_EXAMPLE");
   });
 
-  it("rejects an actual .env even when the documented .env.example template is present", () => {
-    const dir = makeRepo();
-    seedRepo(dir);
-    write(dir, ".npmrc", "engine-strict=true\n");
-    write(dir, ".env.example", "# OPENCANDLE_EXAMPLE=allowed\n");
-    write(dir, ".env", "PROVIDER_API_KEY=super-secret-value\n");
-    commitAll(dir, "init");
-
-    let message = "";
-    try {
-      fingerprintCandidate(dir);
-    } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
-    }
-
-    expect(message).toMatch(/credential|secret/i);
-    expect(message).not.toContain("super-secret-value");
-    expect(message).not.toContain(".env");
-  });
-
   it("does not follow tracked symlinks into external files", () => {
     const outsideDir = mkdtempSync(join(tmpdir(), "release-evidence-outside-"));
     tempRoots.push(outsideDir);

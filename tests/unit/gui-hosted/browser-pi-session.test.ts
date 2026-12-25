@@ -208,30 +208,6 @@ describe("BrowserPiSession terminal outcomes", () => {
     expect(appendCustomEntry).not.toHaveBeenCalled();
   });
 
-  it("delegates thinking levels to the real Pi session contract", () => {
-    const setThinkingLevel = vi.fn(function (this: { thinkingLevel: string }, level: string) {
-      this.thinkingLevel = level;
-    });
-    const browserSession = {
-      session: {
-        thinkingLevel: "low",
-        getAvailableThinkingLevels: () => ["off", "low", "high"],
-        setThinkingLevel,
-      },
-      getThinkingState: BrowserPiSession.prototype.getThinkingState,
-    };
-
-    expect(BrowserPiSession.prototype.getThinkingState.call(browserSession)).toEqual({
-      current: "low",
-      available: ["off", "low", "high"],
-    });
-    expect(BrowserPiSession.prototype.setThinkingLevel.call(browserSession, "high")).toEqual({
-      current: "high",
-      available: ["off", "low", "high"],
-    });
-    expect(setThinkingLevel).toHaveBeenCalledWith("high");
-  });
-
   it("surfaces the provider message when Pi ends the turn with an error", () => {
     expect(() =>
       assertTerminalAssistantSucceeded([

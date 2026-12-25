@@ -66,13 +66,6 @@ describe("appPageFromPath settings pages", () => {
       { page: "settings", section: "diagnostics" },
     ]);
   });
-
-  it("keeps every settings path off the chat fallback", () => {
-    for (const section of SETTINGS_SECTIONS) {
-      expect(appPageFromPath(`/settings/${section}`).page).toBe("settings");
-    }
-    expect(appPageFromPath("/settings").page).not.toBe("chat");
-  });
 });
 
 describe("settings routes", () => {

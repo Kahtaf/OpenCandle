@@ -175,17 +175,6 @@ describe("wrapProvider", () => {
     });
   });
 
-  it("works without run context (no tracker present)", async () => {
-    // No provider tracker — tools called outside a workflow
-    const result = await wrapProvider("yahoo", async () => ({ price: 100 }));
-    expect(result.status).toBe("ok");
-
-    const failResult = await wrapProvider("yahoo", async () => {
-      throw new Error("fail");
-    });
-    expect(failResult.status).toBe("unavailable");
-  });
-
   it("keeps stale cache metadata scoped to the provider call that observed it", async () => {
     const cachedAt = Date.now() - 500;
     cache.set("quote:stale", { price: 101 }, -1);

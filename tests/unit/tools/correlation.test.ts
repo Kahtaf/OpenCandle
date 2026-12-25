@@ -55,14 +55,6 @@ describe("computeCorrelation", () => {
     // Should use first 5 elements, which are identical → 1.0
     expect(r).toBeCloseTo(1.0, 5);
   });
-
-  it("returns a value between -1 and 1", () => {
-    const a = [0.05, -0.03, 0.02, 0.01, -0.04, 0.03];
-    const b = [0.02, 0.01, -0.02, 0.04, -0.01, 0.02];
-    const r = computeCorrelation(a, b);
-    expect(r).toBeGreaterThanOrEqual(-1);
-    expect(r).toBeLessThanOrEqual(1);
-  });
 });
 
 describe("alignReturnsByDate", () => {

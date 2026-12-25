@@ -128,10 +128,6 @@ describe("buildFreshnessStamp", () => {
     expect(stale.isStaleForSession).toBe(true);
   });
 
-  it("classifies post-close stamps as closed_after_hours without prompt temporal references", () => {
-    expect(classifyMarketStatusAt(new Date("2026-05-22T20:01:00.000Z"))).toBe("closed_after_hours");
-  });
-
   it("computes market holidays beyond the current year", () => {
     expect(marketHolidayName("2027-01-01")).toBe("New Year's Day");
     expect(classifyMarketStatusAt(new Date("2027-01-01T15:00:00.000Z"))).toBe("closed_holiday");
@@ -206,18 +202,6 @@ describe("formatAsOfLine", () => {
     expect(formatAsOfLine(stamp)).toBe(
       "Price time unknown: the provider reported no market time, so this may not be a live price.",
     );
-  });
-
-  it("labels a fresh crypto quote as a 24/7 market, not by an equity session", () => {
-    expect(
-      formatAsOfLine(
-        buildFreshnessStamp({
-          assetClass: "crypto",
-          asOf: "2026-07-03T18:55:00.000Z",
-          now: new Date("2026-07-03T19:00:00.000Z"),
-        }),
-      ),
-    ).toBe("As of 2026-07-03 14:55 ET (24/7 market).");
   });
 
   it("names the holiday when an earlier session's quote is read on a market holiday", () => {

@@ -60,12 +60,6 @@ REMAINING CONVICTION: 7`;
     expect(result.concessions).toEqual([]);
   });
 
-  it("detects rebuttal skipped — hyphen variant", () => {
-    const result = parseDebateOutput("bull", "REBUTTAL SKIPPED - consensus");
-    expect(result.thesis).toBe("");
-    expect(result.concessions).toEqual([]);
-  });
-
   it("falls back gracefully on malformed output", () => {
     const text = "This response has no expected markers at all.";
     const result = parseDebateOutput("bull", text);
@@ -87,18 +81,8 @@ describe("isAnalystSplit", () => {
     expect(isAnalystSplit(outputs)).toBe(false);
   });
 
-  it("returns false for consensus (BUY+HOLD)", () => {
-    const outputs = [makeOutput("BUY"), makeOutput("HOLD"), makeOutput("BUY")];
-    expect(isAnalystSplit(outputs)).toBe(false);
-  });
-
   it("returns true for split (BUY+SELL)", () => {
     const outputs = [makeOutput("BUY"), makeOutput("SELL"), makeOutput("HOLD")];
     expect(isAnalystSplit(outputs)).toBe(true);
-  });
-
-  it("returns false for edge case (all HOLD)", () => {
-    const outputs = [makeOutput("HOLD"), makeOutput("HOLD"), makeOutput("HOLD")];
-    expect(isAnalystSplit(outputs)).toBe(false);
   });
 });

@@ -100,19 +100,6 @@ describe("createOpenCandleSession", () => {
     result.session.dispose();
   });
 
-  it("surfaces Pi provider availability from environment variables without OpenCandle-specific auth wiring", async () => {
-    process.env.GEMINI_API_KEY = "gemini-key";
-    process.env.OPENAI_API_KEY = "openai-key";
-    process.env.ANTHROPIC_API_KEY = "anthropic-key";
-
-    const { modelRuntime } = await createTestModelRuntime();
-    const available = await modelRuntime.getAvailable();
-
-    expect(available.some((model) => model.provider === "google")).toBe(true);
-    expect(available.some((model) => model.provider === "openai")).toBe(true);
-    expect(available.some((model) => model.provider === "anthropic")).toBe(true);
-  });
-
   it("keeps a resumed session's own model over the saved Pi default model", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-model-cwd-"));
     const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-model-sessions-"));

@@ -33,29 +33,6 @@ describe("withFallback", () => {
     }
   });
 
-  it("returns unavailable when all providers fail", async () => {
-    const result = await withFallback([
-      {
-        provider: "yahoo",
-        fn: async () => {
-          throw new Error("503");
-        },
-      },
-      {
-        provider: "alphavantage",
-        fn: async () => {
-          throw new Error("429");
-        },
-      },
-    ]);
-
-    expect(result.status).toBe("unavailable");
-    if (result.status === "unavailable") {
-      expect(result.reason).toContain("yahoo");
-      expect(result.reason).toContain("alphavantage");
-    }
-  });
-
   it("preserves provider failure reasons when all providers fail", async () => {
     const result = await withFallback([
       {

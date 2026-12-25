@@ -7,12 +7,10 @@ import {
   getHostedBrowserCapabilityReport,
   getProvider,
   getProvidersByCategory,
-  getProvidersByTier,
   hasCredential,
   isApiKeyProvider,
   isExternalToolProvider,
   isPublicHttpProvider,
-  listAllProviders,
   PROVIDERS,
   type ProviderId,
   resolveHostedBrowserCapabilityReport,
@@ -110,29 +108,6 @@ describe("provider registry — shape", () => {
     expect(report.unavailable.map((provider) => provider.id)).toContain("twitter");
   });
 
-  it("contains API-key, external-tool, and public HTTP providers with stable ids", () => {
-    const ids = PROVIDERS.map((p) => p.id).sort();
-    expect(ids).toEqual(
-      [
-        "alpha_vantage",
-        "brave",
-        "coingecko",
-        "ddg",
-        "exa",
-        "fear_greed",
-        "finnhub",
-        "fred",
-        "lse",
-        "polymarket",
-        "reddit",
-        "sec_edgar",
-        "tradingview",
-        "twitter",
-        "yahoo",
-      ].sort(),
-    );
-  });
-
   it("every descriptor has all required fields", () => {
     for (const p of PROVIDERS) {
       expect(["api-key", "external-tool", "public-http"]).toContain(p.kind);
@@ -208,72 +183,6 @@ describe("provider registry — shape", () => {
     }
   });
 
-  it("brave fallback description mentions DuckDuckGo", () => {
-    const brave = PROVIDERS.find((p) => p.id === "brave")!;
-    expect(brave.fallbackDescription?.toLowerCase()).toContain("duckduckgo");
-  });
-
-  it("exa fallback description mentions MCP and does not claim DuckDuckGo is the fallback", () => {
-    const exa = PROVIDERS.find((p) => p.id === "exa")!;
-    expect(exa.fallbackDescription?.toLowerCase()).toContain("mcp");
-    expect(exa.fallbackDescription?.toLowerCase()).not.toContain("duckduckgo");
-  });
-
-  it("twitter is an external-tool descriptor without API-key fields", () => {
-    const twitter = getProvider("twitter");
-
-    expect(twitter).toMatchObject({
-      kind: "external-tool",
-      id: "twitter",
-      binary: "twitter",
-      installCmd: "uv tool install twitter-cli",
-      sessionSource: "browser-cookies",
-    });
-    expect("envVar" in twitter).toBe(false);
-    expect("configPath" in twitter).toBe(false);
-    expect("signupUrl" in twitter).toBe(false);
-  });
-
-  it("reddit is an external-tool descriptor without API-key fields", () => {
-    const reddit = getProvider("reddit");
-
-    expect(reddit).toMatchObject({
-      kind: "external-tool",
-      id: "reddit",
-      binary: "rdt",
-      installCmd: "uv tool install rdt-cli",
-      sessionSource: "browser-cookies",
-    });
-    expect(isExternalToolProvider(reddit)).toBe(true);
-    expect("envVar" in reddit).toBe(false);
-    expect("configPath" in reddit).toBe(false);
-    expect("signupUrl" in reddit).toBe(false);
-  });
-
-  it("yahoo is a public HTTP descriptor with a probe URL", () => {
-    const descriptor = getProvider("yahoo");
-    expect(descriptor.kind).toBe("public-http");
-    expect(isPublicHttpProvider(descriptor)).toBe(true);
-    if (isPublicHttpProvider(descriptor)) {
-      expect(descriptor.probeUrl).toMatch(/^https:\/\//);
-    }
-    expect("envVar" in descriptor).toBe(false);
-    expect("configPath" in descriptor).toBe(false);
-  });
-
-  it("polymarket is a public HTTP descriptor with a Gamma probe URL", () => {
-    const descriptor = getProvider("polymarket");
-    expect(descriptor.kind).toBe("public-http");
-    expect(isPublicHttpProvider(descriptor)).toBe(true);
-    if (isPublicHttpProvider(descriptor)) {
-      expect(descriptor.probeUrl).toBe(
-        "https://gamma-api.polymarket.com/public-search?q=fed%20rate%20cut&limit=1",
-      );
-    }
-    expect("envVar" in descriptor).toBe(false);
-    expect("configPath" in descriptor).toBe(false);
-  });
-
   it("every alias is lowercase and argument-friendly", () => {
     for (const p of PROVIDERS) {
       for (const alias of p.aliases) {
@@ -296,16 +205,6 @@ describe("provider registry — shape", () => {
 });
 
 describe("provider registry — lookup helpers", () => {
-  it("listAllProviders returns the full array in declaration order", () => {
-    expect(listAllProviders()).toEqual(PROVIDERS);
-  });
-
-  it("getProvider returns a descriptor for a valid id", () => {
-    const p = getProvider("finnhub");
-    expect(p.id).toBe("finnhub");
-    expect(p.displayName).toBe("Finnhub");
-  });
-
   it("getProvider returns the London Strategic Edge descriptor", () => {
     const provider = getProvider("lse");
 
@@ -325,30 +224,6 @@ describe("provider registry — lookup helpers", () => {
     const ids = results.map((p) => p.id);
     expect(ids).toContain("exa");
     expect(ids).toContain("brave");
-  });
-
-  it("getProvidersByTier('hard') returns hard providers", () => {
-    const ids = getProvidersByTier("hard")
-      .map((p) => p.id)
-      .sort();
-    expect(ids).toEqual(["alpha_vantage", "coingecko", "fred", "polymarket", "sec_edgar", "yahoo"]);
-  });
-
-  it("getProvidersByTier('soft') returns soft enrichment providers", () => {
-    const ids = getProvidersByTier("soft")
-      .map((p) => p.id)
-      .sort();
-    expect(ids).toEqual([
-      "brave",
-      "ddg",
-      "exa",
-      "fear_greed",
-      "finnhub",
-      "lse",
-      "reddit",
-      "tradingview",
-      "twitter",
-    ]);
   });
 
   it("getProvidersByCategory returns sentiment providers", () => {

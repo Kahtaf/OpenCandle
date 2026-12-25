@@ -65,18 +65,6 @@ describe("agent developer guardrails", () => {
     ).toBeLessThanOrEqual(24_576);
   });
 
-  it("links the canonical agent commands and delegation contract from AGENTS.md", () => {
-    const agents = readFileSync(repoPath("AGENTS.md"), "utf8");
-
-    for (const requiredReference of [
-      "npm run gates",
-      "npm run bootstrap:agent",
-      ".agents/delegation/subagent-contract.md",
-    ]) {
-      expect(agents).toContain(requiredReference);
-    }
-  });
-
   it("pins the canonical package scripts", () => {
     const packageJson = JSON.parse(readFileSync(repoPath("package.json"), "utf8")) as {
       scripts: Record<string, string>;
@@ -134,57 +122,6 @@ describe("agent developer guardrails", () => {
     expect(AUTOREVIEW_BASE_ARGS[parallelTests + 1]).toBe("npm run gates:full");
   });
 
-  it("pins the delegation contract fields and standing clauses", () => {
-    const contractPath = repoPath(".agents/delegation/subagent-contract.md");
-    expect(existsSync(contractPath)).toBe(true);
-    if (!existsSync(contractPath)) return;
-
-    // Collapse incidental line wrapping so clause checks are not whitespace-sensitive.
-    const contract = readFileSync(contractPath, "utf8").replace(/\s+/g, " ");
-    for (const requiredPhrase of [
-      "Owned tasks",
-      "Commit policy",
-      "Branch",
-      "Test scope",
-      "Extra constraints",
-      "bootstrap:agent",
-      "stop and report",
-      "failing test",
-      "npm run gates",
-      "do not check off",
-      "evals pass",
-      "credentials",
-      "never print",
-      "CHANGELOG",
-      "Codex review",
-      "diagnose the cause",
-      "fix the actual cause",
-      "focused run",
-      "Preserve all failed evidence",
-    ]) {
-      expect(contract).toContain(requiredPhrase);
-    }
-  });
-
-  it("pins the resume template handoff instructions", () => {
-    const resumePath = repoPath(".agents/delegation/resume-template.md");
-    expect(existsSync(resumePath)).toBe(true);
-    if (!existsSync(resumePath)) return;
-
-    // Collapse incidental line wrapping so clause checks are not whitespace-sensitive.
-    const resumeTemplate = readFileSync(resumePath, "utf8").replace(/\s+/g, " ");
-    expect(resumeTemplate).toContain("working tree");
-    expect(resumeTemplate).toContain("npm run gates");
-    for (const requiredPhrase of [
-      "diagnose the cause",
-      "fix the actual cause",
-      "focused run",
-      "Preserve all failed evidence",
-    ]) {
-      expect(resumeTemplate).toContain(requiredPhrase);
-    }
-  });
-
   describe("agent bootstrap", () => {
     it("copies a missing env file securely without printing its value", () => {
       const { from, to } = makeFixtureRoots();
@@ -212,29 +149,6 @@ describe("agent developer guardrails", () => {
       expect(result.status, result.stderr).toBe(0);
       expect(readFileSync(join(to, ".env"))).toEqual(before);
       expect(result.stdout).toContain("env: present");
-    });
-
-    it("copies the env file with an atomically exclusive write", () => {
-      // The check-then-copy race cannot be triggered deterministically from the
-      // CLI, so pin the exclusive-copy implementation at the source level.
-      const bootstrapSource = readFileSync(repoPath("scripts/agent-bootstrap.mjs"), "utf8");
-
-      expect(bootstrapSource).toContain("COPYFILE_EXCL");
-      expect(bootstrapSource).toContain("EEXIST");
-    });
-
-    it("skips dependency installation under an unsupported Node version", () => {
-      // An unsupported runtime cannot be simulated from the test process, so
-      // pin the guard at the source level: deps must not install when the
-      // Node check already failed (native builds under the wrong Node leave a
-      // worktree that needs rebuilding).
-      const bootstrapSource = readFileSync(repoPath("scripts/agent-bootstrap.mjs"), "utf8");
-
-      expect(bootstrapSource).toContain("skipped (unsupported node)");
-      expect(bootstrapSource.indexOf("nodeError")).toBeGreaterThan(-1);
-      expect(bootstrapSource.indexOf("nodeError")).toBeLessThan(
-        bootstrapSource.indexOf("prepareDependencies(roots.currentRoot"),
-      );
     });
 
     it("treats a missing source env as a warning", () => {

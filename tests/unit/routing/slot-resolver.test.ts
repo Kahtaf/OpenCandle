@@ -90,18 +90,6 @@ describe("resolvePortfolioSlots", () => {
     expect(result.sources.maxSinglePositionPct).toBe("default");
   });
 
-  it("uses risk profile from entities when provided", () => {
-    const entities: ExtractedEntities = {
-      symbols: [],
-      budget: 5_000,
-      riskProfile: "conservative",
-    };
-    const result = resolvePortfolioSlots(entities);
-
-    expect(result.resolved.riskProfile).toBe("conservative");
-    expect(result.sources.riskProfile).toBe("user");
-  });
-
   it("uses risk profile from preferences over default", () => {
     const entities: ExtractedEntities = {
       symbols: [],

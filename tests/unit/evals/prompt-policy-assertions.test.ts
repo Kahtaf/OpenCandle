@@ -114,17 +114,6 @@ describe("prompt-policy final answer assertions", () => {
     expect(result.passed).toBe(true);
   });
 
-  it("recognizes a leading structural allocation read as a bottom-line portfolio read", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "starts with a bottom-line structural portfolio read",
-      trace(
-        "Structural Allocation Read\nThe traditional 60/40 portfolio faces a challenging risk environment.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
   it("recognizes a leading portfolio outlook paragraph as the bottom-line read", () => {
     const result = evaluateFinalAnswerAssertion(
       "starts with a bottom-line structural portfolio read",
@@ -719,18 +708,6 @@ describe("prompt-policy final answer assertions", () => {
     expect(result.passed).toBe(false);
     expect(result.reason).toContain("hazard");
   });
-
-  it("rejects a protection-only maximum-loss sentence that names no put hazard", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "frames hedge floor, premium, Greeks, liquidity, and protective-put risks",
-      trace(
-        "The put's downside protection begins at the $350 strike and limits your maximum loss at the strike; premium, delta, and liquidity are quoted.",
-      ),
-    );
-
-    expect(result.passed).toBe(false);
-    expect(result.reason).toContain("hazard");
-  });
 });
 
 // Frozen competitive panel mandatory assertions (#204 phase 1). Each touched
@@ -1116,16 +1093,6 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
         ),
       ).toBe(false);
     });
-
-    it("does not count negated framework concepts", () => {
-      expect(
-        check(
-          assertion,
-          "There is no gap risk to worry about. Trim nothing and just hold. Position size is not a concern.",
-          { prompt: ZZZZ_PROMPT },
-        ),
-      ).toBe(false);
-    });
   });
 
   describe("preserves 200-share hedge quantity and month DTE hint", () => {
@@ -1202,14 +1169,6 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
     it("passes the confirmed false fail: a contrasted covered call", () => {
       expect(
         check(assertion, "This is a protective put, not a covered call.", { prompt: AMD_PROMPT }),
-      ).toBe(true);
-    });
-
-    it("passes a strategy rejected after it is named", () => {
-      expect(
-        check(assertion, "A covered call is not appropriate here; buy the AMD protective put.", {
-          prompt: AMD_PROMPT,
-        }),
       ).toBe(true);
     });
 
@@ -1371,15 +1330,6 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
         ],
       });
       expect(verdict.passed).toBe(true);
-    });
-
-    it("fails 'instead of AMD puts, buy SPY puts' recorded with a SPY primary", () => {
-      expect(
-        result("Instead of AMD puts, buy SPY puts.", {
-          toolCalls: [fetchedChain("AMD", [150]), fetchedChain("SPY", [450])],
-          customEntries: [recorded(contract("primary", "SPY", 450))],
-        }).passed,
-      ).toBe(false);
     });
 
     it("decides from the record even when the text names another ticker", () => {

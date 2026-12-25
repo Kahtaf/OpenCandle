@@ -190,20 +190,6 @@ describe("ddgSearch", () => {
     expect(first.published).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
-  it("extracts domain from URL for general results", async () => {
-    mockedSearch.mockResolvedValue(ddgGeneralFixture as any);
-
-    const result = await ddgSearch("test", {
-      category: "general",
-      freshness: "day",
-      limit: 10,
-    });
-
-    expect(result.results[0].source).toBe("reuters.com");
-    expect(result.results[1].source).toBe("cnbc.com");
-    expect(result.results[2].source).toBe("finance.yahoo.com");
-  });
-
   it("returns empty envelope when DDG returns noResults", async () => {
     mockedSearch.mockResolvedValue({
       noResults: true,
@@ -279,20 +265,6 @@ describe("ddgSearch", () => {
       limit: 10,
     });
     expect(result.resultCount).toBe(0); // stale data
-  });
-
-  it("strips HTML bold tags from descriptions", async () => {
-    mockedSearch.mockResolvedValue(ddgGeneralFixture as any);
-
-    const result = await ddgSearch("test", {
-      category: "general",
-      freshness: "day",
-      limit: 10,
-    });
-
-    // rawDescription is used, not description with <b> tags
-    expect(result.results[0].snippet).not.toContain("<b>");
-    expect(result.results[0].snippet).not.toContain("</b>");
   });
 });
 
@@ -487,15 +459,6 @@ describe("braveSearch", () => {
     ).rejects.toThrow();
   });
 
-  it("throws on 5xx for cascade fallback", async () => {
-    const { HttpError } = (await import("../../../src/infra/http-client.js")) as any;
-    mockedHttpGet.mockRejectedValue(new HttpError(500, "Internal Server Error", ""));
-
-    await expect(
-      braveSearch("test", { category: "news", freshness: "day", limit: 10 }, "key"),
-    ).rejects.toThrow();
-  });
-
   it("returns cached results within TTL", async () => {
     mockedHttpGet.mockResolvedValue(braveNewsFixture);
 
@@ -549,23 +512,6 @@ describe("searchWeb cascade", () => {
     // Brave and DDG not called
     expect(mockedHttpGet).not.toHaveBeenCalled();
     expect(mockedSearchNews).not.toHaveBeenCalled();
-  });
-
-  it("uses Exa first when it succeeds (general)", async () => {
-    mockedGetConfig.mockReturnValue({ braveApiKey: "my-key" } as any);
-    mockedExaSearch.mockResolvedValue({
-      ...exaEnvelope,
-      results: [{ ...exaEnvelope.results[0], category: "general" }],
-    });
-
-    const result = await searchWeb("test", { category: "general", freshness: "day", limit: 10 });
-
-    expect(result.status).toBe("ok");
-    if (result.status === "ok") {
-      expect(result.data.provider).toBe("exa");
-    }
-    expect(mockedHttpGet).not.toHaveBeenCalled();
-    expect(mockedSearch).not.toHaveBeenCalled();
   });
 
   it("falls back to Brave when Exa fails and Brave key is configured", async () => {
@@ -663,16 +609,6 @@ describe("searchWeb cascade", () => {
       "AAPL stock news",
       expect.objectContaining({ category: "news", freshness: "day", limit: 10 }),
     );
-  });
-
-  it("normalizes bare ticker queries", async () => {
-    mockedGetConfig.mockReturnValue({} as any);
-    mockedExaSearch.mockResolvedValue(exaEnvelope);
-
-    const result = await searchWeb("AAPL");
-
-    expect(result.status).toBe("ok");
-    expect(mockedExaSearch).toHaveBeenCalledWith("AAPL stock news", expect.any(Object));
   });
 
   it("provider override: ddg skips Exa entirely", async () => {

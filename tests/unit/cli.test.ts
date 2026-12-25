@@ -411,37 +411,6 @@ describe("opencandle package commands", () => {
     expect(piMocks.releaseWriterLock).toHaveBeenNthCalledWith(2, "/tmp/session-b.jsonl");
   });
 
-  it("uses neutral syncing language when the TUI cannot coordinate the session", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const close = vi.fn().mockResolvedValue(undefined);
-    piMocks.startTuiSessionCoordinatorServer.mockResolvedValue({
-      endpoint: "http://127.0.0.1:24000",
-      secret: "test-secret",
-      close,
-    });
-    piMocks.acquireWriterLock.mockResolvedValue({
-      role: "follower",
-      lock: {
-        pid: 123,
-        processKind: "gui",
-        acquiredAt: "2026-06-25T12:00:00.000Z",
-        lastHeartbeat: "2026-06-25T12:00:00.000Z",
-      },
-    });
-    piMocks.continueOpenCandleSession.mockReturnValue({
-      getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-      getSessionDir: vi.fn(() => "/tmp/sessions"),
-    });
-
-    await runCli([]);
-
-    expect(error).toHaveBeenCalledWith(
-      "OpenCandle is syncing this session in another window. Try again shortly.",
-    );
-    expect(close).toHaveBeenCalled();
-    expect(process.exitCode).toBe(1);
-  });
-
   it("does not silently succeed for a non-interactive non-owner TUI", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const close = vi.fn().mockResolvedValue(undefined);
@@ -474,16 +443,6 @@ describe("opencandle package commands", () => {
     );
     expect(close).toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
-  });
-
-  it("prints proxied TUI message content arrays", () => {
-    const source = readFileSync(resolve("src/cli-main.ts"), "utf-8");
-    const helperStart = source.indexOf("function sseEventText");
-    const helperSource = source.slice(helperStart, source.indexOf("await main();", helperStart));
-
-    expect(helperSource).toContain("event.content");
-    expect(helperSource).toContain('part.type === "text"');
-    expect(helperSource).toContain(".map((part) => part.text)");
   });
 
   it("fails closed when TUI writer lock scope migration loses ownership", () => {

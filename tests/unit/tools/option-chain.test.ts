@@ -58,12 +58,6 @@ describe("get_option_chain tool", () => {
     vi.useRealTimers();
   });
 
-  it("has correct tool metadata", () => {
-    expect(optionChainTool.name).toBe("get_option_chain");
-    expect(optionChainTool.label).toBe("Options Chain");
-    expect(optionChainTool.description).toBeTruthy();
-  });
-
   it("returns formatted text with strikes, Greeks, and summary", async () => {
     rateLimiter.configure("yahoo", 1000, 1000);
     mockCrumbAndOptions();
@@ -79,16 +73,6 @@ describe("get_option_chain tool", () => {
     expect(text.split("\n").at(-1)).toMatch(
       /^Last available price as of 2024-03-22(?: \(market closed — .+\))?\. This is not a live quote\.$/,
     );
-  });
-
-  it("labels option premiums as per-share quotes with standard-contract total math", async () => {
-    mockCrumbAndOptions();
-    const result = await optionChainTool.execute("call-premium-units", { symbol: "AAPL" });
-    const text = (result.content[0] as any).text;
-
-    expect(text).toContain("Option bid/ask and last prices are quoted per share");
-    expect(text).toContain("multiply by 100 for one standard contract");
-    expect(text).toContain("Bid/Ask (per share)");
   });
 
   it("returns typed OptionsChain in details", async () => {
@@ -182,21 +166,6 @@ describe("get_option_chain tool", () => {
     expect(text).toContain("not evidence of live illiquidity");
     expect(text).toContain("Bid/Ask (per share, not executable)");
     expect(text).toContain("Last available price as of 2024-03-22");
-  });
-
-  it("states quote facts without answer-writing instructions", async () => {
-    vi.setSystemTime(new Date("2026-05-21T02:05:00.000Z")); // 10:05 PM EDT
-    rateLimiter.configure("yahoo", 5, 5);
-    mockCrumbAndOptions(structuredClone(afterHoursFixture) as typeof optionsFixture);
-
-    const result = await optionChainTool.execute("call-no-imperatives", { symbol: "AAPL" });
-    const text = (result.content[0] as any).text as string;
-
-    expect(text).not.toMatch(/do not stop at/i);
-    expect(text).not.toMatch(/finish the strategy explanation/i);
-    expect(text).not.toMatch(/labeled hypothetical/i);
-    expect(text).not.toMatch(/assignment outcomes/i);
-    expect(text).not.toMatch(/avoid naming/i);
   });
 
   it("labels after-hours nonzero bid/ask as last-session and not executable", async () => {

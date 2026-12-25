@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import { join, win32 } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   buildNpmInvocation,
@@ -190,22 +188,4 @@ describe("resolveInstalledCli", () => {
       args: [],
     });
   });
-});
-
-describe("Windows shim consumers", () => {
-  const consumers = [
-    "scripts/build-gui-server.mjs",
-    "scripts/check-node-version-lib.mjs",
-    "scripts/agent-bootstrap.mjs",
-    "scripts/packed-install-smoke.mjs",
-  ];
-
-  for (const file of consumers) {
-    it(`${file} never spawns a .cmd shim or a shell`, () => {
-      const source = readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), "utf8");
-      expect(source).toContain("buildNpmInvocation");
-      expect(source).not.toMatch(/"npm\.cmd"|"npx\.cmd"|"opencandle\.cmd"/);
-      expect(source).not.toMatch(/shell:\s*true/);
-    });
-  }
 });

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -43,14 +41,6 @@ describe("ChatComposer", () => {
     expect(html).not.toContain('aria-label="What the agent sees"');
   });
 
-  it("keeps the composer controls at touch-sized hit areas without enlarging desktop controls", () => {
-    const source = readFileSync(resolve("gui/web/src/components/chat/chat-composer.jsx"), "utf-8");
-
-    expect(source).toContain("[&>div>button]:h-10");
-    expect(source).toContain("[&>div>button]:h-11");
-    expect(source).toContain('className="h-11 w-11 md:h-8 md:w-8"');
-  });
-
   it("renders pending saved-context chips and image thumbnails", () => {
     const html = renderComposer({
       pendingAttachments: [
@@ -67,14 +57,5 @@ describe("ChatComposer", () => {
     expect(html).toContain("Portfolio");
     expect(html).toContain("chart.png");
     expect(html).toContain('src="data:image/png;base64,iVBORw0KGgo="');
-  });
-
-  it("wires clipboard image paste into the pending attachment flow", () => {
-    const source = readFileSync(resolve("gui/web/src/components/chat/chat-composer.jsx"), "utf-8");
-
-    expect(source).toContain("onPaste");
-    expect(source).toContain("imageFilesFromClipboardData");
-    expect(source).toContain("attachmentsFromImageFiles");
-    expect(source).toContain("onAddAttachment");
   });
 });

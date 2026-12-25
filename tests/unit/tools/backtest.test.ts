@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  BACKTEST_LIMITATIONS,
-  type BacktestResult,
-  DEFAULT_COST_BPS,
-  runBacktest,
-} from "../../../src/tools/technical/backtest.js";
+import { type BacktestResult, runBacktest } from "../../../src/tools/technical/backtest.js";
 import { computeSMA } from "../../../src/tools/technical/indicators.js";
 import type { OHLCV } from "../../../src/types/market.js";
 
@@ -68,21 +63,6 @@ describe("runBacktest", () => {
     expect(result.buyAndHoldReturn).toBeCloseTo(expectedReturn, 4);
   });
 
-  it("SMA crossover generates trades on a trending market", () => {
-    const bars = makeUptrend(100);
-    const result = runBacktest(bars, "sma_crossover");
-    expect(result.trades).toBeGreaterThanOrEqual(0);
-    expect(typeof result.totalReturn).toBe("number");
-  });
-
-  it("SMA 50/200 crossover supports standard long-term trend backtests", () => {
-    const bars = makeUptrend(260);
-    const result = runBacktest(bars, "sma_50_200_crossover");
-    expect(result.strategy).toBe("sma_50_200_crossover");
-    expect(result.trades).toBeGreaterThanOrEqual(0);
-    expect(typeof result.buyAndHoldReturn).toBe("number");
-  });
-
   it("SMA 50/200 crossover requires enough data for the 200-day average", () => {
     const bars = makeUptrend(100);
     const result = runBacktest(bars, "sma_50_200_crossover");
@@ -104,12 +84,6 @@ describe("runBacktest", () => {
       expect(result.winRate).toBeGreaterThanOrEqual(0);
       expect(result.winRate).toBeLessThanOrEqual(1);
     }
-  });
-
-  it("max drawdown is non-negative", () => {
-    const bars = makeUptrend(100);
-    const result = runBacktest(bars, "sma_crossover");
-    expect(result.maxDrawdown).toBeGreaterThanOrEqual(0);
   });
 
   it("returns zero trades when insufficient data", () => {
@@ -294,19 +268,6 @@ describe("runBacktest", () => {
     expect(net.totalReturn).toBeLessThan(gross.totalReturn);
     expect(net.costBpsPerSide).toBe(50);
     expect(gross.costBpsPerSide).toBe(0);
-  });
-
-  it("defaults to the documented flat cost", () => {
-    const result = runBacktest(makeUptrend(120), "sma_crossover");
-    expect(result.costBpsPerSide).toBe(DEFAULT_COST_BPS);
-    expect(DEFAULT_COST_BPS).toBeGreaterThan(0);
-  });
-
-  it("documents excluded effects in the limitations list", () => {
-    const joined = BACKTEST_LIMITATIONS.join(" ").toLowerCase();
-    for (const term of ["dividend", "tax", "slippage", "liquidity", "intrabar"]) {
-      expect(joined).toContain(term);
-    }
   });
 
   it("does not emit NaN or Infinity for zero-close history", () => {

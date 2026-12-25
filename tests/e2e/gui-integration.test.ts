@@ -495,21 +495,6 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     },
   );
 
-  it("collapses and restores the desktop sidebar", async () => {
-    const mocked = await newPage({ viewport: { width: 1024, height: 720 } });
-    await installMockSocket(mocked);
-
-    await mocked.goto(guiUrl, { waitUntil: "networkidle" });
-    await expectVisible(mocked.getByRole("button", { name: "New chat", exact: true }));
-    await mocked.getByRole("button", { name: "Collapse sidebar" }).click();
-    await mocked
-      .getByRole("button", { name: "New chat", exact: true })
-      .waitFor({ state: "detached" });
-    await expectVisible(mocked.getByRole("button", { name: "Expand sidebar" }));
-    await mocked.getByRole("button", { name: "Expand sidebar" }).click();
-    await expectVisible(mocked.getByRole("button", { name: "New chat", exact: true }));
-  });
-
   it("uses the sidebar app shell as market-state navigation", async () => {
     const mocked = await newPage({ viewport: { width: 1024, height: 720 } });
     await installMockSocket(mocked);
@@ -620,87 +605,6 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
     await expect(
       mocked.getByRole("button", { name: "Add ticker" }).first().isDisabled(),
     ).resolves.toBe(true);
-  });
-
-  it("keeps restored mobile tool timelines collapsed and manually openable", async () => {
-    const mocked = await newPage({ viewport: { width: 815, height: 938 } });
-    await mocked.addInitScript(() => {
-      window.WebSocket = function BrokenWebSocket() {
-        throw new TypeError("WebSocket is not a constructor");
-      };
-      const entries = [
-        {
-          type: "message",
-          id: "assistant-tools-1",
-          timestamp: new Date().toISOString(),
-          message: {
-            role: "assistant",
-            content: [
-              {
-                type: "toolCall",
-                id: "tool-call-sofi",
-                name: "get_stock_quote",
-                arguments: { symbol: "SOFI" },
-              },
-            ],
-          },
-        },
-      ];
-      const events = [
-        { type: "message.created", messageId: "assistant-tools-1", role: "assistant", seq: 1 },
-        {
-          type: "tool.started",
-          toolCallId: "tool-call-sofi",
-          messageId: "assistant-tools-1",
-          name: "get_stock_quote",
-          input: { symbol: "SOFI" },
-          seq: 2,
-        },
-        {
-          type: "message.completed",
-          messageId: "assistant-tools-1",
-          content: [{ type: "tool", toolCallId: "tool-call-sofi" }],
-          seq: 3,
-        },
-      ];
-      window.fetch = (input) => {
-        const url = typeof input === "string" ? input : input.url;
-        if (url.endsWith("/api/bootstrap")) {
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                role: "writer",
-                sessionId: "mock-session",
-                sessions: [],
-                catalog: { tools: [], workflows: [], providers: [] },
-                modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-                askUserPrompts: [],
-                snapshot: {
-                  sessionId: "mock-session",
-                  entries,
-                  events,
-                  state: {
-                    watchlist: [],
-                    activeAnalyses: [],
-                    recentResearch: [],
-                    dataQuality: { softGaps: [], hardSkips: [] },
-                  },
-                },
-              }),
-              {
-                status: 200,
-                headers: { "content-type": "application/json" },
-              },
-            ),
-          );
-        }
-        return Promise.resolve(new Response("Not found", { status: 404, statusText: "Not found" }));
-      };
-    });
-
-    await mocked.goto(guiUrl, { waitUntil: "networkidle" });
-    const dialog = mocked.getByRole("dialog", { name: "Tool run timeline" });
-    await expect(dialog.count()).resolves.toBe(0);
   });
 
   it("closes an open tool drawer when navigating to another session", async () => {

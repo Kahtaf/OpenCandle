@@ -14,10 +14,7 @@ vi.mock("@tanstack/react-router", async () => {
   };
 });
 
-import {
-  AppContentArea,
-  MobileHeader,
-} from "../../../gui/web/src/features/layout/AppShellChrome.jsx";
+import { AppContentArea } from "../../../gui/web/src/features/layout/AppShellChrome.jsx";
 import { SessionSidebar } from "../../../gui/web/src/features/sessions/SessionHistory.jsx";
 import { AppStatusSlotProvider } from "../../../gui/web/src/runtime/app-status-slot.jsx";
 
@@ -31,11 +28,6 @@ const sidebar = React.createElement(SessionSidebar, {
   onRenameSession: vi.fn(),
   onDeleteSession: vi.fn(),
   onNewSession: vi.fn(),
-  onOpenHome: vi.fn(),
-});
-
-const mobileHeader = React.createElement(MobileHeader, {
-  onOpenSidebar: vi.fn(),
   onOpenHome: vi.fn(),
 });
 
@@ -77,23 +69,10 @@ describe("app status slot", () => {
     expect(classes).toContain("pointer-events-none");
   });
 
-  it("takes pointer events on the status element only", () => {
-    const html = renderWithSlot(contentArea, statusElement);
-    const overlay = html.slice(html.indexOf('data-slot="app-status-overlay"'));
-
-    expect(overlay).toMatch(/pointer-events-auto[^>]*"><span data-testid="hosted-status"/);
-  });
-
   it("keeps the status element out of the sidebar header", () => {
     const html = renderWithSlot(sidebar, statusElement);
 
     expect(html).not.toContain('data-testid="hosted-status"');
     expect(html).toContain("OpenCandle");
-  });
-
-  it("keeps the status element out of the mobile header", () => {
-    const html = renderWithSlot(mobileHeader, statusElement);
-
-    expect(html).not.toContain('data-testid="hosted-status"');
   });
 });

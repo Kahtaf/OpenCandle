@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PromptContextBuilder } from "../../../src/prompts/context-builder.js";
-import {
-  getPolicyCard,
-  POLICY_CARD_IDS,
-  renderPolicyCardForPlanning,
-} from "../../../src/prompts/policy-cards.js";
+import { getPolicyCard, type POLICY_CARD_IDS } from "../../../src/prompts/policy-cards.js";
 import {
   buildAssumptionsBlockFromRouter,
   buildCompareAssetsPrompt,
@@ -196,16 +192,6 @@ describe("prompt output snapshots", () => {
         ),
       ),
     }).toMatchSnapshot();
-  });
-
-  it("pins every policy card's direct and planning-rendered output", () => {
-    const cards = POLICY_CARD_IDS.map((id) => ({
-      id,
-      card: getPolicyCard(id),
-      rendered: renderPolicyCardForPlanning(planning(id)),
-    }));
-
-    expect(cards).toMatchSnapshot();
   });
 
   it("pins representative context-builder assemblies", () => {

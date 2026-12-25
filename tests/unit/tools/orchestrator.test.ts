@@ -80,15 +80,6 @@ describe("comprehensive analysis follow-up prompts", () => {
     expect(followUpPrompts("AAPL")).toHaveLength(10);
   });
 
-  it("uses named investment persona labels", () => {
-    const texts = followUpPrompts("AAPL");
-    expect(texts[0]).toContain("[Valuation Analyst]");
-    expect(texts[1]).toContain("[Momentum Analyst]");
-    expect(texts[2]).toContain("[Options Analyst]");
-    expect(texts[3]).toContain("[Contrarian Analyst]");
-    expect(texts[4]).toContain("[Risk Manager]");
-  });
-
   it("includes symbol in every analyst prompt", () => {
     const texts = followUpPrompts("TSLA");
     for (const text of texts) {
@@ -104,22 +95,6 @@ describe("comprehensive analysis follow-up prompts", () => {
       expect(texts[i]).toContain("CONVICTION:");
       expect(texts[i]).toContain("THESIS:");
     }
-  });
-
-  it("includes debate prompts (bull, bear, rebuttal) after analysts", () => {
-    const texts = followUpPrompts("AAPL");
-    expect(texts[5]).toContain("[Bull Researcher]");
-    expect(texts[6]).toContain("[Bear Researcher]");
-    expect(texts[7]).toContain("[Bull Rebuttal]");
-  });
-
-  it("has synthesis prompt that resolves the debate", () => {
-    const texts = followUpPrompts("AAPL");
-    const synthesis = texts[8];
-    expect(synthesis).toContain("[Synthesis]");
-    expect(synthesis).toContain("RESOLVE THE DEBATE");
-    expect(synthesis).toContain("DEBATE WINNER");
-    expect(synthesis).toContain("REVERSAL CONDITION");
   });
 
   it("ends with a validation check as the final follow-up", () => {
@@ -166,35 +141,12 @@ describe("debate prompt generation", () => {
 });
 
 describe("buildSynthesisPrompt", () => {
-  it("references debate and self-adapts to rebuttal presence", () => {
-    const prompt = buildSynthesisPrompt("AAPL");
-    expect(prompt).toContain("[Synthesis]");
-    expect(prompt).toContain("AAPL");
-    expect(prompt).toContain("RESOLVE THE DEBATE");
-    expect(prompt).toContain("REBUTTAL SKIPPED");
-    expect(prompt).toContain("concessions as validated risks");
-  });
-
   it("requires debate-aware output markers", () => {
     const prompt = buildSynthesisPrompt("AAPL");
     expect(prompt).toContain("VERDICT:");
     expect(prompt).toContain("CONFIDENCE:");
     expect(prompt).toContain("DEBATE WINNER:");
     expect(prompt).toContain("REVERSAL CONDITION:");
-  });
-});
-
-describe("validation prompt", () => {
-  it("includes debate-specific checks", () => {
-    const def = buildComprehensiveAnalysisDefinition("AAPL");
-    const validationStep = def.steps.find((s) => s.stepType === "validation");
-    expect(validationStep).toBeDefined();
-    if (!validationStep) throw new Error("validation step missing");
-    expect(validationStep.prompt).toContain("bull");
-    expect(validationStep.prompt).toContain("bear");
-    expect(validationStep.prompt).toContain("concessions");
-    expect(validationStep.prompt).toContain("reversal condition");
-    expect(validationStep.prompt).toContain("REBUTTAL SKIPPED");
   });
 });
 

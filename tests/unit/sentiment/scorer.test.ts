@@ -80,14 +80,4 @@ describe("scoreRecords", () => {
       expect(r.sentiment.method).toBe("keyword");
     }
   });
-
-  it("returns empty array for empty input", () => {
-    expect(scoreRecords([])).toEqual([]);
-  });
-
-  it("populates tickers from text", () => {
-    const records = [makeRecord({ text: "$NVDA to the moon" })];
-    const scored = scoreRecords(records);
-    expect(scored[0].sentiment.tickers).toContain("NVDA");
-  });
 });

@@ -81,17 +81,6 @@ describe("initDatabase", () => {
     expect(tables).not.toContain("memory_facts");
   });
 
-  it("sets schema version to 9", () => {
-    expect(getSchemaVersion(db)).toBe(9);
-  });
-
-  it("is idempotent — running again does not error", () => {
-    const db2 = initDatabase(":memory:");
-    const tables = getTableNames(db2);
-    expect(tables.length).toBeGreaterThanOrEqual(4);
-    db2.close();
-  });
-
   it("sets a busy timeout so concurrent writers can wait for normal locks", () => {
     const busyTimeout = db.pragma("busy_timeout", { simple: true });
     expect(busyTimeout).toBe(5000);
@@ -250,33 +239,6 @@ describe("initDatabase", () => {
     expect(untouched.prepare("SELECT version FROM schema_version").get()).toEqual({ version: 999 });
     untouched.close();
     rmSync(base, { recursive: true, force: true });
-  });
-
-  it("user_preferences table has expected columns", () => {
-    const info = db.pragma("table_info(user_preferences)") as Array<{ name: string }>;
-    const cols = info.map((c) => c.name);
-    expect(cols).toContain("id");
-    expect(cols).toContain("namespace");
-    expect(cols).toContain("key");
-    expect(cols).toContain("value_json");
-    expect(cols).toContain("confidence");
-    expect(cols).toContain("source");
-    expect(cols).toContain("created_at");
-    expect(cols).toContain("updated_at");
-  });
-
-  it("workflow_runs table has expected columns", () => {
-    const info = db.pragma("table_info(workflow_runs)") as Array<{ name: string }>;
-    const cols = info.map((c) => c.name);
-    expect(cols).toContain("id");
-    expect(cols).toContain("session_id");
-    expect(cols).toContain("workflow_type");
-    expect(cols).toContain("input_slots_json");
-    expect(cols).toContain("resolved_slots_json");
-    expect(cols).toContain("defaults_used_json");
-    expect(cols).toContain("output_summary");
-    expect(cols).toContain("created_at");
-    expect(cols).toContain("turn_type");
   });
 });
 

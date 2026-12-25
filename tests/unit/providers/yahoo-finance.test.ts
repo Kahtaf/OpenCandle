@@ -549,17 +549,6 @@ describe("yahoo-finance provider", () => {
 
       await expect(getHistory("TWTR")).rejects.toBeInstanceOf(SymbolDataError);
     });
-
-    it("caches history results", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(historyFixture),
-      });
-
-      await getHistory("AAPL", "6mo", "1d");
-      await getHistory("AAPL", "6mo", "1d");
-      expect(fetch).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe("getYahooFinancials", () => {

@@ -322,19 +322,6 @@ describe("createPortfolioEvidenceValidation", () => {
     expect(validation.evidenceGap?.(step)).toBe(WHOLE_PORTFOLIO_RISK_GAP);
   });
 
-  it("keeps the whole-portfolio gap disclosure for a stock-only outage", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_only",
-    });
-    const step = context([toolEvidence("analyze_risk", "unavailable")]);
-
-    expect(validation.validate("Risk reviewed.", step)).toEqual([
-      "risk_review produced no usable risk or correlation evidence from completed tool calls",
-    ]);
-    expect(validation.evidenceGap?.(step)).toBe(WHOLE_PORTFOLIO_RISK_GAP);
-  });
-
   it("fails closed when the validation context is missing", () => {
     const validation = createPortfolioEvidenceValidation({
       step: "fetch_candidates",

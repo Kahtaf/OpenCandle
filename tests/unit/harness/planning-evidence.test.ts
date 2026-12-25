@@ -14,15 +14,6 @@ import {
 import { optionChainToolResult } from "../../helpers/option-chain-results.js";
 
 describe("planning evidence plans", () => {
-  it("implements only market_status and ticker_disambiguation evidence plans", () => {
-    expect(EVIDENCE_PLAN_REGISTRY.market_status.implemented).toBe(true);
-    expect(EVIDENCE_PLAN_REGISTRY.ticker_disambiguation.implemented).toBe(true);
-    expect(EVIDENCE_PLAN_REGISTRY.placeholder_asset_compare.implemented).toBe(false);
-    expect(EVIDENCE_PLAN_REGISTRY.placeholder_asset_compare.capabilityGapIds).toContain(
-      "etf_holdings_overlap",
-    );
-  });
-
   it("captures deterministic market status for today-style prompts during market hours", () => {
     const record = buildMarketStatusEvidence({
       text: "Why is AAPL moving today right now?",

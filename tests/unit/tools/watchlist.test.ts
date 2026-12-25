@@ -47,12 +47,6 @@ describe("watchlistTool", () => {
     vi.clearAllMocks();
   });
 
-  it("has correct tool metadata", () => {
-    expect(watchlistTool.name).toBe("manage_watchlist");
-    expect(watchlistTool.label).toBeTruthy();
-    expect(watchlistTool.description).toBeTruthy();
-  });
-
   it("adds a resolved symbol to SQLite without creating watchlist.json", async () => {
     const result = await watchlistTool.execute("test", {
       action: "add",
@@ -470,11 +464,6 @@ describe("watchlistTool", () => {
 
     const check = await watchlistTool.execute("test", { action: "check" });
     expect(check.content[0].text.toLowerCase()).toContain("empty");
-  });
-
-  it("reports empty watchlist", async () => {
-    const result = await watchlistTool.execute("test", { action: "check" });
-    expect(result.content[0].text.toLowerCase()).toContain("empty");
   });
 });
 

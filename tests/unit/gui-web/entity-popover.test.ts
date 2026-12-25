@@ -223,27 +223,6 @@ describe("EntityPopover", () => {
     expect(html).not.toMatch(/\$\d+\.\d{2}/);
   });
 
-  it("omits the company-name line when quote and saved state have no name", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(EntityPopover, {
-        open: true,
-        symbol: "AA",
-        marketState: {
-          ...baseMarketState,
-          quoteSnapshot: {
-            watchlistQuotes: [{ symbol: "AA", status: "ok", price: 30 }],
-            portfolioQuotes: [],
-          },
-        },
-        resolvedCandidate: { symbol: "AA" },
-        onAddToWatchlist: vi.fn(),
-        onAskAbout: vi.fn(),
-      }),
-    );
-
-    expect(html).not.toContain('class="truncate text-xs text-muted-foreground">AA</div>');
-  });
-
   it("disables add-to-watchlist when resolution failed", () => {
     const html = renderToStaticMarkup(
       React.createElement(EntityPopover, {

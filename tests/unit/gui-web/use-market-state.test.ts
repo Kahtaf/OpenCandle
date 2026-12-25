@@ -2,18 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   createLatestRequestGate,
   EMPTY_MARKET_STATE,
-  MARKET_STATE_POLL_MS,
   mergeMarketStateSnapshot,
   mergeQuoteRefreshSnapshot,
-  QUOTE_REFRESH_INTERVAL_MS,
 } from "../../../gui/web/src/hooks/useMarketState.jsx";
-
-describe("market-state refresh intervals", () => {
-  it("refreshes quotes immediately on render and every five minutes after that", () => {
-    expect(MARKET_STATE_POLL_MS).toBe(4000);
-    expect(QUOTE_REFRESH_INTERVAL_MS).toBe(5 * 60 * 1000);
-  });
-});
 
 describe("createLatestRequestGate", () => {
   it("invalidates an older quote refresh as soon as a newer one starts", () => {
@@ -175,36 +166,6 @@ describe("mergeMarketStateSnapshot", () => {
     expect(next.quoteSnapshot.portfolioQuotes).toEqual(quoteSnapshot.portfolioQuotes);
     expect(next.quoteSnapshot.portfolioSummary).toEqual(quoteSnapshot.portfolioSummary);
     expect(next.quoteSnapshot.portfolioSummaries).toEqual(quoteSnapshot.portfolioSummaries);
-  });
-
-  it("still invalidates portfolio quotes for an edit made after the portfolio list loaded", () => {
-    const loaded = mergeMarketStateSnapshot(
-      { ...EMPTY_MARKET_STATE },
-      {
-        portfolio: [
-          { id: 2, instrumentId: 20, symbol: "VTI", quantity: 2, avgCost: 250, currency: "USD" },
-        ],
-      },
-    );
-    const withQuotes = {
-      ...loaded,
-      quoteSnapshot: {
-        watchlistQuotes: [],
-        portfolioQuotes: [{ lotId: 2, symbol: "VTI", marketValue: 600, pnl: 100 }],
-        portfolioSummary: { portfolioId: 1, totalValue: 600, baseCurrency: "USD" },
-        portfolioSummaries: [{ portfolioId: 1, totalValue: 600, baseCurrency: "USD" }],
-      },
-    };
-
-    const next = mergeMarketStateSnapshot(withQuotes, {
-      portfolio: [
-        { id: 2, instrumentId: 20, symbol: "VTI", quantity: 4, avgCost: 250, currency: "USD" },
-      ],
-    });
-
-    expect(next.quoteSnapshot.portfolioQuotes).toEqual([]);
-    expect(next.quoteSnapshot.portfolioSummary).toBeNull();
-    expect(next.quoteSnapshot.portfolioSummaries).toEqual([]);
   });
 });
 

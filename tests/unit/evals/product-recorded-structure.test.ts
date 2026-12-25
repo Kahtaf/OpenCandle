@@ -3,7 +3,6 @@ import { OPTION_RECOMMENDATION_ENTRY } from "../../../src/workflows/option-recom
 import { PRODUCT_EVAL_CASES } from "../../evals/product/cases.js";
 import { scoreProductEvalCase } from "../../evals/product/scorer.js";
 import {
-  OPTION_HORIZON_MIN_TOLERANCE_DAYS,
   recordedOptionDirectAnswer,
   recordedOptionHorizonFit,
 } from "../../evals/product/structured-checks.js";
@@ -129,10 +128,6 @@ describe("options direct_answer reads the recorded contract", () => {
 
 describe("options horizon_fit compares the recorded expiry with the stated horizon", () => {
   const coveredCall = productCase("options-aapl-covered-call");
-
-  it("states its tolerance: the larger of 15 days and a quarter of the horizon", () => {
-    expect(OPTION_HORIZON_MIN_TOLERANCE_DAYS).toBe(15);
-  });
 
   it.each([
     [15, "passed"],

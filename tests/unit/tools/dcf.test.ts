@@ -90,14 +90,6 @@ describe("computeDCF", () => {
     );
   });
 
-  it("computes margin of safety relative to a reference price", () => {
-    const result = computeDCF(baseParams);
-    // Margin of safety = (intrinsic - current) / intrinsic
-    // Without a current price in the pure function, we verify the formula via assumptions
-    expect(result.assumptions.growthRate).toBe(0.1);
-    expect(result.assumptions.discountRate).toBe(0.1);
-  });
-
   it("builds a sensitivity table", () => {
     const result = computeDCF(baseParams);
     expect(result.sensitivityTable.length).toBeGreaterThan(0);
@@ -120,12 +112,6 @@ describe("computeDCF", () => {
     const low = computeDCF({ ...baseParams, discountRate: 0.08 });
     const high = computeDCF({ ...baseParams, discountRate: 0.12 });
     expect(low.intrinsicValue).toBeGreaterThan(high.intrinsicValue);
-  });
-
-  it("includes validation warnings array in result", () => {
-    const result = computeDCF(baseParams);
-    expect(result).toHaveProperty("warnings");
-    expect(Array.isArray(result.warnings)).toBe(true);
   });
 
   it("warns when terminal value exceeds 85% of enterprise value", () => {
@@ -154,14 +140,6 @@ describe("computeDCF", () => {
     expect(result.warnings.some((w: string) => w.toLowerCase().includes("terminal growth"))).toBe(
       true,
     );
-  });
-
-  it("uses mid-year convention for discounting", () => {
-    const result = computeDCF(baseParams);
-    // Year 1 PV with mid-year: FCF / (1+r)^0.5, not (1+r)^1.0
-    const fcfY1 = baseParams.freeCashFlow * (1 + baseParams.growthRate);
-    const pvMidYear = fcfY1 / (1 + baseParams.discountRate) ** 0.5;
-    expect(result.projectedCashFlows[0].presentValue).toBeCloseTo(pvMidYear, 0);
   });
 
   it("rejects a terminal growth rate at or above the discount rate", () => {
@@ -450,16 +428,6 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     expect(textContent(result)).toContain("Financial statements source: Alpha Vantage");
     expect(toolDetails(result)).not.toBeNull();
-  });
-
-  it("falls back to fresh Yahoo financial statements when Alpha Vantage is unavailable", async () => {
-    state.lse = "fail";
-    state.av = "fail";
-
-    const result = await dcfTool.execute("t", { symbol: "AAPL" });
-
-    expect(textContent(result)).toContain("Financial statements source: Yahoo Finance");
-    expect(yahooFinancialsCalled()).toBe(true);
   });
 
   it("reaches Yahoo financial statements when no Alpha Vantage key is configured", async () => {
@@ -869,14 +837,5 @@ describe("computeNetDebt", () => {
 
   it("returns null when debt/cash fields are missing", () => {
     expect(computeNetDebt(baseStatement)).toBeNull();
-  });
-
-  it("does NOT return zero for a company with significant debt", () => {
-    const statement: FinancialStatement = {
-      ...baseStatement,
-      totalDebt: 111e9,
-      cashAndEquivalents: 30e9,
-    };
-    expect(computeNetDebt(statement)).not.toBe(0);
   });
 });

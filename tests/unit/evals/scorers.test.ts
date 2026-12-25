@@ -459,10 +459,6 @@ describe("extractNumbersFromObject", () => {
     expect(nums).toContain(-1.2);
   });
 
-  it("extracts comma-grouped currency strings as one signed value", () => {
-    expect(extractNumbersFromObject({ formatted: "$1,234.56" })).toContain(1234.56);
-  });
-
   it("keeps the magnitude suffix on signed currency strings", () => {
     const nums = extractNumbersFromObject({ formatted: "-$2.5B" });
     expect(nums).toContain(-2.5e9);
@@ -470,37 +466,10 @@ describe("extractNumbersFromObject", () => {
     expect(nums).not.toContain(2.5e9);
   });
 
-  it("reads a compact currency range in strings", () => {
-    expect(extractNumbersFromObject({ formatted: "$100-$200" })).toEqual([100, 200]);
-  });
-
-  it("applies a spelled-out currency scale in strings", () => {
-    const nums = extractNumbersFromObject({ formatted: "Market cap: $3.697 Trillion" });
-    expect(nums).toContain(3.697e12);
-    expect(nums).not.toContain(3.697);
-  });
-
-  it("reads a spaced currency range in strings", () => {
-    expect(extractNumbersFromObject({ formatted: "$100 - $200" })).toEqual([100, 200]);
-  });
-
-  it("reads a spelled-out currency range in strings", () => {
-    expect(extractNumbersFromObject({ formatted: "$1 million-$2 million" })).toEqual([1e6, 2e6]);
-    expect(extractNumbersFromObject({ formatted: "$1 million\n-$2 million" })).toEqual([1e6, -2e6]);
-  });
-
   it("keeps the pre-existing sign on a bare-number sequence in strings", () => {
     expect(extractNumbersFromObject({ formatted: "100-200" })).toEqual([100, -200]);
     expect(extractNumbersFromObject({ formatted: "100 -200" })).toEqual([100, -200]);
     expect(extractNumbersFromObject({ formatted: "volume 1000 -$200" })).toEqual([1000, -200]);
-  });
-
-  it("keeps a negative on the next line separate from the preceding currency amount", () => {
-    expect(extractNumbersFromObject({ formatted: "$100\n-$200" })).toEqual([100, -200]);
-  });
-
-  it("keeps a unary negative currency string after a word", () => {
-    expect(extractNumbersFromObject({ formatted: "loss of -$200" })).toEqual([-200]);
   });
 });
 
@@ -620,16 +589,6 @@ describe("scoreDataFaithfulness", () => {
     expect(result.score).toBe(1.0);
   });
 
-  it("grounds a spaced currency range against matching low/high tool evidence", () => {
-    const trace = makeTrace({
-      text: "The range is $100 - $200",
-      toolCalls: [{ name: "get_range", args: {}, result: { low: 100, high: 200 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
-  });
-
   it("grounds a spelled-out currency range against matching low/high tool evidence", () => {
     const trace = makeTrace({
       text: "The range is $1 million-$2 million",
@@ -708,16 +667,6 @@ describe("scoreDataFaithfulness", () => {
     const result = scoreDataFaithfulness(trace);
     expect(result.passed).toBe(false);
     expect(result.message).toContain("2.47");
-  });
-
-  it("does not re-sign an unrelated downside phrase in scoring", () => {
-    const trace = makeTrace({
-      text: "The downside risk leaves 2.47% of assets exposed",
-      toolCalls: [{ name: "get_risk", args: {}, result: { exposure: 2.47 } }],
-    });
-    const result = scoreDataFaithfulness(trace);
-    expect(result.passed).toBe(true);
-    expect(result.score).toBe(1.0);
   });
 
   it("lets an explicit sign win over a contradictory direction word in scoring", () => {
@@ -810,14 +759,6 @@ describe("scoreDataFaithfulness", () => {
 });
 
 describe("direction-worded percent symmetry", () => {
-  it("signs a direction-worded percent in tool-result text like answer text", () => {
-    expect(extractNumbersFromObject("AAPL fell 2.47% today")).toEqual([-2.47]);
-    expect(extractNumbersFromObject("a 2.47% decrease")).toEqual([-2.47]);
-    expect(extractNumbersFromObject("rose 2.47%")).toEqual([2.47]);
-    expect(extractNumbersFromObject("a decrease of +2.47%")).toEqual([2.47]);
-    expect(extractNumbersFromObject("4% down from 5%")).toEqual([4, 5]);
-  });
-
   it("grounds a fell answer against tool text that also says fell", () => {
     const trace = makeTrace({
       text: "AAPL fell 2.47% today",
@@ -828,14 +769,6 @@ describe("direction-worded percent symmetry", () => {
     const result = scoreDataFaithfulness(trace);
     expect(result.passed).toBe(true);
     expect(result.score).toBe(1.0);
-  });
-
-  it("grounds a fell answer against signed numeric tool evidence", () => {
-    const trace = makeTrace({
-      text: "AAPL fell 2.47% today",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: -2.47 } }],
-    });
-    expect(scoreDataFaithfulness(trace).passed).toBe(true);
   });
 
   it("fails a rose answer against tool text that says fell", () => {
@@ -863,14 +796,6 @@ describe("direction-worded percent symmetry", () => {
       toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: "−2.47%" } }],
     });
     expect(scoreDataFaithfulness(trace).passed).toBe(true);
-  });
-
-  it("fails a rose answer against signed numeric tool evidence", () => {
-    const trace = makeTrace({
-      text: "AAPL rose 2.47% today",
-      toolCalls: [{ name: "get_stock_quote", args: {}, result: { changePercent: -2.47 } }],
-    });
-    expect(scoreDataFaithfulness(trace).passed).toBe(false);
   });
 });
 

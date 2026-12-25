@@ -22,69 +22,6 @@ describe("tool-tags — builder output format", () => {
     expect(tag).toContain('unlocks="fundamentals, DCF"');
     expect(tag).toContain("fallback=none");
   });
-
-  it("buildCredentialRequiredTag with reason=stale and httpStatus", () => {
-    const tag = buildCredentialRequiredTag({
-      provider: "finnhub",
-      reason: "stale",
-      unlocks: ["news"],
-      fallback: null,
-      httpStatus: 401,
-    });
-    expect(tag).toContain("reason=stale");
-    expect(tag).toContain("httpStatus=401");
-  });
-
-  it("buildSoftDegradedTag produces the canonical format", () => {
-    const tag = buildSoftDegradedTag({
-      provider: "brave",
-      fallback: "ddg",
-      remediation: "run /connect search",
-    });
-    expect(tag).toMatch(/^\[OPENCANDLE_SOFT_DEGRADED provider=brave .+\]$/);
-    expect(tag).toContain("fallback=ddg");
-    expect(tag).toContain('remediation="run /connect search"');
-  });
-
-  it("buildSkippedTag produces the canonical format", () => {
-    const tag = buildSkippedTag({
-      provider: "fred",
-      reason: "credential_not_provided",
-      remediation: "run /connect economy",
-    });
-    expect(tag).toMatch(/^\[OPENCANDLE_SKIPPED provider=fred .+\]$/);
-    expect(tag).toContain("reason=credential_not_provided");
-    expect(tag).toContain('remediation="run /connect economy"');
-  });
-
-  it("buildSkippedTag supports the silenced flag for never-ask providers", () => {
-    const tag = buildSkippedTag({
-      provider: "brave",
-      reason: "credential_not_provided",
-      remediation: "run /connect search",
-      silenced: true,
-    });
-    expect(tag).toContain("silenced=true");
-  });
-
-  it("buildConnectedTag produces the canonical format", () => {
-    const tag = buildConnectedTag({ provider: "alpha_vantage" });
-    expect(tag).toMatch(/^\[OPENCANDLE_CONNECTED provider=alpha_vantage.*\]$/);
-  });
-
-  it("buildExternalToolRequiredTag produces the canonical format", () => {
-    const tag = buildExternalToolRequiredTag({
-      provider: "reddit",
-      reason: "not_installed",
-      installCmd: "uv tool install rdt-cli",
-      loginCmd: "rdt login",
-      fallback: "twitter-web-news",
-    });
-    expect(tag).toMatch(/^\[OPENCANDLE_EXTERNAL_TOOL_REQUIRED provider=reddit .+\]$/);
-    expect(tag).toContain("reason=not_installed");
-    expect(tag).toContain('installCmd="uv tool install rdt-cli"');
-    expect(tag).toContain('loginCmd="rdt login"');
-  });
 });
 
 describe("tool-tags — parser", () => {

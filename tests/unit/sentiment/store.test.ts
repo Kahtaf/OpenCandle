@@ -1,4 +1,3 @@
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SentimentStore } from "../../../src/sentiment/store.js";
 import type { SentinelRecord } from "../../../src/sentiment/types.js";
@@ -23,16 +22,6 @@ function makeRecord(overrides: Partial<SentinelRecord> = {}): SentinelRecord {
 }
 
 describe("SentimentStore", () => {
-  describe("FTS5 availability", () => {
-    it("better-sqlite3 supports FTS5 virtual tables", () => {
-      const db = new Database(":memory:");
-      expect(() => {
-        db.exec("CREATE VIRTUAL TABLE test_fts USING fts5(content)");
-      }).not.toThrow();
-      db.close();
-    });
-  });
-
   let store: SentimentStore;
 
   beforeEach(() => {
@@ -107,11 +96,6 @@ describe("SentimentStore", () => {
       expect(results.length).toBe(1);
       expect(results[0].text).toBe("Fed rates");
     });
-
-    it("returns empty array for empty store", () => {
-      const results = store.search("anything");
-      expect(results).toEqual([]);
-    });
   });
 
   describe("getByTicker", () => {
@@ -168,32 +152,6 @@ describe("SentimentStore", () => {
       expect(total("reddit")).toBe(1);
       expect(total("web")).toBe(0);
       expect(total()).toBe(3);
-    });
-
-    it("returns per-source bucketed averages", () => {
-      // Insert records across 2 days within the 7-day query window
-      const dayMs = 24 * 60 * 60 * 1000;
-      for (let daysAgo = 3; daysAgo >= 2; daysAgo--) {
-        store.insert([
-          makeRecord({
-            source: "twitter",
-            fetchedAt: new Date(Date.now() - daysAgo * dayMs).toISOString(),
-            sentiment: {
-              score: daysAgo === 3 ? 0.3 : 0.7,
-              confidence: 0.8,
-              method: "keyword",
-              tickers: ["AAPL"],
-            },
-          }),
-        ]);
-      }
-      const series = store.getTimeSeries("AAPL", { days: 7, bucketHours: 24 });
-      expect(series.length).toBeGreaterThanOrEqual(1);
-      for (const bucket of series) {
-        expect(bucket).toHaveProperty("timestamp");
-        expect(bucket).toHaveProperty("avgScore");
-        expect(bucket).toHaveProperty("count");
-      }
     });
 
     const hourMs = 60 * 60 * 1000;

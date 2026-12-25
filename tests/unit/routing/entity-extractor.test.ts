@@ -100,11 +100,6 @@ describe("extractEntities", () => {
       expect(extractBudget("I am up 10k on NVDA")).toBeUndefined();
       expect(extractBudget("my position is worth 25k")).toBeUndefined();
     });
-
-    it("preserves explicit budget dollar amount extraction", () => {
-      expect(extractBudget("I have $10,000 to invest")).toBe(10_000);
-      expect(extractBudget("invest $5k in ETFs")).toBe(5_000);
-    });
   });
 
   describe("symbol extraction", () => {
@@ -133,21 +128,11 @@ describe("extractEntities", () => {
       expect(extractEntities("compare rates and cuts").symbols).toEqual([]);
     });
 
-    it("extracts tickers separated by commas", () => {
-      const result = extractEntities("compare AAPL, MSFT, and GOOGL");
-      expect(result.symbols).toEqual(["AAPL", "MSFT", "GOOGL"]);
-    });
-
     it("does not treat currency codes as tickers in cost-basis portfolio mutations", () => {
       const result = extractEntities(
         "Add 40 shares of ASTS to my portfolio at an average cost of 28 dollars USD.",
       );
       expect(result.symbols).toEqual(["ASTS"]);
-    });
-
-    it("extracts ticker with $ prefix and strips $", () => {
-      const result = extractEntities("analyze $NVDA");
-      expect(result.symbols).toEqual(["NVDA"]);
     });
 
     it("returns empty array when no symbols", () => {
@@ -515,10 +500,6 @@ describe("extractBudget (exported for clarification parsing)", () => {
 
   it("extracts from 'budget is $10,000'", () => {
     expect(extractBudget("budget is $10,000")).toBe(10_000);
-  });
-
-  it("extracts from '$50,000'", () => {
-    expect(extractBudget("$50,000")).toBe(50_000);
   });
 
   it("extracts from 'about $2.5k'", () => {

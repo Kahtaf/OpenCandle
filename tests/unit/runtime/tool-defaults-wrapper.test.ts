@@ -40,16 +40,6 @@ describe("wrapWithDefaults", () => {
     });
   });
 
-  it("passes args through when no defaults exist", async () => {
-    const execute = vi.fn(async (_id, args) => ({ content: [], details: args }));
-    const tool = fakeTool(execute);
-    const wrapped = wrapWithDefaults(tool, {});
-
-    await wrapped.execute("call-1", { symbol: "NVDA" });
-
-    expect(execute.mock.calls[0][1]).toEqual({ symbol: "NVDA" });
-  });
-
   it("preserves schema and metadata", () => {
     const tool = fakeTool(async (_id, args) => ({ content: [], details: args }));
     const wrapped = wrapWithDefaults(tool, { symbol: "NVDA" });

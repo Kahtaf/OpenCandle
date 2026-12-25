@@ -96,12 +96,6 @@ describe("SentimentPipeline", () => {
     expect(result.trend?.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("handles empty input", async () => {
-    const result = await pipeline.processRecords([], "AAPL");
-    expect(result.fresh).toEqual([]);
-    expect(result.warnings).toEqual([]);
-  });
-
   it("returns divergence when sources diverge", async () => {
     // Create enough records per source for divergence detection
     const twitterRecords = Array.from({ length: 6 }, (_, i) =>

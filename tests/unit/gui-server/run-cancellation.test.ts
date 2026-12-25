@@ -15,16 +15,6 @@ describe("GUI active run cancellation registry", () => {
     expect(registry.has("session-1")).toBe(false);
   });
 
-  it("cancels the run whose original action id matches the stop target", () => {
-    const registry = createGuiRunRegistry();
-    const applyCancel = vi.fn();
-    const run = registry.start({ sessionId: "session-1", actionId: "chat-1" })!;
-    run.setApplyCancel(applyCancel);
-
-    expect(registry.cancel("session-1", "chat-1")).toEqual({ cancelled: true, duplicate: false });
-    expect(applyCancel).toHaveBeenCalledOnce();
-  });
-
   it("treats a repeated stop for the same run as an idempotent duplicate", () => {
     const registry = createGuiRunRegistry();
     const applyCancel = vi.fn();

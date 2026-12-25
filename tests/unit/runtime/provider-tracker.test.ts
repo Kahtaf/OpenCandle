@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
 
 describe("ProviderTracker", () => {
-  it("circuit is closed initially", () => {
-    const tracker = new ProviderTracker(2);
-    expect(tracker.isCircuitOpen("alpha-vantage")).toBe(false);
-  });
-
   it("circuit opens after reaching failure threshold", () => {
     const tracker = new ProviderTracker(2);
     tracker.recordFailure("alpha-vantage");

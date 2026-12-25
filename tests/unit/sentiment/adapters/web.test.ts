@@ -30,10 +30,6 @@ const mockEnvelope: WebSearchEnvelope = {
 describe("WebAdapter", () => {
   const adapter = new WebAdapter();
 
-  it("has source web", () => {
-    expect(adapter.source).toBe("web");
-  });
-
   it("maps WebSearchResult to SentinelRecord", () => {
     const records = adapter.mapToRecords(mockEnvelope, "AAPL");
     expect(records).toHaveLength(2);

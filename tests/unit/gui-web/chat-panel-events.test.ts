@@ -154,13 +154,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain(" and CPI update.");
   });
 
-  it("delegates entity chip clicks by data-symbol", () => {
-    const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
-
-    expect(source).toContain('"[data-symbol]"');
-    expect(source).toContain("setSelectedSymbol(symbol.toUpperCase())");
-  });
-
   it("renders pending ask_user prompts on an otherwise empty thread", () => {
     const html = renderChatPanelHtml({
       askUserPrompts: [
@@ -227,22 +220,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("Continue?");
     expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Answer yes/);
     expect(html).not.toMatch(/writer|follower|read-only|takeover/i);
-  });
-
-  it("routes ask_user actions through the prompt session id", () => {
-    const source = readFileSync(resolve("gui/web/src/features/chat/ChatPanel.jsx"), "utf-8");
-    const cardStart = source.indexOf("function AskUserPromptCard");
-    const cardSource = source.slice(cardStart, source.indexOf("return (", cardStart));
-
-    expect(cardSource).toContain("sessionId: prompt.sessionId");
-  });
-
-  it("keeps home sends available for non-owner sessions that can be proxied", () => {
-    const source = readFileSync(resolve("gui/web/src/App.jsx"), "utf-8");
-
-    expect(source).not.toContain("homeNeedsFreshWriterSession");
-    expect(source).toContain('canStartFreshHomeSession: gui.role === "writer"');
-    expect(source).toContain("Non-owner windows submit to the active session");
   });
 
   it("preserves the fresh-home session target, one retry, and run-started adoption", () => {
@@ -317,16 +294,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).toContain("animate-pulse");
     expect(html).not.toContain("What are we watching");
     expect(html).not.toContain("Compare NVDA and AMD");
-  });
-
-  it("keeps the composer in the centered empty-home block only before the first message", () => {
-    const html = renderChatPanelHtml();
-
-    expect(html).toContain('data-slot="home-dashboard"');
-    expect(html.indexOf('data-slot="home-composer"')).toBeLessThan(
-      html.indexOf('data-slot="home-widget-grid"'),
-    );
-    expect(html).toContain('data-slot="home-saved-state-skeleton"');
   });
 
   it("does not read per-session research fields while composing home", () => {

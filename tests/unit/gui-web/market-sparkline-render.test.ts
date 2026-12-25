@@ -26,15 +26,6 @@ describe("MarketSparkline provenance", () => {
     expect(html).not.toContain("Yahoo");
   });
 
-  it("never names the sparkline data provider in any rendered state", () => {
-    for (const symbol of ["AAPL", "AAPL260117C00200000"]) {
-      const html = renderToStaticMarkup(
-        React.createElement(MarketSparkline, { symbol, assetType: "equity" }),
-      );
-      expect(html).not.toMatch(/ticker\s*line/i);
-    }
-  });
-
   it.each([
     ["BTC-USD", "crypto", { ticker: "BTC/USD", market: "crypto" }],
     ["ETH-EUR", "crypto", { ticker: "ETH/EUR", market: "crypto" }],

@@ -596,26 +596,6 @@ describe("OpenCandle harness final-answer field inference", () => {
     expect(failureIds(trace)).toContain("commitment_mode_respected");
   });
 
-  it("does not infer a review judgment from a heading plus risk keyword", () => {
-    const trace = toEvalTrace(
-      planningTrace({
-        prompt: "Review my 60/40 portfolio.",
-        taskFamily: "portfolio_review",
-        commitmentMode: "decision",
-        answerContractId: "portfolio_review",
-        evidencePlanId: "placeholder_portfolio_review",
-        finalText: "Structural review. Risk.",
-      }),
-    );
-
-    expect(failureIds(trace)).toContain("commitment_mode_respected");
-    expect(
-      trace.planning?.structuredCheckFailures.find(
-        (failure) => failure.checkId === "required_final_fields_present",
-      )?.failureReason,
-    ).toContain("framework_or_checklist");
-  });
-
   it("does not infer a review judgment or framework from bare empty headings", () => {
     const trace = toEvalTrace(
       planningTrace({

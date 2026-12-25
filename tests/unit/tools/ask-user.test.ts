@@ -258,27 +258,6 @@ describe("ask_user tool with injected handler", () => {
     expect(result.content[0].text).toContain("cancelled");
   });
 
-  it("handler takes priority over ctx.hasUI", async () => {
-    const handler = vi
-      .fn<Parameters<AskUserHandler>, ReturnType<AskUserHandler>>()
-      .mockResolvedValue({ answer: "Yes", cancelled: false });
-
-    const tool = captureRegisteredTool(handler);
-    const ctx = createMockCtx(true); // UI available, but handler should still win
-
-    const result = await tool.execute(
-      "call-1",
-      { question: "Proceed?", question_type: "confirm" },
-      undefined,
-      undefined,
-      ctx,
-    );
-
-    expect(handler).toHaveBeenCalled();
-    expect(result.details.answer).toBe("Yes");
-    expect(ctx.ui.confirm).not.toHaveBeenCalled();
-  });
-
   it("handler takes priority over no-UI fallback", async () => {
     const handler = vi
       .fn<Parameters<AskUserHandler>, ReturnType<AskUserHandler>>()

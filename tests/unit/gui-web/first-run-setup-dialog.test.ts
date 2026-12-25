@@ -207,17 +207,6 @@ describe("first-run model setup dialog in ChatPanel", () => {
     expect(localStorage.getItem("opencandle.onboarding.first-run-dismissed.v1")).toBeNull();
   });
 
-  it("stays closed on a mount where setup is required but onboarding was already seen", () => {
-    // A returning browser profile: a reload lands on a real non-ready
-    // requirement for a frame before stored keys resolve, which must not flash
-    // the dialog open again.
-    localStorage.setItem(FIRST_RUN_ONBOARDING_SEEN_KEY, "true");
-
-    renderPanel();
-
-    expect(dialog()).toBe(null);
-  });
-
   it("stays closed across fresh mounts once onboarding has been seen", () => {
     renderPanel();
     closeDialog();
@@ -283,10 +272,5 @@ describe("first-run model setup dialog in ChatPanel", () => {
     });
 
     expect(document.activeElement).toBe(composer());
-  });
-
-  it("stays closed while the connection is still being established", () => {
-    renderPanel({ role: "connecting" });
-    expect(dialog()).toBe(null);
   });
 });

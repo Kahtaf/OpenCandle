@@ -8,13 +8,6 @@ function emptyState(): OnboardingState {
 }
 
 describe("createDegradationAccumulator", () => {
-  it("starts empty and reports isEmpty=true", () => {
-    const acc = createDegradationAccumulator();
-    expect(acc.isEmpty()).toBe(true);
-    expect(acc.size()).toBe(0);
-    expect(acc.buildCombinedAnnotation(emptyState())).toBeNull();
-  });
-
   it("records a single soft-tier provider and builds a one-line skipped annotation", () => {
     const acc = createDegradationAccumulator();
     acc.record("brave");

@@ -171,12 +171,4 @@ describe("useSymbolData derived view model", () => {
     expect(latest?.viewModel.historyStale).toBe(true);
     expect(latest?.viewModel.historyAsOf).toBe("2026-08-01");
   });
-
-  it("still derives stats when the runtime has no instrument search at all", async () => {
-    const transport = stubTransport({ searchInstruments: undefined });
-    await render("AAPL", transport);
-
-    expect(latest?.descriptor.type).toBe("unknown");
-    expect(latest?.viewModel.trend.rows).toHaveLength(3);
-  });
 });

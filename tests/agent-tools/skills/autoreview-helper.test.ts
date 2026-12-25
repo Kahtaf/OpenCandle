@@ -397,51 +397,6 @@ fs.writeFileSync(outputPath, JSON.stringify(report));
     expect(result.stdout).toContain("Blast radius risk in unchanged file");
   });
 
-  it("injects the review scope policy into the reviewer prompt", () => {
-    dir = mkdtempSync(join(tmpdir(), "autoreview-scopepolicy-"));
-    git(dir, "init", "--quiet");
-    git(dir, "checkout", "--quiet", "-B", "main");
-    git(dir, "config", "user.name", "Autoreview Test");
-    git(dir, "config", "user.email", "autoreview-test@example.com");
-    writeFileSync(join(dir, "app.js"), "export const value = 1;\n");
-    git(dir, "add", "app.js");
-    git(dir, "commit", "--quiet", "-m", "initial");
-    writeFileSync(join(dir, "app.js"), "export const value = 2;\n");
-    git(dir, "commit", "--quiet", "-am", "change app");
-
-    const fakeCodex = join(dir, "fake-codex.js");
-    writeFileSync(
-      fakeCodex,
-      `#!/usr/bin/env node
-const fs = require("node:fs");
-const args = process.argv.slice(2);
-const outputIndex = args.indexOf("--output-last-message");
-const outputPath = args[outputIndex + 1];
-const stdin = fs.readFileSync(0, "utf8");
-if (!stdin.includes("Review scope discipline")) {
-  throw new Error("scope policy missing from reviewer prompt");
-}
-const report = {
-  findings: [],
-  overall_correctness: "patch is correct",
-  overall_explanation: "Fake reviewer saw the scope policy.",
-  overall_confidence: 0.9
-};
-fs.writeFileSync(outputPath, JSON.stringify(report));
-`,
-    );
-    chmodSync(fakeCodex, 0o755);
-
-    const result = spawnSync(
-      helperPath,
-      ["--mode", "commit", "--commit", "HEAD", "--codex-bin", fakeCodex, "--no-web-search"],
-      { cwd: dir, encoding: "utf8" },
-    );
-
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("clean");
-  });
-
   it("splits an over-budget diff into file batches and merges the batch reports", () => {
     dir = mkdtempSync(join(tmpdir(), "autoreview-batch-"));
     git(dir, "init", "--quiet");

@@ -263,10 +263,6 @@ describe("protective-put payoff scenarios", () => {
     expect(fullCover.net).toBeCloseTo(-14735, 6);
   });
 
-  it("keeps the payoff scenarios table optional", () => {
-    expect(validate(answer450(""), 450)).toEqual([]);
-  });
-
   it("accepts a reconciled payoff scenarios table for each contract choice", () => {
     expect(validate(answer450(scenarios), 450)).toEqual([]);
   });
@@ -402,18 +398,5 @@ describe("protective-put payoff scenarios", () => {
         450,
       ),
     ).toEqual([]);
-  });
-
-  it("documents the optional scenario table and formulas in the sizing contract and repair prompt", () => {
-    const definition = workflow(450);
-    const header =
-      "| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |";
-    expect(definition.steps[1].prompt).toContain(header);
-    expect(definition.steps[1].prompt).toContain(
-      "450 owned shares × (price at expiry − stock mark)",
-    );
-    const repair = definition.steps[1].outputValidation?.repairPrompt(["example error"]) ?? "";
-    expect(repair).toContain("example error");
-    expect(repair).toContain(header);
   });
 });

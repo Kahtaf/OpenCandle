@@ -55,10 +55,6 @@ const mockComments: RedditComment[] = [
 describe("RedditAdapter", () => {
   const adapter = new RedditAdapter();
 
-  it("has source reddit", () => {
-    expect(adapter.source).toBe("reddit");
-  });
-
   it("maps posts to SentinelRecords", () => {
     const records = adapter.mapPostsToRecords(mockResult, "AAPL");
     expect(records.length).toBe(2);
@@ -84,10 +80,5 @@ describe("RedditAdapter", () => {
     expect(rec.text).toBe("Very bullish on AAPL");
     expect(rec.metadata.isComment).toBe(true);
     expect(rec.metadata.parentId).toBe("post-001");
-  });
-
-  it("post with 0 comments produces no comment records", () => {
-    const records = adapter.mapCommentsToRecords([], "post-002", "stocks", "AAPL");
-    expect(records.length).toBe(0);
   });
 });

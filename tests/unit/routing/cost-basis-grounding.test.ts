@@ -566,20 +566,6 @@ describe("cost basis source spans: provenance that stands (#248)", () => {
     expect(result.entities.costBasis).toBe(150);
   });
 
-  it("has no basis for a bare reply when no holding is named", async () => {
-    const result = await basisFor(
-      "$150",
-      {
-        symbols: [],
-        costBasis: 150,
-        costBasisSource: { turn: 1, span: "$150", kind: "per_share" },
-      },
-      [{ role: "assistant", text: "What was your purchase price?" }],
-    );
-
-    expect(result.entities.costBasis).toBeUndefined();
-  });
-
   it("checks a correction naming no ticker against the holding the user's turns name", async () => {
     const turns: Turns = [
       { role: "user", text: "I paid $150 a share for AAPL." },

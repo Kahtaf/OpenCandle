@@ -1052,16 +1052,6 @@ describe("symbol page", () => {
     expect(fresh).not.toMatch(/Quotes \d+m old/);
     expect(stale).toContain("Quotes 20m old");
   });
-
-  it("keeps every user-visible symbol string free of em dashes", () => {
-    const html = renderSymbolPage({
-      ticker: "MSFT",
-      data: { ...okSymbolData("MSFT"), ...deriveSymbolContext(STATE, "MSFT") },
-    });
-
-    expect(html).not.toContain("—");
-    expect(html).not.toContain("&mdash;");
-  });
 });
 
 function renderSymbolPage({ ticker, data }) {

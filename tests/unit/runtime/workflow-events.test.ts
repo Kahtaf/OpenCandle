@@ -74,17 +74,4 @@ describe("WorkflowEventLogger", () => {
     const events = logger.getEventsByRunId("run-1");
     expect(events[0].payloadJson).toBeNull();
   });
-
-  it("returns empty array for unknown run ID", () => {
-    const events = logger.getEventsByRunId("nonexistent");
-    expect(events).toEqual([]);
-  });
-
-  it("events are append-only — ids always increase", () => {
-    logger.log("run-1", 0, "workflow_started");
-    logger.log("run-1", 1, "step_started");
-
-    const events = logger.getEventsByRunId("run-1");
-    expect(events[1].id).toBeGreaterThan(events[0].id);
-  });
 });

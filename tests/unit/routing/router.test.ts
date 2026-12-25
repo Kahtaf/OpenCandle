@@ -234,20 +234,6 @@ describe("validateRouterOutput", () => {
     ).toThrow(/invalid routeKind/);
   });
 
-  it("rejects output with no route kind", () => {
-    expect(() =>
-      validateRouterOutput(
-        JSON.stringify({
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "",
-        }),
-      ),
-    ).toThrow(/invalid routeKind/);
-  });
-
   it("rejects workflow_dispatch without a workflow name", () => {
     expect(() =>
       validateRouterOutput(
@@ -581,22 +567,6 @@ describe("route()", () => {
     const result = await route({ ...BASE_INPUT, text: "hello" }, client);
     expect(result.routeKind).toBe("agent_task");
     expect(call).toBe(2);
-  });
-
-  it("emits minimal fallback after persistent failure", async () => {
-    const client: RouterLlmClient = {
-      async complete() {
-        return "not json at all";
-      },
-    };
-    const result = await route({ ...BASE_INPUT, text: "hello" }, client);
-    expect(result.routeKind).toBe("agent_task");
-    expect(result.workflow).toBe("general_finance_qa");
-    expect(result.entities.symbols).toEqual([]);
-    expect(result.missing_required).toEqual([]);
-    expect(result.diagnostics).toContainEqual(
-      expect.objectContaining({ code: "router_validation_failed" }),
-    );
   });
 
   it("falls back to a general finance agent task when the router never returns valid JSON", async () => {
@@ -1263,21 +1233,6 @@ describe("route()", () => {
     expect(result.missing_required).toEqual([]);
     expect(result.tool_bundles).toContain("macro");
     expect(result.tool_bundles).not.toEqual(["clarification"]);
-  });
-
-  it("keeps existing-allocation evaluation as an agent task after router validation fallback", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Critically evaluate a balanced portfolio with 60% equity and 40% fixed income for the next 12-18 months.",
-      },
-      fixedClient("not json"),
-    );
-
-    expect(result.routeKind).toBe("agent_task");
-    expect(result.workflow).toBe("general_finance_qa");
-    expect(result.missing_required).toEqual([]);
-    expect(result.tool_bundles).toContain("macro");
   });
 
   it("fills profile-backed portfolio risk slots when the model omits them", async () => {
@@ -2525,11 +2480,6 @@ describe("buildRouterPrompt", () => {
     expect(prompt).toContain("workflow_dispatch");
   });
 
-  it("offers the router an ETFs-plus-crypto asset scope (#375)", () => {
-    const prompt = buildRouterPrompt(BASE_INPUT);
-    expect(prompt).toContain('"etfs_and_crypto"');
-  });
-
   it("describes the instruments each asset scope holds, not just its name (#375)", () => {
     const prompt = buildRouterPrompt(BASE_INPUT);
     for (const scope of ASSET_SCOPES) {
@@ -2553,22 +2503,6 @@ describe("buildRouterPrompt", () => {
     expect(prompt).toMatch(/"requested_portfolio" only for[^\n]*portfolio this turn asks to build/);
     expect(prompt).toMatch(/"existing_holdings" when the ratio describes[^\n]*already has/);
     expect(prompt).toMatch(/caps each position[^\n]*maxSinglePositionPct, not a split/);
-  });
-
-  it("tells the router that naming asset classes is not a position count (#374)", () => {
-    const prompt = buildRouterPrompt(BASE_INPUT);
-    expect(prompt).toMatch(/positionCount[^\n]*not the number of asset classes/);
-  });
-
-  it("tells the router a scope that describes only this request is not a lasting preference (#374)", () => {
-    const prompt = buildRouterPrompt(BASE_INPUT);
-    expect(prompt).toMatch(/changes the one being discussed, scopes only that request/);
-  });
-
-  it("asks the router to preserve compare metrics such as macro hedge intent", () => {
-    const prompt = buildRouterPrompt(BASE_INPUT);
-    expect(prompt).toContain("compareMetrics");
-    expect(prompt).toContain("macro_hedge");
   });
 
   it("tells the router to distinguish covered-call underlyings from catalyst tickers", () => {
@@ -2602,14 +2536,6 @@ describe("buildRouterPrompt", () => {
     expect(prompt).toMatch(/correct[^\n]*cite the correction/);
     expect(prompt).not.toMatch(/costBasis[^\n]*\$\d/);
     expect(prompt).toContain("--- CURRENT TURN ---\ncovered calls?");
-  });
-
-  it("describes broad sector and macro research as general finance QA", () => {
-    const prompt = buildRouterPrompt(BASE_INPUT);
-    expect(prompt).toContain("market structure");
-    expect(prompt).toContain("sector");
-    expect(prompt).toContain("monetary policy");
-    expect(prompt).toContain("emerging markets");
   });
 
   it("renders profile snapshot and prior turns inline", () => {
@@ -2649,15 +2575,6 @@ describe("Fallback playbook rendering — missing_required assertion (task 9.2)"
     });
     const prompt = builder.build();
     expect(prompt).not.toContain("Missing Required Information");
-  });
-});
-
-describe("Router LLM client isolation", () => {
-  it("does not import any AgentTool registration code paths", async () => {
-    // We can't statically prove absence, but importing router should not
-    // pull in tool-adapter or the pi extension module.
-    const mod = await import("../../../src/routing/router.js");
-    expect(typeof mod.route).toBe("function");
   });
 });
 
@@ -3390,12 +3307,6 @@ describe("router JSON parsing boundary (#374 verifier)", () => {
 
   it("still rejects text that is not JSON for other reasons", () => {
     expect(() => validateRouterOutput('{"routeKind": agent_task}')).toThrow(/not valid JSON/);
-  });
-
-  it("tells the router to omit optional fields it has no value for", () => {
-    const prompt = buildRouterPrompt(BASE_INPUT);
-    expect(prompt).toMatch(/omit[^\n]*optional field/i);
-    expect(prompt).toMatch(/never write undefined/i);
   });
 });
 

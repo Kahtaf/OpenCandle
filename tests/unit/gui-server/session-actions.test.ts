@@ -123,35 +123,6 @@ describe("GUI session actions", () => {
     }
   });
 
-  it("does not expose a legacy active-session prompt action", async () => {
-    const controller = createSessionActionsController({
-      role: "writer",
-      cwd: "/tmp",
-      sessionDir: "/tmp/sessions",
-      getSession: () => ({ prompt: vi.fn() }) as unknown as AgentSession,
-      getSessionManager: () => ({ getEntries: () => [] }) as unknown as SessionManager,
-      getModelSetupState: () => ({
-        requirement: "ready",
-        providers: [],
-        availableModels: [],
-      }),
-      askUserBridge: { answer: () => true, cancel: () => true },
-      runtime: {
-        newSession: async () => ({ cancelled: false }),
-        switchSession: async () => ({ cancelled: false }),
-      },
-      sendBoot: vi.fn(),
-      broadcastState: vi.fn(),
-      broadcastSessions: vi.fn(),
-      now: () => 123,
-    });
-
-    // Chat prompts must go through the session-addressed chat-run API
-    // (http-routes), which owns model-setup gating and action IDs; the
-    // controller no longer carries an implicit active-session mutation.
-    expect("handlePrompt" in controller).toBe(false);
-  });
-
   it("renames the live current session through the current session manager", async () => {
     const appendSessionInfo = vi.fn();
     const sessionManager = {
@@ -736,16 +707,6 @@ describe("GUI session actions", () => {
 
     expect(newSession).toHaveBeenCalledOnce();
     expect(result?.detachedSessionManager).toBeUndefined();
-  });
-
-  it("still starts a fresh session when the current session is idle", async () => {
-    const { controller, newSession } = makeController({
-      session: { isStreaming: false, pendingMessageCount: 0 } as unknown as AgentSession,
-    });
-
-    await controller.handleNewSession();
-
-    expect(newSession).toHaveBeenCalledOnce();
   });
 
   it("still deletes a non-current saved session while the current session has an active run", async () => {

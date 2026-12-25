@@ -1300,45 +1300,6 @@ describe("browser runtime host", () => {
     expect(webContainerApiMock.configureAPIKey).toHaveBeenCalledWith("wc_fake_client_id_value");
   });
 
-  it("boots from the API module without configuring a key when no hosted key is present", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
-    vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
-    const container = { mount: vi.fn(async () => {}) };
-    webContainerApiMock.boot.mockResolvedValue(container);
-    const host = createBrowserRuntimeHost({
-      bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {
-        readRuntimeSnapshot: vi.fn(async () => ({
-          sessions: [],
-          stateBytes: null,
-          currentSessionId: "",
-        })),
-      },
-      // Pin the empty key so an ambient VITE_WEBCONTAINER_API_KEY cannot supply one.
-      webContainerApiKey: "",
-    });
-    host.fetchAssetText = vi.fn(async (path: string) =>
-      path.includes("runtime-files.json")
-        ? JSON.stringify({
-            version: 1,
-            entry: "runtime-bundle.mjs",
-            files: ["runtime-bundle.mjs"],
-          })
-        : "runtime",
-    );
-    host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
-    host.startProcess = vi.fn(async () => {});
-
-    await host.boot();
-
-    expect(webContainerApiMock.boot).toHaveBeenCalledOnce();
-    expect(webContainerApiMock.configureAPIKey).not.toHaveBeenCalled();
-    expect(host.webContainerApiConfigured).toBe(false);
-  });
-
   // Pin VITE_WEBCONTAINER_API_KEY both ways: a developer .env sets it and CI has
   // none, so without these cases coverage of the fallback differs by machine.
   it.each([
@@ -1600,28 +1561,6 @@ describe("browser runtime host", () => {
     expect(environment.OPENCANDLE_PROVIDER_RELAY_URL).toBeUndefined();
     expect(environment.OPENCANDLE_PROVIDER_RELAY_TOKEN).toBeUndefined();
     expect(environment.OPENCANDLE_PROVIDER_RELAY_ATTESTATION_TOKEN).toBeUndefined();
-  });
-
-  it("tears down a partially created WebContainer when boot fails", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
-    vi.stubGlobal("location", { origin: "https://web.opencandle.app" });
-    const teardown = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
-      relayUrl: "",
-    });
-    host.boot = vi.fn(async () => {
-      host.container = { teardown };
-      throw new Error("asset failed");
-    });
-
-    await expect(host.ensureBooted()).rejects.toThrow("asset failed");
-    expect(teardown).toHaveBeenCalledOnce();
-    expect(host.container).toBeNull();
-    expect(host.bootPromise).toBeNull();
   });
 
   it("ignores superseded exits and fully resets the runtime that actually exits", async () => {

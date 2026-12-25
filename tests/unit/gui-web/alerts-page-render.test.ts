@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AlertsPage } from "../../../gui/web/src/features/market-state/AlertsPage.jsx";
 import {
-  ALERT_CONDITION_OPTIONS,
   AlertCreateForm,
   alertThresholdPrefill,
   nextAlertThreshold,
@@ -65,14 +64,6 @@ describe("AlertsPage rule rows", () => {
 
     expect(html).toContain(">Paused<");
     expect(html).toContain('aria-label="Resume RKLB alert"');
-  });
-
-  it("collapses an empty activity feed to one line once rules exist", () => {
-    const html = renderToStaticMarkup(React.createElement(AlertsPage, alertsPageProps()));
-
-    expect(html).toContain("Activity");
-    expect(html).toContain("Alert firings and unavailable checks appear here.");
-    expect(html).not.toContain('data-slot="activity-row"');
   });
 
   it("shows one activity row for a firing instead of an alert log and a notification", () => {
@@ -159,43 +150,6 @@ describe("create alert sheet", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-  });
-
-  it("describes every condition in one line", () => {
-    expect(ALERT_CONDITION_OPTIONS.map((option) => option.value)).toContain("create_price_above");
-    for (const option of ALERT_CONDITION_OPTIONS) {
-      expect(option.description).toBeTruthy();
-      expect(option.description).not.toContain("—");
-      expect(option.description.split(" ").length).toBeLessThanOrEqual(12);
-    }
-    expect(
-      ALERT_CONDITION_OPTIONS.find((option) => option.value === "create_price_above")?.description,
-    ).toBe("The first time price crosses your level going up.");
-    expect(
-      ALERT_CONDITION_OPTIONS.find((option) => option.value === "create_volume_spike")?.description,
-    ).toBe("Volume runs above its recent average by your multiple.");
-  });
-
-  it("leads with the rule sentence and its repeat window", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(AlertCreateForm, {
-        disabled: false,
-        invokeTool: () => true,
-        symbol: "NVDA",
-      }),
-    );
-
-    expect(html).toContain('data-slot="alert-preview"');
-    expect(html).toContain("Price crosses above a price you set");
-    expect(html).toContain("Repeats at most once an hour while OpenCandle is open");
-  });
-
-  it("asks for a symbol before it can preview a rule", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(AlertCreateForm, { disabled: false, invokeTool: () => true }),
-    );
-
-    expect(html).toContain("Search for a symbol to preview this rule.");
   });
 
   it("prefills the threshold from the current quote and states the distance", async () => {

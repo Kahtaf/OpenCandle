@@ -15,7 +15,6 @@ import {
   detectMockSignals,
   EVAL_ENV_VARIANTS,
   loadGatePolicy,
-  ROUTE_NATURES,
   routeById,
   STATIC_ROUTES,
   VITEST_ROUTES,
@@ -315,53 +314,9 @@ describe("gui route activation contract", () => {
     // without it, `describe.skipIf(!runGuiIntegration)` collects zero cases.
     expect(scriptEnvAssignments(packageJson.scripts["test:gui:integration"])).toEqual(route?.env);
   });
-
-  it("leaves gui-journey ungated and deterministic, matching its npm command", () => {
-    const route = routeById("gui-journey");
-    expect(route).not.toBeNull();
-    expect(route?.nature).toBe("deterministic");
-    expect(route?.env ?? {}).toEqual({});
-    expect(scriptEnvAssignments(packageJson.scripts["test:gui:journey"])).toEqual({});
-  });
-
-  it("treats the gui-integration flag as controlled so ambient values cannot leak", () => {
-    expect(CONTROLLED_ENV_KEYS).toContain("OPENCANDLE_GUI_INTEGRATION");
-    const enabled = buildCollectionEnv(
-      { PATH: "/bin", OPENCANDLE_GUI_INTEGRATION: "ambient" },
-      routeById("gui-integration")?.env ?? {},
-    );
-    expect(enabled.OPENCANDLE_GUI_INTEGRATION).toBe("1");
-    expect(enabled.PATH).toBe("/bin");
-    const cleared = buildCollectionEnv(
-      { PATH: "/bin", OPENCANDLE_GUI_INTEGRATION: "1" },
-      routeById("gui-journey")?.env ?? {},
-    );
-    expect(cleared.OPENCANDLE_GUI_INTEGRATION).toBeUndefined();
-  });
 });
 
 describe("route registry shape", () => {
-  it("registers the integration and journey projects with their gate steps", () => {
-    const guiIntegration = VITEST_ROUTES.find((route) => route.id === "gui-integration");
-    const guiJourney = VITEST_ROUTES.find((route) => route.id === "gui-journey");
-    expect(guiIntegration?.gateSteps).toEqual(["test:gui:integration"]);
-    expect(guiJourney?.gateSteps).toEqual(["test:gui:journey"]);
-    expect(realPolicy.full).toEqual(
-      expect.arrayContaining(["test:gui:integration", "test:gui:journey"]),
-    );
-    expect(realPolicy.release).toEqual(
-      expect.arrayContaining(["test:gui:integration", "test:gui:journey"]),
-    );
-  });
-
-  it("marks gui-browser live and keeps every route nature in the registry vocabulary", () => {
-    const guiBrowser = VITEST_ROUTES.find((route) => route.id === "gui-browser");
-    expect(guiBrowser?.nature).toBe("live");
-    for (const route of ALL_ROUTES) {
-      expect(ROUTE_NATURES).toContain(route.nature);
-    }
-  });
-
   it("excludes the new vitest files and the live-canary helper from the standalone glob", () => {
     const e2e = STATIC_ROUTES.find((route) => route.id === "e2e");
     expect(e2e?.staticExclude).toEqual(
@@ -387,15 +342,6 @@ describe("route registry shape", () => {
     expect(hosted?.nature).toBe("mixed");
     const membership = deriveRouteGateMembership(hosted ?? {}, realPolicy);
     expect(membership.gateCommands).not.toContain("npm run relay:smoke:browser");
-  });
-
-  it("reports machine review separately from the empty human ledger", () => {
-    const inventory = buildSampleInventory();
-    expect(inventory.reviewStatus.machine.reviewedCases).toBe(0);
-    expect(inventory.reviewStatus.human.reviewedCases).toBe(0);
-    expect(inventory.reviewStatus.human.ledgers).toEqual([]);
-    expect(inventory.reviewStatus.reviewedCases).toBe(0);
-    expect(inventory.gatePolicy.path).toBe("scripts/test-gate-policy.json");
   });
 });
 

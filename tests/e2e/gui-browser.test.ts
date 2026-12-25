@@ -96,18 +96,6 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
     await expectVisible(page.getByRole("textbox", { name: "Search" }));
   });
 
-  it("captures desktop and mobile screenshots", async () => {
-    await page.setViewportSize({ width: 1440, height: 960 });
-    await page.goto(guiUrl, { waitUntil: "load" });
-    const desktop = await page.screenshot({ fullPage: true });
-    expect(desktop.byteLength).toBeGreaterThan(10_000);
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("button", { name: "Open sidebar" }).click();
-    const mobile = await page.screenshot({ fullPage: true });
-    expect(mobile.byteLength).toBeGreaterThan(10_000);
-  });
-
   // Previously it.fails for the GUI chat-run settle-timeout defect (fixed:
   // waitForSessionTurnSettlement now detects stall instead of capping total
   // runtime). it.fails also passed on ANY error — credential loss, dead

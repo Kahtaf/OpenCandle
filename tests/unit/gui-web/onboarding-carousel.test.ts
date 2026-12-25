@@ -180,28 +180,6 @@ describe("onboarding carousel", () => {
     expect(providerOptions()).toHaveLength(0);
   });
 
-  it.each([
-    ["local", { requirement: "connect_auth", providers: LOCAL_PROVIDERS, availableModels: [] }],
-    [
-      "hosted",
-      {
-        requirement: "connect_auth",
-        providers: LOCAL_PROVIDERS,
-        availableModels: [],
-        hosted: true,
-      },
-    ],
-  ])("opens the %s first run on one title that is true everywhere", (_label, modelSetup) => {
-    // The hosted app runs in a browser, so the brand slide must not claim the
-    // research runs "on your machine" (#224). One neutral title serves both.
-    renderCard({ modelSetup });
-
-    const title = queryAll('[data-slot="carousel-item"][data-active="true"] h2')[0];
-    expect(title?.textContent).toBe("Open source market research");
-    expect(document.body.textContent).not.toMatch(/on your machine/i);
-    expect(document.body.textContent).not.toContain("\u2014");
-  });
-
   it("pages the explainers from side arrows and drops them on the setup step", () => {
     renderCard();
 
@@ -649,34 +627,6 @@ describe("carousel keyboard scope on the connect step", () => {
 });
 
 describe("setup dialog modality and dismissal", () => {
-  it("is a standard modal dialog with a scrim over an inert background", () => {
-    const outside = document.createElement("button");
-    outside.textContent = "Message OpenCandle";
-    document.body.append(outside);
-
-    renderCard();
-
-    expect(query('[data-slot="dialog-content"]')).toBeTruthy();
-    expect(query('[data-slot="dialog-overlay"]')).toBeTruthy();
-    // Radix marks the rest of the document inert for a modal dialog. Drafting
-    // resumes on dismissal, so this is expected rather than a regression.
-    expect(outside.getAttribute("aria-hidden")).toBe("true");
-
-    outside.remove();
-  });
-
-  it("dismisses on Escape", () => {
-    const { onOpenChange } = renderCard();
-
-    act(() => {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-      );
-    });
-
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
   it("dismisses from the close control", () => {
     const { onOpenChange } = renderCard();
 

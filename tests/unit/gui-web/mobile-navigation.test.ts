@@ -6,20 +6,8 @@ import {
   isSessionMenuLongPressPointer,
   sessionMenuLongPressDelayMs,
 } from "../../../gui/web/src/components/chat/history-item.jsx";
-import { MobileHeader } from "../../../gui/web/src/features/layout/AppShellChrome.jsx";
 
 describe("mobile navigation affordances", () => {
-  it("renders the OC logo as a home/new-chat control", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(MobileHeader, {
-        onOpenSidebar: vi.fn(),
-        onOpenHome: vi.fn(),
-      }),
-    );
-
-    expect(html).toContain('aria-label="Go to new chat"');
-  });
-
   it("opens a session context menu after a touch long press", () => {
     vi.useFakeTimers();
     try {

@@ -46,18 +46,6 @@ describe("hosted web deploy configuration", () => {
       "node scripts/check-deploy-env.mjs && npm run build && wrangler deploy --dry-run",
     );
   });
-
-  it("exposes root convenience scripts for the hosted deploy", () => {
-    const rootPackage = readJson(resolve(root, "package.json")) as {
-      scripts: Record<string, string>;
-    };
-    expect(rootPackage.scripts["gui:hosted:deploy"]).toBe(
-      "npm --workspace @opencandle/gui-hosted run deploy",
-    );
-    expect(rootPackage.scripts["gui:hosted:deploy:dry-run"]).toBe(
-      "npm --workspace @opencandle/gui-hosted run deploy:dry-run",
-    );
-  });
 });
 
 describe("hosted deploy build environment guard", () => {

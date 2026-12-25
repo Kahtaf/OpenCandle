@@ -111,11 +111,6 @@ describe("buildHoldingRows", () => {
     expect(nvda.dayMove).toBeCloseTo(16340 - 16340 / 0.985, 2);
   });
 
-  it("leaves the day move null when the row has no usable change percent", () => {
-    const rows = buildHoldingRows(LOTS, []);
-    expect(rows.every((row) => row.dayMove === null)).toBe(true);
-  });
-
   it("sorts rows by market value descending", () => {
     const rows = buildHoldingRows(LOTS, QUOTES);
     expect(rows.map((row) => row.symbol)).toEqual(["AAPL", "NVDA"]);
@@ -315,14 +310,5 @@ describe("derivePortfolioDayMove", () => {
     ];
 
     expect(derivePortfolioDayMove(lots)).toBeNull();
-  });
-
-  it("returns null when no lot has usable day-move data", () => {
-    expect(
-      derivePortfolioDayMove([
-        { marketValue: null, changePercent: 1 },
-        { marketValue: 100, changePercent: undefined },
-      ]),
-    ).toBeNull();
   });
 });

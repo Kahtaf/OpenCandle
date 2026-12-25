@@ -428,11 +428,4 @@ describe("LSE provider", () => {
   ])("maps timeframe %s to %s", (interval, expected) => {
     expect(toLseTimeframe(interval)).toBe(expected);
   });
-
-  it("maps timeframes without reading config or the byte budget", () => {
-    expect(toLseTimeframe("1wk")).toBe("1w");
-    expect(mockedGetConfig).not.toHaveBeenCalled();
-    expect(lseByteBudget.recordBytes).not.toHaveBeenCalled();
-    expect(lseByteBudget.markExhausted).not.toHaveBeenCalled();
-  });
 });

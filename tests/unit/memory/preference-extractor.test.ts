@@ -50,11 +50,6 @@ describe("extractPreferences", () => {
     expect(prefs).toHaveLength(0);
   });
 
-  it("returns nothing for 'best MSFT calls'", () => {
-    const prefs = extractPreferences("best MSFT calls a month out");
-    expect(prefs).toHaveLength(0);
-  });
-
   it("extracts multiple preferences from compound statement", () => {
     const prefs = extractPreferences("I'm conservative and prefer ETFs");
     expect(prefs.length).toBeGreaterThanOrEqual(2);

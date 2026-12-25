@@ -202,20 +202,6 @@ describe("harness integration", () => {
     collector.dispose();
   });
 
-  it("timeout on answer: handler returns cancelled", async () => {
-    const session = createMockSession();
-    const ipc = new IpcChannel(ipcDir);
-    const collector = createTraceCollector(session, "timeout test");
-    const handler = createIpcAskHandler(ipc, collector, 200);
-
-    const result = await handler({ question: "Hello?", questionType: "text" });
-
-    expect(result).toEqual({ answer: null, cancelled: true });
-    expect(collector.getTrace().interactions[0].answer).toBeNull();
-
-    collector.dispose();
-  });
-
   it("events.jsonl is written continuously during the run", () => {
     const session = createMockSession();
     const jsonlPath = join(ipcDir, "events.jsonl");

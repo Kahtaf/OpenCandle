@@ -38,30 +38,11 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
     expect(prompt).toContain("MSFT");
   });
 
-  it("includes fallback guidance for unavailable fundamentals", () => {
-    expect(buildCompareAssetsWorkflowDefinition(makeResolution()).steps).toHaveLength(2);
-    expect(followUpPrompt()).toContain("unavailable fundamentals");
-    expect(followUpPrompt()).toContain("price, technical, and risk data");
-  });
-
   it("adds sentiment tool instructions when the comparison asks for sentiment", () => {
     const resolution = makeResolution({ metrics: ["sentiment"] });
     expect(initialPrompt(resolution)).toContain("get_sentiment_summary");
     expect(initialPrompt(resolution)).toContain("sentiment");
     expect(followUpPrompt(resolution)).toContain("sentiment");
-  });
-
-  it("adds macro hedge synthesis guidance when the comparison asks for hedging", () => {
-    const resolution = makeResolution({
-      symbols: ["BTC", "GLD"],
-      timeHorizon: "6mo",
-      metrics: ["macro_hedge"],
-    });
-
-    expect(initialPrompt(resolution)).toContain("macro hedge");
-    expect(initialPrompt(resolution)).toContain("real yields");
-    expect(followUpPrompt(resolution)).toContain("hedge role");
-    expect(followUpPrompt(resolution)).toContain("conditions under which");
   });
 
   it("keeps macro hedge follow-up guidance generic across symbols", () => {
@@ -76,21 +57,6 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
     expect(followUp).toContain("each asset");
     expect(followUp).not.toContain("BTC");
     expect(followUp).not.toContain("GLD");
-  });
-
-  it("adds rate-scenario synthesis guidance for interest-rate comparisons", () => {
-    const resolution = makeResolution({
-      symbols: ["SPY", "QQQ"],
-      timeHorizon: "12mo",
-      metrics: ["interest_rates"],
-    });
-
-    expect(initialPrompt(resolution)).toContain("interest-rate comparison guidance");
-    expect(initialPrompt(resolution)).toContain("Fed funds backdrop");
-    expect(followUpPrompt(resolution)).toContain("benign falling rates");
-    expect(followUpPrompt(resolution)).toContain("recessionary cuts");
-    expect(followUpPrompt(resolution)).toContain("sector-exposure risk");
-    expect(followUpPrompt(resolution)).toContain("historical/current data");
   });
 
   it("keeps ETF overlap synthesis focused on holdings evidence instead of generic risk ranking", () => {

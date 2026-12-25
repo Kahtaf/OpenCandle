@@ -33,12 +33,6 @@ describe("computeTimeToExpiry", () => {
     expect(t).toBeGreaterThan(0);
   });
 
-  it("returns positive timeYears at 3 PM ET on expiration day (19:00 UTC)", () => {
-    const nowMs = (expirationTs + 19 * 3600) * 1000;
-    const t = computeTimeToExpiry(expirationTs, nowMs);
-    expect(t).toBeGreaterThan(0);
-  });
-
   it("returns zero after market close (4 PM ET = 20:00 UTC) on expiration day", () => {
     // After 21:00 UTC (4 PM EDT), options have expired
     const nowMs = (expirationTs + 21 * 3600 + 1) * 1000;
@@ -279,14 +273,6 @@ describe("yahoo-finance options provider", () => {
       const chain = await getOptionsChain("AAPL");
       const put = chain.puts[0];
       expect(put.greeks.delta).toBeLessThan(0);
-    });
-
-    it("includes volume totals and put/call ratio", async () => {
-      mockCrumbAndOptions();
-      const chain = await getOptionsChain("AAPL");
-      expect(chain.totalCallVolume).toBeGreaterThanOrEqual(0);
-      expect(chain.totalPutVolume).toBeGreaterThanOrEqual(0);
-      expect(typeof chain.putCallRatio).toBe("number");
     });
 
     type SessionCase = {

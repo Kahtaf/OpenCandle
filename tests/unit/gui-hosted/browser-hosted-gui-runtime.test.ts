@@ -900,20 +900,6 @@ describe("BrowserHostedGuiRuntime action safety", () => {
     expect(events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
   });
 
-  it("keeps only a lightweight idempotency marker for completed chat runs", async () => {
-    const prompt = vi.fn(async () => ({ sessionId: "session-1" }));
-    const runtime = createRuntime({
-      createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
-    });
-
-    await runtime.chatRun("session-1", chatInput("First"), "run-1");
-
-    expect((runtime as any).completedChatResults.get("session-1:run-1")).toEqual({
-      fingerprint: expect.any(String),
-      sessionId: "session-1",
-    });
-  });
-
   it("joins identical retries while their logical run is still in flight", async () => {
     let finishPrompt!: () => void;
     const prompt = vi.fn(

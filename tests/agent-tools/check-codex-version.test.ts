@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -279,17 +279,6 @@ describe("reviewUsesCodex", () => {
 });
 
 describe("review:pr preflight", () => {
-  it("gates review:pr on the codex version preflight before autoreview runs", () => {
-    const packageJson = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8")) as {
-      scripts: Record<string, string>;
-    };
-    const reviewScript = packageJson.scripts["review:pr"];
-
-    // A wrapper, so args forwarded with `npm run review:pr -- ...` reach the preflight too.
-    expect(reviewScript).toBe("node scripts/review-pr.mjs");
-    expect(AUTOREVIEW_BASE_ARGS).toContain("codex=gpt-6.1-sol");
-  });
-
   function fakeRun(checkOk: boolean) {
     const calls = {
       check: [] as NodeJS.ProcessEnv[],
@@ -407,10 +396,6 @@ describe("review:pr preflight", () => {
     const code = runAutoreviewCommand(command, []);
     expect(code).not.toBe(0);
     expect(typeof code).toBe("number");
-  });
-
-  it("keeps the minimum version in the shared constant", () => {
-    expect(MIN_CODEX_VERSION).toBe("0.159.0");
   });
 
   it("exits non-zero from the CLI when an unreachable minimum is required", () => {

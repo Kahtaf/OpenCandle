@@ -47,11 +47,6 @@ describe("HistoryCard currency", () => {
     expect(html).toContain("GBP 197.00");
     expect(html).not.toContain("$");
   });
-
-  it("keeps crypto history in dollars", async () => {
-    const html = await renderHistory({ toolName: "get_crypto_history", details: bars }, "");
-    expect(html).toContain("$197.00");
-  });
 });
 
 describe("HistoryCard", () => {

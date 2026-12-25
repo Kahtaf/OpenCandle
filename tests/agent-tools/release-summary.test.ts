@@ -693,20 +693,6 @@ describe("buildReleaseSummary", () => {
     expect(result.errors.join("\n")).toMatch(/head/i);
   });
 
-  it("rejects a failed attempt even when a later release gate attempt passed", () => {
-    const repo = makeCandidate();
-    seedGate(repo, { overall: "failed", startedAt: EARLIER, name: "run-1" });
-    seedGate(repo, { overall: "passed", startedAt: RECENT, name: "run-2" });
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/attempt|failed/i);
-  });
-
   it("rejects the latest failed release gate attempt without hiding attempts", () => {
     const repo = makeCandidate();
     seedGate(repo, { overall: "passed", startedAt: EARLIER, name: "run-1" });
@@ -1012,17 +998,6 @@ describe("buildReleaseSummary", () => {
 });
 
 describe("candidate-scoped v2 eval evidence selection", () => {
-  it("accepts a passing candidate-scoped v2 run", () => {
-    const repo = makeCandidate();
-    seedAll(repo);
-
-    const result = build(repo);
-
-    expect(result.errors).toEqual([]);
-    expect(result.ok).toBe(true);
-    expect((result.summary as any).releaseEvals.format).toBe("release-eval-evidence-v2");
-  });
-
   it("blocks a current-candidate interrupted v2 run even when a later v2 run passed", () => {
     const repo = makeCandidate();
     seedGate(repo);

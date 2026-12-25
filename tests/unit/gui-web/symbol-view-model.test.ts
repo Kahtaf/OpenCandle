@@ -237,12 +237,6 @@ describe("deriveTrendSummary", () => {
     expect(deriveTrendSummary(SPARSE, { currentPrice: 100 })).toEqual({ rows: [], sentence: null });
     expect(deriveTrendSummary([], {})).toEqual({ rows: [], sentence: null });
   });
-
-  it("never writes an em dash", () => {
-    for (const price of [1, 480, 10_000]) {
-      expect(deriveTrendSummary(FULL_YEAR, { currentPrice: price }).sentence).not.toContain("—");
-    }
-  });
 });
 
 describe("buildSymbolViewModel", () => {

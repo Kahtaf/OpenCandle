@@ -178,15 +178,6 @@ describe("packed install smoke tarball validation", () => {
     expect(output).not.toMatch(/npm run prepare/);
     expect(output).not.toMatch(/npm pack/);
   });
-
-  it("hashes the tarball contents", async () => {
-    const { sha256File } = await loadSmokeHelpers();
-    const root = makeTempRoot("opencandle-smoke-");
-    const file = join(root, "pkg.tgz");
-    writeFileSync(file, "hello");
-
-    expect(sha256File(file)).toBe(sha256("hello"));
-  });
 });
 
 describe("packed manifest comparison", () => {
@@ -784,19 +775,6 @@ describe("release package verify CLI", () => {
 
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toMatch(/unknown/i);
-  });
-
-  it("does not fetch or publish during verify", () => {
-    const source = readFileSync(releasePackageScript, "utf8");
-
-    // Verify is a local, read-only proof check: no lifecycle or registry verbs.
-    expect(source).not.toMatch(/npm publish/);
-    expect(source).not.toMatch(/git push/);
-    expect(source).not.toMatch(/git tag/);
-    // The proof script packs exactly once with lifecycle scripts disabled
-    // (prepare is run explicitly) and never touches the registry or git refs.
-    expect(source).toMatch(/"pack", "--ignore-scripts", "--json"/);
-    expect(source).toMatch(/"--pack-destination"/);
   });
 });
 

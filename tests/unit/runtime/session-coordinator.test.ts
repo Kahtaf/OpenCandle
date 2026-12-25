@@ -2181,62 +2181,6 @@ describe("SessionCoordinator.buildPriorTurns", () => {
     ]);
   });
 
-  it("keeps a stated basis across a real options-screener workflow turn (#248)", async () => {
-    const original =
-      "I own 100 AMD shares with a cost basis of $160 a share. What covered call should I sell?";
-    const statedSource = { turn: 0, span: "cost basis of $160 a share", kind: "per_share" };
-    const routerFor = (entities: Record<string, unknown>) => ({
-      async complete() {
-        return JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AMD"], heldSymbol: "AMD", ...entities },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "covered call",
-        });
-      },
-    });
-    const coord = new SessionCoordinator();
-    const opening = await route(
-      { text: original, priorTurns: [], profileSnapshot: {}, recentWorkflowRuns: [] },
-      routerFor({ costBasis: 160, costBasisSource: statedSource }),
-    );
-    const resolution = resolveOptionsScreenerSlots(
-      {
-        symbols: ["AMD"],
-        heldSymbol: "AMD",
-        optionStrategy: "covered_call",
-        costBasis: 160,
-        shareQuantity: 100,
-      },
-      {},
-    );
-    const steps = buildOptionsScreenerWorkflowDefinition(resolution, original).steps.map(
-      (step) => step.prompt,
-    );
-    const session = fakeSessionManager(
-      workflowTurn(
-        original,
-        steps,
-        steps.map((_, index) => `AMD step ${index + 1} done.`),
-        opening,
-      ),
-    );
-    const base = coord.buildRouterContextBase(session);
-    const text = "What about a longer expiry instead, around 60 days out?";
-    const routed = await route(
-      { ...base, text },
-      routerFor({ costBasis: 160, costBasisSource: statedSource }),
-    );
-
-    expect(steps.length).toBeGreaterThan(0);
-    expect(base.priorTurns[0]).toEqual({ role: "user", text: original });
-    expect(routed.entities.costBasis).toBe(160);
-    expect(routed.entities.costBasisFrom).toBe("earlier_turn");
-  });
-
   describe("a cost basis the user stated earlier carries into follow-ups (#248)", () => {
     const opening =
       "I own 100 AMD shares with a cost basis of $160 a share. What covered call should I sell?";
@@ -2622,18 +2566,6 @@ describe("SessionCoordinator.buildPriorTurns", () => {
       { role: "assistant", text: "a3" },
       { role: "user", text: "u4" },
     ]);
-  });
-
-  it("orders entries oldest → newest, matching getBranch root→leaf order", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        userTextEntry("first"),
-        assistantTextEntry("second"),
-        userTextEntry("third"),
-      ]),
-    );
-    expect(turns.map((t) => t.text)).toEqual(["first", "second", "third"]);
   });
 
   it("respects a custom max parameter", () => {

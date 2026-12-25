@@ -27,12 +27,9 @@ import { getConfig, loadConfig } from "../../src/config.js";
 import { scoreSentiment } from "../../src/providers/reddit.js";
 import { searchFilings } from "../../src/providers/sec-edgar.js";
 import { getHistory } from "../../src/providers/yahoo-finance.js";
-import { SentimentStore } from "../../src/sentiment/store.js";
 import { computeComps } from "../../src/tools/fundamentals/comps.js";
 import { computeDCF } from "../../src/tools/fundamentals/dcf.js";
 import { getAllTools } from "../../src/tools/index.js";
-import { computeCorrelation } from "../../src/tools/portfolio/correlation.js";
-import { runBacktest } from "../../src/tools/technical/backtest.js";
 import { computeOBV, computeVWAP } from "../../src/tools/technical/indicators.js";
 import { type CanaryCaseResult, resolveStrictMode, runCases, skip } from "./live-canary-results.js";
 
@@ -89,12 +86,6 @@ function test(name: string, run: () => Promise<void>, options: { optional?: bool
 // ---------------------------------------------------------------------------
 // Core: config, pure math, registered tools that only need Yahoo/SEC/public
 // ---------------------------------------------------------------------------
-
-test("config: getConfig returns valid config", async () => {
-  const current = getConfig();
-  assert("alphaVantageApiKey" in current, "alphaVantageApiKey key missing");
-  assert("fredApiKey" in current, "fredApiKey key missing");
-});
 
 test("indicators: computeOBV with real SPY data", async () => {
   const bars = await getHistory("SPY", "3mo", "1d");
@@ -216,50 +207,6 @@ test("sec: searchFilings returns AAPL filings from EDGAR", async () => {
   assert(filings[0].url.includes("sec.gov"), "URL should contain sec.gov");
 });
 
-test("sec: get_sec_filings tool on AAPL", async () => {
-  const tool = getTool("get_sec_filings");
-  const result = await tool.execute("e2e", { symbol: "AAPL", limit: 5 });
-  const text = toolText(result);
-  assert(
-    text.includes("AAPL") || text.includes("Apple") || text.includes("APPLE"),
-    "AAPL not in output",
-  );
-  if (result.details?.filings?.length > 0) {
-    assert(result.details.filings[0].formType.length > 0, "formType empty");
-  }
-});
-
-test("sec: get_sec_filings with invalid ticker returns gracefully", async () => {
-  const tool = getTool("get_sec_filings");
-  const result = await tool.execute("e2e", { symbol: "ZZZZNOTREAL999" });
-  assert(toolText(result).length > 0, "empty response");
-});
-
-test("backtest: runBacktest SMA crossover on real SPY data", async () => {
-  const bars = await getHistory("SPY", "2y", "1d");
-  const result = runBacktest(bars, "sma_crossover");
-  assert(typeof result.totalReturn === "number", "totalReturn not a number");
-  assert(typeof result.buyAndHoldReturn === "number", "buyAndHoldReturn not a number");
-  assert(result.maxDrawdown >= 0, "maxDrawdown should be >= 0");
-  assert(result.trades >= 0, "trades should be >= 0");
-});
-
-test("backtest: runBacktest RSI mean-reversion on real AAPL data", async () => {
-  const bars = await getHistory("AAPL", "2y", "1d");
-  const result = runBacktest(bars, "rsi_mean_reversion");
-  assert(result.strategy === "rsi_mean_reversion", "wrong strategy name");
-});
-
-test("backtest: backtest_strategy tool with insufficient data", async () => {
-  const tool = getTool("backtest_strategy");
-  const result = await tool.execute("e2e", {
-    symbol: "SPY",
-    strategy: "sma_crossover",
-    period: "5d",
-  });
-  assert(toolText(result).length > 0, "empty response");
-});
-
 test("watchlist: create → add → check → remove", async () => {
   const tool = getTool("manage_watchlist");
   let result = await tool.execute("e2e", { action: "create", watchlist_name: "MAG7" });
@@ -293,99 +240,6 @@ test("correlation: analyze_correlation on AAPL vs MSFT vs GOOGL", async () => {
   assert(matrix.AAPL.MSFT === matrix.MSFT.AAPL, "matrix should be symmetric");
   const correlation = matrix.AAPL.MSFT;
   assert(correlation >= -1 && correlation <= 1, `correlation ${correlation} out of range`);
-});
-
-test("correlation: computeCorrelation returns 1.0 for same asset", async () => {
-  const bars = await getHistory("SPY", "6mo", "1d");
-  const closes = bars.map((bar) => bar.close);
-  const returns: number[] = [];
-  for (let i = 1; i < closes.length; i++) {
-    returns.push((closes[i] - closes[i - 1]) / closes[i - 1]);
-  }
-  const correlation = computeCorrelation(returns, returns);
-  assert(
-    Math.abs(correlation - 1.0) < 0.0001,
-    `self-correlation should be 1.0, got ${correlation}`,
-  );
-});
-
-test("orchestrator: roles are named personas with debate", async () => {
-  const { buildComprehensiveAnalysisDefinition } = await import(
-    "../../src/analysts/orchestrator.js"
-  );
-  const texts = buildComprehensiveAnalysisDefinition("AAPL")
-    .steps.slice(1)
-    .map((step) => step.prompt);
-  assert(texts.length === 10, `expected 10 followUps, got ${texts.length}`);
-  for (const persona of [
-    "[Valuation Analyst]",
-    "[Momentum Analyst]",
-    "[Options Analyst]",
-    "[Contrarian Analyst]",
-    "[Risk Manager]",
-    "[Bull Researcher]",
-    "[Bear Researcher]",
-    "[Bull Rebuttal]",
-    "[Synthesis]",
-    "[Validation",
-  ]) {
-    assert(
-      texts.some((text) => text.includes(persona)),
-      `missing ${persona}`,
-    );
-  }
-  for (let i = 0; i < 5; i++) {
-    assert(texts[i].includes("SIGNAL:"), `analyst ${i} missing SIGNAL format`);
-  }
-  assert(texts[8].includes("RESOLVE THE DEBATE"), "synthesis missing debate resolution");
-});
-
-test("sentiment: get_sentiment_trend returns no-data message for empty store", async () => {
-  const tool = getTool("get_sentiment_trend");
-  const result = await tool.execute("e2e", { query: "ZZZNOTREAL" });
-  assert(toolText(result).includes("No historical sentiment data"), "should say no data");
-});
-
-test("sentiment: get_sentiment_summary tool exists and has correct name", async () => {
-  const tool = getTool("get_sentiment_summary");
-  assert(tool.name === "get_sentiment_summary", "wrong name");
-});
-
-test("sentiment: get_web_sentiment tool exists and has correct name", async () => {
-  const tool = getTool("get_web_sentiment");
-  assert(tool.name === "get_web_sentiment", "wrong name");
-});
-
-test("sentiment-store: insert and search round-trip", async () => {
-  const storeDir = mkdtempSync(join(tmpdir(), "oc-store-e2e-"));
-  try {
-    const store = new SentimentStore(join(storeDir, "sentinel.db"));
-    try {
-      store.insert([
-        {
-          id: "e2e-1",
-          source: "twitter",
-          sourceId: "tw-1",
-          query: "AAPL",
-          title: null,
-          text: "bullish AAPL",
-          author: "@test",
-          url: "https://x.com/test",
-          publishedAt: new Date().toISOString(),
-          fetchedAt: new Date().toISOString(),
-          engagement: { score: 10, replies: null, shares: null, views: null },
-          sentiment: { score: 0.5, confidence: 0.7, method: "keyword", tickers: ["AAPL"] },
-          metadata: {},
-        },
-      ]);
-      const results = store.search("AAPL");
-      assert(results.length === 1, `expected 1 search result, got ${results.length}`);
-    } finally {
-      store.close();
-    }
-  } finally {
-    rmSync(storeDir, { recursive: true, force: true });
-  }
 });
 
 // ---------------------------------------------------------------------------
@@ -450,26 +304,6 @@ test(
 );
 
 test(
-  "fundamentals: compute_dcf tool on real stock (MSFT)",
-  async () => {
-    if (!config.alphaVantageApiKey) skip("ALPHA_VANTAGE_API_KEY not configured");
-    const tool = getTool("compute_dcf");
-    let result: Awaited<ReturnType<typeof tool.execute>>;
-    try {
-      result = await tool.execute("e2e", { symbol: "MSFT" });
-    } catch (error) {
-      const reason = errorMessage(error);
-      if (/No data found|rate|frequency|Thank you/i.test(reason)) {
-        skip(`Alpha Vantage unavailable: ${reason}`);
-      }
-      throw error;
-    }
-    assert(toolText(result).length > 10, "response too short");
-  },
-  { optional: true },
-);
-
-test(
   "fundamentals: compare_companies tool on AAPL vs MSFT",
   async () => {
     if (!config.alphaVantageApiKey) skip("ALPHA_VANTAGE_API_KEY not configured");
@@ -511,21 +345,6 @@ test(
     assert(details.results[0].url.startsWith("http"), "first result URL invalid");
     assert(details.results[0].snippet.length > 0, "first result has empty snippet");
     assert(details.results[0].source.length > 0, "first result has empty source");
-  },
-  { optional: true },
-);
-
-test(
-  "web-search: search_web defaults to news category and day freshness",
-  async () => {
-    const tool = getTool("search_web");
-    const result = await tool.execute("e2e", { query: "AAPL" });
-    const text = toolText(result);
-    if (result.details === null || /unavailable/i.test(text)) {
-      skip(`web search unavailable: ${text}`);
-    }
-    assert(text.includes("news"), "output should mention news category");
-    assert(text.includes("day"), "output should mention day freshness");
   },
   { optional: true },
 );

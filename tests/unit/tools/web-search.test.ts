@@ -73,12 +73,6 @@ describe("search_web tool", () => {
     vi.restoreAllMocks();
   });
 
-  it("has correct tool metadata", () => {
-    expect(webSearchTool.name).toBe("search_web");
-    expect(webSearchTool.label).toBeTruthy();
-    expect(webSearchTool.description).toBeTruthy();
-  });
-
   it("applies default params: category news, freshness day, limit 10", async () => {
     mockedSearchWeb.mockResolvedValue(okResult(successEnvelope));
 

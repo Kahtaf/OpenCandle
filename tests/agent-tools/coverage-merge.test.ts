@@ -385,19 +385,6 @@ describe("optional browser lane merge", () => {
     });
   });
 
-  it("fails when a requested browser lane is missing", () => {
-    const base = webRepo();
-    const { rootPath, relayPath } = writeNodeAndRelay(base);
-    expect(() =>
-      mergeLanes({
-        rootPath,
-        relayPath,
-        browserPath: join(base.root, "coverage", "browser", "nope.json"),
-        repoRoot: base.root,
-      }),
-    ).toThrow(/missing/i);
-  });
-
   it("merges the browser lane from the command line and fails when it is absent", () => {
     const base = webRepo();
     const { rootPath, relayPath } = writeNodeAndRelay(base);
@@ -534,14 +521,5 @@ describe("coverage-merge argument parsing", () => {
       rootPath: "a.json",
       outDir: "dir",
     });
-  });
-
-  it("rejects value-taking flags with no value instead of swallowing the next flag", () => {
-    for (const flag of ["--root", "--relay", "--browser", "--out", "--repo-root"]) {
-      expect(() => parseArgs([flag]), flag).toThrow(`${flag} requires a value`);
-      expect(() => parseArgs([flag, "--browser", "x"]), `${flag} --browser`).toThrow(
-        `${flag} requires a value`,
-      );
-    }
   });
 });

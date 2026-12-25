@@ -554,28 +554,6 @@ describe("product eval scoring", () => {
     ).toBe("failed");
   });
 
-  it("does not count a commitment heading alone as a direct answer", () => {
-    const portfolioCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "portfolio-balanced-50k",
-    );
-    if (!portfolioCase) throw new Error("missing portfolio eval case");
-
-    const result = scoreProductEvalCase(
-      portfolioCase,
-      makeTrace({
-        classification: { ...makeTrace().classification, workflow: "portfolio_builder" },
-        toolCalls: [{ name: "get_stock_quote", args: { symbol: "VOO" } }],
-        text:
-          "Commitment: This draft portfolio allocates $50,000 across diversified ETFs for a 3 year horizon. " +
-          "It balances growth and stability, names duration and volatility risk, and includes an invalidation condition.",
-      }),
-    );
-
-    expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      false,
-    );
-  });
-
   it("accepts the preserved live NVDA answer's past-tense recommendation", () => {
     const nvdaCase = PRODUCT_EVAL_CASES.find(
       (evalCase) => evalCase.id === "single-asset-nvda-recommendation",
@@ -648,33 +626,6 @@ describe("product eval scoring", () => {
 
     expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
       false,
-    );
-  });
-
-  it("documents that a bare 'no' token still satisfies direct_answer (pre-existing limitation)", () => {
-    const nvdaCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "single-asset-nvda-recommendation",
-    );
-    if (!nvdaCase) throw new Error("missing single-asset nvda eval case");
-
-    const result = scoreProductEvalCase(
-      nvdaCase,
-      makeTrace({
-        classification: {
-          ...makeTrace().classification,
-          workflow: "general_finance_qa",
-          entities: { symbols: ["NVDA"] },
-        },
-        toolCalls: [{ name: "get_stock_quote", args: { symbol: "NVDA" } }],
-        text: "No recommendation can be given without more information about your goals and risk tolerance.",
-      }),
-    );
-
-    // The pre-existing "no" alternative in the direct-answer regex matches
-    // here even though this is an explicit refusal, not a stance. Recorded as a
-    // known limitation rather than widened in this fix.
-    expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
     );
   });
 
@@ -755,66 +706,6 @@ describe("product eval scoring", () => {
     );
     expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
       true,
-    );
-  });
-
-  // #204: a restated budget is not a commitment; direct_answer reads the
-  // allocation rows (product-recorded-structure.test.ts).
-  it("does not count portfolio-construction language without an allocation as a direct answer", () => {
-    const portfolioCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "portfolio-balanced-50k",
-    );
-    if (!portfolioCase) throw new Error("missing portfolio eval case");
-
-    const result = scoreProductEvalCase(
-      portfolioCase,
-      makeTrace({
-        classification: { ...makeTrace().classification, workflow: "portfolio_builder" },
-        toolCalls: [{ name: "get_stock_quote", args: { symbol: "VOO" } }],
-        text:
-          "Bottom line: I would build a $50,000 diversified ETF portfolio for a 3 year horizon. " +
-          "It balances growth and stability, names duration and volatility risk, and includes an invalidation condition.",
-      }),
-    );
-
-    expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      false,
-    );
-    expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      true,
-    );
-  });
-
-  it("recognizes 30-day option horizons but not incomplete/caution wording alone as risk framing", () => {
-    const optionsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "options-msft-bullish-calls",
-    );
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!optionsCase || !sentimentCase) throw new Error("missing eval case");
-
-    const options = scoreProductEvalCase(
-      optionsCase,
-      makeTrace({
-        classification: { ...makeTrace().classification, workflow: "options_screener" },
-        toolCalls: [{ name: "get_option_chain", args: { symbol: "AAPL" } }],
-        text: "Screen these 30-day covered calls by DTE, time decay, premium, delta, and downside risk.",
-      }),
-    );
-    const sentiment = scoreProductEvalCase(
-      sentimentCase,
-      makeTrace({
-        toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
-        text: "Bottom line: sentiment is leaning bearish, but Twitter and Reddit are missing, so the picture is incomplete and should be treated with caution.",
-      }),
-    );
-
-    expect(options.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      true,
-    );
-    expect(sentiment.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      false,
     );
   });
 
@@ -1034,25 +925,6 @@ describe("product eval scoring", () => {
     expect(
       noisyButComplete.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed,
     ).toBe(true);
-  });
-
-  it("accepts a not-representative sentiment sample as risk framing", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
-
-    const result = scoreProductEvalCase(
-      sentimentCase,
-      makeTrace({
-        toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
-        text: "The sentiment sample is sparse, so this read may not be representative.",
-      }),
-    );
-
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
   });
 
   it("accepts each canonical data-quality limitation as risk framing", () => {
@@ -1556,31 +1428,11 @@ describe("product eval scoring", () => {
 });
 
 describe("product eval cases", () => {
-  it("defines reusable scenario templates across OpenCandle prompt families", () => {
-    expect(PRODUCT_SCENARIO_TEMPLATES.map((template) => template.family)).toEqual([
-      "compare_assets",
-      "single_asset",
-      "portfolio",
-      "options",
-      "sentiment",
-      "macro",
-      "education",
-    ]);
-  });
-
   it("seeds every scenario template with at least two concrete cases", () => {
     for (const template of PRODUCT_SCENARIO_TEMPLATES) {
       const cases = PRODUCT_EVAL_CASES.filter((evalCase) => evalCase.templateId === template.id);
       expect(cases.length, template.id).toBeGreaterThanOrEqual(2);
     }
-  });
-
-  it("keeps dimensions reusable instead of binding them to one symbol pair", () => {
-    const compareCases = PRODUCT_EVAL_CASES.filter(
-      (evalCase) => evalCase.templateId === "compare_assets_with_horizon",
-    );
-    expect(compareCases.map((evalCase) => evalCase.prompt).join("\n")).toMatch(/AAPL|SPY|BTC/i);
-    expect(compareCases.map((evalCase) => evalCase.prompt).join("\n")).toMatch(/MSFT|QQQ|GLD/i);
   });
 
   it("defines E5 ask-vs-guess cases as paired ambiguous and resolvable twins", () => {

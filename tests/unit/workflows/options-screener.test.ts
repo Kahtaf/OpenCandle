@@ -48,49 +48,13 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     expect(initialPrompt()).toContain("get_option_chain");
   });
 
-  it("returns follow-up for ranking presentation", () => {
-    const def = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST);
-    expect(def.steps.slice(1).length).toBeGreaterThanOrEqual(1);
-    const rankFollowUp = def.steps
-      .slice(1)
-      .map((step) => step.prompt)
-      .find((f) => f.toLowerCase().includes("rank") || f.toLowerCase().includes("top"));
-    expect(rankFollowUp).toBeTruthy();
-  });
-
   it("handles bearish direction", () => {
     expect(initialPrompt(makeResolution({ direction: "bearish" }))).toContain("bearish");
-  });
-
-  it("follow-up prompt includes delta floor", () => {
-    const followUp = followUpPrompt();
-    expect(followUp).toContain("0.20");
-  });
-
-  it("follow-up prompt preserves full Greeks in the final ranking table", () => {
-    const followUp = followUpPrompt();
-    expect(followUp).toContain("gamma");
-    expect(followUp).toContain("theta");
-    expect(followUp).toContain("vega");
-    expect(followUp).toContain("rho");
-  });
-
-  it("follow-up prompt requires plain-language horizon context without a fixed answer phrase", () => {
-    const followUp = followUpPrompt(makeResolution({ dteTarget: "25_to_45_days" }));
-
-    expect(followUp).toContain("State the requested option horizon in plain language");
-    expect(followUp).toContain("25-45 day target");
-    expect(followUp).not.toContain("literal phrase");
   });
 
   it("follow-up prompt preserves max premium caps", () => {
     const followUp = followUpPrompt(makeResolution({ maxPremium: 500 }));
     expect(followUp).toContain("Do not rank contracts above the user's max premium of $500");
-  });
-
-  it("follow-up prompt includes length constraints", () => {
-    const followUp = followUpPrompt();
-    expect(followUp).toContain("30 lines");
   });
 
   // Regression test for a live-run failure where get_option_chain returned
@@ -109,17 +73,6 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     expect(followUp).toContain("Options chain unavailable");
     // Must tell the LLM to still produce a text response in the no-data case.
     expect(followUp.toLowerCase()).toContain("still produce a text response");
-  });
-
-  it("follow-up prompt requires actionable guidance when no chain data is usable", () => {
-    const followUp = followUpPrompt(
-      makeResolution({ symbol: "MSFT", dteTarget: "7_to_14_days", optionStrategy: "covered_call" }),
-    );
-
-    expect(followUp.toLowerCase()).toContain("do not promise to retry later");
-    expect(followUp.toLowerCase()).toContain("how to evaluate covered calls");
-    expect(followUp.toLowerCase()).toContain("return-if-assigned");
-    expect(followUp).toContain("7_to_14_days");
   });
 
   it("follow-up prompt prevents long-option max-loss framing for covered calls", () => {

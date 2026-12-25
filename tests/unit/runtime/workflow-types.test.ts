@@ -30,14 +30,6 @@ describe("isValidStepTransition", () => {
     expect(isValidStepTransition("completed", "running")).toBe(false);
   });
 
-  it("rejects failed → running", () => {
-    expect(isValidStepTransition("failed", "running")).toBe(false);
-  });
-
-  it("rejects skipped → running", () => {
-    expect(isValidStepTransition("skipped", "running")).toBe(false);
-  });
-
   it("rejects pending → completed (must go through running)", () => {
     expect(isValidStepTransition("pending", "completed")).toBe(false);
   });

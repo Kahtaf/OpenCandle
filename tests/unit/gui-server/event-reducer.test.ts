@@ -50,28 +50,6 @@ describe("chat event reducer", () => {
     expect([...state.tools.values()].find((tool) => tool.id === "t1")?.output).toEqual(output);
   });
 
-  it("treats the same sequence number in another session as a distinct event", () => {
-    const state = reduceChatEvents([
-      {
-        type: "message.created",
-        sessionId: "session-a",
-        messageId: "a1",
-        role: "assistant",
-        seq: 1,
-      },
-      {
-        type: "message.created",
-        sessionId: "session-b",
-        messageId: "b1",
-        role: "assistant",
-        seq: 1,
-      },
-    ]);
-
-    expect(state.messages.map((message) => message.id)).toEqual(["a1", "b1"]);
-    expect(state.gaps).toEqual([]);
-  });
-
   it("scopes duplicate message, tool, and run ids by session", () => {
     const state = reduceChatEvents([
       { type: "run.started", sessionId: "session-a", runId: "run-1", seq: 1 },
@@ -217,41 +195,6 @@ describe("chat event reducer", () => {
     expect(state.gaps).toEqual([{ expected: 2, received: 3 }]);
   });
 
-  it("accepts fixture-like outputs for OpenCandle financial renderer categories", () => {
-    const outputs = [
-      quoteOutput("NVDA"),
-      quoteComparisonOutput(),
-      historicalPricesOutput(),
-      fundamentalsOutput(),
-      optionsOutput(),
-      macroOutput(),
-      newsOutput(),
-      secOutput(),
-      portfolioOutput(),
-      genericOutput(),
-    ];
-
-    const state = reduceChatEvents(
-      outputs.flatMap((output, index): ChatEvent[] => {
-        const seq = index * 2 + 1;
-        return [
-          {
-            type: "tool.started",
-            toolCallId: `t${index}`,
-            messageId: "m1",
-            name: `tool_${index}`,
-            input: {},
-            seq,
-          },
-          { type: "tool.completed", toolCallId: `t${index}`, output, seq: seq + 1 },
-        ];
-      }),
-    );
-
-    expect(state.tools.size).toBe(outputs.length);
-    expect([...state.tools.values()].every((tool) => tool.output != null)).toBe(true);
-  });
-
   it("tracks streaming thinking text for an active run", () => {
     const state = reduceChatEvents([
       { type: "run.started", runId: "r1", sessionId: "s1", seq: 1 },
@@ -295,66 +238,10 @@ function quoteOutput(symbol: string): ToolOutput {
   };
 }
 
-function quoteComparisonOutput(): ToolOutput {
-  return {
-    content: [{ type: "text", text: "NVDA vs AMD" }],
-    details: { symbols: ["NVDA", "AMD"], rows: [{ symbol: "NVDA", price: 185.25 }] },
-  };
-}
-
-function historicalPricesOutput(): ToolOutput {
-  return {
-    content: [{ type: "text", text: "Historical prices" }],
-    details: { symbol: "NVDA", candles: [{ date: "2026-05-08", close: 185.25 }] },
-  };
-}
-
-function fundamentalsOutput(): ToolOutput {
-  return {
-    content: [{ type: "text", text: "Fundamentals" }],
-    details: { symbol: "NVDA", peRatio: 31.2, revenueTtm: 1000 },
-  };
-}
-
 function optionsOutput(): ToolOutput {
   return {
     content: [{ type: "text", text: "Options chain" }],
     details: { symbol: "NVDA", expirations: [{ date: "2026-06-19", calls: [], puts: [] }] },
-  };
-}
-
-function macroOutput(): ToolOutput {
-  return {
-    content: [{ type: "text", text: "FRED series" }],
-    details: { seriesId: "CPIAUCSL", observations: [{ date: "2026-04-01", value: 313.2 }] },
-  };
-}
-
-function newsOutput(): ToolOutput {
-  return {
-    content: [{ type: "text", text: "News results" }],
-    details: { query: "NVDA", results: [{ title: "Nvidia news", url: "https://example.com" }] },
-  };
-}
-
-function secOutput(): ToolOutput {
-  return {
-    content: [{ type: "text", text: "SEC filings" }],
-    details: { cik: "0001045810", filings: [{ form: "10-K", accession: "abc" }] },
-  };
-}
-
-function portfolioOutput(): ToolOutput {
-  return {
-    content: [{ type: "text", text: "Portfolio" }],
-    details: { holdings: [{ symbol: "NVDA", weight: 0.1 }], risk: { beta: 1.2 } },
-  };
-}
-
-function genericOutput(): ToolOutput {
-  return {
-    content: [{ type: "text", text: "Generic JSON" }],
-    details: { ok: true },
   };
 }
 

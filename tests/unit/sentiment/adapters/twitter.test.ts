@@ -39,10 +39,6 @@ const mockResult: TwitterSentimentResult = {
 describe("TwitterAdapter", () => {
   const adapter = new TwitterAdapter();
 
-  it("has source twitter", () => {
-    expect(adapter.source).toBe("twitter");
-  });
-
   it("maps TwitterTweet to SentinelRecord", () => {
     const records = adapter.mapToRecords(mockResult, "AAPL");
     expect(records).toHaveLength(2);

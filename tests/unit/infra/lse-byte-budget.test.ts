@@ -93,14 +93,6 @@ describe("LSE byte budget", () => {
     expect(getUsage().bytesUsed).toBe(0);
   });
 
-  it("ignores the legacy monthly exhaustion file", () => {
-    writeFileSync(
-      join(process.env.OPENCANDLE_HOME!, "lse-byte-budget.json"),
-      JSON.stringify({ month: "2026-07", bytesUsed: 53_687_091_200 }),
-    );
-    expect(isOverSoftThreshold()).toBe(false);
-  });
-
   it("uses server allowances for paid keys instead of imposing a free-tier cap", () => {
     syncLseUsage(
       { allowance_bytes: -1, used_bytes: 100_000_000_000 },

@@ -196,14 +196,6 @@ describe("result cap", () => {
     const result = filterByRelevance(many, "AAPL", 20);
     expect(result.length).toBe(20);
   });
-
-  it("returns all if below cap", async () => {
-    const { filterByRelevance } = await import("../../../src/providers/finnhub.js");
-    // Only 3 relevant articles in the fixture
-    const result = filterByRelevance(fixture, "AAPL", 20);
-    expect(result.length).toBeLessThanOrEqual(20);
-    expect(result.length).toBeGreaterThan(0);
-  });
 });
 
 it("rejects malformed HTTP-200 news instead of caching empty success", async () => {

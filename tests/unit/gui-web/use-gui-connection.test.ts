@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   applySocketErrorFrame,
@@ -297,12 +295,6 @@ describe("useGuiConnection helpers", () => {
       apiKey: "test-key",
       storageMode: "session",
     });
-  });
-
-  it("does not send legacy active-session chat prompts from browser call sites", () => {
-    const source = readSourceTree(resolve("gui/web/src"));
-
-    expect(source).not.toContain("chat.prompt");
   });
 
   it("preserves the global writer role while loading a follower historical session", () => {
@@ -647,14 +639,3 @@ describe("useGuiConnection helpers", () => {
     expect(afterB["session-b"]?.entries).toEqual([{ id: "entry-b" }]);
   });
 });
-
-function readSourceTree(root: string): string {
-  return readdirSync(root, { withFileTypes: true })
-    .flatMap((entry) => {
-      const path = join(root, entry.name);
-      if (entry.isDirectory()) return [readSourceTree(path)];
-      if (!/\.(js|jsx|ts|tsx)$/.test(entry.name)) return [];
-      return [readFileSync(path, "utf-8")];
-    })
-    .join("\n");
-}

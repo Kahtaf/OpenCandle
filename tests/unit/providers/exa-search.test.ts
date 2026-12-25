@@ -134,18 +134,6 @@ describe("enrichQueryForMcp", () => {
   it("appends 'past hour' for hours freshness", () => {
     expect(enrichQueryForMcp("AAPL", "hours")).toBe("AAPL past hour");
   });
-
-  it("appends 'past 24 hours' for day freshness", () => {
-    expect(enrichQueryForMcp("AAPL earnings", "day")).toBe("AAPL earnings past 24 hours");
-  });
-
-  it("appends 'past week' for week freshness", () => {
-    expect(enrichQueryForMcp("Fed rate", "week")).toBe("Fed rate past week");
-  });
-
-  it("appends 'past month' for month freshness", () => {
-    expect(enrichQueryForMcp("bitcoin", "month")).toBe("bitcoin past month");
-  });
 });
 
 describe("filterByFreshness", () => {

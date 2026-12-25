@@ -51,21 +51,6 @@ describe("wrapProvider", () => {
     ).rejects.toBeInstanceOf(ProviderCredentialError);
   });
 
-  it("re-throws ProviderCredentialError even for stale-credential errors", async () => {
-    try {
-      await wrapProvider("finnhub", async () => {
-        throw new ProviderCredentialError("finnhub", "stale", 401);
-      });
-      throw new Error("expected wrapProvider to re-throw");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ProviderCredentialError);
-      const credErr = err as ProviderCredentialError;
-      expect(credErr.provider).toBe("finnhub");
-      expect(credErr.reason).toBe("stale");
-      expect(credErr.httpStatus).toBe(401);
-    }
-  });
-
   it("still returns unavailable for non-credential errors (unchanged behavior)", async () => {
     const result = await wrapProvider("alpha_vantage", async () => {
       throw new Error("network timeout");

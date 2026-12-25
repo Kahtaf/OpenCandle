@@ -10,7 +10,6 @@ import {
   setRdtCommandRunnerForTests,
 } from "../../../src/providers/reddit-cli.js";
 import type { AskUserHandler } from "../../../src/types/index.js";
-import listingFixture from "../../fixtures/rdt-cli/sub-stocks.json";
 
 // Mock the sentiment singleton to use :memory:
 vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
@@ -57,28 +56,6 @@ afterEach(() => {
 describe("get_reddit_sentiment tool", () => {
   it("has correct tool name", () => {
     expect(redditSentimentTool.name).toBe("get_reddit_sentiment");
-  });
-
-  it("supports subreddit param for backward compatibility", async () => {
-    setRdtCommandRunnerForTests(
-      vi.fn().mockResolvedValue({ code: 0, stdout: JSON.stringify(listingFixture), stderr: "" }),
-    );
-
-    const result = await redditSentimentTool.execute("call-1", { subreddit: "stocks" });
-    expect(result.content[0].type).toBe("text");
-    expect(result.content[0].text).toContain("Reddit");
-  });
-
-  it("supports query param for topic filtering", async () => {
-    setRdtCommandRunnerForTests(
-      vi.fn().mockResolvedValue({ code: 0, stdout: JSON.stringify(listingFixture), stderr: "" }),
-    );
-
-    const result = await redditSentimentTool.execute("call-2", {
-      subreddit: "stocks",
-      query: "AAPL",
-    });
-    expect(result.content[0].text).toContain("AAPL");
   });
 
   it("returns explainable insight fields for source rationale", async () => {

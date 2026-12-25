@@ -46,23 +46,6 @@ describe("fear-greed provider", () => {
     expect(fg.label).toBe("Extreme Fear");
   });
 
-  it("returns Extreme Greed label", async () => {
-    const extremeGreed = {
-      data: [
-        { value: "90", value_classification: "Extreme Greed", timestamp: "1711900800" },
-        { value: "85", value_classification: "Greed", timestamp: "1711814400" },
-      ],
-    };
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(extremeGreed),
-    });
-
-    const fg = await getFearGreedIndex();
-    expect(fg.value).toBe(90);
-    expect(fg.label).toBe("Extreme Greed");
-  });
-
   it("returns null for weekAgo and monthAgo when not available", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,

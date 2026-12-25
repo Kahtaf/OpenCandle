@@ -1303,31 +1303,6 @@ describe("sessionEntriesToChatEvents", () => {
     );
   });
 
-  it("renders an aborted turn with no answer text as stopped without an empty bubble", () => {
-    const events = sessionEntriesToChatEvents(
-      [
-        messageEntry("u1", { role: "user", content: "hold", timestamp: Date.now() } as Message),
-        messageEntry("a1", {
-          ...assistantMessage(""),
-          content: [],
-          stopReason: "aborted",
-        } as Message),
-      ],
-      { sessionId: "s1", startSeq: 1 },
-    );
-
-    expect(events.some((event) => "messageId" in event && event.messageId === "a1")).toBe(false);
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: "custom.message",
-        messageId: "stopped-a1",
-        customType: "opencandle-run-cancelled",
-        content: [{ type: "text", text: "Run stopped before it produced an answer." }],
-        details: { reason: "aborted", prompt: "hold" },
-      }),
-    );
-  });
-
   describe("Stop during a tool call", () => {
     const abortedAfterTool = (id: string) =>
       messageEntry(id, {

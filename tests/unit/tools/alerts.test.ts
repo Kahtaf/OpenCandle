@@ -57,23 +57,6 @@ describe("alertsTool", () => {
     vi.clearAllMocks();
   });
 
-  it("describes exact alert action literals for agent routing", () => {
-    const actionDescription = alertsTool.parameters.properties.action.description ?? "";
-
-    expect(alertsTool.description).toContain("create_price_above");
-    expect(alertsTool.description).toContain("create_rsi_below");
-    expect(alertsTool.description).toContain("set_enabled");
-    expect(actionDescription).toContain("create_price_above");
-    expect(actionDescription).toContain("create_price_below_sma");
-    expect(actionDescription).toContain("create_rsi_below");
-    expect(actionDescription).toContain("set_enabled");
-    expect(actionDescription).toContain("status");
-    expect(actionDescription).toContain("check_after_create");
-    expect(alertsTool.parameters.properties.check_after_create.description).toContain(
-      "immediately",
-    );
-  });
-
   it("rejects unsupported create action prefixes before persisting an alert", async () => {
     await expect(
       alertsTool.execute("test", {

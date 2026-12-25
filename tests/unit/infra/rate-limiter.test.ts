@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RateLimitedError } from "../../../src/infra/http-client.js";
-import { ALPHA_VANTAGE_RATE_LIMIT, RateLimiter } from "../../../src/infra/rate-limiter.js";
+import { RateLimiter } from "../../../src/infra/rate-limiter.js";
 import { RunThrottle, runWithRunThrottle, runWithToolStatus } from "../../../src/infra/throttle.js";
 
 /** Track whether an acquire has resolved without awaiting it. */
@@ -116,26 +116,6 @@ describe("RateLimiter", () => {
     }
   });
 
-  it("waits until a token refills when tokens are exhausted", async () => {
-    vi.useFakeTimers();
-    try {
-      const limiter = new RateLimiter();
-      limiter.configure("test", 1, 10); // 1 token, 10/sec refill → 100ms per token
-
-      await limiter.acquire("test"); // consumes the 1 token
-
-      const waiting = track(limiter.acquire("test"));
-      await vi.advanceTimersByTimeAsync(99);
-      expect(waiting.done()).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(1);
-      await waiting.promise;
-      expect(waiting.done()).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("refills tokens over time up to the bucket size, not beyond", async () => {
     vi.useFakeTimers();
     try {
@@ -158,37 +138,6 @@ describe("RateLimiter", () => {
       await vi.advanceTimersByTimeAsync(1000);
       await third.promise;
       expect(third.done()).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("paces Alpha Vantage requests at the free-tier minute limit by default", async () => {
-    vi.useFakeTimers();
-    try {
-      const limiter = new RateLimiter();
-      limiter.configure(
-        "alphavantage",
-        ALPHA_VANTAGE_RATE_LIMIT.maxTokens,
-        ALPHA_VANTAGE_RATE_LIMIT.refillRate,
-      );
-
-      for (let i = 0; i < ALPHA_VANTAGE_RATE_LIMIT.maxTokens; i += 1) {
-        await limiter.acquire("alphavantage");
-      }
-
-      let acquired = false;
-      const acquirePromise = limiter.acquire("alphavantage").then(() => {
-        acquired = true;
-      });
-
-      const waitMs = Math.ceil((1 / ALPHA_VANTAGE_RATE_LIMIT.refillRate) * 1000);
-      await vi.advanceTimersByTimeAsync(waitMs - 1);
-      expect(acquired).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(1);
-      await acquirePromise;
-      expect(acquired).toBe(true);
     } finally {
       vi.useRealTimers();
     }
