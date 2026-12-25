@@ -1,7 +1,8 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   fstatSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -159,8 +160,7 @@ function snapshotLock(path: string): LockSnapshot | null {
  * and renaming the claim over it installs the new lock in one step.
  *
  * If a claim holder died before the rename, its claim is itself a stale lock,
- * and contenders compete for a claim named after that one. An unfinished claim
- * file counts as held, which fails safe to follower.
+ * and contenders compete for a claim named after that one.
  */
 function replaceStaleLock(
   path: string,
@@ -170,7 +170,7 @@ function replaceStaleLock(
 ): boolean {
   const abandonedClaims: string[] = [];
   let claim = `${path}.${stale.id}.claim`;
-  while (!createExclusive(claim, next)) {
+  while (!createClaim(claim, next)) {
     const held = snapshotLock(claim);
     if (!held?.lock || pidAlive(held.lock.pid)) return false;
     abandonedClaims.push(claim);
@@ -443,6 +443,26 @@ function isMissingFileError(error: unknown): boolean {
     "code" in error &&
     (error as { code?: unknown }).code === "ENOENT"
   );
+}
+
+/**
+ * Create a claim that only ever appears complete: written aside, then linked to
+ * its name. Otherwise a process killed mid-write would leave an unreadable
+ * claim that nobody could recover.
+ */
+function createClaim(path: string, lock: WriterLock): boolean {
+  const draft = `${path}.${randomUUID()}.tmp`;
+  try {
+    if (!createExclusive(draft, lock)) return false;
+    linkSync(draft, path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    // Some file systems have no hard links; there the claim is written in place.
+    return createExclusive(path, lock);
+  } finally {
+    rmSync(draft, { force: true });
+  }
 }
 
 /** Create the file with this lock, or return false when it cannot be created. */

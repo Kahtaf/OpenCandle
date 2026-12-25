@@ -67,6 +67,66 @@ describe("writer lock fd lifecycle", () => {
     }
   });
 
+  it("still recovers a stale lock after another process died while writing its claim", async () => {
+    const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-half-claim-"));
+    let killed = false;
+    vi.doMock("node:fs", () => ({
+      ...actualFs,
+      writeFileSync: (...args: Parameters<typeof actualFs.writeFileSync>) => {
+        if (killed) throw new Error("process killed");
+        actualFs.writeFileSync(...args);
+      },
+      // A killed process cleans nothing up.
+      rmSync: (...args: Parameters<typeof actualFs.rmSync>) => {
+        if (!killed) actualFs.rmSync(...args);
+      },
+    }));
+
+    try {
+      const { acquireWriterLock, readWriterLock } = await import(
+        "../../../gui/server/writer-lock.js"
+      );
+      const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 3 };
+      await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
+      killed = true;
+      await acquireWriterLock(dir, "gui", { ...options, pid: 2, ownerId: "killed" });
+      expect(readWriterLock(dir)?.ownerId).toBe("crashed");
+      killed = false;
+
+      const third = await acquireWriterLock(dir, "tui", { ...options, pid: 3, ownerId: "third" });
+
+      expect(third.role).toBe("writer");
+      expect(readWriterLock(dir)?.ownerId).toBe("third");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("recovers a stale lock on a file system without hard links", async () => {
+    const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-nolink-"));
+    vi.doMock("node:fs", () => ({
+      ...actualFs,
+      linkSync: () => {
+        throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+      },
+    }));
+
+    try {
+      const { acquireWriterLock } = await import("../../../gui/server/writer-lock.js");
+      const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 2 };
+      await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
+
+      const next = await acquireWriterLock(dir, "tui", { ...options, pid: 2, ownerId: "next" });
+
+      expect(next.role).toBe("writer");
+      expect(readdirSync(dir)).toEqual(["writer.lock"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("keeps the held lock when a refresh fails on a full disk", async () => {
     const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
     // A full disk still lets the file be opened, which truncates it, before the write fails.
