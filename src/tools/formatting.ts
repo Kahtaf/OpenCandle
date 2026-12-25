@@ -47,3 +47,12 @@ export function formatEps(value: number, currency: string | null | undefined): s
   const places = Math.abs(scaled - Math.round(scaled)) < 1e-6 ? digits : Math.max(digits, 2);
   return `${currencyPrefix(currency)}${value.toFixed(places)}`;
 }
+
+/** A per-unit price or cost. Below one it keeps four significant digits, so a sub-cent coin is never 0.00. */
+export function formatUnitMoney(value: number, currency: string | null | undefined): string {
+  const magnitude = Math.abs(value);
+  if (magnitude === 0 || magnitude >= 1) return formatEps(value, currency);
+  const places = Math.min(20, 3 - Math.floor(Math.log10(magnitude)));
+  const trimmed = value.toFixed(places).replace(/(\.\d{2}\d*?)0+$/, "$1");
+  return `${currencyPrefix(currency)}${trimmed}`;
+}

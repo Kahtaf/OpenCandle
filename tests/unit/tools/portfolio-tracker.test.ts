@@ -44,6 +44,23 @@ describe("portfolioTrackerTool", () => {
     vi.clearAllMocks();
   });
 
+  it("shows a sub-cent average cost and price on add and view", async () => {
+    vi.mocked(getQuote).mockResolvedValue(quote("SHIB-USD", 0.00002468));
+    const added = await portfolioTrackerTool.execute("sub-cent-add", {
+      action: "add",
+      symbol: "SHIB-USD",
+      shares: 1_000_000,
+      avg_cost: 0.00001234,
+      currency: "USD",
+    });
+    expect(added.content[0]).toMatchObject({ text: expect.stringContaining("at $0.00001234") });
+
+    const viewed = await portfolioTrackerTool.execute("sub-cent-view", { action: "view" });
+    expect(viewed.content[0]).toMatchObject({
+      text: expect.stringContaining("1000000 @ $0.00001234 → $0.00002468"),
+    });
+  });
+
   it.each(["explicit", "implicit"])("preserves pence acquisition units on %s add", async (mode) => {
     vi.mocked(getQuote).mockResolvedValue({
       ...quote("UK.L", 1.5),

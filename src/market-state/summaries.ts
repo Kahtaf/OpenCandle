@@ -1,13 +1,14 @@
+import { formatUnitMoney } from "../tools/formatting.js";
 import type { PortfolioLotRecord, ReportRunRecord, WatchlistItemRecord } from "./service.js";
 
 export function formatPortfolioSummary(lots: PortfolioLotRecord[]): string[] {
   if (lots.length === 0) return [];
   const lines = ["Portfolio lots:"];
   for (const lot of lots) {
-    const costBasis = formatMoney(lot.quantity * lot.avgCost, lot.currency);
+    const costBasis = formatUnitMoney(lot.quantity * lot.avgCost, lot.currency);
     const name = lot.name ? ` (${lot.name})` : "";
     lines.push(
-      `- ${lot.symbol}: ${lot.quantity} @ ${formatMoney(lot.avgCost, lot.currency)}, cost basis ${costBasis}${name}`,
+      `- ${lot.symbol}: ${lot.quantity} @ ${formatUnitMoney(lot.avgCost, lot.currency)}, cost basis ${costBasis}${name}`,
     );
   }
   return lines;
@@ -35,12 +36,6 @@ export function formatLatestReportSummary(
   const reportText = options.includeSummary === false ? "" : extractReportText(report.summaryJson);
   if (reportText) lines.push("Report text:", truncateText(reportText, 8_000));
   return lines;
-}
-
-export function formatMoney(value: number, currency: string): string {
-  const normalized = currency.toUpperCase();
-  if (normalized === "USD") return `$${value.toFixed(2)}`;
-  return `${normalized} ${value.toFixed(2)}`;
 }
 
 export function formatJsonSummary(value: unknown): string {
