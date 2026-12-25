@@ -178,7 +178,7 @@ export const correlationTool: AgentTool<typeof params> = {
           }
           const r = computeCorrelation(returnsA, returnsB);
           matrix[a][b] = r;
-          if (Math.abs(r) > 0.7 && a < b) {
+          if (Math.abs(r) > 0.7) {
             warnings.push(`${a}/${b}: r=${r.toFixed(2)} — high correlation, concentration risk`);
           }
         }

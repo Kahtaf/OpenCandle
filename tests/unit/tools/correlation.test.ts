@@ -169,6 +169,19 @@ describe("correlationTool", () => {
     expect(result.details.matrix).not.toHaveProperty("BAD");
   });
 
+  it("warns about a highly correlated pair whatever order the symbols are given in", async () => {
+    mockedGetHistory.mockImplementation(async (symbol: string) =>
+      makeBars(symbol === "AAPL" ? 0 : 10),
+    );
+
+    const result = await correlationTool.execute("order", { symbols: ["MSFT", "AAPL"] });
+
+    expect(result.details.matrix.MSFT.AAPL).toBeGreaterThan(0.7);
+    expect(result.details.warnings).toEqual([expect.stringMatching(/^MSFT\/AAPL: r=/)]);
+    expect(result.content[0].text).toContain("**Concentration Warnings:**");
+    expect(result.content[0].text).not.toContain("appears diversified");
+  });
+
   it("fetches a 5y lookback and states the window in the header", async () => {
     mockedGetHistory.mockImplementation(async (symbol: string) =>
       makeBars(symbol === "AAPL" ? 0 : 10),
