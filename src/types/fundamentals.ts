@@ -26,10 +26,11 @@ export interface EarningsData {
   symbol: string;
   quarterly: Array<{
     date: string;
-    reportedEPS: number;
-    estimatedEPS: number;
-    surprise: number;
-    surprisePercent: number;
+    /** Null when the provider does not report the figure. */
+    reportedEPS: number | null;
+    estimatedEPS: number | null;
+    surprise: number | null;
+    surprisePercent: number | null;
   }>;
 }
 

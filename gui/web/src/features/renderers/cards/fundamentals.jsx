@@ -237,7 +237,11 @@ export function EarningsCard({ message, header, text }) {
                 <span className="text-xs tabular-nums text-muted-foreground">
                   est {Number.isFinite(q.estimatedEPS) ? eps(q.estimatedEPS) : "—"}
                 </span>
-                <DeltaChip percent={q.surprisePercent} prefix="" />
+                {Number.isFinite(q.surprisePercent) ? (
+                  <DeltaChip percent={q.surprisePercent} prefix="" />
+                ) : (
+                  <span className="text-xs text-muted-foreground">—</span>
+                )}
               </li>
             ))}
           </ul>

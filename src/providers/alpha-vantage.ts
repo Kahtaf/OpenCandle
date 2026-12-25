@@ -125,10 +125,10 @@ export async function getEarnings(symbol: string, apiKey: string): Promise<Earni
 
     const quarterly = reports.slice(0, 8).map((e: any) => ({
       date: e.fiscalDateEnding,
-      reportedEPS: parseFloat(e.reportedEPS) || 0,
-      estimatedEPS: parseFloat(e.estimatedEPS) || 0,
-      surprise: parseFloat(e.surprise) || 0,
-      surprisePercent: parseFloat(e.surprisePercentage) || 0,
+      reportedEPS: parseNullableNum(e.reportedEPS),
+      estimatedEPS: parseNullableNum(e.estimatedEPS),
+      surprise: parseNullableNum(e.surprise),
+      surprisePercent: parseNullableNum(e.surprisePercentage),
     }));
 
     const result: EarningsData = { symbol, quarterly };
