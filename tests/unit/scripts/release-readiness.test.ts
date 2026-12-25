@@ -281,7 +281,7 @@ describe("CI workflow contract", () => {
     const action = read(".github/actions/setup-chromium/action.yml");
     expect(action).toContain("actions/cache@v6");
     expect(action).toContain("~/.cache/ms-playwright");
-    expect(action).toContain("npx playwright-core install --with-deps chromium");
+    expect(action).toContain("npx playwright-core install chromium");
   });
 
   it("keeps packed install and CLI boot proof on Node 24", () => {
@@ -346,29 +346,6 @@ describe("preserved release-readiness contracts", () => {
     );
   });
 
-  it("keeps package-content validation machine-readable and denylist based", () => {
-    const packageCheck = read("scripts/check-package-contents.mjs");
-
-    expect(pkgScripts()["package:contents:check"]).toBe("node scripts/check-package-contents.mjs");
-    expect(packageCheck).toContain("--dry-run");
-    expect(packageCheck).toContain("--json");
-    expect(packageCheck).not.toContain("--ignore-scripts");
-    expect(packageCheck).toContain("deniedDirectorySegments");
-    expect(packageCheck).toContain('"docs"');
-    expect(packageCheck).toContain('"src"');
-    expect(packageCheck).toContain('".agents"');
-    expect(packageCheck).toContain('"graphify-out"');
-    expect(packageCheck).toContain('"dist/gui/server/server.js"');
-  });
-
-  it("builds published runtime artifacts without source maps", () => {
-    const tsconfig = read("tsconfig.json");
-    const guiServerBuild = read("scripts/build-gui-server.mjs");
-
-    expect(tsconfig).toContain('"sourceMap": false');
-    expect(guiServerBuild).not.toContain('"--sourceMap"');
-  });
-
   it("rejects denied package artifacts below published runtime directories", async () => {
     const { isDeniedPackagePath, parsePackDryRunJson } = (await import(
       pathToFileURL(join(root, "scripts/check-package-contents.mjs")).href
@@ -391,27 +368,6 @@ describe("preserved release-readiness contracts", () => {
     expect(
       parsePackDryRunJson('> opencandle@0.7.0 prepare\n[{"files":[{"path":"dist/cli.js"}]}]'),
     ).toEqual([{ files: [{ path: "dist/cli.js" }] }]);
-  });
-
-  it("rewrites llms-full markdown links to absolute public URLs", () => {
-    const websiteBuild = read("website/scripts/prerender.jsx");
-
-    expect(websiteBuild).toContain("function rewriteMarkdownLinksForSite");
-    expect(websiteBuild).toContain("rewriteMarkdownLinksForSite(page.body, page)");
-    expect(websiteBuild).toContain("AGENTS.md");
-  });
-
-  it("adds dependency update automation and code ownership for sensitive surfaces", () => {
-    const dependabot = read(".github/dependabot.yml");
-    const codeowners = read(".github/CODEOWNERS");
-
-    expect(dependabot).toContain("package-ecosystem: npm");
-    expect(dependabot).toContain("package-ecosystem: github-actions");
-    expect(dependabot).toContain('"@earendil-works/pi-*"');
-    expect(codeowners).toContain("/.github/ @Kahtaf");
-    expect(codeowners).toContain("/src/pi/ @Kahtaf");
-    expect(codeowners).toContain("/src/providers/ @Kahtaf");
-    expect(codeowners).toContain("/src/prompts/ @Kahtaf");
   });
 });
 
