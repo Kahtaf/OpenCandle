@@ -820,7 +820,7 @@ export default function openCandleExtension(
     // Dispatched a workflow → the original user turn is now represented by
     // the workflow's queued prompts; tell Pi not to also forward it.
     // Fallback path (no dispatch) → let Pi pass the user turn through to the
-    // main agent, which will run under the router-supplied fallback context.
+    // main agent, which answers from the pending resolved-turn context.
     return dispatched || undefined;
   });
 
@@ -846,8 +846,8 @@ export default function openCandleExtension(
   /**
    * Router input handler. The router is the single source of classification
    * and preference extraction; `extractPreferences` is NOT called here. It
-   * dispatches identified workflows, and for every other route kind stashes a
-   * fallback context for the next `before_agent_start` to inject.
+   * dispatches identified workflows and leaves every other route kind to the
+   * main agent, with a resolved-turn context pending for `before_agent_start`.
    */
   async function handleLlmRouterTurn(
     text: string,
@@ -1091,8 +1091,8 @@ export default function openCandleExtension(
     }
 
     // single_asset_analysis / watchlist / general_qa + any workflow with
-    // unmet required slots: the main agent answers from the route context
-    // `runRouter` left pending.
+    // unmet required slots: the main agent answers from the resolved-turn
+    // context set before dispatch.
     recordFallbackRun(output);
     return false;
   }
@@ -1218,7 +1218,7 @@ export default function openCandleExtension(
   }
 
   // System prompt assembly — delegate to coordinator. When a fallback context
-  // is pending (router-mode fallback turns), inject it into the prompt.
+  // is pending (an aborted compare workflow), inject it into the prompt.
   pi.on("before_agent_start", async (event) => {
     const fallbackContext = coordinator.consumePendingFallbackContext() ?? undefined;
     const resolvedTurnContext = coordinator.consumePendingResolvedTurnContext() ?? undefined;

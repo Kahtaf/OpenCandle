@@ -6,10 +6,10 @@
   "surfaces": {
     "core": {
       "totals": {
-        "lines": [11955, 12717],
-        "functions": [2610, 2708],
+        "lines": [11954, 12716],
+        "functions": [2609, 2707],
         "branches": [10708, 12521],
-        "statements": [13285, 14403]
+        "statements": [13284, 14402]
       },
       "files": {
         "src/analysts/contracts.ts": [65, 65, 13, 13, 49, 51, 71, 71],
@@ -83,7 +83,6 @@
         "src/pi/session-action-dedupe.ts": [96, 101, 27, 28, 77, 93, 111, 127],
         "src/pi/session-cancellation.ts": [13, 13, 8, 8, 6, 6, 15, 15],
         "src/pi/session-core.ts": [42, 42, 7, 7, 36, 39, 44, 45],
-        "src/pi/session-storage.ts": [1, 1, 1, 1, 0, 0, 1, 1],
         "src/pi/session-writer-lock.ts": [196, 200, 34, 34, 144, 174, 219, 231],
         "src/pi/session.ts": [4, 4, 2, 2, 14, 15, 4, 4],
         "src/pi/setup.ts": [110, 176, 21, 31, 58, 111, 112, 183],
