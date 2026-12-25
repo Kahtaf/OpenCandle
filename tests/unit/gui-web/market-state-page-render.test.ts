@@ -292,6 +292,58 @@ describe("MarketStatePage rendering", () => {
     expect(html).not.toContain("border-destructive/40 bg-destructive/10 text-foreground");
   });
 
+  it("states an inspected position's average cost in the currency it was paid in", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(WatchlistPage, {
+        loading: false,
+        state: {
+          watchlists: [{ id: 1, name: "Default", isDefault: true }],
+          watchlist: [{ id: 10, watchlistId: 1, instrumentId: 4, symbol: "SAP.DE" }],
+          alerts: [],
+          alertEvents: [],
+          instruments: [],
+          portfolio: [
+            {
+              id: 7,
+              portfolioId: 1,
+              instrumentId: 4,
+              symbol: "SAP.DE",
+              quantity: 10,
+              avgCost: 100,
+              currency: "EUR",
+            },
+          ],
+          quoteSnapshot: {
+            watchlistQuotes: [],
+            portfolioQuotes: [
+              {
+                lotId: 7,
+                symbol: "SAP.DE",
+                status: "ok",
+                quoteCurrency: "EUR",
+                reportingCurrency: "USD",
+                marketValue: 1320,
+                totalCost: 1100,
+                pnl: 220,
+                includedInTotals: true,
+              },
+            ],
+          },
+        },
+        filter: "",
+        setFilter: () => undefined,
+        readOnly: false,
+        openPanel: () => undefined,
+        invokeTool: () => undefined,
+        navigate: () => undefined,
+        renderPageHeader: () => null,
+      }),
+    );
+
+    expect(html.replace(/<[^>]*>|<!-- -->/g, "")).toContain("10 shares @ EUR 100.00");
+    expect(html).toContain("$1,320.00");
+  });
+
   it("marks no watchlist row as selected while the detail rail is not on screen", () => {
     // The desktop table renders from sm, but the rail only appears at xl. Below
     // that breakpoint nothing is showing the fallback row, so claiming it as the
