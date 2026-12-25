@@ -17,6 +17,8 @@ import type {
   RouterLlmClient,
   RouterOutput,
 } from "../../../src/routing/router-types.js";
+import { resolveOptionsScreenerSlots } from "../../../src/routing/slot-resolver.js";
+import { workflowEntities } from "../../../src/routing/workflow-entities.js";
 
 const BASE_INPUT: RouterInputContext = {
   text: "analyze AAPL",
@@ -1385,35 +1387,107 @@ describe("route()", () => {
     });
   });
 
+  // What the options screen runs on: with no expiry from the router (`omitted`),
+  // and with the router's own hint. The text alone never yields a window the
+  // user may not have asked for: a span may be a held contract or a price target.
+  const DEFAULT = "25_to_45_days default";
+  const MONTH = "25_to_45_days user";
+  const WEEK = "7_to_14_days user";
   it.each([
-    ["Which MSFT calls should I buy? My 12-month price target is $600.", "25_to_45_days"],
-    ["MSFT is down 10% in 3 weeks, which puts should I sell for next month?", "25_to_45_days"],
-    ["Which 3-month MSFT calls should I buy?", "75_to_105_days"],
+    ["Find MSFT calls 1.5 months out", DEFAULT, "1.5 months", MONTH],
+    ["MSFT calls 1.5-2 months out", DEFAULT, "1.5-2 months", MONTH],
+    ["MSFT calls 2.5 weeks out", WEEK, "2.5 weeks", WEEK],
+    ["Roll my 6-month MSFT calls to January", DEFAULT, "January", DEFAULT],
+    ["I own 6-month MSFT calls, what should I sell for January?", DEFAULT, "January", DEFAULT],
+    ["I own 6-month MSFT calls, what should I sell for Jan 16?", DEFAULT, "Jan 16", DEFAULT],
+    ["I own 6-month MSFT calls, sell which 2027-01-29 calls?", DEFAULT, "2027-01-29", DEFAULT],
+    ["I own 6-month MSFT calls, which calls for next month?", MONTH, "next month", MONTH],
+    ["My 6-month MSFT calls expired, weekly calls now", DEFAULT, "weekly", WEEK],
+    ["MSFT calls, no 3-month options please, weekly", DEFAULT, "weekly", WEEK],
+    ["Roll my 6-week MSFT calls to January", WEEK, "January", WEEK],
+    ["MSFT calls 3 months out", DEFAULT, "3 months", "75_to_105_days user"],
+    ["3-month MSFT calls", DEFAULT, "3-month", "75_to_105_days user"],
+    ["3-month MSFT calls, earnings this week", DEFAULT, "3 months", "75_to_105_days user"],
+    ["MSFT calls 3-6 months out", DEFAULT, "3-6 months out", "90_to_180_days user"],
+    ["twelve-month MSFT calls", DEFAULT, "twelve months", "345_to_375_days user"],
+    ["MSFT puts around 2 months to expiry", DEFAULT, "around 2 months", "45_to_75_days user"],
+    ["MSFT calls 6 weeks out", WEEK, "6 weeks", "35_to_49_days user"],
+    ["MSFT calls three weeks out", WEEK, "three weeks", "14_to_28_days user"],
+    ["MSFT calls 3-4 weeks out", WEEK, "3-4 weeks", "21_to_28_days user"],
+    ["MSFT calls 2–3 weeks out", WEEK, "2–3 weeks", "14_to_21_days user"],
+    ["6 to 8 week MSFT calls", WEEK, "6 to 8 weeks", "42_to_56_days user"],
+    ["MSFT calls 1-2 weeks out", WEEK, "1-2 weeks", WEEK],
+    ["MSFT calls for the next 2 weeks", WEEK, "2 weeks", WEEK],
+    ["MSFT calls in the next 3 weeks", WEEK, "next 3 weeks", WEEK],
+    ["weekly MSFT calls", WEEK, "week", WEEK],
+    ["MSFT calls a month out", MONTH, "month", MONTH],
+    ["1-month MSFT calls", MONTH, "1 month", MONTH],
+    ["monthly MSFT calls", MONTH, "monthly", MONTH],
+    ["MSFT calls within 6 weeks", "0_to_42_days user", "6 weeks", "0_to_42_days user"],
+    ["MSFT calls within 14 days", "0_to_14_days user", "2 weeks", "0_to_14_days user"],
+    ["MSFT calls 30-45 days out", "30_to_45_days user", "30-45 days", "30_to_45_days user"],
+    ["MSFT leaps", "180_plus_days user", "leaps", "180_plus_days user"],
+    ["Which MSFT calls? My 12-month price target is $600.", DEFAULT, undefined, DEFAULT],
+    ["Which MSFT calls suit a 6-month holding period?", DEFAULT, undefined, DEFAULT],
+    ["the 3-month trend puts MSFT at risk, which calls?", DEFAULT, undefined, DEFAULT],
+    ["MSFT is down 10% in 3 weeks, which puts for next month?", MONTH, "next month", MONTH],
+    ["MSFT fell 3-4 weeks in a row, weekly puts?", WEEK, "weekly", WEEK],
+    ["MSFT fell for 6 weeks, calls 10 days out?", WEEK, "10 days", WEEK],
+    ["MSFT earnings are 3 weeks out, monthly calls?", MONTH, "monthly", MONTH],
+    ["I own 200 MSFT shares, covered calls 6 weeks out", WEEK, "6 weeks", "35_to_49_days user"],
+    ["I own 200 MSFT shares, 3-month covered calls", DEFAULT, "3 months", "75_to_105_days user"],
     [
-      "I already own 6-month MSFT calls. Which calls should I sell for next month?",
-      "25_to_45_days",
+      "I own 200 MSFT shares, protective put 30-45 days out",
+      "30_to_45_days user",
+      "month",
+      "30_to_45_days user",
     ],
-    ["MSFT bought 6-month puts already, want next month calls", "25_to_45_days"],
-    ["MSFT calls, no 3-month options please, weekly", "25_to_45_days"],
-    ["I sold 3-month MSFT calls last quarter; which weekly calls now?", "25_to_45_days"],
-  ])("fills dte_target only from the option's own expiry in %j", async (text, value) => {
+  ])("runs the options screen on the expiry in %j", async (text, omitted, dteHint, target) => {
+    const screen = async (entities: object, slots: object = {}) => {
+      const output = await route(
+        { ...BASE_INPUT, text },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "options_screener",
+            entities: { symbols: ["MSFT"], ...entities },
+            slots,
+            preference_updates: [],
+            missing_required: [],
+            tool_bundles: [],
+            diagnostics: [],
+            reasoning: "",
+          }),
+        ),
+      );
+      const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
+      return `${resolved.dteTarget} ${sources.dteTarget}`;
+    };
+    expect(await screen({})).toBe(omitted);
+    expect(await screen({ dteHint })).toBe(target);
+  });
+
+  it("runs the options screen on the router's dte_target slot when it gives no hint", async () => {
     const result = await route(
-      { ...BASE_INPUT, text },
+      { ...BASE_INPUT, text: "MSFT calls 6 weeks out" },
       fixedClient(
         JSON.stringify({
           routeKind: "workflow_dispatch",
           workflow: "options_screener",
           entities: { symbols: ["MSFT"] },
-          slots: {},
+          slots: { dte_target: { value: "35_to_49_days", source: "user", confidence: "high" } },
           preference_updates: [],
           missing_required: [],
           tool_bundles: [],
           diagnostics: [],
-          reasoning: "options screener without the dte slot",
+          reasoning: "",
         }),
       ),
     );
-    expect(result.slots.dte_target?.value).toBe(value);
+    expect(result.slots.dte_target?.value).toBe("35_to_49_days");
+    expect(resolveOptionsScreenerSlots(workflowEntities(result)).resolved.dteTarget).toBe(
+      "35_to_49_days",
+    );
   });
 
   it("fills the options dte_target slot from deterministic extraction when the model omits it", async () => {
@@ -2293,21 +2367,16 @@ describe("route()", () => {
     expect(result.slots.budget?.source).toBe("preference");
   });
 
-  it.each([
-    ["$1.5M", 1_500_000],
-    ["$1.5 mil", 1_500_000],
-    ["$2 mln", 2_000_000],
-    ["$2.5 millions", 2_500_000],
-    ["$1.5 trillion", 1_500_000_000_000],
-  ])("keeps a budget stated as %s", async (amount, budget) => {
+  const portfolioBudget = async (text: string, budget?: number, source = "user") => {
     const result = await route(
-      { ...BASE_INPUT, text: `Build me a portfolio with ${amount}` },
+      { ...BASE_INPUT, text },
       fixedClient(
         JSON.stringify({
           routeKind: "workflow_dispatch",
           workflow: "portfolio_builder",
           entities: { symbols: [], budget },
-          slots: { budget: { value: budget, source: "user", confidence: "high" } },
+          slots:
+            budget === undefined ? {} : { budget: { value: budget, source, confidence: "high" } },
           preference_updates: [],
           missing_required: [],
           tool_bundles: [],
@@ -2316,9 +2385,31 @@ describe("route()", () => {
         }),
       ),
     );
+    expect(result.slots.budget?.value).toBe(result.entities.budget);
+    return result.entities.budget;
+  };
 
-    expect(result.entities.budget).toBe(budget);
-    expect(result.slots.budget?.value).toBe(budget);
+  it.each([
+    ["Build me a portfolio with $1.5M", 1_500_000],
+    ["Build me a portfolio with $1.5 mil", 1_500_000],
+    ["Build me a portfolio with $1.5 M", 1_500_000],
+    ["Build me a portfolio with $2 mln", 2_000_000],
+    ["Build me a portfolio with $1 and a half million", 1_500_000],
+    ["Build me a portfolio with $5 lakh", 500_000],
+    ["Build me a portfolio with $1.5 trillion", 1_500_000_000_000],
+    ["I have $50k saved, build a portfolio with $10k of it", 10_000],
+    ["My house is $1.5M, build a portfolio with $50k", 50_000],
+    ["Build me a portfolio with $10,000", 10_000],
+  ])("keeps the budget the router read in %j", async (text, budget) => {
+    expect(await portfolioBudget(text, budget)).toBe(budget);
+  });
+
+  it("uses the stated amount where the router has no usable one from this turn", async () => {
+    const text = "Build me a portfolio with $10,000";
+    expect(await portfolioBudget(text)).toBe(10_000);
+    expect(await portfolioBudget(text, 0)).toBe(10_000);
+    expect(await portfolioBudget(text, 25_000, "preference")).toBe(10_000);
+    expect(await portfolioBudget("Build me a portfolio with $1.5 million")).toBeUndefined();
   });
 
   it("enriches omitted portfolio constraints from deterministic extraction", async () => {

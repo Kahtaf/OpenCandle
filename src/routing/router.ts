@@ -32,7 +32,7 @@ import type {
   RouterSlot,
   ToolBundleName,
 } from "./router-types.js";
-import { mapDteHintToTarget } from "./slot-resolver.js";
+import { keepExpiryNumber, mapDteHintToTarget } from "./slot-resolver.js";
 import { isSplitStatedInText } from "./split-grounding.js";
 import { isStatefulTrackingRequest } from "./stateful-intent.js";
 import { disambiguateSymbols } from "./symbol-disambiguator.js";
@@ -106,6 +106,13 @@ export async function route(
   // Persistent failure — return a minimal fallback with regex-extracted symbols.
   const diagnostics = failure === undefined ? [] : [failure];
   return postProcessRouterOutput(input.text, minimalFallback(input.text, diagnostics), input);
+}
+
+/** The budget the router says the user stated in this turn, if it is a usable amount. */
+function statedRouterBudget({ entities, slots }: RouterOutput): number | undefined {
+  if (slots.budget && slots.budget.source !== "user") return undefined;
+  const value = entities.budget ?? slots.budget?.value;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 function isAbortLikeError(error: unknown, signal?: AbortSignal): boolean {
@@ -343,7 +350,7 @@ function validateEntities(raw: unknown): ExtractedEntities {
   if (stockBondSplit) out.stockBondSplit = stockBondSplit;
   if (typeof e.riskProfile === "string") out.riskProfile = e.riskProfile;
   if (e.direction === "bullish" || e.direction === "bearish") out.direction = e.direction;
-  if (typeof e.dteHint === "string") out.dteHint = e.dteHint;
+  if (typeof e.dteHint === "string") out.dteHint = keepExpiryNumber(e.dteHint);
   if (e.optionStrategy === "covered_call" || e.optionStrategy === "protective_put")
     out.optionStrategy = e.optionStrategy;
   if (typeof e.heldSymbol === "string") out.heldSymbol = e.heldSymbol.toUpperCase();
@@ -382,11 +389,27 @@ export function postProcessRouterOutput(
     extracted.dteHint !== undefined &&
     (extracted.dteHint.startsWith("0-") ||
       (userDteTarget === undefined && mapDteHintToTarget(output.entities.dteHint) === undefined));
+  // An expiry the router gives in numbers, as its hint or else its slot, wins
+  // over the unit the extractor sees, but not over a stated maximum ("within 14 days").
+  const routerDte =
+    mapDteHintToTarget(output.entities.dteHint) !== undefined
+      ? output.entities.dteHint
+      : userDteTarget && keepExpiryNumber(userDteTarget);
+  const routerDteWindow =
+    routerDte &&
+    /\d/.test(routerDte) &&
+    mapDteHintToTarget(routerDte) !== undefined &&
+    !extracted.dteHint?.startsWith("0-")
+      ? routerDte
+      : undefined;
   const authoritativeTimeHorizon = extracted.timeHorizon?.replace(/^(\d+)_years$/, "$1y");
   const normalizedSlots = { ...output.slots };
+  // The amount the router read from this turn wins; the extracted one, which
+  // sees only the first number, stands in for a missing or unusable one.
+  const budget = statedRouterBudget(output) ?? extracted.budget;
   if (extracted.budget !== undefined && output.workflow === "portfolio_builder") {
     normalizedSlots.budget = {
-      value: extracted.budget,
+      value: budget,
       source: "user",
       confidence: "high",
     };
@@ -446,8 +469,9 @@ export function postProcessRouterOutput(
       ...output.entities,
       symbols: symbolsAfterAmbiguousFilter,
       budget:
-        extracted.budget ??
-        (output.workflow === "portfolio_builder" ? output.entities.budget : undefined),
+        output.workflow === "portfolio_builder"
+          ? (budget ?? output.entities.budget)
+          : extracted.budget,
       maxPremium: output.entities.maxPremium ?? extracted.maxPremium,
       timeHorizon: authoritativeTimeHorizon ?? output.entities.timeHorizon,
       riskProfile: resolvedRiskProfile,
@@ -477,9 +501,10 @@ export function postProcessRouterOutput(
       catalystSymbols: output.entities.catalystSymbols ?? extracted.catalystSymbols,
       dteHint:
         output.workflow === "options_screener"
-          ? extractedDteShouldWin
-            ? extracted.dteHint
-            : (output.entities.dteHint ?? extracted.dteHint)
+          ? (routerDteWindow ??
+            (extractedDteShouldWin
+              ? extracted.dteHint
+              : (output.entities.dteHint ?? extracted.dteHint)))
           : output.entities.dteHint,
     },
     diagnostics,
@@ -791,7 +816,7 @@ export function postProcessRouterOutput(
             : undefined,
         shareQuantity:
           extracted.shareQuantity ?? savedPosition?.quantity ?? next.entities.shareQuantity,
-        dteHint: extracted.dteHint ?? next.entities.dteHint,
+        dteHint: routerDteWindow ?? extracted.dteHint ?? next.entities.dteHint,
       },
       slots:
         optionStrategy && !next.slots.strategy

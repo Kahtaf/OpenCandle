@@ -261,29 +261,6 @@ describe("resolveOptionsScreenerSlots", () => {
     }
   });
 
-  it.each([
-    ["3-4 weeks", "21_to_28_days"],
-    ["2 to 3 weeks out", "14_to_21_days"],
-    ["2–3 weeks", "14_to_21_days"],
-    ["6 weeks", "42_to_49_days"],
-    ["three weeks", "21_to_28_days"],
-    ["1 week", "7_to_14_days"],
-    ["week", "7_to_14_days"],
-    ["within 6 weeks", "0_to_42_days"],
-    ["less than 6 weeks", "0_to_42_days"],
-    ["0-3 weeks", "0_to_21_days"],
-    ["1 month", "25_to_45_days"],
-    ["month", "25_to_45_days"],
-    ["3 months", "75_to_105_days"],
-    ["6-month", "165_to_195_days"],
-    ["3-6 months", "90_to_180_days"],
-    ["LEAPS, 18 months", "180_plus_days"],
-  ])("maps the expiry hint %j to %s without dropping its number", (dteHint, dteTarget) => {
-    const result = resolveOptionsScreenerSlots({ symbols: ["NVDA"], dteHint });
-    expect(result.resolved.dteTarget).toBe(dteTarget);
-    expect(result.sources.dteTarget).toBe("user");
-  });
-
   it("preserves a canonical DTE target supplied by the router", () => {
     const result = resolveOptionsScreenerSlots({
       symbols: ["AAPL"],
