@@ -91,3 +91,42 @@ describe("get_technical_indicators currency labels", () => {
     expect(text).not.toContain("$");
   });
 });
+
+describe("get_technical_indicators volume signals", () => {
+  beforeEach(() => {
+    cache.clear();
+    rateLimiter.configure("yahoo", 1000, 1000);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  function chartWithVolume(volume: (index: number, count: number) => number): ChartFixture {
+    const chart = chartIn("USD");
+    const quote = chart.chart.result[0].indicators.quote[0] as unknown as { volume: number[] };
+    quote.volume = quote.volume.map((_, index, all) => volume(index, all.length));
+    return chart;
+  }
+
+  it("shows no OBV or VWAP and draws no volume signal when no bar has volume", async () => {
+    const text = await run(
+      "AAPL",
+      chartWithVolume(() => 0),
+    );
+
+    expect(text).toContain("OBV Trend: N/A | VWAP (cumulative): N/A");
+    expect(text).not.toMatch(/Volume confirming|cumulative VWAP —/);
+  });
+
+  it("calls an unchanged OBV flat, not falling", async () => {
+    const text = await run(
+      "AAPL",
+      chartWithVolume((index, count) => (index < count - 30 ? 1000 : 0)),
+    );
+
+    expect(text).toMatch(/OBV Trend: Flat \| VWAP \(cumulative\): \$\d/);
+    expect(text).not.toContain("Volume confirming");
+  });
+});

@@ -97,4 +97,12 @@ describe("static app shell fallback", () => {
       expect((await get(path)).status).toBe(404);
     },
   );
+
+  it.each(["/assets", "/assets/"])(
+    "answers a request for the directory %s and keeps serving",
+    async (path) => {
+      await expect(get(path)).resolves.toEqual({ status: 200, body: APP_SHELL });
+      await expect(get("/assets/app.js")).resolves.toEqual({ status: 200, body: "export {};" });
+    },
+  );
 });
