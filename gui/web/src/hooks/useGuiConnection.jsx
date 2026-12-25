@@ -142,7 +142,6 @@ export function settlePendingToolInvoke(pendingToolInvokes, requestId, settle, p
 export function rejectTimedOutToolInvoke(pendingToolInvokes, requestId) {
   const pending = pendingToolInvokes.get(requestId);
   if (!pending) return false;
-  pending.timedOut = true;
   pending.reject(new Error(TOOL_INVOKE_TIMEOUT_MESSAGE));
   return true;
 }
@@ -207,35 +206,26 @@ export function mergeSessionModelOnly(current, payload) {
   return { ...current, [snapshot.sessionId]: { ...rest, sessionModel: snapshot.sessionModel } };
 }
 
-export function buildToolInvokeSocketMessage(payload, currentSessionId = "", targetSessionId = "") {
-  const sessionId = String(targetSessionId || currentSessionId || "").trim();
+export function buildToolInvokeSocketMessage(payload, targetSessionId) {
+  const sessionId = String(targetSessionId || "").trim();
   if (!sessionId) throw new Error("sessionId is required");
   return {
     type: "tool.invoke",
     actionId: payload.actionId || createSessionActionId("tool"),
     ...payload,
-    ...(sessionId ? { sessionId } : {}),
+    sessionId,
   };
 }
 
-export function buildToolInvokeHttpFallbackRequest(
-  toolName,
-  args = {},
-  currentSessionId = "",
-  targetSessionId = "",
-  options = {},
-) {
-  const sessionId = String(targetSessionId || currentSessionId || "").trim();
+export function buildToolInvokeHttpFallbackBody(toolName, args, targetSessionId, options = {}) {
+  const sessionId = String(targetSessionId || "").trim();
   if (!sessionId) throw new Error("sessionId is required");
   return {
-    path: "/api/tool-invoke",
-    body: {
-      actionId: createSessionActionId("tool"),
-      sessionId,
-      toolName,
-      args,
-      ...(options.recordTranscript === false ? { recordTranscript: false } : {}),
-    },
+    actionId: createSessionActionId("tool"),
+    sessionId,
+    toolName,
+    args,
+    ...(options.recordTranscript === false ? { recordTranscript: false } : {}),
   };
 }
 
@@ -249,10 +239,6 @@ export function buildSessionActionSocketMessage(type, payload = {}, currentSessi
     actionId: payload.actionId || createSessionActionId(actionPrefix),
     ...(sessionId ? { sessionId } : {}),
   };
-}
-
-export function resolveBootstrapRole(currentRole, data, updateRole = true) {
-  return updateRole ? data.role || "writer" : currentRole;
 }
 
 /**
@@ -272,14 +258,6 @@ export function newSessionBootstrapOptions(data) {
  */
 export function resolveAdoptedSessionId(currentSessionId, sessionId, detachedSessionIds) {
   return detachedSessionIds.has(sessionId) ? currentSessionId : sessionId;
-}
-
-export function resolveBootstrapSessionId(
-  currentSessionId,
-  responseSessionId,
-  updateSession = true,
-) {
-  return updateSession ? responseSessionId : currentSessionId;
 }
 
 export function resolveSnapshotCoordination(current, coordination) {
@@ -370,7 +348,6 @@ export function useGuiConnection() {
   const [catalog, setCatalog] = useState({ tools: [], workflows: [], providers: [] });
   const [preferencesSnapshot, setPreferencesSnapshot] = useState(null);
   const [sessions, setSessions] = useState([]);
-  const [entries, setEntries] = useState([]);
   const [events, setEvents] = useState([]);
   const [sessionSnapshots, setSessionSnapshots] = useState({});
   const sessionRevisionsRef = useRef(null);
@@ -445,27 +422,18 @@ export function useGuiConnection() {
         return true;
       }
       const updateVisibleState = options.updateVisibleState !== false;
-      setRole((currentRole) =>
-        resolveBootstrapRole(currentRole, data, options.updateRole !== false),
-      );
+      if (options.updateRole !== false) setRole(data.role || "writer");
       setCoordination(data.coordination || null);
-      setCurrentSessionId((currentSessionId) =>
-        resolveBootstrapSessionId(
-          currentSessionId,
-          responseSessionId,
-          options.updateCurrentSessionId !== false,
-        ),
-      );
       if (options.updateCurrentSessionId !== false) {
+        setCurrentSessionId(responseSessionId);
         setCurrentSessionPersisted(data.sessionPersisted === true);
       }
       setAskUserPrompts(data.askUserPrompts || []);
-      if (updateVisibleState) setEntries(nextSnapshot?.entries || []);
       // Bootstraps (session loads, HTTP fallback commands) also report which
       // models have keys; a change invalidates other sessions' cached models.
       const availabilityChanged = trackModelAvailability(modelAvailabilityRef, data.modelSetup);
       if (availabilityChanged) setSessionSnapshots((current) => markSessionModelsStale(current));
-      if (nextSnapshot) mergeAuthoritativeSnapshot(data);
+      mergeAuthoritativeSnapshot(data);
       startTransition(() => {
         setSessions(data.sessions || []);
         if (updateVisibleState) {
@@ -473,9 +441,7 @@ export function useGuiConnection() {
           setEvents(nextSnapshot?.events || []);
         }
         setCatalog(data.catalog || { tools: [], workflows: [], providers: [] });
-        setModelSetup(
-          data.modelSetup || { requirement: "unknown", providers: [], availableModels: [] },
-        );
+        setModelSetup(data.modelSetup || EMPTY_MODEL_SETUP);
       });
       return true;
     },
@@ -573,13 +539,7 @@ export function useGuiConnection() {
               }
               startTransition(() => {
                 setCatalog(message.catalog);
-                setModelSetup(
-                  message.modelSetup || {
-                    requirement: "unknown",
-                    providers: [],
-                    availableModels: [],
-                  },
-                );
+                setModelSetup(message.modelSetup || EMPTY_MODEL_SETUP);
               });
             } else if (message.type === "runtime.status") {
               setSupportsSessionActions((current) =>
@@ -619,22 +579,13 @@ export function useGuiConnection() {
               if (trackModelAvailability(modelAvailabilityRef, message.modelSetup)) {
                 setSessionSnapshots((current) => markSessionModelsStale(current));
               }
-              startTransition(() =>
-                setModelSetup(
-                  message.modelSetup || {
-                    requirement: "unknown",
-                    providers: [],
-                    availableModels: [],
-                  },
-                ),
-              );
+              startTransition(() => setModelSetup(message.modelSetup || EMPTY_MODEL_SETUP));
             } else if (message.type === "model.setup.notice") {
               toastModelSetupNotice(message, setToast);
             } else if (message.type === "sessions") {
               startTransition(() => setSessions(message.sessions));
             } else if (message.type === "state.snapshot") {
               const nextSnapshot = sessionSnapshotFromPayload(message);
-              setEntries(nextSnapshot?.entries || []);
               // Runtime-status and partial projections can arrive while a
               // replacement writer is restoring its checkpoint. They do not
               // always repeat the selected session id, and must not erase the
@@ -644,18 +595,13 @@ export function useGuiConnection() {
               setCoordination((current) =>
                 resolveSnapshotCoordination(current, message.coordination),
               );
-              if (nextSnapshot) {
-                mergeAuthoritativeSnapshot(message);
-              }
+              mergeAuthoritativeSnapshot(message);
               startTransition(() => {
                 setDashboard(nextSnapshot?.dashboard || EMPTY_DASHBOARD);
                 setEvents(nextSnapshot?.events || []);
               });
             } else if (message.type === "session.snapshot") {
-              const nextSnapshot = sessionSnapshotFromPayload(message);
-              if (nextSnapshot) {
-                mergeAuthoritativeSnapshot(message);
-              }
+              mergeAuthoritativeSnapshot(message);
             } else if (message.type === "ask_user.prompt" || message.type === "ask_user.resolved") {
               setAskUserPrompts((current) => upsertPrompt(current, message.prompt));
             } else if (message.type === "tool.invoke.result") {
@@ -803,10 +749,7 @@ export function useGuiConnection() {
         return true;
       }
       try {
-        const socketMessage =
-          type === "tool.invoke"
-            ? buildToolInvokeSocketMessage(payload, currentSessionId, payload.sessionId)
-            : buildSessionActionSocketMessage(type, payload, currentSessionId);
+        const socketMessage = buildSessionActionSocketMessage(type, payload, currentSessionId);
         if (type === "model.setup.save_api_key") {
           pendingModelKeySaveRef.current = String(socketMessage.actionId || "");
         }
@@ -842,14 +785,9 @@ export function useGuiConnection() {
       const socket = openChannel();
       if (!socket) {
         try {
-          const request = buildToolInvokeHttpFallbackRequest(
-            toolName,
-            args,
-            resolvedSessionId,
-            resolvedSessionId,
-            options,
+          return await transport.invokeTool(
+            buildToolInvokeHttpFallbackBody(toolName, args, resolvedSessionId, options),
           );
-          return await transport.invokeTool(request.body);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           setToast(message, { destructive: true });
@@ -878,7 +816,6 @@ export function useGuiConnection() {
                 args,
                 ...(options.recordTranscript === false ? { recordTranscript: false } : {}),
               },
-              resolvedSessionId,
               resolvedSessionId,
             ),
           ),
@@ -981,7 +918,6 @@ export function useGuiConnection() {
       role: resolveWritableRole(role, coordination),
       catalog,
       sessions,
-      entries,
       events,
       sessionSnapshots,
       askUserPrompts,
@@ -1008,7 +944,6 @@ export function useGuiConnection() {
       coordination,
       catalog,
       sessions,
-      entries,
       events,
       sessionSnapshots,
       askUserPrompts,
