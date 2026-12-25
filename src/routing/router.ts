@@ -5,6 +5,7 @@ import {
   savedBasisStands,
   scopedHolding,
 } from "./cost-basis-grounding.js";
+import { parseDteTarget } from "./defaults.js";
 import {
   extractCostBasisStatement,
   extractEntities,
@@ -113,6 +114,16 @@ function statedRouterBudget({ entities, slots }: RouterOutput): number | undefin
   if (slots.budget && slots.budget.source !== "user") return undefined;
   const value = entities.budget ?? slots.budget?.value;
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/**
+ * Whether an expiry carries a count that "week", "month" and "event_week" lose.
+ * One that ends within two weeks, or is the window "month" already means, does not.
+ */
+function isCountedExpiry(dte: string): boolean {
+  const target = mapDteHintToTarget(dte);
+  const window = target === undefined ? null : parseDteTarget(target);
+  return window !== null && window.maxDays > 14 && target !== mapDteHintToTarget("month");
 }
 
 function isAbortLikeError(error: unknown, signal?: AbortSignal): boolean {
@@ -389,8 +400,8 @@ export function postProcessRouterOutput(
     extracted.dteHint !== undefined &&
     (extracted.dteHint.startsWith("0-") ||
       (userDteTarget === undefined && mapDteHintToTarget(output.entities.dteHint) === undefined));
-  // An expiry the router gives in numbers, as its hint or else its slot, wins
-  // over the unit the extractor sees, but not over a stated maximum ("within 14 days").
+  // The router's expiry count, as its hint or else its slot, stands where the
+  // extractor saw none or only a unit or an event. Days the user typed stay.
   const routerDte =
     mapDteHintToTarget(output.entities.dteHint) !== undefined
       ? output.entities.dteHint
@@ -399,7 +410,8 @@ export function postProcessRouterOutput(
     routerDte &&
     /\d/.test(routerDte) &&
     mapDteHintToTarget(routerDte) !== undefined &&
-    !extracted.dteHint?.startsWith("0-")
+    (extracted.dteHint === undefined ||
+      (!/\d days$/.test(extracted.dteHint) && isCountedExpiry(routerDte)))
       ? routerDte
       : undefined;
   const authoritativeTimeHorizon = extracted.timeHorizon?.replace(/^(\d+)_years$/, "$1y");

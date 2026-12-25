@@ -1467,6 +1467,71 @@ describe("route()", () => {
     expect(await screen({ dteHint })).toBe(target);
   });
 
+  // The router's own number outranks what the text plainly says only when it is
+  // a real count: past two weeks, and not the window "month" already means.
+  const EVENT = "0_to_7_days user";
+  const HELD = "I own 200 MSFT shares";
+  it.each([
+    [`${HELD} and earnings are this week. Which covered calls?`, "1 week", undefined, EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, "2 weeks", undefined, EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, "5-10 days", undefined, EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, undefined, "7_to_14_days", EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, undefined, "25_to_45_days", EVENT],
+    [`${HELD} and earnings are this week. Which covered calls?`, "1 week", "0_to_7_days", EVENT],
+    [`${HELD}, reporting earnings today. Which covered calls?`, "1 week", undefined, EVENT],
+    [`${HELD}. Which covered calls expire this week, before earnings?`, "1 week", undefined, EVENT],
+    [`${HELD}, earnings today. Protective puts?`, undefined, "7_to_14_days", EVENT],
+    [
+      `${HELD}, earnings today. Covered calls 6 weeks out?`,
+      "6 weeks",
+      undefined,
+      "35_to_49_days user",
+    ],
+    [
+      `${HELD}, earnings today. Covered calls 6 weeks out?`,
+      undefined,
+      "35_to_49_days",
+      "35_to_49_days user",
+    ],
+    [
+      `${HELD}, earnings today. 3-month covered calls?`,
+      "3 months",
+      undefined,
+      "75_to_105_days user",
+    ],
+    [`${HELD}, covered calls 30-45 days out`, "25-45 days", undefined, "30_to_45_days user"],
+    [`${HELD}, covered calls 30-45 days out`, undefined, "25_to_45_days", "30_to_45_days user"],
+    [`${HELD}, covered calls 30-45 days out`, undefined, "30_to_60_days", "30_to_45_days user"],
+    [`${HELD}, weekly covered calls`, undefined, "25_to_45_days", WEEK],
+    [`${HELD}, covered calls for next month`, undefined, "7_to_14_days", MONTH],
+    ["MSFT earnings are this week, which calls?", undefined, "7_to_14_days", EVENT],
+    ["MSFT earnings are this week, which calls?", "1 week", undefined, WEEK],
+    ["MSFT calls 30-45 days out", undefined, "25_to_45_days", "30_to_45_days user"],
+    ["MSFT calls after the summer", undefined, "7_to_14_days", WEEK],
+  ])(
+    "weighs the router's expiry against %j (hint %j, slot %j)",
+    async (text, dteHint, slot, target) => {
+      const output = await route(
+        { ...BASE_INPUT, text },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "options_screener",
+            entities: { symbols: ["MSFT"], dteHint },
+            slots: slot ? { dte_target: { value: slot, source: "user", confidence: "high" } } : {},
+            preference_updates: [],
+            missing_required: [],
+            tool_bundles: [],
+            diagnostics: [],
+            reasoning: "",
+          }),
+        ),
+      );
+      const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
+      expect(`${resolved.dteTarget} ${sources.dteTarget}`).toBe(target);
+    },
+  );
+
   it("runs the options screen on the router's dte_target slot when it gives no hint", async () => {
     const result = await route(
       { ...BASE_INPUT, text: "MSFT calls 6 weeks out" },
