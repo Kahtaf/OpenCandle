@@ -10,6 +10,26 @@ vi.mock("../../../src/onboarding/providers.js", async (importOriginal) => {
   return { ...actual, hasCredential };
 });
 
+const { searchWeb, getCompanyNews, getQuote } = vi.hoisted(() => ({
+  searchWeb: vi.fn(),
+  getCompanyNews: vi.fn(),
+  getQuote: vi.fn(),
+}));
+
+vi.mock("../../../src/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/config.js")>();
+  return { ...actual, getConfig: () => ({ ...actual.getConfig(), finnhubApiKey: "test-key" }) };
+});
+vi.mock("../../../src/providers/web-search.js", () => ({ searchWeb }));
+vi.mock("../../../src/providers/finnhub.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/providers/finnhub.js")>()),
+  getCompanyNews,
+}));
+vi.mock("../../../src/providers/yahoo-finance.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/providers/yahoo-finance.js")>()),
+  getQuote,
+}));
+
 describe("hosted tool adapter", () => {
   beforeEach(() => {
     hasCredential.mockReset();
@@ -162,28 +182,38 @@ describe("hosted tool adapter", () => {
 
   it("binds implicit hosted search execution to the negotiated providers", async () => {
     hasCredential.mockImplementation((provider) => provider === "brave");
-    const search = getHostedOpenCandleToolDefinitions({ relayProviders: ["brave", "ddg"] }).find(
-      (tool) => tool.name === "search_web",
-    );
-    expect(search).toBeDefined();
-    expect((search as any).__hostedAllowedProviders).toEqual(["brave", "ddg"]);
+    const run = async (relayProviders: string[], name: string) => {
+      vi.clearAllMocks();
+      searchWeb.mockResolvedValue({ status: "unavailable", reason: "test", provider: "brave" });
+      getCompanyNews.mockResolvedValue([]);
+      getQuote.mockRejectedValue(new Error("test"));
+      const tool = getHostedOpenCandleToolDefinitions({ relayProviders }).find(
+        (candidate) => candidate.name === name,
+      );
+      await tool?.execute("call", { query: "AAPL" }, undefined, undefined, {} as never);
+      return {
+        search: searchWeb.mock.calls.map(([, options]) => options.allowedProviders),
+        quote: getQuote.mock.calls.length > 0,
+        news: getCompanyNews.mock.calls.length > 0,
+      };
+    };
 
-    const sentiment = getHostedOpenCandleToolDefinitions({ relayProviders: ["brave", "ddg"] }).find(
-      (tool) => tool.name === "get_sentiment_summary",
-    );
-    expect((sentiment as any).__hostedAllowedProviders).toEqual(["brave", "ddg"]);
-    expect((sentiment as any).__hostedEvidenceProviders).toEqual([]);
-
-    const yahooSentiment = getHostedOpenCandleToolDefinitions({
-      relayProviders: ["brave", "yahoo"],
-    }).find((tool) => tool.name === "get_sentiment_summary");
-    expect((yahooSentiment as any).__hostedEvidenceProviders).toEqual(["yahoo"]);
+    expect((await run(["brave", "ddg"], "search_web")).search).toEqual([["brave", "ddg"]]);
+    expect(await run(["brave", "ddg"], "get_sentiment_summary")).toEqual({
+      search: [["brave", "ddg"]],
+      quote: false,
+      news: false,
+    });
+    expect(await run(["brave", "yahoo"], "get_sentiment_summary")).toMatchObject({
+      quote: true,
+      news: false,
+    });
 
     hasCredential.mockImplementation((provider) => provider === "finnhub");
-    const finnhubSentiment = getHostedOpenCandleToolDefinitions({
-      relayProviders: ["ddg", "finnhub"],
-    }).find((tool) => tool.name === "get_sentiment_summary");
-    expect((finnhubSentiment as any).__hostedEvidenceProviders).toEqual(["finnhub"]);
+    expect(await run(["ddg", "finnhub"], "get_sentiment_summary")).toMatchObject({
+      quote: false,
+      news: true,
+    });
   });
 
   it("does not change the native local tool composition", () => {

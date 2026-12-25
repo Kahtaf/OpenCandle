@@ -1,13 +1,10 @@
 import type { AuthInteraction } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { type ModelKeyProviderId, validateModelKey } from "../onboarding/validate-model-key.js";
-import { modelSetupProviders } from "./model-provider-catalog.js";
+import { isFirstClassModelProvider } from "./model-provider-metadata.js";
 
 const guardedRuntimes = new WeakSet<ModelRuntime>();
 const previouslyValidated = Symbol("opencandle-model-key-validated");
-const firstClassProviders = new Set<ModelKeyProviderId>(
-  modelSetupProviders.map((provider) => provider.id as ModelKeyProviderId),
-);
 
 /**
  * Makes Pi's built-in `/login` honor OpenCandle's model-key probes before the
@@ -22,7 +19,7 @@ export function guardModelRuntimeApiKeyLogins(modelRuntime: ModelRuntime): void 
   modelRuntime.login = async (providerId, type, interaction) => {
     if (
       type !== "api_key" ||
-      !isFirstClassProvider(providerId) ||
+      !isFirstClassModelProvider(providerId) ||
       isPreviouslyValidated(interaction)
     ) {
       return login(providerId, type, interaction);
@@ -61,10 +58,6 @@ function withModelKeyProbe(
       return normalizedKey;
     },
   };
-}
-
-function isFirstClassProvider(providerId: string): providerId is ModelKeyProviderId {
-  return firstClassProviders.has(providerId as ModelKeyProviderId);
 }
 
 function isPreviouslyValidated(interaction: AuthInteraction): boolean {

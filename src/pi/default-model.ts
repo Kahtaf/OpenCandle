@@ -22,7 +22,7 @@ export function findOpenCandleDefaultModel(
   lookup: AuthenticatedModelLookup,
 ): Model<Api> | undefined {
   for (const provider of modelSetupProviders) {
-    const model = lookup(provider.defaultProvider, provider.defaultModel);
+    const model = lookup(provider.id, provider.defaultModel);
     if (model) return model;
   }
   return undefined;

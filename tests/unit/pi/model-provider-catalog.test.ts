@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { firstClassModelCatalog } from "../../../src/pi/model-catalog.generated.js";
+import { resolveFirstClassModelEntry } from "../../../src/pi/model-catalog-lookup.js";
 import {
   createFirstClassModelProviders,
   listFirstClassModelCatalog,
   modelSetupProviders,
-  resolveFirstClassModel,
 } from "../../../src/pi/model-provider-catalog.js";
 
 describe("first-class Pi model provider catalog", () => {
@@ -29,12 +29,12 @@ describe("first-class Pi model provider catalog", () => {
 
   it("resolves only provider-owned model ids and keeps defaults in the Pi catalog", () => {
     for (const setup of modelSetupProviders) {
-      expect(resolveFirstClassModel(setup.defaultProvider, setup.defaultModel)).toMatchObject({
-        provider: setup.defaultProvider,
+      expect(resolveFirstClassModelEntry(setup.id, setup.defaultModel)).toMatchObject({
+        provider: setup.id,
         id: setup.defaultModel,
       });
     }
-    expect(resolveFirstClassModel("openai", "claude-haiku-4-5")).toBeUndefined();
-    expect(resolveFirstClassModel("unknown", "gpt-5-mini")).toBeUndefined();
+    expect(resolveFirstClassModelEntry("openai", "claude-haiku-4-5")).toBeUndefined();
+    expect(resolveFirstClassModelEntry("unknown", "gpt-5-mini")).toBeUndefined();
   });
 });
