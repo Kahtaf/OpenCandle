@@ -79,6 +79,7 @@ async function main() {
   }
 
   const failures = [];
+  const unverified = [];
   for (const [url, files] of candidates) {
     const { outcome, detail } = await checkUrlWithRetry({
       url,
@@ -89,9 +90,15 @@ async function main() {
         console.warn(`Retrying ${url}: attempt ${attempt}/${attempts} ${detail}`);
       },
     });
-    if (outcome !== "ok") {
-      failures.push(`${url} ${outcome}: ${detail}\n  ${files.join("\n  ")}`);
-    }
+    if (outcome === "ok") continue;
+    const report = `${url} ${outcome}: ${detail}\n  ${files.join("\n  ")}`;
+    (outcome === "unverified" ? unverified : failures).push(report);
+  }
+
+  // Another site being down says nothing about our docs, so it only warns.
+  if (unverified.length > 0) {
+    console.warn(`Could not verify ${unverified.length} public docs link(s):`);
+    console.warn(unverified.join("\n\n"));
   }
 
   if (failures.length > 0) {
@@ -100,7 +107,14 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`Checked ${candidates.size} public docs external link(s).`);
+  const verified = candidates.size - unverified.length;
+  if (candidates.size > 0 && verified === 0) {
+    // Nothing answered, so the network is the likely cause and nothing was checked.
+    console.error("No public docs link could be verified.");
+    process.exit(1);
+  }
+
+  console.log(`Checked ${verified} public docs external link(s).`);
 }
 
 main().catch((error) => {
