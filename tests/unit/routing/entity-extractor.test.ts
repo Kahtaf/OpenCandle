@@ -52,6 +52,22 @@ describe("extractEntities", () => {
       expect(extractEntities("AAPL calls, $1.5k premium").maxPremium).toBe(1500);
     });
 
+    it.each([
+      "MSFT calls expiring in less than 30 days with $500 max premium",
+      "MSFT calls under 30-45 DTE, $500 premium",
+      "AAPL calls max 2 weeks out, $500 premium",
+      "AAPL calls max 3 contracts, premium under $500",
+      "AAPL calls up to 20% OTM with a $500 premium",
+    ])("does not read a time limit or count as the premium cap in %j", (text) => {
+      expect(extractEntities(text).maxPremium).toBe(500);
+    });
+
+    it("sets no premium cap when only a time limit is given", () => {
+      expect(
+        extractEntities("AAPL calls max 2 weeks out with a low premium").maxPremium,
+      ).toBeUndefined();
+    });
+
     it("sets no premium cap when the premium has no amount", () => {
       expect(extractEntities("AAPL calls with a low premium please").maxPremium).toBeUndefined();
       expect(extractEntities("AAPL calls with premium under , thanks").maxPremium).toBeUndefined();

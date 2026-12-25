@@ -392,24 +392,17 @@ function extractMaxPremium(input: string): number | undefined {
   const lower = input.toLowerCase();
   if (!/\bpremium\b/.test(lower)) return undefined;
 
-  const under = input.match(
-    /\b(?:under|below|less\s+than|max(?:imum)?|up\s+to)\s+\$?\s*([\d,]+(?:\.\d+)?)\s*([kK])?\b/i,
-  );
-  if (under) {
-    const base = parseFloat(under[1].replace(/,/g, ""));
-    if (Number.isNaN(base)) return undefined;
-    return under[2] ? base * 1000 : base;
-  }
-
-  const trailing = input.match(/\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?\s*(?:premium|max\s*premium)\b/i);
-  if (trailing) {
-    const base = parseFloat(trailing[1].replace(/,/g, ""));
-    if (Number.isNaN(base)) return undefined;
-    return trailing[2] ? base * 1000 : base;
-  }
-
-  return undefined;
+  const match = input.match(PREMIUM_LIMIT) ?? input.match(LEADING_PREMIUM);
+  return match ? amountValue(match[1], match[2]) : undefined;
 }
+
+/** What makes a limit a time, count or level rather than a premium: "30 days", "30-45 DTE", "20%". */
+const NOT_A_PREMIUM = String.raw`(?!\s*(?:(?:-|–|to)\s*\d+\s*)?-?\s*(?:%|(?:percent|pct|dte|days?|weeks?|months?|years?|contracts?|shares?|delta|strikes?)\b))`;
+const PREMIUM_LIMIT = new RegExp(
+  String.raw`\b(?:under|below|less\s+than|max(?:imum)?|up\s+to)\s+\$?\s*${AMOUNT}${NOT_A_PREMIUM}`,
+  "i",
+);
+const LEADING_PREMIUM = new RegExp(String.raw`\$\s*${AMOUNT}\s*(?:premium|max\s*premium)\b`, "i");
 
 function extractHeldSymbol(input: string, symbols: string[]): string | undefined {
   const patterns = [
