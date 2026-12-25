@@ -1,8 +1,2 @@
-export const SERIES_COLORS = [
-  "oklch(0.62 0.1 250)",
-  "oklch(0.66 0.09 175)",
-  "oklch(0.7 0.1 65)",
-  "oklch(0.64 0.1 330)",
-  "oklch(0.66 0.09 145)",
-  "oklch(0.62 0.1 35)",
-];
+// Hex, because lightweight-charts throws on oklch() and then draws no line at all.
+export const SERIES_COLORS = ["#558ac0", "#4ea48f", "#c99159", "#af75a9", "#6fa170", "#ba6f5c"];

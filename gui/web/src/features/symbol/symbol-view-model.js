@@ -71,17 +71,14 @@ function baselineClose(bars, targetMs, latestMs) {
 }
 
 function shiftMonths(timeMs, months) {
-  const date = new Date(timeMs);
-  const shifted = new Date(
-    Date.UTC(
-      date.getUTCFullYear(),
-      date.getUTCMonth() - months,
-      date.getUTCDate(),
-      date.getUTCHours(),
-      date.getUTCMinutes(),
-    ),
-  );
-  return shifted.getTime();
+  const shifted = new Date(timeMs);
+  const day = shifted.getUTCDate();
+  shifted.setUTCMonth(shifted.getUTCMonth() - months, 1);
+  // Day 0 of the next month is this month's last day, so Mar 31 goes to Feb 28, not Mar 3.
+  const lastDay = new Date(
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  return shifted.setUTCDate(Math.min(day, lastDay));
 }
 
 function percentChange(current, baseline) {

@@ -103,8 +103,10 @@ export function RiskCard({ message, header, text }) {
     );
   }
   const sharpeTone = d.sharpeRatio > 1 ? "success" : d.sharpeRatio < 0 ? "destructive" : "default";
+  // analyze_risk reports drawdown, VaR and volatility as positive magnitudes.
+  const magnitude = (n) => (Number.isFinite(n) ? `${(n * 100).toFixed(2)}%` : "—");
   const ddTone =
-    d.maxDrawdown <= -0.3 ? "destructive" : d.maxDrawdown <= -0.1 ? "default" : "success";
+    d.maxDrawdown >= 0.3 ? "destructive" : d.maxDrawdown >= 0.1 ? "default" : "success";
   return (
     <ToolCard>
       {header}
@@ -121,29 +123,14 @@ export function RiskCard({ message, header, text }) {
             d.annualizedReturn > 0 ? "success" : d.annualizedReturn < 0 ? "destructive" : "default"
           }
         />
-        <MoneyTile
-          label="Volatility (annl.)"
-          value={
-            Number.isFinite(d.annualizedVolatility)
-              ? formatPercent(d.annualizedVolatility * 100)
-              : "—"
-          }
-        />
+        <MoneyTile label="Volatility (annl.)" value={magnitude(d.annualizedVolatility)} />
         <MoneyTile
           label="Sharpe ratio"
           value={Number.isFinite(d.sharpeRatio) ? d.sharpeRatio.toFixed(2) : "—"}
           tone={sharpeTone}
         />
-        <MoneyTile
-          label="Max drawdown"
-          value={Number.isFinite(d.maxDrawdown) ? formatPercent(d.maxDrawdown * 100) : "—"}
-          tone={ddTone}
-        />
-        <MoneyTile
-          label="VaR 95% (daily)"
-          value={Number.isFinite(d.var95) ? formatPercent(d.var95 * 100) : "—"}
-          tone="destructive"
-        />
+        <MoneyTile label="Max drawdown" value={magnitude(d.maxDrawdown)} tone={ddTone} />
+        <MoneyTile label="VaR 95% (daily)" value={magnitude(d.var95)} tone="destructive" />
       </div>
       <Caveats items={d.caveats} />
     </ToolCard>
