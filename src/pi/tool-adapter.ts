@@ -1,4 +1,5 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { getStateDbPath } from "../infra/opencandle-paths.js";
 import { getDefaults } from "../memory/tool-defaults.js";
 import { wrapWithDefaults } from "../runtime/tool-defaults-wrapper.js";
 import { getAllTools } from "../tools/index.js";
@@ -43,7 +44,7 @@ export function getOpenCandleToolDefinitions(
   options: { askUserHandler?: AskUserHandler } = {},
 ): ToolDefinition[] {
   return getAllTools(options)
-    .map((tool) => ({ tool, defaults: safeGetDefaults(tool.name) }))
+    .map((tool) => ({ tool, defaults: readToolDefaults(tool.name) }))
     .filter(({ defaults }) => defaults.__enabled !== false)
     .map(({ tool, defaults }) => {
       const { __enabled: _enabled, ...paramDefaults } = defaults;
@@ -53,10 +54,16 @@ export function getOpenCandleToolDefinitions(
     });
 }
 
-function safeGetDefaults(toolName: string): Record<string, unknown> {
+// Unreadable settings must not count as "enabled": a tool the user turned off
+// would come back without notice. Session creation reports this error instead.
+function readToolDefaults(toolName: string): Record<string, unknown> {
   try {
     return getDefaults(toolName);
-  } catch {
-    return {};
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `OpenCandle could not read which tools are disabled from ${getStateDbPath()}: ${reason}`,
+      { cause: error },
+    );
   }
 }

@@ -1,7 +1,12 @@
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Type } from "@sinclair/typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetConfigCache } from "../../../src/config.js";
 import { httpGet } from "../../../src/infra/http-client.js";
+import { getStateDbPath } from "../../../src/infra/opencandle-paths.js";
+import { setDefault } from "../../../src/memory/tool-defaults.js";
 import {
   agentToolToPiTool,
   getOpenCandleToolDefinitions,
@@ -85,6 +90,25 @@ describe("tool adapter", () => {
     vi.doUnmock("../../../src/memory/tool-defaults.js");
     vi.doUnmock("../../../src/runtime/tool-defaults-wrapper.js");
     vi.resetModules();
+  });
+
+  it("fails visibly instead of re-enabling disabled tools when their settings are unreadable", () => {
+    const home = mkdtempSync(join(tmpdir(), "opencandle-tool-adapter-"));
+    vi.stubEnv("OPENCANDLE_HOME", home);
+    try {
+      setDefault("get_fear_greed", "__enabled", false);
+      expect(getOpenCandleToolDefinitions().map((tool) => tool.name)).not.toContain(
+        "get_fear_greed",
+      );
+
+      for (const file of readdirSync(home)) rmSync(join(home, file), { recursive: true });
+      writeFileSync(getStateDbPath(), "not a database ".repeat(400));
+
+      expect(() => getOpenCandleToolDefinitions()).toThrow(/which tools are disabled/);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   describe("Stop while a tool is executing", () => {
