@@ -137,9 +137,10 @@ export default function openCandleExtension(
   //   `sessionPromptedSet` — cleared on session_start, persists across turns
   //      within a session so users don't get re-prompted after picking
   //      "continue without".
-  //   `hardPromptFiredInWorkflow` — reset on turn_start (the nearest clean
-  //      boundary for a single user request). Enforces the "at most one hard
-  //      prompt per workflow" cap.
+  //   `hardPromptFiredInWorkflow` — reset when the user sends a new request
+  //      (an input event or /analyze). Pi's turn_start fires on every model
+  //      round and agent_start on every workflow step, so neither may reset it.
+  //      Enforces the "at most one hard prompt per workflow" cap.
   //   `degradationAccumulator` — per-turn record of soft-tier providers that
   //      fell back to their keyless alternative. Reset on turn_start; flushed
   //      on turn_end via `pi.appendEntry("opencandle-turn-gap", ...)` for
@@ -200,6 +201,7 @@ export default function openCandleExtension(
         ctx.ui.notify("Usage: /analyze <ticker>", "warning");
         return;
       }
+      hardPromptFiredInWorkflow = false;
       const definition = buildComprehensiveAnalysisDefinition(symbol);
       appendComprehensiveAnalysisWorkflowEntry(symbol, definition);
       coordinator.executeWorkflow(pi, definition, ctx);
@@ -366,11 +368,8 @@ export default function openCandleExtension(
     await coordinator.endActiveWorkflowForSessionShutdown(sessionShutdownReason(event.reason));
   });
 
-  // Reset the per-workflow prompt cap AND the degradation accumulator on each
-  // new turn. One user request = one workflow invocation = at most one hard
-  // prompt and one combined soft-degradation annotation.
+  // Each turn records its own combined soft-degradation annotation.
   pi.on("turn_start", async () => {
-    hardPromptFiredInWorkflow = false;
     degradationAccumulator.reset();
   });
 
@@ -839,6 +838,7 @@ export default function openCandleExtension(
   // Input handling — the LLM router is the single production routing path.
   pi.on("input", async (event, ctx) => {
     if (event.source === "extension") return;
+    hardPromptFiredInWorkflow = false;
     cancelledInputRecorded = false;
     // Capture this turn's cancellation token before any async work. Stop can
     // arrive while the router await is in flight, when no Pi agent run exists

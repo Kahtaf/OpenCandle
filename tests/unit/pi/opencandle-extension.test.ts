@@ -1943,6 +1943,68 @@ describe("opencandle extension", () => {
       );
     });
 
+    describe("hard-provider prompt cap", () => {
+      const ALPHA_VANTAGE_TAG =
+        '[OPENCANDLE_CREDENTIAL_REQUIRED provider=alpha_vantage reason=missing unlocks="fundamentals" fallback=none]';
+      const FRED_TAG =
+        '[OPENCANDLE_CREDENTIAL_REQUIRED provider=fred reason=missing unlocks="macro" fallback=none]';
+
+      function setup() {
+        const askUserHandler = vi.fn().mockResolvedValue({ answer: "Continue without it" });
+        const fake = createFakeApi();
+        openCandleExtension(fake.api, { askUserHandler });
+        const ctx = {
+          hasUI: false,
+          isIdle: () => true,
+          ui: { notify: vi.fn() },
+          sessionManager: { getBranch: () => [], getEntries: () => [] },
+        };
+        const emit = async (name: string, event: unknown) => {
+          for (const handler of fake.handlers.get(name) ?? []) await handler(event, ctx);
+        };
+        // Pi fires turn_start before every model request, not once per prompt.
+        const toolRound = async (tag: string) => {
+          await emit("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 });
+          await emit("tool_result", toolResultEvent(tag));
+        };
+        return { askUserHandler, fake, ctx, emit, toolRound };
+      }
+
+      it("prompts once across the model rounds and step prompts of one request", async () => {
+        const { askUserHandler, emit, toolRound } = setup();
+
+        await toolRound(ALPHA_VANTAGE_TAG);
+        await emit("input", { type: "input", text: "next workflow step", source: "extension" });
+        await toolRound(FRED_TAG);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(1);
+      });
+
+      it("allows a new prompt after the user's next message", async () => {
+        const { askUserHandler, emit, toolRound } = setup();
+
+        await toolRound(ALPHA_VANTAGE_TAG);
+        await emit("input", {
+          type: "input",
+          text: "what is the fed doing",
+          source: "interactive",
+        });
+        await toolRound(FRED_TAG);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+
+      it("allows a new prompt after /analyze, which Pi runs without an input event", async () => {
+        const { askUserHandler, fake, ctx, toolRound } = setup();
+
+        await toolRound(ALPHA_VANTAGE_TAG);
+        await fake.commands.get("analyze")!.handler("NVDA", ctx);
+        await toolRound(FRED_TAG);
+
+        expect(askUserHandler).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it("uses the requested external-tool provider in continue responses", async () => {
       const home = makeTempHome("opencandle-external-tool-");
       vi.stubEnv("OPENCANDLE_HOME", home);
