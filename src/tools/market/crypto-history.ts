@@ -36,6 +36,10 @@ export interface CryptoHistoryDetails {
   maxDrawdown?: CandleDrawdown;
   volumeAvailable: false;
   caveats: string[];
+  /** Set when CoinGecko was unreachable and these candles come from an expired cache entry. */
+  stale?: true;
+  /** When the stale candles were fetched. */
+  providerTimestamp?: string;
 }
 
 export interface CandleDrawdown {
@@ -87,6 +91,12 @@ export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | 
       };
     }
     const bars = result.data;
+    const caveats = result.stale
+      ? [
+          `Stale cache from ${result.timestamp}; live CoinGecko history was unavailable.`,
+          ...CAVEATS,
+        ]
+      : CAVEATS;
 
     const summary = [
       `${id} — ${bars.length} bars (${days} days)`,
@@ -108,7 +118,7 @@ export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | 
       );
     }
 
-    const text = [...summary, ...CAVEATS, "", "Recent bars:", table].join("\n");
+    const text = [...summary, ...caveats, "", "Recent bars:", table].join("\n");
     return {
       content: [{ type: "text", text }],
       details:
@@ -119,7 +129,8 @@ export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | 
               bars,
               ...(drawdown ? { maxDrawdown: drawdown } : {}),
               volumeAvailable: false,
-              caveats: CAVEATS,
+              caveats,
+              ...(result.stale ? { stale: true, providerTimestamp: result.timestamp } : {}),
             }
           : [],
     };

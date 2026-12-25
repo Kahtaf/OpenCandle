@@ -1,6 +1,7 @@
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { candleDrawdown, cryptoHistoryTool } from "../../../src/tools/market/crypto-history.js";
 
 describe("get_crypto_history tool", () => {
@@ -12,6 +13,7 @@ describe("get_crypto_history tool", () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -146,6 +148,33 @@ describe("get_crypto_history tool", () => {
 
     expect(() => call({ id: "bitcoin", days: 7 })).toThrow(/symbol/);
     expect(call({ id: "bitcoin", symbol: "BTC", days: 7 })).toMatchObject({ symbol: "BTC" });
+  });
+
+  it("discloses expired cached candles when CoinGecko is down", async () => {
+    const cachedAt = new Date("2026-02-20T12:00:00.000Z");
+    vi.useFakeTimers({ toFake: ["Date"], now: cachedAt });
+    // Anchor the shared bucket to the frozen clock, or it never refills.
+    rateLimiter.configure("coingecko", 5, 5);
+    const args = { id: "bitcoin", symbol: "BTC", days: 7 };
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue({ ok: true, json: () => Promise.resolve(makeOhlcRows(3)) });
+    const live = await cryptoHistoryTool.execute("call-1", args);
+    expect(live.content[0].text).not.toMatch(/stale/i);
+    expect(live.details).not.toHaveProperty("stale");
+
+    vi.setSystemTime(new Date("2026-02-20T20:00:00.000Z"));
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response("not found", { status: 404 }));
+    const result = await cryptoHistoryTool.execute("call-2", args);
+
+    const notice =
+      "Stale cache from 2026-02-20T12:00:00.000Z; live CoinGecko history was unavailable.";
+    expect(result.content[0].text).toContain(notice);
+    expect(result.details).toMatchObject({
+      stale: true,
+      providerTimestamp: "2026-02-20T12:00:00.000Z",
+      caveats: expect.arrayContaining([notice]),
+    });
   });
 
   it("returns no structured evidence when the provider returns no candles", async () => {
