@@ -1,12 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import initSqlJs from "sql.js";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Model } from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   type AgentSessionEvent,
-  type SessionEntry,
   SessionManager,
   SettingsManager,
   type ToolDefinition,
@@ -16,13 +14,9 @@ import { persistUnflushedSession } from "../../../gui/server/durable-session-per
 import { buildRunStoppedMarker, RUN_STOPPED_CUSTOM_TYPE } from "../../../gui/server/run-stop-marker.js";
 import type { ChatEvent } from "../../../gui/shared/chat-events.js";
 import { shouldPersistOriginalInputMarker } from "../../../gui/shared/chat-run-input.js";
-import { MarketStateService } from "../../../src/market-state/service.js";
 import { getAllDefaults } from "../../../src/memory/tool-defaults.js";
 import { createOpenCandleSessionCore } from "../../../src/pi/session-core.js";
-import {
-  createSqlJsStateDatabaseWithModule,
-  type SqlJsStateDatabase,
-} from "../../../src/runtime/sqljs-state-database.js";
+import type { SqlJsStateDatabase } from "../../../src/runtime/sqljs-state-database.js";
 import {
   createBrowserModelRuntime,
   type BrowserModelCredentials,
@@ -31,7 +25,6 @@ import { createPiAiRouterClient } from "../../../src/routing/router-llm-client.j
 import type { FirstClassModelProviderId } from "../../../src/pi/model-provider-metadata.js";
 import type { AskUserHandler } from "../../../src/types/index.js";
 
-const MAX_RETURNED_ENTRIES = 48;
 export const HOSTED_RUN_PENDING = "opencandle-hosted-run-pending";
 const HOSTED_RUN_FINISHED = "opencandle-hosted-run-finished";
 
@@ -80,36 +73,15 @@ export function assertTerminalAssistantSucceeded(messages: readonly PiMessageOut
 }
 
 export interface BrowserPiSessionResult {
-  runtime: "pi-agent-session";
-  sessionId: string;
-  model: string;
-  toolNames: string[];
-  entries: SessionEntry[];
-  events: ChatEvent[];
   turnEvents: ChatEvent[];
-  snapshot: {
-    format: "pi-jsonl";
-    filename: string;
-    content: string;
-  };
-  stateSnapshot: {
-    format: "sqlite3";
-    filename: "current.sqlite3";
-    contentBase64: string;
-  };
-  stateSummary: {
-    defaultWatchlistId: number;
-    watchlistCount: number;
-  };
 }
 
 export interface BrowserPiSessionOptions {
-  cwd?: string;
-  sessionDir?: string;
+  cwd: string;
+  sessionDir: string;
   restoredSessionFile?: string;
-  stateFile?: string;
-  stateDatabase?: SqlJsStateDatabase;
-  writeCurrentAlias?: boolean;
+  stateFile: string;
+  stateDatabase: SqlJsStateDatabase;
   providerId: FirstClassModelProviderId;
   modelId: string;
   credentials: BrowserModelCredentials;
@@ -129,13 +101,10 @@ export class BrowserPiSession {
     private readonly waitForSettled: () => Promise<void>,
     private readonly stateDatabase: SqlJsStateDatabase,
     private readonly stateFile: string,
-    private readonly ownsStateDatabase: boolean,
-    private readonly writeCurrentAlias: boolean,
   ) {}
 
   static async create(options: BrowserPiSessionOptions): Promise<BrowserPiSession> {
-    const cwd = options.cwd ?? process.cwd();
-    const sessionDir = options.sessionDir ?? join(cwd, "sessions");
+    const { cwd, sessionDir, stateFile, stateDatabase } = options;
     mkdirSync(sessionDir, { recursive: true });
 
     const modelRuntime = await createBrowserModelRuntime(options.credentials);
@@ -162,18 +131,7 @@ export class BrowserPiSession {
       sessionManager.appendThinkingLevelChange("off");
     }
 
-    const stateFile = options.stateFile ?? join(cwd, "state", "current.sqlite3");
     mkdirSync(dirname(stateFile), { recursive: true });
-    const ownsStateDatabase = !options.stateDatabase;
-    const stateDatabase =
-      options.stateDatabase ??
-      createSqlJsStateDatabaseWithModule(
-        await initSqlJs({
-          locateFile: () => join(cwd, "sql-wasm.wasm"),
-        }),
-        existsSync(stateFile) ? readFileSync(stateFile) : undefined,
-      );
-
     const settingsManager = SettingsManager.inMemory({
       defaultProvider: model.provider,
       defaultModel: model.id,
@@ -205,8 +163,6 @@ export class BrowserPiSession {
       sessionHandle.waitForSettled,
       stateDatabase,
       stateFile,
-      ownsStateDatabase,
-      options.writeCurrentAlias === true,
     );
   }
 
@@ -229,44 +185,11 @@ export class BrowserPiSession {
       if (!sessionFile || !existsSync(sessionFile)) {
         throw new Error("Pi session did not produce a durable JSONL file");
       }
-      const content = readFileSync(sessionFile, "utf8");
-      if (this.writeCurrentAlias) {
-        const checkpointFile = join(dirname(sessionFile), "current.jsonl");
-        if (checkpointFile !== sessionFile) writeFileSync(checkpointFile, content, "utf8");
-      }
-      const marketState = new MarketStateService(this.stateDatabase);
-      const defaultWatchlist = marketState.getDefaultWatchlist();
-      const watchlistCount = marketState.listWatchlists().length;
-      const stateBytes = this.stateDatabase.exportBytes();
-      const entries = this.sessionManager.getEntries();
       return {
-        runtime: "pi-agent-session",
-        sessionId: this.sessionManager.getSessionId(),
-        model: this.session.model
-          ? `${this.session.model.provider}/${this.session.model.id}`
-          : "unconfigured",
-        toolNames: this.session.getActiveToolNames(),
-        entries: entries.slice(-MAX_RETURNED_ENTRIES),
-        events: sessionEntriesToChatEvents(entries, {
-          sessionId: this.sessionManager.getSessionId(),
-        }),
-        turnEvents: sessionEntriesToChatEvents(entries.slice(beforeEntryCount), {
-          sessionId: this.sessionManager.getSessionId(),
-        }),
-        snapshot: {
-          format: "pi-jsonl",
-          filename: "current.jsonl",
-          content,
-        },
-        stateSnapshot: {
-          format: "sqlite3",
-          filename: "current.sqlite3",
-          contentBase64: Buffer.from(stateBytes).toString("base64"),
-        },
-        stateSummary: {
-          defaultWatchlistId: defaultWatchlist.id,
-          watchlistCount,
-        },
+        turnEvents: sessionEntriesToChatEvents(
+          this.sessionManager.getEntries().slice(beforeEntryCount),
+          { sessionId: this.sessionManager.getSessionId() },
+        ),
       };
     } finally {
       writeFileSync(this.stateFile, this.stateDatabase.exportBytes());
@@ -327,10 +250,6 @@ export class BrowserPiSession {
     persistUnflushedSession(this.sessionManager);
   }
 
-  abort(): void {
-    void this.session.abort();
-  }
-
   subscribe(handler: (event: AgentSessionEvent) => void): () => void {
     return this.session.subscribe(handler);
   }
@@ -352,6 +271,5 @@ export class BrowserPiSession {
 
   dispose(): void {
     this.session.dispose();
-    if (this.ownsStateDatabase) this.stateDatabase.close();
   }
 }
