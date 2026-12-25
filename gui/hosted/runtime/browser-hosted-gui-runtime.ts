@@ -1062,7 +1062,7 @@ export class BrowserHostedGuiRuntime {
         sessionId,
         entries,
         events: sessionEntriesToChatEvents(entries, { sessionId }),
-        state: projectDashboard(entries, sessionId, symbols),
+        state: projectDashboard(entries, symbols),
       },
       marketState: this.marketState(),
       checkpoint,

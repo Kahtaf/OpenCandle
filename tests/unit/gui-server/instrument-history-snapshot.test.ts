@@ -139,6 +139,27 @@ describe("getInstrumentHistorySnapshot", () => {
     });
   });
 
+  it("retries history that failed instead of serving the failure from the memo", async () => {
+    vi.mocked(getHistory)
+      .mockRejectedValueOnce(new Error("rate limited"))
+      .mockResolvedValueOnce([
+        {
+          date: "2026-07-16",
+          timestamp: 1_768_485_000,
+          open: 100,
+          high: 102,
+          low: 99,
+          close: 101,
+          volume: 1_000,
+        },
+      ]);
+
+    await expect(getInstrumentHistorySnapshot("AAPL")).resolves.toMatchObject({
+      status: "unavailable",
+    });
+    await expect(getInstrumentHistorySnapshot("AAPL")).resolves.toMatchObject({ status: "ok" });
+  });
+
   it("returns unavailable when intraday bars lack finite timestamps", async () => {
     vi.mocked(getHistory).mockResolvedValue([
       {

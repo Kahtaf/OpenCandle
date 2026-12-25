@@ -27,8 +27,15 @@ export function OptionsChainCard({ message, header, text }) {
     : puts.reduce((a, c) => a + (c.volume || 0), 0);
   const allIVs = [...calls, ...puts].map((c) => c.impliedVolatility).filter(Number.isFinite);
   const avgIV = allIVs.length ? allIVs.reduce((a, b) => a + b, 0) / allIVs.length : null;
-  const otmCalls = calls.filter((c) => !c.inTheMoney).slice(0, 4);
-  const otmPuts = puts.filter((c) => !c.inTheMoney).slice(0, 4);
+  // Nearest the price first: the lowest call strikes and the highest put strikes.
+  const otmCalls = calls
+    .filter((c) => !c.inTheMoney)
+    .sort((a, b) => a.strike - b.strike)
+    .slice(0, 4);
+  const otmPuts = puts
+    .filter((c) => !c.inTheMoney)
+    .sort((a, b) => b.strike - a.strike)
+    .slice(0, 4);
   const prefix = currencyPrefix(d.currency);
 
   return (

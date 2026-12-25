@@ -38,6 +38,22 @@ function render(details: unknown): string {
   );
 }
 
+describe("OptionsChainCard out-of-the-money lists", () => {
+  it("lists the strikes nearest the price on both sides", () => {
+    const html = render({
+      ...usdChain,
+      calls: [255, 260, 265, 270, 275].map((strike) => contract("call", strike, 1)),
+      puts: [100, 105, 230, 235, 240, 245].map((strike) => contract("put", strike, 1)),
+    });
+    const strikes = (section: string) =>
+      [...section.matchAll(/text-foreground">\$(\d+)\.00</g)].map((match) => Number(match[1]));
+    const [calls, puts] = html.split("OTM calls")[1].split("OTM puts");
+
+    expect(strikes(calls)).toEqual([255, 260, 265, 270]);
+    expect(strikes(puts)).toEqual([245, 240, 235, 230]);
+  });
+});
+
 describe("OptionsChainCard currency", () => {
   it("keeps a US chain in dollars", () => {
     const html = render(usdChain);

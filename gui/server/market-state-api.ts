@@ -66,7 +66,9 @@ export type InstrumentHistorySnapshot =
   | InstrumentHistorySnapshotUnavailable
   | InvalidHistoryRequest;
 
-const instrumentHistorySnapshotStore = new HistorySnapshotStore<InstrumentHistorySnapshot>();
+const instrumentHistorySnapshotStore = new HistorySnapshotStore<InstrumentHistorySnapshot>(
+  (snapshot) => snapshot.status === "ok",
+);
 
 const DEFAULT_HISTORY_RANGE_MAP: Record<GuiHistoryRange, ResolvedHistoryRange> = {
   "1D": { range: "1d", interval: "5m" },
@@ -367,6 +369,7 @@ export async function getInstrumentQuoteSnapshot(symbol: string): Promise<
       volume: number;
       high: number;
       low: number;
+      previousClose: number;
       week52High: number;
       week52Low: number;
       marketCap: number;
@@ -397,6 +400,7 @@ export async function getInstrumentQuoteSnapshot(symbol: string): Promise<
     volume: quote.volume,
     high: quote.high,
     low: quote.low,
+    previousClose: quote.previousClose,
     week52High: quote.week52High,
     week52Low: quote.week52Low,
     marketCap: quote.marketCap,
@@ -442,7 +446,7 @@ export type InstrumentOverviewSnapshot =
   | { symbol: string; status: "unavailable"; reason: string };
 
 interface InstrumentOverviewMemoEntry {
-  snapshot: InstrumentOverviewSnapshot | null;
+  snapshot: Extract<InstrumentOverviewSnapshot, { status: "ok" }> | null;
   fetchedAtMs: number;
   inFlight: Promise<InstrumentOverviewSnapshot> | null;
 }
@@ -462,9 +466,7 @@ export async function getInstrumentOverviewSnapshot(
   }
   if (existing?.snapshot) {
     if (!existing.inFlight) refreshInstrumentOverview(normalized, existing).catch(() => {});
-    return existing.snapshot.status === "ok"
-      ? { ...existing.snapshot, stale: true }
-      : existing.snapshot;
+    return { ...existing.snapshot, stale: true };
   }
   if (existing?.inFlight) return existing.inFlight;
 
@@ -479,9 +481,8 @@ function refreshInstrumentOverview(
   if (entry.inFlight) return entry.inFlight;
   const inFlight = loadInstrumentOverviewSnapshot(normalized)
     .then((snapshot) => {
-      if (entry.snapshot?.status === "ok" && snapshot.status === "unavailable") {
-        return entry.snapshot;
-      }
+      // A failed load is never memoized, so the next request retries it.
+      if (snapshot.status === "unavailable") return entry.snapshot ?? snapshot;
       entry.snapshot = snapshot;
       entry.fetchedAtMs = Date.now();
       return snapshot;
@@ -541,6 +542,7 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
       volume: number;
       high: number;
       low: number;
+      previousClose: number;
       week52High: number;
       week52Low: number;
       marketCap: number;
@@ -595,6 +597,7 @@ export async function fetchQuoteSnapshot(symbol: string): Promise<
     volume: result.data.volume,
     high: result.data.high,
     low: result.data.low,
+    previousClose: result.data.previousClose,
     week52High: result.data.week52High,
     week52Low: result.data.week52Low,
     marketCap: result.data.marketCap,
