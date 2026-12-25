@@ -425,7 +425,7 @@ describe("MarketChart chart behavior", () => {
     expect(tooltip?.className).toContain("absolute");
     expect(tooltip?.className).toContain("pointer-events-none");
     expect(tooltip?.className).toContain("tabular-nums");
-    expect(tooltip?.textContent).toContain("2026-07-16 12:15");
+    expect(tooltip?.textContent).toContain("2026-07-16 12:15 UTC");
     expect(tooltip?.textContent).toContain("O 190.00");
     expect(tooltip?.textContent).toContain("H 192.00");
     expect(tooltip?.textContent).toContain("L 189.00");

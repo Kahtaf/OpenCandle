@@ -139,7 +139,8 @@ function formatAriaValue(value) {
 
 function formatTime(time, intraday) {
   const iso = new Date(Number(time) * 1000).toISOString();
-  return intraday ? `${iso.slice(0, 10)} ${iso.slice(11, 16)}` : iso.slice(0, 10);
+  // The time axis is in UTC too, so the zone has to be named.
+  return intraday ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : iso.slice(0, 10);
 }
 
 function isIntraday(bars) {
