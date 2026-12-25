@@ -6,9 +6,15 @@ import { useRuntimeTransport } from "../../runtime/runtime-transport-context.js"
 // One schedule form for both callers: the Reports slide-over and the
 // Notifications & automation settings section. Both dispatch the same
 // `daily_watchlist_report` configure action.
-export function ReportScheduleForm({ disabled, invokeTool, onSaved }) {
+//
+// `savedSchedule` is the saved template, null when none is saved, or undefined
+// while that is not known. Then the time stays blank, so saving cannot move a
+// schedule the form has not shown.
+export function ReportScheduleForm({ savedSchedule, disabled, invokeTool, onSaved }) {
   const reportTimeId = useId();
-  const [localTime, setLocalTime] = useState("08:00");
+  const [chosenTime, setChosenTime] = useState(null);
+  const savedTime = savedSchedule === null ? "08:00" : (savedSchedule?.localTime ?? "");
+  const localTime = chosenTime ?? savedTime;
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The hosted runtime has no scheduler, and hosted state does not sync to a
   // local install, so the web app offers no schedule controls at all: saving
@@ -30,6 +36,7 @@ export function ReportScheduleForm({ disabled, invokeTool, onSaved }) {
       className="space-y-3"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (!localTime) return;
         const saved = await invokeTool("daily_watchlist_report", {
           action: "configure",
           timezone,
@@ -42,6 +49,11 @@ export function ReportScheduleForm({ disabled, invokeTool, onSaved }) {
         The morning report runs daily while OpenCandle is open. Times use your timezone ({timezone}
         ).
       </p>
+      {savedSchedule && savedSchedule.timezone !== timezone ? (
+        <p className="text-sm text-muted-foreground">
+          {`Saved as ${savedSchedule.localTime} ${savedSchedule.timezone}. Saving moves it to your timezone.`}
+        </p>
+      ) : null}
       <label
         htmlFor={reportTimeId}
         className="grid gap-1 text-xs font-medium text-muted-foreground"
@@ -53,7 +65,7 @@ export function ReportScheduleForm({ disabled, invokeTool, onSaved }) {
           value={localTime}
           disabled={disabled}
           required
-          onChange={(event) => setLocalTime(event.target.value)}
+          onChange={(event) => setChosenTime(event.target.value)}
         />
       </label>
       <Button type="submit" variant="brand" size="sm" disabled={disabled || !localTime}>

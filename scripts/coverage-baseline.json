@@ -377,7 +377,7 @@
         "gui/web/src/features/catalog/form-primitives.jsx": [0, 125, 0, 54, 0, 156, 0, 148],
         "gui/web/src/features/catalog/schema-form.js": [57, 60, 16, 16, 94, 110, 66, 69],
         "gui/web/src/features/catalog/tool-form-overrides.js": [2, 2, 0, 0, 0, 0, 2, 2],
-        "gui/web/src/features/catalog/workflow-schemas.js": [1, 27, 0, 9, 0, 63, 1, 37],
+        "gui/web/src/features/catalog/workflow-schemas.js": [13, 27, 5, 9, 16, 61, 14, 38],
         "gui/web/src/features/chat/ChatPanel.jsx": [236, 346, 53, 85, 235, 384, 260, 395],
         "gui/web/src/features/chat/attach-menu.jsx": [12, 29, 8, 14, 11, 17, 14, 31],
         "gui/web/src/features/chat/attachments.js": [45, 53, 12, 18, 41, 69, 51, 65],
@@ -416,10 +416,10 @@
         "gui/web/src/features/layout/AppShellChrome.jsx": [5, 6, 3, 4, 2, 2, 6, 7],
         "gui/web/src/features/market-state/AlertsPage.jsx": [23, 31, 12, 19, 38, 49, 25, 33],
         "gui/web/src/features/market-state/MarketStatePage.jsx": [
-          262, 455, 60, 119, 363, 590, 279, 510
+          292, 457, 70, 119, 375, 585, 312, 512
         ],
         "gui/web/src/features/market-state/PortfolioPage.jsx": [73, 97, 40, 56, 140, 167, 81, 110],
-        "gui/web/src/features/market-state/ReportsPage.jsx": [10, 12, 4, 7, 26, 39, 11, 14],
+        "gui/web/src/features/market-state/ReportsPage.jsx": [10, 12, 4, 6, 24, 36, 11, 13],
         "gui/web/src/features/market-state/WatchlistPage.jsx": [70, 114, 36, 62, 109, 171, 79, 136],
         "gui/web/src/features/market-state/alert-view-model.js": [
           160, 168, 39, 41, 252, 327, 190, 204
