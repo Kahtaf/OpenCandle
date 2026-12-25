@@ -1109,6 +1109,37 @@ describe("route()", () => {
     expect(result.slots.symbols?.source).toBe("user");
   });
 
+  it("does not find a short ticker inside ordinary words of the user text", async () => {
+    const compare = (text: string, symbols: string[], priorTurns: typeof BASE_INPUT.priorTurns) =>
+      route(
+        { ...BASE_INPUT, text, priorTurns },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "compare_assets",
+            entities: { symbols },
+            slots: { symbols: { value: symbols, source: "user", confidence: "high" } },
+            preference_updates: [],
+            missing_required: [],
+            tool_bundles: [],
+            diagnostics: [],
+            reasoning: "",
+          }),
+        ),
+      );
+
+    const ordered = await compare("What about comparing KO and T?", ["KO", "T"], []);
+    expect(ordered.entities.symbols).toEqual(["KO", "T"]);
+
+    const carried = await compare(
+      "What if I don't pick it over KO?",
+      ["T", "KO"],
+      [{ role: "user", text: "Analyze T" }],
+    );
+    expect(carried.slots.symbols?.value).toEqual(["KO", "T"]);
+    expect(carried.slots.symbols?.source).toBe("prior_context");
+  });
+
   it("labels synced compare symbol slots prior_context when merged symbols are absent from the text", async () => {
     const result = await route(
       {

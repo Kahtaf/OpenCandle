@@ -1543,7 +1543,8 @@ function orderSymbolsByText(text: string, symbols: string[]): string[] {
 
 function symbolPosition(text: string, symbol: string): number {
   const escaped = escapeRegExp(symbol);
-  const match = new RegExp(`\\$?${escaped}\\b`, "i").exec(text);
+  // No match inside a word: "T" is not in "What" or "don't".
+  const match = new RegExp(`(?<![A-Za-z0-9'’])\\$?${escaped}(?![A-Za-z0-9])`, "i").exec(text);
   return match?.index ?? Number.MAX_SAFE_INTEGER;
 }
 
