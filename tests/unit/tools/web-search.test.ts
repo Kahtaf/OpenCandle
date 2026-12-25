@@ -19,6 +19,7 @@ vi.mock("../../../src/onboarding/providers.js", async (importOriginal) => {
 });
 
 import { hasCredential } from "../../../src/onboarding/providers.js";
+import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
 import { webSearchTool } from "../../../src/tools/sentiment/web-search.js";
 
@@ -71,6 +72,16 @@ describe("search_web tool", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("offers key setup when the search fails on a rejected key", async () => {
+    mockedSearchWeb.mockRejectedValue(new ProviderCredentialError("brave", "stale", 401));
+
+    const result = await webSearchTool.execute("t", { query: "AAPL" });
+
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining("[OPENCANDLE_CREDENTIAL_REQUIRED provider=brave reason=stale"),
+    });
   });
 
   it("has correct tool metadata", () => {

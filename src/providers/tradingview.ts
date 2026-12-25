@@ -84,9 +84,10 @@ export interface TradingViewQuote {
   tvSymbol: string;
   symbol: string;
   price: number;
-  change: number;
-  changePercent: number;
-  volume: number;
+  /** The scanner omits these for some listings; null is unknown, not flat. */
+  change: number | null;
+  changePercent: number | null;
+  volume: number | null;
   exchange?: string;
   market?: string;
   name?: string;
@@ -286,16 +287,14 @@ function decodeScannerRows(
 function rowToQuote(requestedSymbol: string, row: DecodedRow): TradingViewQuote | undefined {
   const price = numberValue(row.values.close);
   if (price === undefined) return undefined;
-  const changePercent = numberValue(row.values.change) ?? 0;
-  const changeAbs = numberValue(row.values.change_abs) ?? 0;
   return {
     requestedSymbol,
     tvSymbol: row.tvSymbol,
     symbol: row.symbol,
     price,
-    change: changeAbs,
-    changePercent,
-    volume: numberValue(row.values.volume) ?? 0,
+    change: numberValue(row.values.change_abs) ?? null,
+    changePercent: numberValue(row.values.change) ?? null,
+    volume: numberValue(row.values.volume) ?? null,
     exchange: stringValue(row.values.exchange),
     market: stringValue(row.values.market),
     name: stringValue(row.values.description),

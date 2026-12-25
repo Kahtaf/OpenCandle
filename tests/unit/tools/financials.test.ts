@@ -64,6 +64,14 @@ describe("get_financials tool", () => {
     expect(result.content[0].text).toContain("Source: London Strategic Edge");
   });
 
+  it("prints a missing figure as N/A", async () => {
+    vi.mocked(getLseFinancials).mockResolvedValue([{ ...statement, grossProfit: null }]);
+
+    const result = await financialsTool.execute("call-missing", { symbol: "AAPL" });
+
+    expect(textContent(result.content[0])).toContain("| GP: N/A | OpInc: $");
+  });
+
   it("falls back to Alpha Vantage when LSE returns no statements", async () => {
     vi.mocked(getLseFinancials).mockResolvedValue([]);
 

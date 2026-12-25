@@ -99,6 +99,7 @@ describe("keywordScore", () => {
     ["tanking", "tank"],
     ["rugged", "rug"],
     ["rugpull", "rugpull"],
+    ["sellers", "sell"],
   ])("matches the bearish term in %s", (word, term) => {
     const result = keywordScore(makeRecord({ text: `everyone is ${word} today` }));
     expect(result).toMatchObject({ score: -1, bullishTerms: [], bearishTerms: [term] });

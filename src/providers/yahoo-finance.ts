@@ -161,6 +161,10 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
     const unit = normalizeCurrencyUnit(result.price.currency?.trim());
     const scale = unit?.scale ?? 1;
     const currency = unit?.currency ?? null;
+    const inMajorUnit = (value: YahooNumber | undefined) => {
+      const quoted = yahooNullableNumber(value);
+      return quoted === null ? null : quoted * scale;
+    };
     // Yahoo's EPS follows the trading currency for some cross-currency listings
     // and the reporting currency for others, so it is labelled only when they agree.
     const reportingCurrency = parseReportingCurrency(result.financialData?.financialCurrency);
@@ -171,7 +175,7 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       exchange: result.price.exchangeName ?? "",
       sector: profile?.sector ?? "",
       industry: profile?.industry ?? "",
-      marketCap: yahooNumber(result.price.marketCap) ?? 0,
+      marketCap: yahooNullableNumber(result.price.marketCap),
       pe: yahooNullableNumber(result.summaryDetail?.trailingPE),
       forwardPe: yahooNullableNumber(result.summaryDetail?.forwardPE),
       eps:
@@ -181,9 +185,9 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       beta:
         yahooNullableNumber(result.summaryDetail?.beta) ??
         yahooNullableNumber(result.defaultKeyStatistics?.beta),
-      week52High: (yahooNumber(result.summaryDetail?.fiftyTwoWeekHigh) ?? 0) * scale,
-      week52Low: (yahooNumber(result.summaryDetail?.fiftyTwoWeekLow) ?? 0) * scale,
-      avgVolume: yahooNumber(result.summaryDetail?.averageVolume) ?? 0,
+      week52High: inMajorUnit(result.summaryDetail?.fiftyTwoWeekHigh),
+      week52Low: inMajorUnit(result.summaryDetail?.fiftyTwoWeekLow),
+      avgVolume: yahooNullableNumber(result.summaryDetail?.averageVolume),
       profitMargin: yahooNullableNumber(result.financialData?.profitMargins),
       revenueGrowth: yahooNullableNumber(result.financialData?.revenueGrowth),
       currency,
@@ -605,41 +609,39 @@ function yahooFundamentalsRowToStatement(
     row.capitalExpenditure ??
     row.annualCapitalExpenditures ??
     row.capitalExpenditures;
-  const operatingCashFlow = operatingCashFlowValue ?? 0;
-  const capitalExpenditure = capitalExpenditureValue ?? 0;
   const freeCashFlow =
     row.annualFreeCashFlow ??
     row.freeCashFlow ??
-    (operatingCashFlowValue !== undefined && capitalExpenditureValue !== undefined
-      ? operatingCashFlow + capitalExpenditure
-      : 0);
+    (operatingCashFlowValue != null && capitalExpenditureValue != null
+      ? operatingCashFlowValue + capitalExpenditureValue
+      : null);
 
   return {
     fiscalDate,
-    revenue: row.annualTotalRevenue ?? row.totalRevenue ?? 0,
-    grossProfit: row.annualGrossProfit ?? row.grossProfit ?? 0,
-    operatingIncome: row.annualOperatingIncome ?? row.operatingIncome ?? 0,
+    revenue: row.annualTotalRevenue ?? row.totalRevenue ?? null,
+    grossProfit: row.annualGrossProfit ?? row.grossProfit ?? null,
+    operatingIncome: row.annualOperatingIncome ?? row.operatingIncome ?? null,
     netIncome:
       row.annualNetIncome ??
       row.netIncome ??
       row.annualNetIncomeCommonStockholders ??
       row.netIncomeCommonStockholders ??
-      0,
-    eps: row.annualDilutedEPS ?? row.dilutedEPS ?? row.annualBasicEPS ?? row.basicEPS ?? 0,
-    totalAssets: row.annualTotalAssets ?? row.totalAssets ?? 0,
+      null,
+    eps: row.annualDilutedEPS ?? row.dilutedEPS ?? row.annualBasicEPS ?? row.basicEPS ?? null,
+    totalAssets: row.annualTotalAssets ?? row.totalAssets ?? null,
     totalLiabilities:
       row.annualTotalLiabilitiesNetMinorityInterest ??
       row.totalLiabilitiesNetMinorityInterest ??
       row.annualTotalLiabilities ??
       row.totalLiabilities ??
-      0,
+      null,
     totalEquity:
       row.annualStockholdersEquity ??
       row.stockholdersEquity ??
       row.annualCommonStockEquity ??
       row.commonStockEquity ??
-      0,
-    operatingCashFlow,
+      null,
+    operatingCashFlow: operatingCashFlowValue ?? null,
     freeCashFlow,
     totalDebt: row.annualTotalDebt ?? row.totalDebt,
     cashAndEquivalents: row.annualCashAndCashEquivalents ?? row.cashAndCashEquivalents,
@@ -1130,11 +1132,13 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
     try {
       const fallbackData = await fetchOptionsViaYahooFinance2(symbol, expiration);
       if (fallbackData) {
-        const chain = parseOptionsResponse(fallbackData);
+        const chain = parseOptionsResponse(symbol, fallbackData);
         cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
         return chain;
       }
     } catch (error) {
+      // The fallback did answer; this is about the symbol, not a failed fetch.
+      if (error instanceof InvalidSymbolError || error instanceof SymbolDataError) throw error;
       browserError = error;
     }
     // All fetches failed — try stale cache before giving up
@@ -1158,7 +1162,7 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
   }
 
   const data: YahooOptionsResponse = await res.json();
-  const chain = parseOptionsResponse(data);
+  const chain = parseOptionsResponse(symbol, data);
   cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
   return chain;
 }
@@ -1316,14 +1320,16 @@ function buildOptionsQuoteStatus(
   };
 }
 
-function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
+function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): OptionsChain {
   if (data.optionChain.error) {
     throw new Error(`Yahoo Finance options: ${JSON.stringify(data.optionChain.error)}`);
   }
 
-  const result = data.optionChain.result[0];
+  const result: YahooOptionsResponse["optionChain"]["result"][number] | undefined =
+    data.optionChain.result[0];
+  if (!result) throw new SymbolDataError(symbol, "yahoo", "no options listed");
   const quote = result.quote;
-  const opts = result.options[0];
+  const opts: (typeof result.options)[number] | undefined = result.options[0];
   const units = resolveOptionsUnits(quote.currency, [
     ...(opts?.calls ?? []),
     ...(opts?.puts ?? []),
@@ -1332,6 +1338,7 @@ function parseOptionsResponse(data: YahooOptionsResponse): OptionsChain {
   if (!opts && underlyingPrice === 0) {
     throw new InvalidSymbolError(result.underlyingSymbol, "yahoo");
   }
+  if (!opts) throw new SymbolDataError(symbol, "yahoo", "no options listed");
   const riskFreeRate = 0.05;
 
   const expirationTs = opts.expirationDate;

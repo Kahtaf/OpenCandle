@@ -131,7 +131,8 @@ function marketToQuotes(market: GammaMarket, event?: GammaEvent): PredictionMark
 
   return outcomes.flatMap((outcome, index) => {
     const probability = prices[index];
-    if (probability === undefined || probability < 0 || probability > 1) return [];
+    if (outcome === undefined || probability === undefined || probability < 0 || probability > 1)
+      return [];
     return [
       {
         source: "polymarket" as const,
@@ -176,12 +177,9 @@ function normalizeLimit(limit: number): number {
   return Math.min(50, Math.max(1, Math.floor(limit)));
 }
 
-function parseStringArray(value: unknown): string[] {
-  const parsed = parseJsonArray(value);
-  return parsed.flatMap((item) => {
-    const text = stringValue(item);
-    return text ? [text] : [];
-  });
+/** Outcomes and prices pair by index, so an unusable outcome keeps its slot. */
+function parseStringArray(value: unknown): Array<string | undefined> {
+  return parseJsonArray(value).map((item) => stringValue(item));
 }
 
 function parseNumberArray(value: unknown): Array<number | undefined> {
