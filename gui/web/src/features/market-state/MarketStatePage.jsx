@@ -865,15 +865,18 @@ export function HoldingForm({ disabled, lot, onSubmit, navigate }) {
         selectedSymbol: resolvedSymbol,
         selectedQuote,
       });
+      // Read before the ref moves on: the state updater can run on the next
+      // render, when the ref already holds the new defaults.
+      const previousAutofill = previousAutofillRef.current;
+      previousAutofillRef.current = defaults;
       setValues((current) =>
         getHoldingAutofillValues({
           selectedSymbol: resolvedSymbol,
           currentValues: current,
-          previousAutofill: previousAutofillRef.current,
+          previousAutofill,
           selectedQuote,
         }),
       );
-      previousAutofillRef.current = defaults;
     };
 
     applyAutofill(null);
@@ -1028,15 +1031,17 @@ export function getHoldingAutofillValues({
     currency: String(currentValues?.currency ?? ""),
   };
   const defaults = getHoldingAutofillDefaults({ selectedSymbol, selectedQuote });
-  const replaceableValue = (field) =>
-    current[field] === "" || current[field] === String(previousAutofill?.[field] ?? "");
+  // An auto-filled value leaves with the symbol it came from, even when the new
+  // symbol has no value to put in its place. A typed value is kept.
+  const nextValue = (field) =>
+    current[field] === "" || current[field] === String(previousAutofill?.[field] ?? "")
+      ? defaults[field]
+      : current[field];
 
   return {
-    shares: defaults.shares && replaceableValue("shares") ? defaults.shares : current.shares,
-    avg_cost:
-      defaults.avg_cost && replaceableValue("avg_cost") ? defaults.avg_cost : current.avg_cost,
-    currency:
-      defaults.currency && replaceableValue("currency") ? defaults.currency : current.currency,
+    shares: nextValue("shares"),
+    avg_cost: nextValue("avg_cost"),
+    currency: nextValue("currency"),
   };
 }
 
