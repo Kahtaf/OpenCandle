@@ -232,6 +232,7 @@ export async function startTuiSessionCoordinatorServer(
       return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      sendNewEntries();
       writeSse(res, { type: "run.failed", runId, sessionId, error: { message }, seq });
       return false;
     } finally {

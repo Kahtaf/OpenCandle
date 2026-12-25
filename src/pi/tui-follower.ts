@@ -45,7 +45,16 @@ export async function runFollowerLoop(
       if (prompt === "/exit" || prompt === "/quit") break;
       // The owner streams this run's messages; polling them too would print them twice.
       follower.pause();
-      if (await forwardTuiPrompt(lock, sessionManager.getSessionId(), prompt)) follower.markSeen();
+      try {
+        const streamed = await forwardTuiPrompt(lock, sessionManager.getSessionId(), prompt);
+        if (streamed) follower.markSeen();
+      } catch {
+        console.error(
+          "Lost the connection to the active OpenCandle window. Start OpenCandle again to continue this session.",
+        );
+        process.exitCode = 1;
+        break;
+      }
       follower.resume();
     }
   } finally {

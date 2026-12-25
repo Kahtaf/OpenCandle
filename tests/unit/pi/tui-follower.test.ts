@@ -90,6 +90,27 @@ describe("follower terminal", () => {
     expect(outputDuringRun).toContain("Checking the quote.");
     expect(output).not.toContain("earlier answer");
   });
+
+  it("explains a lost connection and closes when the owning window is gone", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const owner = savedSession();
+    const server = await startTuiSessionCoordinatorServer({
+      getSession: () => ({}) as never,
+      getSessionManager: () => owner,
+      getModelUnavailableMessage: () => null,
+    });
+    await server.close();
+    const input = typed("price of gold?", "still there?");
+
+    await runFollowerLoop(input, lockFor(server.endpoint, server.secret), owner, dir);
+
+    expect(error).toHaveBeenCalledWith(
+      "Lost the connection to the active OpenCandle window. Start OpenCandle again to continue this session.",
+    );
+    expect(input.question).toHaveBeenCalledTimes(1);
+    expect(input.close).toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
 });
 
 function assistant(text: string) {
