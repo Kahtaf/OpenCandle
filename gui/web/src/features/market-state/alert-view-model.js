@@ -36,7 +36,6 @@ export function buildAlertSentenceRows(
       status: rowStatusLabel(tone, rule, nowMs),
       explanation: explanationLine(rule, enabled, tone, nowMs, currency),
       tone,
-      retriggerMode: rule.retriggerMode ?? "recurring",
       cadence: rule.retriggerMode === "once" ? "Once" : "Repeats",
       enabled,
       rule,

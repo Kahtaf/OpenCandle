@@ -1,29 +1,25 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ListTabs } from "../../../gui/web/src/components/ui/list-header.jsx";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { AlertsPage } from "../../../gui/web/src/features/market-state/AlertsPage.jsx";
 import {
   AlertCreateForm,
   alertConditionFormFields,
-  alertInstrumentArgs,
   alertThresholdFromLink,
   ContextPanel,
-  clampComboboxActiveIndex,
   getHoldingAutofillValues,
   HoldingForm,
-  holdingInstrumentArgs,
+  instrumentArgs,
   invokeMarketStateMutation,
   isAlertDraftValid,
   MarketStatePage,
-  nextComboboxActiveIndex,
-  nextStateTabIndex,
   normalizeExactHostedSymbol,
   PendingSubmitButton,
   PortfolioCreateForm,
   PortfolioCurrencyForm,
   PortfolioRenameForm,
-  StateTabs,
   SymbolActionPanel,
   SymbolSearchInput,
   WatchlistRenameForm,
@@ -803,7 +799,7 @@ describe("MarketStatePage rendering", () => {
       React.createElement(
         TooltipProvider,
         null,
-        React.createElement(StateTabs, {
+        React.createElement(ListTabs, {
           items: [
             { id: 1, name: "MAG7" },
             { id: 2, name: "ETFs" },
@@ -831,7 +827,7 @@ describe("MarketStatePage rendering", () => {
 
   it("keeps a single watchlist tab with its count and hover-revealed rename", () => {
     const html = renderToStaticMarkup(
-      React.createElement(StateTabs, {
+      React.createElement(ListTabs, {
         items: [{ id: 1, name: "Default" }],
         activeItem: { id: 1, name: "Default" },
         counts: new Map([[1, 1]]),
@@ -847,15 +843,6 @@ describe("MarketStatePage rendering", () => {
     expect(html).toContain(">1</span>");
     expect(html).toContain('data-slot="list-tab-rename"');
     expect(html).toContain('aria-label="Rename watchlist Default"');
-  });
-
-  it("moves StateTabs with arrow keys using roving tabindex", () => {
-    expect(nextStateTabIndex(0, 3, "ArrowRight")).toBe(1);
-    expect(nextStateTabIndex(2, 3, "ArrowRight")).toBe(0);
-    expect(nextStateTabIndex(0, 3, "ArrowLeft")).toBe(2);
-    expect(nextStateTabIndex(1, 3, "Home")).toBe(0);
-    expect(nextStateTabIndex(1, 3, "End")).toBe(2);
-    expect(nextStateTabIndex(1, 3, "Enter")).toBe(1);
   });
 
   it("autofills new holding quantity, average cost, and currency from selected quote data", () => {
@@ -1424,17 +1411,6 @@ describe("MarketStatePage rendering", () => {
     expect(html).toContain("aria-controls=");
   });
 
-  it("derives combobox active index without prop-change state syncing", () => {
-    expect(clampComboboxActiveIndex(3, 2)).toBe(1);
-    expect(clampComboboxActiveIndex(-1, 2)).toBe(-1);
-    expect(clampComboboxActiveIndex(0, 0)).toBe(-1);
-
-    expect(nextComboboxActiveIndex(-1, 3, "next")).toBe(0);
-    expect(nextComboboxActiveIndex(2, 3, "next")).toBe(0);
-    expect(nextComboboxActiveIndex(-1, 3, "previous")).toBe(2);
-    expect(nextComboboxActiveIndex(0, 3, "previous")).toBe(2);
-  });
-
   it("accepts bounded exact symbols for hosted state forms when suggestions are unavailable", () => {
     expect(normalizeExactHostedSymbol(" aapl ")).toBe("AAPL");
     expect(normalizeExactHostedSymbol("BRK.B")).toBe("BRK.B");
@@ -1560,17 +1536,12 @@ describe("MarketStatePage rendering", () => {
     expect(setToast).toHaveBeenCalledWith("Choose a listing.", { destructive: true });
   });
 
-  it("propagates the hosted exact-symbol verification state from alert forms", async () => {
-    expect(alertInstrumentArgs("AAPL", true)).toEqual({
+  it("propagates the hosted exact-symbol verification state from the holding, alert and watchlist forms", async () => {
+    expect(instrumentArgs("AAPL", true)).toEqual({
       symbol: "AAPL",
       unverified_exact_symbol: true,
     });
-    expect(alertInstrumentArgs("AAPL", false)).toEqual({ symbol: "AAPL" });
-    expect(holdingInstrumentArgs("AAPL", true)).toEqual({
-      symbol: "AAPL",
-      unverified_exact_symbol: true,
-    });
-    expect(holdingInstrumentArgs("AAPL", false)).toEqual({ symbol: "AAPL" });
+    expect(instrumentArgs("AAPL", false)).toEqual({ symbol: "AAPL" });
   });
 
   it("unwraps an acknowledged tool result before handling semantic validation", async () => {
