@@ -1,4 +1,4 @@
-import { BEARISH_TERMS, BULLISH_TERMS } from "./keywords.js";
+import { BEARISH_TERMS, BULLISH_TERMS, matchTerms } from "./keywords.js";
 import type { SentinelRecord } from "./types.js";
 
 const TICKER_REGEX = /\$([A-Z]{1,5})\b/g;
@@ -12,36 +12,17 @@ interface ScoreResult {
 }
 
 export function keywordScore(record: SentinelRecord): ScoreResult {
-  const lower = record.text.toLowerCase();
   const engagement = 1 + (record.engagement.score ?? 0);
 
-  let bullishWeight = 0;
-  let bearishWeight = 0;
-  let bullishCount = 0;
-  let bearishCount = 0;
-  const bullishTerms: string[] = [];
-  const bearishTerms: string[] = [];
-
-  for (const term of BULLISH_TERMS) {
-    if (lower.includes(term)) {
-      bullishCount++;
-      bullishWeight += engagement;
-      bullishTerms.push(term);
-    }
-  }
-
-  for (const term of BEARISH_TERMS) {
-    if (lower.includes(term)) {
-      bearishCount++;
-      bearishWeight += engagement;
-      bearishTerms.push(term);
-    }
-  }
+  const bullishTerms: string[] = matchTerms(record.text, BULLISH_TERMS);
+  const bearishTerms: string[] = matchTerms(record.text, BEARISH_TERMS);
+  const bullishWeight = bullishTerms.length * engagement;
+  const bearishWeight = bearishTerms.length * engagement;
 
   const totalWeight = bullishWeight + bearishWeight;
   const score = totalWeight === 0 ? 0 : (bullishWeight - bearishWeight) / totalWeight;
 
-  const totalMatches = bullishCount + bearishCount;
+  const totalMatches = bullishTerms.length + bearishTerms.length;
   let confidence = 0;
   if (totalMatches > 0) {
     // Base confidence from keyword matches

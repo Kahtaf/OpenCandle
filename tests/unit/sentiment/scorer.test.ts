@@ -59,6 +59,51 @@ describe("keywordScore", () => {
     expect(tweetResult.confidence).toBeLessThan(redditResult.confidence);
   });
 
+  it.each([
+    "Pfizer's new drug wins approval",
+    "Subscription revenue tripled",
+    "FDA reviews new drug description",
+    "The company belongs to an index and will report shortly",
+    "Existing holders of the stripe business",
+  ])("does not read a sentiment term inside an ordinary word: %s", (text) => {
+    expect(keywordScore(makeRecord({ text }))).toMatchObject({
+      score: 0,
+      confidence: 0,
+      bullishTerms: [],
+      bearishTerms: [],
+    });
+  });
+
+  it.each([
+    ["mooning", "moon"],
+    ["Buying.", "buy"],
+    ["breakouts", "breakout"],
+    ["accumulating", "accumulate"],
+    ["#squeeze", "squeeze"],
+    ["squeezed", "squeeze"],
+    ["ripping", "rip"],
+    ["longs", "long"],
+  ])("matches the bullish term in %s", (word, term) => {
+    const result = keywordScore(makeRecord({ text: `everyone is ${word} today` }));
+    expect(result).toMatchObject({ score: 1, bullishTerms: [term], bearishTerms: [] });
+  });
+
+  it.each([
+    ["crashes", "crash"],
+    ["selling", "sell"],
+    ["sell-off", "sell"],
+    ["selloff", "selloff"],
+    ["dumped", "dump"],
+    ["shorting", "short"],
+    ["exited", "exit"],
+    ["tanking", "tank"],
+    ["rugged", "rug"],
+    ["rugpull", "rugpull"],
+  ])("matches the bearish term in %s", (word, term) => {
+    const result = keywordScore(makeRecord({ text: `everyone is ${word} today` }));
+    expect(result).toMatchObject({ score: -1, bullishTerms: [], bearishTerms: [term] });
+  });
+
   it("extracts tickers from text", () => {
     const rec = makeRecord({ text: "$AAPL is mooning, also watching $TSLA" });
     const result = keywordScore(rec);
