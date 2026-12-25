@@ -1062,7 +1062,13 @@ export function SymbolSearchInput({
   const inputId = useId();
   const listboxId = useId();
   const searchRef = useRef(null);
-  const { candidates, setCandidates, activeIndex, setActiveIndex } = useInstrumentSearch({
+  const {
+    candidates,
+    setCandidates,
+    activeIndex,
+    setActiveIndex,
+    error: searchError,
+  } = useInstrumentSearch({
     query,
     enabled: query.trim().length >= 2 && !selected,
     minLength: 2,
@@ -1085,83 +1091,90 @@ export function SymbolSearchInput({
   };
 
   return (
-    <div ref={searchRef} className="relative">
-      <label className="sr-only" htmlFor={inputId}>
-        Search ticker or company
-      </label>
-      <Search
-        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        aria-hidden="true"
-      />
-      <Input
-        id={inputId}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={visibleCandidates.length > 0}
-        aria-controls={listboxId}
-        aria-activedescendant={activeOptionId}
-        className="pl-9"
-        placeholder="Search ticker or company"
-        value={query}
-        disabled={disabled}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            if (visibleCandidates.length === 0) return;
-            setActiveIndex((index) =>
-              nextInstrumentActiveIndex(index, visibleCandidates.length, "next"),
-            );
-          } else if (event.key === "ArrowUp") {
-            event.preventDefault();
-            if (visibleCandidates.length === 0) return;
-            setActiveIndex((index) =>
-              nextInstrumentActiveIndex(index, visibleCandidates.length, "previous"),
-            );
-          } else if (event.key === "Enter") {
-            if (activeCandidate) {
+    <>
+      <div ref={searchRef} className="relative">
+        <label className="sr-only" htmlFor={inputId}>
+          Search ticker or company
+        </label>
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          id={inputId}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={visibleCandidates.length > 0}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
+          className="pl-9"
+          placeholder="Search ticker or company"
+          value={query}
+          disabled={disabled}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") {
               event.preventDefault();
-              selectCandidate(activeCandidate);
-              return;
-            }
-            const exactSymbol =
-              transport.kind === "hosted" ? normalizeExactHostedSymbol(query) : "";
-            if (exactSymbol) {
+              if (visibleCandidates.length === 0) return;
+              setActiveIndex((index) =>
+                nextInstrumentActiveIndex(index, visibleCandidates.length, "next"),
+              );
+            } else if (event.key === "ArrowUp") {
               event.preventDefault();
-              onSelectedChange(exactSymbol);
-              onSelectionVerificationChange?.(false);
-              onQueryChange(exactSymbol);
+              if (visibleCandidates.length === 0) return;
+              setActiveIndex((index) =>
+                nextInstrumentActiveIndex(index, visibleCandidates.length, "previous"),
+              );
+            } else if (event.key === "Enter") {
+              if (activeCandidate) {
+                event.preventDefault();
+                selectCandidate(activeCandidate);
+                return;
+              }
+              const exactSymbol =
+                transport.kind === "hosted" ? normalizeExactHostedSymbol(query) : "";
+              if (exactSymbol) {
+                event.preventDefault();
+                onSelectedChange(exactSymbol);
+                onSelectionVerificationChange?.(false);
+                onQueryChange(exactSymbol);
+                setCandidates([]);
+                setActiveIndex(-1);
+              }
+            } else if (event.key === "Escape" && visibleCandidates.length > 0) {
+              event.preventDefault();
               setCandidates([]);
               setActiveIndex(-1);
             }
-          } else if (event.key === "Escape" && visibleCandidates.length > 0) {
-            event.preventDefault();
+          }}
+          onChange={(event) => {
             setCandidates([]);
             setActiveIndex(-1);
-          }
-        }}
-        onChange={(event) => {
-          setCandidates([]);
-          setActiveIndex(-1);
-          onQueryChange(event.target.value);
-          onSelectedChange("");
-          onSelectionVerificationChange?.(undefined);
-        }}
-      />
-      {visibleCandidates.length ? (
-        <InstrumentSuggestionList
-          id={listboxId}
-          optionIdPrefix={listboxId}
-          candidates={visibleCandidates}
-          activeIndex={clampedActiveIndex}
-          portalAnchor={searchRef.current}
-          className="max-h-64 overflow-y-auto rounded-md border border-border bg-card shadow-subtle-md"
-          rowClassName="text-xs"
-          onActiveIndexChange={setActiveIndex}
-          onSelect={selectCandidate}
-          navigate={navigate}
+            onQueryChange(event.target.value);
+            onSelectedChange("");
+            onSelectionVerificationChange?.(undefined);
+          }}
         />
+        {visibleCandidates.length ? (
+          <InstrumentSuggestionList
+            id={listboxId}
+            optionIdPrefix={listboxId}
+            candidates={visibleCandidates}
+            activeIndex={clampedActiveIndex}
+            portalAnchor={searchRef.current}
+            className="max-h-64 overflow-y-auto rounded-md border border-border bg-card shadow-subtle-md"
+            rowClassName="text-xs"
+            onActiveIndexChange={setActiveIndex}
+            onSelect={selectCandidate}
+            navigate={navigate}
+          />
+        ) : null}
+      </div>
+      {searchError ? (
+        <p role="alert" className="text-xs text-destructive">
+          Ticker search failed: {searchError}
+        </p>
       ) : null}
-    </div>
+    </>
   );
 }
 
