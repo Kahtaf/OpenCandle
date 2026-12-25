@@ -1,5 +1,6 @@
 import { Image, Newspaper, PieChart, Plus, WalletCards, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { IMAGE_MIME_TYPES } from "../../../../shared/image-attachment-limits.ts";
 import { Button } from "../../components/ui/button.jsx";
 import {
   Popover,
@@ -7,12 +8,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../components/ui/popover.jsx";
-import { attachmentLabel, attachmentsFromImageFiles, validateImageFiles } from "./attachments.js";
-import {
-  attachMenuOptions,
-  portfolioAttachmentForOption,
-  watchlistAttachmentForOption,
-} from "./watchlist-options.js";
+import { addImageFiles, attachmentLabel } from "./attachments.js";
+import { attachMenuOptions, attachmentForOption } from "./watchlist-options.js";
 
 export function AttachMenu({
   disabled,
@@ -24,7 +21,6 @@ export function AttachMenu({
   const [open, setOpen] = useState(false);
   const inputRef = useRef(null);
 
-  const imageCount = pendingAttachments.filter((attachment) => attachment.kind === "image").length;
   const {
     portfolios: portfolioOptions,
     watchlists: watchlistOptions,
@@ -34,15 +30,8 @@ export function AttachMenu({
   async function onFilesSelected(event) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    const errors = validateImageFiles(files, imageCount);
-    if (errors.length > 0) {
-      setToast?.(errors[0], { destructive: true });
-      return;
-    }
-    for (const attachment of await attachmentsFromImageFiles(files)) {
-      onAddAttachment?.(attachment);
-    }
-    setOpen(false);
+    if (await addImageFiles(files, { pendingAttachments, onAddAttachment, setToast }))
+      setOpen(false);
   }
 
   return (
@@ -64,7 +53,7 @@ export function AttachMenu({
         <input
           ref={inputRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept={[...IMAGE_MIME_TYPES].join(",")}
           multiple
           className="hidden"
           onChange={onFilesSelected}
@@ -85,7 +74,7 @@ export function AttachMenu({
               label={portfolio.name}
               unavailableReason={portfolio.unavailableReason}
               onClick={() => {
-                onAddAttachment?.(portfolioAttachmentForOption(portfolio));
+                onAddAttachment?.(attachmentForOption("portfolio", portfolio));
                 setOpen(false);
               }}
             />
@@ -100,7 +89,7 @@ export function AttachMenu({
               label={watchlist.name}
               unavailableReason={watchlist.unavailableReason}
               onClick={() => {
-                onAddAttachment?.(watchlistAttachmentForOption(watchlist));
+                onAddAttachment?.(attachmentForOption("watchlist", watchlist));
                 setOpen(false);
               }}
             />

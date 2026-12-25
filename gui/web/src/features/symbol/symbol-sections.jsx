@@ -9,7 +9,6 @@ import {
   formatMoney,
   formatNumber,
   formatPercent,
-  formatPrice,
   formatQuantity,
 } from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
@@ -109,7 +108,7 @@ export function SymbolHero({
           <div className={cn("rounded-lg px-1 py-1", flashClass)} data-slot="symbol-price-row">
             <div className="flex flex-wrap items-end gap-3">
               <span className="text-4xl font-semibold leading-none tabular-nums text-foreground sm:text-5xl">
-                {formatPrice(quote?.price, currency)}
+                {formatMoney(quote?.price, currency)}
               </span>
               {currency ? (
                 <span className="pb-0.5 text-xs font-medium text-muted-foreground">{currency}</span>
@@ -181,7 +180,7 @@ function HeroStatStrip({ descriptor, viewModel, currency, basisNote, loading }) 
       stats.push({
         key,
         label,
-        value: `${formatPrice(range.low, currency)} – ${formatPrice(range.high, currency)}`,
+        value: `${formatMoney(range.low, currency)} – ${formatMoney(range.high, currency)}`,
       });
       continue;
     }
@@ -317,7 +316,7 @@ export function KeyLevelsCard({
                 <span className="w-[86px] shrink-0 text-right text-[13px] tabular-nums text-foreground">
                   {/* A level whose currency is unknown is a number, not a
                       dollar amount. */}
-                  {formatPrice(level.value, currency)}
+                  {formatMoney(level.value, currency)}
                 </span>
                 <SignedPercent
                   value={level.distancePercent}

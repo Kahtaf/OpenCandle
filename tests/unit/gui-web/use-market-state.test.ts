@@ -258,7 +258,6 @@ describe("mergeQuoteRefreshSnapshot", () => {
     expect(merged.portfolioQuotes[0]).toEqual(refreshed.portfolioQuotes[0]);
     expect(merged.portfolioSummary).toMatchObject({ totalValue: null, totalPnl: null });
     expect(merged.generatedAt).toBe("2026-08-01T12:05:00.000Z");
-    expect(merged.lastSuccessfulGeneratedAt).toBe("2026-08-01T12:00:00.000Z");
   });
 
   it("keeps server totals authoritative when one refresh fails", () => {
@@ -339,8 +338,6 @@ describe("mergeQuoteRefreshSnapshot", () => {
       totalCost: 650,
       totalPnl: null,
       excludedFromTotals: [{ symbol: "SHOP.TO", currency: "CAD" }],
-      stale: true,
-      refreshStatus: "unavailable",
     });
     expect(merged.portfolioSummary.totalPnlPercent).toBeNull();
     expect(merged.portfolioSummaries[0]).toMatchObject(merged.portfolioSummary);

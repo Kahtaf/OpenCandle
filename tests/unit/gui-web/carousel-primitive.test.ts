@@ -116,11 +116,9 @@ describe("Carousel primitive", () => {
     render(
       React.createElement(
         Carousel,
-        null,
+        { itemNoun: "Step" },
         slides(["Alpha slide", "Beta slide", "Gamma slide"]),
-        React.createElement(CarouselDots, {
-          getItemLabel: (index: number, count: number) => `Go to step ${index + 1} of ${count}`,
-        }),
+        React.createElement(CarouselDots),
       ),
     );
 

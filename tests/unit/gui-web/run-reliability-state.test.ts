@@ -185,6 +185,7 @@ describe("connection recovery", () => {
       };
       const host = {
         getRole: () => "writer",
+        getModelSetup: () => ({ requirement: "ready", providers: [], availableModels: [] }),
         request: async () =>
           new Promise<Record<string, unknown>>((resolve) => {
             completeBoot = resolve;
@@ -251,6 +252,7 @@ describe("connection recovery", () => {
       };
       const host = {
         getRole: () => "writer",
+        getModelSetup: () => ({ requirement: "ready", providers: [], availableModels: [] }),
         request: async (_operation: string, payload: { action: string }) => {
           if (payload.action !== "bootstrap") return {};
           if (!holdRefresh) return bootstrap;

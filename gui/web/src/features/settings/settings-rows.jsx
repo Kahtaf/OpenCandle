@@ -2,9 +2,9 @@ import { cn } from "../../lib/utils.js";
 
 // Settings card and row grammar: a titled card holding flat rows of
 // label, one line of description, and a right aligned control or status.
-export function SettingsCard({ title, description, children, className }) {
+export function SettingsCard({ title, description, children }) {
   return (
-    <section className={cn("rounded-lg border border-border bg-card", className)}>
+    <section className="rounded-lg border border-border bg-card">
       {title ? (
         <header className="border-b border-border px-4 py-3">
           <h3 className="m-0 text-sm font-semibold text-foreground">{title}</h3>
@@ -18,14 +18,11 @@ export function SettingsCard({ title, description, children, className }) {
   );
 }
 
-export function SettingsRow({ label, description, control, tone = "default", className }) {
+export function SettingsRow({ label, description, control, tone = "default" }) {
   return (
     <div
       data-slot="settings-row"
-      className={cn(
-        "flex flex-col gap-2 border-b border-border px-4 py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4",
-        className,
-      )}
+      className="flex flex-col gap-2 border-b border-border px-4 py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
     >
       <div className="min-w-0">
         <p
@@ -45,8 +42,8 @@ export function SettingsRow({ label, description, control, tone = "default", cla
   );
 }
 
-export function SettingsBody({ children, className }) {
-  return <div className={cn("px-4 py-3", className)}>{children}</div>;
+export function SettingsBody({ children }) {
+  return <div className="px-4 py-3">{children}</div>;
 }
 
 export function SettingsNote({ children }) {

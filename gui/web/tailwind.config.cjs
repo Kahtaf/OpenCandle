@@ -18,11 +18,6 @@ module.exports = {
   darkMode: ["class"],
   content: ["./index.html", "./src/**/*.{js,jsx,ts,tsx}", "../../packages/ui/src/**/*.{js,jsx}"],
   theme: {
-    container: {
-      center: true,
-      padding: "2rem",
-      screens: { "2xl": "1400px" },
-    },
     screens: {
       sm: "520px",
       md: "820px",
@@ -33,40 +28,22 @@ module.exports = {
     extend: {
       colors: {
         border: withAlpha("--tw-border"),
-        soft: withAlpha("--tw-soft"),
         hard: withAlpha("--tw-hard"),
-        input: withAlpha("--tw-input"),
         ring: withAlpha("--tw-ring"),
         background: withAlpha("--tw-background"),
         foreground: withAlpha("--tw-foreground"),
-        secondary: {
-          DEFAULT: withAlpha("--tw-secondary"),
-          foreground: withAlpha("--tw-secondary-foreground"),
-        },
+        secondary: withAlpha("--tw-secondary"),
         brand: {
           DEFAULT: withAlpha("--tw-brand"),
           foreground: withAlpha("--tw-brand-foreground"),
         },
-        tertiary: {
-          DEFAULT: withAlpha("--tw-tertiary"),
-          foreground: withAlpha("--tw-tertiary-foreground"),
-        },
+        tertiary: withAlpha("--tw-tertiary"),
         muted: {
           DEFAULT: withAlpha("--tw-muted"),
           foreground: withAlpha("--tw-muted-foreground"),
         },
-        accent: {
-          DEFAULT: withAlpha("--tw-accent"),
-          foreground: withAlpha("--tw-accent-foreground"),
-        },
-        primary: {
-          DEFAULT: withAlpha("--tw-primary"),
-          foreground: withAlpha("--tw-primary-foreground"),
-        },
-        popover: {
-          DEFAULT: withAlpha("--tw-popover"),
-          foreground: withAlpha("--tw-popover-foreground"),
-        },
+        primary: withAlpha("--tw-primary"),
+        popover: withAlpha("--tw-popover"),
         card: {
           DEFAULT: withAlpha("--tw-card"),
           foreground: withAlpha("--tw-card-foreground"),
@@ -88,12 +65,10 @@ module.exports = {
         lg: "var(--radius)",
         xl: "calc(var(--radius) + 4px)",
         "2xl": "calc(var(--radius) + 8px)",
-        "3xl": "calc(var(--radius) + 16px)",
       },
       fontFamily: {
         sans: sansStack,
         mono: monoStack,
-        display: sansStack,
       },
       fontSize: {
         xs: ["0.75rem", { lineHeight: "1rem", letterSpacing: "0em" }],
@@ -118,22 +93,7 @@ module.exports = {
         "subtle-sm": "var(--shadow-subtle-sm)",
         "subtle-md": "var(--shadow-subtle-md)",
       },
-      keyframes: {
-        "fade-in-once": {
-          "0%": { opacity: 0, transform: "translateY(5px)" },
-          "100%": { opacity: 1, transform: "translateY(0)" },
-        },
-        "reveal-pop": {
-          "0%": { opacity: 0, transform: "scale(0.96) translateY(10px)" },
-          "70%": { opacity: 1, transform: "scale(1.01) translateY(-2px)" },
-          "100%": { opacity: 1, transform: "scale(1) translateY(0)" },
-        },
-      },
-      animation: {
-        "fade-in-once": "fade-in-once 0.28s ease-out forwards",
-        "reveal-pop": "reveal-pop 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards",
-      },
     },
   },
-  plugins: [require("@tailwindcss/typography"), require("tailwindcss-animate")],
+  plugins: [require("tailwindcss-animate")],
 };

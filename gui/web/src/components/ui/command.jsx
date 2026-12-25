@@ -87,14 +87,3 @@ export const CommandItem = forwardRef(function CommandItem({ className, ...props
     />
   );
 });
-
-export const CommandShortcut = forwardRef(function CommandShortcut({ className, ...props }, ref) {
-  return (
-    <span
-      ref={ref}
-      data-slot="command-shortcut"
-      className={cn("ml-auto text-xs tracking-widest text-muted-foreground", className)}
-      {...props}
-    />
-  );
-});

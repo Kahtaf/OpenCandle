@@ -41,28 +41,14 @@ export const ChartContainer = forwardRef(function ChartContainer(
 export const ChartTooltip = Tooltip;
 
 export const ChartTooltipContent = forwardRef(function ChartTooltipContent(
-  {
-    active,
-    payload,
-    className,
-    indicator = "dot",
-    hideLabel = false,
-    hideIndicator = false,
-    label,
-    labelFormatter,
-    formatter,
-    nameKey,
-    labelKey,
-  },
+  { active, payload, className, hideLabel = false, label, formatter },
   ref,
 ) {
   const { config } = useChart();
 
   if (!active || !payload?.length) return null;
 
-  const tooltipLabel = labelFormatter
-    ? labelFormatter(label, payload)
-    : (getConfig(payload[0], config, labelKey)?.label ?? label);
+  const tooltipLabel = getConfig(payload[0], config)?.label ?? label;
 
   return (
     <div
@@ -78,18 +64,13 @@ export const ChartTooltipContent = forwardRef(function ChartTooltipContent(
       ) : null}
       <div className="grid gap-1.5">
         {payload.map((item, index) => {
-          const itemConfig = getConfig(item, config, nameKey);
+          const itemConfig = getConfig(item, config);
           const color = item.payload?.fill ?? item.color;
           const itemName = itemConfig?.label ?? item.name ?? item.dataKey;
           const itemKey = item.dataKey ?? item.name ?? item.value;
           return (
             <div key={itemKey} className="flex items-center gap-2">
-              {!hideIndicator ? (
-                <span
-                  className={cn("shrink-0 rounded-sm", indicator === "dot" ? "h-2 w-2" : "h-3 w-1")}
-                  style={{ backgroundColor: color }}
-                />
-              ) : null}
+              <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
               <span className="text-muted-foreground">{itemName}</span>
               <span className="ml-auto font-medium tabular-nums text-foreground">
                 {formatter
@@ -104,7 +85,6 @@ export const ChartTooltipContent = forwardRef(function ChartTooltipContent(
   );
 });
 
-function getConfig(item, config, key) {
-  const configKey = key ?? item.dataKey ?? item.name;
-  return config[configKey] ?? config[item.name] ?? config[item.dataKey];
+function getConfig(item, config) {
+  return config[item.dataKey] ?? config[item.name];
 }

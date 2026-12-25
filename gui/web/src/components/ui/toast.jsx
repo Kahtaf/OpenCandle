@@ -44,19 +44,6 @@ export const Toast = forwardRef(function Toast({ className, variant, ...props },
   );
 });
 
-export const ToastAction = forwardRef(function ToastAction({ className, ...props }, ref) {
-  return (
-    <ToastPrimitives.Action
-      ref={ref}
-      className={cn(
-        "inline-flex min-h-10 shrink-0 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground transition-[background-color,border-color,color,transform,scale] duration-150 ease-out hover:bg-secondary active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50",
-        className,
-      )}
-      {...props}
-    />
-  );
-});
-
 export const ToastClose = forwardRef(function ToastClose({ className, ...props }, ref) {
   return (
     <ToastPrimitives.Close

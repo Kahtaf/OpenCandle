@@ -16,6 +16,12 @@ export function actionSurfaceRole(role, supportsSessionActions, coordination) {
   return role === "writer" ? "offline" : role;
 }
 
+export function requireSessionId(value) {
+  const sessionId = String(value ?? "").trim();
+  if (!sessionId) throw new Error("sessionId is required");
+  return sessionId;
+}
+
 export function createLoopbackRuntimeTransport(options = {}) {
   const fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
   const WebSocketImpl = options.WebSocketImpl ?? globalThis.WebSocket;
@@ -87,14 +93,12 @@ export function createLoopbackRuntimeTransport(options = {}) {
     },
 
     async loadSession(sessionId) {
-      const encoded = encodeURIComponent(String(sessionId ?? "").trim());
-      if (!encoded) throw new Error("sessionId is required");
+      const encoded = encodeURIComponent(requireSessionId(sessionId));
       return readJson(await fetchImpl(`/api/sessions/${encoded}/bootstrap`));
     },
 
     startChatRun(sessionId, body, signal) {
-      const encoded = encodeURIComponent(String(sessionId ?? "").trim());
-      if (!encoded) throw new Error("sessionId is required");
+      const encoded = encodeURIComponent(requireSessionId(sessionId));
       return fetchImpl(`/api/sessions/${encoded}/runs`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -104,8 +108,7 @@ export function createLoopbackRuntimeTransport(options = {}) {
     },
 
     cancelChatRun(sessionId, body) {
-      const encoded = encodeURIComponent(String(sessionId ?? "").trim());
-      if (!encoded) throw new Error("sessionId is required");
+      const encoded = encodeURIComponent(requireSessionId(sessionId));
       return postJson(`/api/sessions/${encoded}/run-cancel`, body);
     },
 

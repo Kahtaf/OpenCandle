@@ -151,7 +151,7 @@ describe("EntityPopover", () => {
 
     expect(html).toContain("Sandisk Corporation");
     expect(html).toContain("$1575.12");
-    expect(html).toContain("-9.71%");
+    expect(html).toContain("−9.71%");
     expect(html).toContain("Open");
     expect(html).toContain("P/E");
     expect(html).not.toContain("No cached quote");

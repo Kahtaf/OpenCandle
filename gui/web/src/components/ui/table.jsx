@@ -78,14 +78,3 @@ export const TableCell = forwardRef(function TableCell({ className, ...props }, 
     />
   );
 });
-
-export const TableCaption = forwardRef(function TableCaption({ className, ...props }, ref) {
-  return (
-    <caption
-      ref={ref}
-      data-slot="table-caption"
-      className={cn("mt-3 text-sm text-muted-foreground", className)}
-      {...props}
-    />
-  );
-});

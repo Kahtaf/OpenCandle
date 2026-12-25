@@ -1,7 +1,7 @@
-const DEFAULT_PRICE_PADDING_RATIO = 0.05;
+const PRICE_PADDING_RATIO = 0.05;
 export const PRICE_SCALE_MARGINS = { top: 0.12, bottom: 0.08 };
 
-export function getChartPriceAutoscaleInfo(bars, mode, paddingRatio = DEFAULT_PRICE_PADDING_RATIO) {
+export function getChartPriceAutoscaleInfo(bars, mode) {
   if (mode === "indexed" || !Array.isArray(bars) || bars.length === 0) return null;
 
   let minValue = Number.POSITIVE_INFINITY;
@@ -16,10 +16,9 @@ export function getChartPriceAutoscaleInfo(bars, mode, paddingRatio = DEFAULT_PR
   }
 
   if (!Number.isFinite(minValue) || !Number.isFinite(maxValue)) return null;
-  const ratio =
-    Number.isFinite(paddingRatio) && paddingRatio >= 0 ? paddingRatio : DEFAULT_PRICE_PADDING_RATIO;
   const span = maxValue - minValue;
-  const padding = (span > 0 ? span : Math.max(Math.abs(minValue), Math.abs(maxValue), 1)) * ratio;
+  const padding =
+    (span > 0 ? span : Math.max(Math.abs(minValue), Math.abs(maxValue), 1)) * PRICE_PADDING_RATIO;
   let autoscaleMin = minValue - padding;
   let autoscaleMax = maxValue + padding;
   const chartRatio = 1 - PRICE_SCALE_MARGINS.top - PRICE_SCALE_MARGINS.bottom;

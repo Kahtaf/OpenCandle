@@ -4,45 +4,27 @@ import { cn } from "../../lib/utils.js";
 // pending, rose for errored, a hollow neutral ring for a step a Stop cancelled.
 // Sized within a 12px frame so it lines up with surrounding text. Used in the
 // step timeline and the in-thread StepsCard.
-export function StatusDot({ status = "pending", className }) {
-  if (status === "completed") {
-    return (
-      <span
-        className={cn("relative inline-flex size-3 items-center justify-center", className)}
-        aria-hidden="true"
-      >
-        <span className="size-1.5 rounded-full bg-foreground" />
-      </span>
-    );
-  }
-  if (status === "error") {
-    return (
-      <span
-        className={cn("relative inline-flex size-3 items-center justify-center", className)}
-        aria-hidden="true"
-      >
-        <span className="size-1.5 rounded-full bg-destructive" />
-      </span>
-    );
-  }
-  if (status === "cancelled") {
-    return (
-      <span
-        className={cn("relative inline-flex size-3 items-center justify-center", className)}
-        aria-hidden="true"
-      >
-        <span className="size-1.5 rounded-full border border-muted-foreground" />
-      </span>
-    );
-  }
-  // pending — radar ping around a small foreground dot
+const SETTLED_DOT_CLASS = {
+  completed: "bg-foreground",
+  error: "bg-destructive",
+  cancelled: "border border-muted-foreground",
+};
+
+export function StatusDot({ status, className }) {
+  const settledClass = SETTLED_DOT_CLASS[status];
   return (
     <span
       className={cn("relative inline-flex size-3 items-center justify-center", className)}
       aria-hidden="true"
     >
-      <span className="absolute inline-flex size-3 animate-ping rounded-full bg-foreground/30" />
-      <span className="relative inline-flex size-1.5 rounded-full bg-foreground" />
+      {settledClass ? (
+        <span className={cn("size-1.5 rounded-full", settledClass)} />
+      ) : (
+        <>
+          <span className="absolute inline-flex size-3 animate-ping rounded-full bg-foreground/30" />
+          <span className="relative inline-flex size-1.5 rounded-full bg-foreground" />
+        </>
+      )}
     </span>
   );
 }

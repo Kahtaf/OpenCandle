@@ -4,12 +4,8 @@ import { cn } from "../../lib/utils.js";
 
 export const AlertDialog = AlertDialogPrimitive.Root;
 export const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
-export const AlertDialogPortal = AlertDialogPrimitive.Portal;
 
-export const AlertDialogOverlay = forwardRef(function AlertDialogOverlay(
-  { className, ...props },
-  ref,
-) {
+const AlertDialogOverlay = forwardRef(function AlertDialogOverlay({ className, ...props }, ref) {
   return (
     <AlertDialogPrimitive.Overlay
       ref={ref}

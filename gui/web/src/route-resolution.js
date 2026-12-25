@@ -49,11 +49,6 @@ export function settingsSectionFromPath(pathname) {
   return SETTINGS_SECTIONS.includes(slug) ? slug : DEFAULT_SETTINGS_SECTION;
 }
 
-export function settingsSectionHref(section) {
-  const slug = SETTINGS_SECTIONS.includes(section) ? section : DEFAULT_SETTINGS_SECTION;
-  return `/settings/${slug}`;
-}
-
 export function appPageFromPath(pathname) {
   const settingsSection = settingsSectionFromPath(pathname);
   if (settingsSection) return { page: "settings", section: settingsSection };

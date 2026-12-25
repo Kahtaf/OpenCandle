@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Cell, Pie, PieChart, Sector } from "recharts";
+import { useMediaQuery } from "../hooks/use-media-query.js";
 import { formatMoney, formatPercent } from "../lib/financial-format.js";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "./ui/chart.jsx";
 
@@ -12,27 +13,8 @@ const ALLOCATION_COLORS = [
   "hsl(var(--tw-hard))",
 ];
 
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-
-function usePrefersReducedMotion() {
-  const [reduced, setReduced] = useState(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return false;
-    return window.matchMedia(REDUCED_MOTION_QUERY).matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return undefined;
-    const media = window.matchMedia(REDUCED_MOTION_QUERY);
-    const onChange = (event) => setReduced(event.matches);
-    media.addEventListener?.("change", onChange);
-    return () => media.removeEventListener?.("change", onChange);
-  }, []);
-
-  return reduced;
-}
-
 export default function AllocationDonut({ segments, totalValue, currency = "USD", className }) {
-  const prefersReducedMotion = usePrefersReducedMotion();
+  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const data = useMemo(
     () =>
       (segments ?? [])

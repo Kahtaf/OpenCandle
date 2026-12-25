@@ -50,6 +50,32 @@ export function AppShell() {
   const visibleEventCount = visibleEvents.length;
   const [liveEventsBySession, setLiveEventsBySession] = useState({});
   const [liveBaseEventCountBySession, setLiveBaseEventCountBySession] = useState({});
+  const clearLiveEventsForSession = useCallback((sessionId) => {
+    if (!sessionId) return;
+    setLiveEventsBySession((current) => {
+      if (!current[sessionId]) return current;
+      const next = { ...current };
+      delete next[sessionId];
+      return next;
+    });
+    setLiveBaseEventCountBySession((current) => {
+      if (!current[sessionId]) return current;
+      const next = { ...current };
+      delete next[sessionId];
+      return next;
+    });
+  }, []);
+
+  const goToSession = useCallback(
+    (sessionId, options = {}) =>
+      navigate({
+        to: "/sessions/$sessionId",
+        params: { sessionId },
+        search: (current) => ({ ...current, drawer: undefined }),
+        ...options,
+      }),
+    [navigate],
+  );
   const chatRun = useChatRun({
     activeSessionId,
     sessionSnapshots: gui.sessionSnapshots,
@@ -85,29 +111,11 @@ export function AppShell() {
         gui.adoptSessionId(sessionId);
         const sessionPath = `/sessions/${encodeURIComponent(sessionId)}`;
         if (routeSessionId || pathname === sessionPath) return;
-        void navigate({
-          to: "/sessions/$sessionId",
-          params: { sessionId },
-          search: (current) => ({ ...current, drawer: undefined }),
-        });
+        void goToSession(sessionId);
       },
-      [activeSessionId, pathname, routeSessionId, navigate, gui],
+      [activeSessionId, pathname, routeSessionId, goToSession, gui],
     ),
-    onRunError: useCallback((sessionId) => {
-      if (!sessionId) return;
-      setLiveEventsBySession((current) => {
-        if (!current[sessionId]) return current;
-        const next = { ...current };
-        delete next[sessionId];
-        return next;
-      });
-      setLiveBaseEventCountBySession((current) => {
-        if (!current[sessionId]) return current;
-        const next = { ...current };
-        delete next[sessionId];
-        return next;
-      });
-    }, []),
+    onRunError: clearLiveEventsForSession,
     onRunSettled: gui.syncSessionAfterRun,
   });
   const activeDrawer = search?.drawer;
@@ -161,6 +169,13 @@ export function AppShell() {
     !search?.messageId &&
     (currentRunState === "connecting" || currentRunState === "streaming") &&
     gui.currentSessionId !== homeRunSessionId;
+  const { mode: runTargetMode, sessionId: runTargetSessionId } = chatRunSessionTarget({
+    pathname,
+    supportsSessionActions: gui.supportsSessionActions,
+    hasCurrentSessionContent: hasGuiSessionContent,
+    canStartFreshHomeSession: gui.role === "writer",
+    currentSessionRunActive,
+  });
   const canPrepareFreshHomeSession =
     gui.role === "writer" &&
     gui.supportsSessionActions &&
@@ -262,25 +277,18 @@ export function AppShell() {
     [navigate],
   );
 
-  const clearLiveEventsForSession = useCallback((sessionId) => {
-    if (!sessionId) return;
-    setLiveEventsBySession((current) => {
-      if (!current[sessionId]) return current;
-      const next = { ...current };
-      delete next[sessionId];
-      return next;
-    });
-    setLiveBaseEventCountBySession((current) => {
-      if (!current[sessionId]) return current;
-      const next = { ...current };
-      delete next[sessionId];
-      return next;
-    });
-  }, []);
-
   const closeDrawer = useCallback(() => {
     void navigate({
       search: (current) => ({ ...current, drawer: undefined, provider: undefined }),
+    });
+  }, [navigate]);
+
+  // Clears a leftover provider too: the catalog drawer plus a provider is an
+  // old link form that redirects to Settings.
+  const openCatalog = useCallback(() => {
+    loadCatalogOverlay();
+    void navigate({
+      search: (current) => ({ ...current, drawer: "catalog", provider: undefined }),
     });
   }, [navigate]);
 
@@ -288,8 +296,7 @@ export function AppShell() {
     const onKeyDown = (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        loadCatalogOverlay();
-        openDrawer("catalog");
+        openCatalog();
       }
       if (event.key === "Escape") {
         closeDrawer();
@@ -297,7 +304,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeDrawer, openDrawer]);
+  }, [closeDrawer, openCatalog]);
 
   useEffect(() => {
     if (!routeSessionId || visibleSessionSnapshot) return;
@@ -352,12 +359,7 @@ export function AppShell() {
         // flight there (possibly started before this page loaded), so the new
         // chat is not the current session: open it by its own route.
         if (gui.isDetachedSession?.(sessionId) && pathnameRef.current === "/") {
-          void navigate({
-            to: "/sessions/$sessionId",
-            params: { sessionId },
-            search: (current) => ({ ...current, drawer: undefined }),
-            replace: true,
-          });
+          void goToSession(sessionId, { replace: true });
         }
       })
       .finally(() => setHomeSessionPreparing(false));
@@ -366,7 +368,7 @@ export function AppShell() {
     gui.currentSessionId,
     gui.isDetachedSession,
     createFreshHomeSession,
-    navigate,
+    goToSession,
     shouldPrepareFreshHomeSession,
   ]);
 
@@ -387,17 +389,6 @@ export function AppShell() {
     sessionView.activeSessionId,
     visibleEvents.length,
   ]);
-
-  const openCatalog = useCallback(
-    (target = "catalog", providerId) => {
-      loadCatalogOverlay();
-      const drawer = CATALOG_DRAWERS.has(target) ? target : "catalog";
-      void navigate({
-        search: (current) => ({ ...current, drawer, provider: providerId || undefined }),
-      });
-    },
-    [navigate],
-  );
 
   const fillComposer = useCallback((text) => {
     setDraft(String(text ?? ""));
@@ -427,20 +418,13 @@ export function AppShell() {
           baseEventCount: 0,
         });
       }
-      const target = chatRunSessionTarget({
-        pathname,
-        supportsSessionActions: gui.supportsSessionActions,
-        hasCurrentSessionContent: hasGuiSessionContent,
-        canStartFreshHomeSession: gui.role === "writer",
-        currentSessionRunActive,
-      });
-      if (target.mode === "route") {
+      if (runTargetMode === "route") {
         const result = await chatRun.startChatRun(prompt, {
           ...options,
-          sessionId: target.sessionId,
+          sessionId: runTargetSessionId,
         });
         if (result?.sessionChanged) {
-          clearLiveEventsForSession(target.sessionId);
+          clearLiveEventsForSession(runTargetSessionId);
           gui.setToast("The active session changed before your message was sent. Please resend.", {
             destructive: true,
           });
@@ -451,8 +435,8 @@ export function AppShell() {
       // received a current session projection. Give its first submission a
       // durable session instead of passing an empty id into useChatRun and
       // silently dropping the prompt while writer ownership changes.
-      const needsInitialHomeSession = target.mode === "current" && !activeSessionId;
-      if (target.mode === "current" && !needsInitialHomeSession) {
+      const needsInitialHomeSession = runTargetMode === "current" && !activeSessionId;
+      if (runTargetMode === "current" && !needsInitialHomeSession) {
         if (pathname === "/") setHomeRunSessionId(activeSessionId);
         return chatRun.startChatRun(prompt, options);
       }
@@ -466,11 +450,7 @@ export function AppShell() {
           if (currentSessionRunActive || gui.isDetachedSession?.(freshSessionId)) {
             // The running session stays the server's current one, so route to
             // the new session now; home would otherwise keep showing a draft.
-            await navigate({
-              to: "/sessions/$sessionId",
-              params: { sessionId: freshSessionId },
-              search: (current) => ({ ...current, drawer: undefined }),
-            });
+            await goToSession(freshSessionId);
           }
           const result = await chatRun.startChatRun(prompt, {
             ...options,
@@ -491,16 +471,15 @@ export function AppShell() {
     [
       activeSessionId,
       pathname,
-      hasGuiSessionContent,
+      runTargetMode,
+      runTargetSessionId,
       currentSessionRunActive,
-      gui.role,
-      gui.supportsSessionActions,
       gui.isDetachedSession,
       createFreshHomeSession,
       gui.setToast,
       chatRun.startChatRun,
       clearLiveEventsForSession,
-      navigate,
+      goToSession,
     ],
   );
 
@@ -524,11 +503,7 @@ export function AppShell() {
       const sessionId = await gui.newSession();
       if (!sessionId) return "";
       setSidebarCollapsed(false);
-      await navigate({
-        to: "/sessions/$sessionId",
-        params: { sessionId },
-        search: (current) => ({ ...current, drawer: undefined }),
-      });
+      await goToSession(sessionId);
       return sessionId;
     })();
     newChatCreationRef.current = creation;
@@ -537,18 +512,14 @@ export function AppShell() {
       .finally(() => {
         if (newChatCreationRef.current === creation) newChatCreationRef.current = null;
       });
-  }, [gui, navigate]);
+  }, [gui, goToSession]);
 
   const openSession = useCallback(
     (session) => {
       setSidebarCollapsed(false);
-      void navigate({
-        to: "/sessions/$sessionId",
-        params: { sessionId: session.id },
-        search: (current) => ({ ...current, drawer: undefined }),
-      });
+      void goToSession(session.id);
     },
-    [navigate],
+    [goToSession],
   );
 
   const renameSession = useCallback(
@@ -562,10 +533,10 @@ export function AppShell() {
     (session) => {
       gui.send("session.delete", { path: session.path });
       if (session.id === sessionView.activeSessionId) {
-        void navigate({ to: "/", search: (current) => ({ ...current, drawer: undefined }) });
+        openHome();
       }
     },
-    [gui, navigate, sessionView.activeSessionId],
+    [gui, openHome, sessionView.activeSessionId],
   );
 
   const sidebarProps = {
@@ -603,27 +574,16 @@ export function AppShell() {
   );
   const runCatalogTool = useCallback(
     async (toolName, args) => {
-      const target = chatRunSessionTarget({
-        pathname,
-        supportsSessionActions: gui.supportsSessionActions,
-        hasCurrentSessionContent: hasGuiSessionContent,
-        canStartFreshHomeSession: gui.role === "writer",
-        currentSessionRunActive,
-      });
       let targetSessionId =
-        target.mode === "route" ? target.sessionId : sessionView.activeSessionId;
+        runTargetMode === "route" ? runTargetSessionId : sessionView.activeSessionId;
       const routeToToolSession = async (sessionId) => {
         if (pathname !== "/") return;
         homeResetSessionRef.current = sessionId;
         gui.adoptSessionId(sessionId);
-        await navigate({
-          to: "/sessions/$sessionId",
-          params: { sessionId },
-          search: (current) => ({ ...current, drawer: undefined }),
-        });
+        await goToSession(sessionId);
       };
 
-      if (target.mode === "fresh") {
+      if (runTargetMode === "fresh") {
         if (freshRunPendingRef.current) {
           throw new Error("A new session is already being prepared. Please retry shortly.");
         }
@@ -644,15 +604,13 @@ export function AppShell() {
     },
     [
       pathname,
-      gui.supportsSessionActions,
-      gui.role,
+      runTargetMode,
+      runTargetSessionId,
       gui.adoptSessionId,
-      hasGuiSessionContent,
-      currentSessionRunActive,
       sessionView.activeSessionId,
       createFreshHomeSession,
       invokeToolForVisibleSession,
-      navigate,
+      goToSession,
     ],
   );
   const scrollAnchorId = search?.messageId || search?.researchId || search?.synthesisId || "";

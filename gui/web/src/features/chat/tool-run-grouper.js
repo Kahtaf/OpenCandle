@@ -26,9 +26,6 @@ function narrativeText(content) {
 //     sessionId: "session-id",
 //     steps: [{ id, name, args, status, result?, narration?, messageId, sessionId }],
 //     status: "pending" | "completed" | "error" | "stopped",
-//     narrationBefore: string  (assistant text immediately preceding the first
-//                               tool call, e.g. "Let me look up the quote.")
-//     entryRange: [startIndex, endIndex]
 //   }
 //
 // `status` is "pending" while any step lacks a result; "error" if any step
@@ -42,7 +39,6 @@ export function groupToolRuns(rows) {
   // The latest flushed run of the current user turn, so a Stopped marker that
   // follows a partial answer still marks the run it interrupted.
   let turnRun = null;
-  let pendingNarration = "";
   let lastUserPrompt = "";
 
   const flushRun = () => {
@@ -69,7 +65,6 @@ export function groupToolRuns(rows) {
     if (row.type === "user_message") {
       flushRun();
       turnRun = null;
-      pendingNarration = "";
       lastUserPrompt = textContent(row.content).trim();
       out.push(row);
       continue;
@@ -83,7 +78,6 @@ export function groupToolRuns(rows) {
       if (toolCalls.length === 0) {
         // pure text assistant message — flush the current run, emit the message
         flushRun();
-        pendingNarration = "";
         if (text) out.push(row);
         continue;
       }
@@ -92,8 +86,6 @@ export function groupToolRuns(rows) {
       // otherwise continue the existing run.
       if (!run) {
         run = startRun(toolCalls[0], row.sessionId, lastUserPrompt);
-        run.narrationBefore = (pendingNarration || text || "").trim();
-        pendingNarration = "";
       } else if (text) {
         // Mid-run narration; attach to the last existing step so it shows
         // beneath the prior tool's result in the drawer timeline.
@@ -123,25 +115,7 @@ export function groupToolRuns(rows) {
       if (!run) {
         // Orphaned result with no current run — start a one-step run anchored
         // to it so the user still sees the data.
-        run = {
-          type: "tool_run",
-          id: `run-${message.toolCallId || row.id}`,
-          sessionId: row.sessionId || message.sessionId || "",
-          steps: [],
-          status: "pending",
-          narrationBefore: "",
-          retryPrompt: "",
-          entryRange: [out.length, out.length],
-        };
-        run.steps.push({
-          id: message.toolCallId,
-          name: message.toolName,
-          args: {},
-          status: "pending",
-          result: null,
-          messageId: null,
-          sessionId: row.sessionId || message.sessionId || "",
-        });
+        run = startRun({ id: message.toolCallId || row.id }, row.sessionId || message.sessionId);
       }
       const step =
         run.steps.find((s) => s.id === message.toolCallId) ??
@@ -160,12 +134,7 @@ export function groupToolRuns(rows) {
           sessionId: row.sessionId || message.sessionId || run.sessionId || "",
         });
       }
-      continue;
     }
-
-    // Unknown — flush + pass through.
-    flushRun();
-    out.push(row);
   }
 
   flushRun();
@@ -179,9 +148,7 @@ function startRun(firstCall, fallbackSessionId = "", retryPrompt = "") {
     sessionId: firstCall.sessionId || fallbackSessionId || "",
     steps: [],
     status: "pending",
-    narrationBefore: "",
     retryPrompt,
-    entryRange: [],
   };
 }
 

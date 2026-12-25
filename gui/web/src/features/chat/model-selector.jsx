@@ -96,7 +96,6 @@ export function ModelSelector({
     setOpen(false);
   };
 
-  // Key management is a settings page now, not a second dialog over the chat.
   const openSetup = () => {
     setOpen(false);
     onManageKeys?.();

@@ -5,7 +5,6 @@
   "exports": {
     ".": "./src/index.js",
     "./badge": "./src/badge.jsx",
-    "./badge-variants": "./src/badge-variants.js",
     "./button": "./src/button.jsx",
     "./button-variants": "./src/button-variants.js",
     "./card": "./src/card.jsx",
