@@ -93,6 +93,27 @@ describe("sentiment insight GUI rendering", () => {
     );
   });
 
+  it("shows the hosted summary text, not its source availability flags as scores", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ToolResultCard, {
+        message: {
+          role: "tool",
+          toolName: "get_sentiment_summary",
+          content: [{ type: "text", text: "Hosted evidence. Warning: Finnhub was unavailable." }],
+          details: {
+            query: "AAPL",
+            warnings: ["Finnhub was unavailable."],
+            sources: { web: true, finnhub: false, price: true },
+          },
+        },
+      }),
+    );
+
+    const card = html.split("<details")[0];
+    expect(card).toContain("Hosted evidence. Warning: Finnhub was unavailable.");
+    expect(card).not.toContain(">finnhub<");
+  });
+
   it("renders sentiment summary insights without legacy score fields", () => {
     const html = renderToStaticMarkup(
       React.createElement(ToolResultCard, {

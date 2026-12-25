@@ -306,66 +306,12 @@ export function WebSentimentCard({ message, header, text }) {
 }
 
 export function SentimentSummaryCard({ message, header, text }) {
-  const d = extractDetails(message);
-  const sources = d?.sources || d?.bySource || null;
-  const insight = d?.insight || null;
-  const score = Number.isFinite(d?.score)
-    ? d.score
-    : Number.isFinite(d?.aggregateScore)
-      ? d.aggregateScore
-      : null;
-  const trend = Array.isArray(d?.trend)
-    ? d.trend.map((t) => Number(t.score ?? t.value)).filter(Number.isFinite)
-    : null;
-  if (score === null && !sources) {
-    return (
-      <ToolCard>
-        {header}
-        <InsightPanel insight={insight} />
-        <PlainOutput text={text} />
-      </ToolCard>
-    );
-  }
-  const tone =
-    score === null
-      ? "text-foreground"
-      : score > 0.15
-        ? "text-success"
-        : score < -0.15
-          ? "text-destructive"
-          : "text-foreground";
+  const insight = extractDetails(message)?.insight;
   return (
     <ToolCard>
       {header}
-      {score !== null ? (
-        <div className="flex flex-wrap items-baseline gap-3">
-          <span className={`text-3xl font-semibold tabular-nums tracking-tight ${tone}`}>
-            {score >= 0 ? "+" : "−"}
-            {Math.abs(score).toFixed(2)}
-          </span>
-          <span className="text-xs text-muted-foreground">{labelForScore(score)}</span>
-        </div>
-      ) : null}
-      {trend && trend.length > 1 ? <Sparkline values={trend} height={48} /> : null}
       <InsightPanel insight={insight} />
-      {sources ? (
-        <div className="grid gap-1">
-          {Object.entries(sources).map(([key, value]) => {
-            const sc = typeof value === "object" ? (value.score ?? value.sentimentScore) : value;
-            return (
-              <div
-                className="flex items-center justify-between border-b border-border py-1.5 last:border-b-0"
-                key={key}
-              >
-                <span className="text-xs text-muted-foreground">{key}</span>
-                <span className="text-sm font-medium tabular-nums text-foreground">
-                  {Number.isFinite(sc) ? sc.toFixed(2) : "—"}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
+      <PlainOutput text={text} />
     </ToolCard>
   );
 }
