@@ -220,6 +220,26 @@ export function extractEntities(input: string): ExtractedEntities {
   };
 }
 
+/**
+ * A whole amount and its scale, as two capture groups. It never ends inside a
+ * longer number or word, so "$1.5xyz" is no amount rather than "$1".
+ */
+const AMOUNT = String.raw`(\d+(?:,\d+)*(?:\.\d+)?)(?:\s*(k|thousand|m|mm|million|b|bn|billion))?(?!\w|[.,]\d)`;
+const DOLLAR_AMOUNT = new RegExp(String.raw`\$\s*${AMOUNT}`, "i");
+const DOLLAR_WORD_AMOUNT = new RegExp(String.raw`(?<![\w.,])${AMOUNT}\s+dollars?\b`, "i");
+const K_AMOUNT = /(?<![\w.,])(\d+(?:,\d+)*(?:\.\d+)?)\s*(k)\b/i;
+/** A word such as "$1.5M" or "10K," whose letters scale a number. */
+const SCALED_NUMBER_WORD = /\d(?:K|M|MM|B|BN)\W*$/;
+
+function amountValue(digits: string, scale: string | undefined): number {
+  const base = parseFloat(digits.replace(/,/g, ""));
+  const letter = scale?.[0].toLowerCase();
+  if (letter === "k" || letter === "t") return base * 1_000;
+  if (letter === "m") return base * 1_000_000;
+  if (letter === "b") return base * 1_000_000_000;
+  return base;
+}
+
 export function extractBudget(input: string): number | undefined {
   if (
     /\b(?:at|above|below|under|over|near)\s+\$\s*[\d,]+(?:\.\d+)?\s*([kK])?\b/i.test(input) &&
@@ -228,35 +248,13 @@ export function extractBudget(input: string): number | undefined {
     return undefined;
   }
 
-  // Match $10,000 or $10000 or $10k
-  const dollarSign = input.match(/\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?\b/);
-  if (dollarSign) {
-    if (isNonBudgetDollarAmount(input, dollarSign.index ?? 0, dollarSign[0].length)) {
-      return undefined;
-    }
-    const base = parseFloat(dollarSign[1].replace(/,/g, ""));
-    return dollarSign[2] ? base * 1000 : base;
+  // "$10,000", "$10k", "$1.5M"; then "10k"; then "10,000 dollars".
+  const match =
+    input.match(DOLLAR_AMOUNT) ?? input.match(K_AMOUNT) ?? input.match(DOLLAR_WORD_AMOUNT);
+  if (!match || isNonBudgetDollarAmount(input, match.index ?? 0, match[0].length)) {
+    return undefined;
   }
-
-  // Match "10k" or "10K" standalone
-  const kNotation = input.match(/\b(\d+(?:\.\d+)?)\s*[kK]\b/);
-  if (kNotation) {
-    if (isNonBudgetDollarAmount(input, kNotation.index ?? 0, kNotation[0].length)) {
-      return undefined;
-    }
-    return parseFloat(kNotation[1]) * 1000;
-  }
-
-  // Match "10000 dollars" or "10,000 dollars"
-  const dollarWord = input.match(/\b([\d,]+(?:\.\d+)?)\s+dollars?\b/i);
-  if (dollarWord) {
-    if (isNonBudgetDollarAmount(input, dollarWord.index ?? 0, dollarWord[0].length)) {
-      return undefined;
-    }
-    return parseFloat(dollarWord[1].replace(/,/g, ""));
-  }
-
-  return undefined;
+  return amountValue(match[1], match[2]);
 }
 
 function hasBudgetContext(input: string): boolean {
@@ -344,6 +342,7 @@ function extractSymbols(input: string): string[] {
   // Match standalone uppercase tickers (1-5 chars, all caps)
   const words = input.split(/[\s,]+/);
   for (const word of words) {
+    if (SCALED_NUMBER_WORD.test(word)) continue;
     const cleaned = word.replace(/[^A-Za-z]/g, "");
     if (cleaned === cleaned.toUpperCase()) {
       addSymbol(cleaned);

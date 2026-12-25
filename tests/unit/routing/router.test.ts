@@ -2188,6 +2188,28 @@ describe("route()", () => {
     expect(result.slots.budget?.source).toBe("preference");
   });
 
+  it("keeps a budget stated in millions", async () => {
+    const result = await route(
+      { ...BASE_INPUT, text: "Build me a portfolio with $1.5M" },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "portfolio_builder",
+          entities: { symbols: [], budget: 1_500_000 },
+          slots: { budget: { value: 1_500_000, source: "user", confidence: "high" } },
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: [],
+          diagnostics: [],
+          reasoning: "",
+        }),
+      ),
+    );
+
+    expect(result.entities.budget).toBe(1_500_000);
+    expect(result.slots.budget?.value).toBe(1_500_000);
+  });
+
   it("enriches omitted portfolio constraints from deterministic extraction", async () => {
     const result = await route(
       { ...BASE_INPUT, text: "Build a conservative ETF portfolio with $25k for 5 years" },

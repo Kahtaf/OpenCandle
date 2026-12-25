@@ -107,6 +107,29 @@ describe("extractEntities", () => {
     });
   });
 
+  it.each([
+    ["Build me a portfolio with $1.5M", 1_500_000],
+    ["I have $1M to invest", 1_000_000],
+    ["$2 million to invest", 2_000_000],
+    ["invest $2.5 million in stocks", 2_500_000],
+    ["invest 1.5 million dollars", 1_500_000],
+    ["invest $250 thousand", 250_000],
+    ["invest 1,500k in stocks", 1_500_000],
+    ["invest $10,000, balanced risk", 10_000],
+  ])("reads the whole scaled budget in %j", (text, budget) => {
+    expect(extractBudget(text)).toBe(budget);
+  });
+
+  it("reads no budget from an amount with an unknown suffix", () => {
+    expect(extractBudget("invest $1.5xyz in stocks")).toBeUndefined();
+  });
+
+  it("does not read an amount's scale letter as a ticker", () => {
+    expect(extractEntities("I want to invest $1.5M in VOO").symbols).toEqual(["VOO"]);
+    expect(extractEntities("$5K portfolio").symbols).toEqual([]);
+    expect(extractEntities("compare M and KSS").symbols).toEqual(["M", "KSS"]);
+  });
+
   describe("symbol extraction", () => {
     it("extracts ticker with $ prefix", () => {
       const result = extractEntities("what about $MSFT calls");
