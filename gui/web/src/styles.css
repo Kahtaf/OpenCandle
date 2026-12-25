@@ -80,11 +80,6 @@
   .rich-text > * + * {
     margin-top: 0.5rem;
   }
-  .rich-text p,
-  .rich-text ul,
-  .rich-text ol {
-    margin: 0;
-  }
   .rich-text ul {
     padding-left: 1.125rem;
   }
@@ -151,10 +146,9 @@
   .chat-markdown > * + * {
     margin-top: 1.25rem;
   }
-  .chat-markdown p,
-  .chat-markdown ul,
-  .chat-markdown ol {
-    margin: 0;
+  /* A heading's own bottom margin separates it from the text it introduces. */
+  .chat-markdown :is(h3, h4, h5) + :is(p, ul, ol) {
+    margin-top: 0;
   }
   .chat-markdown ul {
     color: hsl(var(--tw-foreground) / 0.82);
