@@ -13,7 +13,7 @@ import { RedditAdapter } from "../../sentiment/adapters/reddit.js";
 import { TwitterAdapter } from "../../sentiment/adapters/twitter.js";
 import { WebAdapter } from "../../sentiment/adapters/web.js";
 import { getSentimentPipeline } from "../../sentiment/index.js";
-import type { SentinelRecord } from "../../sentiment/types.js";
+import type { SentimentSource, SentinelRecord } from "../../sentiment/types.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { AskUserHandler } from "../../types/index.js";
 import { formatMoney } from "../formatting.js";
@@ -52,6 +52,14 @@ export function createSentimentSummaryTool(
     parameters: params,
     async execute(_toolCallId, args, signal, _onUpdate, ctx?: ExtensionContext) {
       const hours = args.hours ?? 24;
+      // News providers only offer fixed windows: use the smallest that covers the request.
+      const newsWindow = hours <= 24 ? "day" : hours <= 168 ? "week" : "month";
+      const windowBySource: Record<SentimentSource, string> = {
+        twitter: `last ${hours}h`,
+        reddit: "no time limit",
+        web: `past ${newsWindow}`,
+        finnhub: `past ${newsWindow}`,
+      };
       const config = getConfig();
       const warnings: string[] = [];
       const allRecords: SentinelRecord[] = [];
@@ -76,7 +84,7 @@ export function createSentimentSummaryTool(
         if (!includeFinnhub) return [];
         const finnhubApiKey = config.finnhubApiKey;
         if (!finnhubApiKey) return [];
-        const { from, to } = finnhubDateRange("day");
+        const { from, to } = finnhubDateRange(newsWindow);
         const arrays = await Promise.all(
           finnhubTickers.map(async (sym) => {
             const { value, stale } = await runWithStaleMetadata(() =>
@@ -157,7 +165,7 @@ export function createSentimentSummaryTool(
       }
 
       const [webResult, finnhubResult] = await Promise.allSettled([
-        searchWeb(args.query, { freshness: "day", limit: 10, category: "news" }),
+        searchWeb(args.query, { freshness: newsWindow, limit: 10, category: "news" }),
         // Finnhub — only when includeFinnhub; otherwise resolves to []
         fetchFinnhub(),
       ]);
@@ -238,10 +246,10 @@ export function createSentimentSummaryTool(
       }
 
       const lines: string[] = [];
-      lines.push(`**Sentiment summary for "${args.query}"** (last ${hours}h):`);
+      lines.push(`**Sentiment summary for "${args.query}"**`);
       lines.push("");
-      lines.push("| Source | Score | Count | Signal |");
-      lines.push("|--------|-------|-------|--------|");
+      lines.push("| Source | Window | Score | Count | Signal |");
+      lines.push("|--------|--------|-------|-------|--------|");
 
       let totalScore = 0;
       let totalCount = 0;
@@ -251,7 +259,7 @@ export function createSentimentSummaryTool(
         const sourceName =
           source === "web" ? "Web/News" : source.charAt(0).toUpperCase() + source.slice(1);
         lines.push(
-          `| ${sourceName} | ${avg >= 0 ? "+" : ""}${avg.toFixed(2)} | ${stats.count} | ${label} |`,
+          `| ${sourceName} | ${windowBySource[source as SentimentSource]} | ${avg >= 0 ? "+" : ""}${avg.toFixed(2)} | ${stats.count} | ${label} |`,
         );
         totalScore += stats.total;
         totalCount += stats.count;

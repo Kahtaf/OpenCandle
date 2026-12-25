@@ -76,7 +76,7 @@ vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
 });
 
 import { getConfig } from "../../../src/config.js";
-import { getCompanyNews } from "../../../src/providers/finnhub.js";
+import { finnhubDateRange, getCompanyNews } from "../../../src/providers/finnhub.js";
 import { getPostComments } from "../../../src/providers/reddit.js";
 import { getTwitterSentiment } from "../../../src/providers/twitter.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
@@ -331,6 +331,50 @@ describe("get_sentiment_summary tool", () => {
       expect(result.details.insight.caveats).toContain(`Source warning: ${warning}`);
     }
     expect(text).toMatch(/⚠ Finnhub: stale AAPL data \(cached at \d{4}-.*Z\)/);
+  });
+
+  it.each([
+    [undefined, "last 24h", "day"],
+    [6, "last 6h", "day"],
+    [72, "last 72h", "week"],
+    [168, "last 168h", "week"],
+    [720, "last 720h", "month"],
+  ])("states the window each source really covered for hours=%s", async (hours, twitter, news) => {
+    mockedGetConfig.mockReturnValue({ finnhubApiKey: "test-key" } as any);
+    mockedWrapProvider.mockImplementation(async (provider) => {
+      const data =
+        provider === "twitter" ? twitterResult("AAPL is bullish") : redditResult("AAPL crash");
+      return { status: "ok", timestamp: data.fetchedAt, data } as any;
+    });
+    mockedSearchWeb.mockResolvedValue(webEnvelope("AAPL", "2026-04-11T11:00:00.000Z"));
+    mockedGetCompanyNews.mockResolvedValue([
+      {
+        id: 1,
+        category: "company",
+        datetime: 1_775_900_000,
+        headline: "AAPL update",
+        image: "",
+        related: "AAPL",
+        source: "example.com",
+        summary: "AAPL was quiet.",
+        url: "https://example.com/finnhub",
+      },
+    ]);
+
+    const result = await sentimentSummaryTool.execute("call-window", { query: "AAPL", hours });
+    const text: string = result.content[0].text;
+
+    expect(mockedSearchWeb).toHaveBeenCalledWith(
+      "AAPL",
+      expect.objectContaining({ freshness: news }),
+    );
+    expect(vi.mocked(finnhubDateRange)).toHaveBeenCalledWith(news);
+    expect(text.split("\n")[0]).toBe('**Sentiment summary for "AAPL"**');
+    expect(text).toContain("| Source | Window | Score | Count | Signal |");
+    expect(text).toContain(`| Twitter | ${twitter} |`);
+    expect(text).toContain("| Reddit | no time limit |");
+    expect(text).toContain(`| Web/News | past ${news} |`);
+    expect(text).toContain(`| Finnhub | past ${news} |`);
   });
 
   it("honors saved external-tool skip preferences before fetching aggregate sources", async () => {
