@@ -1,5 +1,6 @@
 import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
+import { initDatabase } from "../../../src/memory/sqlite.js";
 import { buildRouterPrompt } from "../../../src/routing/router-prompt.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
 
@@ -114,6 +115,27 @@ describe("opencandle-extension router prompt assembly (task 7.2)", () => {
     expect(prompt.indexOf("tell me about NVDA")).toBeLessThan(
       prompt.indexOf("what about at $500?"),
     );
+  });
+
+  it("lists the latest workflow runs oldest first, as the section label says", () => {
+    const db = initDatabase(":memory:");
+    const coord = new SessionCoordinator({ stateDatabaseFactory: () => db });
+    coord.initSession("run-order");
+    for (const type of ["watchlist", "portfolio_builder", "options_screener", "compare_assets"]) {
+      coord.recordWorkflowRun(type, {}, {}, []);
+    }
+
+    const prompt = buildRouterPrompt({
+      text: "what about a longer horizon?",
+      ...coord.buildRouterContextBase(fakeSessionManager([])),
+    });
+
+    const section = prompt.split("Recent workflow runs (most recent last):")[1].split("\n\n")[0];
+    expect([...section.matchAll(/workflow\/(\w+)/g)].map((match) => match[1])).toEqual([
+      "portfolio_builder",
+      "options_screener",
+      "compare_assets",
+    ]);
   });
 
   it("produces an empty priorTurns block when the session branch is empty", () => {

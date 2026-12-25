@@ -520,12 +520,16 @@ export class SessionCoordinator {
         }
       }
     }
-    const runs = this.storage.getRecentWorkflowRuns(3).map((r) => ({
-      workflowType: String(r.workflow_type ?? ""),
-      turnType: String(r.turn_type ?? "workflow"),
-      resolvedSlots: parseMaybeJson(r.resolved_slots_json),
-      createdAt: String(r.created_at ?? ""),
-    }));
+    // Storage returns newest first; the router reads runs, like turns, oldest first.
+    const runs = this.storage
+      .getRecentWorkflowRuns(3)
+      .reverse()
+      .map((r) => ({
+        workflowType: String(r.workflow_type ?? ""),
+        turnType: String(r.turn_type ?? "workflow"),
+        resolvedSlots: parseMaybeJson(r.resolved_slots_json),
+        createdAt: String(r.created_at ?? ""),
+      }));
     const portfolioPositions = this.db
       ? new MarketStateService(this.db).listPortfolioLots().map((lot) => ({
           symbol: lot.symbol,
