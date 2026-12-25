@@ -1,6 +1,10 @@
 import { parseDteTarget } from "../routing/defaults.js";
 import { areLikelyFundOrIndexSymbols, isFundOrIndexAssetScope } from "../routing/fund-symbols.js";
-import { isLongInvestmentHorizon, riskLookbackInstruction } from "../routing/horizon.js";
+import {
+  horizonEvidencePriority,
+  isLongInvestmentHorizon,
+  riskLookbackInstruction,
+} from "../routing/horizon.js";
 import { portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { RouterOutput } from "../routing/router-types.js";
 import type {
@@ -488,13 +492,12 @@ macro hedge decision guidance:
   const budgetLine = budget !== undefined ? `\nBudget: ${formatBudget(budget)}` : "";
   const horizonSteps = timeHorizon
     ? `
-${technicalEndStep + (includeSentiment ? 1 : 0) + (isInterestRateSensitive ? 1 : 0) + 1}. Adapt the comparison to the ${timeHorizon} horizon: prioritize near-term catalysts, earnings/guidance, estimate revisions, sentiment, and forward-looking valuation evidence over long-term historical averages.
+${technicalEndStep + (includeSentiment ? 1 : 0) + (isInterestRateSensitive ? 1 : 0) + 1}. Adapt the comparison to the ${timeHorizon} horizon: ${horizonEvidencePriority(timeHorizon)}.
 ${technicalEndStep + (includeSentiment ? 1 : 0) + (isInterestRateSensitive ? 1 : 0) + 2}. Use historical risk and technical metrics as context, but explain what they do and do not imply over ${timeHorizon}.`
     : "";
   const horizonResponse = timeHorizon
     ? `
 - Start the verdict by directly answering whether the assets should compare for a ${timeHorizon} horizon and why.
-- Prioritize the evidence that matters most over ${timeHorizon}: near-term catalysts, earnings/guidance, forward-looking valuation/estimates, sentiment, macro sensitivity, and company-specific risks.
 - Call out evidence that is missing or unavailable, especially forward-looking estimates or company-specific catalysts.`
     : "";
   const actionPlanResponse = timeHorizon

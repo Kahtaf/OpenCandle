@@ -51,6 +51,22 @@ export function riskLookbackForHorizon(
   return "5y";
 }
 
+/**
+ * Which comparison evidence comes first for an investment horizon: near-term
+ * evidence up to one year, long-term evidence beyond it (an open-ended
+ * "1y_plus" included), and no fixed order when the horizon has no known length.
+ */
+export function horizonEvidencePriority(timeHorizon: string): string {
+  const months = horizonMonths(timeHorizon);
+  if (months === undefined) {
+    return "weigh near-term catalysts and long-term fundamentals by their relevance to that horizon";
+  }
+  if (months < 12 || (months === 12 && !/plus|\+/i.test(timeHorizon))) {
+    return "prioritize near-term catalysts, earnings/guidance, estimate revisions, forward-looking valuation evidence, sentiment, macro sensitivity, and company-specific risks before long-term historical metrics";
+  }
+  return "prioritize long-term fundamentals, earnings durability, valuation, and multi-year risk and drawdown evidence before near-term catalysts, estimate revisions, and sentiment";
+}
+
 export type LookbackTool = "analyze_risk" | "analyze_correlation";
 
 /**

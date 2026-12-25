@@ -587,7 +587,7 @@ Steps:
 5. Use analyze_correlation across [VOO, QQQ, SCHD] only as supporting diversification evidence; do not substitute correlation for holdings overlap.
 6. Skip momentum/risk tool calls unless the user asks about timing or trade setup; the core question is top holdings and sector overlap.
 Use a 5y lookback window for analyze_correlation (investment horizon: 5y). The lookback is the historical data period, not the investment horizon.
-7. Adapt the comparison to the 5y horizon: prioritize near-term catalysts, earnings/guidance, estimate revisions, sentiment, and forward-looking valuation evidence over long-term historical averages.
+7. Adapt the comparison to the 5y horizon: prioritize long-term fundamentals, earnings durability, valuation, and multi-year risk and drawdown evidence before near-term catalysts, estimate revisions, and sentiment.
 8. Use historical risk and technical metrics as context, but explain what they do and do not imply over 5y.
 
 
@@ -618,7 +618,6 @@ Use these response headings in this order:
 - REQUIRED ACTION SECTION: Immediately after the summary verdict and before caveats, include a section exactly titled "### Cautious action plan". Use bullets for preferred tilt, entry conditions, position-sizing caution, downside risk/invalidation trigger, and the missing data that would change the plan for the 5y horizon. If this section is missing, the answer is incomplete.
 - Note any caveats (different sectors, concentration, market cap disparity, unavailable fundamentals, unavailable forward-looking estimates, etc.).
 - Start the verdict by directly answering whether the assets should compare for a 5y horizon and why.
-- Prioritize the evidence that matters most over 5y: near-term catalysts, earnings/guidance, forward-looking valuation/estimates, sentiment, macro sensitivity, and company-specific risks.
 - Call out evidence that is missing or unavailable, especially forward-looking estimates or company-specific catalysts.",
   "disclosure": "Assumptions (reproduce this block exactly — do not relabel sources):
   User-specified: symbols (VOO, QQQ), metrics (overlap)

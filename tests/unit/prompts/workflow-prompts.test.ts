@@ -582,6 +582,21 @@ describe("buildCompareAssetsPrompt", () => {
     expect(prompt).toMatch(/should compare/i);
   });
 
+  it.each(["18mo", "3_years", "5y", "10 years", "long", "1y_plus"])(
+    "ranks long-term evidence ahead of near-term catalysts for a %s horizon",
+    (timeHorizon) => {
+      const prompt = buildCompareAssetsPrompt({
+        resolved: { symbols: ["AAPL", "MSFT"], timeHorizon },
+        sources: { symbols: "user", timeHorizon: "user" },
+        defaultsUsed: [],
+        missingRequired: [],
+      });
+      expect(prompt).toMatch(/prioritize long-term .* before near-term catalysts/);
+      expect(prompt).not.toMatch(/prioritize near-term catalysts/i);
+      expect(prompt).not.toMatch(/over \S+: near-term catalysts/);
+    },
+  );
+
   it("specializes comparison guidance for macro hedge decisions", () => {
     const resolution: SlotResolution<CompareAssetsSlots> = {
       resolved: { symbols: ["BTC", "GLD"], timeHorizon: "6mo", metrics: ["macro_hedge"] },
