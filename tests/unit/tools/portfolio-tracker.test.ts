@@ -6,6 +6,7 @@ import { cache } from "../../../src/infra/cache.js";
 import { httpGet } from "../../../src/infra/http-client.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
+import { InvalidSymbolError } from "../../../src/providers/errors.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { portfolioTrackerTool } from "../../../src/tools/portfolio/tracker.js";
 import type { StockQuote } from "../../../src/types/market.js";
@@ -390,24 +391,18 @@ describe("portfolioTrackerTool", () => {
     });
   });
 
-  it("discloses zero-filled quote data and excludes the row from current-value totals", async () => {
+  it("discloses a quote the provider rejects and excludes the row from current-value totals", async () => {
     await portfolioTrackerTool.execute("test", {
       action: "add",
       symbol: "VTI",
       shares: 2,
       avg_cost: 250,
     });
-    vi.mocked(getQuote).mockResolvedValue(
-      quote("VTI", 0, {
-        volume: 0,
-        week52High: 0,
-        week52Low: 0,
-      }),
-    );
+    vi.mocked(getQuote).mockRejectedValue(new InvalidSymbolError("VTI", "yahoo"));
 
     const result = await portfolioTrackerTool.execute("test", { action: "view" });
 
-    expect(result.content[0].text).toContain("Yahoo returned no valid market data.");
+    expect(result.content[0].text).toContain("Invalid symbol VTI for yahoo");
     expect(result.details).toMatchObject({
       totalValue: null,
       totalCost: null,
@@ -423,7 +418,7 @@ describe("portfolioTrackerTool", () => {
       excludedFromTotals: [
         expect.objectContaining({
           symbol: "VTI",
-          reason: "Yahoo returned no valid market data.",
+          reason: "Invalid symbol VTI for yahoo",
         }),
       ],
     });
@@ -479,11 +474,10 @@ describe("portfolioTrackerTool", () => {
       shares: 1,
       avg_cost: 180,
     });
-    vi.mocked(getQuote).mockImplementation(async (symbol: string) =>
-      symbol === "VTI"
-        ? quote("VTI", 300)
-        : quote("AAPL", 0, { volume: 0, week52High: 0, week52Low: 0 }),
-    );
+    vi.mocked(getQuote).mockImplementation(async (symbol: string) => {
+      if (symbol === "VTI") return quote("VTI", 300);
+      throw new InvalidSymbolError(symbol, "yahoo");
+    });
 
     const result = await portfolioTrackerTool.execute("test", { action: "view" });
 
@@ -762,9 +756,7 @@ describe("portfolioTrackerTool", () => {
   });
 
   it("returns candidate matches for an unverified add without mutating the portfolio", async () => {
-    vi.mocked(getQuote).mockResolvedValue(
-      quote("APL", 0, { volume: 0, week52High: 0, week52Low: 0 }),
-    );
+    vi.mocked(getQuote).mockRejectedValue(new InvalidSymbolError("APL", "yahoo"));
     vi.mocked(httpGet).mockResolvedValue({
       quotes: [
         {

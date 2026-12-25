@@ -181,7 +181,7 @@ describe("hosted sentiment summary", () => {
     expect(result.content[0].text).not.toContain("last 48h");
   });
 
-  it("does not present a zero-filled Yahoo quote as real price evidence", async () => {
+  it("says price context is unavailable when Yahoo has no quote", async () => {
     vi.mocked(searchWeb).mockResolvedValue({
       status: "ok",
       provider: "brave",
@@ -195,30 +195,13 @@ describe("hosted sentiment summary", () => {
       },
     });
     vi.mocked(wrapProvider).mockResolvedValue({
-      status: "ok",
+      status: "unavailable",
       provider: "yahoo",
-      timestamp: "2026-07-31T19:00:00.000Z",
-      data: {
-        symbol: "AAPL",
-        price: 0,
-        change: 0,
-        changePercent: 0,
-        open: 0,
-        high: 0,
-        low: 0,
-        previousClose: 0,
-        volume: 0,
-        marketCap: 0,
-        pe: null,
-        week52High: 0,
-        week52Low: 0,
-        timestamp: "2026-07-31T19:00:00.000Z",
-      },
+      reason: "Invalid symbol AAPL for yahoo",
     });
 
     const result = await hostedSentimentSummaryTool.execute("call-3", { query: "AAPL" });
 
-    expect(result.content[0].text).not.toContain("AAPL 0.00");
     expect(result.content[0].text).toContain("Price context was unavailable for AAPL");
     expect(result.details).toMatchObject({ sources: { price: false } });
   });

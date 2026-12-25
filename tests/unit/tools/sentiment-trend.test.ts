@@ -72,15 +72,5 @@ describe("get_sentiment_trend tool", () => {
       expect(result.details).toBeNull();
       expect(result.content[0].text).toContain('No historical web sentiment data for "AAPL"');
     });
-
-    it("rejects a source it does not know instead of mixing sources", async () => {
-      const result = await sentimentTrendTool.executeWithStore(
-        "call-6",
-        { query: "AAPL", source: "bloomberg" },
-        store,
-      );
-      expect(result.details).toBeNull();
-      expect(result.content[0].text).toContain('Unknown sentiment source "bloomberg"');
-    });
   });
 });

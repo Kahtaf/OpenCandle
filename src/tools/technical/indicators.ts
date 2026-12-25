@@ -212,8 +212,6 @@ export function computeMACD(
     macdLine.push(emaFast[i + offset] - emaSlow[i]);
   }
 
-  if (macdLine.length < signalPeriod) return [];
-
   const signalLine = computeEMA(macdLine, signalPeriod);
   const signalOffset = signalPeriod - 1;
 

@@ -113,7 +113,6 @@ const MS_PER_DAY = 86_400_000;
 export function periodsPerYear(dates: string[]): PeriodsPerYear {
   const first = dates[0];
   const last = dates[dates.length - 1];
-  if (first === undefined || last === undefined) return 252;
   const spanDays = (Date.parse(last) - Date.parse(first)) / MS_PER_DAY;
   if (!(spanDays > 0)) return 252;
   return (dates.length - 1) / spanDays >= EVERY_DAY_MIN_BARS_PER_DAY ? 365 : 252;
@@ -165,7 +164,6 @@ export function computeMaxDrawdown(prices: number[]): number {
   let peak = 0;
   let maxDd = 0;
   for (const price of prices) {
-    if (price <= 0 && peak <= 0) continue;
     if (price > peak) peak = price;
     if (peak <= 0) continue;
     const dd = (peak - price) / peak;

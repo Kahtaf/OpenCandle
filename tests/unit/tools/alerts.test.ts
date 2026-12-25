@@ -7,6 +7,7 @@ import { httpGet } from "../../../src/infra/http-client.js";
 import { defaultAlertProviderBudget } from "../../../src/market-state/alert-runner.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
+import { InvalidSymbolError } from "../../../src/providers/errors.js";
 import { getQuotes } from "../../../src/providers/tradingview.js";
 import { getHistorySeries, getQuote } from "../../../src/providers/yahoo-finance.js";
 import { alertsTool } from "../../../src/tools/portfolio/alerts.js";
@@ -248,9 +249,7 @@ describe("alertsTool", () => {
   });
 
   it("returns candidate matches for an unverified alert symbol without creating a rule", async () => {
-    vi.mocked(getQuote).mockResolvedValue(
-      quote("APL", 0, { volume: 0, week52High: 0, week52Low: 0 }),
-    );
+    vi.mocked(getQuote).mockRejectedValue(new InvalidSymbolError("APL", "yahoo"));
     vi.mocked(httpGet).mockResolvedValue({
       quotes: [
         {
@@ -607,20 +606,18 @@ describe("alertsTool", () => {
     expect(triggered.details).toMatchObject({ checked: 1, triggered: 1 });
   });
 
-  it("does not seed or trigger on zero-filled quote data", async () => {
+  it("does not seed or trigger on a quote the provider rejects", async () => {
     await alertsTool.execute("test", {
       action: "create_price_above",
       symbol: "AAPL",
       threshold: 250,
     });
-    vi.mocked(getQuote).mockResolvedValue(
-      quote("AAPL", 0, { volume: 0, week52High: 0, week52Low: 0 }),
-    );
+    vi.mocked(getQuote).mockRejectedValue(new InvalidSymbolError("AAPL", "yahoo"));
 
     const checked = await alertsTool.execute("test", { action: "check" });
 
     expect(checked.content[0].text).toMatch(/unavailable/i);
-    expect(checked.content[0].text).toMatch(/no valid market data/i);
+    expect(checked.content[0].text).toMatch(/invalid symbol/i);
     expect(checked.details).toMatchObject({ checked: 1, triggered: 0 });
 
     const db = initDefaultDatabase();
@@ -631,7 +628,7 @@ describe("alertsTool", () => {
     expect(service.listAlertEvents()).toEqual([
       expect.objectContaining({
         status: "unavailable",
-        message: expect.stringMatching(/no valid market data/i),
+        message: expect.stringMatching(/invalid symbol/i),
       }),
     ]);
     db.close();

@@ -36,13 +36,6 @@ export function agentToolToPiTool<TParams extends TSchema, TDetails>(
     onUpdate,
     ctx,
   ) => {
-    const executeWithContext = tool.execute as unknown as (
-      id: string,
-      params: unknown,
-      signal: AbortSignal | undefined,
-      onUpdate: unknown,
-      ctx: unknown,
-    ) => ReturnType<typeof tool.execute>;
     // Provider code anywhere inside the tool can post a status line, such as
     // a rate-limit wait, as a partial result: the TUI tool row and the GUI
     // progress line show it.
@@ -51,14 +44,14 @@ export function agentToolToPiTool<TParams extends TSchema, TDetails>(
       : undefined;
     if (!options.abandonOnAbort) {
       return runWithToolStatus(reportStatus, () =>
-        executeWithContext(toolCallId, params, signal, onUpdate, ctx),
+        tool.execute(toolCallId, params, signal, onUpdate, ctx),
       );
     }
     if (signal?.aborted) throw new Error(ABORTED_MESSAGE);
     // Provider fetches made anywhere inside the tool see the run's signal.
     const execution = runWithAbortSignal(signal, () =>
       runWithToolStatus(reportStatus, () =>
-        executeWithContext(toolCallId, params, signal, onUpdate, ctx),
+        tool.execute(toolCallId, params, signal, onUpdate, ctx),
       ),
     );
     if (!signal) return execution;

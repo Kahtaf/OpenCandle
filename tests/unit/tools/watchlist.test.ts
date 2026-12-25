@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { httpGet } from "../../../src/infra/http-client.js";
+import { InvalidSymbolError } from "../../../src/providers/errors.js";
 import { getQuotes } from "../../../src/providers/tradingview.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
@@ -361,27 +362,21 @@ describe("watchlistTool", () => {
     ]);
   });
 
-  it("treats zero-filled quote data as unavailable during watchlist checks", async () => {
+  it("treats a quote the provider rejects as unavailable during watchlist checks", async () => {
     await watchlistTool.execute("test", {
       action: "add",
       symbol: "AAPL",
     });
     vi.mocked(getQuotes).mockResolvedValue([]);
-    vi.mocked(getQuote).mockResolvedValue(
-      quote("AAPL", 0, {
-        volume: 0,
-        week52High: 0,
-        week52Low: 0,
-      }),
-    );
+    vi.mocked(getQuote).mockRejectedValue(new InvalidSymbolError("AAPL", "yahoo"));
 
     const result = await watchlistTool.execute("test", { action: "check" });
 
-    expect(result.content[0].text).toContain("UNAVAILABLE: Yahoo returned no valid market data.");
+    expect(result.content[0].text).toContain("UNAVAILABLE: Invalid symbol AAPL for yahoo");
     expect(result.details?.items[0]).toMatchObject({
       symbol: "AAPL",
       currentPrice: null,
-      statuses: ["UNAVAILABLE: Yahoo returned no valid market data."],
+      statuses: ["UNAVAILABLE: Invalid symbol AAPL for yahoo"],
     });
   });
 
@@ -407,10 +402,8 @@ describe("watchlistTool", () => {
     });
   });
 
-  it("rejects zero-filled provider responses before saving", async () => {
-    vi.mocked(getQuote).mockResolvedValue(
-      quote("APL", 0, { volume: 0, week52High: 0, week52Low: 0 }),
-    );
+  it("rejects a symbol the provider rejects before saving", async () => {
+    vi.mocked(getQuote).mockRejectedValue(new InvalidSymbolError("APL", "yahoo"));
 
     await expect(watchlistTool.execute("test", { action: "add", symbol: "APL" })).rejects.toThrow(
       /could not resolve/i,
@@ -421,9 +414,7 @@ describe("watchlistTool", () => {
   });
 
   it("returns candidate matches for an unverified add without mutating the watchlist", async () => {
-    vi.mocked(getQuote).mockResolvedValue(
-      quote("APL", 0, { volume: 0, week52High: 0, week52Low: 0 }),
-    );
+    vi.mocked(getQuote).mockRejectedValue(new InvalidSymbolError("APL", "yahoo"));
     vi.mocked(httpGet).mockResolvedValue({
       quotes: [
         {

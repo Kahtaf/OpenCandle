@@ -1,5 +1,4 @@
 import { Type } from "@sinclair/typebox";
-import { isZeroFilledQuote } from "../../market-state/resolve.js";
 import {
   type CollectionRecord,
   MarketStateService,
@@ -75,34 +74,21 @@ export function createWatchlistTool(options: StatefulToolOptions): AgentTool<typ
             throw new Error("new_watchlist_name is required for rename action.");
           }
           const currentName = args.watchlist_name?.trim() || service.getDefaultWatchlist().name;
-          const current = args.watchlist_name
-            ? service.getWatchlistByName(currentName)
-            : service.getDefaultWatchlist();
-          if (current == null) {
-            throw new Error(`watchlist ${currentName} not found.`);
-          }
-          const watchlist = service.renameWatchlist(current.name, args.new_watchlist_name);
+          const watchlist = service.renameWatchlist(currentName, args.new_watchlist_name);
           return {
-            content: [{ type: "text", text: `Renamed ${current.name} to ${watchlist.name}` }],
+            content: [{ type: "text", text: `Renamed ${currentName} to ${watchlist.name}` }],
             details: watchlist,
           };
         }
 
         if (args.action === "delete") {
-          service.listWatchlists();
           const currentName = args.watchlist_name?.trim() || service.getDefaultWatchlist().name;
-          const current = args.watchlist_name
-            ? service.getWatchlistByName(currentName)
-            : service.getDefaultWatchlist();
-          if (current == null) {
-            throw new Error(`watchlist ${currentName} not found.`);
-          }
-          const watchlist = service.deleteWatchlist(current.name);
+          const watchlist = service.deleteWatchlist(currentName);
           return {
             content: [
               {
                 type: "text",
-                text: `Deleted ${current.name}. ${watchlist.name} is now active.`,
+                text: `Deleted ${currentName}. ${watchlist.name} is now active.`,
               },
             ],
             details: watchlist,
@@ -281,15 +267,7 @@ async function checkWatchlistPrices(items: WatchlistItemRecord[]): Promise<Watch
           statuses: ["UNAVAILABLE: provider returned stale market data"],
         };
       }
-      const quote = result.data;
-      if (isZeroFilledQuote(quote)) {
-        return {
-          ...item,
-          currentPrice: null,
-          statuses: ["UNAVAILABLE: Yahoo returned no valid market data."],
-        };
-      }
-      return buildCheckResult(item, quote.price, quote.currency, "yahoo");
+      return buildCheckResult(item, result.data.price, result.data.currency, "yahoo");
     }),
   );
 }

@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
-import { isZeroFilledQuote } from "../../../src/market-state/resolve.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
+import { InvalidSymbolError } from "../../../src/providers/errors.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { dailyReportTool } from "../../../src/tools/portfolio/daily-report.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
@@ -87,7 +87,7 @@ describe("dailyReportTool", () => {
     });
   });
 
-  it("reports zero-filled quote rows as data gaps instead of valid report data", async () => {
+  it("reports rejected quotes as data gaps instead of valid report data", async () => {
     const db = initDefaultDatabase();
     const service = new MarketStateService(db);
     service.addWatchlistItem({
@@ -102,25 +102,19 @@ describe("dailyReportTool", () => {
     });
     db.close();
     vi.mocked(getQuote).mockReset();
-    const zeroQuote = quote("AAPL", 0, {
-      volume: 0,
-      week52High: 0,
-      week52Low: 0,
-    });
-    expect(isZeroFilledQuote(zeroQuote)).toBe(true);
-    vi.mocked(getQuote).mockResolvedValue(zeroQuote);
+    vi.mocked(getQuote).mockRejectedValue(new InvalidSymbolError("AAPL", "yahoo"));
 
     const result = await dailyReportTool.execute("test", { action: "run" });
 
     expect(result.content[0].text).toContain("No quote data available");
-    expect(result.content[0].text).toContain("AAPL: Yahoo returned no valid market data.");
+    expect(result.content[0].text).toContain("AAPL: Invalid symbol AAPL for yahoo");
     expect(result.details).toMatchObject({
       status: "completed",
       summaryJson: {
         quoteCount: 0,
         dataGapCount: 1,
       },
-      errorsJson: ["AAPL: Yahoo returned no valid market data."],
+      errorsJson: ["AAPL: Invalid symbol AAPL for yahoo"],
     });
   });
 

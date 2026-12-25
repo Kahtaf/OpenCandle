@@ -29,14 +29,6 @@ const params = Type.Object({
 });
 
 type ToolTextContent = { type: string; text?: string };
-type SetupAwareExecute<TParams, TDetails> = (
-  toolCallId: string,
-  params: TParams,
-  signal?: AbortSignal,
-  onUpdate?: undefined,
-  ctx?: ExtensionContext,
-) => Promise<{ content: ToolTextContent[]; details: TDetails }>;
-
 interface SentimentSummaryToolOptions {
   askUserHandler?: AskUserHandler;
 }
@@ -68,25 +60,19 @@ export function createSentimentSummaryTool(
       const webAdapter = new WebAdapter();
       const finnhubAdapter = new FinnhubAdapter();
 
-      // Determine if Finnhub should be included (key configured + ticker in
-      // query). `candidateTickers` is extracted unconditionally so we can tell
-      // a "no finnhub-mappable ticker in the query" case apart from a "query
-      // has tickers but user has no Finnhub key" case — the latter warrants a
+      // `candidateTickers` is extracted unconditionally so we can tell a "no
+      // finnhub-mappable ticker in the query" case apart from a "query has
+      // tickers but user has no Finnhub key" case — the latter warrants a
       // soft-degraded tag so the LLM surfaces it in the Data gaps section.
       const candidateTickers = extractTickersFromQuery(args.query);
-      const finnhubTickers = config.finnhubApiKey ? candidateTickers : [];
-      const includeFinnhub = finnhubTickers.length > 0 && Boolean(config.finnhubApiKey);
       const finnhubSoftDegraded = candidateTickers.length > 0 && !hasCredential("finnhub");
 
-      const fetchFinnhub = async (): Promise<
-        import("../../providers/finnhub.js").FinnhubArticle[]
-      > => {
-        if (!includeFinnhub) return [];
+      const fetchFinnhub = async () => {
         const finnhubApiKey = config.finnhubApiKey;
         if (!finnhubApiKey) return [];
         const { from, to } = finnhubDateRange(newsWindow);
         const arrays = await Promise.all(
-          finnhubTickers.map(async (sym) => {
+          candidateTickers.map(async (sym) => {
             const { value, cache } = await runWithStaleMetadata(() =>
               getCompanyNews(sym, from, to, finnhubApiKey),
             );
@@ -107,11 +93,7 @@ export function createSentimentSummaryTool(
         const twitterTool = createTwitterSentimentTool({
           askUserHandler: options.askUserHandler,
         });
-        const executeTwitter = twitterTool.execute as unknown as SetupAwareExecute<
-          { query: string; limit: number; hours: number },
-          NonNullable<Awaited<ReturnType<typeof twitterTool.execute>>["details"]> | null
-        >;
-        const twitterResult = await executeTwitter(
+        const twitterResult = await twitterTool.execute(
           "summary-twitter",
           { query: args.query, limit: 50, hours },
           signal,
@@ -132,11 +114,7 @@ export function createSentimentSummaryTool(
         const redditTool = createRedditSentimentTool({
           askUserHandler: options.askUserHandler,
         });
-        const executeReddit = redditTool.execute as unknown as SetupAwareExecute<
-          { query: string; subreddits: string[] },
-          NonNullable<Awaited<ReturnType<typeof redditTool.execute>>["details"]> | null
-        >;
-        const redditResult = await executeReddit(
+        const redditResult = await redditTool.execute(
           "summary-reddit",
           {
             query: args.query,
@@ -166,7 +144,6 @@ export function createSentimentSummaryTool(
 
       const [webResult, finnhubResult] = await Promise.allSettled([
         searchWeb(args.query, { freshness: newsWindow, limit: 10, category: "news" }),
-        // Finnhub — only when includeFinnhub; otherwise resolves to []
         fetchFinnhub(),
       ]);
 
@@ -186,17 +163,10 @@ export function createSentimentSummaryTool(
         warnings.push(`Web: ${reason}`);
       }
 
-      // Process Finnhub (only when included — otherwise resolves to empty array anyway)
-      if (includeFinnhub) {
-        if (finnhubResult.status === "fulfilled") {
-          const articles = finnhubResult.value;
-          if (articles.length > 0) {
-            const records = finnhubAdapter.mapToRecords(articles, args.query);
-            allRecords.push(...records);
-          }
-        } else {
-          warnings.push(`Finnhub: ${finnhubResult.reason?.message ?? "unknown error"}`);
-        }
+      if (finnhubResult.status === "fulfilled") {
+        allRecords.push(...finnhubAdapter.mapToRecords(finnhubResult.value, args.query));
+      } else {
+        warnings.push(`Finnhub: ${finnhubResult.reason?.message ?? "unknown error"}`);
       }
 
       const softDegradedPrefix = finnhubSoftDegraded
@@ -289,10 +259,7 @@ export function createSentimentSummaryTool(
         "Source-coverage risk: sentiment can be noisy and missing sources can skew the signal; treat this as supporting evidence, not a standalone buy/sell input.",
       );
 
-      if (result.divergence?.detected) {
-        lines.push("");
-        lines.push(result.divergence.message);
-      } else if (result.divergence && !result.divergence.detected) {
+      if (result.divergence) {
         lines.push("");
         lines.push(result.divergence.message);
       }

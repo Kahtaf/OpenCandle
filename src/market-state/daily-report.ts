@@ -8,7 +8,6 @@ import { wrapProvider } from "../providers/wrap-provider.js";
 import { getQuote } from "../providers/yahoo-finance.js";
 import { formatMoney } from "../tools/formatting.js";
 import type { StockQuote } from "../types/market.js";
-import { isZeroFilledQuote } from "./resolve.js";
 import type { MarketStateService, ReportRunRecord, ReportTemplateRecord } from "./service.js";
 
 export interface DailyWatchlistReportSummary {
@@ -89,10 +88,6 @@ export async function generateDailyWatchlistReport(
       }
       if (result.stale) {
         dataGaps.push(`${item.symbol}: provider returned stale market data`);
-        return null;
-      }
-      if (isZeroFilledQuote(result.data)) {
-        dataGaps.push(`${item.symbol}: Yahoo returned no valid market data.`);
         return null;
       }
       const freshness = buildFreshnessStamp({
