@@ -17,9 +17,6 @@ export function wrapWithDefaults<TParams extends TSchema, TDetails>(
         onUpdate?: unknown,
         ctx?: unknown,
       ) => ReturnType<typeof tool.execute>;
-      if (ctx === undefined) {
-        return executeWithContext(toolCallId, merged, signal, onUpdate);
-      }
       return executeWithContext(toolCallId, merged, signal, onUpdate, ctx);
     },
   };

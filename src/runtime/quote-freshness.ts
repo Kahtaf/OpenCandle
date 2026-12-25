@@ -20,10 +20,8 @@ export interface QuoteStatusSummary {
 export type NonLiveQuoteKind = "last_session" | "closed_market" | "stale_cache";
 
 export interface NonLiveQuoteEvidence {
-  tool: string;
   kind: NonLiveQuoteKind;
   quoteStatus?: QuoteStatusSummary;
-  reason: string;
 }
 
 /** Read a quote status from a tool result, its `details`, or a captured evidence value. */
@@ -63,20 +61,6 @@ export function nonLiveQuoteKind(value: unknown): NonLiveQuoteKind | undefined {
   return freshness.cacheStatus === "stale" ? "stale_cache" : undefined;
 }
 
-/**
- * Why a tool result's quotes are not live, or undefined when they are live
- * (or the result carries no quote status at all).
- */
-export function nonLiveQuoteReason(value: unknown): string | undefined {
-  const kind = nonLiveQuoteKind(value);
-  if (!kind) return undefined;
-  if (kind === "stale_cache") {
-    return "Option quotes were served from a stale cache after a provider failure; bid/ask and premiums are not live.";
-  }
-  const status = extractQuoteStatusSummary(value);
-  return `Option quotes are ${status?.bidAskState} (market session: ${status?.marketSession}); bid/ask and premiums are not live or executable now.`;
-}
-
 /** Captured tool evidence whose option quotes were not live when fetched. */
 export function findNonLiveQuoteEvidence(
   records: readonly EvidenceRecord[],
@@ -86,15 +70,9 @@ export function findNonLiveQuoteEvidence(
     const value = asRecord(record.value);
     if (value.outcome === "error" || value.outcome === "unavailable") continue;
     const kind = nonLiveQuoteKind(value);
-    const reason = nonLiveQuoteReason(value);
-    if (!kind || !reason) continue;
+    if (!kind) continue;
     const quoteStatus = extractQuoteStatusSummary(value);
-    found.push({
-      tool: stringValue(value.tool) ?? record.label,
-      kind,
-      ...(quoteStatus ? { quoteStatus } : {}),
-      reason,
-    });
+    found.push({ kind, ...(quoteStatus ? { quoteStatus } : {}) });
   }
   return found;
 }

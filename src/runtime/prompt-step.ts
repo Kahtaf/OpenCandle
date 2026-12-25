@@ -1,7 +1,7 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { FreshnessStamp } from "../infra/freshness.js";
 import { asRecord, stringValue } from "../infra/untyped-values.js";
-import type { EvidenceRecord } from "./evidence.js";
+import type { EvidenceRecord, ToolEvidenceOutcome } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
 import { extractQuoteStatusSummary } from "./quote-freshness.js";
 import {
@@ -185,10 +185,7 @@ ${userRequest.trim()}
 Answer every question in that request from the data already gathered, alongside the required output above. Put each figure in the table or format this prompt specifies for that kind of figure. If the request and the stated assumptions differ, keep the assumptions and point out the difference. If the gathered data cannot answer a question, say what is missing instead of estimating.`;
 }
 
-/**
- * Create a StepOutput for a prompt-based step (no structured evidence yet).
- * Evidence will be captured separately via tool call hooks.
- */
+/** Create a StepOutput for a prompt-based step. */
 export function promptStepOutput(
   stepIndex: number,
   stepType: string,
@@ -232,51 +229,76 @@ export function captureToolEvidence(entries: SessionEntry[]): EvidenceRecord[] {
     const pending = toolCallId ? calls.get(toolCallId) : undefined;
     const tool = pending?.tool ?? stringValue(message.toolName);
     if (!tool) continue;
-    const resultValue = message.details ?? message.content ?? "";
-    const freshness = extractFreshness(resultValue);
-    const quoteStatus = extractQuoteStatusSummary(resultValue);
-    const asset = extractAssetIdentity(resultValue);
-    const assetMix = extractAssetMix(resultValue);
-    const riskStats = extractRiskStats(resultValue);
-    const optionChain =
-      tool === "get_option_chain" ? extractOptionChainSummary(resultValue) : undefined;
-    const dcfCurrencyRefusal =
-      tool === "compute_dcf" ? extractDcfCurrencyRefusal(resultValue) : undefined;
-    const serializedResult = serializeToolValue(resultValue);
-    evidence.push({
-      label: `tool:${tool}`,
-      value: {
+    const isError = message.isError === true;
+    evidence.push(
+      toolEvidenceRecord({
         tool,
-        args: truncateToolValue(serializeToolValue(pending?.args ?? {}), 500),
+        args: pending?.args ?? {},
+        result: message.details ?? message.content ?? "",
         outcome: classifyToolOutcome(
           { details: message.details, content: message.content },
-          message.isError === true,
+          isError,
           tool,
         ),
-        ...(freshness ? { freshness } : {}),
-        ...(quoteStatus ? { quoteStatus } : {}),
-        ...(asset ? { asset } : {}),
-        ...(assetMix ? { assetMix } : {}),
-        ...(riskStats ? { riskStats } : {}),
-        ...(optionChain ? { optionChain } : {}),
-        ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
-        resultDigest: {
-          preview: truncateToolValue(serializedResult, 500),
-          totalLength: serializedResult.length,
-        },
         startedAt: pending?.startedAt ?? entry.timestamp,
         completedAt: entry.timestamp,
-      },
-      provenance: {
-        source: "computed",
-        timestamp: freshness?.providerDataAt ?? freshness?.fetchedAt ?? entry.timestamp,
-        provider: tool,
-        confidence: message.isError === true ? 0.5 : undefined,
-      },
-    });
+        isError,
+      }),
+    );
   }
 
   return evidence;
+}
+
+/**
+ * The compact evidence record of one tool call. `result` is the live tool
+ * result (`{ content, details }`) or a persisted result's bare details.
+ */
+export function toolEvidenceRecord(input: {
+  tool: string;
+  args: unknown;
+  result: unknown;
+  outcome: ToolEvidenceOutcome;
+  startedAt: string;
+  completedAt: string;
+  isError: boolean;
+}): EvidenceRecord {
+  const { tool, result } = input;
+  const freshness = extractFreshness(result);
+  const quoteStatus = extractQuoteStatusSummary(result);
+  const asset = extractAssetIdentity(result);
+  const assetMix = extractAssetMix(result);
+  const riskStats = extractRiskStats(result);
+  const optionChain = tool === "get_option_chain" ? extractOptionChainSummary(result) : undefined;
+  const dcfCurrencyRefusal = tool === "compute_dcf" ? extractDcfCurrencyRefusal(result) : undefined;
+  const serializedResult = serializeToolValue(result);
+  return {
+    label: `tool:${tool}`,
+    value: {
+      tool,
+      args: truncateToolValue(serializeToolValue(input.args), 500),
+      outcome: input.outcome,
+      ...(freshness ? { freshness } : {}),
+      ...(quoteStatus ? { quoteStatus } : {}),
+      ...(asset ? { asset } : {}),
+      ...(assetMix ? { assetMix } : {}),
+      ...(riskStats ? { riskStats } : {}),
+      ...(optionChain ? { optionChain } : {}),
+      ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
+      resultDigest: {
+        preview: truncateToolValue(serializedResult, 500),
+        totalLength: serializedResult.length,
+      },
+      startedAt: input.startedAt,
+      completedAt: input.completedAt,
+    },
+    provenance: {
+      source: "computed",
+      timestamp: freshness?.providerDataAt ?? freshness?.fetchedAt ?? input.completedAt,
+      provider: tool,
+      confidence: input.isError ? 0.5 : undefined,
+    },
+  };
 }
 
 /** Extract assistant text emitted during a step, preserving final response order. */
@@ -310,7 +332,7 @@ export function toStepDefinitions(steps: PromptStep[]): Omit<WorkflowStep, "stat
 
 function extractFreshness(value: unknown): FreshnessStamp | undefined {
   const record = asRecord(value);
-  return isFreshnessStamp(record.freshness) ? record.freshness : undefined;
+  return [record.freshness, asRecord(record.details).freshness].find(isFreshnessStamp);
 }
 
 function isFreshnessStamp(value: unknown): value is FreshnessStamp {

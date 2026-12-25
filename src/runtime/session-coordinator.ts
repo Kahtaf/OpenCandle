@@ -7,7 +7,6 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { isAnalystSplit, parseAnalystOutput, parseDebateOutput } from "../analysts/contracts.js";
 import { buildAnalystVoteTallyBlock } from "../analysts/orchestrator.js";
-import type { FreshnessStamp } from "../infra/freshness.js";
 import { isPlainObject } from "../infra/untyped-values.js";
 import { MarketStateService } from "../market-state/service.js";
 import {
@@ -31,6 +30,7 @@ import { MemoryManager } from "../memory/manager.js";
 import { extractPreferences } from "../memory/preference-extractor.js";
 import { userOverriddenSlots } from "../memory/preference-suppression.js";
 import type { MemoryEntry } from "../memory/types.js";
+import { messageText } from "../pi/message-text.js";
 import { type FallbackContext, PromptContextBuilder } from "../prompts/context-builder.js";
 import type { SymbolValidationCache } from "../prompts/symbol-preflight.js";
 import { parseCostBasisSource } from "../routing/router.js";
@@ -43,6 +43,7 @@ import type { EvidenceRecord } from "./evidence.js";
 import { classifyToolOutcome } from "./evidence.js";
 import {
   EVIDENCE_GAP_NOTICE_TYPE,
+  sendNotice,
   UNMET_REQUEST_NOTICE_TYPE,
   withEvidenceGaps,
 } from "./evidence-gap-notice.js";
@@ -52,21 +53,12 @@ import {
   captureToolEvidence,
   extractAssistantText,
   promptStepOutput,
+  toolEvidenceRecord,
   toStepDefinitions,
 } from "./prompt-step.js";
 import { ProviderTracker } from "./provider-tracker.js";
-import { extractQuoteStatusSummary } from "./quote-freshness.js";
 import { OPTION_QUOTE_NOTICE_TYPE, quoteNoticeForRun } from "./quote-notice.js";
 import type { StateDatabase } from "./state-database.js";
-import {
-  extractAssetIdentity,
-  extractAssetMix,
-  extractDcfCurrencyRefusal,
-  extractOptionChainSummary,
-  extractRiskStats,
-  serializeToolValue,
-  truncateToolValue,
-} from "./tool-evidence-utils.js";
 import { checkNumberMatch } from "./validation.js";
 import { WorkflowEventLogger } from "./workflow-events.js";
 import { WorkflowRunner } from "./workflow-runner.js";
@@ -166,19 +158,6 @@ function canObserveSessionEntries(ctx: QueueContext): boolean {
   return typeof manager?.getEntries === "function" || typeof manager?.getBranch === "function";
 }
 
-function messageContentText(content: unknown): string {
-  if (typeof content === "string") return content.trim();
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) => {
-      if (!part || typeof part !== "object") return "";
-      const record = part as { type?: unknown; text?: unknown };
-      return record.type === "text" && typeof record.text === "string" ? record.text : "";
-    })
-    .join("")
-    .trim();
-}
-
 /**
  * Outcome of the expected prompt's assistant turns so far.
  *
@@ -202,7 +181,7 @@ function terminalAssistantOutcomeAfterPrompt(
     const message = entry.message as { role?: unknown; content?: unknown };
     if (message.role !== "user") return false;
     return (
-      expectedPrompt === undefined || messageContentText(message.content) === expectedPrompt.trim()
+      expectedPrompt === undefined || messageText(message.content).trim() === expectedPrompt.trim()
     );
   });
   if (promptIndex < 0) return undefined;
@@ -239,10 +218,8 @@ async function waitForPromptSettlement(
   } = {},
 ): Promise<boolean> {
   let sawBusyOrPending = !isReadyForNextPrompt(ctx);
-  // Browser-hosted composition exposes getEntries(), while Pi's canonical
-  // extension context exposes its read-only getBranch() view. If neither is
-  // available, retain the queue-only fallback rather than deadlocking an
-  // extension host that cannot provide transcript observation at all.
+  // Without a readable transcript, retain the queue-only fallback rather than
+  // deadlocking an extension host that cannot provide transcript observation.
   const requiresObservableActivity = options.requireActivity && canObserveSessionEntries(ctx);
   const startedAt = Date.now();
 
@@ -403,7 +380,7 @@ export class SessionCoordinator {
   }
 
   /**
-   * Extract the last `max` user/assistant turns from the session branch as
+   * Extract the last 5 user/assistant turns from the session branch as
    * `{role, text}` pairs, oldest→newest. Walks `sessionManager.getBranch()`
    * (root→leaf order) and filters per the intent-routing spec:
    *
@@ -428,7 +405,7 @@ export class SessionCoordinator {
    * - Consecutive assistant messages collapse to the last, the turn's answer,
    *   so a workflow's step outputs cannot push the user's turn out of the
    *   window.
-   * - Slice to the last `max` qualifying entries.
+   * - Slice to the last 5 qualifying entries.
    *
    * Privacy note: conversational text in priorTurns is NOT filtered by
    * `NEVER_TRUST_FROM_MEMORY` (which governs structured memory keys). A
@@ -437,9 +414,8 @@ export class SessionCoordinator {
    */
   buildPriorTurns(
     sessionManager: ReadonlySessionManager,
-    max = 5,
   ): Array<{ role: "user" | "assistant"; text: string }> {
-    return conversationTurns(sessionManager).slice(-max);
+    return conversationTurns(sessionManager).slice(-5);
   }
 
   /**
@@ -652,11 +628,6 @@ export class SessionCoordinator {
     this.startWorkflowRun(pi, definition, ctx, "send");
   }
 
-  /**
-   * Start workflow tracking for an input handler that will return a Pi
-   * transform result. The current prompt becomes the first workflow prompt;
-   * only later steps are sent through Pi.
-   */
   /** Workflow type of the in-flight run, for prompt context on workflow turns. */
   getActiveWorkflowType(): string | undefined {
     return this.activeWorkflowRunRef?.active ? this.activeWorkflowType : undefined;
@@ -676,6 +647,11 @@ export class SessionCoordinator {
     }
   }
 
+  /**
+   * Start workflow tracking for an input handler that will return a Pi
+   * transform result. The current prompt becomes the first workflow prompt;
+   * only later steps are sent through Pi.
+   */
   transformWorkflowInput(
     pi: ExtensionAPI,
     definition: WorkflowDefinition,
@@ -790,41 +766,45 @@ export class SessionCoordinator {
               throw new Error("run_cancelled");
             }
 
-            let stepEntries = readSessionEntries(ctx).slice(entriesBeforeStep);
+            const stepEntries = readSessionEntries(ctx).slice(entriesBeforeStep);
             let rawText = capturedText(eventCapture, stepEntries);
             let output = promptStepOutput(stepIndex, step.stepType, {
               evidence: capturedEvidence(eventCapture, stepEntries),
               rawText,
             });
 
+            // Ask for a corrected answer. It replaces the rejected one, so only
+            // its own text is kept, while tool evidence still spans the whole
+            // step: the correction rarely fetches the data again.
+            const resend = async (prompt: string): Promise<void> => {
+              const entriesBeforeResend = readSessionEntries(ctx).length;
+              entriesBeforeActivePrompt = entriesBeforeResend;
+              eventCapture.rawText = "";
+              activePrompt = prompt;
+              pi.sendUserMessage(prompt);
+              const resendSettled = await waitForPromptSettlement(ctx, () => runRef.active, {
+                entriesBeforePrompt: entriesBeforeResend,
+                expectedPrompt: prompt,
+                requireActivity: true,
+              });
+              if (!resendSettled || !runRef.active) {
+                throw new Error("run_cancelled");
+              }
+              const entries = readSessionEntries(ctx);
+              rawText = capturedText(eventCapture, entries.slice(entriesBeforeResend));
+              output = promptStepOutput(stepIndex, step.stepType, {
+                evidence: capturedEvidence(eventCapture, entries.slice(entriesBeforeStep)),
+                rawText,
+              });
+            };
+
             if (
               isStructuredAnalystStep(step.stepType) &&
               !hasStructuredContract(step.stepType, rawText)
             ) {
-              const entriesBeforeRetry = readSessionEntries(ctx).length;
-              entriesBeforeActivePrompt = entriesBeforeRetry;
-              // The retry replaces the rejected answer; only its text is parsed.
-              eventCapture.rawText = "";
-              const retryPrompt =
-                "Please revise your previous response to include the exact required final output format from the stage prompt. Do not add new tool calls.";
-              activePrompt = retryPrompt;
-              pi.sendUserMessage(retryPrompt);
-              const retrySettled = await waitForPromptSettlement(ctx, () => runRef.active, {
-                entriesBeforePrompt: entriesBeforeRetry,
-                expectedPrompt: retryPrompt,
-                requireActivity: true,
-              });
-              if (!retrySettled || !runRef.active) {
-                throw new Error("run_cancelled");
-              }
-              const allStepEntries = readSessionEntries(ctx);
-              stepEntries = allStepEntries.slice(entriesBeforeRetry);
-              rawText = capturedText(eventCapture, stepEntries);
-              output = promptStepOutput(stepIndex, step.stepType, {
-                // Tool evidence still spans the whole step.
-                evidence: capturedEvidence(eventCapture, allStepEntries.slice(entriesBeforeStep)),
-                rawText,
-              });
+              await resend(
+                "Please revise your previous response to include the exact required final output format from the stage prompt. Do not add new tool calls.",
+              );
             }
 
             const outputValidation = definition.steps[stepIndex].outputValidation;
@@ -840,35 +820,7 @@ export class SessionCoordinator {
                 stepType: step.stepType,
                 errors: validationErrors,
               });
-              const entriesBeforeRepair = readSessionEntries(ctx).length;
-              entriesBeforeActivePrompt = entriesBeforeRepair;
-              eventCapture.rawText = "";
-              const repairPrompt = outputValidation.repairPrompt(
-                validationErrors,
-                validationContext,
-              );
-              activePrompt = repairPrompt;
-              pi.sendUserMessage(repairPrompt);
-              const repairSettled = await waitForPromptSettlement(ctx, () => runRef.active, {
-                entriesBeforePrompt: entriesBeforeRepair,
-                expectedPrompt: repairPrompt,
-                requireActivity: true,
-              });
-              if (!repairSettled || !runRef.active) {
-                throw new Error("run_cancelled");
-              }
-              const allStepEntries = readSessionEntries(ctx);
-              stepEntries = allStepEntries.slice(entriesBeforeRepair);
-              rawText = capturedText(eventCapture, stepEntries);
-              output = promptStepOutput(stepIndex, step.stepType, {
-                // Evidence spans the whole step (original attempt + repair);
-                // the repair-only slice would drop the original attempt's
-                // session-entry evidence. Live capture already accumulates
-                // every attempt, and the complete step slice lists each
-                // session-entry tool event once.
-                evidence: capturedEvidence(eventCapture, allStepEntries.slice(entriesBeforeStep)),
-                rawText,
-              });
+              await resend(outputValidation.repairPrompt(validationErrors, validationContext));
               const repairedContext = {
                 stepType: step.stepType,
                 // Re-validation sees the complete step evidence (original
@@ -1086,43 +1038,23 @@ export class SessionCoordinator {
       // from the gap disclosures, so the unchecked evidence is flagged even
       // when the model's answer understates it.
       if (status === "completed" && !reason && evidenceGaps.length > 0) {
-        pi.sendMessage(
-          {
-            customType: EVIDENCE_GAP_NOTICE_TYPE,
-            content: [{ type: "text", text: evidenceGaps.join(" ") }],
-            display: true,
-            details: { reason: "evidence_gap" },
-          },
-          { triggerTurn: false },
-        );
+        sendNotice(pi, EVIDENCE_GAP_NOTICE_TYPE, evidenceGaps.join(" "), {
+          reason: "evidence_gap",
+        });
       }
       // A run that completed without meeting a user request gets its own
       // fixed notice, built from the measured table rather than the answer.
       if (status === "completed" && !reason && unmetRequests.length > 0) {
-        pi.sendMessage(
-          {
-            customType: UNMET_REQUEST_NOTICE_TYPE,
-            content: [{ type: "text", text: unmetRequests.join(" ") }],
-            display: true,
-            details: { reason: "unmet_request" },
-          },
-          { triggerTurn: false },
-        );
+        sendNotice(pi, UNMET_REQUEST_NOTICE_TYPE, unmetRequests.join(" "), {
+          reason: "unmet_request",
+        });
       }
       // A validated answer can owe a fixed notice computed from its structured
       // record and the fetched evidence, such as a covered call whose
       // assignment would realize a loss against the stated cost basis.
       if (status === "completed" && !reason) {
         for (const notice of outputNotices) {
-          pi.sendMessage(
-            {
-              customType: notice.customType,
-              content: [{ type: "text", text: notice.text }],
-              display: true,
-              details: { reason: "validated_output_notice" },
-            },
-            { triggerTurn: false },
-          );
+          sendNotice(pi, notice.customType, notice.text, { reason: "validated_output_notice" });
         }
       }
       // Answers built from non-live option chains get a fixed notice derived
@@ -1136,15 +1068,7 @@ export class SessionCoordinator {
           [...completedRun.stepOutputs.values()].flatMap((output) => output.evidence),
         );
         if (notice) {
-          pi.sendMessage(
-            {
-              customType: OPTION_QUOTE_NOTICE_TYPE,
-              content: [{ type: "text", text: notice }],
-              display: true,
-              details: { reason: "non_live_option_quotes" },
-            },
-            { triggerTurn: false },
-          );
+          sendNotice(pi, OPTION_QUOTE_NOTICE_TYPE, notice, { reason: "non_live_option_quotes" });
         }
       }
       // A clean terminal output-validation rejection leaves the fabricated
@@ -1153,22 +1077,14 @@ export class SessionCoordinator {
       // validated answer. The failed terminal marker and the captured draft
       // remain in the forensic trace.
       if (status === "failed" && !reason && validationFailure) {
-        pi.sendMessage(
+        sendNotice(
+          pi,
+          "Workflow validation failed",
+          buildWorkflowValidationFailureText(validationFailure.workflowType),
           {
-            customType: "Workflow validation failed",
-            content: [
-              {
-                type: "text",
-                text: buildWorkflowValidationFailureText(validationFailure.workflowType),
-              },
-            ],
-            display: true,
-            details: {
-              workflow: validationFailure.workflowType,
-              reason: "output_validation_failed",
-            },
+            workflow: validationFailure.workflowType,
+            reason: "output_validation_failed",
           },
-          { triggerTurn: false },
         );
       }
     } catch (error) {
@@ -1245,6 +1161,7 @@ export class SessionCoordinator {
           tool,
           args: pending?.args ?? {},
           result: event.result,
+          outcome: classifyToolOutcome(event.result, event.isError === true, tool),
           startedAt: pending?.startedAt ?? completedAt,
           completedAt,
           isError: event.isError === true,
@@ -1292,10 +1209,7 @@ export class SessionCoordinator {
     currentOutput: StepOutput,
   ): void {
     const validationInput = collectValidationInput(run, currentOutput);
-    const mismatches = checkNumberMatch(
-      validationInput.evidence,
-      validationInput.toolResults,
-    ).filter((entry) => entry.type === "failure");
+    const mismatches = checkNumberMatch(validationInput.evidence, validationInput.toolResults);
     // With no claim compared to a tool number there is no verdict to report.
     const passed = validationInput.evidence.length === 0 ? null : mismatches.length === 0;
     const eventType =
@@ -1397,73 +1311,8 @@ function collectValidationInput(
   return { evidence, toolResults, skippedUnparsed };
 }
 
-function toolEvidenceRecord(input: {
-  tool: string;
-  args: unknown;
-  result: unknown;
-  startedAt: string;
-  completedAt: string;
-  isError: boolean;
-}): EvidenceRecord {
-  const serializedResult = serializeToolValue(input.result);
-  const freshness = extractFreshness(input.result);
-  const quoteStatus = extractQuoteStatusSummary(input.result);
-  const asset = extractAssetIdentity(input.result);
-  const assetMix = extractAssetMix(input.result);
-  const riskStats = extractRiskStats(input.result);
-  const optionChain =
-    input.tool === "get_option_chain" ? extractOptionChainSummary(input.result) : undefined;
-  const dcfCurrencyRefusal =
-    input.tool === "compute_dcf" ? extractDcfCurrencyRefusal(input.result) : undefined;
-  return {
-    label: `tool:${input.tool}`,
-    value: {
-      tool: input.tool,
-      args: truncateToolValue(serializeToolValue(input.args), 500),
-      outcome: classifyToolOutcome(input.result, input.isError, input.tool),
-      ...(freshness ? { freshness } : {}),
-      ...(quoteStatus ? { quoteStatus } : {}),
-      ...(asset ? { asset } : {}),
-      ...(assetMix ? { assetMix } : {}),
-      ...(riskStats ? { riskStats } : {}),
-      ...(optionChain ? { optionChain } : {}),
-      ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
-      resultDigest: {
-        preview: truncateToolValue(serializedResult, 500),
-        totalLength: serializedResult.length,
-      },
-      startedAt: input.startedAt,
-      completedAt: input.completedAt,
-    },
-    provenance: {
-      source: "computed",
-      timestamp: freshness?.providerDataAt ?? freshness?.fetchedAt ?? input.completedAt,
-      provider: input.tool,
-      confidence: input.isError ? 0.5 : undefined,
-    },
-  };
-}
-
 function summarizeStepEvidence(evidence: EvidenceRecord[]): unknown[] {
   return evidence.map((record) => (isPlainObject(record.value) ? record.value : record));
-}
-
-function extractFreshness(value: unknown): FreshnessStamp | undefined {
-  const record = isPlainObject(value) ? value : {};
-  const direct = record.freshness;
-  if (isFreshnessStamp(direct)) return direct;
-  const details = isPlainObject(record.details) ? record.details : {};
-  return isFreshnessStamp(details.freshness) ? details.freshness : undefined;
-}
-
-function isFreshnessStamp(value: unknown): value is FreshnessStamp {
-  const record = isPlainObject(value) ? value : {};
-  return (
-    typeof record.fetchedAt === "string" &&
-    typeof record.cacheStatus === "string" &&
-    typeof record.marketSession === "string" &&
-    typeof record.isStaleForSession === "boolean"
-  );
 }
 
 function formatToolDefaultsForPrompt(
@@ -1498,15 +1347,7 @@ function isStructuredAnalystStep(stepType: string): boolean {
 
 function hasStructuredContract(stepType: string, text: string): boolean {
   if (stepType.startsWith("analyst_")) {
-    // The conviction range check must match extractConviction's 1-10
-    // contract: parseAnalystOutput silently defaults out-of-range values to
-    // 5, so accepting them here would record a fabricated conviction.
-    const conviction = text.match(/CONVICTION:\s*(\d+)/i);
-    const convictionInRange =
-      conviction !== null && Number(conviction[1]) >= 1 && Number(conviction[1]) <= 10;
-    return (
-      /SIGNAL:\s*(BUY|HOLD|SELL)/i.test(text) && convictionInRange && /THESIS:\s*(.+)/i.test(text)
-    );
+    return parseAnalystOutput(stepType, text) !== undefined;
   }
   if (stepType === "debate_bull") {
     return (
@@ -1531,8 +1372,9 @@ function attachStructuredOutput(pi: ExtensionAPI, output: ReturnType<typeof prom
   const rawText = output.rawText ?? "";
   const evidence = summarizeStepEvidence(output.evidence);
   const evidenceCount = output.evidence.length;
-  if (!hasStructuredContract(output.stepType, rawText)) {
-    const role = analystRoleFromStep(output.stepType);
+  const role = analystRoleFromStep(output.stepType);
+  const analystOutput = role === undefined ? undefined : parseAnalystOutput(role, rawText);
+  if (!analystOutput && !hasStructuredContract(output.stepType, rawText)) {
     pi.appendEntry("opencandle-analyst-step", {
       stage: output.stepType,
       ...(role ? { role } : {}),
@@ -1543,9 +1385,7 @@ function attachStructuredOutput(pi: ExtensionAPI, output: ReturnType<typeof prom
     return { ...output, parsed: false };
   }
 
-  if (output.stepType.startsWith("analyst_")) {
-    const role = analystRoleFromStep(output.stepType) ?? "analyst";
-    const analystOutput = parseAnalystOutput(role, rawText);
+  if (analystOutput) {
     const parsedOutput = { ...output, analystOutput, parsed: true };
     pi.appendEntry("opencandle-analyst-step", {
       stage: output.stepType,
@@ -1700,7 +1540,7 @@ function conversationTurns(
     if (entry.type !== "message") continue;
     const msg = (entry as SessionEntry & { type: "message" }).message;
     if (!msg || typeof msg !== "object") continue;
-    const role = (msg as { role?: unknown }).role;
+    const { role, content } = msg as { role?: unknown; content?: unknown };
     if (role !== "user" && role !== "assistant") continue;
 
     if (role === "user") {
@@ -1710,7 +1550,7 @@ function conversationTurns(
       typedByUser = false;
       previousUserTurn = undefined;
       if (isStepPrompt) continue;
-      const text = original ?? messageText(msg);
+      const text = original ?? messageText(content);
       if (text.trim().length === 0) continue;
       previousUserTurn = { role, text };
       turns.push(previousUserTurn);
@@ -1720,7 +1560,7 @@ function conversationTurns(
     // An answer before any user message means a pending original-input
     // marker never got its message.
     pendingOriginal = undefined;
-    const text = messageText(msg);
+    const text = messageText(content);
     if (text.trim().length === 0) continue;
     const last = turns.at(-1);
     if (last?.role === "assistant") last.text = text;
@@ -1737,23 +1577,4 @@ function parseCitation(raw: unknown): CostBasisCitation | undefined {
   const parsed = parseCostBasisSource(source);
   if (typeof symbol !== "string" || typeof text !== "string" || !parsed) return undefined;
   return { symbol, text, source: parsed };
-}
-
-/** Text blocks of a message: a plain string, or the `text` blocks of a block array. */
-function messageText(message: object): string {
-  const rawContent = (message as { content?: unknown }).content;
-  if (typeof rawContent === "string") return rawContent;
-  if (!Array.isArray(rawContent)) return "";
-  let text = "";
-  for (const block of rawContent) {
-    if (
-      block &&
-      typeof block === "object" &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string"
-    ) {
-      text += (block as { text: string }).text;
-    }
-  }
-  return text;
 }

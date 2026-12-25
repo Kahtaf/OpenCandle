@@ -84,7 +84,6 @@ export interface WorkflowRun {
   currentStepIndex: number;
   status: RunStatus;
   stepOutputs: Map<number, StepOutput>;
-  createdAt: string;
 }
 
 /** Create a new workflow run with all steps in pending state. */
@@ -100,6 +99,5 @@ export function createWorkflowRun(
     currentStepIndex: 0,
     status: "pending",
     stepOutputs: new Map(),
-    createdAt: new Date().toISOString(),
   };
 }

@@ -79,37 +79,3 @@ export interface ProviderResultUnavailable {
 
 /** Union of provider outcomes — every provider call returns one of these. */
 export type ProviderResult<T> = ProviderResultOk<T> | ProviderResultUnavailable;
-
-/** Type guard for successful provider results. */
-export function isProviderOk<T>(result: ProviderResult<T>): result is ProviderResultOk<T> {
-  return result.status === "ok";
-}
-
-/** Convert a ProviderResult into an EvidenceRecord. */
-export function toEvidenceRecord<T>(
-  label: string,
-  result: ProviderResult<T>,
-  providerId?: string,
-): EvidenceRecord {
-  if (isProviderOk(result)) {
-    return {
-      label,
-      value: result.data,
-      provenance: {
-        source: result.stale ? "stale_cache" : "fetched",
-        timestamp: result.timestamp,
-        provider: providerId ?? result.provider,
-        confidence: result.stale ? 0.5 : undefined,
-      },
-    };
-  }
-  return {
-    label,
-    value: null,
-    provenance: {
-      source: "unavailable",
-      reason: result.reason,
-      provider: result.provider,
-    },
-  };
-}

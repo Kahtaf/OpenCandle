@@ -2560,25 +2560,17 @@ describe("SessionCoordinator.buildPriorTurns", () => {
         userTextEntry("u3"),
         assistantTextEntry("a3"),
         userTextEntry("u4"),
+        userTextEntry("u5"),
       ]),
     );
-    // 7 qualifying entries → keep the last 5; u1 and a1 are dropped.
+    // 8 qualifying entries → keep the last 5; consecutive user turns stay separate.
     expect(turns).toEqual([
-      { role: "user", text: "u2" },
       { role: "assistant", text: "a2" },
       { role: "user", text: "u3" },
       { role: "assistant", text: "a3" },
       { role: "user", text: "u4" },
+      { role: "user", text: "u5" },
     ]);
-  });
-
-  it("respects a custom max parameter", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([userTextEntry("one"), userTextEntry("two"), userTextEntry("three")]),
-      2,
-    );
-    expect(turns.map((t) => t.text)).toEqual(["two", "three"]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { isPlainObject } from "../infra/untyped-values.js";
+import { asRecord, isPlainObject } from "../infra/untyped-values.js";
 import type { AssetMix } from "../types/market.js";
 
 export function serializeToolValue(value: unknown): string {
@@ -14,6 +14,12 @@ export function truncateToolValue(value: string, maxLength: number): string {
   return value.length > maxLength ? value.slice(0, maxLength) : value;
 }
 
+/** The details of a `{ content, details }` envelope, or a bare details record itself. */
+function detailsOf(value: unknown): Record<string, unknown> {
+  const record = asRecord(value);
+  return isPlainObject(record.details) ? record.details : record;
+}
+
 /** One asset named by both its provider id and its ticker symbol. */
 export interface AssetIdentity {
   id: string;
@@ -26,8 +32,7 @@ export interface AssetIdentity {
  * or bare details.
  */
 export function extractAssetIdentity(value: unknown): AssetIdentity | undefined {
-  const record = isPlainObject(value) ? value : {};
-  const details = isPlainObject(record.details) ? record.details : record;
+  const details = detailsOf(value);
   const { id, symbol } = details;
   return typeof id === "string" && id && typeof symbol === "string" && symbol
     ? { id, symbol }
@@ -40,8 +45,7 @@ export function extractAssetIdentity(value: unknown): AssetIdentity | undefined 
  * bare details.
  */
 export function extractAssetMix(value: unknown): AssetMix | undefined {
-  const record = isPlainObject(value) ? value : {};
-  const details = isPlainObject(record.details) ? record.details : record;
+  const details = detailsOf(value);
   const mix = isPlainObject(details.assetMix) ? details.assetMix : undefined;
   const { stocks, bonds, other } = mix ?? {};
   return isPercent(stocks) && isPercent(bonds) && isPercent(other)
@@ -68,8 +72,7 @@ export interface RiskStats {
  * details.
  */
 export function extractRiskStats(value: unknown): RiskStats | undefined {
-  const record = isPlainObject(value) ? value : {};
-  const details = isPlainObject(record.details) ? record.details : record;
+  const details = detailsOf(value);
   const { annualizedVolatility, maxDrawdown, var95, annualizedReturn } = details;
   if (isFiniteNumber(annualizedVolatility) && isFiniteNumber(maxDrawdown)) {
     return {
@@ -128,8 +131,7 @@ export interface OptionQuote {
 
 /** Summarize an option chain result (`{ content, details }` envelope or bare details). */
 export function extractOptionChainSummary(value: unknown): OptionChainSummary | undefined {
-  const record = isPlainObject(value) ? value : {};
-  const details = isPlainObject(record.details) ? record.details : record;
+  const details = detailsOf(value);
   const { symbol, expirationDate, puts, calls, currency } = details;
   if (typeof symbol !== "string" || !symbol || typeof expirationDate !== "string") return undefined;
   if (!Array.isArray(puts) || !Array.isArray(calls)) return undefined;
@@ -144,17 +146,15 @@ export function extractOptionChainSummary(value: unknown): OptionChainSummary | 
 }
 
 function quotes(contracts: unknown[]): OptionQuote[] {
-  const finite = (value: unknown): value is number =>
-    typeof value === "number" && Number.isFinite(value);
   return contracts.flatMap((contract) => {
-    if (!isPlainObject(contract) || !finite(contract.strike)) return [];
+    if (!isPlainObject(contract) || !isFiniteNumber(contract.strike)) return [];
     const { strike, bid, lastPrice } = contract;
-    if (!finite(bid) && !finite(lastPrice)) return [];
+    if (!isFiniteNumber(bid) && !isFiniteNumber(lastPrice)) return [];
     return [
       {
         strike,
-        ...(finite(bid) ? { bid } : {}),
-        ...(finite(lastPrice) ? { lastPrice } : {}),
+        ...(isFiniteNumber(bid) ? { bid } : {}),
+        ...(isFiniteNumber(lastPrice) ? { lastPrice } : {}),
       },
     ];
   });
@@ -162,11 +162,7 @@ function quotes(contracts: unknown[]): OptionQuote[] {
 
 function strikes(contracts: unknown[]): number[] {
   return contracts.flatMap((contract) =>
-    isPlainObject(contract) &&
-    typeof contract.strike === "number" &&
-    Number.isFinite(contract.strike)
-      ? [contract.strike]
-      : [],
+    isPlainObject(contract) && isFiniteNumber(contract.strike) ? [contract.strike] : [],
   );
 }
 
@@ -185,8 +181,7 @@ export interface DcfCurrencyRefusal {
  * `{ content, details }` envelope or bare details.
  */
 export function extractDcfCurrencyRefusal(value: unknown): DcfCurrencyRefusal | null | undefined {
-  const record = isPlainObject(value) ? value : {};
-  const details = isPlainObject(record.details) ? record.details : record;
+  const details = detailsOf(value);
   if (!("currencyRefusal" in details)) return undefined;
   const refusal = isPlainObject(details.currencyRefusal) ? details.currencyRefusal : {};
   const symbol = refusal.symbol;
@@ -206,5 +201,5 @@ function stringOrNull(value: unknown): string | null {
 }
 
 function isPercent(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+  return isFiniteNumber(value) && value >= 0 && value <= 100;
 }

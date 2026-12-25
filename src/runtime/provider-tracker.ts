@@ -1,5 +1,4 @@
 import { RunThrottle } from "../infra/throttle.js";
-import type { ProviderResult } from "./evidence.js";
 
 /**
  * Tracks provider failures within a workflow run and short-circuits
@@ -20,20 +19,6 @@ export class ProviderTracker {
   /** Check whether a provider's circuit is open (too many failures). */
   isCircuitOpen(provider: string): boolean {
     return (this.failures.get(provider) ?? 0) >= this.maxFailures;
-  }
-
-  /** Get a short-circuit unavailable result for a provider. */
-  shortCircuit<T>(provider: string): ProviderResult<T> {
-    return {
-      status: "unavailable",
-      reason: "provider_circuit_open",
-      provider,
-    };
-  }
-
-  /** Reset failure count for a provider. */
-  reset(provider: string): void {
-    this.failures.delete(provider);
   }
 
   /** Reset all tracked failures. */

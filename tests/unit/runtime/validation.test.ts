@@ -9,8 +9,7 @@ describe("checkNumberMatch", () => {
     ];
     const toolResults = new Map([["P/E Ratio", 25.3]]);
     const entries = checkNumberMatch(evidence, toolResults);
-    expect(entries).toHaveLength(1);
-    expect(entries[0].type).toBe("pass");
+    expect(entries).toEqual([]);
   });
 
   it("fails when evidence does not match tool result", () => {

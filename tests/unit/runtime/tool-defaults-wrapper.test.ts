@@ -21,7 +21,13 @@ describe("wrapWithDefaults", () => {
 
     await wrapped.execute("call-1", { symbol: "AMD" });
 
-    expect(execute).toHaveBeenCalledWith("call-1", { symbol: "AMD" }, undefined, undefined);
+    expect(execute).toHaveBeenCalledWith(
+      "call-1",
+      { symbol: "AMD" },
+      undefined,
+      undefined,
+      undefined,
+    );
   });
 
   it("deep-merges nested defaults", async () => {

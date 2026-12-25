@@ -8,6 +8,7 @@ import {
   extractQuoteStatusSummary,
   quoteSymbolKey,
 } from "./quote-freshness.js";
+import { latestUserMessageIndex } from "./session-entries.js";
 
 /** Custom message type of the non-live option quote notice (also its visible label). */
 export const OPTION_QUOTE_NOTICE_TYPE = "Option quote notice";
@@ -61,18 +62,7 @@ export function quoteNoticeForRun(
 }
 
 export function isQuoteNotice(entry: SessionEntry): boolean {
-  return (
-    entry.type === "custom_message" &&
-    (entry as { customType?: unknown }).customType === OPTION_QUOTE_NOTICE_TYPE
-  );
-}
-
-function latestUserMessageIndex(entries: readonly SessionEntry[]): number {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i];
-    if (entry.type === "message" && entry.message.role === "user") return i;
-  }
-  return -1;
+  return entry.type === "custom_message" && entry.customType === OPTION_QUOTE_NOTICE_TYPE;
 }
 
 function hasQuoteStatus(record: EvidenceRecord): boolean {

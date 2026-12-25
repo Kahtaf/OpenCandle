@@ -77,14 +77,11 @@ describe("providerOutcomeEntry", () => {
     );
   });
 
-  it("bounds the outcomes it keeps and their reasons", () => {
-    const many = Array.from({ length: 40 }, () => ({ ...RATE_LIMITED, reason: "r".repeat(400) }));
+  it("bounds the outcomes it keeps", () => {
+    const many = Array.from({ length: 40 }, () => RATE_LIMITED);
     const data = providerOutcomeEntry("c1", "get_crypto_price", many, NO_DATA);
     expect(data?.outcomes.length).toBeLessThanOrEqual(16);
     expect(data?.omitted).toBe(40 - (data?.outcomes.length ?? 0));
-    expect(
-      Math.max(...(data?.outcomes ?? []).map((o) => o.reason?.length ?? 0)),
-    ).toBeLessThanOrEqual(160);
   });
 });
 
