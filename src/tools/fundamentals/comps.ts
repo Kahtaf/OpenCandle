@@ -28,17 +28,26 @@ type MetricDef = {
   name: string;
   extract: (c: CompanyOverview) => number | null;
   lowerIsBetter: boolean;
+  /** The value is a fraction, shown as a percent. */
+  percent?: boolean;
 };
 
 const METRIC_DEFS: MetricDef[] = [
   { name: "P/E", extract: (c) => c.pe, lowerIsBetter: true },
   { name: "Forward P/E", extract: (c) => c.forwardPe, lowerIsBetter: true },
   { name: "EPS", extract: (c) => c.eps, lowerIsBetter: false },
-  { name: "Profit Margin", extract: (c) => c.profitMargin, lowerIsBetter: false },
-  { name: "Revenue Growth", extract: (c) => c.revenueGrowth, lowerIsBetter: false },
-  { name: "Dividend Yield", extract: (c) => c.dividendYield, lowerIsBetter: false },
+  { name: "Profit Margin", extract: (c) => c.profitMargin, lowerIsBetter: false, percent: true },
+  { name: "Revenue Growth", extract: (c) => c.revenueGrowth, lowerIsBetter: false, percent: true },
+  { name: "Dividend Yield", extract: (c) => c.dividendYield, lowerIsBetter: false, percent: true },
   { name: "Beta", extract: (c) => c.beta, lowerIsBetter: true },
 ];
+
+const PERCENT_METRICS = new Set(METRIC_DEFS.filter((def) => def.percent).map((def) => def.name));
+
+function formatMetric(metric: string, value: number | null | undefined): string {
+  if (value == null) return "N/A";
+  return PERCENT_METRICS.has(metric) ? `${(value * 100).toFixed(1)}%` : value.toFixed(2);
+}
 
 export function computeComps(companies: CompanyOverview[]): CompsResult {
   const metrics: CompsMetric[] = METRIC_DEFS.map((def) => {
@@ -149,18 +158,8 @@ export const compsTool: AgentTool<typeof params> = {
       const availableSymbols = companies.map((company) => company.symbol);
       const header = `**Comparable Company Analysis**: ${availableSymbols.join(" vs ")}`;
       const rows = result.metrics.map((m) => {
-        const vals = availableSymbols.map((s) => {
-          const v = m.values[s];
-          if (v == null) return "N/A".padStart(10);
-          if (Math.abs(v) < 1) return `${(v * 100).toFixed(1)}%`.padStart(10);
-          return v.toFixed(2).padStart(10);
-        });
-        const medStr =
-          m.median != null
-            ? Math.abs(m.median) < 1
-              ? `${(m.median * 100).toFixed(1)}%`
-              : m.median.toFixed(2)
-            : "N/A";
+        const vals = availableSymbols.map((s) => formatMetric(m.metric, m.values[s]).padStart(10));
+        const medStr = formatMetric(m.metric, m.median);
         return `  ${m.metric.padEnd(16)} ${vals.join("")}  Med: ${medStr}  Best: ${m.best}`;
       });
 

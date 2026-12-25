@@ -106,4 +106,53 @@ describe("compare_companies tool", () => {
     expect(result.details.unavailableSymbols).toEqual(["DRAM"]);
     expect(result.details.unavailableReasons.DRAM).toContain("Alpha Vantage");
   });
+
+  function overview(symbol: string, values: Record<string, number | null>) {
+    return {
+      symbol,
+      name: `${symbol} Inc`,
+      description: "",
+      exchange: "NASDAQ",
+      sector: "Tech",
+      industry: "Software",
+      marketCap: 100,
+      pe: 20,
+      forwardPe: 18,
+      eps: 5,
+      dividendYield: 0.01,
+      beta: 1.1,
+      week52High: 200,
+      week52Low: 100,
+      avgVolume: 1000,
+      profitMargin: 0.25,
+      revenueGrowth: 0.1,
+      ...values,
+    };
+  }
+
+  async function compare(companies: Record<string, Record<string, number | null>>) {
+    mockGetOverview.mockImplementation(async (symbol: string) =>
+      overview(symbol, companies[symbol]),
+    );
+    const result = await compsTool.execute("comps", { symbols: Object.keys(companies) });
+    const text = (result.content[0] as any).text as string;
+    const row = (metric: string) =>
+      text
+        .split("\n")
+        .find((line) => line.trim().startsWith(`${metric}  `))
+        ?.trim()
+        .replace(/\s+/g, " ");
+    return { result, row };
+  }
+
+  it("formats each metric by its unit, not by its size", async () => {
+    const { row } = await compare({
+      LOW: { beta: 0.85, eps: 0.42, revenueGrowth: 1.2 },
+      PEER: { beta: 0.95, eps: 0.58, revenueGrowth: 0.35 },
+    });
+
+    expect(row("Beta")).toBe("Beta 0.85 0.95 Med: 0.90 Best: LOW");
+    expect(row("EPS")).toBe("EPS 0.42 0.58 Med: 0.50 Best: PEER");
+    expect(row("Revenue Growth")).toBe("Revenue Growth 120.0% 35.0% Med: 77.5% Best: LOW");
+  });
 });
