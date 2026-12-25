@@ -31,8 +31,9 @@ export function priceCrossesSma(
 ): {
   period: number;
   direction: "above" | "below";
+  price_field: "close";
 } {
-  return { period, direction };
+  return { period, direction, price_field: "close" };
 }
 
 export function smaCross(

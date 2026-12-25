@@ -55,6 +55,7 @@ describe("market-state alerts and reports", () => {
     expect(priceCrossesSma(50, "above")).toEqual({
       period: 50,
       direction: "above",
+      price_field: "close",
     });
     expect(rsiThreshold(14, 30, "below")).toEqual({
       period: 14,
