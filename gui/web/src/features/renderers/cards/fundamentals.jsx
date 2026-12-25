@@ -96,11 +96,10 @@ export function FinancialsCard({ message, header, text }) {
   }
   const latest = statements[0];
   const prior = statements[1];
-  const revGrowth = growthPercent(latest.revenue, prior?.revenue);
-  const epsChange =
-    Number.isFinite(latest.eps) && Number.isFinite(prior?.eps) && prior.eps !== 0
-      ? latest.eps - prior.eps
-      : null;
+  // The provider reports a missing figure as 0, so a change to or from 0 is not shown.
+  const reported = (n) => Number.isFinite(n) && n !== 0;
+  const revGrowth = reported(latest.revenue) ? growthPercent(latest.revenue, prior?.revenue) : null;
+  const epsChange = reported(latest.eps) && reported(prior?.eps) ? latest.eps - prior.eps : null;
   const epsGrowth = growthPercent(latest.eps, prior?.eps);
   // Statement figures are in the reporting currency; none is shown when it is unknown.
   const prefix = currencyPrefix(latest.currency);

@@ -113,6 +113,16 @@ describe("FinancialsCard year over year", () => {
   it("keeps the percent when the prior year was a profit", () => {
     expect(yearOverYear(1.5, 1)).toContain("50.00%");
   });
+
+  it("shows no change when the latest figures are zero, the provider's mark for missing", () => {
+    for (const priorEps of [-1, 1]) {
+      const html = render(FinancialsCard, "get_financials", [
+        { ...usdStatement, revenue: 0, eps: 0 },
+        { ...usdStatement, eps: priorEps, fiscalDate: "2024-09-28" },
+      ]);
+      expect(html).not.toContain("Year over year");
+    }
+  });
 });
 
 describe("EarningsCard currency", () => {
