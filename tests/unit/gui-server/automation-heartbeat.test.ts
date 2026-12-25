@@ -25,15 +25,15 @@ describe("GUI automation heartbeat policy", () => {
     });
     const runner = createAutomationHeartbeatRunner(run);
 
-    const first = runner(false);
-    const second = await runner(true);
+    const first = runner();
+    const second = await runner();
 
     expect(second).toBe(false);
     expect(run).toHaveBeenCalledTimes(1);
 
     releaseRun?.();
     await expect(first).resolves.toBe(true);
-    const third = runner(true);
+    const third = runner();
     releaseRun?.();
 
     await expect(third).resolves.toBe(true);
@@ -71,7 +71,6 @@ describe("GUI automation heartbeat policy", () => {
       ownerId: "gui:session-1",
       ownerKind: "writer",
       ttlSeconds: 120,
-      checkAlerts: true,
     });
     expect(setIntervalFn).toHaveBeenCalledWith(expect.any(Function), 60_000);
 

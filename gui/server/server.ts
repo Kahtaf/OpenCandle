@@ -135,6 +135,11 @@ const localAutomationHeartbeat = createLocalAutomationHeartbeat({
 // and session-addressed model changes, which must not race a running reply.
 const runRegistry = createGuiRunRegistry();
 const detachedSessions = createDetachedSessionRegistry({ hasActiveRun: runRegistry.has });
+const resolveStoredSession = (sessionId: string) =>
+  resolveSessionManagerById(
+    { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
+    sessionId,
+  );
 const modelSetupController = createModelSetupController({
   role: lockResult.role,
   getSession: () => session,
@@ -143,19 +148,12 @@ const modelSetupController = createModelSetupController({
   settingsManager,
   // Includes detached, still-unsaved new chats, so a pick made before their
   // first message lands on the in-memory session their run will use.
-  resolveSessionManager: (sessionId) =>
-    resolveSessionManagerById(
-      { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
-      sessionId,
-    ),
+  resolveSessionManager: resolveStoredSession,
   hasActiveRun: runRegistry.has,
   // Every window, and a reload, shows a stored chat's queued pick as pending
   // until it settles (issue #386).
   onStoredChangesChanged: (sessionId) => {
-    void resolveSessionManagerById(
-      { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
-      sessionId,
-    )
+    void resolveStoredSession(sessionId)
       .then((target) => (target ? wsHub.broadcastSessionSnapshot(target) : undefined))
       .catch((error: unknown) => {
         console.warn(`Could not show a chat's model change: ${String(error)}`);
@@ -176,11 +174,7 @@ const toolInvokeController = createToolInvokeController({
   localCoordinatorSecret,
   localSessionCoordinator,
   syncWriterLockScope: syncCurrentWriterLockScope,
-  resolveSessionManager: (sessionId) =>
-    resolveSessionManagerById(
-      { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
-      sessionId,
-    ),
+  resolveSessionManager: resolveStoredSession,
 });
 const sessionActionsController = createSessionActionsController({
   role: lockResult.role,

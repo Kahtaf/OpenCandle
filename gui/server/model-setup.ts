@@ -599,18 +599,14 @@ export function createModelSetupController({
     sessionId: string | undefined,
     appendNote?: (sessionManager: ModelSetupSessionManager) => void,
   ): Promise<ModelSetupTarget> {
-    const session = getSession();
     if (isCurrentSessionId(sessionId)) {
       assertCurrentSessionIdle();
       // No `persist`: the pick belongs to this session, not the saved default.
-      await session.setModel(model);
+      await getSession().setModel(model);
       appendNote?.(getSessionManager());
       return { current: true };
     }
 
-    if (!session.modelRuntime.hasConfiguredAuth(model.provider)) {
-      throw new Error(`No API key for ${model.provider}/${model.id}`);
-    }
     return queueStoredModelChange(
       String(sessionId),
       `${model.provider}/${model.id}`,

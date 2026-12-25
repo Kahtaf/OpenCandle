@@ -70,10 +70,11 @@ function serializeProvider(provider: ProviderDescriptor, onboardingState: Onboar
   }
 
   if (isExternalToolProvider(provider)) {
-    if (onboardingState.providers[provider.id]?.status === "never_ask") {
-      return {
-        ...common,
-        status: "skipped",
+    const skipped = onboardingState.providers[provider.id]?.status === "never_ask";
+    return {
+      ...common,
+      status: skipped ? "skipped" : "unknown",
+      ...(skipped && {
         statusDetail: {
           providerId: provider.id,
           kind: "external-tool",
@@ -84,15 +85,7 @@ function serializeProvider(provider: ProviderDescriptor, onboardingState: Onboar
           checkedAt: new Date().toISOString(),
           cacheHit: false,
         },
-        binary: provider.binary,
-        installCmd: provider.installCmd,
-        sessionSource: provider.sessionSource,
-        supportedBrowsers: provider.supportedBrowsers,
-      };
-    }
-    return {
-      ...common,
-      status: "unknown",
+      }),
       binary: provider.binary,
       installCmd: provider.installCmd,
       sessionSource: provider.sessionSource,
