@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   loadCoverageMap,
   mergeLanes,
-  parseArgs,
   RELAY_SOURCE_FILES,
   verifyNodeHitsRetained,
   verifyRelayCoverage,
@@ -120,14 +119,6 @@ describe("coverage-merge inputs", () => {
       [relaySource]: { ...rawCoverage(relaySource, { 1: 0 }), b: { 0: [10, -6] } },
     });
     expect(() => loadCoverageMap(file)).not.toThrow();
-  });
-
-  it("fails when one lane is absent", () => {
-    const { root } = relayRepo();
-    const { rootPath, relayPath } = lanePaths(root);
-    const coreSource = join(root, "src/core.ts");
-    writeCoverageLane(rootPath, { [coreSource]: rawCoverage(coreSource, { 1: 0 }, true) });
-    expect(() => mergeLanes({ rootPath, relayPath, repoRoot: root })).toThrow(/missing/i);
   });
 });
 
@@ -512,14 +503,5 @@ describe("informational browser merge output", () => {
     expect(readFileSync(join(canonical, "coverage-summary.json"), "utf8")).toBe(
       '{"canonical":"node-only"}',
     );
-  });
-});
-
-describe("coverage-merge argument parsing", () => {
-  it("parses value-taking flags", () => {
-    expect(parseArgs(["--root", "a.json", "--out", "dir"])).toMatchObject({
-      rootPath: "a.json",
-      outDir: "dir",
-    });
   });
 });

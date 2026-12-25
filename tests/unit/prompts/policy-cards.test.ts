@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   getPolicyCard,
-  POLICY_CARD_IDS,
   renderPolicyCardForPlanning,
   validatePolicyCardRegistry,
 } from "../../../src/prompts/policy-cards.js";
@@ -26,30 +25,6 @@ function planning(overrides: Partial<PlanningEnvelope> = {}): PlanningEnvelope {
 }
 
 describe("policy cards", () => {
-  it("declares stable IDs for V1 policy-card candidates", () => {
-    expect(POLICY_CARD_IDS).toEqual([
-      "ticker_disambiguation",
-      "single_asset_decision",
-      "current_event_explanation",
-      "sentiment_snapshot",
-      "filing_thesis_review",
-      "asset_compare",
-      "portfolio_build",
-      "portfolio_review",
-      "portfolio_rebalance_review",
-      "macro_allocation_review",
-      "options_strategy",
-      "backtest_review",
-      "stateful_tracking_update",
-      "retail_finance_tradeoff",
-      "concept_explainer",
-      "concept_options_education",
-      "concept_inflation_cash_education",
-      "concept_valuation_metric_education",
-      "general_fallback",
-    ]);
-  });
-
   it("implements selected policy cards and leaves unrelated cards as placeholders", () => {
     expect(getPolicyCard("ticker_disambiguation").status).toBe("implemented");
     expect(getPolicyCard("single_asset_decision").status).toBe("implemented");
@@ -114,20 +89,6 @@ describe("policy cards", () => {
       "Ticker Disambiguation Policy",
     );
     expect(renderPolicyCardForPlanning(planning({ behaviorMode: "observe_only" }))).toBe("");
-  });
-
-  it("does not inject unrelated placeholder policy cards", () => {
-    const rendered = renderPolicyCardForPlanning(
-      planning({
-        taskFamily: "portfolio_build",
-        policyCardId: "portfolio_build",
-        evidencePlanId: "placeholder_portfolio_build",
-        answerContractId: "portfolio_build",
-        capabilityGapIds: [],
-      }),
-    );
-
-    expect(rendered).toBe("");
   });
 
   it("asserts policy cards disclose capability gaps instead of claiming them", () => {

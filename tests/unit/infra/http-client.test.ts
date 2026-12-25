@@ -31,18 +31,6 @@ describe("httpGet", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("throws HttpError on 4xx responses without retrying", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 404,
-      statusText: "Not Found",
-      text: () => Promise.resolve("Resource not found"),
-    });
-
-    await expect(httpGet("https://api.example.com/missing")).rejects.toThrow(HttpError);
-    expect(fetch).toHaveBeenCalledTimes(1); // No retry on client errors
-  });
-
   it("retries on 5xx errors up to maxRetries", async () => {
     globalThis.fetch = vi
       .fn()

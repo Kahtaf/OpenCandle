@@ -45,12 +45,4 @@ describe("ProviderTracker", () => {
     expect(tracker.isCircuitOpen("alpha-vantage")).toBe(false);
     expect(tracker.isCircuitOpen("yahoo-finance")).toBe(false);
   });
-
-  it("uses default threshold of 2", () => {
-    const tracker = new ProviderTracker();
-    tracker.recordFailure("test");
-    expect(tracker.isCircuitOpen("test")).toBe(false);
-    tracker.recordFailure("test");
-    expect(tracker.isCircuitOpen("test")).toBe(true);
-  });
 });

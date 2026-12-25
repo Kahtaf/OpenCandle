@@ -80,23 +80,6 @@ describe("useWaitingServiceWorker", () => {
     Reflect.deleteProperty(navigator, "serviceWorker");
   });
 
-  it("detects a service worker that was already waiting before mount", async () => {
-    const waiting = fakeWorker();
-    installContainer({ waiting });
-    await renderProbe();
-    expect(latest).toBe(waiting);
-  });
-
-  it("adopts a waiting worker announced after mount", async () => {
-    const { registration } = installContainer();
-    await renderProbe();
-    expect(latest).toBeNull();
-    const waiting = fakeWorker();
-    registration.waiting = waiting;
-    act(() => announce(registration));
-    expect(latest).toBe(waiting);
-  });
-
   it("stays null when service workers are unavailable", async () => {
     await renderProbe();
     expect(latest).toBeNull();

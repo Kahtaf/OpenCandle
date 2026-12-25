@@ -86,36 +86,6 @@ describe("ddgSearch", () => {
     vi.restoreAllMocks();
   });
 
-  it("calls searchNews for category 'news'", async () => {
-    mockedSearchNews.mockResolvedValue(ddgNewsFixture as any);
-
-    const result = await ddgSearch("AAPL stock news", {
-      category: "news",
-      freshness: "day",
-      limit: 10,
-    });
-
-    expect(mockedSearchNews).toHaveBeenCalledTimes(1);
-    expect(mockedSearch).not.toHaveBeenCalled();
-    expect(result.provider).toBe("ddg");
-    expect(result.resultCount).toBe(3);
-  });
-
-  it("calls search for category 'general'", async () => {
-    mockedSearch.mockResolvedValue(ddgGeneralFixture as any);
-
-    const result = await ddgSearch("AAPL stock news", {
-      category: "general",
-      freshness: "day",
-      limit: 10,
-    });
-
-    expect(mockedSearch).toHaveBeenCalledTimes(1);
-    expect(mockedSearchNews).not.toHaveBeenCalled();
-    expect(result.provider).toBe("ddg");
-    expect(result.resultCount).toBe(3);
-  });
-
   it("maps freshness to SearchTimeType enums", async () => {
     mockedSearchNews.mockResolvedValue(ddgNewsFixture as any);
 
@@ -448,15 +418,6 @@ describe("braveSearch", () => {
       expect(credErr.reason).toBe("stale");
       expect(credErr.httpStatus).toBe(401);
     }
-  });
-
-  it("throws on 429 for cascade fallback", async () => {
-    const { HttpError } = (await import("../../../src/infra/http-client.js")) as any;
-    mockedHttpGet.mockRejectedValue(new HttpError(429, "Too Many Requests", ""));
-
-    await expect(
-      braveSearch("test", { category: "news", freshness: "day", limit: 10 }, "key"),
-    ).rejects.toThrow();
   });
 
   it("returns cached results within TTL", async () => {

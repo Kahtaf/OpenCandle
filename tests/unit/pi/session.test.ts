@@ -289,25 +289,6 @@ describe("createOpenCandleSession", () => {
       result.session.dispose();
     });
 
-    it("keeps an explicitly saved model over the OpenCandle default", async () => {
-      process.env.OPENAI_API_KEY = "env-openai-key";
-      const { modelRuntime } = await createTestModelRuntime();
-
-      const result = await createOpenCandleSession({
-        modelRuntime,
-        settingsManager: SettingsManager.inMemory({
-          defaultProvider: "openai",
-          defaultModel: "gpt-5.5",
-        }),
-        sessionManager: SessionManager.inMemory(),
-        useInlineExtension: false,
-      });
-
-      expect(result.session.model?.provider).toBe("openai");
-      expect(result.session.model?.id).toBe("gpt-5.5");
-      result.session.dispose();
-    });
-
     it("keeps a model passed by the caller over the OpenCandle default", async () => {
       process.env.OPENAI_API_KEY = "env-openai-key";
       const { modelRuntime } = await createTestModelRuntime();

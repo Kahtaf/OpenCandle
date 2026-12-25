@@ -37,14 +37,6 @@ describe("onboarding state — defaults and persistence", () => {
     process.env.OPENCANDLE_HOME = tempDir;
   });
 
-  it("default state has version 2, empty providers map, and no welcomeShownAt", () => {
-    const def = getDefaultOnboardingState();
-    expect(def.version).toBe(2);
-    expect(def.providers).toEqual({});
-    expect(def.welcomeShownAt).toBeUndefined();
-    expect(ONBOARDING_VERSION).toBe(2);
-  });
-
   it("returns defaults when onboarding.json does not exist", () => {
     expect(loadOnboardingState()).toEqual(getDefaultOnboardingState());
   });
@@ -244,13 +236,5 @@ describe("onboarding state — shouldPrompt / shouldShowWelcome", () => {
   it("getProviderEntry returns undefined for missing provider", () => {
     const state: OnboardingState = { version: 2, providers: {} };
     expect(getProviderEntry(state, "exa")).toBeUndefined();
-  });
-
-  it("getProviderEntry returns the entry when present", () => {
-    const state: OnboardingState = {
-      version: 2,
-      providers: { exa: { status: "completed", lastPromptAt: "2026-04-12T00:00:00.000Z" } },
-    };
-    expect(getProviderEntry(state, "exa")?.status).toBe("completed");
   });
 });

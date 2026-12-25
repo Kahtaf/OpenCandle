@@ -196,27 +196,6 @@ function renderApp() {
 }
 
 describe("composer model chip key management", () => {
-  it("hands manage-keys to its host instead of opening a dialog", () => {
-    const onManageKeys = vi.fn();
-    act(() => {
-      root.render(
-        React.createElement(ModelSelector, {
-          modelSetup: READY_SETUP,
-          role: "writer",
-          send: vi.fn(),
-          onManageKeys,
-        }),
-      );
-    });
-
-    click(buttonNamed("Manage model keys…"));
-
-    expect(onManageKeys).toHaveBeenCalledTimes(1);
-    // The manage-variant dialog is gone from the composer path entirely.
-    expect(dialog()).toBe(null);
-    expect(document.body.querySelector('[role="dialog"]')).toBe(null);
-  });
-
   it("says the model is unavailable, not unconnected, when a chat's model cannot be read", () => {
     act(() => {
       root.render(

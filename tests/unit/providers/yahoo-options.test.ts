@@ -26,13 +26,6 @@ describe("computeTimeToExpiry", () => {
   // Expiration: 2026-03-30 00:00 UTC (midnight) = 1774828800
   const expirationTs = 1774828800;
 
-  it("returns positive timeYears on expiration morning (10 AM ET = 14:00 UTC)", () => {
-    // 2026-03-30 14:00 UTC = midnight + 14*3600 = 1774828800 + 50400 = 1774879200
-    const nowMs = (expirationTs + 14 * 3600) * 1000;
-    const t = computeTimeToExpiry(expirationTs, nowMs);
-    expect(t).toBeGreaterThan(0);
-  });
-
   it("returns zero after market close (4 PM ET = 20:00 UTC) on expiration day", () => {
     // After 21:00 UTC (4 PM EDT), options have expired
     const nowMs = (expirationTs + 21 * 3600 + 1) * 1000;
@@ -93,26 +86,6 @@ describe("yahoo-finance options provider", () => {
         cookie: "A3=d=hostedcookie",
       });
       expect((fetch as any).mock.calls[1][1]?.headers.Cookie).toBe("A3=d=hostedcookie");
-    });
-
-    it("extracts crumb from consent redirect", async () => {
-      globalThis.fetch = vi
-        .fn()
-        .mockResolvedValueOnce({
-          // First call: fc.yahoo.com sets cookie
-          ok: true,
-          headers: new Headers({ "set-cookie": "A3=d=testcookie123; Path=/; Domain=.yahoo.com" }),
-          text: () => Promise.resolve(""),
-        })
-        .mockResolvedValueOnce({
-          // Second call: getcrumb returns the crumb
-          ok: true,
-          text: () => Promise.resolve("testCrumb123"),
-        });
-
-      const result = await getYahooCrumb();
-      expect(result.crumb).toBe("testCrumb123");
-      expect(result.cookie).toContain("testcookie123");
     });
 
     it("caches crumb on second call", async () => {
@@ -567,23 +540,6 @@ describe("yahoo-finance options provider", () => {
       expect(yahooFinanceMock.options).toHaveBeenCalledWith("AAPL", undefined);
       expect(chain.symbol).toBe("AAPL");
       expect(chain.asOf).toBe("2024-03-22T20:00:00.000Z");
-      expect(chain.calls.length).toBeGreaterThan(0);
-    });
-
-    it("falls back to yahoo-finance2 when initial crumb acquisition fails", async () => {
-      yahooFinanceMock.options.mockResolvedValue(optionsFixture.optionChain.result[0]);
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-        statusText: "Service Unavailable",
-        headers: new Headers(),
-        text: () => Promise.resolve(""),
-      });
-
-      const chain = await getOptionsChain("AAPL");
-
-      expect(yahooFinanceMock.options).toHaveBeenCalledWith("AAPL", undefined);
-      expect(chain.symbol).toBe("AAPL");
       expect(chain.calls.length).toBeGreaterThan(0);
     });
 

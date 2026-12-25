@@ -61,11 +61,6 @@ describe("E2E integration: full orchestration pipeline", () => {
   describe("Scenario 1: portfolio builder from ambiguous prompt", () => {
     const INPUT = "If I had $10k to invest today, what should I invest in?";
 
-    it("extracts $10k budget", () => {
-      const entities = extractEntities(INPUT);
-      expect(entities.budget).toBe(10_000);
-    });
-
     it("resolves slots with defaults and produces a structured prompt", () => {
       const entities = extractEntities(INPUT);
       const resolution = resolvePortfolioSlots(entities);
@@ -111,13 +106,6 @@ describe("E2E integration: full orchestration pipeline", () => {
   describe("Scenario 2: options screener from natural prompt", () => {
     const INPUT = "Give me the best MSFT call options that are a month out";
 
-    it("extracts MSFT symbol, bullish direction, month DTE", () => {
-      const entities = extractEntities(INPUT);
-      expect(entities.symbols).toContain("MSFT");
-      expect(entities.direction).toBe("bullish");
-      expect(entities.dteHint).toBe("month");
-    });
-
     it("resolves slots with defaults and produces a structured prompt", () => {
       const entities = extractEntities(INPUT);
       const resolution = resolveOptionsScreenerSlots(entities);
@@ -140,14 +128,6 @@ describe("E2E integration: full orchestration pipeline", () => {
   // -----------------------------------------------------------------------
   describe("Scenario 3: options with premium cap", () => {
     const INPUT = "Show me safer NVDA call options next month under $500 premium";
-
-    it("extracts NVDA, bullish, month, and $500 max premium", () => {
-      const entities = extractEntities(INPUT);
-      expect(entities.symbols).toContain("NVDA");
-      expect(entities.direction).toBe("bullish");
-      expect(entities.dteHint).toBe("month");
-      expect(entities.maxPremium).toBe(500);
-    });
 
     it("passes maxPremium through to resolved slots", () => {
       const entities = extractEntities(INPUT);

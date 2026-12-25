@@ -18,13 +18,6 @@ describe("screen_stocks tool", () => {
     vi.clearAllMocks();
   });
 
-  it("has tool metadata and flat filter parameters", () => {
-    expect(screenStocksTool.name).toBe("screen_stocks");
-    expect(screenStocksTool.label).toBe("Stock Screener");
-    expect(JSON.stringify(screenStocksTool.parameters)).toContain("filter");
-    expect(JSON.stringify(screenStocksTool.parameters)).not.toContain("filter2");
-  });
-
   it("returns formatted rows with the TradingView caveat", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",

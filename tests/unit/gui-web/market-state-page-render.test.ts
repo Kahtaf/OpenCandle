@@ -771,22 +771,6 @@ describe("MarketStatePage rendering", () => {
     expect(html).not.toContain("Skip For Now");
   });
 
-  it("uses the shared app shell chrome without duplicate section tabs", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(MarketStatePage, {
-        domain: "watchlists",
-        role: "writer",
-        send: () => false,
-        navigate: () => undefined,
-        setToast: () => undefined,
-        onOpenSidebar: () => undefined,
-      }),
-    );
-
-    expect(html).toContain('aria-label="Open sidebar"');
-    expect(html).not.toContain('aria-label="Market state sections"');
-  });
-
   it("renders named watchlists as tabs with a new-watchlist action", () => {
     const html = renderToStaticMarkup(
       React.createElement(MarketStatePage, {

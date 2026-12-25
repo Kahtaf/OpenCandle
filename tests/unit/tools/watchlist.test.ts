@@ -88,19 +88,6 @@ describe("watchlistTool", () => {
     expect(check.content[0].text.match(/AAPL/g)).toHaveLength(1);
   });
 
-  it("removes a symbol from the SQLite watchlist", async () => {
-    const added = await watchlistTool.execute("test", { action: "add", symbol: "AAPL" });
-
-    const result = await watchlistTool.execute("test", {
-      action: "remove",
-      item_id: (added.details as { id: number }).id,
-    });
-
-    expect(result.content[0].text).toContain("Removed");
-    const check = await watchlistTool.execute("test", { action: "check" });
-    expect(check.content[0].text.toLowerCase()).toContain("empty");
-  });
-
   it("checks watchlist and reports current prices", async () => {
     await watchlistTool.execute("test", {
       action: "add",

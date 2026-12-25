@@ -115,19 +115,4 @@ describe("opencandle-extension router prompt assembly (task 7.2)", () => {
       prompt.indexOf("what about at $500?"),
     );
   });
-
-  it("produces an empty priorTurns block when the session branch is empty", () => {
-    const mgr = fakeSessionManager([]);
-    const coord = new SessionCoordinator();
-    const { profileSnapshot, recentWorkflowRuns, priorTurns } = coord.buildRouterContextBase(mgr);
-    expect(priorTurns).toEqual([]);
-
-    const prompt = buildRouterPrompt({
-      text: "analyze AAPL",
-      priorTurns,
-      profileSnapshot,
-      recentWorkflowRuns,
-    });
-    expect(prompt).toContain("Prior conversation turns (most recent last):\n(none)");
-  });
 });

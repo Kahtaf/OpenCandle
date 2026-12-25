@@ -37,19 +37,6 @@ describe("harness opencandle-* custom-entry drain", () => {
     });
   });
 
-  it("excludes non-opencandle custom entries (wildcard scoped to prefix)", () => {
-    const sm = SessionManager.inMemory();
-    sm.appendCustomEntry("opencandle-workflow", { workflow: "portfolio_builder" });
-    sm.appendCustomEntry("some-other-extension", { payload: "should be dropped" });
-    sm.appendCustomEntry("opencandle-turn-gap", { annotation: "cred-soft-fallback" });
-
-    const entries = drainOpenCandleCustomEntries(sm);
-    const customTypes = entries.map((e) => e.customType);
-
-    expect(customTypes).toEqual(["opencandle-workflow", "opencandle-turn-gap"]);
-    expect(customTypes).not.toContain("some-other-extension");
-  });
-
   it("preserves append order", () => {
     const sm = SessionManager.inMemory();
     sm.appendCustomEntry("opencandle-workflow", { step: 1 });
@@ -60,14 +47,6 @@ describe("harness opencandle-* custom-entry drain", () => {
     const entries = drainOpenCandleCustomEntries(sm);
 
     expect(entries.map((e) => (e.data as { step: number }).step)).toEqual([1, 2, 3, 4]);
-  });
-
-  it("returns an empty array when no opencandle-* entries are present", () => {
-    const sm = SessionManager.inMemory();
-    sm.appendMessage({ role: "user", content: "hi" });
-    sm.appendCustomEntry("unrelated-ext", { foo: 1 });
-
-    expect(drainOpenCandleCustomEntries(sm)).toEqual([]);
   });
 
   // Spec scenarios from

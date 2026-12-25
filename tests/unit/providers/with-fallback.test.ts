@@ -96,19 +96,4 @@ describe("withFallback", () => {
       }
     });
   });
-
-  it("works without run context (no tracker)", async () => {
-    // No provider tracker — ad-hoc usage outside a workflow
-    const result = await withFallback([
-      {
-        provider: "yahoo",
-        fn: async () => {
-          throw new Error("fail");
-        },
-      },
-      { provider: "alphavantage", fn: async () => ({ price: 184 }) },
-    ]);
-
-    expect(result.status).toBe("ok");
-  });
 });

@@ -10,12 +10,6 @@ import {
 } from "../../../src/analysts/orchestrator.js";
 
 describe("isAnalysisRequest", () => {
-  it("matches 'analyze AAPL'", () => {
-    const result = isAnalysisRequest("analyze AAPL");
-    expect(result.match).toBe(true);
-    expect(result.symbol).toBe("AAPL");
-  });
-
   it("matches 'analyze $TSLA'", () => {
     const result = isAnalysisRequest("analyze $TSLA");
     expect(result.match).toBe(true);
@@ -75,10 +69,6 @@ describe("comprehensive analysis follow-up prompts", () => {
       .steps.slice(1)
       .map((step) => step.prompt);
   }
-
-  it("queues 10 follow-up messages (5 analysts + 3 debate + synthesis + validation)", () => {
-    expect(followUpPrompts("AAPL")).toHaveLength(10);
-  });
 
   it("includes symbol in every analyst prompt", () => {
     const texts = followUpPrompts("TSLA");

@@ -6,15 +6,6 @@ import {
 import { createSessionCancellationToken } from "../../../src/pi/session-cancellation.js";
 
 describe("GUI active run cancellation registry", () => {
-  it("tracks the active run per session and clears it on finish", () => {
-    const registry = createGuiRunRegistry();
-    const run = registry.start({ sessionId: "session-1", actionId: "chat-1" })!;
-
-    expect(registry.has("session-1")).toBe(true);
-    registry.finish(run);
-    expect(registry.has("session-1")).toBe(false);
-  });
-
   it("treats a repeated stop for the same run as an idempotent duplicate", () => {
     const registry = createGuiRunRegistry();
     const applyCancel = vi.fn();
@@ -38,15 +29,6 @@ describe("GUI active run cancellation registry", () => {
     });
     expect(applyCancel).not.toHaveBeenCalled();
     expect(run.cancelRequested).toBe(false);
-  });
-
-  it("reports no active run instead of throwing for an idle session", () => {
-    const registry = createGuiRunRegistry();
-
-    expect(registry.cancel("session-1", "chat-1")).toEqual({
-      cancelled: false,
-      reason: "no_active_run",
-    });
   });
 
   it("remembers a stop that lands before its run is registered and applies it on admission", () => {

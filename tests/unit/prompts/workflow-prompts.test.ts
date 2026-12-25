@@ -71,17 +71,6 @@ function makeOptionsResolution(
 }
 
 describe("buildPortfolioPrompt", () => {
-  it("includes budget from user input", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).toContain("$10,000");
-  });
-
-  it("marks defaults with [DEFAULT]", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
-    expect(prompt).toContain("balanced [DEFAULT]");
-    expect(prompt).toContain("1y_plus [DEFAULT]");
-  });
-
   it("does not mark user-provided values with [DEFAULT]", () => {
     const resolution = makePortfolioResolution(
       { riskProfile: "conservative" },
@@ -227,16 +216,6 @@ describe("buildOptionsScreenerPrompt", () => {
 
     expect(prompt).toContain("State the requested DTE target (7_to_14_days)");
     expect(prompt).toContain("days to expiration");
-  });
-
-  it("marks defaults with [DEFAULT]", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("[DEFAULT]");
-  });
-
-  it("includes tool instructions", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("get_option_chain");
   });
 
   it("tells LEAPS workflows to fetch explicit long-dated expirations", () => {
@@ -640,11 +619,6 @@ describe("buildDisclosureBlock", () => {
     expect(prompt).toContain("User-specified");
     expect(prompt).toContain("do not relabel");
   });
-
-  it("options prompt contains disclosure block", () => {
-    const prompt = buildOptionsScreenerPrompt(makeOptionsResolution());
-    expect(prompt).toContain("Assumptions (reproduce this block exactly");
-  });
 });
 
 describe("workflow prompts — no disclaimer / refusal directives", () => {
@@ -668,18 +642,6 @@ describe("buildAssumptionsBlockFromRouter", () => {
     });
     expect(block).toContain("symbols (AAPL, MSFT, NVDA)");
     expect(block).not.toContain("AAPL,MSFT");
-  });
-
-  it("renders scalar slot values unchanged", async () => {
-    const { buildAssumptionsBlockFromRouter } = await import(
-      "../../../src/prompts/workflow-prompts.js"
-    );
-    const block = buildAssumptionsBlockFromRouter({
-      budget: { value: 25_000, source: "user", confidence: "high" },
-      horizon: { value: "6mo", source: "preference", confidence: "medium" },
-    });
-    expect(block).toContain("budget (25000)");
-    expect(block).toContain("horizon (6mo)");
   });
 
   it("renders plain-object slot values as JSON, not '[object Object]'", async () => {

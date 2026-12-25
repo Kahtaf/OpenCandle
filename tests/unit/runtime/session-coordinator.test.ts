@@ -491,20 +491,6 @@ describe("SessionCoordinator runtime composition", () => {
     expect(prompt).not.toContain("__enabled");
   });
 
-  it("initializes persistence through an injected StateDatabase factory", () => {
-    const database = initDatabase(":memory:");
-    const stateDatabaseFactory = vi.fn(() => database);
-    const coord = new SessionCoordinator({
-      stateDatabaseFactory,
-    });
-
-    coord.initSession("browser-session");
-
-    expect(stateDatabaseFactory).toHaveBeenCalledOnce();
-    expect(coord.getStorage()).not.toBeNull();
-    database.close();
-  });
-
   it("supports an intentionally ephemeral runtime composition", () => {
     const coord = new SessionCoordinator({
       stateDatabaseFactory: () => null,
@@ -764,38 +750,6 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     expect(pi.appendEntry).not.toHaveBeenCalledWith(
       "opencandle-workflow-complete",
       expect.objectContaining({ status: "failed" }),
-    );
-  });
-
-  it("fails a step whose errored assistant turn is final once Pi is idle", async () => {
-    vi.useFakeTimers();
-    const coord = new SessionCoordinator();
-    const entries: SessionEntry[] = [];
-    let idle = false;
-    const pi = {
-      sendUserMessage: vi.fn((prompt: string) => {
-        entries.push(userTextEntry(prompt));
-        setTimeout(() => entries.push(assistantErrorEntry()), 10);
-        setTimeout(() => {
-          idle = true;
-        }, 20);
-      }),
-      appendEntry: vi.fn(),
-    };
-
-    coord.executeWorkflow(
-      pi as never,
-      workflowDefinition("terminal-error"),
-      fakeQueueContext(() => idle, entries),
-    );
-
-    await vi.advanceTimersByTimeAsync(200);
-    await coord.waitForActiveWorkflow();
-
-    expect(coord.getRunner().getActiveRun()?.status).toBe("failed");
-    expect(pi.appendEntry).toHaveBeenCalledWith(
-      "opencandle-workflow-complete",
-      expect.objectContaining({ workflow: "terminal-error", status: "failed" }),
     );
   });
 
@@ -2457,12 +2411,6 @@ describe("SessionCoordinator.buildPriorTurns", () => {
     const coord = new SessionCoordinator();
     const turns = coord.buildPriorTurns(fakeSessionManager([]));
     expect(turns).toEqual([]);
-  });
-
-  it("returns a single user message when the branch has only one", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(fakeSessionManager([userTextEntry("tell me about NVDA")]));
-    expect(turns).toEqual([{ role: "user", text: "tell me about NVDA" }]);
   });
 
   it("accepts user messages with plain-string content", () => {

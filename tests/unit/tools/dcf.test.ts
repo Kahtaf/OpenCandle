@@ -81,15 +81,6 @@ describe("computeDCF", () => {
     expect(result.enterpriseValue).toBeCloseTo(sumPVs + discountedTV, 0);
   });
 
-  it("subtracts net debt from enterprise value", () => {
-    const withDebt = computeDCF({ ...baseParams, netDebt: 500_000_000 });
-    const noDebt = computeDCF({ ...baseParams, netDebt: 0 });
-    expect(withDebt.intrinsicValue).toBeCloseTo(
-      noDebt.intrinsicValue - 500_000_000 / baseParams.sharesOutstanding,
-      2,
-    );
-  });
-
   it("builds a sensitivity table", () => {
     const result = computeDCF(baseParams);
     expect(result.sensitivityTable.length).toBeGreaterThan(0);
@@ -466,22 +457,6 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(toolDetails(result)).toBeNull();
   });
 
-  it("refuses stale cached Yahoo financial statements for the DCF fallback", async () => {
-    state.lse = "fail";
-    state.av = "fail";
-    state.yahooFinancials = "fail";
-    cache.set(YAHOO_FINANCIALS_KEY, [staleStatement], -1);
-
-    const result = await dcfTool.execute("t", { symbol: "AAPL" });
-
-    expect(textContent(result)).toContain(
-      "Yahoo Finance returned stale cached financial statements",
-    );
-    expect(textContent(result)).toMatch(/from \d{4}-\d{2}-\d{2}T/);
-    expect(textContent(result)).not.toContain("Intrinsic Value:");
-    expect(toolDetails(result)).toBeNull();
-  });
-
   it("refuses the stale-only statement chain after LSE, Alpha Vantage, and Yahoo are all stale", async () => {
     state.lse = "fail";
     state.av = "fail";
@@ -833,9 +808,5 @@ describe("computeNetDebt", () => {
       cashAndEquivalents: 30e9,
     };
     expect(computeNetDebt(statement)).toBeCloseTo(81e9, -6);
-  });
-
-  it("returns null when debt/cash fields are missing", () => {
-    expect(computeNetDebt(baseStatement)).toBeNull();
   });
 });

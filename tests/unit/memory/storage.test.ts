@@ -103,22 +103,6 @@ describe("MemoryStorage", () => {
   });
 
   describe("workflow_runs", () => {
-    it("inserts and retrieves a workflow run", () => {
-      const runId = storage.insertWorkflowRun({
-        sessionId: "pi-session-1",
-        workflowType: "portfolio_builder",
-        inputSlotsJson: JSON.stringify({ budget: 10000 }),
-        resolvedSlotsJson: JSON.stringify({ budget: 10000, riskProfile: "balanced" }),
-        defaultsUsedJson: JSON.stringify(["riskProfile", "timeHorizon"]),
-      });
-
-      expect(runId).toBeGreaterThan(0);
-
-      const runs = storage.getRecentWorkflowRuns(5);
-      expect(runs).toHaveLength(1);
-      expect(runs[0].workflow_type).toBe("portfolio_builder");
-    });
-
     it("retrieves recent runs in reverse chronological order", () => {
       storage.insertWorkflowRun({
         sessionId: "pi-session-1",

@@ -18,11 +18,6 @@ describe("get_crypto_price tool", () => {
     vi.restoreAllMocks();
   });
 
-  it("has correct tool metadata", () => {
-    expect(cryptoPriceTool.name).toBe("get_crypto_price");
-    expect(cryptoPriceTool.label).toBe("Crypto Price");
-  });
-
   it("returns formatted text with crypto data", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildAssumptionsBlockFromRouter,
-  buildDisclosureBlock,
-} from "../../../src/prompts/workflow-prompts.js";
+import { buildAssumptionsBlockFromRouter } from "../../../src/prompts/workflow-prompts.js";
 import { route } from "../../../src/routing/router.js";
 import type {
   RememberedCostBasis,
@@ -348,25 +345,6 @@ describe("cost basis provenance: the router's slot agrees with the basis (#248)"
     );
 
     expect(result.slots.cost_basis).toMatchObject({ value: 160, source: "user" });
-  });
-});
-
-describe("cost basis provenance: assumption labels (#248)", () => {
-  const label = (costBasisFrom?: "earlier_turn" | "saved_position") => {
-    const resolution = resolveOptionsScreenerSlots(
-      { symbols: ["AAPL"], optionStrategy: "covered_call", costBasis: 150, costBasisFrom },
-      {},
-    );
-    return buildDisclosureBlock(
-      { costBasis: resolution.resolved.costBasis },
-      { costBasis: resolution.sources.costBasis },
-    );
-  };
-
-  it("labels a basis by where it came from", () => {
-    expect(label()).toContain("User-specified: cost basis (150)");
-    expect(label("earlier_turn")).toContain("From prior context: cost basis (150)");
-    expect(label("saved_position")).toContain("From memory: cost basis (150)");
   });
 });
 

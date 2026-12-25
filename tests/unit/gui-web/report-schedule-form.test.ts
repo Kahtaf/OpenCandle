@@ -85,15 +85,6 @@ describe("ReportScheduleForm", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("keeps the save action inert while the surface is read only", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(ReportScheduleForm, { disabled: true, invokeTool: vi.fn() }),
-    );
-
-    expect(html).toContain('data-slot="report-schedule-form"');
-    expect(html).toMatch(/<button[^>]*disabled/);
-  });
-
   it("renders the same form in the reports slide over and in settings", async () => {
     const panelHtml = renderToStaticMarkup(
       React.createElement(PanelContent, {

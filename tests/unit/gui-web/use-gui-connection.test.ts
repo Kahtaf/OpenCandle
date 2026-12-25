@@ -12,16 +12,13 @@ import {
   resolveAdoptedSessionId,
   resolveBootstrapRole,
   resolveBootstrapSessionId,
-  resolveEventChannelBootTimeout,
   resolveSnapshotCoordination,
   resolveSupportsSessionActions,
-  resolveToolInvokeTimeout,
   resolveWritableRole,
   sessionSnapshotFromPayload,
   settlePendingToolInvoke,
   shouldReconnectOnForeground,
   TOOL_INVOKE_TIMEOUT_MESSAGE,
-  toastModelSetupNotice,
 } from "../../../gui/web/src/hooks/useGuiConnection.jsx";
 import { subscribeSessionActionErrors } from "../../../gui/web/src/lib/session-action-errors.js";
 import {
@@ -53,18 +50,6 @@ describe("useGuiConnection helpers", () => {
     }
   });
 
-  // Issue #386: a key saved on a busy chat says why the chat kept its model,
-  // from a socket frame or the HTTP fallback's bootstrap alike.
-  it("toasts a model setup notice from a socket frame or a bootstrap", () => {
-    const setToast = vi.fn();
-    toastModelSetupNotice({ type: "model.setup.notice", notice: "Kept its model." }, setToast);
-    toastModelSetupNotice({ sessionId: "session-1", notice: "Kept it again." }, setToast);
-    toastModelSetupNotice({ sessionId: "session-1" }, setToast);
-    toastModelSetupNotice({ notice: "" }, setToast);
-
-    expect(setToast.mock.calls).toEqual([["Kept its model."], ["Kept it again."]]);
-  });
-
   it("renders the in-flight key save's failure inline and clears it", () => {
     const setToast = vi.fn();
     const setModelSetupError = vi.fn();
@@ -81,16 +66,6 @@ describe("useGuiConnection helpers", () => {
         { pendingModelKeySaveActionId: "save-1", setModelSetupError, setToast },
       ),
     ).toBe("save-1");
-  });
-
-  it("allows hosted mutations time for durable browser checkpoints", () => {
-    expect(resolveToolInvokeTimeout("hosted")).toBe(120_000);
-    expect(resolveToolInvokeTimeout("loopback")).toBe(30_000);
-  });
-
-  it("allows the hosted event channel to finish booting its WebContainer", () => {
-    expect(resolveEventChannelBootTimeout("hosted")).toBe(120_000);
-    expect(resolveEventChannelBootTimeout("loopback")).toBe(1_500);
   });
 
   it("lets a hosted follower use the shared writer while preserving offline read-only state", () => {

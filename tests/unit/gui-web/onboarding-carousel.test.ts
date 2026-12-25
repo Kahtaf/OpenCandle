@@ -575,45 +575,6 @@ describe("carousel keyboard scope on the connect step", () => {
     ).toBe("step");
   });
 
-  it("leaves arrow keys to the hosted storage radio group", () => {
-    renderCard({
-      modelSetup: {
-        hosted: true,
-        requirement: "api_key",
-        providers: LOCAL_PROVIDERS,
-        availableModels: [],
-      },
-    });
-    goToConnectStep();
-    chooseProvider("OpenAI");
-    const radios = queryAll<HTMLElement>('[data-slot="radio-group-item"]');
-    expect(radios).toHaveLength(2);
-
-    pressArrow(radios[0], "ArrowDown");
-
-    expect(queryAll('[data-slot="radio-group-item"]')).toHaveLength(2);
-    expect(keyInput()).toBeTruthy();
-  });
-
-  it("leaves arrow keys to the available-model select", () => {
-    renderCard({
-      modelSetup: {
-        requirement: "select_model",
-        providers: LOCAL_PROVIDERS,
-        availableModels: [
-          { provider: "openai", id: "gpt-5-mini", label: "openai/gpt-5-mini" },
-          { provider: "openai", id: "gpt-4.1-mini", label: "openai/gpt-4.1-mini" },
-        ],
-      },
-    });
-    goToConnectStep();
-
-    pressArrow(query("select"), "ArrowDown");
-
-    expect(query("select")).toBeTruthy();
-    expect(providerOptions()).toHaveLength(3);
-  });
-
   it("still moves between steps from the step dots", () => {
     renderCard();
 

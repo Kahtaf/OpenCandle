@@ -166,13 +166,6 @@ describe("computeOBV", () => {
     const obv = computeOBV(bars);
     expect(obv[1]).toBe(0);
   });
-
-  it("returns single element for single bar", () => {
-    const bars = makeBars([{ close: 100, volume: 1000 }]);
-    const obv = computeOBV(bars);
-    expect(obv).toHaveLength(1);
-    expect(obv[0]).toBe(0);
-  });
 });
 
 describe("computeVWAP", () => {

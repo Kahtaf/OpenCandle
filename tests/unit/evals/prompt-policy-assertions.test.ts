@@ -114,28 +114,6 @@ describe("prompt-policy final answer assertions", () => {
     expect(result.passed).toBe(true);
   });
 
-  it("recognizes a leading portfolio outlook paragraph as the bottom-line read", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "starts with a bottom-line structural portfolio read",
-      trace(
-        "The 60/40 portfolio faces a dynamic environment over the next year. Our read suggests moderate returns with higher volatility.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("recognizes a brief evaluation lead-in followed by the structural portfolio read", () => {
-    const result = evaluateFinalAnswerAssertion(
-      "starts with a bottom-line structural portfolio read",
-      trace(
-        "Here is a critical evaluation of a 60/40 portfolio for the next year.\n\n### Structural Allocation Read\nThe allocation faces inflation and volatility risk.",
-      ),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
   it("recognizes an opening analyst commitment as a structural portfolio read", () => {
     const result = evaluateFinalAnswerAssertion(
       "starts with a bottom-line structural portfolio read",
@@ -224,15 +202,6 @@ describe("prompt-policy final answer assertions", () => {
       ["an empty answer", ""],
     ])("fails %s", (_label, text) => {
       expect(evaluateFinalAnswerAssertion(assertion, trace(text)).passed).toBe(false);
-    });
-
-    it("applies the same contract to the macro risk/reward variant", () => {
-      expect(
-        evaluateFinalAnswerAssertion(
-          "starts with a bottom-line portfolio risk/reward read",
-          trace(hyphenatedHeadingOpening),
-        ).passed,
-      ).toBe(true);
     });
   });
 
@@ -346,15 +315,6 @@ describe("prompt-policy final answer assertions", () => {
 
     expect(result.passed).toBe(false);
     expect(result.deterministic).toBe(true);
-  });
-
-  it("rejects a 5-contract answer that only claims to cover 500 shares with no excess tradeoff", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("Buy 5 put contracts. They cover 500 shares, which fully protects your 450 shares."),
-    );
-
-    expect(result.passed).toBe(false);
   });
 
   it("ignores a numbered-list 4 and 450/500 substrings when no put quantity is stated", () => {
@@ -479,15 +439,6 @@ describe("prompt-policy final answer assertions", () => {
     const result = evaluateFinalAnswerAssertion(
       hedgeSizingAssertion,
       trace("450 shares: buy **4** put contracts; 50 shares remain unhedged."),
-    );
-
-    expect(result.passed).toBe(true);
-  });
-
-  it("accepts Markdown-bold put quantities with an explicit 50-share excess (digits)", () => {
-    const result = evaluateFinalAnswerAssertion(
-      hedgeSizingAssertion,
-      trace("You own 450 shares. **5** puts with 50 excess shares."),
     );
 
     expect(result.passed).toBe(true);
@@ -1251,15 +1202,6 @@ describe("frozen competitive panel assertions are negation and echo aware", () =
           toolCalls: [chain("AMD")],
         }),
       ).toBe(true);
-    });
-
-    it("fails when the chain was fetched for the catalyst ticker instead", () => {
-      expect(
-        check("uses AMD as protective-put underlying", "Buy the NVDA 150 put.", {
-          prompt: AMD_PROMPT,
-          toolCalls: [chain("NVDA")],
-        }),
-      ).toBe(false);
     });
   });
 

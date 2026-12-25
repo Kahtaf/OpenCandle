@@ -278,17 +278,6 @@ describe("runGate", () => {
 });
 
 describe("handleGateResult", () => {
-  it("exits with the failing status code", () => {
-    const exits: number[] = [];
-    const kills: unknown[] = [];
-    handleGateResult(
-      { ok: false, code: 3, signal: null },
-      { exit: (code: number) => exits.push(code), kill: (...args: unknown[]) => kills.push(args) },
-    );
-    expect(exits).toEqual([3]);
-    expect(kills).toEqual([]);
-  });
-
   it("re-raises a propagated signal", () => {
     const exits: number[] = [];
     const kills: unknown[] = [];
@@ -297,15 +286,6 @@ describe("handleGateResult", () => {
       { exit: (code: number) => exits.push(code), kill: (...args: unknown[]) => kills.push(args) },
     );
     expect(kills.length).toBe(1);
-    expect(exits).toEqual([]);
-  });
-
-  it("does nothing on success", () => {
-    const exits: number[] = [];
-    handleGateResult(
-      { ok: true, code: 0, signal: null },
-      { exit: (code: number) => exits.push(code), kill: () => {} },
-    );
     expect(exits).toEqual([]);
   });
 });

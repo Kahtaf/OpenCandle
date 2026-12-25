@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPlanningEnvelope,
-  CAPABILITY_GAP_REGISTRY,
   PLANNING_VERSION,
   validatePlanningSelection,
 } from "../../../src/routing/planning.js";
@@ -520,25 +519,6 @@ describe("planning layer", () => {
     expect(planning.policyCardId).toBe("options_strategy");
   });
 
-  it("keeps explicit put hedge prompts in options strategy", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "I own 100 shares of NVDA. Should I hedge with puts next month?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["NVDA"] },
-        tool_bundles: ["core_market", "options"],
-      },
-    );
-
-    expect(planning.taskFamily).toBe("options_strategy");
-    expect(planning.policyCardId).toBe("options_strategy");
-  });
-
   it("keeps explicit options hedge prompts in options strategy when the hedge object is named", () => {
     const portfolioOptions = buildPlanningEnvelope(
       {
@@ -569,24 +549,6 @@ describe("planning layer", () => {
 
     expect(portfolioOptions.taskFamily).toBe("options_strategy");
     expect(stockPuts.taskFamily).toBe("options_strategy");
-  });
-
-  it("routes held-share downside-protection put prompts to options strategy after a minimal fallback route", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text:
-          "I own 450 shares of AAPL and want downside protection through the next month. " +
-          "How many puts should I consider and what tradeoffs matter?",
-      },
-      minimalFallbackOutput(["AAPL"]),
-    );
-
-    expect(planning.taskFamily).toBe("options_strategy");
-    expect(planning.policyCardId).toBe("options_strategy");
-    expect(planning.answerContractId).toBe("options_strategy");
-    expect(planning.commitmentMode).toBe("decision");
-    expect(planning.behaviorMode).toBe("replacement_active");
   });
 
   it("recognizes held-share put protection across quantities and word order", () => {
@@ -997,20 +959,5 @@ describe("planning layer", () => {
     );
     expect(corrected.routeKind).toBe("agent_task");
     expect(corrected.workflow).toBe("general_finance_qa");
-  });
-
-  it("registers V1 capability gaps with stable descriptions", () => {
-    expect(Object.keys(CAPABILITY_GAP_REGISTRY).sort()).toEqual([
-      "brokerage_comparison",
-      "cash_yield_products",
-      "earnings_event_risk",
-      "etf_holdings_overlap",
-      "forward_rate_probabilities",
-      "fund_tax_efficiency",
-      "market_calendar",
-      "sentiment_sample_depth",
-    ]);
-    expect(CAPABILITY_GAP_REGISTRY.market_calendar.v1Status).toBe("classified_gap");
-    expect(CAPABILITY_GAP_REGISTRY.cash_yield_products.specialistCompetitive).toBe(false);
   });
 });

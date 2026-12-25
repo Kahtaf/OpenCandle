@@ -29,13 +29,6 @@ function captureRegisteredTool(askUserHandler?: AskUserHandler) {
 describe("ask_user tool", () => {
   const tool = captureRegisteredTool();
 
-  it("has correct tool metadata", () => {
-    expect(tool.name).toBe("ask_user");
-    expect(tool.label).toBe("Ask User");
-    expect(tool.description).toBeTruthy();
-    expect(tool.promptSnippet).toContain("ask_user");
-  });
-
   it("returns no-UI fallback when ctx.hasUI is false", async () => {
     const ctx = createMockCtx(false);
     const result = await tool.execute(

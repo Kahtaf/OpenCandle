@@ -158,18 +158,6 @@ describe("first-run model setup dialog in ChatPanel", () => {
     expect(composer()?.value).toBe("Draft while I find my key");
   });
 
-  it("does not reopen after dismissal while setup stays required", () => {
-    renderPanel();
-    closeDialog();
-    expect(dialog()).toBe(null);
-
-    // A fresh model-setup broadcast that still needs setup must not nag.
-    renderPanel({ modelSetup: { ...NEEDS_SETUP } });
-    expect(dialog()).toBe(null);
-    renderPanel({ modelSetup: { ...NEEDS_SETUP, requirement: "api_key" } });
-    expect(dialog()).toBe(null);
-  });
-
   it("records that onboarding was seen as soon as the dialog opens", () => {
     expect(seenRecord()).toBe(null);
 

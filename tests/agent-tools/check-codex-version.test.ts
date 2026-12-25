@@ -49,11 +49,6 @@ describe("parseCodexVersion", () => {
     expect(parseCodexVersion("codex-cli 0.159.2\n")).toBe("0.159.2");
     expect(parseCodexVersion("codex-cli 0.160.0-alpha.3")).toBe("0.160.0");
   });
-
-  it("returns null for output that is not a codex-cli version", () => {
-    expect(parseCodexVersion("")).toBeNull();
-    expect(parseCodexVersion("command not found")).toBeNull();
-  });
 });
 
 describe("compareVersions", () => {

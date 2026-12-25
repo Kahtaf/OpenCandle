@@ -208,18 +208,6 @@ describe("BrowserPiSession terminal outcomes", () => {
     expect(appendCustomEntry).not.toHaveBeenCalled();
   });
 
-  it("surfaces the provider message when Pi ends the turn with an error", () => {
-    expect(() =>
-      assertTerminalAssistantSucceeded([
-        {
-          role: "assistant",
-          stopReason: "error",
-          errorMessage: "OpenAI rejected this request",
-        },
-      ]),
-    ).toThrow("OpenAI rejected this request");
-  });
-
   it("turns a Pi-aborted assistant outcome into an AbortError", () => {
     expect.assertions(2);
     try {

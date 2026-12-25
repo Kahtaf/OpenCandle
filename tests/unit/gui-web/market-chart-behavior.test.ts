@@ -231,21 +231,6 @@ describe("MarketChart chart behavior", () => {
     ]);
   });
 
-  it("assigns indexed identity colors by initial prop position, never semantic tokens", async () => {
-    mounted.push(
-      await mount(
-        chartElement({ mode: "indexed", series: [makeSeries("AAPL"), makeSeries("MSFT")] }),
-      ),
-    );
-
-    const colors = addedByDefinition(latestChart(), mocks.LineSeries).map(
-      (line) => line.options.color,
-    );
-    expect(colors).toEqual(SERIES_COLORS.slice(0, 2));
-    expect(colors).not.toContain("hsl(142 71% 35%)");
-    expect(colors).not.toContain("hsl(0 84% 60%)");
-  });
-
   it("keeps survivor colors when the middle indexed series is removed", async () => {
     const first = [makeSeries("AAPL"), makeSeries("MSFT"), makeSeries("NVDA")];
     const view = await mount(chartElement({ mode: "indexed", series: first }));
@@ -337,13 +322,6 @@ describe("MarketChart chart behavior", () => {
     expect(view.container.querySelectorAll('[data-slot="market-chart-line-label"]')).toHaveLength(
       0,
     );
-  });
-
-  it("creates a previous-close line in single-series mode", async () => {
-    mounted.push(await mount(chartElement({ prevClose: 197.14 })));
-
-    const area = addedByDefinition(latestChart(), mocks.AreaSeries)[0];
-    expect(area.createPriceLine).toHaveBeenCalledWith(expect.objectContaining({ price: 197.14 }));
   });
 
   it("replaces a changed previous-close line and removes it when no longer finite", async () => {

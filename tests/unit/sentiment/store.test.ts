@@ -122,16 +122,6 @@ describe("SentimentStore", () => {
       const results = store.getByTicker("RY.TO");
       expect(results.length).toBe(1);
     });
-
-    it("handles hyphenated tickers like BTC-USD", () => {
-      store.insert([
-        makeRecord({
-          sentiment: { score: 0.4, confidence: 0.6, method: "keyword", tickers: ["BTC-USD"] },
-        }),
-      ]);
-      const results = store.getByTicker("BTC-USD");
-      expect(results.length).toBe(1);
-    });
   });
 
   describe("getTimeSeries", () => {

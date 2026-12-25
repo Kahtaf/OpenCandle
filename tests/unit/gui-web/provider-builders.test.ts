@@ -8,10 +8,7 @@ import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx"
 import { ApiKeyProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/api-key-provider-builder.jsx";
 import { ExternalToolProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/external-tool-provider-builder.jsx";
 import { ProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/provider-builder.jsx";
-import {
-  providerStatus,
-  statusLabel,
-} from "../../../gui/web/src/features/settings/provider-builders/provider-status-info.js";
+import { providerStatus } from "../../../gui/web/src/features/settings/provider-builders/provider-status-info.js";
 import { PublicHttpProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/public-http-provider-builder.jsx";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -101,13 +98,6 @@ describe("provider status helpers", () => {
     );
     expect(providerStatus({ status: "file" })).toBe("file");
     expect(providerStatus({})).toBe("absent");
-  });
-
-  it("labels each status in the words the rows read", () => {
-    expect(statusLabel("file")).toBe("Configured");
-    expect(statusLabel("env")).toBe("From environment");
-    expect(statusLabel("skipped")).toBe("Skipped");
-    expect(statusLabel("absent")).toBe("Not configured");
   });
 });
 

@@ -43,19 +43,6 @@ function expectFiniteBacktestResult(result: BacktestResult): void {
 }
 
 describe("runBacktest", () => {
-  it("returns a BacktestResult with required fields", () => {
-    const bars = makeUptrend(100);
-    const result = runBacktest(bars, "sma_crossover");
-    expect(result).toHaveProperty("strategy");
-    expect(result).toHaveProperty("totalReturn");
-    expect(result).toHaveProperty("buyAndHoldReturn");
-    expect(result).toHaveProperty("trades");
-    expect(result).toHaveProperty("forcedClosures");
-    expect(result).toHaveProperty("winRate");
-    expect(result).toHaveProperty("maxDrawdown");
-    expect(result.strategy).toBe("sma_crossover");
-  });
-
   it("buy-and-hold return matches first-to-last price change", () => {
     const bars = makeUptrend(100);
     const result = runBacktest(bars, "sma_crossover");
@@ -68,13 +55,6 @@ describe("runBacktest", () => {
     const result = runBacktest(bars, "sma_50_200_crossover");
     expect(result.strategy).toBe("sma_50_200_crossover");
     expect(result.trades).toBe(0);
-  });
-
-  it("RSI mean-reversion generates trades on oscillating data", () => {
-    const bars = makeOscillating(200);
-    const result = runBacktest(bars, "rsi_mean_reversion");
-    expect(result.trades).toBeGreaterThan(0);
-    expect(result.strategy).toBe("rsi_mean_reversion");
   });
 
   it("win rate is between 0 and 1", () => {

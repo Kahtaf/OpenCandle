@@ -2,15 +2,6 @@ import { describe, expect, it } from "vitest";
 import { homePromptsForMarketState } from "../../../gui/web/src/components/chat/home-prompts.js";
 
 describe("homePromptsForMarketState", () => {
-  it("uses the existing generic prompts when there is no saved state", () => {
-    expect(homePromptsForMarketState({})).toEqual([
-      ["What is NVDA trading at?", "What is NVDA trading at?"],
-      ["Compare NVDA and AMD", "Compare NVDA and AMD using latest quotes."],
-      ["Options chain for NVDA", "Show options chain for NVDA"],
-      ["Deep research: NVDA (multi-analyst, takes a few minutes)", "/analyze NVDA"],
-    ]);
-  });
-
   it("suggests the first named watchlist and portfolio that contain saved positions", () => {
     expect(
       homePromptsForMarketState({

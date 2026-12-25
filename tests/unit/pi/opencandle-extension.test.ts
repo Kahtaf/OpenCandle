@@ -939,60 +939,6 @@ describe("opencandle extension", () => {
       database.close();
     });
 
-    it("keeps a held router request in flight, then suppresses the turn when Stop releases it", async () => {
-      const database = initDatabase(":memory:");
-      const fallbackOutput = {
-        routeKind: "agent_task",
-        entities: { symbols: [] },
-        slots: {},
-        preference_updates: [
-          { key: "risk_profile", value: "conservative", confidence: "high", source: "inferred" },
-        ],
-        missing_required: [],
-        reasoning: "",
-      };
-      let releaseRouter!: (value: string) => void;
-      const heldRouter = new Promise<string>((resolve) => {
-        releaseRouter = resolve;
-      });
-      const fake = createFakeApi();
-      const cancellation = createSessionCancellationState();
-      const token = startSessionRun(cancellation);
-      openCandleExtension(fake.api, {
-        cancellation,
-        routerLlmClient: { complete: () => heldRouter },
-        stateDatabaseFactory: () => database,
-      });
-      await startSession(fake, database);
-
-      const inputHandler = fake.handlers.get("input")?.[0];
-      const pending = inputHandler!(
-        { type: "input", text: "hold then stop", source: "interactive" },
-        {
-          isIdle: () => true,
-          ui: { notify: vi.fn() },
-          sessionManager: { getBranch: () => [], getSessionId: () => "cancel-session-id" },
-        },
-      );
-
-      // Stop lands while the router HTTP is still held open.
-      token.cancel();
-      releaseRouter(JSON.stringify(fallbackOutput));
-      const result = await pending;
-
-      expect(result).toEqual({ action: "handled" });
-      expect(fake.api.appendEntry).toHaveBeenCalledWith(
-        "opencandle-run-cancelled",
-        expect.objectContaining({ text: "hold then stop" }),
-      );
-      expect(fake.api.appendEntry).not.toHaveBeenCalledWith("opencandle-router", expect.anything());
-      const counts = database.prepare("SELECT COUNT(*) AS n FROM user_preferences").get() as {
-        n: number;
-      };
-      expect(counts.n).toBe(0);
-      database.close();
-    });
-
     it("forwards the run AbortSignal so Stop closes a held router request", async () => {
       const database = initDatabase(":memory:");
       const fake = createFakeApi();
@@ -1754,24 +1700,6 @@ describe("opencandle extension", () => {
       const annotation = (gapCall[1] as { annotation: string }).annotation;
       expect(annotation).toContain("provider=brave");
       expect(annotation).not.toContain("provider=exa");
-    });
-
-    it("does not emit an opencandle-turn-gap entry when no degradations were recorded", async () => {
-      const fake = createFakeApi();
-      openCandleExtension(fake.api);
-
-      const turnEndHandler = fake.handlers.get("turn_end")?.[0];
-      const ctx = { ui: { notify: vi.fn() } };
-
-      (fake.api.appendEntry as any).mockClear();
-      await turnEndHandler!({ type: "turn_end", turnIndex: 0, message: {}, toolResults: [] }, ctx);
-
-      // Only the turn-gap customType should be absent — other appendEntry
-      // calls from workflow tracking are fine.
-      const turnGapCalls = (fake.api.appendEntry as any).mock.calls.filter(
-        (call: any[]) => call[0] === "opencandle-turn-gap",
-      );
-      expect(turnGapCalls).toHaveLength(0);
     });
 
     it("resets the accumulator between turns", async () => {

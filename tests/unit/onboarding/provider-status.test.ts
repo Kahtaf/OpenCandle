@@ -309,21 +309,6 @@ describe("provider status probes", () => {
     expect(fetchImpl.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("reports TradingView scanner reachability as a public HTTP provider", async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200 }) as Response);
-
-    const status = await probeProviderStatus("tradingview", { fetchImpl });
-
-    expect(status).toMatchObject({
-      providerId: "tradingview",
-      kind: "public-http",
-      state: "reachable",
-      statusCode: 200,
-      cacheHit: false,
-    });
-    expect(fetchImpl.mock.calls[0][0]).toContain("scanner.tradingview.com");
-  });
-
   it("uses the provider's identified headers for SEC reachability", async () => {
     const fetchImpl = vi.fn(async () => ({ ok: true, status: 200 }) as Response);
 

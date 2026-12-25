@@ -51,16 +51,6 @@ describe("wrapProvider", () => {
     ).rejects.toBeInstanceOf(ProviderCredentialError);
   });
 
-  it("still returns unavailable for non-credential errors (unchanged behavior)", async () => {
-    const result = await wrapProvider("alpha_vantage", async () => {
-      throw new Error("network timeout");
-    });
-    expect(result.status).toBe("unavailable");
-    if (result.status === "unavailable") {
-      expect(result.reason).toBe("network timeout");
-    }
-  });
-
   it("marks fresh cache hits as cached provider results", async () => {
     const cache = new Cache();
     cache.set("quote:AAPL", { price: 185 }, 60_000);

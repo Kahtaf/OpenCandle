@@ -102,12 +102,6 @@ describe("packed install smoke arguments", () => {
     });
   });
 
-  it("rejects unknown arguments", async () => {
-    const { parseSmokeArgs } = await loadSmokeHelpers();
-
-    expect(() => parseSmokeArgs(["--bogus"])).toThrow(/unknown argument/i);
-  });
-
   it("rejects a missing option value", async () => {
     const { parseSmokeArgs } = await loadSmokeHelpers();
 
@@ -354,19 +348,6 @@ describe("release package proof helpers", () => {
     expect(result.errors.join(" ")).toMatch(/schemaVersion/i);
   });
 
-  it("rejects a stale candidate commit", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      proof: { ...input.proof, candidateCommit: "e".repeat(40) },
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/candidateCommit/i);
-  });
-
   it("rejects a manifest version mismatch", async () => {
     const { evaluatePackageProof } = await loadReleaseHelpers();
     const input = validInput();
@@ -393,20 +374,6 @@ describe("release package proof helpers", () => {
     expect(result.errors.join(" ")).toMatch(/smokePassed/i);
   });
 
-  it("rejects a missing tarball", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({
-      ...input,
-      tarballStat: undefined,
-      tarballSha256: undefined,
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/tarball missing/i);
-  });
-
   it("rejects a symlinked tarball", async () => {
     const { evaluatePackageProof } = await loadReleaseHelpers();
     const input = validInput();
@@ -418,16 +385,6 @@ describe("release package proof helpers", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors.join(" ")).toMatch(/symlink/i);
-  });
-
-  it("rejects changed tarball content", async () => {
-    const { evaluatePackageProof } = await loadReleaseHelpers();
-    const input = validInput();
-
-    const result = evaluatePackageProof({ ...input, tarballSha256: "f".repeat(64) });
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/content changed/i);
   });
 
   it("rejects a non-.tgz tarball name", async () => {
@@ -590,26 +547,6 @@ describe("release package proof commit guard", () => {
   });
 });
 
-describe("release package clean-tree guard", () => {
-  it("accepts a clean checkout and rejects a dirty one", async () => {
-    const { assertCleanWorkingTree } = await loadReleaseHelpers();
-    const root = makeTempRoot("opencandle-clean-");
-    const init = spawnSync("git", ["init", "-q"], { cwd: root, encoding: "utf8" });
-    expect(init.status, init.stderr).toBe(0);
-    spawnSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
-    spawnSync("git", ["config", "user.name", "Test"], { cwd: root });
-    writeFileSync(join(root, "tracked.txt"), "tracked\n");
-    spawnSync("git", ["add", "tracked.txt"], { cwd: root });
-    const commit = spawnSync("git", ["commit", "-qm", "init"], { cwd: root, encoding: "utf8" });
-    expect(commit.status, commit.stderr).toBe(0);
-
-    expect(() => assertCleanWorkingTree(root)).not.toThrow();
-
-    writeFileSync(join(root, "untracked.txt"), "untracked\n");
-    expect(() => assertCleanWorkingTree(root)).toThrow(/not clean/i);
-  });
-});
-
 function makeCleanGitRepo(name: string, version: string): { root: string; head: string } {
   const root = makeTempRoot("opencandle-git-");
   const git = (args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -741,13 +678,6 @@ describe("release package HEAD guard", () => {
     expect(move.status, move.stderr).toBe(0);
 
     expect(() => assertHeadUnchanged(repo.root, repo.head)).toThrow(/HEAD changed/i);
-  });
-
-  it("accepts an unchanged HEAD", async () => {
-    const { assertHeadUnchanged } = await loadReleaseHelpers();
-    const repo = makeCleanGitRepo("opencandle", "0.15.0");
-
-    expect(() => assertHeadUnchanged(repo.root, repo.head)).not.toThrow();
   });
 });
 

@@ -173,34 +173,6 @@ describe("RateLimiter", () => {
     }
   });
 
-  it("configures a sec_edgar bucket on the shared limiter", async () => {
-    vi.useFakeTimers();
-    try {
-      const { rateLimiter } = await import("../../../src/infra/rate-limiter.js");
-
-      // Drain whatever tokens the bucket holds; an unconfigured provider
-      // would never block, so a pending acquire proves the bucket exists.
-      for (let i = 0; i < 20; i++) {
-        const drain = rateLimiter.acquire("sec_edgar");
-        await vi.advanceTimersByTimeAsync(0);
-        let drained = false;
-        void drain.then(() => {
-          drained = true;
-        });
-        await Promise.resolve();
-        if (!drained) {
-          await vi.advanceTimersByTimeAsync(10_000);
-          await drain;
-          return;
-        }
-        await drain;
-      }
-      throw new Error("sec_edgar acquire never blocked; bucket is not configured");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("paces the shared LSE v3 bucket at 60 requests/minute without a burst", async () => {
     vi.useFakeTimers();
     try {

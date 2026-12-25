@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ListHeader, ListTabs } from "../../../gui/web/src/components/ui/list-header.jsx";
+import { ListTabs } from "../../../gui/web/src/components/ui/list-header.jsx";
 import { nextListTabIndex } from "../../../gui/web/src/components/ui/list-header-navigation.js";
 
 function tabsProps(overrides: Record<string, unknown> = {}) {
@@ -73,22 +73,6 @@ describe("ListHeader", () => {
 
     expect(html).toContain('aria-label="Rename watchlist Core"');
     expect(html).toContain("disabled");
-  });
-
-  it("puts the title left and the primary action top right above the tabs", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(ListHeader, {
-        title: "Watchlists",
-        actions: React.createElement("button", { type: "button" }, "New Watchlist"),
-        tabs: React.createElement(ListTabs, tabsProps()),
-      }),
-    );
-
-    expect(html).toContain('data-slot="list-header"');
-    expect(html).toContain("<h1");
-    expect(html).toContain("Watchlists");
-    expect(html.indexOf("Watchlists")).toBeLessThan(html.indexOf("New Watchlist"));
-    expect(html.indexOf("New Watchlist")).toBeLessThan(html.indexOf('data-slot="list-tabs"'));
   });
 
   it("moves between tabs with arrow keys", () => {

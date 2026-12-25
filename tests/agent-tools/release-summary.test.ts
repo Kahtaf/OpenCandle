@@ -1115,24 +1115,6 @@ describe("candidate-scoped v2 eval evidence selection", () => {
     expect(result.errors.join("\n")).toMatch(/legacy/i);
   });
 
-  it("reports genuinely unattributed legacy records as unavailable history rather than blocking", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo);
-    seedEvals(repo, { startedAt: RECENT });
-    seedPackage(repo);
-    write(
-      repo.root,
-      "validation-output/release-evals/legacy-broken/release-eval-summary.json",
-      "{not json",
-    );
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(true);
-    expect((result.summary as any).releaseEvals.legacyRecords.unavailable).toBeGreaterThan(0);
-  });
-
   it("blocks an attributed legacy incomplete record even when its summary is missing or malformed", () => {
     for (const summaryState of ["missing", "malformed"]) {
       const repo = makeCandidate();

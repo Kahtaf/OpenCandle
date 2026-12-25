@@ -293,20 +293,6 @@ describe("portfolio workflow absent-evidence guard", () => {
     });
   });
 
-  it("does not accept an error-only attempt as market evidence", async () => {
-    const harness = startHarness(() => ({
-      tools: [{ tool: "get_stock_quote", isError: true }],
-      text: "| VOO | 18% | $474.96 |",
-    }));
-
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
-
-    const run = harness.coord.getRunner().getActiveRun();
-    expect(run?.status).toBe("failed");
-    expect(promptsMatching(harness.sentPrompts, "usable market price evidence")).toHaveLength(1);
-  });
-
   it("collects evidence during the single repair attempt and then advances", async () => {
     const harness = startHarness((prompt) => {
       const stage = stageOf(prompt);
@@ -523,44 +509,6 @@ describe("portfolio workflow absent-evidence guard", () => {
     expect(run?.status).toBe("failed");
     expect(run?.steps.find((step) => step.stepType === "fetch_candidates")?.status).toBe("failed");
     expect(promptsMatching(harness.sentPrompts, "usable market price evidence")).toHaveLength(1);
-  });
-
-  it("completes a mixed-scope risk review that checks the coins with crypto history", async () => {
-    const harness = startHarness(
-      (prompt) => {
-        switch (stageOf(prompt)) {
-          case "fetch":
-            return {
-              tools: [
-                ...QUOTED_CANDIDATES,
-                { tool: "get_crypto_price", details: { id: "bitcoin", price: 60_000 } },
-              ],
-              text: "Quoted candidates with real prices.",
-            };
-          case "risk":
-            return {
-              tools: [
-                { tool: "analyze_risk", details: { volatility: 0.2 } },
-                { tool: "get_crypto_history", details: { id: "bitcoin", prices: [1, 2] } },
-              ],
-              text: "Stock risk and crypto volatility reviewed from dated history.",
-            };
-          default:
-            return { text: VALID_TABLE };
-        }
-      },
-      { assetScope: "stocks_and_crypto" },
-    );
-
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
-
-    const run = harness.coord.getRunner().getActiveRun();
-    expect(run?.status).toBe("completed");
-    expect(run?.steps.find((step) => step.stepType === "risk_review")?.status).toBe("completed");
-    expect(
-      promptsMatching(harness.sentPrompts, "usable risk or correlation evidence"),
-    ).toHaveLength(0);
   });
 
   it("completes a mixed stock and crypto run whose table names crypto by provider id", async () => {

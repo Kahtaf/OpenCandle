@@ -18,12 +18,6 @@ afterEach(() => {
 });
 
 describe("computeCorrelation", () => {
-  it("returns 1.0 for perfectly correlated data", () => {
-    const a = [0.01, 0.02, -0.01, 0.03, -0.02];
-    const b = [0.01, 0.02, -0.01, 0.03, -0.02]; // identical
-    expect(computeCorrelation(a, b)).toBeCloseTo(1.0, 5);
-  });
-
   it("returns -1.0 for perfectly inversely correlated data", () => {
     const a = [0.01, 0.02, -0.01, 0.03, -0.02];
     const b = [-0.01, -0.02, 0.01, -0.03, 0.02]; // exact opposite

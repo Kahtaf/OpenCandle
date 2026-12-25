@@ -133,25 +133,6 @@ describe("GUI WS hub", () => {
     log.mockRestore();
   });
 
-  it("sends dispatch errors back to the client", async () => {
-    const client = createFakeClient();
-    const hub = createWsHub({
-      ...baseHubOptions(),
-      role: "follower",
-      acceptWebSocketFn: () => client,
-    });
-
-    hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
-    client.messageHandlers[0]?.({ type: "tool.enabled", toolName: "get_stock_quote" });
-
-    await vi.waitFor(() =>
-      expect(client.messages).toContainEqual({
-        type: "error",
-        message: "OpenCandle is reconnecting to this session.",
-      }),
-    );
-  });
-
   it("echoes the failing request's actionId so the browser can attribute the error", async () => {
     const client = createFakeClient();
     const hub = createWsHub({

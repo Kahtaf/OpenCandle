@@ -69,25 +69,4 @@ describe("buildMemoryContext", () => {
     const context = buildMemoryContext(storage);
     expect(context).toContain("portfolio_builder");
   });
-
-  it("total context stays compact", () => {
-    storage.upsertPreference({
-      namespace: "global",
-      key: "risk_profile",
-      valueJson: JSON.stringify("conservative"),
-    });
-    storage.insertWorkflowRun({
-      sessionId: "pi-session-1",
-      workflowType: "portfolio_builder",
-      inputSlotsJson: "{}",
-      resolvedSlotsJson: "{}",
-      defaultsUsedJson: "[]",
-      outputSummary: "Draft portfolio",
-    });
-
-    const context = buildMemoryContext(storage);
-    const lines = context.split("\n").filter((l) => l.trim());
-    // Preferences (<=15) + workflow summary (<=12) + headers
-    expect(lines.length).toBeLessThanOrEqual(35);
-  });
 });

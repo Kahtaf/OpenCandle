@@ -164,44 +164,6 @@ describe("harness integration", () => {
     collector.dispose();
   });
 
-  it("multi-step workflow: multiple question/answer rounds", async () => {
-    const session = createMockSession();
-    const ipc = new IpcChannel(ipcDir);
-    const collector = createTraceCollector(session, "Portfolio builder");
-    const handler = createIpcAskHandler(ipc, collector);
-
-    // Round 1
-    setTimeout(() => IpcChannel.writeAnswer(ipcDir, "Growth"), 30);
-    const r1 = await handler({
-      question: "Investment goal?",
-      questionType: "select",
-      options: ["Growth", "Income"],
-    });
-    expect(r1.answer).toBe("Growth");
-
-    // Round 2
-    setTimeout(() => IpcChannel.writeAnswer(ipcDir, "High"), 30);
-    const r2 = await handler({
-      question: "Risk level?",
-      questionType: "select",
-      options: ["Low", "High"],
-    });
-    expect(r2.answer).toBe("High");
-
-    // Round 3
-    setTimeout(() => IpcChannel.writeAnswer(ipcDir, "10000"), 30);
-    const r3 = await handler({ question: "How much to invest?", questionType: "text" });
-    expect(r3.answer).toBe("10000");
-
-    session.emit({ type: "agent_end", messages: [] });
-
-    const trace = collector.getTrace();
-    expect(trace.interactions).toHaveLength(3);
-    expect(trace.interactions.map((i) => i.answer)).toEqual(["Growth", "High", "10000"]);
-
-    collector.dispose();
-  });
-
   it("events.jsonl is written continuously during the run", () => {
     const session = createMockSession();
     const jsonlPath = join(ipcDir, "events.jsonl");

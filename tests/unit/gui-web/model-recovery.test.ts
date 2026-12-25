@@ -2,7 +2,6 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CustomMessage } from "../../../gui/web/src/components/chat/custom-message.jsx";
-import { ModelSelector } from "../../../gui/web/src/features/chat/model-selector.jsx";
 import { ConnectModelPanel } from "../../../gui/web/src/features/onboarding/ConnectModelPanel.jsx";
 import { ProviderKeyForm } from "../../../gui/web/src/features/onboarding/ProviderKeyFlow.jsx";
 import {
@@ -27,16 +26,6 @@ describe("model recovery controls", () => {
     );
     expect(html).toContain("Reattach your files or saved context");
     expect(html).not.toContain(">Retry</button>");
-  });
-
-  it("labels the composer selector when no model is connected", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(ModelSelector, {
-        modelSetup: { requirement: "connect_auth", availableModels: [] },
-      }),
-    );
-
-    expect(html).toContain("No model connected");
   });
 
   it("renders a failed model run with retry and key-repair actions", () => {

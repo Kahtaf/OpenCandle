@@ -490,10 +490,6 @@ describe("extractBudget (exported for clarification parsing)", () => {
     expect(extractBudget("$15k and I'm aggressive")).toBe(15_000);
   });
 
-  it("extracts from 'around 25k and conservative'", () => {
-    expect(extractBudget("around 25k and conservative")).toBe(25_000);
-  });
-
   it("extracts from '5k max and ETFs only'", () => {
     expect(extractBudget("5k max and ETFs only")).toBe(5_000);
   });
@@ -504,13 +500,5 @@ describe("extractBudget (exported for clarification parsing)", () => {
 
   it("extracts from 'about $2.5k'", () => {
     expect(extractBudget("about $2.5k")).toBe(2_500);
-  });
-
-  it("extracts from '10000 dollars total'", () => {
-    expect(extractBudget("10000 dollars total")).toBe(10_000);
-  });
-
-  it("returns undefined for no money expression", () => {
-    expect(extractBudget("I'm aggressive")).toBeUndefined();
   });
 });

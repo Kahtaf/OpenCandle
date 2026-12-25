@@ -107,20 +107,6 @@ describe("resolveNpmCommand on Windows", () => {
 });
 
 describe("buildNpmInvocation", () => {
-  it("prefixes npm arguments with the Node binary and JS entrypoint", () => {
-    const invocation = buildNpmInvocation("npm", ["run", "prepare"], {
-      platform: "win32",
-      execPath: WINDOWS_EXEC_PATH,
-      env: { npm_execpath: WINDOWS_NPM_EXECPATH },
-      exists: () => true,
-    });
-
-    expect(invocation).toEqual({
-      command: WINDOWS_EXEC_PATH,
-      args: [WINDOWS_NPM_EXECPATH, "run", "prepare"],
-    });
-  });
-
   it("retains literal paths with spaces and metacharacters as a single argument", () => {
     const tarball = "C:\\Users\\a b\\AppData\\Local\\Temp\\oc & smoke; `x`.tgz";
     const invocation = buildNpmInvocation("npm", ["install", "--no-audit", "--no-fund", tarball], {

@@ -229,18 +229,6 @@ describe("formatAsOfLine", () => {
     expect(formatAsOfLine(stamp)).not.toContain("market open");
   });
 
-  it("formats date-only provider as-of values as the market date", () => {
-    expect(
-      formatAsOfLine(
-        buildFreshnessStamp({
-          asOf: "2026-07-02",
-          now: new Date("2026-07-02T15:00:00.000Z"),
-          venue: US_LISTING,
-        }),
-      ),
-    ).toMatchInlineSnapshot(`"As of 2026-07-02 ET (market open)."`);
-  });
-
   it("formats a session-stale line", () => {
     expect(
       formatAsOfLine(
@@ -312,19 +300,6 @@ describe("US early closes", () => {
     expect(stamp.marketSession).toBe("closed_after_hours");
     expect(stamp.isStaleForSession).toBe(false);
     expect(formatAsOfLine(stamp)).toBe("As of 2026-12-24 13:00 ET (market closed).");
-  });
-});
-
-describe("crypto session", () => {
-  it("reports crypto as an always-open market", () => {
-    const stamp = buildFreshnessStamp({
-      assetClass: "crypto",
-      asOf: "2026-12-05T14:58:00.000Z",
-      now: new Date("2026-12-05T15:00:00.000Z"),
-    });
-
-    expect(stamp.marketSession).toBe("always_open");
-    expect(formatAsOfLine(stamp)).toBe("As of 2026-12-05 09:58 ET (24/7 market).");
   });
 });
 

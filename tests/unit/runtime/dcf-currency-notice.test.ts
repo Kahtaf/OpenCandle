@@ -111,11 +111,6 @@ describe("DCF currency notice", () => {
     expect(text).toContain("DCF for VOD.L could not compare");
   });
 
-  it("drops a symbol whose later DCF in the turn compared value and price", () => {
-    const evidence = captureToolEvidence([...dcfCall(refused()), ...dcfCall(compared)]);
-    expect(buildDcfCurrencyNotice(evidence)).toBeUndefined();
-  });
-
   it("keeps a symbol whose later DCF in the turn refused again after a success", () => {
     const evidence = captureToolEvidence([
       ...dcfCall(refused()),

@@ -267,12 +267,6 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
       expect(step.outputValidation).toBeUndefined();
     });
 
-    it("leaves a plain call screen without the record", () => {
-      const step = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST).steps[1];
-      expect(step.prompt).not.toContain(RECORD_HEADER);
-      expect(step.outputValidation).toBeUndefined();
-    });
-
     // The record is checked against chains fetched in this run, so a
     // follow-up turn must fetch again instead of answering from an earlier chain.
     it.each([

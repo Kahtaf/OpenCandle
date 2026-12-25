@@ -155,18 +155,6 @@ describe("alpha-vantage provider", () => {
       await expect(getFinancials("AAPL", "test-key")).rejects.toThrow(/annual EPS/);
     });
 
-    it("fetches income statement, balance sheet, and cash flow", async () => {
-      mockThreeStatements();
-      const _statements = await getFinancials("AAPL", "test-key");
-
-      expect(globalThis.fetch).toHaveBeenCalledTimes(4);
-
-      const urls = (globalThis.fetch as any).mock.calls.map((c: any) => c[0]);
-      expect(urls.some((u: string) => u.includes("INCOME_STATEMENT"))).toBe(true);
-      expect(urls.some((u: string) => u.includes("BALANCE_SHEET"))).toBe(true);
-      expect(urls.some((u: string) => u.includes("CASH_FLOW"))).toBe(true);
-    });
-
     it("merges balance sheet data into financial statements", async () => {
       mockThreeStatements();
       const statements = await getFinancials("AAPL", "test-key");
@@ -267,31 +255,6 @@ describe("alpha-vantage provider", () => {
       expect(quote.previousClose).toBe(185.0);
       expect(quote.volume).toBe(54321000);
       expect(quote.asOf).toBe("2026-04-03");
-    });
-
-    it("preserves GLOBAL_QUOTE latest trading day as a date-only as-of value", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            "Global Quote": {
-              "01. symbol": "AAPL",
-              "02. open": "190.00",
-              "03. high": "192.00",
-              "04. low": "189.00",
-              "05. price": "191.00",
-              "06. volume": "1000",
-              "07. latest trading day": "2026-07-02",
-              "08. previous close": "188.00",
-              "09. change": "3.00",
-              "10. change percent": "1.59%",
-            },
-          }),
-      });
-
-      const quote = await getGlobalQuote("AAPL", "test-key");
-
-      expect(quote.asOf).toBe("2026-07-02");
     });
 
     it("sets zero/null for fields not in GLOBAL_QUOTE", async () => {

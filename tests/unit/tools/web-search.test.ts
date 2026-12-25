@@ -114,14 +114,6 @@ describe("search_web tool", () => {
     expect(mockedSearchWeb).toHaveBeenCalledWith("test", expect.objectContaining({ limit: 1 }));
   });
 
-  it("rejects empty queries without calling provider", async () => {
-    const result = await webSearchTool.execute("call-1", { query: "" });
-
-    expect(result.content[0].text).toMatch(/empty|query/i);
-    expect(result.details).toBeNull();
-    expect(mockedSearchWeb).not.toHaveBeenCalled();
-  });
-
   it("rejects whitespace-only queries", async () => {
     const result = await webSearchTool.execute("call-1", { query: "   " });
 

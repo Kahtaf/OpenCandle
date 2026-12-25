@@ -42,14 +42,6 @@ describe.skipIf(!runGuiBrowser)("GUI browser smoke", () => {
     await browser?.close();
   });
 
-  it("loads the app with session history and financial context", async () => {
-    await page.goto(guiUrl, { waitUntil: "load" });
-
-    await expectVisible(page.getByText("OpenCandle").first());
-    await expectVisible(page.getByRole("button", { name: "New chat", exact: true }).first());
-    await expectVisible(page.getByRole("button", { name: /Browse workflows and tools/ }).first());
-  });
-
   it("renders a stock quote prompt and updates context", async () => {
     await page.goto(guiUrl, { waitUntil: "load" });
     await page

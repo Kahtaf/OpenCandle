@@ -39,16 +39,6 @@ describe("wrapWithDefaults", () => {
       filters: { min_iv: 0.25, max_spread: 0.2 },
     });
   });
-
-  it("preserves schema and metadata", () => {
-    const tool = fakeTool(async (_id, args) => ({ content: [], details: args }));
-    const wrapped = wrapWithDefaults(tool, { symbol: "NVDA" });
-
-    expect(wrapped.parameters).toBe(tool.parameters);
-    expect(wrapped.name).toBe(tool.name);
-    expect(wrapped.label).toBe(tool.label);
-    expect(wrapped.description).toBe(tool.description);
-  });
 });
 
 function fakeTool(

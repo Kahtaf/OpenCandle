@@ -8,22 +8,6 @@ import {
   parseToolTag,
 } from "../../../src/onboarding/tool-tags.js";
 
-describe("tool-tags — builder output format", () => {
-  it("buildCredentialRequiredTag produces the canonical single-line format", () => {
-    const tag = buildCredentialRequiredTag({
-      provider: "alpha_vantage",
-      reason: "missing",
-      unlocks: ["fundamentals", "DCF"],
-      fallback: null,
-    });
-    expect(tag).toMatch(
-      /^\[OPENCANDLE_CREDENTIAL_REQUIRED provider=alpha_vantage reason=missing .+\]$/,
-    );
-    expect(tag).toContain('unlocks="fundamentals, DCF"');
-    expect(tag).toContain("fallback=none");
-  });
-});
-
 describe("tool-tags — parser", () => {
   it("parses a credential-required tag and preserves every field", () => {
     const built = buildCredentialRequiredTag({

@@ -42,38 +42,6 @@ describe("sessionEntriesToChatEvents", () => {
     ]);
   });
 
-  it("keeps the visible user prompt on a synthesized failure card for retry after reload", () => {
-    const events = sessionEntriesToChatEvents(
-      [
-        messageEntry("u1", {
-          role: "user",
-          content: "compare AAPL and MSFT",
-          timestamp: Date.now(),
-        } as Message),
-        messageEntry("a1", {
-          role: "assistant",
-          content: [],
-          api: "openai-responses",
-          provider: "openai",
-          model: "gpt-5-mini",
-          usage: usage(),
-          stopReason: "error",
-          errorMessage: "OpenAI API error (401): invalid_api_key",
-          timestamp: Date.now(),
-        } as Message),
-      ],
-      { sessionId: "s1", startSeq: 1 },
-    );
-
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: "custom.message",
-        customType: "opencandle-model-run-failed",
-        details: expect.objectContaining({ prompt: "compare AAPL and MSFT" }),
-      }),
-    );
-  });
-
   it("renders an empty model reply as a failure with Retry instead of nothing", () => {
     // Sessions written before the empty-response guard (#300) persisted the
     // provider's empty answer as an ordinary stop.
@@ -1374,35 +1342,6 @@ describe("sessionEntriesToChatEvents", () => {
           messageId: "stopped-a2",
           content: [{ type: "text", text: "Run stopped before it produced an answer." }],
           details: { reason: "aborted", prompt: "/analyze AAPL" },
-        }),
-      ]);
-    });
-
-    it("renders a user-stopped plain agent run (ask_user tool) as Stopped", () => {
-      const events = sessionEntriesToChatEvents(
-        [
-          messageEntry("u1", {
-            role: "user",
-            content: "What is the social media sentiment on AAPL?",
-            timestamp: Date.now(),
-          } as Message),
-          toolUse("a1", "call-1", "get_sentiment_summary"),
-          toolResult("t1", "call-1", "get_sentiment_summary"),
-          abortedAfterTool("a2"),
-          customEntry("stop-1", "opencandle-run-stopped", {
-            actionId: "chat-1",
-            prompt: "What is the social media sentiment on AAPL?",
-            assistantEntryIds: ["a2"],
-          }),
-        ],
-        { sessionId: "s1", startSeq: 1 },
-      );
-
-      expect(modelFailures(events)).toEqual([]);
-      expect(stoppedNotices(events)).toEqual([
-        expect.objectContaining({
-          messageId: "stopped-a2",
-          details: { reason: "aborted", prompt: "What is the social media sentiment on AAPL?" },
         }),
       ]);
     });

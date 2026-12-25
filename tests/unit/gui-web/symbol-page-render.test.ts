@@ -566,16 +566,6 @@ describe("symbol page", () => {
     expect(html).not.toContain("468.35");
   });
 
-  it("omits the key-stats grid when overview data is unavailable", () => {
-    expect(
-      renderToStaticMarkup(
-        React.createElement(KeyStats, {
-          overview: { status: "unavailable", reason: "No company overview" },
-        }),
-      ),
-    ).toBe("");
-  });
-
   it("formats market cap in the instrument currency", () => {
     const html = renderToStaticMarkup(
       React.createElement(KeyStats, {

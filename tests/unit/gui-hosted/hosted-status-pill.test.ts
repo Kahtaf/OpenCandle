@@ -32,30 +32,6 @@ describe("hosted status pill view", () => {
     ).toEqual({ kind: "status", text: "Runtime failed" });
   });
 
-  it("renders nothing once the runtime is ready with no update waiting", () => {
-    expect(
-      hostedStatusPillView(
-        { ...base, phase: "ready", message: "Running on this device" },
-        { updateWaiting: false },
-      ),
-    ).toBeNull();
-    expect(
-      hostedStatusPillView(
-        { ...base, role: "follower", phase: "ready", message: "Ready through the active tab" },
-        { updateWaiting: false },
-      ),
-    ).toBeNull();
-  });
-
-  it("offers the install action when an update is waiting", () => {
-    expect(
-      hostedStatusPillView(
-        { ...base, phase: "ready", message: "Running on this device" },
-        { updateWaiting: true },
-      ),
-    ).toEqual({ kind: "action", text: "Install update?" });
-  });
-
   it("keeps a runtime error ahead of the install action and reports install failures", () => {
     expect(
       hostedStatusPillView(

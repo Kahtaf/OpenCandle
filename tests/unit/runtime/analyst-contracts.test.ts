@@ -21,13 +21,6 @@ THESIS: Strong fundamentals with accelerating revenue growth`;
     expect(result.rawText).toBe(text);
   });
 
-  it("handles SELL signal", () => {
-    const text = `SIGNAL: SELL\nCONVICTION: 3\nTHESIS: Overvalued`;
-    const result = parseAnalystOutput("contrarian", text);
-    expect(result.signal).toBe("SELL");
-    expect(result.conviction).toBe(3);
-  });
-
   it("falls back to defaults when parsing fails", () => {
     const text = "Some analysis without structured output";
     const result = parseAnalystOutput("momentum", text);

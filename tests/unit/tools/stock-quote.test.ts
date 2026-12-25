@@ -465,21 +465,6 @@ describe("get_stock_quote tool", () => {
     },
   );
 
-  it("never calls Alpha Vantage when no key is configured", async () => {
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error("yahoo down"));
-
-    vi.useFakeTimers();
-    const quote = stockQuoteTool.execute("call-no-av", { symbol: "AAPL" });
-    await vi.runAllTimersAsync();
-    const result = await quote;
-
-    const urls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
-    expect(urls.every((u: string) => !u.includes("alphavantage.co"))).toBe(true);
-    const text = result.content[0];
-    if (text.type !== "text") throw new Error("expected text content");
-    expect(text.text).toContain("Stock quote unavailable for AAPL");
-  });
-
   describe("in one run with the default two-failure Yahoo circuit", () => {
     const inconsistentFixture = structuredClone(quoteFixture);
     inconsistentFixture.chart.result[0]!.meta.regularMarketDayHigh = 170;

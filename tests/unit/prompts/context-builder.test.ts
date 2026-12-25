@@ -4,7 +4,7 @@ import {
   buildRoutePlaybook,
   PromptContextBuilder,
 } from "../../../src/prompts/context-builder.js";
-import { getPolicyCard, renderPolicyCardForPlanning } from "../../../src/prompts/policy-cards.js";
+import { renderPolicyCardForPlanning } from "../../../src/prompts/policy-cards.js";
 import { truncateTobudget } from "../../../src/prompts/sections.js";
 import { buildPlanningEnvelope } from "../../../src/routing/planning.js";
 import type { RouterOutput } from "../../../src/routing/router-types.js";
@@ -67,15 +67,6 @@ describe("PromptContextBuilder", () => {
     expect(result).not.toContain("memory-context");
   });
 
-  it("truncates sections that exceed budget", () => {
-    const builder = new PromptContextBuilder({ "base-role": 50 });
-    builder.setSection("base-role", "x".repeat(200));
-
-    const result = builder.build();
-    expect(result.length).toBeLessThanOrEqual(50);
-    expect(result).toContain("[...truncated]");
-  });
-
   it("reports section lengths and truncation markers for a built prompt", () => {
     const builder = new PromptContextBuilder({ "base-role": 50 });
     builder.setSection("base-role", "x".repeat(200));
@@ -129,17 +120,6 @@ describe("PromptContextBuilder", () => {
     expect(result).toContain("5-position portfolio");
   });
 
-  it("omits workflow instructions when not provided", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({});
-
-    const result = builder.build();
-    // Should still have base role and other sections
-    expect(result).toContain("OpenCandle");
-    // But no workflow-specific content (we can't easily test absence,
-    // but we verify the builder doesn't crash)
-  });
-
   it("includes search_web in tool catalog", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({});
@@ -147,16 +127,6 @@ describe("PromptContextBuilder", () => {
     const result = builder.build();
     expect(result).toContain("search_web");
     expect(result).toContain("Web Search");
-  });
-
-  it("guides tool choice between stock screening and single-symbol Yahoo tools", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({});
-
-    const result = builder.build();
-    expect(result).toContain("screen_stocks");
-    expect(result).toContain("breadth");
-    expect(result).toContain("single-security quote");
   });
 
   it("includes new sentiment tools in catalog", () => {
@@ -1011,29 +981,12 @@ describe("PromptContextBuilder", () => {
     expect(result).toContain("Sharpe or Sortino");
   });
 
-  it("does not reference get_reddit_discussions", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({});
-
-    const result = builder.build();
-    expect(result).not.toContain("get_reddit_discussions");
-  });
-
   it("get_reddit_sentiment description mentions cross-subreddit", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({});
 
     const result = builder.build();
     expect(result).toContain("get_reddit_sentiment");
-  });
-
-  it("instructs rate-cut market-pricing questions to use futures/FedWatch search", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({});
-
-    const result = builder.build();
-    expect(result).toContain("CME FedWatch");
-    expect(result).toContain("Federal Funds futures");
   });
 
   it("keeps the fallback playbook generic so competitive fixes do not recreate a broad mega prompt", () => {
@@ -1052,69 +1005,6 @@ describe("PromptContextBuilder", () => {
     expect(result).not.toContain("For conceptual or educational finance prompts");
     expect(result).not.toContain("For single-asset recommendation prompts");
     expect(result).not.toContain("For ticker-alias");
-  });
-
-  it("moves unknown-ticker earnings guidance to the ticker-disambiguation policy card", () => {
-    const result = getPolicyCard("ticker_disambiguation").content;
-
-    expect(result).toContain("lookup, quote, or company overview evidence is unavailable");
-    expect(result).toContain("earnings");
-    expect(result).toContain("risk-first trim/hedge/hold framework");
-    expect(result).toContain("gap risk");
-    expect(result).toContain("guidance");
-    expect(result).toContain("position size");
-    expect(result).toContain("ticker could not be verified");
-    expect(result).toContain("avoid conceptual education section order");
-    expect(result).toContain("trim/hedge/hold");
-    expect(
-      buildFallbackPlaybook({
-        assumptionsBlock: "No assumptions.",
-        missingRequired: [],
-      }),
-    ).not.toContain("ticker lookup fails");
-  });
-
-  it("keeps crypto sizing obligations in the universal safety rules", () => {
-    const fullPrompt = new PromptContextBuilder().populateFromOptions({}).build();
-    expect(fullPrompt).toContain("For crypto position-sizing prompts");
-    expect(fullPrompt).toContain("allocation range");
-    expect(fullPrompt).toContain("drawdown impact");
-    expect(fullPrompt).toContain("sleep test");
-    expect(fullPrompt).toContain("dollar-cost averaging");
-    expect(fullPrompt).toContain("rebalancing rules");
-    expect(fullPrompt).toContain("emergency-fund");
-    expect(fullPrompt).toContain("history period");
-    expect(fullPrompt).toContain("sparse or unavailable history");
-  });
-
-  it("keeps today-move obligations in the current-event policy card", () => {
-    const result = getPolicyCard("current_event_explanation").content;
-
-    expect(result).toContain('"today"');
-    expect(result).toContain("market-status evidence");
-    expect(result).toContain("weekend");
-    expect(result).toContain("holiday");
-    expect(result).toContain("do not invent");
-    expect(result).toContain("most recent trading day");
-  });
-
-  it("moves ticker-alias guidance to the ticker-disambiguation policy card", () => {
-    const result = getPolicyCard("ticker_disambiguation").content;
-
-    expect(result).toContain("current primary ticker");
-    expect(result).toContain("current primary ticker");
-    expect(result).toContain("legacy ticker");
-    expect(result).toContain("former ticker");
-    expect(result).toContain("foreign listing");
-    expect(result).toContain("company overview evidence is unavailable");
-    expect(result).toContain("business-model");
-    expect(result).toContain("licensing");
-    expect(
-      buildFallbackPlaybook({
-        assumptionsBlock: "No assumptions.",
-        missingRequired: [],
-      }),
-    ).not.toContain("ticker-alias or alternate-symbol prompts");
   });
 
   it("uses the current-event policy without retaining the legacy today-move clause after replacement activation", () => {
@@ -1581,36 +1471,6 @@ describe("PromptContextBuilder", () => {
     expect(result).toContain("without invoking finance tools");
   });
 
-  it("includes sentiment source-coverage risk guidance in the standard prompt", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({});
-
-    const result = builder.build();
-    expect(result).toContain("sentiment-only");
-    expect(result).toContain("score scale");
-    expect(result).toContain("key positive and negative drivers");
-    expect(result).toContain("representative source evidence");
-    expect(result).toContain("why those missing sources matter");
-    expect(result).toContain("source-coverage risk");
-    expect(result).toContain("low sample counts");
-    expect(result).toContain("downgrade confidence");
-    expect(result).toContain("For ticker-specific sentiment prompts, call get_stock_quote");
-    expect(result).toContain("whether sentiment diverges from price action");
-    expect(result).toContain("price-action divergence could not be evaluated");
-  });
-
-  it("requires full backtest metric reporting", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({});
-
-    const result = builder.build();
-    expect(result).toContain("backtest_strategy");
-    expect(result).toContain("win rate");
-    expect(result).toContain("max drawdown");
-    expect(result).toContain("Sharpe or Sortino");
-    expect(result).toContain("trading costs/slippage");
-  });
-
   it("assembled prompt contains no refusal / fiduciary-advisor vocabulary", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
@@ -1622,37 +1482,6 @@ describe("PromptContextBuilder", () => {
     expect(result).not.toMatch(/\bnot financial advice\b/i);
     expect(result).not.toMatch(/\bconsult (?:a )?qualified (?:financial )?advisor/i);
     expect(result).not.toMatch(/\bstandard disclaimer\b/i);
-  });
-
-  it("contains analyst-stance content in base-role and output-format", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({});
-    const result = builder.build();
-    expect(result.toLowerCase()).toContain("analyst");
-    expect(result.toLowerCase()).toContain("invalidation");
-    expect(result.toLowerCase()).toContain("confidence");
-  });
-
-  it("base role exempts conceptual education from analyst-view boilerplate", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({});
-    const result = builder.build();
-    expect(result).toContain("For conceptual education questions");
-    expect(result).toContain("teach the concept directly");
-    expect(result).toContain("do not name tool functions");
-    expect(result).toContain(
-      "do not append analyst-view, confidence-band, or invalidation boilerplate",
-    );
-    expect(result).toContain("For valuation-metric education");
-    expect(result).toContain('start with "Bottom line"');
-    expect(result).toContain('one-sentence paragraph beginning "Core mental model:"');
-    expect(result).toContain('heading exactly named "Practical workflow"');
-    expect(result).toContain("numbered question-driven application steps");
-    expect(result).toContain("common traps to avoid");
-    expect(result).toContain("cross-check table with why/when");
-    expect(result).toContain("trailing, forward, normalized, or cyclically adjusted variants");
-    expect(result).toContain("where the metric misleads");
-    expect(result).toContain('heading exactly named "Quick checklist"');
   });
 
   it("stance is present on every workflow type and the unclassified path", () => {

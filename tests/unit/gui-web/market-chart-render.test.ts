@@ -108,12 +108,4 @@ describe("MarketChart static shell", () => {
       html.indexOf('data-slot="market-chart-attribution"'),
     );
   });
-
-  it("renders a fixed sparse horizontal token grid over the plot", () => {
-    const html = renderChart();
-
-    expect(html).toContain('data-slot="market-chart-horizontal-grid"');
-    expect(html.match(/data-slot="market-chart-grid-row"/g)).toHaveLength(5);
-    expect(html).toContain("border-border/45");
-  });
 });

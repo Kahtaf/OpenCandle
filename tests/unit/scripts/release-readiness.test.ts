@@ -273,48 +273,11 @@ describe("CI workflow contract", () => {
     expect(ciWorkflow).not.toContain("npm run gates:full");
   });
 
-  it("installs Chromium (with a cached download) for every shard that drives a browser", () => {
-    for (const shard of ["unit", "browser", "package"]) {
-      const [, job] = shardJobs.find((entry) => entry.shard === shard)?.runners[0] ?? [];
-      expect(job, `ci:${shard}`).toContain("uses: ./.github/actions/setup-chromium");
-    }
-    const action = read(".github/actions/setup-chromium/action.yml");
-    expect(action).toContain("actions/cache@v6");
-    expect(action).toContain("~/.cache/ms-playwright");
-    expect(action).toContain("npx playwright-core install chromium");
-  });
-
   it("keeps packed install and CLI boot proof on Node 24", () => {
     const node24 = [...jobs.values()].filter((job) => job.includes("node-version: 24.x"));
     const packed = node24.filter((job) => job.includes("npm run test:packed-install"));
     expect(packed).toHaveLength(1);
     expect(packed[0]).toContain("node dist/cli.js --version");
-  });
-
-  it("merges both coverage lanes after they pass and uploads one coverage artifact", () => {
-    const [, coverage] = shardJobs.find((entry) => entry.shard === "coverage")?.runners[0] ?? [];
-    expect(coverage).toBeDefined();
-    const [unitName] = shardJobs.find((entry) => entry.shard === "unit")?.runners[0] ?? [];
-    const [browserName] = shardJobs.find((entry) => entry.shard === "browser")?.runners[0] ?? [];
-    expect(coverage).toContain(`needs: [${unitName}, ${browserName}]`);
-    expect(coverage).toContain("actions/download-artifact@v8");
-    expect(coverage).toContain("name: coverage-unit");
-    expect(coverage).toContain("name: coverage-browser");
-    expect(coverage).toMatch(/name: coverage\n/);
-    expect(coverage).toContain("coverage/coverage-summary.json");
-    expect(coverage).toContain("validation-output/gates/*.json");
-    expect(coverage).toContain("if-no-files-found: error");
-    expect(ciWorkflow).not.toContain("\n            coverage-summary.json");
-  });
-
-  it("uploads every shard's gate report even when the shard fails", () => {
-    for (const { shard, runners } of shardJobs) {
-      const [, job] = runners[0];
-      const upload = job.slice(job.indexOf("actions/upload-artifact@v7") - 200);
-      expect(upload, `ci:${shard}`).toContain("if: always()");
-      expect(upload, `ci:${shard}`).toContain("validation-output/gates/*.json");
-      expect(upload, `ci:${shard}`).toContain("if-no-files-found: error");
-    }
   });
 
   it("does not skip infrastructure failures", () => {

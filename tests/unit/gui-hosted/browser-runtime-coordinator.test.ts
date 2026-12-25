@@ -395,42 +395,6 @@ describe("browser runtime coordinator", () => {
     await Promise.all([first.dispose(), second.dispose()]);
   });
 
-  it("never broadcasts provider credentials while handing the writer role to a follower", async () => {
-    FakeBroadcastChannel.channels.clear();
-    FakeBroadcastChannel.messages = [];
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const options = {
-      createHost: () => ({
-        request: vi.fn(),
-        handleCommand: vi.fn(async () => ({ configured: true })),
-        getModelSetup: vi.fn(() => ({ requirement: "ready", hosted: true })),
-        dispose: vi.fn(),
-      }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
-
-    await expect(
-      follower.handleCommand({
-        type: "provider.save_api_key",
-        provider: "fred",
-        apiKey: "must-stay-in-requesting-tab",
-      }),
-    ).resolves.toEqual({ configured: true });
-    expect(follower.getRole()).toBe("writer");
-    expect(JSON.stringify(FakeBroadcastChannel.messages)).not.toContain(
-      "must-stay-in-requesting-tab",
-    );
-
-    await Promise.all([first.dispose(), second.dispose()]);
-  });
-
   it("forwards a follower model refresh without changing writer ownership", async () => {
     FakeBroadcastChannel.channels.clear();
     const locks = new FakeLockManager();

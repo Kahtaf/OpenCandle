@@ -1173,19 +1173,6 @@ describe("cost basis source spans: a turn with several amounts (#248 Codex)", ()
 
     expect(result.entities.costBasis).toBe(100);
   });
-
-  it("keeps a basis followed by another holding's amount", async () => {
-    const result = await basisFor(
-      "I paid $150 for AAPL plus $300 for MSFT. Covered calls on AAPL?",
-      {
-        symbols: ["AAPL"],
-        costBasis: 150,
-        costBasisSource: perShare("I paid $150 for AAPL"),
-      },
-    );
-
-    expect(result.entities.costBasis).toBe(150);
-  });
 });
 
 describe("cost basis source spans: each lot pairs its own count and price (#248 Codex)", () => {

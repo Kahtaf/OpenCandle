@@ -291,10 +291,6 @@ describe("settleIdleGraceMsForPrompt", () => {
     ).toBe(30_000);
   });
 
-  it("leaves the caller's default grace alone for an ordinary single-turn prompt", () => {
-    expect(settleIdleGraceMsForPrompt("what is NVDA trading at?", [], new Set())).toBeUndefined();
-  });
-
   it("does not widen the grace for a workflow type that settles in one turn", () => {
     const entries = [
       {

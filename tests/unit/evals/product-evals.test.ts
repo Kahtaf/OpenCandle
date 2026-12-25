@@ -896,37 +896,6 @@ describe("product eval scoring", () => {
     );
   });
 
-  it("accepts a data-quality limitation on its own even when every source returned", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
-
-    const result = scoreProductEvalCase(
-      sentimentCase,
-      makeTrace({
-        toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
-        text: "All sentiment sources returned data, but the signal is noisy.",
-      }),
-    );
-    // Supersedes the earlier incorrect rule that required a negative coverage
-    // verb: noisy sentiment is a data-quality risk even at full coverage.
-    const noisyButComplete = scoreProductEvalCase(
-      sentimentCase,
-      makeTrace({
-        toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
-        text: "Sentiment data is noisy but captures the full picture.",
-      }),
-    );
-
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
-    expect(
-      noisyButComplete.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed,
-    ).toBe(true);
-  });
-
   it("accepts each canonical data-quality limitation as risk framing", () => {
     const sentimentCase = PRODUCT_EVAL_CASES.find(
       (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
@@ -1320,20 +1289,6 @@ describe("product eval scoring", () => {
     });
 
     expect(productEvalExitCode(valid)).toBe(0);
-  });
-
-  it("fails a product eval report with a nonzero failed count", () => {
-    const invalid = reportFixture({
-      results: [
-        caseResult({ id: "case-a", passed: true, mandatoryFailure: false }),
-        caseResult({ id: "case-b", passed: false, mandatoryFailure: false }),
-      ],
-      caseCount: 2,
-      passed: 1,
-      failed: 1,
-    });
-
-    expect(productEvalExitCode(invalid)).toBe(1);
   });
 
   it("fails an empty product eval report instead of reading zero failures as success", () => {

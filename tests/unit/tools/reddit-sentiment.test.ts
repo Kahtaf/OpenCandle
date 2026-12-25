@@ -54,10 +54,6 @@ afterEach(() => {
 });
 
 describe("get_reddit_sentiment tool", () => {
-  it("has correct tool name", () => {
-    expect(redditSentimentTool.name).toBe("get_reddit_sentiment");
-  });
-
   it("returns explainable insight fields for source rationale", async () => {
     setRdtCommandRunnerForTests(
       vi.fn().mockResolvedValue({

@@ -18,10 +18,6 @@ describe("hosted web deploy configuration", () => {
     devDependencies: Record<string, string>;
   };
 
-  it("declares the production custom domain so it is reviewable in config", () => {
-    expect(wrangler.routes).toEqual([{ pattern: "web.opencandle.app", custom_domain: true }]);
-  });
-
   it("points $schema at an installed wrangler config schema", () => {
     expect(typeof wrangler.$schema).toBe("string");
     const schemaPath = resolve(

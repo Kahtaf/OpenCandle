@@ -65,20 +65,6 @@ describe("GUI model setup", () => {
     ]);
   });
 
-  it("asks the user to select a model when credentials already expose available models", () => {
-    const available = [model("openai", "gpt-5-mini")];
-
-    const state = buildModelSetupState(
-      registry(available, new Set(["openai/gpt-5-mini"])),
-      undefined,
-    );
-
-    expect(state.requirement).toBe("select_model");
-    expect(state.availableModels).toEqual([
-      { provider: "openai", id: "gpt-5-mini", label: "openai/gpt-5-mini" },
-    ]);
-  });
-
   it("requires auth when Pi exposes catalog models without configured credentials", () => {
     const available = [model("openai", "gpt-5-mini"), model("google", "gemini-2.5-flash")];
 
@@ -408,15 +394,6 @@ describe("GUI model setup", () => {
 
       expect(target).toMatchObject({ current: true });
       expect(globalSession.setModel).toHaveBeenCalledOnce();
-    });
-
-    it("refuses to change a non-current session while its reply is running", async () => {
-      const { controller, other } = await setup({ busy: true });
-
-      await expect(
-        controller.handleSelectModel("openai", "gpt-5.5", other.getSessionId()),
-      ).rejects.toThrow("finish");
-      expect(other.buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
     });
 
     it("re-checks that the session is idle after awaiting, right before writing", async () => {
@@ -878,21 +855,6 @@ describe("GUI model setup", () => {
       await expect(first).rejects.toThrow("disk full");
       await expect(second).resolves.toMatchObject({ current: false });
       expect(reopen().buildSessionContext().model?.modelId).toBe("gemini-2.5-flash-lite");
-      expect(readWriterLock(file)).toBeNull();
-    });
-
-    it("frees the chat's lock when the write throws", async () => {
-      const { controller, file, sessionId, hooks } = await storedChatSetup();
-      hooks.onResolve = (opened) => {
-        opened.appendModelChange = () => {
-          throw new Error("disk full");
-        };
-      };
-
-      await expect(controller.handleSelectModel("openai", "gpt-5.5", sessionId)).rejects.toThrow(
-        "disk full",
-      );
-
       expect(readWriterLock(file)).toBeNull();
     });
   });

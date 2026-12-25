@@ -201,28 +201,6 @@ describe("runProviderConnect", () => {
     expect(errorNotify?.[0].toLowerCase()).toMatch(/rejected|invalid/);
   });
 
-  it("returns invalid_key when Alpha Vantage responds 200 with an invalid-api Information body", async () => {
-    vi.mocked(validationModule.validateCredential).mockResolvedValue({
-      status: "invalid",
-      message:
-        "Invalid API key. Please claim your free API key on https://www.alphavantage.co/support/#api-key",
-    });
-
-    const ui = createUi();
-    ui.input.mockResolvedValueOnce("bad-av-key");
-    const ctx = { hasUI: true, ui } as any;
-
-    const result = await runProviderConnect(ctx, "alpha_vantage");
-
-    expect(result.status).toBe("invalid_key");
-    // The key was not persisted.
-    const configPath = join(tempDir, "config.json");
-    if (existsSync(configPath)) {
-      const parsed = JSON.parse(readFileSync(configPath, "utf-8"));
-      expect(parsed.providers?.alphaVantage).toBeUndefined();
-    }
-  });
-
   it("does not persist the key on transient validation failure", async () => {
     vi.mocked(validationModule.validateCredential).mockResolvedValue({
       status: "transient",

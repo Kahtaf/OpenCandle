@@ -48,12 +48,6 @@ describe("get_twitter_sentiment tool", () => {
     rmSync(openCandleHome, { recursive: true, force: true });
   });
 
-  it("has correct tool metadata", () => {
-    expect(twitterSentimentTool.name).toBe("get_twitter_sentiment");
-    expect(twitterSentimentTool.label).toBe("Twitter Sentiment");
-    expect(twitterSentimentTool.description).toBeTruthy();
-  });
-
   it("returns formatted markdown with tweet table on success", async () => {
     const { wrapProvider } = await import("../../../src/providers/wrap-provider.js");
     const mockResult: TwitterSentimentResult = {

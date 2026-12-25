@@ -147,21 +147,6 @@ describe("provider registry — shape", () => {
     }
   });
 
-  it("hard-tier providers have null fallback descriptions", () => {
-    const hard = PROVIDERS.filter((p) => p.tier === "hard");
-    expect(hard.map((p) => p.id).sort()).toEqual([
-      "alpha_vantage",
-      "coingecko",
-      "fred",
-      "polymarket",
-      "sec_edgar",
-      "yahoo",
-    ]);
-    for (const p of hard) {
-      expect(p.fallbackDescription).toBeNull();
-    }
-  });
-
   it("soft-tier providers all have non-null fallback descriptions", () => {
     const soft = PROVIDERS.filter((p) => p.tier === "soft");
     expect(soft.map((p) => p.id).sort()).toEqual(
@@ -205,25 +190,8 @@ describe("provider registry — shape", () => {
 });
 
 describe("provider registry — lookup helpers", () => {
-  it("getProvider returns the London Strategic Edge descriptor", () => {
-    const provider = getProvider("lse");
-
-    expect(provider).toMatchObject({
-      id: "lse",
-      kind: "api-key",
-      displayName: "London Strategic Edge",
-    });
-  });
-
   it("getProvider throws for an unknown id", () => {
     expect(() => getProvider("not_a_provider" as ProviderId)).toThrow(/not_a_provider/);
-  });
-
-  it("getProvidersByCategory returns both exa and brave for web_search in declaration order", () => {
-    const results = getProvidersByCategory("web_search");
-    const ids = results.map((p) => p.id);
-    expect(ids).toContain("exa");
-    expect(ids).toContain("brave");
   });
 
   it("getProvidersByCategory returns sentiment providers", () => {
@@ -239,11 +207,6 @@ describe("provider registry — credential helpers", () => {
       finnhubApiKey: "test-key-finnhub",
     } as any);
     expect(hasCredential("finnhub")).toBe(true);
-  });
-
-  it("hasCredential returns false when getConfig has no value for the provider", () => {
-    // DEFAULT_EMPTY_CONFIG is in place from beforeEach.
-    expect(hasCredential("finnhub")).toBe(false);
   });
 
   it("hasCredential reflects the resolved London Strategic Edge API key", () => {

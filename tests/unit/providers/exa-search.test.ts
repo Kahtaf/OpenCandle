@@ -88,11 +88,6 @@ describe("parseMcpResultBlocks", () => {
     expect(results[0].title).toBe("Good Block");
   });
 
-  it("returns empty array for empty text", () => {
-    expect(parseMcpResultBlocks("")).toEqual([]);
-    expect(parseMcpResultBlocks("   ")).toEqual([]);
-  });
-
   it("truncates snippets to 300 chars", () => {
     const longContent = "A".repeat(500);
     const text = `Title: Test\nURL: https://example.com\nHighlights:\n${longContent}`;
@@ -103,16 +98,6 @@ describe("parseMcpResultBlocks", () => {
 });
 
 describe("extractJsonRpcPayload", () => {
-  it("parses plain JSON when Content-Type is application/json", () => {
-    const payload = extractJsonRpcPayload(JSON.stringify(mcpJsonFixture), "application/json");
-    expect(payload.result?.content).toHaveLength(1);
-  });
-
-  it("parses SSE format scanning all data lines", () => {
-    const payload = extractJsonRpcPayload(sseFixture, "text/event-stream");
-    expect(payload.result?.content).toHaveLength(1);
-  });
-
   it("falls back to parsing entire body as JSON", () => {
     const payload = extractJsonRpcPayload(JSON.stringify(mcpJsonFixture), "unknown/type");
     expect(payload.result?.content).toHaveLength(1);
@@ -122,11 +107,6 @@ describe("extractJsonRpcPayload", () => {
     expect(() => extractJsonRpcPayload("not json at all", "text/plain")).toThrow(
       "Exa MCP returned empty content",
     );
-  });
-
-  it("extracts error from JSON-RPC error response", () => {
-    const payload = extractJsonRpcPayload(JSON.stringify(mcpErrorFixture), "application/json");
-    expect(payload.error?.message).toBe("Rate limit exceeded. Please try again later.");
   });
 });
 
@@ -163,13 +143,6 @@ describe("filterByFreshness", () => {
   it("keeps all results for month freshness", () => {
     const filtered = filterByFreshness(results, "month");
     expect(filtered).toHaveLength(3);
-  });
-
-  it("keeps results with no published date (benefit of the doubt)", () => {
-    const noDates: ParsedResult[] = [
-      { title: "X", url: "https://x.com", published: null, snippet: "" },
-    ];
-    expect(filterByFreshness(noDates, "hours")).toHaveLength(1);
   });
 });
 

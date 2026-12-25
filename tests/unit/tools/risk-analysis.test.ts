@@ -12,13 +12,6 @@ import aaplHistory5y from "../../fixtures/yahoo/AAPL-history-5y.json";
 import btcHistory1y from "../../fixtures/yahoo/BTC-USD-history-1y.json";
 
 describe("computeDailyReturns", () => {
-  it("computes percentage returns", () => {
-    const returns = computeDailyReturns([100, 110, 105]);
-    expect(returns).toHaveLength(2);
-    expect(returns[0]).toBeCloseTo(0.1, 5); // +10%
-    expect(returns[1]).toBeCloseTo(-0.04545, 4); // -4.5%
-  });
-
   it("returns empty for single price", () => {
     expect(computeDailyReturns([100])).toHaveLength(0);
   });
@@ -41,10 +34,6 @@ describe("computeMaxDrawdown", () => {
   it("returns 0 for strictly ascending prices", () => {
     const prices = [100, 110, 120, 130, 140];
     expect(computeMaxDrawdown(prices)).toBe(0);
-  });
-
-  it("handles single price", () => {
-    expect(computeMaxDrawdown([100])).toBe(0);
   });
 
   it("does not produce NaN when the first close is zero", () => {

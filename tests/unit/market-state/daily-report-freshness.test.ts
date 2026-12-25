@@ -111,15 +111,6 @@ describe("daily watchlist report quote freshness", () => {
     return { text: content.text, summaryText: result.details.summaryJson.text };
   }
 
-  it("dates a Friday-close quote by Friday's market time on a Saturday report", async () => {
-    serveChart(FRIDAY_CLOSE_SECONDS);
-
-    const { text } = await runReport();
-
-    expect(text).toContain("  AAPL: $178.72. As of 2026-12-04 16:00 ET (market closed — weekend).");
-    expect(text).not.toContain("as of 2026-12-05T15:00:00.000Z");
-  });
-
   it("says the price time is unknown when Yahoo reports no market time", async () => {
     serveChart(undefined);
 

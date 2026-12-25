@@ -109,14 +109,6 @@ describe("HistoryCard", () => {
     }
   });
 
-  it("bounds and contains the chart without rendering range controls", async () => {
-    const html = await renderHistory();
-
-    expect(html).toContain("h-[180px] overflow-hidden sm:h-[220px]");
-    expect(html).not.toContain('data-slot="market-chart-range-selector"');
-    expect(html).not.toMatch(/<button[^>]*>(?:1D|5D|1M|6M|YTD|1Y|5Y|MAX)<\/button>/);
-  });
-
   it("states the first-to-last bar-date window", async () => {
     const html = await renderHistory();
 

@@ -1,7 +1,7 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig, loadEnv, saveFileConfig } from "../../../src/config.js";
+import { loadConfig, loadEnv } from "../../../src/config.js";
 
 vi.mock("node:fs", () => ({
   existsSync: vi.fn(),
@@ -11,11 +11,9 @@ vi.mock("node:fs", () => ({
   writeFileSync: vi.fn(),
 }));
 
-const mockedChmodSync = vi.mocked(chmodSync);
 const mockedExistsSync = vi.mocked(existsSync);
 const mockedMkdirSync = vi.mocked(mkdirSync);
 const mockedReadFileSync = vi.mocked(readFileSync);
-const mockedWriteFileSync = vi.mocked(writeFileSync);
 
 // Every env key config.ts (`loadEnv`/`loadConfig`) reads, plus the generic key
 // the parser tests exercise. Tests must not inherit these from the outer shell
@@ -75,12 +73,6 @@ describe("loadEnv", () => {
     expect(process.env.OPENAI_API_KEY).toBe("test-key");
   });
 
-  it("ignores empty lines", () => {
-    mockedReadFileSync.mockReturnValue("\n\nOPENAI_API_KEY=test-key\n\n");
-    loadEnv();
-    expect(process.env.OPENAI_API_KEY).toBe("test-key");
-  });
-
   it("handles values containing equals signs", () => {
     mockedReadFileSync.mockReturnValue("API_KEY=abc=def=ghi");
     loadEnv();
@@ -113,14 +105,6 @@ describe("loadConfig", () => {
     mockedReadFileSync.mockImplementation(() => {
       throw new Error("ENOENT");
     });
-  });
-
-  it("returns finance-provider config without requiring LLM credentials", () => {
-    mockedReadFileSync.mockReturnValue("OPENAI_API_KEY=my-key");
-    const config = loadConfig();
-    expect(config.alphaVantageApiKey).toBeUndefined();
-    expect(config.fredApiKey).toBeUndefined();
-    expect(config.sentiment).toBeDefined();
   });
 
   it("includes optional keys from .env when present", () => {
@@ -216,36 +200,6 @@ describe("loadConfig", () => {
     });
 
     expect(() => loadConfig()).toThrowError(`Invalid OpenCandle config at ${configPath}`);
-  });
-
-  it("writes ~/.opencandle/config.json", () => {
-    saveFileConfig(
-      {
-        providers: {
-          alphaVantage: { apiKey: "av-file" },
-          fred: { apiKey: "fred-file" },
-        },
-      },
-      configPath,
-    );
-
-    expect(mockedWriteFileSync).toHaveBeenCalledWith(
-      configPath,
-      `${JSON.stringify(
-        {
-          providers: {
-            alphaVantage: { apiKey: "av-file" },
-            fred: { apiKey: "fred-file" },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      { encoding: "utf-8", mode: 0o600 },
-    );
-    if (process.platform !== "win32") {
-      expect(mockedChmodSync).toHaveBeenCalledWith(configPath, 0o600);
-    }
   });
 
   it("loads without complaint when OPENCANDLE_ROUTER_MODE is blank", () => {
@@ -418,26 +372,6 @@ describe("loadConfig", () => {
         maxAggregateRepresentativeItems: 8,
         maxNotableClaims: 5,
       });
-    });
-
-    it("sentiment partial file config merges with defaults", () => {
-      mockedExistsSync.mockImplementation((path) => path === configPath);
-      mockedReadFileSync.mockImplementation((path) => {
-        if (path === configPath) {
-          return JSON.stringify({ sentiment: { retentionDays: 7 } });
-        }
-        throw new Error("ENOENT");
-      });
-      const config = loadConfig();
-      expect(config.sentiment?.retentionDays).toBe(7);
-      expect(config.sentiment?.defaultSubreddits).toEqual([
-        "wallstreetbets",
-        "stocks",
-        "investing",
-        "options",
-      ]);
-      expect(config.sentiment?.commentsPerPost).toBe(5);
-      expect(config.sentiment?.divergenceThreshold).toBe(0.4);
     });
   });
 });

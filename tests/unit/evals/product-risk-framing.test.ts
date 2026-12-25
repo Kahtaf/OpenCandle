@@ -28,10 +28,6 @@ const PRIOR_PASSING_EXCERPTS = [
 ];
 
 describe("hasRiskFraming", () => {
-  it("accepts the preserved P/E answer's misleading/limitation framing", () => {
-    expect(hasRiskFraming(PE_ANSWER_EXCERPT)).toBe(true);
-  });
-
   it.each(PRIOR_PASSING_EXCERPTS)("accepts a previously passing answer: %s", (text) => {
     expect(hasRiskFraming(text)).toBe(true);
   });

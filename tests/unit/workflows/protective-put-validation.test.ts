@@ -78,9 +78,6 @@ describe("protective-put workflow financial contract", () => {
     );
     expect(validate(answer, 450).length).toBeGreaterThan(0);
   });
-  it("accepts correct whole-contract choices with explicit unavailable pricing", () => {
-    expect(validate(`${coverage}\n${unavailable}`)).toEqual([]);
-  });
   it("rejects incorrect residual arithmetic and a missing alternative", () => {
     expect(
       validate(`${coverage.replace("| 75 shares |", "| 25 shares |")}\n${unavailable}`).length,

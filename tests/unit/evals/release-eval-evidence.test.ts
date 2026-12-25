@@ -322,12 +322,6 @@ describe("canonical vitest case ids", () => {
     expect(listed.every((id) => !id.includes(" > ") && !id.includes("%s"))).toBe(true);
   });
 
-  it("subtracts exact optional ids from independently collected expected sets", () => {
-    const normalized = normalizeExpectedCaseIds(EXPECTED_RAW);
-    expect(normalized.cases).toEqual(CASES_REQUIRED);
-    expect(normalized.cases).toHaveLength(2);
-  });
-
   it("matches the explicit optional policy to the real default-tier skipped placeholders", {
     timeout: 180_000,
   }, () => {

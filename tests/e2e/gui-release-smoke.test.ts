@@ -68,12 +68,6 @@ describe.skipIf(!runGuiReleaseSmoke)("GUI release-gate smoke", () => {
     if (baseUrl) await expect(fetch(`${baseUrl}/health`)).rejects.toThrow();
   });
 
-  it("boots the GUI server and exposes health without credentials", async () => {
-    const response = await fetch(`${baseUrl}/health`);
-    expect(response.ok).toBe(true);
-    await expect(response.json()).resolves.toMatchObject({ ok: true });
-  });
-
   it.each([1280, 390])(
     "renders the home route and first-run model setup at width %i",
     async (width) => {

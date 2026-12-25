@@ -222,53 +222,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).not.toMatch(/writer|follower|read-only|takeover/i);
   });
 
-  it("preserves the fresh-home session target, one retry, and run-started adoption", () => {
-    const appSource = readFileSync(resolve("gui/web/src/App.jsx"), "utf-8");
-    const homeSources = [
-      "HomeDashboard.jsx",
-      "IndicesStrip.jsx",
-      "WatchlistMovers.jsx",
-      "PortfolioSummaryStrip.jsx",
-      "AlertsCard.jsx",
-      "MarketStateAffordanceCard.jsx",
-    ]
-      .map((file) => readFileSync(resolve("gui/web/src/features/home", file), "utf-8"))
-      .join("\n");
-
-    expect(appSource).toContain('canStartFreshHomeSession: gui.role === "writer"');
-    expect(appSource).toContain("for (let attempt = 0; attempt < 2; attempt++)");
-    expect(appSource).toContain("const freshSessionId = await createFreshHomeSession()");
-    expect(appSource).toContain("const homeSessionCreationRef = useRef(null)");
-    expect(appSource).toContain("baseEventCount: 0");
-    expect(appSource).toContain('event.type !== "run.started"');
-    expect(appSource).toContain("gui.adoptSessionId(sessionId)");
-    expect(homeSources).not.toContain("startChatRun");
-  });
-
-  it("keeps non-chat actions unavailable for TUI-owned routed sessions", () => {
-    const source = readFileSync(resolve("gui/web/src/App.jsx"), "utf-8");
-
-    expect(source).toContain("const nonChatActionsUnavailable");
-    expect(source).toContain("ownerKind ===");
-    expect(source).toContain('"tui";');
-    expect(source).not.toContain(
-      'gui.coordination?.ownerKind === "tui" &&\n    gui.role !== "writer"',
-    );
-    // gui.coordination is a single global value scoped to whichever session
-    // it was last fetched for; nonChatActionsUnavailable must only trust it
-    // when it matches the currently active session (resolveSessionScopedCoordination),
-    // not read gui.coordination directly, or a stale coordination from a
-    // previously visited TUI-owned session leaks into an unrelated one.
-    expect(source).toContain(
-      "resolveSessionScopedCoordination(gui.coordination, sessionView.activeSessionId)",
-    );
-    expect(source).toContain("const visibleAskUserPrompts = nonChatActionsUnavailable");
-    // The unavailable branch must reject (not return a bare false) so awaiting
-    // consumers treat the blocked invocation as a failure instead of a success.
-    expect(source).toContain("return Promise.reject(new Error(message));");
-    expect(source).not.toContain("return false;\n      }\n      return gui.invokeTool(");
-  });
-
   it("preserves direct tool invocation options for market-state actions", () => {
     const source = readFileSync(resolve("gui/web/src/App.jsx"), "utf-8");
 

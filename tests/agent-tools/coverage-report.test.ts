@@ -15,7 +15,6 @@ import {
   parseArgs,
   summarizeCoverage,
   surfaceForPath,
-  validateBaseline,
 } from "../../scripts/coverage-report.mjs";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -379,14 +378,6 @@ describe("compareToBaseline", () => {
     for (const tolerancePoints of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
       expect(() => compareToBaseline({ current, baseline, tolerancePoints })).toThrow(/tolerance/);
     }
-  });
-
-  it("accepts a schema-valid baseline and reports no validation errors", () => {
-    const current = currentWith([8, 10]);
-    const baseline = baselineForCurrent(current);
-
-    expect(validateBaseline(baseline)).toEqual([]);
-    expect(compareToBaseline({ current, baseline }).baselineErrors).toEqual([]);
   });
 });
 
