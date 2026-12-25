@@ -1737,6 +1737,60 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     );
   });
 
+  it.each([
+    {
+      capture: "session entries",
+      first: "SIGNAL: BUY\nCONVICTION: 15\nTHESIS: Overconfident.",
+      retry: "SIGNAL: BUY\nCONVICTION: 8\nTHESIS: Growth supports upside.",
+      expected: { signal: "BUY", conviction: 8, thesis: "Growth supports upside." },
+    },
+    {
+      capture: "streamed text",
+      first: "SIGNAL: BUY\nCONVICTION: 8",
+      retry: "SIGNAL: HOLD\nCONVICTION: 6\nTHESIS: Fairly valued.",
+      expected: { signal: "HOLD", conviction: 6, thesis: "Fairly valued." },
+    },
+  ])(
+    "records the corrected analyst answer, not the rejected one, from $capture",
+    async ({ capture, first, retry, expected }) => {
+      vi.useFakeTimers();
+      const coord = new SessionCoordinator();
+      const entries: SessionEntry[] = [];
+      const handlers = new Map<string, (event: never) => void>();
+      const answers = [first, retry];
+      const pi = {
+        on: vi.fn((name: string, handler: (event: never) => void) => {
+          handlers.set(name, handler);
+        }),
+        sendUserMessage: vi.fn((prompt: string) => {
+          entries.push(userTextEntry(prompt));
+          const answer = answers.shift() ?? "";
+          setTimeout(() => {
+            if (capture === "streamed text") {
+              handlers.get("message_update")?.({
+                assistantMessageEvent: { type: "text_delta", delta: answer },
+              } as never);
+            }
+            entries.push(assistantTextEntry(answer));
+          }, 10);
+        }),
+        appendEntry: vi.fn(),
+      };
+
+      coord.executeWorkflow(
+        pi as never,
+        analystWorkflowDefinition(),
+        fakeQueueContext(() => true, entries),
+      );
+      await vi.advanceTimersByTimeAsync(800);
+
+      const output = coord.getRunner().getActiveRun()?.stepOutputs.get(0);
+      expect(pi.sendUserMessage).toHaveBeenCalledTimes(2);
+      expect(output?.parsed).toBe(true);
+      expect(output?.analystOutput).toMatchObject(expected);
+    },
+  );
+
   it("runs the rebuttal when fewer than two analysts parsed (no trustworthy consensus)", async () => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();

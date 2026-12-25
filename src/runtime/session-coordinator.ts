@@ -788,6 +788,8 @@ export class SessionCoordinator {
             ) {
               const entriesBeforeRetry = readSessionEntries(ctx).length;
               entriesBeforeActivePrompt = entriesBeforeRetry;
+              // The retry replaces the rejected answer; only its text is parsed.
+              eventCapture.rawText = "";
               const retryPrompt =
                 "Please revise your previous response to include the exact required final output format from the stage prompt. Do not add new tool calls.";
               activePrompt = retryPrompt;
@@ -800,10 +802,12 @@ export class SessionCoordinator {
               if (!retrySettled || !runRef.active) {
                 throw new Error("run_cancelled");
               }
-              stepEntries = readSessionEntries(ctx).slice(entriesBeforeStep);
+              const allStepEntries = readSessionEntries(ctx);
+              stepEntries = allStepEntries.slice(entriesBeforeRetry);
               rawText = capturedText(eventCapture, stepEntries);
               output = promptStepOutput(stepIndex, step.stepType, {
-                evidence: capturedEvidence(eventCapture, stepEntries),
+                // Tool evidence still spans the whole step.
+                evidence: capturedEvidence(eventCapture, allStepEntries.slice(entriesBeforeStep)),
                 rawText,
               });
             }
