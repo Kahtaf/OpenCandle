@@ -1,12 +1,6 @@
 /** Source of a value flowing through the runtime. */
 export type ProvenanceSource =
-  | "user"
-  | "preference"
-  | "default"
-  | "fetched"
-  | "computed"
-  | "unavailable"
-  | "stale_cache";
+  "user" | "preference" | "default" | "fetched" | "computed" | "unavailable" | "stale_cache";
 
 /** Tracks where a value came from, when, and with what confidence. */
 export interface Provenance {

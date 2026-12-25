@@ -23,7 +23,7 @@ describe("hosted GUI request contract", () => {
   });
   it("accepts any installed Pi model from each browser-safe first-class provider", () => {
     for (const request of [
-      { provider: "openai", modelId: "gpt-5-mini" },
+      { provider: "openai", modelId: "gpt-6.1-terra" },
       { provider: "anthropic", modelId: "claude-haiku-4-5" },
       { provider: "google", modelId: "gemini-2.5-flash" },
     ] as const) {

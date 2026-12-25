@@ -25,8 +25,7 @@ export interface ParsedChatRunBody {
 }
 
 export type ChatRunParseResult =
-  | { ok: true; value: ParsedChatRunBody }
-  | { ok: false; error: string };
+  { ok: true; value: ParsedChatRunBody } | { ok: false; error: string };
 
 const MAX_SAVED_STATE_ATTACHMENTS = 8;
 const MAX_DISPATCHED_PROMPT_LENGTH = 64 * 1024;

@@ -54,9 +54,7 @@ export interface InstrumentHistorySnapshotUnavailable {
 }
 
 export type InstrumentHistorySnapshot =
-  | InstrumentHistorySnapshotOk
-  | InstrumentHistorySnapshotUnavailable
-  | InvalidHistoryRequest;
+  InstrumentHistorySnapshotOk | InstrumentHistorySnapshotUnavailable | InvalidHistoryRequest;
 
 const instrumentHistorySnapshotStore = new HistorySnapshotStore<InstrumentHistorySnapshot>(
   (snapshot) => snapshot.status === "ok",
