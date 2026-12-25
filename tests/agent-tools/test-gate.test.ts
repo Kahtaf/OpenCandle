@@ -49,8 +49,8 @@ const EXPECTED_RELEASE = [
 // `test` and the two GUI browser suites run only inside the coverage lanes, so
 // they are listed in `ciCoveredBy` instead of in a shard.
 const EXPECTED_CI = {
-  unit: ["check", "coverage:node", "coverage:check", "relay:test", "test:agent-tools"],
-  browser: ["coverage:browser:collect"],
+  unit: ["check", "coverage:node", "coverage:check", "relay:test"],
+  browser: ["coverage:browser:collect", "test:agent-tools"],
   package: [
     "test:site",
     "test:gui:release-smoke",
