@@ -650,6 +650,26 @@ describe("planning layer", () => {
     expect(verbPut.policyCardId).not.toBe("options_strategy");
   });
 
+  it.each([
+    "What are puts, and how do they provide downside protection?",
+    "What are calls?",
+    "What is a put?",
+    "Explain puts",
+    "How do puts work?",
+  ])("gives the plain options question %j the options education policy", (text) => {
+    expect(buildPlanningEnvelope({ ...input, text }, minimalFallbackOutput([]))).toMatchObject({
+      taskFamily: "concept_explainer",
+      policyCardId: "concept_options_education",
+    });
+  });
+
+  it("does not read put or call as an option in other explanations", () => {
+    for (const text of ["Explain how to put money to work", "What is a margin call?"]) {
+      const planning = buildPlanningEnvelope({ ...input, text }, minimalFallbackOutput([]));
+      expect(planning.policyCardId).not.toBe("concept_options_education");
+    }
+  });
+
   it("does not route generic macro hedge prompts to options strategy", () => {
     const planning = buildPlanningEnvelope(
       {

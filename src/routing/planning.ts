@@ -704,8 +704,14 @@ function isNoToolConceptEducationPrompt(lower: string): boolean {
 }
 
 function isOptionsEducationPrompt(lower: string): boolean {
-  return /\b(?:covered\s+calls?|protective\s+puts?|options?|option\s+premium|assignment\s+risk|strike|expiration|delta|theta|greeks?)\b/.test(
-    lower,
+  return (
+    /\b(?:covered\s+calls?|protective\s+puts?|options?|option\s+premium|assignment\s+risk|strike|expiration|delta|theta|greeks?)\b/.test(
+      lower,
+    ) ||
+    // Bare "put" and "call" are options only as the thing being asked about.
+    /\b(?:explain|define|what\s+(?:is|are|does)|how\s+(?:do|does))\s+(?:an?\s+)?(?:puts?|calls?)\b/.test(
+      lower,
+    )
   );
 }
 
