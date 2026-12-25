@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PromptResult } from "./prompt-user.js";
 import type { ProviderId } from "./providers.js";
+import { loadOnboardingState } from "./state.js";
 
 /** What one chat session already knows about external-tool setup questions. */
 export interface SessionSetupPrompts {
-  /** Providers whose setup the user declined in this session. */
+  /** Providers whose setup the user skipped once in this session. */
   readonly settled: Set<ProviderId>;
   /** Questions still on screen, so parallel tool calls share one answer. */
   readonly open: Map<ProviderId, Promise<PromptResult>>;
@@ -37,8 +38,9 @@ export function runWithSessionSetupPrompts<T>(session: SessionSetupPrompts, fn: 
 /**
  * Asks a "Continue / Skip once / Always skip" setup question, or returns null
  * when the user already declined it in this session. "Continue" and a question
- * dismissed by Stop leave it open to being asked again. Outside a session, such
- * as a tool run directly from the GUI, every call asks.
+ * dismissed by Stop leave it open to being asked again. "Always skip" follows
+ * the saved setting, so re-enabling the provider takes effect in open chats.
+ * Outside a session, such as a tool run directly from the GUI, every call asks.
  */
 export async function askSetupOncePerSession(
   provider: ProviderId,
@@ -47,7 +49,12 @@ export async function askSetupOncePerSession(
   session: SessionSetupPrompts | undefined = activeSession.getStore(),
 ): Promise<PromptResult | null> {
   if (!session) return ask();
-  if (session.settled.has(provider)) return null;
+  if (
+    session.settled.has(provider) ||
+    loadOnboardingState().providers[provider]?.status === "never_ask"
+  ) {
+    return null;
+  }
   const alreadyOpen = session.open.get(provider);
   if (alreadyOpen) return alreadyOpen;
 
@@ -55,7 +62,8 @@ export async function askSetupOncePerSession(
   session.open.set(provider, question);
   try {
     const result = await question;
-    if (!signal?.aborted && !result.answer?.startsWith("Continue")) session.settled.add(provider);
+    const skippedOnce = !/^(Continue|Always)/.test(result.answer ?? "");
+    if (skippedOnce && !signal?.aborted) session.settled.add(provider);
     return result;
   } finally {
     session.open.delete(provider);

@@ -634,8 +634,9 @@ export default function openCandleExtension(
                 options: [setupLabel, skipLabel, neverLabel],
               },
               options?.askUserHandler,
+              ctx.signal,
             ),
-          undefined,
+          ctx.signal,
           setupPrompts,
         );
         if (!promptResult) {

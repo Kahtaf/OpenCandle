@@ -2076,6 +2076,25 @@ describe("opencandle extension", () => {
       }
     });
 
+    it("asks an external-tool tag's question again when Stop dismissed it", async () => {
+      const controller = new AbortController();
+      const askUserHandler = vi.fn(async () => {
+        controller.abort();
+        return { cancelled: true };
+      });
+      const fake = createFakeApi();
+      openCandleExtension(fake.api, { askUserHandler });
+      const toolResultHandler = fake.handlers.get("tool_result")![0]!;
+      const event = toolResultEvent(
+        '[OPENCANDLE_EXTERNAL_TOOL_REQUIRED provider=reddit reason=not_installed installCmd="uv tool install rdt-cli" fallback=twitter-web-news loginCmd="rdt login"]',
+      );
+
+      await toolResultHandler(event, { ui: { notify: vi.fn() }, signal: controller.signal });
+      await toolResultHandler(event, { ui: { notify: vi.fn() } });
+
+      expect(askUserHandler).toHaveBeenCalledTimes(2);
+    });
+
     describe("setup prompts asked inside the sentiment tools", () => {
       beforeEach(() => {
         vi.useRealTimers();
@@ -2162,6 +2181,21 @@ describe("opencandle extension", () => {
 
         expect(askUserHandler).toHaveBeenCalledTimes(2);
       });
+
+      it.each(TOOLS)(
+        "%s may ask again after 'Always skip' is reversed",
+        async (name, id, label) => {
+          const { askUserHandler, run } = setup(() => `Always skip ${label}`);
+
+          await run(name);
+          await run(name);
+          expect(askUserHandler).toHaveBeenCalledTimes(1);
+
+          saveOnboardingState({ ...loadOnboardingState(), providers: {} });
+          await run(name);
+          expect(askUserHandler).toHaveBeenCalledTimes(2);
+        },
+      );
 
       it.each(TOOLS)("parallel %s calls share one question", async (name, id, label) => {
         const { askUserHandler, run } = setup(async () => {
