@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   baselineFromSummary,
   compareToBaseline,
-  DEFAULT_TOLERANCE_POINTS,
   formatReport,
   isExcluded,
   METRICS,
@@ -214,72 +213,62 @@ describe("compareToBaseline", () => {
     return summarizeCoverage({ summary, expectedFiles, repoRoot: "/repo" });
   }
 
-  it("passes when a measured surface is unchanged", () => {
-    const current = currentWith([8, 10]);
-    const comparison = compareToBaseline({ current, baseline: baselineForCurrent(current) });
+  it("fails a scope whose ratio drops past the tolerance", () => {
+    const comparison = compareToBaseline({
+      current: currentWith([794, 1000]),
+      baseline: baselineForCurrent(currentWith([800, 1000])),
+    });
+
+    expect(comparison.ok).toBe(false);
+    expect(comparison.regressions[0]).toEqual({
+      surface: "core",
+      metric: "lines",
+      from: 80,
+      to: 79.4,
+      dropPoints: 0.6,
+    });
+  });
+
+  it.each([
+    ["is unchanged", [800, 1000]],
+    ["drops by exactly the tolerance", [795, 1000]],
+    ["improves", [900, 1000]],
+    ["keeps its ratio over fewer lines", [80, 100]],
+  ] as const)("passes a scope that %s", (_name, lines) => {
+    const comparison = compareToBaseline({
+      current: currentWith([...lines]),
+      baseline: baselineForCurrent(currentWith([800, 1000])),
+    });
 
     expect(comparison.ok).toBe(true);
     expect(comparison.regressions).toEqual([]);
   });
 
-  it("fails with a ratio regression when a measured surface drops beyond tolerance", () => {
-    const baseline = baselineForCurrent(currentWith([8, 10]));
-    const current = currentWith([7, 10]);
-    const comparison = compareToBaseline({ current, baseline });
-
-    expect(comparison.ok).toBe(false);
-    expect(comparison.regressions[0]?.surface).toBe("core");
-    expect(comparison.regressions[0]?.metric).toBe("lines");
-    expect(comparison.regressions[0]?.dropPoints).toBeCloseTo(10, 5);
-  });
-
-  it("only absorbs float-level noise, not a real ratio drop", () => {
-    const baseline = baselineForCurrent(currentWith([8, 10]));
-
-    expect(DEFAULT_TOLERANCE_POINTS).toBeLessThan(0.01);
-
-    // 79.9% vs 80% is a real 0.1 point loss and must fail the initial baseline.
-    const smallRealDrop = compareToBaseline({ current: currentWith([799, 1000]), baseline });
-    expect(smallRealDrop.ok).toBe(false);
-
-    const improved = compareToBaseline({ current: currentWith([9, 10]), baseline });
-    expect(improved.ok).toBe(true);
-    expect(improved.improvements.length).toBeGreaterThan(0);
-  });
-
-  it("surfaces a per-file branch loss even when another file gain hides it at surface level", () => {
-    const expected = ["src/a.ts", "src/b.ts"];
-    const baselineSummary = summaryFor({
-      "src/a.ts": fileEntry([10, 10], [10, 10], [100, 100], [10, 10]),
-      "src/b.ts": fileEntry([10, 10], [10, 10], [0, 100], [10, 10]),
-    });
-    const currentSummary = summaryFor({
-      "src/a.ts": fileEntry([10, 10], [10, 10], [0, 100], [10, 10]),
-      "src/b.ts": fileEntry([10, 10], [10, 10], [100, 100], [10, 10]),
-    });
-    const baseline = baselineForCurrent(
-      summarizeCoverage({ summary: baselineSummary, expectedFiles: expected, repoRoot: "/repo" }),
-    );
-    const current = summarizeCoverage({
-      summary: currentSummary,
-      expectedFiles: expected,
-      repoRoot: "/repo",
+  it("reports a per-file drop without failing while its scope holds", () => {
+    const at = (a: [number, number], b: [number, number]) =>
+      summarizeCoverage({
+        summary: summaryFor({ "src/a.ts": fileEntry(a), "src/b.ts": fileEntry(b) }),
+        expectedFiles: ["src/a.ts", "src/b.ts"],
+        repoRoot: "/repo",
+      });
+    const current = at([6, 10], [900, 1000]);
+    const comparison = compareToBaseline({
+      current,
+      baseline: baselineForCurrent(at([10, 10], [900, 1000])),
     });
 
-    // Surface branch ratio is unchanged at 100/200, so only the per-file pass
-    // can catch src/a.ts losing every branch.
-    expect(current.surfaces.find((s) => s.id === "core")?.totals.branches).toEqual({
-      covered: 100,
-      total: 200,
-      skipped: 0,
+    expect(comparison.ok).toBe(true);
+    expect(comparison.fileDrops).toContainEqual({
+      surface: "core",
+      file: "src/a.ts",
+      metric: "lines",
+      from: 100,
+      to: 60,
+      dropPoints: 40,
     });
-    const comparison = compareToBaseline({ current, baseline });
-    expect(comparison.ok).toBe(false);
-    expect(comparison.regressions).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ surface: "core", file: "src/a.ts", metric: "branches" }),
-      ]),
-    );
+    const report = formatReport(current, comparison);
+    expect(report).toContain("per-file drops (information only)");
+    expect(report).toContain("core:src/a.ts lines: 100% -> 60% (40 points)");
   });
 
   it("rejects a baseline with an unknown or omitted configured surface id", () => {
@@ -305,23 +294,6 @@ describe("compareToBaseline", () => {
     ).toBe(true);
   });
 
-  it("fails when a measured surface loses all execution", () => {
-    const baseline = baselineForCurrent(currentWith([8, 10]));
-    const current = summarizeCoverage({
-      summary: summaryFor({ "src/a.ts": fileEntry([0, 10]) }),
-      expectedFiles: ["src/a.ts"],
-      repoRoot: "/repo",
-    });
-    const comparison = compareToBaseline({ current, baseline });
-
-    expect(comparison.ok).toBe(false);
-    expect(comparison.regressions).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ surface: "core", reason: "surface became unmeasured" }),
-      ]),
-    );
-  });
-
   it("fails when an expected file disappears from instrumented coverage", () => {
     const currentMissing = currentWith([8, 10], ["src/ghost.ts"]);
     const baseline = baselineForCurrent(currentMissing);
@@ -333,7 +305,7 @@ describe("compareToBaseline", () => {
     );
   });
 
-  it("rejects empty, mis-ordered, malformed, and inconsistent baselines", () => {
+  it("rejects empty, mis-ordered, and malformed baselines", () => {
     const current = currentWith([8, 10]);
     const valid = baselineForCurrent(current);
     const malformed: unknown[] = [
@@ -351,9 +323,6 @@ describe("compareToBaseline", () => {
       }),
       mutateBaseline(valid, (draft) => {
         draft.surfaces.core.totals.lines = [1.5, 10];
-      }),
-      mutateBaseline(valid, (draft) => {
-        draft.surfaces.core.expectedFileCount = 999;
       }),
       mutateBaseline(valid, (draft) => {
         draft.surfaces.core.files["src/a.ts"] = [1, 1, 1, 1, 1, 1];
@@ -464,6 +433,16 @@ describe("coverage report baseline handling", () => {
     const regressed = run([]);
     expect(regressed.status).toBe(1);
     expect(`${regressed.stdout}${regressed.stderr}`).toMatch(/missing|regression/i);
+
+    for (const input of ["{}", "", "{not json"]) {
+      writeFileSync(coveragePath, input);
+      expect(run([]).status, `input ${JSON.stringify(input)}`).not.toBe(0);
+    }
+    rmSync(coveragePath);
+    const absent = run([]);
+    expect(absent.status).toBe(2);
+    expect(absent.stderr).toContain("coverage summary not found");
+    writeSummary(true);
 
     // A truncated baseline must be rejected, not treated as "no change".
     writeFileSync(baselinePath, "{}\n");

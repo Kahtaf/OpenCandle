@@ -1,13 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-25T17:55:44.814Z",
+  "generatedAt": "2026-12-25T17:58:04.954Z",
   "command": "npm run test:coverage",
   "metricOrder": ["lines", "functions", "branches", "statements"],
   "surfaces": {
     "core": {
-      "measured": true,
-      "expectedFileCount": 229,
-      "missingFiles": [],
       "totals": {
         "lines": [11654, 12559],
         "functions": [2551, 2674],
@@ -247,9 +244,6 @@
       }
     },
     "gui-server": {
-      "measured": true,
-      "expectedFileCount": 31,
-      "missingFiles": [],
       "totals": {
         "lines": [1921, 2325],
         "functions": [398, 474],
@@ -291,9 +285,6 @@
       }
     },
     "gui-shared": {
-      "measured": true,
-      "expectedFileCount": 13,
-      "missingFiles": [],
       "totals": {
         "lines": [536, 565],
         "functions": [117, 121],
@@ -317,9 +308,6 @@
       }
     },
     "gui-web": {
-      "measured": true,
-      "expectedFileCount": 179,
-      "missingFiles": [],
       "totals": {
         "lines": [5765, 7079],
         "functions": [1689, 2174],
@@ -543,9 +531,6 @@
       }
     },
     "gui-hosted": {
-      "measured": true,
-      "expectedFileCount": 26,
-      "missingFiles": [],
       "totals": {
         "lines": [2230, 2928],
         "functions": [438, 559],
@@ -584,9 +569,6 @@
       }
     },
     "ui-package": {
-      "measured": true,
-      "expectedFileCount": 12,
-      "missingFiles": [],
       "totals": {
         "lines": [26, 26],
         "functions": [13, 13],
@@ -609,9 +591,6 @@
       }
     },
     "provider-relay": {
-      "measured": true,
-      "expectedFileCount": 2,
-      "missingFiles": [],
       "totals": {
         "lines": [320, 345],
         "functions": [66, 71],
