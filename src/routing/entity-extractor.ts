@@ -263,10 +263,16 @@ function hasBudgetContext(input: string): boolean {
   );
 }
 
+/** "AAPL at $150": a price, unless the amount is what a budget is set at. */
+const PRICE_LEAD = /(?:\bat|@)\s*(?:about|around|roughly)?\s*$/i;
+const BUDGET_LEAD =
+  /\b(?:budget|capital|cash|funds|spending|limit)\s+(?:\w+\s+){0,2}at\s+(?:about\s+|around\s+|roughly\s+)?$/i;
+
 function isNonBudgetDollarAmount(input: string, start: number, length: number): boolean {
   const before = input.slice(Math.max(0, start - 32), start);
   const after = input.slice(start + length, start + length + 24);
   return (
+    (PRICE_LEAD.test(before) && !BUDGET_LEAD.test(before)) ||
     /\b(?:average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|worth|valued?\s+at|pays?|dividends?\s+of|gained|lost|received|made|profit\s+of|up|down|trading\s+(?:at|around|near))\s*(?:is|at|of|:)?\s*$/i.test(
       before,
     ) ||

@@ -117,6 +117,20 @@ describe("extractEntities", () => {
       expect(extractBudget("my position is worth 25k")).toBeUndefined();
     });
 
+    it.each([
+      "I own 100 shares of AAPL at $150. Covered calls with MSFT earnings coming?",
+      "I've got MSFT shares at $300 and AAPL at $150. With AAPL earnings, covered calls?",
+      "I have 100 AAPL @ $150, sell calls?",
+      "I have AAPL at around $150, sell calls?",
+    ])("does not treat a share price as a budget in %j", (text) => {
+      expect(extractBudget(text)).toBeUndefined();
+    });
+
+    it("keeps an amount the budget is set at", () => {
+      expect(extractBudget("build a portfolio, budget capped at $5k")).toBe(5_000);
+      expect(extractBudget("my budget is at $10,000 with balanced risk")).toBe(10_000);
+    });
+
     it("preserves explicit budget dollar amount extraction", () => {
       expect(extractBudget("I have $10,000 to invest")).toBe(10_000);
       expect(extractBudget("invest $5k in ETFs")).toBe(5_000);
