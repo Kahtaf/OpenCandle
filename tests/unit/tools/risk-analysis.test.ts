@@ -61,6 +61,10 @@ describe("computeVaR", () => {
     expect(var95).toBeCloseTo(0.09, 2); // abs of returns[1] = -0.09
   });
 
+  it("reports no loss when even the 5th-percentile return is a gain", () => {
+    expect(computeVaR(new Array(100).fill(0.001), 0.05)).toBe(0);
+  });
+
   it("throws on empty return sets instead of returning NaN", () => {
     expect(() => computeVaR([], 0.05)).toThrow("insufficient usable price history");
   });

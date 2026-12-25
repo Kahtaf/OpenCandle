@@ -90,7 +90,7 @@ export function computeDCF(params: DCFParams): DCFResult {
     for (let dDelta = -0.02; dDelta <= 0.02; dDelta += 0.01) {
       const g = growthRate + gDelta;
       const d = discountRate + dDelta;
-      if (d <= terminalGrowth || d <= 0 || g < 0) continue;
+      if (d <= terminalGrowth || d <= 0 || g <= -1) continue;
       const sensResult = computeDCFSimple(
         freeCashFlow,
         g,
@@ -363,7 +363,7 @@ export const dcfTool: AgentTool<typeof params> = {
 
     // Estimate growth from historical FCF if not provided
     let growthRate = args.growth_rate ?? 0.1;
-    if (!args.growth_rate && financials.length >= 2) {
+    if (args.growth_rate === undefined && financials.length >= 2) {
       const olderFCF = financials[1]?.freeCashFlow;
       if (olderFCF && olderFCF > 0) {
         growthRate = Math.max(0.02, Math.min(0.25, (latestFCF - olderFCF) / olderFCF));

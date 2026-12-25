@@ -32,3 +32,10 @@ describe("TechnicalIndicatorsCard currency", () => {
     expect(html).not.toContain("$");
   });
 });
+
+describe("TechnicalIndicatorsCard RSI pane", () => {
+  it("is shown for RSI values and hidden for a price that has none", () => {
+    expect(render({ ...base, rsi: [40, 55, 60] })).toContain("RSI");
+    expect(render({ ...base, rsi: [null, null, null] })).not.toContain("RSI");
+  });
+});

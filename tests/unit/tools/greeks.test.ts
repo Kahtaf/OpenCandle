@@ -2,6 +2,50 @@ import { describe, expect, it } from "vitest";
 import { computeGreeks } from "../../../src/tools/options/greeks.js";
 
 describe("computeGreeks (Black-Scholes)", () => {
+  it.each([{ iv: 0 }, { spot: 0 }, { strike: 0 }])(
+    "has no Greeks before expiry without a positive %o",
+    (missing) => {
+      const input = { spot: 100, strike: 90, timeYears: 0.25, iv: 0.3, riskFreeRate: 0.05 };
+      expect(computeGreeks({ ...input, ...missing, type: "call" })).toBeNull();
+      expect(computeGreeks({ ...input, ...missing, type: "put" })).toBeNull();
+    },
+  );
+
+  it("matches Hull's published Greeks for a 20-week call", () => {
+    // Hull, Options, Futures, and Other Derivatives, ch. 19: S=49, K=50, r=5%,
+    // sigma=20%, T=0.3846. Delta 0.522, gamma 0.066, theta -4.31 per year,
+    // vega 12.1 and rho 8.91 per unit change.
+    const g = computeGreeks({
+      type: "call",
+      spot: 49,
+      strike: 50,
+      timeYears: 0.3846,
+      iv: 0.2,
+      riskFreeRate: 0.05,
+    });
+    expect(g.delta).toBeCloseTo(0.522, 3);
+    expect(g.gamma).toBeCloseTo(0.066, 3);
+    expect(g.theta * 365).toBeCloseTo(-4.31, 2);
+    expect(g.vega * 100).toBeCloseTo(12.1, 1);
+    expect(g.rho * 100).toBeCloseTo(8.91, 2);
+  });
+
+  it.each([
+    // With r=0, S=K and T=1, d1 = iv/2 and d2 = -iv/2: the values are standard normal table entries.
+    { iv: 0.4, nd1: 0.5793 },
+    { iv: 1, nd1: 0.6915 },
+    { iv: 2, nd1: 0.8413 },
+    { iv: 4, nd1: 0.9772 },
+  ])("reads delta and rho off the normal table at d1 = $iv / 2", ({ iv, nd1 }) => {
+    const input = { spot: 100, strike: 100, timeYears: 1, iv, riskFreeRate: 0 };
+    const call = computeGreeks({ ...input, type: "call" });
+    const put = computeGreeks({ ...input, type: "put" });
+    expect(call.delta).toBeCloseTo(nd1, 4);
+    expect(put.delta).toBeCloseTo(nd1 - 1, 4);
+    expect(call.rho).toBeCloseTo(1 - nd1, 4);
+    expect(put.rho).toBeCloseTo(-nd1, 4);
+  });
+
   // Standard test case: ATM call, 30 days to expiry, 30% IV, 5% risk-free
   const atm = { spot: 100, strike: 100, timeYears: 30 / 365, iv: 0.3, riskFreeRate: 0.05 };
 
