@@ -176,8 +176,8 @@ export function nextDailyReportRunAt(
   const today = zonedDateParts(now, timezone);
   let candidate = zonedTimeToUtc(today, hour, minute, timezone);
   if (candidate.getTime() <= now.getTime()) {
-    const tomorrow = new Date(Date.UTC(today.year, today.month - 1, today.day + 1, 12, 0, 0));
-    candidate = zonedTimeToUtc(zonedDateParts(tomorrow, timezone), hour, minute, timezone);
+    // Date.UTC in zonedTimeToUtc rolls day + 1 over month and year ends.
+    candidate = zonedTimeToUtc({ ...today, day: today.day + 1 }, hour, minute, timezone);
   }
   return candidate.toISOString();
 }
