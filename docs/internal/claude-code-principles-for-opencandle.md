@@ -45,7 +45,7 @@ OpenCandle areas compared against those patterns include:
 - `src/workflows/options-screener.ts`
 - `src/analysts/orchestrator.ts`
 - `src/memory/storage.ts`
-- `src/memory/retrieval.ts`
+- `src/memory/manager.ts`
 - `src/tools/interaction/ask-user.ts`
 
 This is not a recommendation to clone Claude Code wholesale. Claude Code solves a much broader problem. The goal here is to extract the principles that improve a financial analysis agent without dragging in irrelevant complexity.
@@ -401,7 +401,7 @@ Dumping all saved preferences and recent runs into every prompt will eventually 
   - user preferences
   - workflow runs
   - recommendations
-- `src/memory/retrieval.ts` builds a compact text block by dumping recent preferences and workflows.
+- `src/memory/manager.ts` builds a compact text block from the preferences and workflow runs relevant to the current workflow.
 
 **What to apply**
 
@@ -420,7 +420,7 @@ Dumping all saved preferences and recent runs into every prompt will eventually 
 **OpenCandle target files**
 
 - `src/memory/storage.ts`
-- `src/memory/retrieval.ts`
+- `src/memory/manager.ts`
 - `src/memory/preference-extractor.ts`
 
 **Priority:** P0
