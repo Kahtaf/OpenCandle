@@ -1,4 +1,12 @@
-import { chmodSync, existsSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -184,6 +192,45 @@ describe("writer lock", () => {
       }
     },
   );
+
+  it("does not take over the lock of a rival that recovered the stale one first", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
+    try {
+      const stalePid = 99_999_999;
+      const rivalPid = 424_242;
+      await acquireWriterLock(dir, "gui", { pid: stalePid, staleGraceMs: 1 });
+      const rivalLock = {
+        pid: rivalPid,
+        processKind: "tui",
+        acquiredAt: new Date().toISOString(),
+        lastHeartbeat: new Date().toISOString(),
+        ownerId: "rival",
+      };
+
+      // The liveness check runs right after each read of the lock. On the last
+      // one, the rival finishes its own recovery before this process acts.
+      let staleChecks = 0;
+      const second = await acquireWriterLock(dir, "gui", {
+        staleGraceMs: 1,
+        isPidAlive: (pid) => {
+          if (pid !== stalePid) return true;
+          staleChecks += 1;
+          if (staleChecks === 2) {
+            rmSync(join(dir, "writer.lock"));
+            writeFileSync(join(dir, "writer.lock"), JSON.stringify(rivalLock));
+          }
+          return false;
+        },
+      });
+
+      expect(staleChecks).toBe(2);
+      expect(second).toMatchObject({ role: "follower", lock: { ownerId: "rival" } });
+      expect(readWriterLock(dir)?.ownerId).toBe("rival");
+      expect(readdirSync(dir)).toEqual(["writer.lock"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 
   it("does not recover stale locks for live matching owners when the heartbeat stops", async () => {
     const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
