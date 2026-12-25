@@ -111,8 +111,13 @@ describe("extractJsonRpcPayload", () => {
 });
 
 describe("enrichQueryForMcp", () => {
-  it("appends 'past hour' for hours freshness", () => {
-    expect(enrichQueryForMcp("AAPL", "hours")).toBe("AAPL past hour");
+  it.each([
+    ["hours", "AAPL past hour"],
+    ["day", "AAPL past 24 hours"],
+    ["week", "AAPL past week"],
+    ["month", "AAPL past month"],
+  ] as const)("adds the %s freshness hint to the query", (freshness, expected) => {
+    expect(enrichQueryForMcp("AAPL", freshness)).toBe(expected);
   });
 });
 

@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
@@ -17,9 +17,9 @@ import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-stor
 import type { SessionActionsController } from "../../../gui/server/session-actions.js";
 import type { WsClient } from "../../../gui/server/websocket.js";
 import { acquireWriterLock, writerLockScopeForSession } from "../../../gui/server/writer-lock.js";
-import { createWsHub } from "../../../gui/server/ws-hub.js";
+import { createWsHub, type WsHub } from "../../../gui/server/ws-hub.js";
 
-const FOLLOWER_TOKEN = "follower-private-token";
+const GUI_TOKEN = "gui-private-token";
 const OWNER_SECRET = "owner-coordinator-secret";
 
 // Issue #363: a stored chat's snapshots must reach the browser in the order
@@ -105,48 +105,17 @@ describe("stored-chat snapshot order", () => {
       { destroy: vi.fn() } as unknown as Duplex,
     );
 
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: join(cwd, "missing-web-dist"),
-      role: "follower",
+    const { endpoint, handled } = await listenAsGui(servers, {
       cwd,
-      agentDir: join(cwd, ".agent"),
       sessionDir,
-      privateApiSessionToken: FOLLOWER_TOKEN,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "follower-unused-secret",
-      allowRemotePrivateApi: false,
-      getSession: () => fakeSession(),
-      getSessionManager: () => current,
-      createSessionForManager: async () => ({ session: fakeSession() }),
+      role: "follower",
+      current,
       wsHub,
       modelSetupController,
-      sessionActionsController: {} as SessionActionsController,
-      toolInvokeController: {} as ToolInvokeController,
-      quoteSnapshotStore: fakeQuoteSnapshotStore(),
-      indicesSnapshotStore: fakeIndicesStore(),
     });
-    const handled: Promise<void>[] = [];
-    const follower = await listen(
-      servers,
-      createServer((req: IncomingMessage, res: ServerResponse) => {
-        handled.push(handler(req, res));
-      }),
-    );
 
     wsHub.broadcastSessionSnapshot(stored);
-    const response = await fetch(
-      `${follower.endpoint}/api/sessions/${stored.getSessionId()}/runs`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          cookie: privateApiCookieHeader(FOLLOWER_TOKEN),
-        },
-        body: JSON.stringify({ prompt: "second question", actionId: "chat-proxied" }),
-      },
-    );
+    const response = await postRun(endpoint, stored, "chat-proxied");
     expect(response.status).toBe(200);
     await response.text();
     await Promise.all(handled);
@@ -157,7 +126,118 @@ describe("stored-chat snapshot order", () => {
     await vi.waitFor(() => expect(snapshots()).toHaveLength(2));
     expect(snapshots().map((message) => entryCount(message))).toEqual([2, 4]);
   });
+
+  // Two processes writing one transcript would run and bill the prompt twice.
+  describe("while another live process owns the chat", () => {
+    async function runAgainstForeignOwner(role: "writer" | "follower", ownerEndpoint?: string) {
+      const stored = SessionManager.create(cwd, sessionDir);
+      stored.appendMessage({ role: "user", content: "first question", timestamp: 1 });
+      stored.appendMessage(assistantMessage("first answer"));
+      const storedFile = stored.getSessionFile() ?? "";
+      await acquireWriterLock(writerLockScopeForSession(stored), "tui", {
+        pid: process.ppid,
+        coordinatorEndpoint: ownerEndpoint,
+        coordinatorSecret: ownerEndpoint ? OWNER_SECRET : undefined,
+      });
+      const prompt = vi.fn(async () => {});
+      const { endpoint, handled } = await listenAsGui(servers, {
+        cwd,
+        sessionDir,
+        role,
+        current: stored,
+        wsHub: {
+          broadcastState: vi.fn(),
+          broadcastSessionSnapshot: vi.fn(),
+        } as unknown as WsHub,
+        modelSetupController: fakeModelSetupController(),
+        session: { ...fakeSession(), prompt } as unknown as AgentSession,
+      });
+      const before = readFileSync(storedFile, "utf8");
+
+      const response = await postRun(endpoint, stored, "chat-blocked");
+      const text = await response.text();
+      await Promise.all(handled);
+
+      expect({ status: response.status, text }).toEqual({
+        status: 409,
+        text: expect.stringContaining('"code":"syncing"'),
+      });
+      expect(prompt).not.toHaveBeenCalled();
+      expect(readFileSync(storedFile, "utf8")).toBe(before);
+    }
+
+    it.each(["writer", "follower"] as const)(
+      "refuses a run the owner could not be reached for (%s)",
+      async (role) => {
+        const gone: Server[] = [];
+        const { endpoint } = await listen(gone, createServer());
+        await Promise.all(gone.map(close));
+        await runAgainstForeignOwner(role, endpoint);
+      },
+    );
+
+    it("refuses a follower's run when the owner takes no forwarded runs", async () => {
+      await runAgainstForeignOwner("follower");
+    });
+  });
 });
+
+/** Serves the real GUI routes as one GUI process with `current` open. */
+async function listenAsGui(
+  servers: Server[],
+  options: {
+    cwd: string;
+    sessionDir: string;
+    role: "writer" | "follower";
+    current: SessionManager;
+    wsHub: WsHub;
+    modelSetupController: ModelSetupController;
+    session?: AgentSession;
+  },
+): Promise<{ endpoint: string; handled: Promise<void>[] }> {
+  const session = options.session ?? fakeSession();
+  const handler = createHttpRequestHandler({
+    host: "127.0.0.1",
+    port: 0,
+    webDist: join(options.cwd, "missing-web-dist"),
+    role: options.role,
+    cwd: options.cwd,
+    agentDir: join(options.cwd, ".agent"),
+    sessionDir: options.sessionDir,
+    privateApiSessionToken: GUI_TOKEN,
+    localCoordinatorEndpoint: "",
+    localCoordinatorSecret: "gui-unused-secret",
+    allowRemotePrivateApi: false,
+    getSession: () => session,
+    getSessionManager: () => options.current,
+    createSessionForManager: async () => ({ session }),
+    wsHub: options.wsHub,
+    modelSetupController: options.modelSetupController,
+    sessionActionsController: {} as SessionActionsController,
+    toolInvokeController: {} as ToolInvokeController,
+    quoteSnapshotStore: fakeQuoteSnapshotStore(),
+    indicesSnapshotStore: fakeIndicesStore(),
+  });
+  const handled: Promise<void>[] = [];
+  const { endpoint } = await listen(
+    servers,
+    createServer((req: IncomingMessage, res: ServerResponse) => {
+      handled.push(handler(req, res));
+    }),
+  );
+  return { endpoint, handled };
+}
+
+function postRun(endpoint: string, chat: SessionManager, actionId: string): Promise<Response> {
+  return fetch(`${endpoint}/api/sessions/${chat.getSessionId()}/runs`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      cookie: privateApiCookieHeader(GUI_TOKEN),
+    },
+    body: JSON.stringify({ prompt: "second question", actionId }),
+  });
+}
 
 function entryCount(message: unknown): number {
   const entries = asRecord(message).entries;

@@ -246,6 +246,8 @@ describe("runBacktest", () => {
     expect(net.totalReturn).toBeLessThan(gross.totalReturn);
     expect(net.costBpsPerSide).toBe(50);
     expect(gross.costBpsPerSide).toBe(0);
+    // Leaving the cost out must not make the backtest free of costs.
+    expect(runBacktest(bars, "rsi_mean_reversion").costBpsPerSide).toBeGreaterThan(0);
   });
 
   it("does not emit NaN or Infinity for zero-close history", () => {

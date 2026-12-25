@@ -438,6 +438,10 @@ describe("extractNumbersFromObject", () => {
     expect(extractNumbersFromObject({ formatted: "100 -200" })).toEqual([100, -200]);
     expect(extractNumbersFromObject({ formatted: "volume 1000 -$200" })).toEqual([1000, -200]);
   });
+
+  it("keeps a negative on the next line separate from the preceding currency amount", () => {
+    expect(extractNumbersFromObject({ formatted: "$100\n-$200" })).toEqual([100, -200]);
+  });
 });
 
 describe("scoreDataFaithfulness", () => {

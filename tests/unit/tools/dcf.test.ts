@@ -81,6 +81,13 @@ describe("computeDCF", () => {
     expect(result.enterpriseValue).toBeCloseTo(sumPVs + discountedTV, 0);
   });
 
+  it("subtracts net debt from enterprise value", () => {
+    const withDebt = computeDCF({ ...baseParams, netDebt: 500_000_000 });
+    const noDebt = computeDCF(baseParams);
+    // $500M of debt over 1B shares lowers the value by $0.50 a share.
+    expect(withDebt.intrinsicValue).toBeCloseTo(noDebt.intrinsicValue - 0.5, 8);
+  });
+
   it("builds a sensitivity table", () => {
     const result = computeDCF(baseParams);
     expect(result.sensitivityTable).toHaveLength(25);

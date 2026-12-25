@@ -257,16 +257,19 @@ describe("resolveOptionsScreenerSlots", () => {
     expect(result.sources.costBasis).toBe("user");
   });
 
-  it("labels a saved position's cost basis as memory, not user (#248)", () => {
+  it.each([
+    ["saved_position", "memory"],
+    ["earlier_turn", "prior_context"],
+  ] as const)("labels a cost basis from %s as %s, not user (#248)", (costBasisFrom, source) => {
     const result = resolveOptionsScreenerSlots({
       symbols: ["MSFT"],
       optionStrategy: "covered_call",
       costBasis: 100,
-      costBasisFrom: "saved_position",
+      costBasisFrom,
     });
 
     expect(result.resolved.costBasis).toBe(100);
-    expect(result.sources.costBasis).toBe("memory");
+    expect(result.sources.costBasis).toBe(source);
   });
 
   it("infers bearish direction and share quantity for protective-put hedges", () => {
