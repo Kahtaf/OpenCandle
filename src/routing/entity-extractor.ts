@@ -196,6 +196,11 @@ const LOWERCASE_FINANCE_TERMS = new Set([
   "each",
 ]);
 
+/** An English or finance word that names a ticker only when the user marks it as one. */
+export function isOrdinaryWord(word: string): boolean {
+  return COMMON_WORDS.has(word.toUpperCase()) || LOWERCASE_FINANCE_TERMS.has(word.toLowerCase());
+}
+
 export function extractEntities(input: string): ExtractedEntities {
   const symbols = extractSymbols(input);
   const heldSymbol = extractHeldSymbol(input, symbols);

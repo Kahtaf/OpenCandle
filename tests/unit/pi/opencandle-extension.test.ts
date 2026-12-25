@@ -1388,6 +1388,56 @@ describe("opencandle extension", () => {
       expect(result.text).toContain("From memory: symbols");
     });
 
+    it("starts the analyst workflow for a lowercase word only when it is a listed ticker", async () => {
+      const fake = createFakeApi();
+      const client = mockClient({
+        routeKind: "agent_task",
+        workflow: "single_asset_analysis",
+        entities: { symbols: ["AAPL"] },
+        slots: {},
+        preference_updates: [],
+        missing_required: [],
+        tool_bundles: ["core_market"],
+        diagnostics: [],
+        reasoning: "company name",
+      });
+      openCandleExtension(fake.api, {
+        routerLlmClient: client,
+        symbolSearch: exactSymbolSearch(["AAPL", "NVDA"]),
+      });
+      await fake.handlers.get("session_start")![0](
+        { type: "session_start" },
+        { hasUI: false, sessionManager: { getSessionId: () => "sid" }, ui: { notify: vi.fn() } },
+      );
+      const inputHandler = fake.handlers.get("input")![0];
+      const ctx = {
+        isIdle: () => true,
+        hasPendingMessages: () => false,
+        ui: { notify: vi.fn() },
+        model: { id: "m" },
+        sessionManager: emptySessionManager,
+      };
+      const startedAnalyses = () =>
+        (fake.api.appendEntry as ReturnType<typeof vi.fn>).mock.calls
+          .filter(([, data]) => data?.workflow === "comprehensive_analysis")
+          .map(([, data]) => data.resolvedSlots.symbol);
+
+      expect(
+        await inputHandler({ type: "input", text: "analyze apple", source: "interactive" }, ctx),
+      ).toBeUndefined();
+      expect(startedAnalyses()).toEqual([]);
+
+      const result = await inputHandler(
+        { type: "input", text: "analyze nvda", source: "interactive" },
+        ctx,
+      );
+      expect(result).toEqual({
+        action: "transform",
+        text: comprehensiveAnalysisPrompts("NVDA")[0],
+      });
+      expect(startedAnalyses()).toEqual(["NVDA"]);
+    });
+
     it("preflights compare workflow symbols before dispatch", async () => {
       const compareOutput: RouterOutput = {
         routeKind: "workflow_dispatch",

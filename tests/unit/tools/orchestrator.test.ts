@@ -10,6 +10,29 @@ import {
 } from "../../../src/analysts/orchestrator.js";
 
 describe("isAnalysisRequest", () => {
+  it.each(["analyze this", "Analyze It", "deep dive on it", "ANALYZE THIS", "analyze gold"])(
+    "does not read an ordinary word as a ticker in %j",
+    (text) => {
+      expect(isAnalysisRequest(text)).toEqual({ match: false });
+    },
+  );
+
+  it.each(["analyze $NOW", "analyze NOW", "analyze $now", "analyze NVDA"])(
+    "takes the ticker the user marked as one in %j",
+    (text) => {
+      const result = isAnalysisRequest(text);
+      expect(result.match).toBe(true);
+      expect(result.unconfirmed).toBeUndefined();
+    },
+  );
+
+  it.each(["analyze apple", "analyze nvda", "ANALYZE APPLE"])(
+    "leaves a word that may be a name unconfirmed in %j",
+    (text) => {
+      expect(isAnalysisRequest(text)).toMatchObject({ match: true, unconfirmed: true });
+    },
+  );
+
   it("matches 'analyze AAPL'", () => {
     const result = isAnalysisRequest("analyze AAPL");
     expect(result.match).toBe(true);
