@@ -599,6 +599,49 @@ describe("route()", () => {
     );
   });
 
+  it("reports a failed router call as such, with the provider's error", async () => {
+    const prompts: string[] = [];
+    const result = await route(
+      { ...BASE_INPUT, text: "hello" },
+      {
+        async complete(prompt) {
+          prompts.push(prompt);
+          throw new Error("401 invalid api key");
+        },
+      },
+    );
+
+    expect(result.routeKind).toBe("agent_task");
+    expect(result.diagnostics).toContainEqual({
+      code: "router_call_failed",
+      message: "router model call failed; emitted minimal fallback: 401 invalid api key",
+    });
+    expect(result.diagnostics.map(({ code }) => code)).not.toContain("router_validation_failed");
+    // The model never answered, so the retry has no invalid response to correct.
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toBe(prompts[0]);
+  });
+
+  it("names the last problem when a bad response is followed by a failed call", async () => {
+    let call = 0;
+    const result = await route(
+      { ...BASE_INPUT, text: "hello" },
+      {
+        async complete() {
+          call += 1;
+          if (call === 1) return "not json at all";
+          throw new Error("503 overloaded");
+        },
+      },
+    );
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: "router_call_failed",
+        message: expect.stringContaining("503 overloaded"),
+      }),
+    );
+  });
+
   it("falls back to a general finance agent task when the router never returns valid JSON", async () => {
     const client: RouterLlmClient = {
       async complete() {
