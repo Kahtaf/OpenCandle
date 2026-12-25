@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   acquireWriterLock,
   migrateWriterLockScope,
@@ -11,6 +11,10 @@ import {
   releaseWriterLock,
   writerLockScopeForSession,
 } from "../../../gui/server/writer-lock.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("writer lock", () => {
   it("acquires and releases a lock atomically", async () => {
@@ -139,6 +143,47 @@ describe("writer lock", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  // process.kill(pid, 0) reports EPERM for a live process of another user, for
+  // example a GUI started with sudo.
+  it("does not take over a lock whose live owner belongs to another user", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
+    try {
+      const ownerPid = 424_242;
+      await acquireWriterLock(dir, "gui", { pid: ownerPid, ownerId: "root-gui" });
+      vi.spyOn(process, "kill").mockImplementation(() => {
+        throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      });
+
+      const second = await acquireWriterLock(dir, "tui", { staleGraceMs: 1 });
+
+      expect(second.role).toBe("follower");
+      expect(readWriterLock(dir)?.ownerId).toBe("root-gui");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Root ignores file modes, so the unreadable lock cannot be set up there.
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+    "refuses to take over a lock it cannot read",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
+      try {
+        await acquireWriterLock(dir, "gui", { pid: process.pid, ownerId: "root-gui" });
+        chmodSync(join(dir, "writer.lock"), 0o000);
+
+        await expect(acquireWriterLock(dir, "tui", { staleGraceMs: 1 })).rejects.toThrow(
+          /cannot be read/,
+        );
+
+        chmodSync(join(dir, "writer.lock"), 0o600);
+        expect(readWriterLock(dir)?.ownerId).toBe("root-gui");
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("does not recover stale locks for live matching owners when the heartbeat stops", async () => {
     const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));

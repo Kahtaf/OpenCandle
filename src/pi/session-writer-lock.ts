@@ -56,13 +56,13 @@ export async function acquireWriterLock(
   mkdirSync(dirname(lockPath(scopePath)), { recursive: true });
   const identity = lockIdentity(options);
   const staleGraceMs = options.staleGraceMs ?? DEFAULT_STALE_GRACE_MS;
-  const pidAlive = options.isPidAlive ?? isPidAlive;
+  const pidAlive = options.isPidAlive ?? isCoordinatorOwnerAlive;
   const now = options.now ?? (() => new Date());
 
   const created = tryCreate(scopePath, processKind, identity, now);
   if (created) return { role: "writer", lock: created };
 
-  const existing = readWriterLock(scopePath);
+  const existing = readLockForRecovery(scopePath);
   if (existing) {
     const status = classifyLock(existing, staleGraceMs, pidAlive);
     if (status !== "recoverable")
@@ -70,7 +70,7 @@ export async function acquireWriterLock(
   }
 
   await sleep(staleGraceMs);
-  const afterGrace = readWriterLock(scopePath);
+  const afterGrace = readLockForRecovery(scopePath);
   if (afterGrace) {
     const status = classifyLock(afterGrace, staleGraceMs, pidAlive);
     if (status !== "recoverable") {
@@ -95,6 +95,30 @@ export async function acquireWriterLock(
 export function readWriterLock(scopePath: string): WriterLock | null {
   try {
     return JSON.parse(readFileSync(lockPath(scopePath), "utf8")) as WriterLock;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Like readWriterLock, but a lock that exists and cannot be read is an error:
+ * its owner may be alive, so it must not be mistaken for a missing or corrupt
+ * lock and taken over.
+ */
+function readLockForRecovery(scopePath: string): WriterLock | null {
+  const path = lockPath(scopePath);
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    if (isMissingFileError(error)) return null;
+    throw new Error(
+      `The session lock ${path} exists but cannot be read, so another OpenCandle process may own this session. Close it, or check who owns the file.`,
+      { cause: error },
+    );
+  }
+  try {
+    return JSON.parse(raw) as WriterLock;
   } catch {
     return null;
   }
@@ -380,17 +404,8 @@ function tryCreate(
   }
 }
 
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// Unlike isPidAlive, EPERM counts as alive: the process exists but belongs to
-// another user, so its coordinator may still be serving the session.
+// EPERM counts as alive: the process exists but belongs to another user, so it
+// may still be serving and writing the session.
 export function isCoordinatorOwnerAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
