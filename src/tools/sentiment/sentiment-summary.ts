@@ -1,6 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
+import { runWithStaleMetadata } from "../../infra/cache.js";
 import { buildFreshnessStamp, formatAsOfLine, quoteVenue } from "../../infra/freshness.js";
 import { hasCredential } from "../../onboarding/providers.js";
 import { buildSoftDegradedTag } from "../../onboarding/tool-tags.js";
@@ -77,7 +78,16 @@ export function createSentimentSummaryTool(
         if (!finnhubApiKey) return [];
         const { from, to } = finnhubDateRange("day");
         const arrays = await Promise.all(
-          finnhubTickers.map((sym) => getCompanyNews(sym, from, to, finnhubApiKey)),
+          finnhubTickers.map(async (sym) => {
+            const { value, stale } = await runWithStaleMetadata(() =>
+              getCompanyNews(sym, from, to, finnhubApiKey),
+            );
+            if (stale) {
+              const cachedAt = new Date(stale.cachedAt).toISOString();
+              warnings.push(`Finnhub: stale ${sym} data (cached at ${cachedAt})`);
+            }
+            return value;
+          }),
         );
         return arrays.flat();
       };
@@ -102,6 +112,7 @@ export function createSentimentSummaryTool(
         );
         if (twitterResult.details) {
           allRecords.push(...twitterAdapter.mapToRecords(twitterResult.details, args.query));
+          warnings.push(...detailWarnings("Twitter", twitterResult.details));
         } else {
           warnings.push(sourceToolWarning("Twitter", toolText(twitterResult.content)));
         }
@@ -137,6 +148,7 @@ export function createSentimentSummaryTool(
             ...(redditResult.details.records ??
               new RedditAdapter().mapPostsToRecords(redditResult.details, args.query)),
           );
+          warnings.push(...detailWarnings("Reddit", redditResult.details));
         } else {
           warnings.push(sourceToolWarning("Reddit", toolText(redditResult.content)));
         }
@@ -154,6 +166,9 @@ export function createSentimentSummaryTool(
       if (webResult.status === "fulfilled" && webResult.value.status === "ok") {
         const records = webAdapter.mapToRecords(webResult.value.data, args.query);
         allRecords.push(...records);
+        if (webResult.value.stale) {
+          warnings.push(`Web: stale data (cached at ${webResult.value.timestamp})`);
+        }
       } else {
         const reason =
           webResult.status === "rejected"
@@ -335,6 +350,10 @@ function toolText(content: ToolTextContent[]): string {
     .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
     .filter(Boolean)
     .join("\n");
+}
+
+function detailWarnings(source: string, details: { sourceWarnings?: string[] }): string[] {
+  return (details.sourceWarnings ?? []).map((warning) => `${source}: ${warning}`);
 }
 
 function sourceToolWarning(source: string, text: string): string {
