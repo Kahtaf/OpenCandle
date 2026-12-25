@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { access, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { JSDOM } from "jsdom";
+import postcss from "postcss";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -599,6 +600,29 @@ describe("public site build contract", () => {
     ).toHaveLength(4);
     expect(comparison?.textContent).not.toMatch(/[□▥▱◷♧▣☷⌕▤]/);
     expect(siteCss).toMatch(/\.answer-surface \.product-mobile-header\s*\{\s*display:\s*none;/);
+  });
+
+  it("hides the desktop top bar where the mobile app header takes over", async () => {
+    const siteCss = await readFile(join(root, "website/src/site.css"), "utf8");
+    const displayRules: { selector: string; display: string; narrow: boolean }[] = [];
+    postcss.parse(siteCss).walkDecls("display", (declaration) => {
+      const rule = declaration.parent as postcss.Rule;
+      const container = rule.parent as postcss.AtRule;
+      for (const selector of rule.selectors) {
+        if (!selector.endsWith(".product-topbar")) continue;
+        displayRules.push({
+          selector,
+          display: declaration.value,
+          narrow: container.name === "container" && container.params.includes("max-width: 600px"),
+        });
+      }
+    });
+
+    // Same selector and layer, later in the file: the narrow rule wins the cascade.
+    expect(displayRules).toEqual([
+      { selector: ".product-mock .product-topbar", display: "flex", narrow: false },
+      { selector: ".product-mock .product-topbar", display: "none", narrow: true },
+    ]);
   });
 
   it("publishes the web launch docs pages with navigation labels", async () => {
