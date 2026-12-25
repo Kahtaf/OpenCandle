@@ -7,7 +7,6 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BackgroundQuoteRefreshes } from "../../../gui/server/background-quotes.js";
 import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { MarketIndicesSnapshotStore } from "../../../gui/server/market-indices-snapshot-store.js";
@@ -178,7 +177,6 @@ describe("local preferences round trip", () => {
           getSessionFile: () => join(sessionDir, "session-1.jsonl"),
           getSessionDir: () => sessionDir,
         }) as unknown as SessionManager,
-      backgroundQuoteRefreshes: new BackgroundQuoteRefreshes(),
       askUserBridge: { getPrompts: () => [] },
       modelSetupController: {
         buildCurrentModelSetupState: () => ({
@@ -189,7 +187,6 @@ describe("local preferences round trip", () => {
       } as ModelSetupController,
       toolInvokeController: {} as ToolInvokeController,
       sessionActionsController: {} as SessionActionsController,
-      onClientCountChanged: vi.fn(),
       acceptWebSocketFn: () => client,
     });
     hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);

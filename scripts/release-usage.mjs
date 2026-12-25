@@ -7,7 +7,7 @@
 // known fields are copied, each bounded, so the summary cannot carry
 // arbitrary runner output.
 
-import { REQUIRED_SUITE_IDS } from "./release-evidence.mjs";
+import { isNonEmptyString, isPlainObject, REQUIRED_SUITE_IDS } from "./release-evidence.mjs";
 
 const MAX_ENTRIES = 1000;
 const MAX_ID_LENGTH = 500;
@@ -23,15 +23,11 @@ const COUNT_FIELDS = Object.freeze([
 const PER_CASE_SUITES = Object.freeze(["product", "competitive:frozen"]);
 const MALFORMED = Object.freeze({ status: "invalid", reason: "malformed usage record" });
 
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function boundedString(value, max) {
-  return typeof value === "string" && value.trim() !== "" && value.length <= max ? value : null;
+  return isNonEmptyString(value) && value.length <= max ? value : null;
 }
 
-function cleanUsage(value) {
+export function cleanUsage(value) {
   if (!isPlainObject(value) || typeof value.measured !== "boolean") return null;
   const usage = { measured: value.measured };
   for (const field of COUNT_FIELDS) {
@@ -42,7 +38,7 @@ function cleanUsage(value) {
   return usage;
 }
 
-function cleanEntries(value) {
+export function cleanEntries(value) {
   if (!Array.isArray(value) || value.length > MAX_ENTRIES) return null;
   const entries = [];
   for (const entry of value) {
@@ -56,7 +52,7 @@ function cleanEntries(value) {
   return entries;
 }
 
-function cleanNotMeasured(value) {
+export function cleanNotMeasured(value) {
   if (!Array.isArray(value) || value.length > MAX_ENTRIES) return null;
   const entries = [];
   for (const entry of value) {

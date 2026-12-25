@@ -508,24 +508,6 @@ export async function installMockMarketState(
           ),
         );
       }
-      if (parsedUrl.pathname === "/api/chat/run") {
-        const encoder = new TextEncoder();
-        const stream = new ReadableStream({
-          start(controller) {
-            const send = (payload) =>
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
-            send({ type: "run.started", runId: "mock-run", sessionId: "mock-session", seq: 1 });
-            send({ type: "run.completed", runId: "mock-run", sessionId: "mock-session", seq: 2 });
-            controller.close();
-          },
-        });
-        return Promise.resolve(
-          new Response(stream, {
-            status: 200,
-            headers: { "content-type": "text/event-stream" },
-          }),
-        );
-      }
       return Promise.resolve(new Response("Not found", { status: 404, statusText: "Not found" }));
     };
   }, overrides);

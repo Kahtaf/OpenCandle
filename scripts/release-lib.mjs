@@ -77,52 +77,31 @@ export function readChangelogFragments(fragmentsDir) {
     });
 }
 
-export function updateChangelogForRelease(
-  changelogPath,
-  version,
-  date = new Date().toISOString().split("T")[0],
-  entries = [],
-) {
-  const content = readFileSync(changelogPath, "utf-8");
-  if (!content.includes("## [Unreleased]")) {
-    throw new Error(`Missing [Unreleased] section in ${changelogPath}`);
-  }
-  const bullets = entries.map((entry) => `\n\n- ${entry}`).join("");
-  // Function replacement keeps `$` in entries literal.
-  writeFileSync(
-    changelogPath,
-    content.replace("## [Unreleased]", () => `## [${version}] - ${date}${bullets}`),
-  );
-}
-
-export function addUnreleasedSection(changelogPath) {
-  const content = readFileSync(changelogPath, "utf-8");
-  if (content.includes("## [Unreleased]")) {
-    return;
-  }
-  const updated = content.replace(/^(# Changelog\n\n)/, "$1## [Unreleased]\n\n");
-  if (updated === content) {
-    throw new Error(`Missing changelog header in ${changelogPath}`);
-  }
-  writeFileSync(changelogPath, updated);
-}
-
 /**
  * Moves fragment entries and the existing [Unreleased] bullets under the
- * version heading, restores an empty [Unreleased], and deletes the folded
+ * version heading, keeps an empty [Unreleased] above it, and deletes the folded
  * fragment files. Returns the deleted paths relative to `cwd`.
  */
 export function releaseChangelog({ cwd, version, date }) {
   const changelogPath = join(cwd, "CHANGELOG.md");
   const fragmentsDir = join(cwd, CHANGELOG_FRAGMENTS_DIR);
   const fragments = readChangelogFragments(fragmentsDir);
-  updateChangelogForRelease(
+  const content = readFileSync(changelogPath, "utf-8");
+  if (!content.includes("## [Unreleased]")) {
+    throw new Error(`Missing [Unreleased] section in ${changelogPath}`);
+  }
+  const bullets = fragments
+    .flatMap((fragment) => fragment.entries)
+    .map((entry) => `\n\n- ${entry}`)
+    .join("");
+  // Function replacement keeps `$` in entries literal.
+  writeFileSync(
     changelogPath,
-    version,
-    date,
-    fragments.flatMap((fragment) => fragment.entries),
+    content.replace(
+      "## [Unreleased]",
+      () => `## [Unreleased]\n\n## [${version}] - ${date}${bullets}`,
+    ),
   );
-  addUnreleasedSection(changelogPath);
   for (const fragment of fragments) rmSync(join(fragmentsDir, fragment.name));
   return fragments.map((fragment) => `${CHANGELOG_FRAGMENTS_DIR}/${fragment.name}`);
 }

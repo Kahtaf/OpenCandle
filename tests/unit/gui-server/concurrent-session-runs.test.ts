@@ -76,9 +76,8 @@ describe("chat runs in different sessions are independent", () => {
       sessionDir,
       getSession: () => currentSession,
       getSessionManager: () => currentManager,
-      getModelSetupState: () => ({ requirement: "ready", providers: [], availableModels: [] }),
       askUserBridge: { answer: () => true, cancel: () => true },
-      runtime: { newSession: runtimeNewSession, switchSession: vi.fn() },
+      runtime: { newSession: runtimeNewSession },
       sendBoot: vi.fn(),
       broadcastState: vi.fn(),
       broadcastSessions: vi.fn(),
@@ -284,7 +283,6 @@ function assistantMessage(text: string) {
 function fakeWsHub(): WsHub {
   return {
     handleUpgrade: vi.fn(),
-    getClientCount: () => 0,
     closeClients: vi.fn(),
     sendBoot: vi.fn(),
     buildBootstrapPayload: async () => ({}),

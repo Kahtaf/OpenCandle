@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BrowserHostedGuiRuntime } from "../../../gui/hosted/runtime/browser-hosted-gui-runtime.js";
 import { parseGuiRequest } from "../../../gui/hosted/runtime/request-contract.js";
 import { createBrowserRuntimeHost } from "../../../gui/hosted/src/runtime/browser-runtime-host.js";
-import { HOSTED_GUI_READ_ACTIONS } from "../../../gui/shared/hosted-gui-protocol.js";
+import { hostedGuiActionBlocksUpdate } from "../../../gui/shared/hosted-gui-protocol.js";
 import { buildPreferencesSnapshot } from "../../../src/memory/preferences-view.js";
 import { buildMemoryContext } from "../../../src/memory/retrieval.js";
 import { initializeStateDatabase } from "../../../src/memory/sqlite.js";
@@ -57,9 +57,9 @@ describe("hosted preferences request contract", () => {
   });
 
   it("treats listing as a read and deleting as a mutation", () => {
-    expect(HOSTED_GUI_READ_ACTIONS).toContain("preferences_list");
-    expect(HOSTED_GUI_READ_ACTIONS).not.toContain("preferences_delete");
-    expect(HOSTED_GUI_READ_ACTIONS).not.toContain("tool_defaults_delete");
+    expect(hostedGuiActionBlocksUpdate("preferences_list")).toBe(false);
+    expect(hostedGuiActionBlocksUpdate("preferences_delete")).toBe(true);
+    expect(hostedGuiActionBlocksUpdate("tool_defaults_delete")).toBe(true);
   });
 });
 

@@ -405,7 +405,6 @@ describe("chat-run Stop while a tool call is executing", () => {
   function fakeWsHub(): WsHub {
     return {
       handleUpgrade: vi.fn(),
-      getClientCount: () => 0,
       closeClients: vi.fn(),
       sendBoot: vi.fn(),
       buildBootstrapPayload: async () => ({}),
@@ -440,7 +439,6 @@ describe("chat-run Stop while a tool call is executing", () => {
       handleAskUserAnswer: async () => {},
       handleAskUserCancel: async () => {},
       handleNewSession: async () => {},
-      handleOpenSession: async () => {},
       handleRenameSession: async () => {},
       handleDeleteSession: async () => {},
     };
