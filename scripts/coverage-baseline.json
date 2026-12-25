@@ -323,10 +323,10 @@
       "expectedFileCount": 173,
       "missingFiles": [],
       "totals": {
-        "lines": [4874, 6759],
-        "functions": [1669, 2087],
+        "lines": [4877, 6762],
+        "functions": [1671, 2089],
         "branches": [5970, 8387],
-        "statements": [5418, 7815]
+        "statements": [5421, 7818]
       },
       "files": {
         "gui/web/src/App.jsx": [179, 258, 37, 70, 139, 205, 204, 296],
@@ -527,7 +527,7 @@
         "gui/web/src/main.jsx": [0, 1, 0, 0, 0, 0, 0, 1],
         "gui/web/src/rendering/text.js": [87, 94, 30, 32, 45, 53, 98, 106],
         "gui/web/src/route-resolution.js": [30, 32, 5, 5, 25, 30, 37, 42],
-        "gui/web/src/router.jsx": [25, 25, 11, 11, 17, 20, 25, 25],
+        "gui/web/src/router.jsx": [28, 28, 13, 13, 17, 20, 28, 28],
         "gui/web/src/runtime/app-status-slot-context.js": [2, 2, 1, 1, 0, 0, 2, 2],
         "gui/web/src/runtime/app-status-slot.jsx": [1, 1, 1, 1, 1, 1, 1, 1],
         "gui/web/src/runtime/hosted-runtime-transport.js": [168, 189, 37, 48, 99, 147, 178, 208],

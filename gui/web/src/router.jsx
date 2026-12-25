@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
 import { AppShell } from "./App.jsx";
 
 const rootRoute = createRootRoute({
@@ -14,6 +14,15 @@ const indexRoute = createRoute({
 const sessionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sessions/$sessionId",
+});
+
+// Without this, /history shows the previous chat while a follow-up starts a new one.
+const historyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/history",
+  beforeLoad: () => {
+    throw redirect({ to: "/" });
+  },
 });
 
 const settingsRoute = createRoute({
@@ -59,6 +68,7 @@ const reportsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   sessionRoute,
+  historyRoute,
   settingsRoute,
   settingsSectionRoute,
   diagnosticsRoute,

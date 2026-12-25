@@ -78,3 +78,18 @@ describe("AppShell page precedence", () => {
     ]);
   });
 });
+
+describe("history route", () => {
+  it("redirects the legacy drawer route to the home page", () => {
+    const route = router.routesByPath["/history"];
+    let redirectResult: { options?: { to?: string } } | undefined;
+
+    try {
+      route.options.beforeLoad?.({});
+    } catch (error) {
+      redirectResult = error as { options?: { to?: string } };
+    }
+
+    expect(redirectResult?.options?.to).toBe("/");
+  });
+});
