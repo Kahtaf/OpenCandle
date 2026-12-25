@@ -1,7 +1,4 @@
-import {
-  alertThresholdPrefill,
-  mutationNeedsInputMessage,
-} from "../market-state/MarketStatePage.jsx";
+import { alertThresholdPrefill } from "../market-state/MarketStatePage.jsx";
 
 /**
  * Open the existing alert sheet with this symbol and a level already in its
@@ -18,39 +15,4 @@ export function levelAlertHref(symbol, level) {
   const threshold = alertThresholdPrefill(level);
   if (!ticker || !threshold) return null;
   return `/alerts?alertSymbol=${encodeURIComponent(ticker)}&alertThreshold=${encodeURIComponent(threshold)}`;
-}
-
-export async function invokeSymbolMutation({
-  role,
-  toolName,
-  args,
-  invokeTool,
-  setToast,
-  refresh,
-  refreshQuotes,
-}) {
-  if (role !== "writer") {
-    setToast?.("Saved-state changes are available in the writer window.");
-    return false;
-  }
-  try {
-    if (typeof invokeTool !== "function") {
-      throw new Error("Market-state mutations require acknowledged tool invocation support.");
-    }
-    const response = await invokeTool(toolName, args, "", { recordTranscript: false });
-    const needsInput = mutationNeedsInputMessage(response);
-    if (needsInput) {
-      setToast?.(needsInput, { destructive: true });
-      return false;
-    }
-    await refresh?.();
-    await refreshQuotes?.();
-    return true;
-  } catch (error) {
-    setToast?.(error instanceof Error ? error.message : String(error), {
-      destructive: true,
-      title: "Tool failed",
-    });
-    return false;
-  }
 }

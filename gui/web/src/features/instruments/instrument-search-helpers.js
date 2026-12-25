@@ -67,11 +67,10 @@ export function resolveInstrumentSearchState({
   state,
   query,
   enabled = true,
-  minLength = 1,
   initialActiveIndex = 0,
 }) {
   const trimmedQuery = String(query ?? "").trim();
-  if (!enabled || trimmedQuery.length < minLength) {
+  if (!enabled || !trimmedQuery) {
     return { candidates: [], activeIndex: initialActiveIndex };
   }
   if (state?.query !== trimmedQuery) {

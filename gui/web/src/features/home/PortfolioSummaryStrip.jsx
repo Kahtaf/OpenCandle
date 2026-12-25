@@ -133,6 +133,12 @@ export function PortfolioSummaryStrip({
   );
 }
 
+// A total missing any one portfolio is not a total, so it reads as unknown.
+function sumFinite(summaries, key) {
+  if (summaries.length === 0 || !summaries.every((s) => Number.isFinite(s?.[key]))) return null;
+  return summaries.reduce((total, summary) => total + summary[key], 0);
+}
+
 function sumPortfolioSummaries(summaries, primaryCurrency) {
   const groups = new Map();
   for (const summary of summaries) {
@@ -144,34 +150,15 @@ function sumPortfolioSummaries(summaries, primaryCurrency) {
   const fallbackCurrency = groups.keys().next().value ?? "USD";
   const currency = groups.has(primaryCurrency) ? primaryCurrency : fallbackCurrency;
   const selected = groups.get(currency) ?? [];
-  let totalValue = 0;
-  let totalCost = 0;
-  let totalPnl = 0;
-  let hasValue = false;
-  let hasCost = false;
-  let hasPnl = false;
-  for (const summary of selected) {
-    if (Number.isFinite(summary?.totalValue)) {
-      totalValue += summary.totalValue;
-      hasValue = true;
-    }
-    if (Number.isFinite(summary?.totalCost)) {
-      totalCost += summary.totalCost;
-      hasCost = true;
-    }
-    if (Number.isFinite(summary?.totalPnl)) {
-      totalPnl += summary.totalPnl;
-      hasPnl = true;
-    }
-  }
-  hasValue = hasValue && selected.every((s) => Number.isFinite(s.totalValue));
-  hasCost = hasCost && selected.every((s) => Number.isFinite(s.totalCost));
-  hasPnl = hasPnl && selected.every((s) => Number.isFinite(s.totalPnl));
-  const basis = hasCost ? totalCost : hasValue && hasPnl ? totalValue - totalPnl : null;
+  const totalValue = sumFinite(selected, "totalValue");
+  const totalPnl = sumFinite(selected, "totalPnl");
+  const basis =
+    sumFinite(selected, "totalCost") ??
+    (totalValue !== null && totalPnl !== null ? totalValue - totalPnl : null);
   return {
-    totalValue: hasValue ? totalValue : null,
-    totalPnl: hasPnl ? totalPnl : null,
-    totalPnlPercent: basis > 0 && hasPnl ? (totalPnl / basis) * 100 : null,
+    totalValue,
+    totalPnl,
+    totalPnlPercent: basis > 0 && totalPnl !== null ? (totalPnl / basis) * 100 : null,
     currency,
     portfolioIds: selected.flatMap((summary) =>
       summary?.portfolioId == null ? [] : [summary.portfolioId],

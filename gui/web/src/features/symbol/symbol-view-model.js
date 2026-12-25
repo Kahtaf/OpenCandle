@@ -347,8 +347,6 @@ export function buildSymbolViewModel({ bars, quote, historyStale, historyAsOf } 
   const window52 = { currentPrice, sessionHigh: high, sessionLow: low };
 
   return {
-    currentPrice: Number.isFinite(currentPrice) ? currentPrice : null,
-    currency: quote?.currency ?? null,
     dayRange:
       Number.isFinite(low) && Number.isFinite(high) && high >= low && high > 0
         ? { low, high }
@@ -356,7 +354,6 @@ export function buildSymbolViewModel({ bars, quote, historyStale, historyAsOf } 
     horizonReturns: deriveHorizonReturns(normalized, window52),
     keyLevels: deriveKeyLevels(normalized, window52),
     trend: deriveTrendSummary(normalized, { currentPrice }),
-    volume,
     volumeLabel: formatVolumeContext(volume),
     hasDailyHistory: daily,
     // Everything above is derived from the fetched series, so the page has to

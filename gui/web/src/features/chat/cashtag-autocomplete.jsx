@@ -13,10 +13,9 @@ export function useCashtagAutocomplete({ text, caretIndex, disabled = false, onA
     [disabled, text, caretIndex],
   );
   const fragment = match?.fragment || "";
-  const { candidates, setCandidates, activeIndex, setActiveIndex } = useInstrumentSearch({
+  const { candidates, clearCandidates, activeIndex, setActiveIndex } = useInstrumentSearch({
     query: fragment,
     enabled: Boolean(fragment) && !disabled,
-    minLength: 1,
     limit: 8,
     initialActiveIndex: 0,
   });
@@ -26,7 +25,7 @@ export function useCashtagAutocomplete({ text, caretIndex, disabled = false, onA
     const candidate = candidates[index];
     if (!candidate || !match) return false;
     onAccept?.(candidate.symbol, match);
-    setCandidates([]);
+    clearCandidates();
     return true;
   };
 
@@ -53,7 +52,7 @@ export function useCashtagAutocomplete({ text, caretIndex, disabled = false, onA
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      setCandidates([]);
+      clearCandidates();
       return true;
     }
     return false;

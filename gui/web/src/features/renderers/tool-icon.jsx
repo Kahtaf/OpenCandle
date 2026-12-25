@@ -86,18 +86,13 @@ function prettifyToolName(name) {
 }
 
 // Yellow-tinted tool icon square (llmchat-style). Compact, recognizable.
-// Three sizes: sm (16px) for inline pills, md (20px) for drawer step rows,
-// lg (24px) for the in-thread StepsCard.
-export function ToolIcon({ name, size = "md", className, status }) {
+// Two sizes: sm (20px) for drawer step rows, lg (28px) for the in-thread
+// StepsCard.
+export function ToolIcon({ name, size, status }) {
   const meta = toolMeta(name);
   const Icon = meta.icon;
   const isError = status === "error";
-  const dims =
-    size === "sm"
-      ? "size-5 [&_svg]:size-3"
-      : size === "lg"
-        ? "size-7 [&_svg]:size-4"
-        : "size-6 [&_svg]:size-3.5";
+  const dims = size === "lg" ? "size-7 [&_svg]:size-4" : "size-5 [&_svg]:size-3";
   const colorClass = isError
     ? "border-destructive/40 bg-destructive/10 text-destructive"
     : "border-amber-700/40 bg-amber-100/70 text-amber-800 dark:border-amber-300/30 dark:bg-amber-950/40 dark:text-amber-300";
@@ -108,7 +103,6 @@ export function ToolIcon({ name, size = "md", className, status }) {
         "inline-flex shrink-0 items-center justify-center rounded-md border",
         dims,
         colorClass,
-        className,
       )}
     >
       <Icon strokeWidth={2} />
