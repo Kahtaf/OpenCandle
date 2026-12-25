@@ -232,8 +232,8 @@ describe("AutomationSection", () => {
     expect(invocations[0].args).toMatchObject({ local_time: "06:30" });
   });
 
-  it("leaves the time blank when the saved schedule cannot be read", async () => {
-    await renderSection(
+  it("leaves the time blank and says why when the saved schedule cannot be read", async () => {
+    const text = await renderSection(
       stubTransport([], {
         async getMarketState() {
           throw new Error("SQLite busy");
@@ -242,6 +242,7 @@ describe("AutomationSection", () => {
     );
     expect(container.querySelector<HTMLInputElement>('input[type="time"]')?.value).toBe("");
     expect(container.querySelector<HTMLButtonElement>("form button")?.disabled).toBe(true);
+    expect(text).toContain("Could not read the saved schedule: SQLite busy");
   });
 
   it("states that a configured webhook is managed by the environment", async () => {

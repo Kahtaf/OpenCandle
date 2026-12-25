@@ -19,6 +19,7 @@ export function AutomationSection({ role, setToast }) {
   const [saved, setSaved] = useState(false);
   const [webhook, setWebhook] = useState("unknown");
   const [savedSchedule, setSavedSchedule] = useState(undefined);
+  const [scheduleError, setScheduleError] = useState("");
 
   useEffect(() => {
     if (hosted) return undefined;
@@ -46,8 +47,11 @@ export function AutomationSection({ role, setToast }) {
         if (!controller.signal.aborted) {
           setSavedSchedule(savedReportSchedule(state.reportTemplates));
         }
-      } catch {
+      } catch (error) {
         // The form then leaves the time blank instead of offering a default.
+        if (!controller.signal.aborted) {
+          setScheduleError(error instanceof Error ? error.message : String(error));
+        }
       }
     })();
     return () => controller.abort();
@@ -62,6 +66,7 @@ export function AutomationSection({ role, setToast }) {
     try {
       await invokeTool(toolName, args);
       setSavedSchedule({ localTime: args.local_time, timezone: args.timezone });
+      setScheduleError("");
       setSaved(true);
       return true;
     } catch (error) {
@@ -90,6 +95,11 @@ export function AutomationSection({ role, setToast }) {
             invokeTool={configureSchedule}
             onSaved={() => setSaved(true)}
           />
+          {scheduleError ? (
+            <p className="m-0 mt-3 text-xs text-destructive" role="alert">
+              {`Could not read the saved schedule: ${scheduleError}. Saving a time replaces it.`}
+            </p>
+          ) : null}
           {saved ? (
             <p className="m-0 mt-3 text-xs text-muted-foreground" role="status">
               Schedule saved.
