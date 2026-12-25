@@ -47,6 +47,16 @@ function projectSeries(d) {
   const price = prices.length ? prices : bb.map((b) => b.middle);
   if (price.length < 2) return null;
   return {
+    // Every series ends on the latest bar but starts on its own first computable
+    // bar, so all of them are drawn on one shared timeline.
+    barCount: Math.max(
+      price.length,
+      sma20.length,
+      sma50.length,
+      rsi.length,
+      macd.length,
+      bb.length,
+    ),
     price,
     sma20,
     sma50,
@@ -85,10 +95,10 @@ function PriceChart({ series }) {
   const height = 160;
   const toY = (v) => height - ((v - vmin) / span) * (height - 8) - 4;
 
-  const envelope = bandPath(series.bbUpper, series.bbLower, width, toY);
-  const sma20Path = linePath(series.sma20, width, toY);
-  const sma50Path = linePath(series.sma50, width, toY);
-  const pricePath = linePath(series.price, width, toY);
+  const envelope = bandPath(series.bbUpper, series.bbLower, series.barCount, width, toY);
+  const sma20Path = linePath(series.sma20, series.barCount, width, toY);
+  const sma50Path = linePath(series.sma50, series.barCount, width, toY);
+  const pricePath = linePath(series.price, series.barCount, width, toY);
 
   return (
     <ChartFrame
@@ -155,7 +165,7 @@ function RsiChart({ series }) {
   const width = 600;
   const height = 56;
   const toY = (v) => height - ((v - 0) / 100) * (height - 8) - 4;
-  const path = linePath(series.rsi, width, toY);
+  const path = linePath(series.rsi, series.barCount, width, toY);
   const last = series.rsi[series.rsi.length - 1];
   const tone = last >= 70 ? "text-warning" : last <= 30 ? "text-info" : "text-muted-foreground";
 
@@ -265,7 +275,7 @@ function MacdChart({ series }) {
         />
         {series.macdHist.map((value, index) => {
           if (!Number.isFinite(value)) return null;
-          const x = (index / (series.macdHist.length - 1)) * width;
+          const x = barX(index, series.macdHist.length, series.barCount, width);
           const y0 = toY(0);
           const y1 = toY(value);
           const positive = value >= 0;
@@ -284,9 +294,9 @@ function MacdChart({ series }) {
             />
           );
         })}
-        {linePath(series.macdSignal, width, toY) ? (
+        {linePath(series.macdSignal, series.barCount, width, toY) ? (
           <path
-            d={linePath(series.macdSignal, width, toY)}
+            d={linePath(series.macdSignal, series.barCount, width, toY)}
             fill="none"
             stroke="hsl(var(--tw-warning))"
             strokeWidth="1.2"
@@ -294,9 +304,9 @@ function MacdChart({ series }) {
             vectorEffect="non-scaling-stroke"
           />
         ) : null}
-        {linePath(series.macdLine, width, toY) ? (
+        {linePath(series.macdLine, series.barCount, width, toY) ? (
           <path
-            d={linePath(series.macdLine, width, toY)}
+            d={linePath(series.macdLine, series.barCount, width, toY)}
             fill="none"
             stroke="currentColor"
             strokeWidth="1.4"
@@ -347,27 +357,29 @@ function ChartFrame({ label, valueLabel, legend, height: _height, children }) {
   );
 }
 
-function linePath(values, width, toY) {
+/** X of a series' point when its last point sits on the latest of `barCount` bars. */
+function barX(index, length, barCount, width) {
+  return ((barCount - length + index) / (barCount - 1)) * width;
+}
+
+function linePath(values, barCount, width, toY) {
   const numeric = values.map((v, i) => [i, v]).filter(([, v]) => Number.isFinite(v));
   if (numeric.length < 2) return null;
-  const denom = values.length - 1 || 1;
   return numeric
     .map(([i, v], idx) => {
-      const x = (i / denom) * width;
+      const x = barX(i, values.length, barCount, width);
       const y = toY(v);
       return `${idx === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
 }
 
-function bandPath(upper, lower, width, toY) {
+function bandPath(upper, lower, barCount, width, toY) {
   if (upper.length < 2 || lower.length !== upper.length) return null;
-  const denom = upper.length - 1 || 1;
-  const top = upper
-    .map((v, i) => `${i === 0 ? "M" : "L"}${((i / denom) * width).toFixed(1)},${toY(v).toFixed(1)}`)
-    .join(" ");
+  const x = (i) => barX(i, upper.length, barCount, width).toFixed(1);
+  const top = upper.map((v, i) => `${i === 0 ? "M" : "L"}${x(i)},${toY(v).toFixed(1)}`).join(" ");
   const bottom = lower
-    .map((v, i) => `L${((i / denom) * width).toFixed(1)},${toY(v).toFixed(1)}`)
+    .map((v, i) => `L${x(i)},${toY(v).toFixed(1)}`)
     .reverse()
     .join(" ");
   return `${top} ${bottom} Z`;
