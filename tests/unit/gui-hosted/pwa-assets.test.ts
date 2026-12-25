@@ -129,7 +129,7 @@ describe("hosted PWA assets", () => {
     // service-worker-registration.test.ts; the entry must route through it.
     const entry = readFileSync(resolve(root, "gui/hosted/src/main.jsx"), "utf8");
     expect(entry).toContain('from "./service-worker-registration.js"');
-    expect(entry).toContain("registerHostedServiceWorker({ runtimeHost: host })");
+    expect(entry).toContain("registerHostedServiceWorker()");
     expect(entry).toContain("!import.meta.env.DEV");
   });
 
@@ -174,7 +174,7 @@ describe("hosted PWA assets", () => {
     expect(server).toContain('operation === "gui-stream"');
     expect(server).toContain("Chat runs require the streaming hosted GUI operation");
     expect(server).toMatch(
-      /operation === "gui-stream"[\s\S]+refreshHostedRelayProviders\(runtime\)[\s\S]+runtime\.chatRun/,
+      /operation === "gui-stream"[\s\S]+refreshHostedRelayProviders\(\)[\s\S]+runtime\.chatRun/,
     );
   });
 });

@@ -92,7 +92,7 @@ const audit = auditRuntimeComposition({
     process.env.ANTHROPIC_API_KEY,
   ],
   // Canonical Pi AgentSession includes compaction, command dispatch, model
-  // switching, and retry lifecycle code that the former hosted shim omitted.
+  // switching, and retry lifecycle code.
   maxBytes: 10_000_000,
 });
 

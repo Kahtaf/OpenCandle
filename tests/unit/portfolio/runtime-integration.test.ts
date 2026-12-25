@@ -110,8 +110,12 @@ it("partial valuations never claim a full total or accounting gain", async () =>
 });
 
 it("local and hosted adapters share GBP cross valuation and unavailable contracts", async () => {
-  const { buildHostedMarketQuoteSnapshot, buildHostedUnavailableMarketQuoteSnapshot } =
-    await import("../../../gui/hosted/runtime/hosted-market-data-api.js");
+  const { buildHostedMarketQuoteSnapshot } = await import(
+    "../../../gui/hosted/runtime/hosted-market-data-api.js"
+  );
+  const { buildUnavailableMarketQuoteSnapshot } = await import(
+    "../../../gui/shared/market-quote-snapshot.js"
+  );
   const { buildMarketStateQuoteSnapshot } = await import("../../../gui/server/market-state-api.js");
   const { initDatabase } = await import("../../../src/memory/sqlite.js");
   const { MarketStateService } = await import("../../../src/market-state/service.js");
@@ -161,7 +165,7 @@ it("local and hosted adapters share GBP cross valuation and unavailable contract
     });
     expect(local.portfolioSummary.totalValue).toBeCloseTo(16, 10);
     expect(local.portfolioQuotes[0].fx).toMatchObject({ method: "usd_cross" });
-    const unavailable = buildHostedUnavailableMarketQuoteSnapshot(state, "relay unavailable");
+    const unavailable = buildUnavailableMarketQuoteSnapshot(state, "relay unavailable");
     expect(unavailable.portfolioSummary).toMatchObject({
       status: "unavailable",
       totalValue: null,
