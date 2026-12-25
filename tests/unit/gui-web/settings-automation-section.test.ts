@@ -69,4 +69,11 @@ describe("Settings automation section gating", () => {
     expect(save).toBeTruthy();
     expect(save?.disabled).toBe(true);
   });
+
+  it("tells hosted users automation is on-demand only", async () => {
+    await render("hosted", "writer");
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Nothing runs in the background");
+    expect(text).not.toContain("while OpenCandle is open");
+  });
 });

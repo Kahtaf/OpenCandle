@@ -3022,6 +3022,12 @@ describe("lasting asset-scope and horizon preferences from the router (#374 veri
 
     expect(result.preference_updates).toEqual([]);
   });
+
+  it("asks the router whether a scope or horizon is a lasting preference", () => {
+    const prompt = buildRouterPrompt(BASE_INPUT);
+    expect(prompt).toContain('assetScopeAppliesTo?: "this_request" | "future_requests"');
+    expect(prompt).toContain('timeHorizonAppliesTo?: "this_request" | "future_requests"');
+  });
 });
 
 describe("router split grounding in the user's words (#374 verifier)", () => {

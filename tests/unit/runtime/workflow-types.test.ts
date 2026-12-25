@@ -13,6 +13,8 @@ describe("isValidStepTransition", () => {
     ["running", "failed", true],
     ["running", "skipped", true],
     ["completed", "running", false],
+    ["failed", "running", false],
+    ["skipped", "running", false],
     ["pending", "completed", false],
   ] as const)("%s → %s is %s", (from, to, valid) => {
     expect(isValidStepTransition(from, to)).toBe(valid);
