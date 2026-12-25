@@ -21,11 +21,7 @@ export type PlanningEvidenceType =
   | "provider_gap";
 
 export type PlanningProviderStatus =
-  | "available"
-  | "unavailable"
-  | "credential_required"
-  | "soft_degraded"
-  | "skipped";
+  "available" | "unavailable" | "credential_required" | "soft_degraded" | "skipped";
 
 export interface EvidenceSource {
   toolName?: string;

@@ -24,16 +24,10 @@ export type FinalAnswerField =
   | "confidence_or_caveats";
 
 export type FrameworkFallbackMode =
-  | "not_allowed"
-  | "diagnostic_until_parity"
-  | "active_after_parity";
+  "not_allowed" | "diagnostic_until_parity" | "active_after_parity";
 
 export type ParityMigrationStatus =
-  | "legacy_active"
-  | "observe_only"
-  | "dual_run"
-  | "replacement_active"
-  | "legacy_removed";
+  "legacy_active" | "observe_only" | "dual_run" | "replacement_active" | "legacy_removed";
 
 export interface CommitmentModeContract {
   mode: CommitmentMode;

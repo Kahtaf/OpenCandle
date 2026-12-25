@@ -1,0 +1,1 @@
+The model picker adds Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra and Gemini Helium, and no longer lists GPT-5, GPT-5 mini, GPT-5 nano, GPT-5 Pro, o3 and o3-pro, which Pi has dropped from its catalog.

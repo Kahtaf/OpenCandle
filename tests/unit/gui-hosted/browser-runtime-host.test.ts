@@ -679,7 +679,7 @@ describe("browser runtime host", () => {
     );
     storage.setItem(
       "opencandle.hosted.model-selection.v1",
-      JSON.stringify({ version: 1, provider: "openai", modelId: "gpt-5-mini" }),
+      JSON.stringify({ version: 1, provider: "openai", modelId: "gpt-6.1-terra" }),
     );
     const host = createBrowserRuntimeHost({
       bridgeFrame: {},
@@ -705,6 +705,35 @@ describe("browser runtime host", () => {
     expect(host.getModelSetup()).not.toHaveProperty("currentThinkingLevel");
   });
 
+  it("falls back to the provider default when the saved model has left the Pi catalog", () => {
+    vi.stubGlobal("addEventListener", vi.fn());
+    vi.stubGlobal("removeEventListener", vi.fn());
+    const storage = memoryStorage();
+    storage.setItem(
+      "opencandle.hosted.credentials.v1",
+      JSON.stringify({
+        version: 2,
+        credentials: { openai: { apiKey: "openai-key", storageMode: "persistent" } },
+      }),
+    );
+    // OpenAI shut gpt-5-mini down on 2026-12-11.
+    storage.setItem(
+      "opencandle.hosted.model-selection.v1",
+      JSON.stringify({ version: 1, provider: "openai", modelId: "gpt-5-mini" }),
+    );
+    const host = createBrowserRuntimeHost({
+      bridgeFrame: {},
+      storage,
+      sessionStorage: memoryStorage(),
+      dataStore: {},
+    });
+
+    expect(host.getModelSetup()).toMatchObject({
+      requirement: "ready",
+      currentModel: "openai/gpt-6-luna",
+    });
+  });
+
   it("preserves provider credentials independently while switching Pi models", async () => {
     vi.stubGlobal("addEventListener", vi.fn());
     vi.stubGlobal("removeEventListener", vi.fn());
@@ -723,7 +752,7 @@ describe("browser runtime host", () => {
     await host.handleCommand({
       type: "model.setup.save_api_key",
       provider: "openai",
-      modelId: "gpt-5-mini",
+      modelId: "gpt-6.1-terra",
       apiKey: "openai-key",
       storageMode: "persistent",
     });
@@ -737,7 +766,7 @@ describe("browser runtime host", () => {
     await host.handleCommand({
       type: "model.setup.select_model",
       provider: "openai",
-      modelId: "gpt-5-mini",
+      modelId: "gpt-6.1-terra",
     });
 
     const stored = JSON.parse(storage.getItem("opencandle.hosted.credentials.v1"));
@@ -748,11 +777,11 @@ describe("browser runtime host", () => {
         anthropic: { apiKey: "anthropic-key" },
       },
     });
-    expect(host.getModelSetup()).toMatchObject({ currentModel: "openai/gpt-5-mini" });
+    expect(host.getModelSetup()).toMatchObject({ currentModel: "openai/gpt-6.1-terra" });
     expect(host.request).toHaveBeenLastCalledWith("gui", {
       action: "configure_model",
       provider: "openai",
-      modelId: "gpt-5-mini",
+      modelId: "gpt-6.1-terra",
       apiKey: "openai-key",
     });
   });
@@ -781,7 +810,7 @@ describe("browser runtime host", () => {
     await host.handleCommand({
       type: "model.setup.save_api_key",
       provider: "openai",
-      modelId: "gpt-5-mini",
+      modelId: "gpt-6.1-terra",
       apiKey: "openai-key",
       storageMode: "session",
     });
@@ -807,7 +836,7 @@ describe("browser runtime host", () => {
     );
     storage.setItem(
       "opencandle.hosted.model-selection.v1",
-      JSON.stringify({ version: 1, provider: "openai", modelId: "gpt-5-mini" }),
+      JSON.stringify({ version: 1, provider: "openai", modelId: "gpt-6.1-terra" }),
     );
     const host = createBrowserRuntimeHost({
       bridgeFrame: {},
@@ -828,10 +857,10 @@ describe("browser runtime host", () => {
       }),
     ).rejects.toThrow("active");
 
-    expect(host.getModelSetup()).toMatchObject({ currentModel: "openai/gpt-5-mini" });
+    expect(host.getModelSetup()).toMatchObject({ currentModel: "openai/gpt-6.1-terra" });
     expect(JSON.parse(storage.getItem("opencandle.hosted.model-selection.v1"))).toMatchObject({
       provider: "openai",
-      modelId: "gpt-5-mini",
+      modelId: "gpt-6.1-terra",
     });
   });
 
@@ -923,7 +952,7 @@ describe("browser runtime host", () => {
       host.handleCommand({
         type: "model.setup.save_api_key",
         provider: "openai",
-        modelId: "gpt-5-mini",
+        modelId: "gpt-6.1-terra",
         apiKey: "unverified-model-key",
       }),
     ).rejects.toThrow("could not be verified");

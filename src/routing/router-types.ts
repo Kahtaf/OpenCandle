@@ -3,12 +3,7 @@ import type { CostBasisSource, ExtractedEntities, SlotSource, WorkflowType } fro
 export type RouterRouteKind = "workflow_dispatch" | "agent_task" | "clarification" | "pass_through";
 
 export type ToolBundleName =
-  | "core_market"
-  | "options"
-  | "macro"
-  | "sentiment"
-  | "sec"
-  | "clarification";
+  "core_market" | "options" | "macro" | "sentiment" | "sec" | "clarification";
 
 export type RouterConfidence = "high" | "medium" | "low";
 

@@ -44,10 +44,7 @@ export const TOOL_BUNDLE_TOOLS: Record<ToolBundleName, readonly string[]> = {
 };
 
 export type PromptPlaybookId =
-  | "workflow_dispatch"
-  | "agent_task"
-  | "clarification"
-  | "pass_through";
+  "workflow_dispatch" | "agent_task" | "clarification" | "pass_through";
 
 interface RouteCapability {
   routeKind: RouterRouteKind;

@@ -27,12 +27,7 @@ export type TaskFamily =
   | "general_fallback";
 
 export type CommitmentMode =
-  | "decision"
-  | "compare_tradeoffs"
-  | "framework"
-  | "construct"
-  | "update_state"
-  | "clarify";
+  "decision" | "compare_tradeoffs" | "framework" | "construct" | "update_state" | "clarify";
 
 export type PolicyCardId =
   | "single_asset_decision"
