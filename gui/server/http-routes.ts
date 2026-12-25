@@ -1422,7 +1422,7 @@ function buildSnapshotPayload(sessionManager: SessionManager): Record<string, un
   const entries = sessionManager.getEntries();
   return {
     sessionId,
-    state: projectDashboard(entries, sessionId, getSavedMarketStateSymbols()),
+    state: projectDashboard(entries, getSavedMarketStateSymbols()),
     entries,
     events: sessionEntriesToChatEvents(entries, {
       sessionId,
@@ -1484,7 +1484,7 @@ export async function buildSessionBootstrapPayload(
       activeRun: options.runRegistry?.activeActionId(sessionId)
         ? { actionId: options.runRegistry.activeActionId(sessionId) }
         : null,
-      state: projectDashboard(entries, sessionId, getSavedMarketStateSymbols()),
+      state: projectDashboard(entries, getSavedMarketStateSymbols()),
       ...(sessionModelUnavailable ? { sessionModelUnavailable } : { sessionModel }),
       entries,
       events: sessionEntriesToChatEvents(entries, {
