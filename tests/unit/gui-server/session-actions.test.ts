@@ -134,20 +134,13 @@ describe("GUI session actions", () => {
       sessionDir: "/tmp/sessions",
       getSession: () => ({ prompt: vi.fn() }) as unknown as AgentSession,
       getSessionManager: () => ({ getEntries: () => [] }) as unknown as SessionManager,
-      getModelSetupState: () => ({
-        requirement: "ready",
-        providers: [],
-        availableModels: [],
-      }),
       askUserBridge: { answer: () => true, cancel: () => true },
       runtime: {
         newSession: async () => ({ cancelled: false }),
-        switchSession: async () => ({ cancelled: false }),
       },
       sendBoot: vi.fn(),
       broadcastState: vi.fn(),
       broadcastSessions: vi.fn(),
-      now: () => 123,
     });
 
     // Chat prompts must go through the session-addressed chat-run API
@@ -168,15 +161,9 @@ describe("GUI session actions", () => {
       sessionDir: "/tmp/sessions",
       getSession: () => ({}) as AgentSession,
       getSessionManager: () => sessionManager,
-      getModelSetupState: () => ({
-        requirement: "ready",
-        providers: [],
-        availableModels: [],
-      }),
       askUserBridge: { answer: () => true, cancel: () => true },
       runtime: {
         newSession: async () => ({ cancelled: false }),
-        switchSession: async () => ({ cancelled: false }),
       },
       sendBoot: vi.fn(),
       broadcastState: vi.fn(),
@@ -199,15 +186,9 @@ describe("GUI session actions", () => {
       sessionDir: "/tmp/sessions",
       getSession: () => ({}) as AgentSession,
       getSessionManager: () => sessionManager,
-      getModelSetupState: () => ({
-        requirement: "ready",
-        providers: [],
-        availableModels: [],
-      }),
       askUserBridge: { answer, cancel: () => true },
       runtime: {
         newSession: async () => ({ cancelled: false }),
-        switchSession: async () => ({ cancelled: false }),
       },
       sendBoot: vi.fn(),
       broadcastState: vi.fn(),
@@ -240,15 +221,9 @@ describe("GUI session actions", () => {
       sessionDir: "/tmp/sessions",
       getSession: () => ({}) as AgentSession,
       getSessionManager: () => sessionManager,
-      getModelSetupState: () => ({
-        requirement: "ready",
-        providers: [],
-        availableModels: [],
-      }),
       askUserBridge: { answer, cancel: () => true },
       runtime: {
         newSession: async () => ({ cancelled: false }),
-        switchSession: async () => ({ cancelled: false }),
       },
       sendBoot: vi.fn(),
       broadcastState: vi.fn(),
@@ -277,15 +252,9 @@ describe("GUI session actions", () => {
         sessionDir,
         getSession: () => ({}) as AgentSession,
         getSessionManager: () => currentManager,
-        getModelSetupState: () => ({
-          requirement: "ready",
-          providers: [],
-          availableModels: [],
-        }),
         askUserBridge: { answer, cancel: vi.fn() },
         runtime: {
           newSession: async () => ({ cancelled: false }),
-          switchSession: async () => ({ cancelled: false }),
         },
         sendBoot: vi.fn(),
         broadcastState: vi.fn(),
@@ -340,15 +309,9 @@ describe("GUI session actions", () => {
         sessionDir,
         getSession: () => ({}) as AgentSession,
         getSessionManager: () => currentManager,
-        getModelSetupState: () => ({
-          requirement: "ready",
-          providers: [],
-          availableModels: [],
-        }),
         askUserBridge: { answer: vi.fn(), cancel: vi.fn() },
         runtime: {
           newSession: async () => ({ cancelled: false }),
-          switchSession: async () => ({ cancelled: false }),
         },
         sendBoot: vi.fn(),
         broadcastState: vi.fn(),
@@ -417,15 +380,9 @@ describe("GUI session actions", () => {
         sessionDir,
         getSession: () => ({}) as AgentSession,
         getSessionManager: () => currentManager,
-        getModelSetupState: () => ({
-          requirement: "ready",
-          providers: [],
-          availableModels: [],
-        }),
         askUserBridge: { answer: vi.fn(), cancel: vi.fn() },
         runtime: {
           newSession: async () => ({ cancelled: false }),
-          switchSession: async () => ({ cancelled: false }),
         },
         sendBoot: vi.fn(),
         broadcastState: vi.fn(),
@@ -482,15 +439,9 @@ describe("GUI session actions", () => {
         sessionDir,
         getSession: () => ({}) as AgentSession,
         getSessionManager: () => currentManager,
-        getModelSetupState: () => ({
-          requirement: "ready",
-          providers: [],
-          availableModels: [],
-        }),
         askUserBridge: { answer, cancel: vi.fn() },
         runtime: {
           newSession: async () => ({ cancelled: false }),
-          switchSession: async () => ({ cancelled: false }),
         },
         sendBoot: vi.fn(),
         broadcastState: vi.fn(),
@@ -627,19 +578,6 @@ describe("GUI session actions", () => {
       "Session already has an active run",
     );
     expect(newSession).not.toHaveBeenCalled();
-  });
-
-  it("rejects opening another session while the current session has an active run", async () => {
-    const session = {} as AgentSession;
-    const state = createSessionCancellationState();
-    startSessionRun(state);
-    attachSessionCancellationState(session, state);
-    const { controller, switchSession } = makeController({ session });
-
-    await expect(controller.handleOpenSession("/tmp/sessions/other.jsonl")).rejects.toThrow(
-      "Session already has an active run",
-    );
-    expect(switchSession).not.toHaveBeenCalled();
   });
 
   it("rejects deleting the current session while it has an active run without deleting the file", async () => {
@@ -871,11 +809,9 @@ function makeWriterController(options: {
     sessionDir: options.sessionDir,
     getSession: () => ({}) as AgentSession,
     getSessionManager: () => options.currentManager,
-    getModelSetupState: () => ({ requirement: "ready", providers: [], availableModels: [] }),
     askUserBridge: options.askUserBridge,
     runtime: {
       newSession: async () => ({ cancelled: false }),
-      switchSession: async () => ({ cancelled: false }),
     },
     sendBoot: vi.fn(),
     broadcastState: vi.fn(),
@@ -889,7 +825,6 @@ function makeController(
     session?: AgentSession;
     sessionManager?: SessionManager;
     newSession?: () => Promise<{ cancelled: boolean }>;
-    switchSession?: (path: string) => Promise<{ cancelled: boolean }>;
     cwd?: string;
     sessionDir?: string;
     detachedSessions?: DetachedSessionRegistry;
@@ -897,7 +832,6 @@ function makeController(
   } = {},
 ) {
   const newSession = vi.fn(options.newSession ?? (async () => ({ cancelled: false })));
-  const switchSession = vi.fn(options.switchSession ?? (async () => ({ cancelled: false })));
   const controller = createSessionActionsController({
     role: "writer",
     cwd: options.cwd ?? "/tmp",
@@ -906,16 +840,15 @@ function makeController(
     getSessionManager: () =>
       options.sessionManager ??
       ({ getEntries: () => [], getSessionFile: () => null } as unknown as SessionManager),
-    getModelSetupState: () => ({ requirement: "ready", providers: [], availableModels: [] }),
     askUserBridge: { answer: () => true, cancel: () => true },
-    runtime: { newSession, switchSession },
+    runtime: { newSession },
     sendBoot: vi.fn(),
     broadcastState: vi.fn(),
     broadcastSessions: vi.fn(),
     detachedSessions: options.detachedSessions,
     hasActiveRun: options.hasActiveRun,
   });
-  return { controller, newSession, switchSession };
+  return { controller, newSession };
 }
 
 function assistantMessage(text: string) {

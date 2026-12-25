@@ -246,7 +246,6 @@
       },
       "files": {
         "gui/server/automation-heartbeat.ts": [29, 30, 8, 9, 17, 21, 32, 34],
-        "gui/server/background-quotes.ts": [25, 30, 7, 10, 17, 23, 28, 35],
         "gui/server/chat-event-adapter.ts": [226, 235, 26, 27, 187, 235, 238, 256],
         "gui/server/durable-session-persist.ts": [13, 19, 2, 2, 7, 8, 17, 23],
         "gui/server/gui-session-manager.ts": [18, 18, 4, 4, 11, 11, 20, 20],

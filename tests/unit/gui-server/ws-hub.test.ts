@@ -10,7 +10,6 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BackgroundQuoteRefreshes } from "../../../gui/server/background-quotes.js";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { ModelSetupController } from "../../../gui/server/model-setup.js";
@@ -35,9 +34,8 @@ describe("GUI WS hub", () => {
     await rm(sessionDir, { recursive: true, force: true });
   });
 
-  it("tracks clients, sends boot payloads, and updates client count on close", async () => {
+  it("sends boot payloads and stops broadcasting to a closed client", async () => {
     const client = createFakeClient();
-    const onClientCountChanged = vi.fn();
     const hub = createWsHub({
       ...baseHubOptions(),
       lock: {
@@ -46,14 +44,11 @@ describe("GUI WS hub", () => {
         coordinatorEndpoint: "http://127.0.0.1:25000",
         coordinatorSecret: "owner-secret",
       },
-      onClientCountChanged,
       acceptWebSocketFn: () => client,
     });
 
     hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
 
-    expect(hub.getClientCount()).toBe(1);
-    expect(onClientCountChanged).toHaveBeenCalledTimes(1);
     expect(client.messages[0]).toMatchObject({
       type: "boot",
       role: "writer",
@@ -65,7 +60,6 @@ describe("GUI WS hub", () => {
       },
       sessionId: "session-1",
       modelSetup: { requirement: "ready" },
-      lock: { role: "writer", processKind: "gui", coordinatorEndpoint: "http://127.0.0.1:25000" },
     });
     expect(JSON.stringify(client.messages[0])).not.toContain("owner-secret");
     expect(client.messages[1]).toMatchObject({
@@ -77,10 +71,11 @@ describe("GUI WS hub", () => {
       expect(client.messages.some((message) => asRecord(message).type === "sessions")).toBe(true),
     );
 
+    const received = client.messages.length;
     client.closeHandlers[0]?.();
+    hub.broadcastState();
 
-    expect(hub.getClientCount()).toBe(0);
-    expect(onClientCountChanged).toHaveBeenCalledTimes(2);
+    expect(client.messages).toHaveLength(received);
   });
 
   it("rejects untrusted websocket upgrades before accepting the client", () => {
@@ -96,13 +91,11 @@ describe("GUI WS hub", () => {
 
     expect(acceptWebSocketFn).not.toHaveBeenCalled();
     expect(socket.destroy).toHaveBeenCalledOnce();
-    expect(hub.getClientCount()).toBe(0);
   });
 
   it("closes one client whose boot payload fails to build instead of throwing out of the upgrade (#407)", () => {
     const client = createFakeClient();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const onClientCountChanged = vi.fn();
     const hub = createWsHub({
       ...baseHubOptions(),
       getSessionManager: () =>
@@ -113,7 +106,6 @@ describe("GUI WS hub", () => {
             throw new Error("session file could not be read");
           },
         }) as unknown as SessionManager,
-      onClientCountChanged,
       acceptWebSocketFn: () => client,
     });
 
@@ -125,7 +117,8 @@ describe("GUI WS hub", () => {
     ).not.toThrow();
 
     expect(client.close).toHaveBeenCalledOnce();
-    expect(hub.getClientCount()).toBe(0);
+    hub.broadcast({ type: "sessions" });
+    expect(client.messages).toEqual([]);
     expect(log).toHaveBeenCalledWith(
       expect.stringContaining("event=ws_boot_failed"),
       expect.any(Error),
@@ -142,7 +135,7 @@ describe("GUI WS hub", () => {
     });
 
     hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
-    client.messageHandlers[0]?.({ type: "tool.enabled", toolName: "get_stock_quote" });
+    client.messageHandlers[0]?.({ type: "preferences.delete" });
 
     await vi.waitFor(() =>
       expect(client.messages).toContainEqual({
@@ -162,8 +155,7 @@ describe("GUI WS hub", () => {
 
     hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
     client.messageHandlers[0]?.({
-      type: "tool.enabled",
-      toolName: "get_stock_quote",
+      type: "preferences.delete",
       actionId: "model-setup-save-api-key-123",
     });
 
@@ -267,6 +259,53 @@ describe("GUI WS hub", () => {
         coordination: { sessionId: "session-1", status: "syncing", ownerKind: "tui" },
       });
       expect(JSON.stringify(snapshot)).not.toContain("owner-secret");
+    }
+  });
+
+  it("re-sends session ownership every 30 seconds while a browser is connected", () => {
+    vi.useFakeTimers();
+    try {
+      const client = createFakeClient();
+      let sessionManager = baseHubOptions().getSessionManager();
+      const hub = createWsHub({
+        ...baseHubOptions(),
+        getSessionManager: () => sessionManager,
+        acceptWebSocketFn: () => client,
+      });
+      const snapshots = () =>
+        client.messages.filter((message) => asRecord(message).type === "state.snapshot").length;
+      vi.advanceTimersByTime(60_000);
+      hub.handleUpgrade(
+        { url: "/ws" } as IncomingMessage,
+        { destroy: vi.fn() } as unknown as Duplex,
+      );
+      expect(snapshots()).toBe(1);
+
+      vi.advanceTimersByTime(30_000);
+      expect(snapshots()).toBe(2);
+      expect(client.messages.at(-1)).toMatchObject({ coordination: { status: "ready" } });
+
+      // A snapshot that cannot be built is skipped; the next one still goes out.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const readable = sessionManager;
+      sessionManager = {
+        ...readable,
+        getEntries: () => {
+          throw new Error("session file could not be read");
+        },
+      } as unknown as SessionManager;
+      vi.advanceTimersByTime(30_000);
+      expect(snapshots()).toBe(2);
+      expect(warn).toHaveBeenCalledOnce();
+      warn.mockRestore();
+      sessionManager = readable;
+      vi.advanceTimersByTime(30_000);
+      expect(snapshots()).toBe(3);
+
+      client.closeHandlers[0]?.();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
@@ -656,7 +695,6 @@ describe("GUI WS hub", () => {
           getSessionName: () => "Macro session",
           getEntries: () => [],
         }) as unknown as SessionManager,
-      backgroundQuoteRefreshes: new BackgroundQuoteRefreshes(),
       askUserBridge: { getPrompts: () => [] },
       modelSetupController: {
         buildCurrentModelSetupState: () => ({
@@ -667,7 +705,6 @@ describe("GUI WS hub", () => {
       } as ModelSetupController,
       toolInvokeController: {} as ToolInvokeController,
       sessionActionsController: {} as SessionActionsController,
-      onClientCountChanged: vi.fn(),
     };
   }
 });

@@ -166,7 +166,6 @@ describe("session new HTTP route", () => {
 function fakeWsHub(broadcastState: ReturnType<typeof vi.fn>): WsHub {
   return {
     handleUpgrade: vi.fn(),
-    getClientCount: () => 0,
     closeClients: vi.fn(),
     sendBoot: vi.fn(),
     buildBootstrapPayload: async () => ({}),
@@ -201,7 +200,6 @@ function fakeSessionActionsController(
     handleAskUserAnswer: async () => {},
     handleAskUserCancel: async () => {},
     handleNewSession,
-    handleOpenSession: async () => {},
     handleRenameSession: async () => {},
     handleDeleteSession: async () => {},
   };

@@ -324,7 +324,6 @@ describe("model setup HTTP responses", () => {
 function fakeWsHub(): WsHub {
   return {
     handleUpgrade: vi.fn(),
-    getClientCount: () => 0,
     closeClients: vi.fn(),
     sendBoot: vi.fn(),
     buildBootstrapPayload: mocks.buildBootstrapPayload,
@@ -357,7 +356,6 @@ function fakeSessionActionsController(): SessionActionsController {
     handleAskUserAnswer: async () => {},
     handleAskUserCancel: async () => {},
     handleNewSession: mocks.handleNewSession,
-    handleOpenSession: async () => {},
     handleRenameSession: async () => {},
     handleDeleteSession: async () => {},
   };

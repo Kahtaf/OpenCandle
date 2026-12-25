@@ -10,21 +10,6 @@ describe("GUI server route guards", () => {
   // route-level authorization coverage in market-indices-route.test.ts,
   // instrument-history-route.test.ts, and instrument-overview-route.test.ts.
 
-  it("returns 410 for the legacy active-session chat run route", () => {
-    const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const routeStart = source.indexOf('url.pathname === "/api/chat/run"');
-    const routeEnd = source.indexOf(
-      'url.pathname === "/api/local-coordinator/chat-run"',
-      routeStart,
-    );
-    const routeBlock = source.slice(routeStart, routeEnd);
-
-    expect(routeBlock).toContain('allowTrustedGuiRequest(req, res, "Chat run API", options)');
-    expect(routeBlock).toContain("writeJson(");
-    expect(routeBlock).toContain("410");
-    expect(routeBlock).not.toContain("handleSseChatRun");
-  });
-
   it("requires trusted GUI requests before session-addressed bootstrap", () => {
     const routeBlock = routeBlockBefore(
       'sessionIdFromRoute(url.pathname, "bootstrap")',
@@ -166,17 +151,10 @@ describe("GUI server route guards", () => {
 
   it("keeps mutation routes from resolving the active session implicitly", () => {
     const source = readFileSync(resolve("gui/server/http-routes.ts"), "utf-8");
-    const legacyStart = source.indexOf('url.pathname === "/api/chat/run"');
-    const legacyEnd = source.indexOf(
-      'url.pathname === "/api/local-coordinator/chat-run"',
-      legacyStart,
-    );
-    const legacyRoute = source.slice(legacyStart, legacyEnd);
     const coordinatorStart = source.indexOf('url.pathname === "/api/local-coordinator/chat-run"');
     const coordinatorEnd = source.indexOf("serveStaticAsset", coordinatorStart);
     const mutationRoutes = source.slice(coordinatorStart, coordinatorEnd);
 
-    expect(legacyRoute).not.toContain("handleSseChatRun");
     expect(mutationRoutes).not.toContain("requestedSessionId ? await resolveSessionManagerById");
     expect(mutationRoutes).not.toContain("sessionId || safeSessionId");
     expect(mutationRoutes).not.toContain("sessionId || getSessionManager");
@@ -291,7 +269,6 @@ describe("GUI server route guards", () => {
     expect(sseBlock).toContain('appendCustomMessageEntry("opencandle-model-setup"');
     const wsSource = readFileSync(resolve("gui/server/ws-hub.ts"), "utf-8");
     expect(wsSource).not.toContain("handlePrompt");
-    expect(wsSource).toContain("Legacy active-session chat prompts are no longer supported");
   });
 
   it("persists slash-command input before the local GUI dispatches a workflow", () => {
@@ -456,7 +433,7 @@ describe("GUI server route guards", () => {
     const heartbeatStart = source.indexOf("const heartbeat = setInterval", syncStart);
     const heartbeatBlock = source.slice(
       heartbeatStart,
-      source.indexOf("const backgroundQuoteRefreshes", heartbeatStart),
+      source.indexOf("const localSessionCoordinator", heartbeatStart),
     );
     const syncBlock = source.slice(syncStart, heartbeatStart);
 

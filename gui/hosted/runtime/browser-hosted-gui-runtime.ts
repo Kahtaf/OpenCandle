@@ -807,7 +807,7 @@ export class BrowserHostedGuiRuntime {
           );
         }
         assertValidToolArguments(tool.parameters, args);
-        const result = await invokeToolFromUi(manager, tool, args, "ui", { recordTranscript });
+        const result = await invokeToolFromUi(manager, tool, args, { recordTranscript });
         const response = { result };
         cached.result = response;
         cached.persistencePending = true;

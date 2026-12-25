@@ -437,19 +437,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       return;
     }
 
-    if (url.pathname === "/api/chat/run" && req.method === "POST") {
-      if (!allowTrustedGuiRequest(req, res, "Chat run API", options)) return;
-      writeJson(
-        res,
-        {
-          error: "Legacy active-session chat runs are no longer supported.",
-          code: "legacy_route_removed",
-        },
-        410,
-      );
-      return;
-    }
-
     if (url.pathname === "/api/local-coordinator/chat-run" && req.method === "POST") {
       if (!allowLocalCoordinatorRequest(req, res, options)) return;
       const body = asRecord(await readJsonBody(req));

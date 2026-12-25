@@ -7,7 +7,6 @@ import type {
   SessionActionEnvelope,
   SessionActionSource,
 } from "./local-session-coordinator.js";
-import type { ModelSetupState } from "./model-setup.js";
 import { type PromptObservation, selectReplayPrompt } from "./prompt-observation.js";
 import {
   settleIdleGraceMsForPrompt,
@@ -29,7 +28,6 @@ interface AskUserBridge {
 
 interface SessionActionsRuntime {
   newSession(): Promise<{ cancelled: boolean }>;
-  switchSession(path: string): Promise<{ cancelled: boolean }>;
 }
 
 interface SessionActionClient {
@@ -40,7 +38,6 @@ export interface SessionActionsController {
   handleAskUserAnswer(id: string, value: unknown, action?: SessionActionMeta): Promise<void>;
   handleAskUserCancel(id: string, action?: SessionActionMeta): Promise<void>;
   handleNewSession(options?: NewSessionOptions): Promise<NewSessionResult | undefined>;
-  handleOpenSession(path: string): Promise<void>;
   handleRenameSession(path: string, name: string): Promise<void>;
   handleDeleteSession(client: SessionActionClient, path: string): Promise<void>;
 }
@@ -51,7 +48,6 @@ export interface SessionActionsControllerOptions {
   sessionDir: string;
   getSession: () => AgentSession;
   getSessionManager: () => SessionManager;
-  getModelSetupState: () => ModelSetupState;
   askUserBridge: AskUserBridge;
   runtime: SessionActionsRuntime;
   sendBoot: (client: SessionActionClient) => void;
@@ -61,7 +57,6 @@ export interface SessionActionsControllerOptions {
   detachedSessions?: DetachedSessionRegistry;
   /** True while this process has a chat run admitted for the session. */
   hasActiveRun?: (sessionId: string) => boolean;
-  now?: () => number;
 }
 
 export interface NewSessionOptions {
@@ -91,7 +86,7 @@ export interface SessionActionMeta {
 }
 
 /**
- * Raised when a destructive session switch (new/open/delete-current) is asked
+ * Raised when a destructive session switch (new/delete-current) is asked
  * for while the current session still has an active GUI run. Passive
  * navigation (e.g. re-entering the home screen) must not implicitly abort a
  * live run; the caller retries after the run settles.
@@ -186,16 +181,6 @@ export function createSessionActionsController({
     return {};
   }
 
-  async function handleOpenSession(path: string): Promise<void> {
-    ensureWriter();
-    assertCurrentSessionIdle();
-    const sessions = await SessionManager.list(cwd, sessionDir);
-    const match = sessions.find((candidate) => candidate.path === path);
-    if (!match) throw new Error("Unknown saved session");
-    const result = await runtime.switchSession(match.path);
-    if (result.cancelled) throw new Error("Session switch cancelled");
-  }
-
   async function handleRenameSession(path: string, name: string): Promise<void> {
     ensureWriter();
     const nextName = name.trim();
@@ -237,7 +222,6 @@ export function createSessionActionsController({
     handleAskUserAnswer,
     handleAskUserCancel,
     handleNewSession,
-    handleOpenSession,
     handleRenameSession,
     handleDeleteSession,
   };

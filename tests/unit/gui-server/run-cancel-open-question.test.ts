@@ -186,7 +186,6 @@ describe("chat-run Stop while an ask_user question is open", () => {
   function fakeWsHub(): WsHub {
     return {
       handleUpgrade: vi.fn(),
-      getClientCount: () => 0,
       closeClients: vi.fn(),
       sendBoot: vi.fn(),
       buildBootstrapPayload: async () => ({}),
@@ -219,7 +218,6 @@ describe("chat-run Stop while an ask_user question is open", () => {
       handleAskUserAnswer: async () => {},
       handleAskUserCancel: async () => {},
       handleNewSession: async () => {},
-      handleOpenSession: async () => {},
       handleRenameSession: async () => {},
       handleDeleteSession: async () => {},
     };

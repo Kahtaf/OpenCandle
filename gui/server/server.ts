@@ -19,11 +19,6 @@ import {
   createLocalAutomationHeartbeat,
   normalizeAutomationHeartbeatMs,
 } from "./automation-heartbeat.js";
-import {
-  type BackgroundQuotePoller,
-  BackgroundQuoteRefreshes,
-  createBackgroundQuotePoller,
-} from "./background-quotes.js";
 import { createDetachedSessionRegistry } from "./gui-session-manager.js";
 import { createHttpRequestHandler, resolveSessionManagerById } from "./http-routes.js";
 import { createToolInvokeController } from "./invoke-tool.js";
@@ -80,7 +75,6 @@ const lockResult = await acquireWriterLock(initialWriterLockScope, "gui", {
 let activeWriterLockScope = initialWriterLockScope;
 let currentWriterLockLost = false;
 let wsHub: WsHub;
-let quotePoller: BackgroundQuotePoller;
 const askUserBridge = createAskUserBridge({
   broadcast: (message) => wsHub.broadcast(message),
   getSessionId: () => sessionManager.getSessionId(),
@@ -126,18 +120,11 @@ const heartbeat = setInterval(() => {
     clearInterval(heartbeat);
   }
 }, 5000);
-const backgroundQuoteRefreshes = new BackgroundQuoteRefreshes();
 const localSessionCoordinator = createLocalSessionCoordinator();
 const quoteSnapshotStore = new QuoteSnapshotStore(() => buildMarketStateQuoteSnapshot());
 const indicesSnapshotStore = new MarketIndicesSnapshotStore(() =>
   buildMarketIndicesSnapshot({ fetchQuote: fetchQuoteSnapshot }),
 );
-quotePoller = createBackgroundQuotePoller({
-  getClientCount: () => wsHub.getClientCount(),
-  getSessionManager: () => sessionManager,
-  refreshes: backgroundQuoteRefreshes,
-  broadcastState: () => wsHub.broadcastState(),
-});
 const localAutomationHeartbeat = createLocalAutomationHeartbeat({
   role: lockResult.role,
   getSessionId: () => sessionManager.getSessionId(),
@@ -200,7 +187,6 @@ const sessionActionsController = createSessionActionsController({
   sessionDir,
   getSession: () => session,
   getSessionManager: () => sessionManager,
-  getModelSetupState: () => modelSetupController.buildCurrentModelSetupState(),
   askUserBridge,
   runtime,
   sendBoot: (client) => wsHub.sendBoot(client),
@@ -218,12 +204,10 @@ wsHub = createWsHub({
   sessionDir,
   getSession: () => session,
   getSessionManager: () => sessionManager,
-  backgroundQuoteRefreshes,
   askUserBridge,
   modelSetupController,
   toolInvokeController,
   sessionActionsController,
-  onClientCountChanged: () => quotePoller.updatePoller(),
   isTrustedRequest: (req) =>
     isTrustedPrivateApiRequest(req.headers, privateApiSessionToken, req.socket.remoteAddress, {
       allowRemote: allowRemotePrivateApi,
@@ -310,7 +294,6 @@ const shutdown = createGracefulShutdown({
   server,
   cleanup: async () => {
     clearInterval(heartbeat);
-    quotePoller.stop();
     localAutomationHeartbeat.stop();
     wsHub.closeClients();
     unsubscribeSession();

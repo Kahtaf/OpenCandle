@@ -1,5 +1,5 @@
 import { getOpenCandleToolDefinitions } from "../../src/index.js";
-import { getAllDefaults, setDefault } from "../../src/memory/tool-defaults.js";
+import { getAllDefaults } from "../../src/memory/tool-defaults.js";
 import {
   getCredential,
   isApiKeyProvider,
@@ -110,8 +110,4 @@ function serializeProvider(provider: ProviderDescriptor, onboardingState: Onboar
 
   const exhaustive: never = provider;
   return exhaustive;
-}
-
-export function setToolEnabled(toolName: string, enabled: boolean): void {
-  setDefault(toolName, "__enabled", enabled);
 }

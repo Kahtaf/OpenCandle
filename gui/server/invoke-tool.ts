@@ -155,7 +155,7 @@ export function createToolInvokeController({
       };
       let result: InvokeToolResult;
       try {
-        result = await invokeTool(runSessionManager, tool, args, "ui", {
+        result = await invokeTool(runSessionManager, tool, args, {
           askUserHandler:
             runSessionId && askUserHandlerForSessionId
               ? askUserHandlerForSessionId(runSessionId)
@@ -348,7 +348,6 @@ export async function invokeToolFromUi(
   sessionManager: SessionManager,
   tool: AgentTool<TSchema, unknown>,
   args: Record<string, unknown>,
-  source: "ui" | "background" = "ui",
   options: {
     askUserHandler?: AskUserHandler;
     recordTranscript?: boolean;
@@ -359,10 +358,9 @@ export async function invokeToolFromUi(
     sessionManager,
     wrapWithDefaults(tool, getDefaults(tool.name)),
     args,
-    source,
     {
       ...options,
-      toolResultDetails: (result) => stateChangeDetails(tool.name, args, result.details, source),
+      toolResultDetails: (result) => stateChangeDetails(tool.name, args, result.details),
     },
   );
 }
@@ -371,7 +369,6 @@ function stateChangeDetails(
   toolName: string,
   args: Record<string, unknown>,
   value: unknown,
-  source: "ui" | "background",
 ): { stateChange: Record<string, unknown> } | Record<string, never> {
   const mapping = marketStateToolMapping(toolName, args);
   if (mapping == null) return {};
@@ -379,7 +376,7 @@ function stateChangeDetails(
   const valueRecord = asRecord(value);
   return {
     stateChange: {
-      source,
+      source: "ui",
       domain: mapping.domain,
       action: typeof args.action === "string" ? args.action : "invoke",
       targetType: mapping.targetType,
