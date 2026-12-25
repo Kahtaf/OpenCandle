@@ -117,7 +117,13 @@ function explanationLine(rule, enabled, tone, nowMs, currency = null) {
 
 function rowTone(rule, enabled, event) {
   if (!enabled) return "paused";
-  if (event?.status === "unavailable" || rule.lastConditionState === "unavailable")
+  // A failed check stamps its event and the rule with the same time. A later
+  // check that succeeds without firing moves only the rule's time.
+  if (
+    event?.status === "unavailable" &&
+    rule.lastCheckedAt &&
+    compareIso(event.triggeredAt, rule.lastCheckedAt) >= 0
+  )
     return "degraded";
   return "armed";
 }
