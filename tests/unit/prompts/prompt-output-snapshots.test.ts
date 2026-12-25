@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PromptContextBuilder } from "../../../src/prompts/context-builder.js";
-import { getPolicyCard, type POLICY_CARD_IDS } from "../../../src/prompts/policy-cards.js";
 import {
   buildAssumptionsBlockFromRouter,
   buildCompareAssetsPrompt,
@@ -101,27 +100,23 @@ function compareResolution(
   return { resolved, sources, defaultsUsed: [], missingRequired: [] };
 }
 
-function planning(policyCardId: (typeof POLICY_CARD_IDS)[number]): PlanningEnvelope {
-  const card = getPolicyCard(policyCardId);
-  return {
-    version: "planning-v1",
-    taskFamily: card.taskFamily,
-    commitmentMode: "framework",
-    policyCardId,
-    evidencePlanId: "placeholder_general_fallback",
-    answerContractId: "general_fallback",
-    structuredCheckIds: ["required_evidence_present"],
-    capabilityGapIds: card.capabilityGapIds,
-    behaviorMode: "replacement_active",
-    workspacePlaceholderIds: [],
-    artifactPlaceholderIds: [],
-    diagnostics: [],
-  };
-}
+const ASSET_COMPARE_PLANNING: PlanningEnvelope = {
+  version: "planning-v1",
+  taskFamily: "asset_compare",
+  commitmentMode: "framework",
+  policyCardId: "asset_compare",
+  evidencePlanId: "placeholder_general_fallback",
+  answerContractId: "general_fallback",
+  structuredCheckIds: ["required_evidence_present"],
+  capabilityGapIds: ["etf_holdings_overlap"],
+  behaviorMode: "replacement_active",
+  workspacePlaceholderIds: [],
+  artifactPlaceholderIds: [],
+  diagnostics: [],
+};
 
 function turnContext(overrides: Partial<ResolvedTurnContext>): ResolvedTurnContext {
   return {
-    userInput: "analyze AAPL",
     priorTurns: [],
     routeKind: "agent_task",
     workflow: "general_finance_qa",
@@ -152,13 +147,10 @@ describe("prompt output snapshots", () => {
         { symbols: "user", timeHorizon: "default", metrics: "user" },
         ["provider-backed holdings overlap required"],
       ),
-      assumptionsFromRouter: buildAssumptionsBlockFromRouter(
-        {
-          budget: { value: 10_000, source: "user" },
-          riskProfile: { value: "balanced", source: "default" },
-        },
-        ["max single position 20%"],
-      ),
+      assumptionsFromRouter: buildAssumptionsBlockFromRouter({
+        budget: { value: 10_000, source: "user" },
+        riskProfile: { value: "balanced", source: "default" },
+      }),
       portfolioEtf: buildPortfolioPrompt(portfolioResolution()),
       portfolioStocks: buildPortfolioPrompt(
         portfolioResolution({ assetScope: "large_cap_equities" }, { assetScope: "user" }),
@@ -199,13 +191,12 @@ describe("prompt output snapshots", () => {
       workflowDispatch: new PromptContextBuilder()
         .populateFromOptions({
           resolvedTurnContext: turnContext({
-            userInput: "Compare VOO and SCHD for long-term income",
             routeKind: "workflow_dispatch",
             workflow: "compare_assets",
             entities: { symbols: ["VOO", "SCHD"], compareMetrics: ["overlap"] },
             toolBundles: ["core_market", "macro", "sentiment"],
             activeToolNames: ["get_stock_quote", "compare_companies", "analyze_correlation"],
-            planning: planning("asset_compare"),
+            planning: ASSET_COMPARE_PLANNING,
           }),
           memoryContext: "risk_profile: balanced",
         })
@@ -223,7 +214,6 @@ describe("prompt output snapshots", () => {
       passThrough: new PromptContextBuilder()
         .populateFromOptions({
           resolvedTurnContext: turnContext({
-            userInput: "Rewrite this sentence",
             routeKind: "pass_through",
             workflow: undefined,
             entities: { symbols: [] },

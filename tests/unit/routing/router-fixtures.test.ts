@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildFallbackPlaybook } from "../../../src/prompts/context-builder.js";
+import { buildAgentTaskPlaybook } from "../../../src/prompts/context-builder.js";
 import { buildAssumptionsBlockFromRouter } from "../../../src/prompts/workflow-prompts.js";
 import { route } from "../../../src/routing/router.js";
 import type {
@@ -138,7 +138,7 @@ describe("Router fixtures drive prompt assembly correctly", () => {
     if (!fixture) throw new Error(`Missing router fixture ${name}`);
     const { slots, missing_required, entities } = fixture.data.expectedRouterOutput;
     const assumptionsBlock = buildAssumptionsBlockFromRouter(slots);
-    const playbook = buildFallbackPlaybook({
+    const playbook = buildAgentTaskPlaybook({
       assumptionsBlock,
       missingRequired: missing_required,
       extraContext:

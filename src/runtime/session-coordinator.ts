@@ -432,7 +432,7 @@ export class SessionCoordinator {
    * Privacy note: conversational text in priorTurns is NOT filtered by
    * `NEVER_TRUST_FROM_MEMORY` (which governs structured memory keys). A
    * future `/forget` command is the designated scrubbing primitive — see
-   * `openspec/changes/router-context-and-observability/` for the follow-up.
+   * `openspec/changes/forget-command/`.
    */
   buildPriorTurns(
     sessionManager: ReadonlySessionManager,
@@ -591,7 +591,6 @@ export class SessionCoordinator {
       .join("\n\n");
 
     builder.populateFromOptions({
-      workflowType,
       memoryContext: combinedMemoryContext || undefined,
       addonToolDescriptions: addonDescriptions,
       fallbackContext,

@@ -5,7 +5,6 @@ import type { ResolvedTurnContext } from "../../../src/routing/turn-context.js";
 
 function context(overrides: Partial<ResolvedTurnContext>): ResolvedTurnContext {
   return {
-    userInput: "analyze AAPL",
     priorTurns: [],
     routeKind: "agent_task",
     workflow: "general_finance_qa",
@@ -78,7 +77,6 @@ const promptVariants: Array<{ name: string; options: PromptContextOptions }> = [
     name: "no-tool",
     options: {
       resolvedTurnContext: context({
-        userInput: "Explain how to use valuation ratios.",
         entities: { symbols: [] },
         toolBundles: [],
         activeToolNames: [],
@@ -91,12 +89,9 @@ const promptVariants: Array<{ name: string; options: PromptContextOptions }> = [
 describe("production prompt variants", () => {
   it("does not truncate active non-memory sections", () => {
     for (const { name, options } of promptVariants) {
-      const report = new PromptContextBuilder().populateFromOptions(options).buildWithReport();
-      const truncatedActiveSections = report.sections
-        .filter((section) => section.name !== "memory-context")
-        .filter((section) => section.truncated);
+      const prompt = new PromptContextBuilder().populateFromOptions(options).build();
 
-      expect(truncatedActiveSections, `${name} active sections should not truncate`).toEqual([]);
+      expect(prompt, `${name} active sections should not truncate`).not.toContain("[...truncated]");
     }
   });
 });

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  getPolicyCard,
-  renderPolicyCardForPlanning,
-  validatePolicyCardRegistry,
-} from "../../../src/prompts/policy-cards.js";
-import type { PlanningEnvelope } from "../../../src/routing/planning.js";
+import { POLICY_CARDS, renderPolicyCardForPlanning } from "../../../src/prompts/policy-cards.js";
+import { PLANNING_MANIFEST, type PlanningEnvelope } from "../../../src/routing/planning.js";
 
 function planning(overrides: Partial<PlanningEnvelope> = {}): PlanningEnvelope {
   return {
@@ -25,30 +21,9 @@ function planning(overrides: Partial<PlanningEnvelope> = {}): PlanningEnvelope {
 }
 
 describe("policy cards", () => {
-  it("implements selected policy cards and leaves unrelated cards as placeholders", () => {
-    expect(getPolicyCard("ticker_disambiguation").status).toBe("implemented");
-    expect(getPolicyCard("single_asset_decision").status).toBe("implemented");
-    expect(getPolicyCard("sentiment_snapshot").status).toBe("implemented");
-    expect(getPolicyCard("filing_thesis_review").status).toBe("implemented");
-    expect(getPolicyCard("retail_finance_tradeoff").status).toBe("implemented");
-    expect(getPolicyCard("concept_explainer").status).toBe("implemented");
-    expect(getPolicyCard("concept_options_education").status).toBe("implemented");
-    expect(getPolicyCard("concept_inflation_cash_education").status).toBe("implemented");
-    expect(getPolicyCard("concept_valuation_metric_education").status).toBe("implemented");
-    expect(getPolicyCard("asset_compare").status).toBe("implemented");
-    expect(getPolicyCard("portfolio_build").status).toBe("placeholder");
-    expect(getPolicyCard("portfolio_review").status).toBe("implemented");
-    expect(getPolicyCard("portfolio_rebalance_review").status).toBe("implemented");
-    expect(getPolicyCard("macro_allocation_review").status).toBe("implemented");
-    expect(getPolicyCard("options_strategy").status).toBe("implemented");
-    expect(getPolicyCard("backtest_review").status).toBe("implemented");
-    expect(getPolicyCard("stateful_tracking_update").status).toBe("implemented");
-    expect(getPolicyCard("general_fallback")).toMatchObject({
-      id: "general_fallback",
-      taskFamily: "general_fallback",
-      status: "placeholder",
-      content: "",
-    });
+  it("leaves only the build and fallback families without a policy card", () => {
+    const empty = Object.entries(POLICY_CARDS).filter(([, content]) => content.trim() === "");
+    expect(empty.map(([id]) => id).sort()).toEqual(["general_fallback", "portfolio_build"]);
   });
 
   it("renders only the selected concept education subtype policy card", () => {
@@ -92,6 +67,12 @@ describe("policy cards", () => {
   });
 
   it("asserts policy cards disclose capability gaps instead of claiming them", () => {
-    expect(validatePolicyCardRegistry()).toEqual([]);
+    const entries = Object.values(PLANNING_MANIFEST).filter(
+      (entry) => entry.capabilityGapIds.length > 0,
+    );
+    expect(entries.length).toBeGreaterThan(0);
+    for (const { policyCardId } of entries) {
+      expect(POLICY_CARDS[policyCardId], policyCardId).toMatch(/disclose|unavailable/i);
+    }
   });
 });

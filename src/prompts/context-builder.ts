@@ -3,32 +3,13 @@ import { renderPolicyCardForPlanning } from "./policy-cards.js";
 import type { PromptSection, SectionName } from "./sections.js";
 import { DEFAULT_BUDGETS, SECTION_ORDER, truncateTobudget } from "./sections.js";
 
-export interface PromptSectionReport {
-  name: SectionName;
-  originalLength: number;
-  renderedLength: number;
-  characterBudget: number;
-  truncated: boolean;
-}
-
-export interface PromptBuildReport {
-  prompt: string;
-  sections: PromptSectionReport[];
-  truncationMarkers: number;
-}
-
 /** Options for building prompt context. */
 export interface PromptContextOptions {
-  workflowType?: string;
-  workflowInstructions?: string;
   memoryContext?: string;
-  providerStatus?: string;
   addonToolDescriptions?: string[];
   /**
-   * Optional fallback-route context (router-mode only). When present, a
-   * fallback playbook and an Assumptions block are slotted into
-   * `workflow-instructions`. Mutually exclusive with `workflowInstructions` —
-   * if both are set, `workflowInstructions` wins (rule-path compatibility).
+   * Optional fallback-route context. When present without `resolvedTurnContext`,
+   * a fallback playbook and an Assumptions block fill `workflow-instructions`.
    */
   fallbackContext?: FallbackContext;
   resolvedTurnContext?: ResolvedTurnContext;
@@ -70,34 +51,13 @@ export class PromptContextBuilder {
 
   /** Build the complete system prompt. */
   build(): string {
-    return this.buildWithReport().prompt;
-  }
-
-  /** Build the complete prompt and report section size/truncation metadata. */
-  buildWithReport(): PromptBuildReport {
     const parts: string[] = [];
-    const report: PromptSectionReport[] = [];
-    let truncationMarkers = 0;
-    for (const name of SECTION_ORDER) {
-      const section = this.sections.get(name);
-      if (!section?.content) continue;
-      const truncated = truncateTobudget(section.content, section.characterBudget);
-      const wasTruncated = truncated.includes("[...truncated]");
-      if (wasTruncated) truncationMarkers += 1;
-      report.push({
-        name,
-        originalLength: section.content.length,
-        renderedLength: truncated.length,
-        characterBudget: section.characterBudget,
-        truncated: wasTruncated,
-      });
-      parts.push(truncated);
+    for (const section of this.sections.values()) {
+      if (section.content) {
+        parts.push(truncateTobudget(section.content, section.characterBudget));
+      }
     }
-    return {
-      prompt: parts.join("\n\n"),
-      sections: report,
-      truncationMarkers,
-    };
+    return parts.join("\n\n");
   }
 
   /**
@@ -112,9 +72,7 @@ export class PromptContextBuilder {
         ? "## Available Tools\nNo finance tools are needed for this turn. Answer from general finance knowledge without naming OpenCandle tool functions."
         : buildToolCatalog(options.addonToolDescriptions),
     );
-    if (options.workflowInstructions) {
-      this.setSection("workflow-instructions", options.workflowInstructions);
-    } else if (options.resolvedTurnContext) {
+    if (options.resolvedTurnContext) {
       const routePlaybook = buildRoutePlaybook(options.resolvedTurnContext);
       const policyCard = renderPolicyCardForPlanning(options.resolvedTurnContext.planning);
       this.setSection(
@@ -122,28 +80,15 @@ export class PromptContextBuilder {
         policyCard ? `${policyCard}\n\n${routePlaybook}` : routePlaybook,
       );
     } else if (options.fallbackContext) {
-      this.setSection("workflow-instructions", buildFallbackPlaybook(options.fallbackContext));
+      this.setSection("workflow-instructions", buildAgentTaskPlaybook(options.fallbackContext));
     }
     if (options.memoryContext) {
       this.setSection("memory-context", formatMemorySection(options.memoryContext));
-    }
-    if (options.providerStatus) {
-      this.setSection("provider-status", options.providerStatus);
     }
     this.setSection("data-gaps", DATA_GAPS);
     this.setSection("output-format", OUTPUT_FORMAT);
     return this;
   }
-}
-
-/**
- * Fallback playbook — rendered for every non-workflow-dispatch route kind.
- * Composes with the universal analyst stance in `base-role`/`safety-rules`.
- * Instructs tool-first, commit-with-reasoning, ask_user when required slots
- * are missing. Contains NO refusal or hedging language.
- */
-export function buildFallbackPlaybook(ctx: FallbackContext): string {
-  return buildAgentTaskPlaybook(ctx);
 }
 
 export function buildRoutePlaybook(ctx: ResolvedTurnContext): string {
@@ -212,7 +157,7 @@ function buildResolvedAssumptionsBlock(ctx: ResolvedTurnContext): string {
   return lines.join("\n");
 }
 
-function buildAgentTaskPlaybook(ctx: FallbackContext): string {
+export function buildAgentTaskPlaybook(ctx: FallbackContext): string {
   const missingLine =
     ctx.missingRequired.length > 0
       ? `\n## Missing Required Information\nThe following slots are required but not yet filled: ${ctx.missingRequired.join(", ")}. Call the \`ask_user\` tool to collect each one BEFORE committing to a final answer. Do not guess or assume these values.`
