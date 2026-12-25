@@ -19,9 +19,8 @@ const mockedWriteFileSync = vi.mocked(writeFileSync);
 
 // Every env key config.ts (`loadEnv`/`loadConfig`) reads, plus the generic key
 // the parser tests exercise. Tests must not inherit these from the outer shell
-// or a developer .env: an inherited empty value is a real override in
-// `resolveConfig`, and an inherited non-empty value defeats the dotenv
-// precedence assertions. `afterEach` restores the exact original snapshot.
+// or a developer .env: an inherited value, even an empty one, defeats the
+// dotenv precedence assertions. `afterEach` restores the exact original snapshot.
 const CONFIG_ENV_KEYS = [
   "API_KEY",
   "OPENAI_API_KEY",
@@ -153,6 +152,44 @@ describe("loadConfig", () => {
 
     expect(config.alphaVantageApiKey).toBe("av-file");
     expect(config.fredApiKey).toBe("fred-file");
+  });
+
+  it("treats an empty environment variable as unset, like getCredential", () => {
+    const envVars = [
+      "ALPHA_VANTAGE_API_KEY",
+      "FRED_API_KEY",
+      "BRAVE_API_KEY",
+      "EXA_API_KEY",
+      "FINNHUB_API_KEY",
+      "LSE_API_KEY",
+      "COINGECKO_DEMO_API_KEY",
+    ];
+    for (const name of envVars) process.env[name] = "";
+    mockedExistsSync.mockImplementation((path) => path === configPath);
+    mockedReadFileSync.mockImplementation((path) => {
+      if (path !== configPath) throw new Error("ENOENT");
+      return JSON.stringify({
+        providers: {
+          alphaVantage: { apiKey: "av-file" },
+          fred: { apiKey: "fred-file" },
+          brave: { apiKey: "brave-file" },
+          exa: { apiKey: "exa-file" },
+          finnhub: { apiKey: "finnhub-file" },
+          lse: { apiKey: "lse-file" },
+          coingecko: { demoApiKey: "coingecko-file" },
+        },
+      });
+    });
+
+    expect(loadConfig()).toMatchObject({
+      alphaVantageApiKey: "av-file",
+      fredApiKey: "fred-file",
+      braveApiKey: "brave-file",
+      exaApiKey: "exa-file",
+      finnhubApiKey: "finnhub-file",
+      lseApiKey: "lse-file",
+      coingeckoDemoApiKey: "coingecko-file",
+    });
   });
 
   it("environment variables override ~/.opencandle/config.json", () => {

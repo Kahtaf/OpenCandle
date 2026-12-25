@@ -115,16 +115,18 @@ function assertSupportedRouterMode(): void {
 function resolveConfig(fileConfig: OpenCandleFileConfig): Config {
   assertSupportedRouterMode();
   const fileSentiment = fileConfig.sentiment;
+  // `||`, not `??`: an empty exported variable means "not set" (as in
+  // getCredential), so it must not hide a key saved in the config file.
   return {
     alphaVantageApiKey:
-      process.env.ALPHA_VANTAGE_API_KEY ?? fileConfig.providers?.alphaVantage?.apiKey,
-    fredApiKey: process.env.FRED_API_KEY ?? fileConfig.providers?.fred?.apiKey,
-    braveApiKey: process.env.BRAVE_API_KEY ?? fileConfig.providers?.brave?.apiKey,
-    exaApiKey: process.env.EXA_API_KEY ?? fileConfig.providers?.exa?.apiKey,
-    finnhubApiKey: process.env.FINNHUB_API_KEY ?? fileConfig.providers?.finnhub?.apiKey,
-    lseApiKey: process.env.LSE_API_KEY ?? fileConfig.providers?.lse?.apiKey,
+      process.env.ALPHA_VANTAGE_API_KEY || fileConfig.providers?.alphaVantage?.apiKey,
+    fredApiKey: process.env.FRED_API_KEY || fileConfig.providers?.fred?.apiKey,
+    braveApiKey: process.env.BRAVE_API_KEY || fileConfig.providers?.brave?.apiKey,
+    exaApiKey: process.env.EXA_API_KEY || fileConfig.providers?.exa?.apiKey,
+    finnhubApiKey: process.env.FINNHUB_API_KEY || fileConfig.providers?.finnhub?.apiKey,
+    lseApiKey: process.env.LSE_API_KEY || fileConfig.providers?.lse?.apiKey,
     coingeckoDemoApiKey:
-      process.env.COINGECKO_DEMO_API_KEY ?? fileConfig.providers?.coingecko?.demoApiKey,
+      process.env.COINGECKO_DEMO_API_KEY || fileConfig.providers?.coingecko?.demoApiKey,
     sentiment: {
       retentionDays: fileSentiment?.retentionDays ?? SENTIMENT_DEFAULTS.retentionDays,
       defaultSubreddits: fileSentiment?.defaultSubreddits ?? SENTIMENT_DEFAULTS.defaultSubreddits,
