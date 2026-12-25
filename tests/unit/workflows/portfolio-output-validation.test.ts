@@ -94,6 +94,40 @@ describe("validatePortfolioOutput", () => {
     ).toEqual([]);
   });
 
+  it("counts only the allocation table when a per-holding risk table follows", () => {
+    const answer = `| Symbol | Allocation % |
+| --- | ---: |
+| VTI | 60% |
+| BND | 40% |
+
+| Symbol | Volatility | Max drawdown |
+| --- | ---: | ---: |
+| VTI | 15.2% | 9% |
+| BND | 5.1% | 4% |`;
+    const twoFunds = { positionCount: 2, maxSinglePositionPct: 60 };
+    expect(validatePortfolioOutput(answer, twoFunds)).toEqual([]);
+    expect(validatePortfolioOutput(answer.replace("BND | 40%", "BND | 30%"), twoFunds)).toEqual([
+      "allocation percentages sum to 90%; expected 100%",
+    ]);
+  });
+
+  it("still counts every table headed as an allocation, and a lone table with any header", () => {
+    const table = (header: string, rows: string) =>
+      `| Symbol | ${header} |\n| --- | ---: |\n${rows}`;
+    expect(
+      validatePortfolioOutput(
+        `${table("Weight", "| AAPL | 35% |\n| JNJ | 35% |")}\n\n${table("Allocation", "| BND | 30% |")}`,
+        constraints,
+      ),
+    ).toEqual([]);
+    expect(
+      validatePortfolioOutput(
+        table("Size", "| AAPL | 35% |\n| JNJ | 35% |\n| BND | 30% |"),
+        constraints,
+      ),
+    ).toEqual([]);
+  });
+
   it("reports incorrect count, cap, and arithmetic", () => {
     expect(
       validatePortfolioOutput(
