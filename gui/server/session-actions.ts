@@ -5,9 +5,7 @@ import type { DetachedSessionRegistry } from "./gui-session-manager.js";
 import type {
   LocalSessionCoordinator,
   SessionActionEnvelope,
-  SessionActionSource,
 } from "./local-session-coordinator.js";
-import type { ModelSetupState } from "./model-setup.js";
 import { type PromptObservation, selectReplayPrompt } from "./prompt-observation.js";
 import {
   settleIdleGraceMsForPrompt,
@@ -15,7 +13,11 @@ import {
   waitForResolvedToolCalls,
   waitForSessionTurnSettlement,
 } from "./session-entry-wait.js";
-import { readWriterLock, writerLockScopeForSession } from "./writer-lock.js";
+import {
+  isCoordinatorOwnerAlive,
+  readWriterLock,
+  writerLockScopeForSession,
+} from "./writer-lock.js";
 
 interface AskUserBridge {
   answer(id: string, answer: string): boolean;
@@ -25,7 +27,6 @@ interface AskUserBridge {
 
 interface SessionActionsRuntime {
   newSession(): Promise<{ cancelled: boolean }>;
-  switchSession(path: string): Promise<{ cancelled: boolean }>;
 }
 
 interface SessionActionClient {
@@ -36,7 +37,6 @@ export interface SessionActionsController {
   handleAskUserAnswer(id: string, value: unknown, action?: SessionActionMeta): Promise<void>;
   handleAskUserCancel(id: string, action?: SessionActionMeta): Promise<void>;
   handleNewSession(options?: NewSessionOptions): Promise<NewSessionResult | undefined>;
-  handleOpenSession(path: string): Promise<void>;
   handleRenameSession(path: string, name: string): Promise<void>;
   handleDeleteSession(client: SessionActionClient, path: string): Promise<void>;
 }
@@ -47,7 +47,6 @@ export interface SessionActionsControllerOptions {
   sessionDir: string;
   getSession: () => AgentSession;
   getSessionManager: () => SessionManager;
-  getModelSetupState: () => ModelSetupState;
   askUserBridge: AskUserBridge;
   runtime: SessionActionsRuntime;
   sendBoot: (client: SessionActionClient) => void;
@@ -55,7 +54,8 @@ export interface SessionActionsControllerOptions {
   broadcastSessions: () => void;
   localSessionCoordinator?: LocalSessionCoordinator;
   detachedSessions?: DetachedSessionRegistry;
-  now?: () => number;
+  /** True while this process has a chat run admitted for the session. */
+  hasActiveRun?: (sessionId: string) => boolean;
 }
 
 export interface NewSessionOptions {
@@ -80,20 +80,19 @@ export interface NewSessionResult {
 export interface SessionActionMeta {
   sessionId?: string;
   actionId?: string;
-  source?: SessionActionSource;
   allowProxy?: boolean;
 }
 
 /**
- * Raised when a destructive session switch (new/open/delete-current) is asked
+ * Raised when a destructive session switch (new/delete-current) is asked
  * for while the current session still has an active GUI run. Passive
  * navigation (e.g. re-entering the home screen) must not implicitly abort a
  * live run; the caller retries after the run settles.
  */
 export class SessionBusyError extends Error {
   readonly code = "session_busy";
-  constructor() {
-    super("Session already has an active run");
+  constructor(message = "Session already has an active run") {
+    super(message);
     this.name = "SessionBusyError";
   }
 }
@@ -111,6 +110,7 @@ export function createSessionActionsController({
   broadcastSessions,
   localSessionCoordinator,
   detachedSessions,
+  hasActiveRun = () => false,
 }: SessionActionsControllerOptions): SessionActionsController {
   function ensureWriter(): void {
     if (role !== "writer") throw new Error("Read-only follower mode");
@@ -161,7 +161,7 @@ export function createSessionActionsController({
       if (route === "proxied") return;
       if (route === "unavailable") throw new Error("OpenCandle is reconnecting to this session.");
     }
-    await runCoordinatedSessionAction(actionType, payload, action, async () => {
+    await runCoordinatedSessionAction(actionType, action, async () => {
       if (!settle()) throw new Error("Unknown or resolved question");
     });
   }
@@ -177,16 +177,6 @@ export function createSessionActionsController({
     const result = await runtime.newSession();
     if (result.cancelled) throw new Error("Session switch cancelled");
     return {};
-  }
-
-  async function handleOpenSession(path: string): Promise<void> {
-    ensureWriter();
-    assertCurrentSessionIdle();
-    const sessions = await SessionManager.list(cwd, sessionDir);
-    const match = sessions.find((candidate) => candidate.path === path);
-    if (!match) throw new Error("Unknown saved session");
-    const result = await runtime.switchSession(match.path);
-    if (result.cancelled) throw new Error("Session switch cancelled");
   }
 
   async function handleRenameSession(path: string, name: string): Promise<void> {
@@ -205,7 +195,19 @@ export function createSessionActionsController({
     ensureWriter();
     const deletingCurrent = getSessionManager().getSessionFile() === path;
     if (deletingCurrent) assertCurrentSessionIdle();
-    await deleteSessionFile(cwd, sessionDir, path);
+    // Unlinking a file its writer still appends to would recreate it without
+    // a session header. A run holds the writer lock only after its setup, and
+    // the lock of the current session is always this server's own.
+    await deleteSessionFile(cwd, sessionDir, path, (sessionId) => {
+      if (hasActiveRun(sessionId)) throw new SessionBusyError();
+      const writerPid = deletingCurrent ? null : liveWriterPid(path);
+      if (writerPid === process.pid) throw new SessionBusyError();
+      if (writerPid !== null) {
+        throw new SessionBusyError(
+          "This chat is open in another OpenCandle window. Close it there, then delete it.",
+        );
+      }
+    });
     if (deletingCurrent) {
       await handleNewSession();
       sendBoot(client);
@@ -218,14 +220,12 @@ export function createSessionActionsController({
     handleAskUserAnswer,
     handleAskUserCancel,
     handleNewSession,
-    handleOpenSession,
     handleRenameSession,
     handleDeleteSession,
   };
 
   async function runCoordinatedSessionAction(
     actionType: SessionActionEnvelope["actionType"],
-    payload: Record<string, unknown>,
     action: SessionActionMeta | undefined,
     handler: () => Promise<void> | void,
   ): Promise<void> {
@@ -236,13 +236,7 @@ export function createSessionActionsController({
     const sessionId = action.sessionId?.trim();
     if (!sessionId) throw new Error("sessionId is required");
     const result = await localSessionCoordinator.runSessionAction(
-      {
-        sessionId,
-        actionId: action.actionId,
-        actionType,
-        payload,
-        source: action.source ?? "gui",
-      },
+      { sessionId, actionId: action.actionId, actionType },
       async () => {
         await handler();
         return { accepted: true };
@@ -398,19 +392,23 @@ export async function renameSessionFile(
   nextName: string,
 ): Promise<void> {
   const target = await resolveListedSession(cwd, sessionDir, sessionPath);
-  const name = nextName.trim();
-  if (!name) throw new Error("Session name cannot be empty");
-  const manager = SessionManager.open(target.path);
-  manager.appendSessionInfo(name);
+  SessionManager.open(target.path).appendSessionInfo(nextName);
 }
 
 export async function deleteSessionFile(
   cwd: string,
   sessionDir: string,
   sessionPath: string,
+  assertDeletable: (sessionId: string) => void = () => {},
 ): Promise<void> {
   const target = await resolveListedSession(cwd, sessionDir, sessionPath);
+  assertDeletable(target.id);
   await unlink(target.path);
+}
+
+function liveWriterPid(sessionPath: string): number | null {
+  const lock = readWriterLock(sessionPath);
+  return lock !== null && isCoordinatorOwnerAlive(lock.pid) ? lock.pid : null;
 }
 
 async function resolveListedSession(cwd: string, sessionDir: string, sessionPath: string) {

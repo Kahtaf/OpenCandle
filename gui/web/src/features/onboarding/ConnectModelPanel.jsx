@@ -25,21 +25,16 @@ export function ConnectModelPanel({
   // window is read-only while it waits to reclaim the writer lock.
   const setupDisabled = role === "follower" && !hosted;
 
-  // The browser gets no per-request acknowledgement for a key save, so the
-  // pending state clears when the parts of model setup a save could have
-  // changed actually change. A concurrent change from another tab can clear it
-  // early; that is cosmetic (the button label reverts) and never loses input.
-  const settleSignal = [
-    modelSetup?.requirement ?? "",
-    reportedError,
-    modelSetup?.currentModel ?? "",
-    providers.map((provider) => provider.id).join(","),
-    availableModels.length,
-  ].join("|");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: settleSignal is the derived settle trigger
+  // The browser gets no per-request acknowledgement for a key save, but every
+  // answer to one, a rejection included, replaces the model setup object. Its
+  // values may be the same as before (a replaced key, the same rejection
+  // twice), so the pending state clears on the new object, not on a changed
+  // value. An unrelated update can clear it early; that is cosmetic (the
+  // button label reverts) and never loses input.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new modelSetup object is the settle trigger
   useEffect(() => {
     setPendingProviderId("");
-  }, [settleSignal]);
+  }, [modelSetup]);
 
   const saveKey = ({ provider, apiKey, storageMode }) => {
     if (setupDisabled) return;

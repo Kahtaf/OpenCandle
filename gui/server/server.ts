@@ -8,28 +8,22 @@ import {
   createAgentSessionServices,
   getAgentDir,
   ModelRuntime,
+  SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { createOpenCandleSession } from "../../src/index.js";
 import { assertSupportedNodeVersion } from "../../src/infra/node-version.js";
-import { createAskUserBridge } from "./ask-user-bridge.js";
+import { createAskUserBridge } from "../shared/ask-user-bridge.js";
+import { fetchQuoteSnapshot } from "../shared/market-data.js";
+import { buildMarketIndicesSnapshot } from "../shared/market-quote-snapshot.js";
 import {
   createLocalAutomationHeartbeat,
   normalizeAutomationHeartbeatMs,
 } from "./automation-heartbeat.js";
-import {
-  type BackgroundQuotePoller,
-  BackgroundQuoteRefreshes,
-  createBackgroundQuotePoller,
-} from "./background-quotes.js";
-import {
-  createDetachedSessionRegistry,
-  createInitialGuiSessionManager,
-} from "./gui-session-manager.js";
+import { createDetachedSessionRegistry } from "./gui-session-manager.js";
 import { createHttpRequestHandler, resolveSessionManagerById } from "./http-routes.js";
 import { createToolInvokeController } from "./invoke-tool.js";
 import { createLocalSessionCoordinator } from "./local-session-coordinator.js";
-import { buildMarketIndicesSnapshot } from "./market-indices-api.js";
 import { MarketIndicesSnapshotStore } from "./market-indices-snapshot-store.js";
 import { buildMarketStateQuoteSnapshot } from "./market-state-api.js";
 import { createModelSetupController } from "./model-setup.js";
@@ -71,8 +65,8 @@ const modelRuntime = await ModelRuntime.create({
   modelsPath: resolve(agentDir, "models.json"),
 });
 const settingsManager = SettingsManager.create(cwd, agentDir);
-const initialSessionManager = createInitialGuiSessionManager(cwd);
-let sessionManager = initialSessionManager;
+// The GUI opens on a fresh chat, not the most recent one.
+let sessionManager = SessionManager.create(cwd);
 const sessionDir = sessionManager.getSessionDir();
 const initialWriterLockScope = writerLockScopeForSession(sessionManager);
 const lockResult = await acquireWriterLock(initialWriterLockScope, "gui", {
@@ -82,7 +76,6 @@ const lockResult = await acquireWriterLock(initialWriterLockScope, "gui", {
 let activeWriterLockScope = initialWriterLockScope;
 let currentWriterLockLost = false;
 let wsHub: WsHub;
-let quotePoller: BackgroundQuotePoller;
 const askUserBridge = createAskUserBridge({
   broadcast: (message) => wsHub.broadcast(message),
   getSessionId: () => sessionManager.getSessionId(),
@@ -128,16 +121,11 @@ const heartbeat = setInterval(() => {
     clearInterval(heartbeat);
   }
 }, 5000);
-const backgroundQuoteRefreshes = new BackgroundQuoteRefreshes();
 const localSessionCoordinator = createLocalSessionCoordinator();
 const quoteSnapshotStore = new QuoteSnapshotStore(() => buildMarketStateQuoteSnapshot());
-const indicesSnapshotStore = new MarketIndicesSnapshotStore(() => buildMarketIndicesSnapshot());
-quotePoller = createBackgroundQuotePoller({
-  getClientCount: () => wsHub.getClientCount(),
-  getSessionManager: () => sessionManager,
-  refreshes: backgroundQuoteRefreshes,
-  broadcastState: () => wsHub.broadcastState(),
-});
+const indicesSnapshotStore = new MarketIndicesSnapshotStore(() =>
+  buildMarketIndicesSnapshot({ fetchQuote: fetchQuoteSnapshot }),
+);
 const localAutomationHeartbeat = createLocalAutomationHeartbeat({
   role: lockResult.role,
   getSessionId: () => sessionManager.getSessionId(),
@@ -147,6 +135,11 @@ const localAutomationHeartbeat = createLocalAutomationHeartbeat({
 // and session-addressed model changes, which must not race a running reply.
 const runRegistry = createGuiRunRegistry();
 const detachedSessions = createDetachedSessionRegistry({ hasActiveRun: runRegistry.has });
+const resolveStoredSession = (sessionId: string) =>
+  resolveSessionManagerById(
+    { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
+    sessionId,
+  );
 const modelSetupController = createModelSetupController({
   role: lockResult.role,
   getSession: () => session,
@@ -155,19 +148,12 @@ const modelSetupController = createModelSetupController({
   settingsManager,
   // Includes detached, still-unsaved new chats, so a pick made before their
   // first message lands on the in-memory session their run will use.
-  resolveSessionManager: (sessionId) =>
-    resolveSessionManagerById(
-      { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
-      sessionId,
-    ),
+  resolveSessionManager: resolveStoredSession,
   hasActiveRun: runRegistry.has,
   // Every window, and a reload, shows a stored chat's queued pick as pending
   // until it settles (issue #386).
   onStoredChangesChanged: (sessionId) => {
-    void resolveSessionManagerById(
-      { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
-      sessionId,
-    )
+    void resolveStoredSession(sessionId)
       .then((target) => (target ? wsHub.broadcastSessionSnapshot(target) : undefined))
       .catch((error: unknown) => {
         console.warn(`Could not show a chat's model change: ${String(error)}`);
@@ -188,11 +174,7 @@ const toolInvokeController = createToolInvokeController({
   localCoordinatorSecret,
   localSessionCoordinator,
   syncWriterLockScope: syncCurrentWriterLockScope,
-  resolveSessionManager: (sessionId) =>
-    resolveSessionManagerById(
-      { cwd, sessionDir, getSessionManager: () => sessionManager, detachedSessions },
-      sessionId,
-    ),
+  resolveSessionManager: resolveStoredSession,
 });
 const sessionActionsController = createSessionActionsController({
   role: lockResult.role,
@@ -200,7 +182,6 @@ const sessionActionsController = createSessionActionsController({
   sessionDir,
   getSession: () => session,
   getSessionManager: () => sessionManager,
-  getModelSetupState: () => modelSetupController.buildCurrentModelSetupState(),
   askUserBridge,
   runtime,
   sendBoot: (client) => wsHub.sendBoot(client),
@@ -208,6 +189,7 @@ const sessionActionsController = createSessionActionsController({
   broadcastSessions: () => wsHub.broadcastSessions(),
   localSessionCoordinator,
   detachedSessions,
+  hasActiveRun: runRegistry.has,
 });
 wsHub = createWsHub({
   getActiveRunActionId: runRegistry.activeActionId,
@@ -217,12 +199,10 @@ wsHub = createWsHub({
   sessionDir,
   getSession: () => session,
   getSessionManager: () => sessionManager,
-  backgroundQuoteRefreshes,
   askUserBridge,
   modelSetupController,
   toolInvokeController,
   sessionActionsController,
-  onClientCountChanged: () => quotePoller.updatePoller(),
   isTrustedRequest: (req) =>
     isTrustedPrivateApiRequest(req.headers, privateApiSessionToken, req.socket.remoteAddress, {
       allowRemote: allowRemotePrivateApi,
@@ -309,7 +289,6 @@ const shutdown = createGracefulShutdown({
   server,
   cleanup: async () => {
     clearInterval(heartbeat);
-    quotePoller.stop();
     localAutomationHeartbeat.stop();
     wsHub.closeClients();
     unsubscribeSession();

@@ -6,7 +6,7 @@ import { searchTweets } from "./twitter-cli.js";
 
 // ── Sentiment scoring ────────────────────────────────────
 
-import { BEARISH_TERMS, BULLISH_TERMS } from "../sentiment/keywords.js";
+import { BEARISH_TERMS, BULLISH_TERMS, matchTerms } from "../sentiment/keywords.js";
 
 export function scoreTwitterSentiment(
   tweets: Array<{ text: string; likes: number; retweets: number }>,
@@ -17,10 +17,9 @@ export function scoreTwitterSentiment(
   let bearishCount = 0;
 
   for (const tweet of tweets) {
-    const lower = tweet.text.toLowerCase();
     const engagement = 1 + (tweet.likes ?? 0) + (tweet.retweets ?? 0);
-    const tweetBullish = BULLISH_TERMS.filter((t) => lower.includes(t)).length;
-    const tweetBearish = BEARISH_TERMS.filter((t) => lower.includes(t)).length;
+    const tweetBullish = matchTerms(tweet.text, BULLISH_TERMS).length;
+    const tweetBearish = matchTerms(tweet.text, BEARISH_TERMS).length;
 
     bullishCount += tweetBullish;
     bearishCount += tweetBearish;

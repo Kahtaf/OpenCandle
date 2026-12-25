@@ -12,6 +12,7 @@ import {
 } from "../../features/chat/cashtag-autocomplete.jsx";
 import { insertAcceptedCashtag } from "../../features/chat/cashtag-autocomplete-helpers.js";
 import { ModelSelector } from "../../features/chat/model-selector.jsx";
+import { isImeKeyDown } from "../../lib/ime.js";
 import { Button } from "../ui/button.jsx";
 import { Textarea } from "../ui/textarea.jsx";
 
@@ -116,6 +117,7 @@ export function ChatComposer({
           onClick={(event) => updateCaret(event.currentTarget)}
           onKeyUp={(event) => updateCaret(event.currentTarget)}
           onKeyDown={(event) => {
+            if (isImeKeyDown(event)) return;
             if (autocomplete.handleKeyDown(event)) return;
             if (
               event.key === "/" &&

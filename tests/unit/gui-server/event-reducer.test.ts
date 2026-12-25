@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEvent, ToolOutput } from "../../../gui/shared/chat-events.js";
-import { createChatRenderState } from "../../../gui/shared/chat-events.js";
-import { applyChatEvent, reduceChatEvents } from "../../../gui/shared/event-reducer.js";
+import { reduceChatEvents } from "../../../gui/shared/event-reducer.js";
 
 describe("chat event reducer", () => {
   it("rebuilds the same state from out-of-order historical events", () => {
@@ -25,7 +24,6 @@ describe("chat event reducer", () => {
     expect(state.messages).toHaveLength(1);
     expect(state.messages[0]).toMatchObject({ id: "m1", text: "NVDA", status: "completed" });
     expect([...state.runs.values()].find((run) => run.id === "r1")?.status).toBe("completed");
-    expect(state.gaps).toEqual([]);
   });
 
   it("ignores duplicate sequence numbers so tool cards are not repeated", () => {
@@ -69,7 +67,6 @@ describe("chat event reducer", () => {
     ]);
 
     expect(state.messages.map((message) => message.id)).toEqual(["a1", "b1"]);
-    expect(state.gaps).toEqual([]);
   });
 
   it("scopes duplicate message, tool, and run ids by session", () => {
@@ -197,24 +194,6 @@ describe("chat event reducer", () => {
       status: "failed",
       error: { message: "stream failed" },
     });
-  });
-
-  it("records sequence gaps during live application", () => {
-    let state = createChatRenderState();
-    state = applyChatEvent(state, {
-      type: "message.created",
-      messageId: "m1",
-      role: "assistant",
-      seq: 1,
-    });
-    state = applyChatEvent(state, {
-      type: "message.delta",
-      messageId: "m1",
-      text: "after gap",
-      seq: 3,
-    });
-
-    expect(state.gaps).toEqual([{ expected: 2, received: 3 }]);
   });
 
   it("accepts fixture-like outputs for OpenCandle financial renderer categories", () => {

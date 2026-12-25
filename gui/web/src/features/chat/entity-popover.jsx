@@ -11,7 +11,7 @@ import {
 import { Select } from "../../components/ui/select.jsx";
 import { plainUsTickerCurrency } from "../../lib/financial-format.js";
 import { symbolPageHref } from "../../route-resolution.js";
-import { currencyPrefix, prefixDigits } from "../renderers/cards/card-format.js";
+import { currencyPrefix, formatPrice } from "../renderers/cards/card-format.js";
 import { normalizeWatchlistOptions } from "./watchlist-options.js";
 
 export function EntityPopover({
@@ -97,7 +97,7 @@ export function EntityPopover({
               <div className="rounded-md border border-border bg-secondary px-3 py-2">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-lg font-semibold text-foreground">
-                    {formatCurrency(quote.price ?? quote.currentPrice, unit)}
+                    {formatPrice(quote.price ?? quote.currentPrice, undefined, unit)}
                   </span>
                   {typeof quote.changePercent === "number" ? (
                     <span
@@ -112,9 +112,9 @@ export function EntityPopover({
                   ) : null}
                 </div>
                 <div className="mt-2 divide-y divide-border text-[11px]">
-                  <QuoteFact label="Open" value={formatCurrency(quote.open, unit)} />
-                  <QuoteFact label="High" value={formatCurrency(quote.high, unit)} />
-                  <QuoteFact label="Low" value={formatCurrency(quote.low, unit)} />
+                  <QuoteFact label="Open" value={formatPrice(quote.open, undefined, unit)} />
+                  <QuoteFact label="High" value={formatPrice(quote.high, undefined, unit)} />
+                  <QuoteFact label="Low" value={formatPrice(quote.low, undefined, unit)} />
                   <QuoteFact label="Volume" value={formatLargeNumber(quote.volume)} />
                   <QuoteFact label="P/E" value={formatRatio(quote.pe)} />
                   <QuoteFact label="Mkt cap" value={formatMarketCap(quote.marketCap, unit)} />
@@ -248,10 +248,6 @@ function findName(marketState, symbol) {
 
 function hasSymbol(rows, symbol) {
   return (rows ?? []).some((row) => row?.symbol === symbol);
-}
-
-function formatCurrency(value, unit) {
-  return typeof value === "number" ? `${unit}${value.toFixed(prefixDigits(unit))}` : "--";
 }
 
 function formatRatio(value) {

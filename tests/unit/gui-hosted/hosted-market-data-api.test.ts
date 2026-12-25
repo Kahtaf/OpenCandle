@@ -3,8 +3,8 @@ import {
   buildHostedMarketQuoteSnapshot,
   buildHostedUnavailableMarketQuoteSnapshot,
   getHostedInstrumentHistorySnapshot,
-  getHostedInstrumentQuoteSnapshot,
 } from "../../../gui/hosted/runtime/hosted-market-data-api.js";
+import { getInstrumentQuoteSnapshot } from "../../../gui/shared/market-data.js";
 import { cache } from "../../../src/infra/cache.js";
 import { getHistory, getQuote } from "../../../src/providers/yahoo-finance.js";
 
@@ -66,12 +66,13 @@ describe("hosted market data API", () => {
   });
 
   it("returns the same quote fields the symbol page expects", async () => {
-    await expect(getHostedInstrumentQuoteSnapshot("aapl")).resolves.toMatchObject({
+    await expect(getInstrumentQuoteSnapshot("aapl")).resolves.toMatchObject({
       symbol: "AAPL",
       status: "ok",
       name: "Apple Inc.",
       price: 203,
       changePercent: 1.5,
+      previousClose: 200,
       currency: "USD",
     });
   });
@@ -80,7 +81,7 @@ describe("hosted market data API", () => {
     const base = await getQuote("AAPL");
     vi.mocked(getQuote).mockResolvedValueOnce({ ...base, asOf: undefined });
 
-    await expect(getHostedInstrumentQuoteSnapshot("aapl")).resolves.toMatchObject({
+    await expect(getInstrumentQuoteSnapshot("aapl")).resolves.toMatchObject({
       status: "ok",
       marketTime: "unknown",
     });
@@ -107,9 +108,9 @@ describe("hosted market data API", () => {
       currency: "USD",
     });
 
-    await expect(getHostedInstrumentQuoteSnapshot("AAPL")).resolves.toMatchObject({
+    await expect(getInstrumentQuoteSnapshot("AAPL")).resolves.toMatchObject({
       status: "unavailable",
-      reason: "provider returned stale or invalid market data",
+      reason: "Yahoo returned no valid market data.",
     });
   });
 
@@ -141,6 +142,7 @@ describe("hosted market data API", () => {
       price: 203,
       dayHigh: 204,
       dayLow: 197,
+      previousClose: 200,
     });
     expect(snapshot.portfolioQuotes[0]).toMatchObject({
       lotId: 5,

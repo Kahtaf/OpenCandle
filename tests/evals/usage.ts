@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
+import { cleanEntries, cleanNotMeasured, cleanUsage } from "../../scripts/release-usage.mjs";
 import { COMPLETION_REPORT_PATH_ENV } from "./completion-report.js";
 
 /**
@@ -101,9 +102,6 @@ export function routerCallsEntry(id: string, usages: readonly Usage[]): UsageSid
 }
 
 export const USAGE_SIDECAR_VERSION = 1;
-const MAX_ID_LENGTH = 500;
-const MAX_REASON_LENGTH = 300;
-const MAX_ENTRIES = 1000;
 
 /** One measured item: an eval case, or a model call outside the cases such as a judge. */
 export interface UsageSidecarEntry {
@@ -204,11 +202,11 @@ export function parseUsageSidecar(value: unknown, expectedSuite: string): UsageS
   if (value.suite !== expectedSuite) {
     return { problem: `usage sidecar names suite ${JSON.stringify(value.suite)}` };
   }
-  const cases = parseEntries(value.cases);
-  const other = parseEntries(value.other);
-  const notMeasured = parseNotMeasured(value.notMeasured);
-  const total = parseUsage(value.total);
-  const router = value.router === undefined ? undefined : parseUsage(value.router);
+  const cases = cleanEntries(value.cases);
+  const other = cleanEntries(value.other);
+  const notMeasured = cleanNotMeasured(value.notMeasured);
+  const total = cleanUsage(value.total);
+  const router = value.router === undefined ? undefined : cleanUsage(value.router);
   if (!cases || !other || !notMeasured || !total || router === null) {
     return { problem: "usage sidecar is malformed" };
   }
@@ -223,59 +221,6 @@ export function parseUsageSidecar(value: unknown, expectedSuite: string): UsageS
       ...(router ? { router } : {}),
     },
   };
-}
-
-function parseEntries(value: unknown): UsageSidecarEntry[] | null {
-  if (!Array.isArray(value) || value.length > MAX_ENTRIES) return null;
-  const entries: UsageSidecarEntry[] = [];
-  for (const entry of value) {
-    if (!isRecord(entry) || !isBoundedString(entry.id, MAX_ID_LENGTH)) return null;
-    const usage = parseUsage(entry.usage);
-    const router = entry.router === undefined ? undefined : parseUsage(entry.router);
-    if (!usage || router === null) return null;
-    entries.push({ id: entry.id, usage, ...(router ? { router } : {}) });
-  }
-  return entries;
-}
-
-function parseNotMeasured(value: unknown): Array<{ id: string; reason: string }> | null {
-  if (!Array.isArray(value) || value.length > MAX_ENTRIES) return null;
-  const entries: Array<{ id: string; reason: string }> = [];
-  for (const entry of value) {
-    if (
-      !isRecord(entry) ||
-      !isBoundedString(entry.id, MAX_ID_LENGTH) ||
-      !isBoundedString(entry.reason, MAX_REASON_LENGTH)
-    ) {
-      return null;
-    }
-    entries.push({ id: entry.id, reason: entry.reason });
-  }
-  return entries;
-}
-
-const USAGE_COUNT_FIELDS = [
-  "inputTokens",
-  "outputTokens",
-  "cacheRead",
-  "cacheWrite",
-  "totalTokens",
-  "costUsd",
-] as const;
-
-function parseUsage(value: unknown): EvalUsage | null {
-  if (!isRecord(value) || typeof value.measured !== "boolean") return null;
-  const usage = { measured: value.measured } as EvalUsage;
-  for (const field of USAGE_COUNT_FIELDS) {
-    const count = value[field];
-    if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return null;
-    usage[field] = count;
-  }
-  return usage;
-}
-
-function isBoundedString(value: unknown, max: number): value is string {
-  return typeof value === "string" && value.trim() !== "" && value.length <= max;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -375,7 +320,7 @@ export function mergeUsageFragments(
   const entries: UsageSidecarEntry[] = [];
   for (const name of names.sort()) {
     try {
-      const parsed = parseEntries(JSON.parse(readFileSync(join(dir, name), "utf-8")));
+      const parsed = cleanEntries(JSON.parse(readFileSync(join(dir, name), "utf-8")));
       if (!parsed) throw new Error("malformed entries");
       entries.push(...parsed);
     } catch (error) {

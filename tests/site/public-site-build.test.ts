@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { access, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { JSDOM } from "jsdom";
+import postcss from "postcss";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -96,6 +98,55 @@ describe("public site build contract", () => {
     expect(docsHtml).not.toContain('type="text/markdown"');
     expect(sitemap).not.toContain(".md");
     await expect(access(join(root, "website/dist/docs/index.md"))).rejects.toThrow();
+  });
+
+  it("dates each docs page by its last source commit, never by the build", async () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, TZ: "UTC" },
+      }).trim();
+    // A shallow checkout cannot tell when a file last changed, so no date is shown.
+    const shallow = git("rev-parse", "--is-shallow-repository") === "true";
+    const sitemap = await readFile(join(root, "website/dist/sitemap.xml"), "utf8");
+
+    for (const [source, output] of [
+      ["SECURITY.md", "docs/security.html"],
+      ["CONTRIBUTING.md", "docs/contributing.html"],
+      ["docs/tui.md", "docs/tui.html"],
+    ]) {
+      const changed = shallow
+        ? undefined
+        : git("log", "-1", "--format=%cd", "--date=format-local:%Y-%m-%d", "--", source);
+      const html = await readFile(join(root, "website/dist", output), "utf8");
+      const { document } = new JSDOM(html).window;
+      const article = JSON.parse(
+        document.querySelector('script[type="application/ld+json"]')?.textContent ?? "{}",
+      );
+      const lastmod = sitemap.match(
+        new RegExp(`/${output}</loc>(?:<lastmod>([^<]*)</lastmod>)?</url>`),
+      );
+
+      expect(document.querySelector("article time")?.textContent, source).toBe(changed);
+      expect(article.dateModified, source).toBe(changed);
+      expect(article.datePublished, source).toBeUndefined();
+      expect(lastmod, source).not.toBeNull();
+      expect(lastmod?.[1], source).toBe(changed);
+    }
+
+    // Nothing records when these change, so they carry no date at all.
+    const home = await readFile(join(root, "website/dist/index.html"), "utf8");
+    expect(home).not.toContain("dateModified");
+    expect(sitemap).toContain("<url><loc>https://opencandle.app/</loc></url>");
+    for (const file of ["llms.txt", "llms-full.txt"]) {
+      const text = await readFile(join(root, "website/dist", file), "utf8");
+      expect(text, file).not.toMatch(/^Last updated:/m);
+    }
+
+    // The deploy needs full history to read those commit dates.
+    const pages = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
+    expect(pages).toMatch(/actions\/checkout@v\d+\s+with:\s+(?:#.*\s+)?fetch-depth: 0/);
   });
 
   it("advertises exactly one canonical URL per page and links only to those URLs", async () => {
@@ -357,8 +408,6 @@ describe("public site build contract", () => {
     expect(homeHtml).toContain(
       "Why not ask another AI? OpenCandle can use live financial tools before it answers, so you get current numbers you can inspect.",
     );
-    expect(homeHtml).toContain('aria-label="OpenCandle terminal demonstration"');
-    expect(homeHtml).toContain('data-cli-demo=""');
     expect(homeHtml).toContain('data-surface-demo=""');
     expect(homeHtml).toContain('role="tablist"');
     expect(homeHtml).toContain('data-surface-tab="tui"');
@@ -366,7 +415,6 @@ describe("public site build contract", () => {
     expect(homeHtml).toContain('data-surface-video="tui"');
     expect(homeHtml).toContain('data-surface-video="gui"');
     expect(homeHtml.match(/controls=""/g)).toHaveLength(2);
-    expect(homeHtml).toContain('data-legacy-cli-demo=""');
     expect(homeHtml).toContain("It runs in your browser at web.opencandle.app");
     expect(homeHtml.indexOf('data-surface-tab="gui"')).toBeLessThan(
       homeHtml.indexOf('data-surface-tab="tui"'),
@@ -599,6 +647,29 @@ describe("public site build contract", () => {
     ).toHaveLength(4);
     expect(comparison?.textContent).not.toMatch(/[□▥▱◷♧▣☷⌕▤]/);
     expect(siteCss).toMatch(/\.answer-surface \.product-mobile-header\s*\{\s*display:\s*none;/);
+  });
+
+  it("hides the desktop top bar where the mobile app header takes over", async () => {
+    const siteCss = await readFile(join(root, "website/src/site.css"), "utf8");
+    const displayRules: { selector: string; display: string; narrow: boolean }[] = [];
+    postcss.parse(siteCss).walkDecls("display", (declaration) => {
+      const rule = declaration.parent as postcss.Rule;
+      const container = rule.parent as postcss.AtRule;
+      for (const selector of rule.selectors) {
+        if (!selector.endsWith(".product-topbar")) continue;
+        displayRules.push({
+          selector,
+          display: declaration.value,
+          narrow: container.name === "container" && container.params.includes("max-width: 600px"),
+        });
+      }
+    });
+
+    // Same selector and layer, later in the file: the narrow rule wins the cascade.
+    expect(displayRules).toEqual([
+      { selector: ".product-mock .product-topbar", display: "flex", narrow: false },
+      { selector: ".product-mock .product-topbar", display: "none", narrow: true },
+    ]);
   });
 
   it("publishes the web launch docs pages with navigation labels", async () => {

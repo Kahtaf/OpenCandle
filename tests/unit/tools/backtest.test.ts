@@ -309,6 +309,18 @@ describe("runBacktest", () => {
     }
   });
 
+  it("does not trade RSI mean reversion on a price that never moves", () => {
+    const flat = makeUptrend(60).map((bar) => ({
+      ...bar,
+      open: 100,
+      high: 100,
+      low: 100,
+      close: 100,
+    }));
+
+    expect(runBacktest(flat, "rsi_mean_reversion").tradeLog).toEqual([]);
+  });
+
   it("does not emit NaN or Infinity for zero-close history", () => {
     const bars = makeUptrend(260);
     bars[0] = { ...bars[0], close: 0 };

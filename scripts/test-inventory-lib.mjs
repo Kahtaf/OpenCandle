@@ -196,9 +196,9 @@ export const STATIC_ROUTES = [
       "test:e2e:providers",
       "test:e2e:harness-dcf",
     ],
-    liveCommands: ["test:providers:release"],
+    liveCommands: ["test:providers:release", "test:providers:contracts"],
     description:
-      "Plain `npx tsx` e2e scripts with their own pass/fail reporters, outside every vitest project. `test:providers:release` is the live provider-release canary (tests/e2e/provider-release-smoke.ts); it is live and not in any gate.",
+      "Plain `npx tsx` e2e scripts with their own pass/fail reporters, outside every vitest project. `test:providers:release` (tests/e2e/provider-release-smoke.ts) and `test:providers:contracts` (tests/e2e/provider-contracts.ts) are live provider canaries, not in any gate.",
     staticPatterns: ["tests/e2e/*.ts"],
     staticExclude: [
       "tests/e2e/gui-browser.test.ts",
@@ -206,7 +206,12 @@ export const STATIC_ROUTES = [
       "tests/e2e/gui-integration.test.ts",
       "tests/e2e/gui-integration-lifecycle.test.ts",
       "tests/e2e/gui-session-journey.test.ts",
+      // Modules imported by the runners, not runners themselves.
       "tests/e2e/live-canary-results.ts",
+      "tests/e2e/provider-canary-checks.ts",
+      "tests/e2e/provider-contract-macro.ts",
+      "tests/e2e/provider-contract-market.ts",
+      "tests/e2e/provider-contract-search.ts",
     ],
   },
   {

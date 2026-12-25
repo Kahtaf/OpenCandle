@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { messageText } from "../../src/pi/message-text.js";
 import {
   type ChatEvent,
   customMessageEvent,
@@ -126,16 +127,14 @@ export function createLiveChatEventAdapter(
               options.dispatchedPrompt !== undefined &&
               promptText.trim() !== options.dispatchedPrompt.trim();
             const workflowStep = transformedFirstPrompt || userCount > 1;
-            if (userCount === 1 || !workflowStep) {
+            if (userCount === 1) {
               emit({ type: "message.created", runId: options.runId, messageId, role: "user" });
               emit({
                 type: "message.completed",
                 runId: options.runId,
                 messageId,
                 content: userMessageContent(message.content, text),
-                ...(userCount === 1 &&
-                options.originalAttachments &&
-                options.originalAttachments.length > 0
+                ...(options.originalAttachments && options.originalAttachments.length > 0
                   ? { attachments: options.originalAttachments }
                   : {}),
               });
@@ -255,19 +254,8 @@ function contentToChatContent(content: AssistantMessage["content"]): MessageCont
   });
 }
 
-function messageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) =>
-      typeof part === "object" && part !== null && "text" in part && typeof part.text === "string"
-        ? part.text
-        : "",
-    )
-    .join("");
-}
-
-function userMessageContent(content: unknown, text: string): MessageContent[] {
+/** A Pi user message as chat content, with `text` in place of its own text. */
+export function userMessageContent(content: unknown, text: string): MessageContent[] {
   const parts: MessageContent[] = [{ type: "text", text }];
   if (!Array.isArray(content)) return parts;
   for (const part of content) {

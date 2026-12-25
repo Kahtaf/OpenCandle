@@ -797,6 +797,51 @@ describe("alert runner", () => {
     expect(service.listAlertEvents()[0].message).not.toContain("$");
   });
 
+  it("does not trigger an RSI alert when the price goes flat and has no RSI", async () => {
+    const instrument = service.upsertInstrumentRecord({
+      symbol: "AAPL",
+      assetType: "equity",
+      name: "Apple Inc.",
+      exchange: "NMS",
+      currency: "USD",
+      provider: "yahoo",
+    });
+    service.createAlertRule({
+      scopeType: "instrument",
+      instrumentId: instrument.id,
+      conditionType: "rsi_threshold",
+      conditionVersion: ALERT_CONDITION_VERSION,
+      condition: rsiThreshold(2, 30, "below"),
+      timeframe: "1d",
+      cooldownSeconds: 0,
+    });
+    let closes = [100, 102, 101];
+    const providers: AlertRunnerProviders = {
+      getTradingViewQuotes: vi.fn(),
+      getYahooQuote: vi.fn(),
+      getHistory: vi.fn(async () =>
+        usSeries(
+          closes.map((close, index) => ({
+            date: `2026-06-0${index + 1}`,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 1_000,
+          })),
+        ),
+      ),
+    };
+    const check = (now: string) =>
+      runAlertChecks(service, { ownerId: "runner-1", triggerType: "heartbeat", now, providers });
+
+    await check("2026-06-01T12:00:00.000Z");
+    closes = [100, 100, 100];
+
+    expect(await check("2026-06-03T12:00:00.000Z")).toMatchObject({ triggered: 0, unavailable: 1 });
+    expect(service.listAlertEvents()).toEqual([expect.objectContaining({ status: "unavailable" })]);
+  });
+
   it("triggers percent-move alerts after a threshold crossing", async () => {
     const instrument = service.upsertInstrumentRecord({
       symbol: "AAPL",

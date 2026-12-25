@@ -8,7 +8,9 @@ interface HistorySnapshotEntry<T> {
 export class HistorySnapshotStore<T> {
   private readonly entries = new Map<string, HistorySnapshotEntry<T>>();
 
+  /** Only values that pass `shouldKeep` are memoized; the next request rebuilds any other. */
   constructor(
+    private readonly shouldKeep: (value: T) => boolean = () => true,
     private readonly maxAgeMs = 60_000,
     private readonly now: () => number = Date.now,
   ) {}
@@ -23,14 +25,9 @@ export class HistorySnapshotStore<T> {
     const entry =
       existing ??
       ({ hasValue: false, fetchedAtMs: 0, inFlight: null } satisfies HistorySnapshotEntry<T>);
-    let buildPromise: Promise<T>;
-    try {
-      buildPromise = build();
-    } catch (error) {
-      buildPromise = Promise.reject(error);
-    }
-    const inFlight = buildPromise
+    const inFlight = build()
       .then((value) => {
+        if (!this.shouldKeep(value)) return value;
         entry.value = value;
         entry.hasValue = true;
         entry.fetchedAtMs = this.now();

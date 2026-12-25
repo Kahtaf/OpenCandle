@@ -9,9 +9,8 @@ import {
   buildHostedUnavailableMarketQuoteSnapshot,
   getHostedInstrumentHistorySnapshot,
   getHostedInstrumentOverviewSnapshot,
-  getHostedInstrumentQuoteSnapshot,
-  searchHostedInstrumentCandidates,
 } from "./hosted-market-data-api.js";
+import { getInstrumentQuoteSnapshot, searchInstrumentCandidates } from "../../shared/market-data.js";
 import {
   createHostedRelayManifestLoader,
   createHostedRuntimeTokenManager,
@@ -193,10 +192,10 @@ async function runGuiRequest(request: GuiRequest): Promise<unknown> {
       return getHostedInstrumentHistorySnapshot(request.symbol, request.range);
     case "instrument_search":
       await requireRelayProvider("yahoo", "Instrument search");
-      return searchHostedInstrumentCandidates(request.query);
+      return searchInstrumentCandidates(request.query);
     case "instrument_quote":
       await requireRelayProvider("yahoo", "Instrument quotes");
-      return getHostedInstrumentQuoteSnapshot(request.symbol);
+      return getInstrumentQuoteSnapshot(request.symbol);
     case "instrument_endpoint":
       await requireRelayProvider("yahoo", "Instrument details");
       if (request.endpoint !== "overview") {
@@ -431,8 +430,9 @@ function createBrowserRelayFetch(relayUrl: string, fallbackFetch: typeof fetch):
         else reject(failure);
       }, BROWSER_FETCH_INACTIVITY_TIMEOUT_MS);
       const abort = () => {
-        clearTimeout(timer);
         const pending = browserFetchResponses.get(requestId);
+        // Response progress replaces the original deadline with a later one.
+        clearTimeout(pending?.timer ?? timer);
         writeProcessFrame({ type: "browser-fetch-cancel", runtimeEpoch, requestId });
         browserFetchResponses.delete(requestId);
         const failure = request.signal.reason instanceof Error

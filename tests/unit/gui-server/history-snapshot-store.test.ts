@@ -4,7 +4,7 @@ import { HistorySnapshotStore } from "../../../gui/server/history-snapshot-store
 describe("HistorySnapshotStore", () => {
   it("serves a fresh per-key entry without calling the builder", async () => {
     let nowMs = 0;
-    const store = new HistorySnapshotStore<string>(60_000, () => nowMs);
+    const store = new HistorySnapshotStore<string>(undefined, 60_000, () => nowMs);
     await store.get("AAPL|1d|5m", async () => "first");
     nowMs = 10_000;
     const build = vi.fn(async () => "second");
@@ -32,7 +32,7 @@ describe("HistorySnapshotStore", () => {
 
   it("rebuilds an expired entry", async () => {
     let nowMs = 0;
-    const store = new HistorySnapshotStore<string>(60_000, () => nowMs);
+    const store = new HistorySnapshotStore<string>(undefined, 60_000, () => nowMs);
     await store.get("AAPL|1d|5m", async () => "first");
     nowMs = 60_000;
     const build = vi.fn(async () => "second");

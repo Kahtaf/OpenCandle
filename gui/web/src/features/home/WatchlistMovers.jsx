@@ -27,7 +27,8 @@ export function WatchlistMovers({
   timeZone,
 }) {
   const quotes = quoteSnapshot?.watchlistQuotes ?? EMPTY_QUOTES;
-  const movers = useMemo(() => orderWatchlistMovers(quotes).slice(0, 5), [quotes]);
+  const orderedQuotes = useMemo(() => orderWatchlistMovers(quotes), [quotes]);
+  const movers = orderedQuotes.slice(0, 5);
   const quotesBySymbol = useMemo(
     () => new Map(quotes.map((quote) => [quote.symbol, quote])),
     [quotes],
@@ -37,7 +38,7 @@ export function WatchlistMovers({
   const freshness = quoteSnapshot ? degradedQuoteBadge(quotes, nowMs) : null;
   const freshnessTitle = quoteFreshnessTitle(quotes, timeZone);
   const actions =
-    quotes.length > 5 ? (
+    orderedQuotes.length > 5 ? (
       <a
         href="/watchlists"
         className="inline-flex min-h-10 items-center rounded-md px-2 text-xs font-medium text-muted-foreground transition-[color,transform,scale] duration-150 ease-out hover:text-foreground active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

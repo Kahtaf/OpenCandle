@@ -9,15 +9,14 @@
 //
 // Usage:
 //   node scripts/coverage-report.mjs                     # report + regression check
-//   node scripts/coverage-report.mjs --check             # explicit same as above
 //   node scripts/coverage-report.mjs --update-baseline   # measured baseline write (only path that writes)
-//   node scripts/coverage-report.mjs --json              # also print machine-readable report
 //
 // Options: --coverage <path> --baseline <path> --repo-root <path> --tolerance <points>
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { isMainModule } from "./test-gate.mjs";
 
 export const BASELINE_SCHEMA_VERSION = 1;
 
@@ -98,11 +97,6 @@ export const EXCLUSIONS = [
     id: "generated-source",
     match: (path) => /\.generated\.[cm]?[jt]sx?$/.test(path),
     reason: "generated source produced by a build/generation step",
-  },
-  {
-    id: "worker-config",
-    match: (path) => path.endsWith("worker-configuration.d.ts"),
-    reason: "generated Cloudflare worker environment declaration",
   },
   {
     id: "vendored",
@@ -322,22 +316,10 @@ export function summarizeCoverage({ summary, expectedFiles = [], repoRoot = proc
 export function baselineFromSummary(current, { generatedAt = null, command = null } = {}) {
   const surfaces = {};
   for (const surface of current.surfaces) {
-    const files = {};
-    for (const [path, entry] of Object.entries(surface.files)) {
-      // One flat [covered, total, ...] array per file, ordered by metricOrder.
-      files[path] = METRICS.flatMap((metric) => [entry[metric].covered, entry[metric].total]);
-    }
     surfaces[surface.id] = {
       measured: surface.measured,
       expectedFileCount: surface.expectedFileCount,
-      missingFiles: [...surface.missingFiles],
-      totals: Object.fromEntries(
-        METRICS.map((metric) => [
-          metric,
-          [surface.totals[metric].covered, surface.totals[metric].total],
-        ]),
-      ),
-      files,
+      ...comparableSurface(surface),
     };
   }
   return {
@@ -441,8 +423,8 @@ export function validateBaseline(baseline) {
   return errors;
 }
 
-// Convert a live surface into the same flat v1 shape so the comparator only
-// reasons about one representation.
+// Convert a live surface into the flat v1 baseline shape, the one representation
+// that is written and compared.
 function comparableSurface(surface) {
   const totals = {};
   for (const metric of METRICS) {
@@ -450,6 +432,7 @@ function comparableSurface(surface) {
   }
   const files = {};
   for (const [path, entry] of Object.entries(surface.files)) {
+    // One flat [covered, total, ...] array per file, ordered by metricOrder.
     files[path] = METRICS.flatMap((metric) => [entry[metric].covered, entry[metric].total]);
   }
   return {
@@ -530,7 +513,6 @@ export function compareToBaseline({
     throw new Error("tolerancePoints must be a finite, non-negative number");
   }
   const result = {
-    checked: Boolean(baseline),
     ok: true,
     tolerancePoints,
     baselineErrors: [],
@@ -540,10 +522,6 @@ export function compareToBaseline({
     removed: [],
     added: [],
   };
-  if (!baseline) {
-    return result;
-  }
-
   result.baselineErrors = validateBaseline(baseline);
   if (result.baselineErrors.length > 0) {
     result.ok = false;
@@ -767,8 +745,8 @@ export function writeBaseline(filePath, baseline) {
 
 /**
  * Read the value that follows a value-taking flag. A missing value, an empty
- * value, or another flag in its place throws, so `--baseline --check` can never
- * swallow `--check` and silently skip the ratchet.
+ * value, or another flag in its place throws, so a value-taking flag
+ * can never swallow the flag after it.
  */
 export function takeValue(argv, index, flag) {
   const value = argv[index + 1];
@@ -782,9 +760,7 @@ export function takeValue(argv, index, flag) {
 export function parseArgs(argv) {
   const options = {
     updateBaseline: false,
-    check: false,
     informational: false,
-    json: false,
     coveragePath: join("coverage", "coverage-summary.json"),
     baselinePath: join("scripts", "coverage-baseline.json"),
     outputPath: null,
@@ -804,14 +780,8 @@ export function parseArgs(argv) {
       case "--update-baseline":
         options.updateBaseline = true;
         break;
-      case "--check":
-        options.check = true;
-        break;
       case "--informational":
         options.informational = true;
-        break;
-      case "--json":
-        options.json = true;
         break;
       case "--input":
       case "--coverage":
@@ -935,7 +905,7 @@ function main() {
       command: "npm run test:coverage",
     });
     writeBaseline(baselinePath, baseline);
-    console.log(formatReport(current, compareToBaseline({ current, baseline: null })));
+    console.log(formatReport(current, null));
     console.log("");
     console.log(`measured baseline written: ${toPosix(relative(options.repoRoot, baselinePath))}`);
     process.exit(0);
@@ -949,25 +919,16 @@ function main() {
     process.exit(2);
   }
 
-  const baselineErrors = validateBaseline(baseline);
-  if (baselineErrors.length > 0) {
-    console.log(formatReport(current, { baselineErrors }));
-    console.error("");
-    console.error(`coverage baseline rejected: ${baselinePath}`);
-    for (const error of baselineErrors) {
-      console.error(`  - ${error}`);
-    }
-    process.exit(2);
-  }
-
   const comparison = compareToBaseline({
     current,
     baseline,
     tolerancePoints: options.tolerancePoints,
   });
   console.log(formatReport(current, comparison));
-  if (options.json) {
-    console.log(JSON.stringify({ current, comparison }, null, 2));
+  if (comparison.baselineErrors.length > 0) {
+    console.error("");
+    console.error(`coverage baseline rejected: ${baselinePath}`);
+    process.exit(2);
   }
   if (!comparison.ok) {
     console.error("");
@@ -980,7 +941,6 @@ function main() {
   process.exit(0);
 }
 
-const invokedPath = process.argv[1] ? fileURLToPath(import.meta.url) === process.argv[1] : false;
-if (invokedPath || process.argv[1]?.endsWith("coverage-report.mjs")) {
+if (isMainModule(import.meta.url)) {
   main();
 }

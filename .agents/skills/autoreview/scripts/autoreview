@@ -87,6 +87,8 @@ def run(args: list[str], cwd: Path, *, input_text: str | None = None, check: boo
         cwd=cwd,
         input=input_text,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -215,7 +217,8 @@ def run_with_stream(
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
-    return run([resolve_command("git", repo), *args], repo, check=check).stdout
+    # quotepath=off keeps non-ASCII file names readable instead of octal-escaped.
+    return run([resolve_command("git", repo), "-c", "core.quotepath=off", *args], repo, check=check).stdout
 
 
 def repo_root() -> Path:
@@ -387,6 +390,7 @@ def read_text(path: Path, limit: int = 40_000) -> str:
     try:
         data = path.read_bytes()
     except OSError as exc:
+        notice(f"{path.name} could not be read ({exc.strerror}); review coverage is partial")
         return f"[unreadable: {exc}]"
     if b"\0" in data:
         return "[binary file omitted]"
@@ -410,7 +414,7 @@ def local_parts(repo: Path) -> tuple[str, list[tuple[str, str]]]:
         segments.append((path, f"## Staged: {path}\n{segment}"))
     for path, segment in split_patch_by_file(git(repo, "diff", "--patch", "--find-renames")):
         segments.append((path, f"## Unstaged: {path}\n{segment}"))
-    untracked = [line for line in git(repo, "ls-files", "--others", "--exclude-standard").splitlines() if line]
+    untracked = [name for name in git(repo, "ls-files", "-z", "--others", "--exclude-standard").split("\0") if name]
     if untracked:
         header += "\n\n# Untracked Files\n" + "\n".join(untracked)
         for rel in untracked:
@@ -587,27 +591,24 @@ def review_paths(
     names: set[str] = set()
     if target == "local":
         sources = [
-            git(repo, "diff", "--name-only", "--cached"),
-            git(repo, "diff", "--name-only"),
-            git(repo, "ls-files", "--others", "--exclude-standard"),
+            git(repo, "diff", "--name-only", "-z", "--cached"),
+            git(repo, "diff", "--name-only", "-z"),
+            git(repo, "ls-files", "-z", "--others", "--exclude-standard"),
         ]
     elif target == "branch":
         assert target_ref
-        sources = [git(repo, "diff", "--name-only", f"{target_ref}...HEAD")]
+        sources = [git(repo, "diff", "--name-only", "-z", f"{target_ref}...HEAD")]
     elif target == "range":
         assert target_ref
-        sources = [git(repo, "diff", "--name-only", target_ref, head_ref)]
+        sources = [git(repo, "diff", "--name-only", "-z", target_ref, head_ref)]
     else:
         parents = commit_parents(repo, commit_ref)
         if len(parents) > 1:
-            sources = [git(repo, "diff", "--name-only", parents[0], commit_ref)]
+            sources = [git(repo, "diff", "--name-only", "-z", parents[0], commit_ref)]
         else:
-            sources = [git(repo, "show", "--name-only", "--format=", commit_ref)]
+            sources = [git(repo, "show", "--name-only", "-z", "--format=", commit_ref)]
     for source in sources:
-        for line in source.splitlines():
-            path = line.strip()
-            if path:
-                names.add(path)
+        names.update(name for name in source.split("\0") if name)
     return names
 
 
@@ -1160,11 +1161,34 @@ def run_copilot(args: argparse.Namespace, repo: Path, prompt: str) -> str:
     return result.stdout
 
 
-class CodexStreamDisplay:
+class StreamDisplay:
+    engine: str
+
     def __init__(self, *, activity_seconds: int = 20) -> None:
         self.activity_seconds = activity_seconds
         self.hidden_events = 0
         self.last_visible = time.monotonic()
+
+    def hidden_activity(self) -> str | None:
+        self.hidden_events += 1
+        if time.monotonic() - self.last_visible < self.activity_seconds:
+            return None
+        return self.visible(self.flush_hidden())
+
+    def flush_hidden(self) -> str:
+        if not self.hidden_events:
+            return ""
+        count = self.hidden_events
+        self.hidden_events = 0
+        return f"{self.engine} activity: {count} hidden tool/status events\n"
+
+    def visible(self, text: str) -> str:
+        self.last_visible = time.monotonic()
+        return text
+
+
+class CodexStreamDisplay(StreamDisplay):
+    engine = "codex"
 
     def __call__(self, name: str, line: str) -> str | None:
         if name != "stdout":
@@ -1187,29 +1211,12 @@ class CodexStreamDisplay:
             return self.visible(self.flush_hidden() + item["text"].rstrip() + "\n")
         return self.hidden_activity()
 
-    def hidden_activity(self) -> str | None:
-        self.hidden_events += 1
-        if time.monotonic() - self.last_visible < self.activity_seconds:
-            return None
-        return self.visible(self.flush_hidden())
 
-    def flush_hidden(self) -> str:
-        if not self.hidden_events:
-            return ""
-        count = self.hidden_events
-        self.hidden_events = 0
-        return f"codex activity: {count} hidden tool/status events\n"
+class ClaudeStreamDisplay(StreamDisplay):
+    engine = "claude"
 
-    def visible(self, text: str) -> str:
-        self.last_visible = time.monotonic()
-        return text
-
-
-class ClaudeStreamDisplay:
-    def __init__(self, *, activity_seconds: int = 20) -> None:
-        self.activity_seconds = activity_seconds
-        self.hidden_events = 0
-        self.last_visible = time.monotonic()
+    def __init__(self) -> None:
+        super().__init__()
         self.started = False
 
     def __call__(self, name: str, line: str) -> str | None:
@@ -1260,23 +1267,6 @@ class ClaudeStreamDisplay:
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):
             fields.append(f"cost_usd={cost:.6f}")
         return "claude usage: " + " ".join(fields) + "\n" if fields else "claude turn completed\n"
-
-    def hidden_activity(self) -> str | None:
-        self.hidden_events += 1
-        if time.monotonic() - self.last_visible < self.activity_seconds:
-            return None
-        return self.visible(self.flush_hidden())
-
-    def flush_hidden(self) -> str:
-        if not self.hidden_events:
-            return ""
-        count = self.hidden_events
-        self.hidden_events = 0
-        return f"claude activity: {count} hidden tool/status events\n"
-
-    def visible(self, text: str) -> str:
-        self.last_visible = time.monotonic()
-        return text
 
 
 def format_codex_usage(usage: dict[str, Any]) -> str:
@@ -1403,9 +1393,8 @@ def parse_json_candidate(text: str) -> Any | None:
     return parsed
 
 
-def validate_report(report: dict[str, Any], repo: Path, changed_paths: set[str], required: list[str]) -> list[dict[str, Any]]:
-    allowed_top = {"findings", "overall_correctness", "overall_explanation", "overall_confidence"}
-    extra_top = set(report) - allowed_top
+def validate_report(report: dict[str, Any], changed_paths: set[str], required: list[str]) -> list[dict[str, Any]]:
+    extra_top = set(report) - set(SCHEMA["properties"])
     if extra_top:
         raise SystemExit(f"review JSON has unexpected top-level keys: {sorted(extra_top)}")
     for key in SCHEMA["required"]:
@@ -1427,8 +1416,8 @@ def validate_report(report: dict[str, Any], repo: Path, changed_paths: set[str],
     for index, finding in enumerate(report["findings"]):
         if not isinstance(finding, dict):
             raise SystemExit(f"finding {index} must be an object")
-        allowed_finding = {"title", "body", "priority", "confidence", "category", "code_location"}
-        extra_finding = set(finding) - allowed_finding
+        allowed_finding = SCHEMA["properties"]["findings"]["items"]["required"]
+        extra_finding = set(finding) - set(allowed_finding)
         if extra_finding:
             raise SystemExit(f"finding {index} has unexpected keys: {sorted(extra_finding)}")
         for key in allowed_finding:
@@ -1717,15 +1706,15 @@ def run_reviewer(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     raw = run_engine(args, repo, prompt)
     report = extract_json(raw)
-    ignored = validate_report(report, repo, changed_paths, required)
+    ignored = validate_report(report, changed_paths, required)
     return report, ignored
 
 
-def merge_panel_reports(reports: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
-    findings: list[dict[str, Any]] = []
+def merge_findings(findings_by_label: list[tuple[str, list[dict[str, Any]]]]) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
     seen: set[tuple[str, int, str, str]] = set()
-    for label, report in reports:
-        for finding in report["findings"]:
+    for label, findings in findings_by_label:
+        for finding in findings:
             location = finding["code_location"]
             key = (
                 location["file_path"],
@@ -1736,9 +1725,14 @@ def merge_panel_reports(reports: list[tuple[str, dict[str, Any]]]) -> dict[str, 
             if key in seen:
                 continue
             seen.add(key)
-            merged = copy.deepcopy(finding)
-            merged["body"] = bounded_field(f"Reviewer: {label}\n\n{merged['body']}", 2000)
-            findings.append(merged)
+            annotated = copy.deepcopy(finding)
+            annotated["body"] = bounded_field(f"Reviewer: {label}\n\n{annotated['body']}", 2000)
+            merged.append(annotated)
+    return merged
+
+
+def merge_panel_reports(reports: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+    findings = merge_findings([(label, report["findings"]) for label, report in reports])
     incorrect = bool(findings) or any(report["overall_correctness"] == "patch is incorrect" for _, report in reports)
     summary = ", ".join(f"{label}: {len(report['findings'])} finding(s)" for label, report in reports)
     return {
@@ -1747,27 +1741,6 @@ def merge_panel_reports(reports: list[tuple[str, dict[str, Any]]]) -> dict[str, 
         "overall_explanation": f"Panel review complete. {summary}.",
         "overall_confidence": max((report["overall_confidence"] for _, report in reports), default=0.5),
     }
-
-
-def merge_out_of_scope(ignored_by_label: list[tuple[str, list[dict[str, Any]]]]) -> list[dict[str, Any]]:
-    merged: list[dict[str, Any]] = []
-    seen: set[tuple[str, int, str, str]] = set()
-    for label, ignored in ignored_by_label:
-        for finding in ignored:
-            location = finding.get("code_location", {})
-            key = (
-                str(location.get("file_path", "")),
-                int(location.get("line") or 0),
-                str(finding.get("category", "")),
-                " ".join(str(finding.get("title", "")).lower().split()),
-            )
-            if key in seen:
-                continue
-            seen.add(key)
-            annotated = copy.deepcopy(finding)
-            annotated["body"] = bounded_field(f"Reviewer: {label}\n\n{annotated.get('body', '')}", 2000)
-            merged.append(annotated)
-    return merged
 
 
 def run_review_jobs(
@@ -1779,26 +1752,28 @@ def run_review_jobs(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if len(reviewers) == 1 and len(prompts) == 1:
         return run_reviewer(reviewers[0], repo, prompts[0], changed_paths, args.require_finding)
-    jobs: list[tuple[str, argparse.Namespace, str]] = []
+    jobs: list[tuple[str, argparse.Namespace, int]] = []
     for reviewer in reviewers:
-        for index, prompt in enumerate(prompts):
+        for index in range(len(prompts)):
             label = reviewer_label(reviewer)
             if len(prompts) > 1:
                 label = f"{label} batch {index + 1}/{len(prompts)}"
-            jobs.append((label, reviewer, prompt))
+            jobs.append((label, reviewer, index))
     reports: list[tuple[str, dict[str, Any]]] = []
     ignored_by_label: list[tuple[str, list[dict[str, Any]]]] = []
     failures: list[str] = []
+    reviewed_batches: set[int] = set()
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(jobs), 4)) as executor:
-        future_by_label = {
-            executor.submit(run_reviewer, reviewer, repo, prompt, changed_paths, []): label
-            for label, reviewer, prompt in jobs
+        job_by_future = {
+            executor.submit(run_reviewer, reviewer, repo, prompts[index], changed_paths, []): (label, index)
+            for label, reviewer, index in jobs
         }
-        for future in concurrent.futures.as_completed(future_by_label):
-            label = future_by_label[future]
+        for future in concurrent.futures.as_completed(job_by_future):
+            label, index = job_by_future[future]
             try:
                 report, ignored = future.result()
                 reports.append((label, report))
+                reviewed_batches.add(index)
                 ignored_by_label.append((label, ignored))
             except SystemExit as exc:
                 failures.append(f"{label}: {exc}")
@@ -1806,16 +1781,15 @@ def run_review_jobs(
                 failures.append(f"{label}: {exc}")
     if failures and not args.allow_partial_panel:
         raise SystemExit("autoreview panel failed\n" + "\n".join(failures))
-    if failures:
-        for failure in failures:
-            print(f"panel reviewer failed: {failure}")
-    if not reports:
-        raise SystemExit("autoreview panel produced no reports")
+    if len(reviewed_batches) < len(prompts):
+        raise SystemExit("autoreview panel left part of the diff unreviewed\n" + "\n".join(failures))
+    for failure in failures:
+        notice(f"panel reviewer failed: {failure}")
     reports.sort(key=lambda item: item[0])
     ignored_by_label.sort(key=lambda item: item[0])
     report = merge_panel_reports(reports)
-    validate_report(report, repo, changed_paths, args.require_finding)
-    return report, merge_out_of_scope(ignored_by_label)
+    validate_report(report, changed_paths, args.require_finding)
+    return report, merge_findings(ignored_by_label)
 
 
 def main() -> int:

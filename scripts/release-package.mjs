@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { spawnSync } from "node:child_process";
 import {
   lstatSync,
   mkdirSync,
@@ -10,11 +9,18 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildNpmInvocation } from "./npm-command.mjs";
-import { assertUsableTarball, packFilenameFromJson, sha256File } from "./packed-install-smoke.mjs";
+import {
+  assertUsableTarball,
+  captureNpm,
+  packFilenameFromJson,
+  run,
+  runNpm,
+  sha256File,
+} from "./packed-install-smoke.mjs";
+import { git } from "./release-evidence.mjs";
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const smokeScriptPath = join(defaultRoot, "scripts", "packed-install-smoke.mjs");
@@ -22,46 +28,8 @@ const proofFilename = "package-proof.json";
 const generatedTarballPattern = /\.tgz$/i;
 const generatedTempProofPattern = /^\.package-proof\.json\..+\.tmp$/;
 
-function run(command, args, options = {}) {
-  console.log(`$ ${[command, ...args].join(" ")}`);
-  const result = spawnSync(command, args, {
-    cwd: options.cwd ?? defaultRoot,
-    env: options.env ?? process.env,
-    stdio: "inherit",
-    shell: false,
-  });
-  if (result.status !== 0) {
-    throw new Error(`${command} ${args.join(" ")} failed with exit code ${result.status}`);
-  }
-}
-
-function capture(command, args, options = {}) {
-  console.log(`$ ${[command, ...args].join(" ")}`);
-  const result = spawnSync(command, args, {
-    cwd: options.cwd ?? defaultRoot,
-    env: options.env ?? process.env,
-    encoding: "utf8",
-    stdio: "pipe",
-    shell: false,
-  });
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
-  if (result.status !== 0) {
-    throw new Error(`${command} ${args.join(" ")} failed with exit code ${result.status}`);
-  }
-  return result.stdout;
-}
-
-// npm runs through its JavaScript entrypoint (see npm-command.mjs) so the
-// `shell: false` spawn above stays safe on Windows.
-function runNpm(args, options) {
-  const invocation = buildNpmInvocation("npm", args);
-  return run(invocation.command, invocation.args, options);
-}
-
-function captureNpm(args, options) {
-  const invocation = buildNpmInvocation("npm", args);
-  return capture(invocation.command, invocation.args, options);
+function expectedTarballName(manifest) {
+  return `${manifest.name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`;
 }
 
 export function parseReleasePackageArgs(args) {
@@ -159,7 +127,7 @@ export function evaluatePackageProof({ proof, manifest, headCommit, tarballSha25
   if (proof.smokePassed !== true) {
     errors.push("smokePassed must be true");
   }
-  const expectedTarball = `${manifest.name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`;
+  const expectedTarball = expectedTarballName(manifest);
   if (typeof proof.tarball !== "string" || !generatedTarballPattern.test(proof.tarball)) {
     errors.push("tarball must be a .tgz filename");
   } else if (proof.tarball !== expectedTarball) {
@@ -188,22 +156,11 @@ export function evaluatePackageProof({ proof, manifest, headCommit, tarballSha25
 }
 
 export function readGitHead(root = defaultRoot) {
-  const result = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error("cannot read git HEAD outside a git checkout");
-  }
-  return result.stdout.trim();
+  return git(root, ["rev-parse", "HEAD"]).trim();
 }
 
 export function assertCleanWorkingTree(root = defaultRoot) {
-  const result = spawnSync("git", ["status", "--porcelain", "--untracked-files=all"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  if (result.status !== 0) {
-    throw new Error("cannot read git status outside a git checkout");
-  }
-  const status = result.stdout.trim();
+  const status = git(root, ["status", "--porcelain", "--untracked-files=all"]).trim();
   if (status) {
     throw new Error(`working tree is not clean:\n${status}`);
   }
@@ -306,16 +263,6 @@ export function resetGeneratedOutputDir(dir) {
   }
 }
 
-function resolveProofTarballPath(dir, proof) {
-  if (!proof || typeof proof.tarball !== "string" || !proof.tarball) {
-    throw new Error("package-proof.json does not record a tarball");
-  }
-  if (basename(proof.tarball) !== proof.tarball) {
-    throw new Error(`proof tarball must be a bare filename: ${proof.tarball}`);
-  }
-  return join(dir, proof.tarball);
-}
-
 /**
  * Write the proof only after every validation passed, then confirm the tree is
  * exactly the tarball plus the proof. If the tree check fails, remove the proof
@@ -397,16 +344,9 @@ export function runVerify({ root = defaultRoot, dir }) {
   const manifest = readManifest(root);
   const headCommit = readGitHead(root);
 
-  let tarballStat;
-  let tarballSha256;
-  try {
-    const tarballPath = resolveProofTarballPath(targetDir, proof);
-    tarballStat = lstatSync(tarballPath);
-    tarballSha256 = tarballStat.isFile() ? sha256File(tarballPath) : undefined;
-  } catch {
-    tarballStat = undefined;
-    tarballSha256 = undefined;
-  }
+  const tarballPath = join(targetDir, expectedTarballName(manifest));
+  const tarballStat = lstatSync(tarballPath, { throwIfNoEntry: false });
+  const tarballSha256 = tarballStat?.isFile() ? sha256File(tarballPath) : undefined;
 
   const result = evaluatePackageProof({
     proof,

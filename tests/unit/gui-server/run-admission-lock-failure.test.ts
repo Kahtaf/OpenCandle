@@ -33,6 +33,7 @@ import { privateApiCookieHeader } from "../../../gui/server/private-api-access.j
 import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
 import { createGuiRunRegistry } from "../../../gui/server/run-cancellation.js";
 import type { SessionActionsController } from "../../../gui/server/session-actions.js";
+import { readWriterLock } from "../../../gui/server/writer-lock.js";
 import type { WsHub } from "../../../gui/server/ws-hub.js";
 
 const lockFault = vi.hoisted(() => ({
@@ -77,6 +78,8 @@ describe("chat-run writer-lock failure releases run ownership", () => {
 
   const runRegistry = createGuiRunRegistry();
   const handlerRejections: unknown[] = [];
+  let sessionName: string | undefined = "Lock fault session";
+  let nameWriteFailure: Error | null = null;
   let gateArmed = false;
   let promptGate!: Deferred<void>;
   let promptEngaged!: Deferred<void>;
@@ -97,7 +100,7 @@ describe("chat-run writer-lock failure releases run ownership", () => {
       getSessionFile: () => sessionFile,
       getSessionDir: () => sessionDir,
       getEntries: () => entries,
-      getSessionName: () => "Lock fault session",
+      getSessionName: () => sessionName,
       appendMessage: (message: unknown) => {
         entries.push({
           id: `entry-${entries.length}`,
@@ -121,7 +124,12 @@ describe("chat-run writer-lock failure releases run ownership", () => {
           timestamp: Date.now(),
         } as unknown as SessionEntry);
       },
-      appendSessionInfo: () => {},
+      appendSessionInfo: () => {
+        if (!nameWriteFailure) return;
+        const failure = nameWriteFailure;
+        nameWriteFailure = null;
+        throw failure;
+      },
     } as unknown as SessionManager;
   }
 
@@ -197,6 +205,8 @@ describe("chat-run writer-lock failure releases run ownership", () => {
     lockFault.failNextAcquire = false;
     lockFault.acquireCalls = 0;
     handlerRejections.length = 0;
+    sessionName = "Lock fault session";
+    nameWriteFailure = null;
     gateArmed = false;
     agentSession = {
       modelRuntime,
@@ -311,10 +321,25 @@ describe("chat-run writer-lock failure releases run ownership", () => {
     expect(handlerRejections).toHaveLength(0);
   });
 
+  it("releases ownership when naming the chat cannot be written to its session file", async () => {
+    sessionName = undefined;
+    nameWriteFailure = new Error("ENOSPC: no space left on device");
+    const failed = await postRun({ actionId: "chat-name-fault", prompt: "hello", sessionId });
+    expect(failed.status).toBe(500);
+    await expect(failed.json()).resolves.toMatchObject({
+      error: expect.stringContaining("ENOSPC"),
+    });
+    expect(runRegistry.has(sessionId)).toBe(false);
+    expect(readWriterLock(sessionFile)).toBeNull();
+
+    const recovered = await postRun({ actionId: "chat-name-ok", prompt: "hello", sessionId });
+    expect(recovered.status).toBe(200);
+    expect(await recovered.text()).toContain("run.completed");
+  });
+
   function fakeWsHub(): WsHub {
     return {
       handleUpgrade: vi.fn(),
-      getClientCount: () => 0,
       closeClients: vi.fn(),
       sendBoot: vi.fn(),
       buildBootstrapPayload: async () => ({}),
@@ -347,7 +372,6 @@ describe("chat-run writer-lock failure releases run ownership", () => {
       handleAskUserAnswer: async () => {},
       handleAskUserCancel: async () => {},
       handleNewSession: async () => {},
-      handleOpenSession: async () => {},
       handleRenameSession: async () => {},
       handleDeleteSession: async () => {},
     };

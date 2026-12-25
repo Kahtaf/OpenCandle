@@ -8,7 +8,9 @@ export function renderRichText(markdown, options = {}) {
   const lines = promoteWorkflowSections(markdown).split(/\r?\n/);
   const html = [];
   let paragraph = [];
-  let list = [];
+  let list = null;
+  let afterBlank = false;
+  const itemNumbers = new Set();
   let table = [];
 
   const flushParagraph = () => {
@@ -17,9 +19,26 @@ export function renderRichText(markdown, options = {}) {
     paragraph = [];
   };
   const flushList = () => {
-    if (!list.length) return;
-    html.push(`<ul>${list.map((item) => `<li>${renderInline(item, options)}</li>`).join("")}</ul>`);
-    list = [];
+    if (!list) return;
+    const start = list.tag === "ol" && list.start !== 1 ? ` start="${list.start}"` : "";
+    const items = list.items.map((item) => `<li>${renderInline(item, options)}</li>`).join("");
+    html.push(`<${list.tag}${start}>${items}</${list.tag}>`);
+    list = null;
+  };
+  const pushListItem = (tag, item, indent, start) => {
+    flushParagraph();
+    // Lists are not nested, so a numbered list at another depth is its own list;
+    // otherwise its items would renumber the outer ones. Within a depth, a number
+    // out of sequence also starts a list, because the browser counts items itself
+    // and would show another number. A list may repeat "1." for every item.
+    const restarts = tag === "ol" && list?.last !== start - 1 && !(start === 1 && list?.last === 1);
+    if (list?.tag !== tag || (tag === "ol" && list.indent !== indent) || restarts) {
+      flushList();
+      list = { tag, start, items: [] };
+    }
+    list.indent = indent;
+    list.last = start;
+    list.items.push(item);
   };
   const flushTable = () => {
     if (table.length < 2) {
@@ -30,6 +49,10 @@ export function renderRichText(markdown, options = {}) {
     const rows = table.filter(
       (line) => !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line),
     );
+    if (rows.length === 0) {
+      table = [];
+      return;
+    }
     const cells = rows.map(splitTableRow);
     const [head, ...body] = cells;
     const numericColumns = head.map((_, columnIndex) => {
@@ -50,8 +73,13 @@ export function renderRichText(markdown, options = {}) {
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
+    const indent = rawLine.length - rawLine.trimStart().length;
+    const followsBlank = afterBlank;
+    afterBlank = !line;
     if (!line) {
-      flushAll();
+      // A list stays open: its items may be separated by blank lines.
+      flushTable();
+      flushParagraph();
       continue;
     }
     if (line.includes("|") && /^\|?.+\|.+/.test(line)) {
@@ -69,6 +97,7 @@ export function renderRichText(markdown, options = {}) {
     }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
+      itemNumbers.clear();
       flushList();
       flushParagraph();
       const level = Math.min(5, Math.max(3, heading[1].length));
@@ -77,8 +106,25 @@ export function renderRichText(markdown, options = {}) {
     }
     const bullet = line.match(/^[-*]\s+(.+)$/);
     if (bullet) {
-      flushParagraph();
-      list.push(bullet[1]);
+      pushListItem("ul", bullet[1], indent);
+      continue;
+    }
+    // In the middle of a paragraph, a number starts an item only when it is "1."
+    // or follows an earlier item's number, so a wrapped sentence that begins a
+    // line with "12." stays prose. Four digits are a year, never an item.
+    const numbered = line.match(/^(\d{1,3})[.)]\s+(.+)$/);
+    const number = Number(numbered?.[1]);
+    const inListItem = list && !followsBlank && indent > list.indent;
+    if (
+      numbered &&
+      ((!inListItem && !paragraph.length) || number === 1 || itemNumbers.has(number - 1))
+    ) {
+      itemNumbers.add(number);
+      pushListItem("ol", numbered[2], indent, number);
+      continue;
+    }
+    if (inListItem) {
+      list.items[list.items.length - 1] += ` ${line}`;
       continue;
     }
     flushList();

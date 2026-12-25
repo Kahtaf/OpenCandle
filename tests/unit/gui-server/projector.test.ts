@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { projectDashboard } from "../../../gui/server/projector.js";
 
 describe("projectDashboard", () => {
-  it("upserts watchlist rows from stock quote tool results regardless of source", () => {
+  it("knows the symbol of a stock quote tool result", () => {
     const state = projectDashboard([
       messageEntry({
         role: "toolResult",
@@ -17,21 +17,19 @@ describe("projectDashboard", () => {
       }),
     ]);
 
-    expect(state.watchlist).toMatchObject([
-      { symbol: "NVDA", quote: { price: 100, changePercent: 1.5 } },
-    ]);
+    expect(state.knownSymbols).toEqual(["NVDA"]);
   });
 
-  it("unwraps UI tool result metadata before projecting quote details", () => {
+  it("unwraps UI tool result metadata before reading the quoted symbol", () => {
     const state = projectDashboard([
       messageEntry({
         role: "toolResult",
         toolCallId: "call-1",
         toolName: "get_stock_quote",
-        content: [{ type: "text", text: "NVDA quote" }],
+        content: [{ type: "text", text: "quote" }],
         details: {
           source: "ui",
-          args: { symbol: "NVDA" },
+          args: { symbol: "nvidia" },
           value: { symbol: "NVDA", price: 215.2, changePercent: 1.75 },
         },
         isError: false,
@@ -39,7 +37,7 @@ describe("projectDashboard", () => {
       }),
     ]);
 
-    expect(state.watchlist[0].quote).toMatchObject({ price: 215.2, changePercent: 1.75 });
+    expect(state.knownSymbols).toEqual(["NVDA"]);
   });
 
   it("skips malformed saved message lines and still projects the lines around them", () => {
@@ -88,22 +86,8 @@ describe("projectDashboard", () => {
       }),
     ]);
 
-    expect(state.watchlist.map((row) => row.symbol)).toEqual(["NVDA"]);
+    expect(state.knownSymbols).toEqual(["NVDA"]);
     expect(state.dataQuality.softGaps.map((gap) => gap.provider)).toEqual(["alpha_vantage"]);
-  });
-
-  it("projects background quote refreshes without requiring chat transcript entries", () => {
-    const state = projectDashboard([
-      customEntry("opencandle-quote-refresh", {
-        symbol: "NVDA",
-        toolName: "get_stock_quote",
-        value: { symbol: "NVDA", price: 216, changePercent: 2 },
-        content: [{ type: "text", text: "NVDA quote" }],
-        isError: false,
-      }),
-    ]);
-
-    expect(state.watchlist[0].quote).toMatchObject({ price: 216, changePercent: 2 });
   });
 
   it("aggregates normalized known symbols from quotes, router entities, and saved state", () => {
@@ -123,7 +107,6 @@ describe("projectDashboard", () => {
           entities: { symbols: ["amd", "NVDA", "", null] },
         }),
       ],
-      "local",
       ["aapl", "AMD", ...manySavedSymbols],
     );
 
@@ -132,152 +115,10 @@ describe("projectDashboard", () => {
     expect(new Set(state.knownSymbols).size).toBe(100);
   });
 
-  it("opens and closes active analyses from workflow and assistant stop entries", () => {
-    const state = projectDashboard([
-      customEntry("opencandle-workflow", {
-        workflow: "comprehensive_analysis",
-        resolvedSlots: { symbol: "NVDA" },
-        analystsTotal: 3,
-      }),
-      messageEntry({
-        role: "assistant",
-        content: [{ type: "text", text: "Done" }],
-        api: "openai-responses",
-        provider: "openai",
-        model: "test",
-        usage: {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 0,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: "stop",
-        timestamp: Date.now(),
-      }),
-    ]);
-
-    expect(state.activeAnalyses).toEqual([]);
-    expect(state.recentResearch).toMatchObject([
-      { workflow: "comprehensive_analysis", symbol: "NVDA" },
-    ]);
-  });
-
-  it("tracks /analyze comprehensive-analysis workflow entries in the dashboard", () => {
-    const running = projectDashboard([
-      customEntry("opencandle-workflow", {
-        workflow: "comprehensive_analysis",
-        resolvedSlots: { symbol: "NVDA" },
-        analystsTotal: 5,
-      }),
-    ]);
-
-    expect(running.activeAnalyses).toMatchObject([
-      {
-        workflow: "comprehensive_analysis",
-        symbol: "NVDA",
-        analystsTotal: 5,
-        analystsDone: 0,
-      },
-    ]);
-
-    const completed = projectDashboard([
-      customEntry("opencandle-workflow", {
-        workflow: "comprehensive_analysis",
-        resolvedSlots: { symbol: "NVDA" },
-        analystsTotal: 5,
-      }),
-      messageEntry({
-        role: "assistant",
-        content: [{ type: "text", text: "Done" }],
-        api: "openai-responses",
-        provider: "openai",
-        model: "test",
-        usage: {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 0,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: "stop",
-        timestamp: Date.now(),
-      }),
-    ]);
-
-    expect(completed.activeAnalyses).toEqual([]);
-    expect(completed.recentResearch).toMatchObject([
-      { workflow: "comprehensive_analysis", symbol: "NVDA" },
-    ]);
-  });
-
-  it("counts completed analyst steps from opencandle analyst-step entries", () => {
-    const state = projectDashboard([
-      customEntry("opencandle-workflow", {
-        workflow: "comprehensive_analysis",
-        resolvedSlots: { symbol: "NVDA" },
-        analystsTotal: 5,
-      }),
-      customEntry("opencandle-analyst-step", {
-        stage: "analyst_valuation",
-        role: "valuation",
-        signal: "BUY",
-        conviction: 8,
-        parsed: true,
-      }),
-      customEntry("opencandle-analyst-step", {
-        stage: "analyst_momentum",
-        role: "momentum",
-        parsed: false,
-      }),
-    ]);
-
-    expect(state.activeAnalyses[0]).toMatchObject({
-      workflow: "comprehensive_analysis",
-      symbol: "NVDA",
-      analystsTotal: 5,
-      analystsDone: 2,
-    });
-  });
-
-  it("does not count debate stages toward analystsDone", () => {
-    const state = projectDashboard([
-      customEntry("opencandle-workflow", {
-        workflow: "comprehensive_analysis",
-        resolvedSlots: { symbol: "NVDA" },
-        analystsTotal: 5,
-      }),
-      customEntry("opencandle-analyst-step", {
-        stage: "analyst_valuation",
-        role: "valuation",
-        parsed: true,
-      }),
-      customEntry("opencandle-analyst-step", {
-        stage: "debate_bull",
-        side: "bull",
-        parsed: true,
-      }),
-      customEntry("opencandle-analyst-step", {
-        stage: "debate_rebuttal",
-        side: "bull",
-        parsed: true,
-      }),
-    ]);
-
-    // debate_* entries share the analyst-step entry type but are not
-    // analysts; counting them can report 5/5 from 3 analysts + 2 debates.
-    expect(state.activeAnalyses[0]).toMatchObject({
-      analystsTotal: 5,
-      analystsDone: 1,
-    });
-  });
-
   it("projects turn gaps and credential-required hard skips into data quality", () => {
     const state = projectDashboard([
       customEntry("opencandle-turn-gap", {
-        softGaps: [{ provider: "brave" }],
+        annotation: "[OPENCANDLE_SKIPPED provider=brave reason=credential_not_provided]",
       }),
       messageEntry({
         role: "toolResult",
@@ -324,97 +165,6 @@ describe("projectDashboard", () => {
     ]);
 
     expect(state.dataQuality.softGaps.map((gap) => gap.provider)).toEqual(["fred", "brave"]);
-  });
-
-  it("projects the latest routed turn with slot sources, validation, and attachments", () => {
-    const state = projectDashboard([
-      customEntry("opencandle-user-input", {
-        original: "am I too concentrated?",
-        attachments: [{ kind: "portfolio", label: "Portfolio" }],
-      }),
-      customEntry("opencandle-route-context", {
-        routeKind: "workflow",
-        workflow: "portfolio_builder",
-        entities: { symbols: ["AAPL", "MSFT"] },
-        slots: {
-          symbols: { value: ["AAPL", "MSFT"], source: "user" },
-          timeHorizon: { value: "1y", source: "default" },
-        },
-        priorTurns: [{ role: "user" }, { role: "assistant" }],
-        savedStateIncluded: true,
-      }),
-      customEntry("opencandle-validation", {
-        passed: false,
-        mismatches: [{ claim: "price" }, { claim: "ratio" }],
-      }),
-    ]);
-
-    expect(state.lastTurn).toEqual({
-      routeKind: "workflow",
-      workflow: "portfolio_builder",
-      symbols: ["AAPL", "MSFT"],
-      slotSources: { user: 1, default: 1 },
-      priorTurnCount: 2,
-      savedStateIncluded: true,
-      attachmentCount: 1,
-      validation: { passed: false, mismatchCount: 2 },
-    });
-  });
-
-  it("resets validation when a newer route context has no validation", () => {
-    const state = projectDashboard([
-      customEntry("opencandle-route-context", {
-        routeKind: "workflow",
-        workflow: "single_asset_analysis",
-        entities: { symbols: ["NVDA"] },
-        slots: {},
-        priorTurns: [],
-      }),
-      customEntry("opencandle-validation", { passed: true, mismatches: [] }),
-      customEntry("opencandle-route-context", {
-        routeKind: "agent_task",
-        entities: { symbols: ["TSLA"] },
-        slots: {},
-        priorTurns: [],
-      }),
-    ]);
-
-    expect(state.lastTurn).toEqual({
-      routeKind: "agent_task",
-      symbols: ["TSLA"],
-      slotSources: {},
-      priorTurnCount: 0,
-    });
-  });
-
-  it("does not carry attachment markers from unrouted turns into later route contexts", () => {
-    const state = projectDashboard([
-      customEntry("opencandle-user-input", {
-        original: "look at this image",
-        attachments: [{ kind: "image", label: "image/png #1" }],
-      }),
-      messageEntry({
-        role: "user",
-        content: "look at this image",
-        timestamp: Date.now(),
-      }),
-      customEntry("opencandle-model-setup", {
-        requirement: "connect_model",
-      }),
-      customEntry("opencandle-route-context", {
-        routeKind: "agent_task",
-        entities: { symbols: ["TSLA"] },
-        slots: {},
-        priorTurns: [],
-      }),
-    ]);
-
-    expect(state.lastTurn).toEqual({
-      routeKind: "agent_task",
-      symbols: ["TSLA"],
-      slotSources: {},
-      priorTurnCount: 0,
-    });
   });
 
   it("projects Reddit external-tool-required results into data quality", () => {
