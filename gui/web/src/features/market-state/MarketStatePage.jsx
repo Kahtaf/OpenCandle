@@ -40,6 +40,7 @@ import {
 } from "./alert-view-model.js";
 import { PortfolioPage } from "./PortfolioPage.jsx";
 import { ReportsPage } from "./ReportsPage.jsx";
+import { savedReportSchedule } from "./report-format.js";
 import { ReportScheduleForm } from "./report-schedule-form.jsx";
 import { StatusBand } from "./shared.jsx";
 import { WatchlistPage } from "./WatchlistPage.jsx";
@@ -567,7 +568,14 @@ export function PanelContent({ state, panel, readOnly, invokeTool, closePanel, n
   }
 
   if (panel.type === "report-configure") {
-    return <ReportScheduleForm disabled={readOnly} invokeTool={invokeTool} onSaved={closePanel} />;
+    return (
+      <ReportScheduleForm
+        savedSchedule={state?.loaded ? savedReportSchedule(state.reportTemplates) : undefined}
+        disabled={readOnly}
+        invokeTool={invokeTool}
+        onSaved={closePanel}
+      />
+    );
   }
 
   return <p className="text-sm text-muted-foreground">Select an action to continue.</p>;

@@ -24,9 +24,20 @@ function stubTransport(invocations: Invocation[], overrides: Record<string, unkn
     async getDiagnostics() {
       return { metadata: { notificationWebhookConfigured: false } };
     },
+    async getMarketState() {
+      return { reportTemplates: [] };
+    },
     ...overrides,
   };
 }
+
+const SAVED_TEMPLATE = {
+  id: 1,
+  reportType: "watchlist_daily",
+  localTime: "06:30",
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  enabled: true,
+};
 
 describe("ReportScheduleForm", () => {
   let container: HTMLDivElement;
@@ -53,7 +64,9 @@ describe("ReportScheduleForm", () => {
     });
 
     act(() => {
-      root.render(React.createElement(ReportScheduleForm, { invokeTool, onSaved }));
+      root.render(
+        React.createElement(ReportScheduleForm, { savedSchedule: null, invokeTool, onSaved }),
+      );
     });
 
     const input = container.querySelector('input[type="time"]') as HTMLInputElement | null;
@@ -105,7 +118,7 @@ describe("ReportScheduleForm", () => {
     expect(panelHtml).toContain('data-slot="report-schedule-form"');
 
     const invocations: Invocation[] = [];
-    act(() => {
+    await act(async () => {
       root.render(
         React.createElement(
           RuntimeTransportProvider,
@@ -125,6 +138,41 @@ describe("ReportScheduleForm", () => {
     expect(invocations).toHaveLength(1);
     expect(invocations[0].toolName).toBe("daily_watchlist_report");
     expect(invocations[0].args).toMatchObject({ action: "configure", local_time: "08:00" });
+  });
+
+  it("opens the reports slide over on the saved time", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(PanelContent, {
+        state: { loaded: true, reportTemplates: [SAVED_TEMPLATE] },
+        panel: { type: "report-configure" },
+        invokeTool: vi.fn(),
+        closePanel: vi.fn(),
+      }),
+    );
+    expect(html).toContain('value="06:30"');
+  });
+
+  it("offers no time to save until the saved schedule is known", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(PanelContent, {
+        state: { loaded: false, reportTemplates: [] },
+        panel: { type: "report-configure" },
+        invokeTool: vi.fn(),
+        closePanel: vi.fn(),
+      }),
+    );
+    expect(html).not.toContain('value="08:00"');
+    expect(html).toMatch(/<button[^>]*disabled/);
+  });
+
+  it("says when the saved time is in another timezone", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ReportScheduleForm, {
+        savedSchedule: { localTime: "06:30", timezone: "Pacific/Kiritimati" },
+        invokeTool: vi.fn(),
+      }),
+    );
+    expect(html).toContain("Saved as 06:30 Pacific/Kiritimati. Saving moves it to your timezone.");
   });
 });
 
@@ -163,6 +211,37 @@ describe("AutomationSection", () => {
     expect(text).toContain("OPENCANDLE_NOTIFICATION_WEBHOOK_URL");
     expect(text).toContain("Not configured");
     expect(container.querySelectorAll("input")).toHaveLength(1);
+  });
+
+  it("shows the saved report time, so an untouched save does not move it", async () => {
+    const invocations: Invocation[] = [];
+    await renderSection(
+      stubTransport(invocations, {
+        async getMarketState() {
+          return { reportTemplates: [SAVED_TEMPLATE] };
+        },
+      }),
+    );
+    expect(container.querySelector<HTMLInputElement>('input[type="time"]')?.value).toBe("06:30");
+
+    await act(async () => {
+      container
+        .querySelector("form")
+        ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(invocations[0].args).toMatchObject({ local_time: "06:30" });
+  });
+
+  it("leaves the time blank when the saved schedule cannot be read", async () => {
+    await renderSection(
+      stubTransport([], {
+        async getMarketState() {
+          throw new Error("SQLite busy");
+        },
+      }),
+    );
+    expect(container.querySelector<HTMLInputElement>('input[type="time"]')?.value).toBe("");
+    expect(container.querySelector<HTMLButtonElement>("form button")?.disabled).toBe(true);
   });
 
   it("states that a configured webhook is managed by the environment", async () => {

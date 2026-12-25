@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRuntimeTransport } from "../../../runtime/runtime-transport-context.js";
+import { savedReportSchedule } from "../../market-state/report-format.js";
 import { ReportScheduleForm } from "../../market-state/report-schedule-form.jsx";
 import { SettingsBody, SettingsCard, SettingsNote, SettingsRow } from "../settings-rows.jsx";
 import { useSettingsToolInvoker } from "../use-settings-tool-invoker.js";
@@ -17,6 +18,7 @@ export function AutomationSection({ role, setToast }) {
   const readOnly = role === "offline" || (role !== "writer" && !hosted);
   const [saved, setSaved] = useState(false);
   const [webhook, setWebhook] = useState("unknown");
+  const [savedSchedule, setSavedSchedule] = useState(undefined);
 
   useEffect(() => {
     if (hosted) return undefined;
@@ -35,6 +37,22 @@ export function AutomationSection({ role, setToast }) {
     };
   }, [hosted, transport]);
 
+  useEffect(() => {
+    if (hosted) return undefined;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const state = await transport.getMarketState(controller.signal);
+        if (!controller.signal.aborted) {
+          setSavedSchedule(savedReportSchedule(state.reportTemplates));
+        }
+      } catch {
+        // The form then leaves the time blank instead of offering a default.
+      }
+    })();
+    return () => controller.abort();
+  }, [hosted, transport]);
+
   const configureSchedule = async (toolName, args) => {
     if (readOnly) {
       setToast?.(READ_ONLY_MESSAGE, { destructive: true });
@@ -43,6 +61,7 @@ export function AutomationSection({ role, setToast }) {
     setSaved(false);
     try {
       await invokeTool(toolName, args);
+      setSavedSchedule({ localTime: args.local_time, timezone: args.timezone });
       setSaved(true);
       return true;
     } catch (error) {
@@ -66,6 +85,7 @@ export function AutomationSection({ role, setToast }) {
       >
         <SettingsBody>
           <ReportScheduleForm
+            savedSchedule={savedSchedule}
             disabled={readOnly}
             invokeTool={configureSchedule}
             onSaved={() => setSaved(true)}
