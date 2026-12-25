@@ -71,6 +71,30 @@ describe("get_crypto_history tool", () => {
     );
   });
 
+  it("shows sub-cent candle prices instead of rounding them to zero", async () => {
+    const day = 86_400_000;
+    const start = Date.UTC(2026, 0, 1);
+    const rows = [
+      [start, 0.00001234, 0.00001312, 0.0000121, 0.00001288],
+      [start + day, 0.00001288, 0.000013, 0.00001052, 0.0000111],
+      // A price below one hundred-millionth still has digits to show.
+      [start + 2 * day, 0.0000000004567, 0.0000000004567, 0.0000000004567, 0.0000000004567],
+    ];
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(rows) });
+
+    const result = await cryptoHistoryTool.execute("call-1", {
+      id: "shiba-inu",
+      symbol: "SHIB",
+      days: 7,
+    });
+    const text = result.content[0].text;
+
+    expect(text).toContain("O:0.00001234 H:0.00001312 L:0.00001210 C:0.00001288");
+    expect(text).toContain("C:0.0000000004567");
+    expect(text).toContain("(high 0.00001312 on 2026-01-01 to low 0.0000000004567 on 2026-01-03)");
+    expect(text).not.toMatch(/(?<!\d)0\.00(?!\d)/);
+  });
+
   it("never pairs a candle's own high with its own low (#375)", () => {
     const bar = (date: string, high: number, low: number) => ({
       date,

@@ -3,6 +3,7 @@ import { getCryptoHistory } from "../../providers/coingecko.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
+import { formatCryptoPrice } from "../formatting.js";
 
 const params = Type.Object({
   id: Type.String({
@@ -96,14 +97,14 @@ export const cryptoHistoryTool: AgentTool<typeof params, CryptoHistoryDetails | 
     const table = recent
       .map(
         (b) =>
-          `${b.timestamp ? new Date(b.timestamp * 1000).toISOString() : b.date} | O:${b.open.toFixed(2)} H:${b.high.toFixed(2)} L:${b.low.toFixed(2)} C:${b.close.toFixed(2)}`,
+          `${b.timestamp ? new Date(b.timestamp * 1000).toISOString() : b.date} | O:${formatCryptoPrice(b.open)} H:${formatCryptoPrice(b.high)} L:${formatCryptoPrice(b.low)} C:${formatCryptoPrice(b.close)}`,
       )
       .join("\n");
 
     const drawdown = candleDrawdown(bars);
     if (drawdown) {
       summary.push(
-        `Largest peak-to-trough decline in these candles: -${drawdown.percent.toFixed(2)}% (high ${drawdown.peak.price.toFixed(2)} on ${drawdown.peak.date} to low ${drawdown.trough.price.toFixed(2)} on ${drawdown.trough.date})`,
+        `Largest peak-to-trough decline in these candles: -${drawdown.percent.toFixed(2)}% (high ${formatCryptoPrice(drawdown.peak.price)} on ${drawdown.peak.date} to low ${formatCryptoPrice(drawdown.trough.price)} on ${drawdown.trough.date})`,
       );
     }
 

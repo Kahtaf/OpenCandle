@@ -4,7 +4,7 @@ import { getCryptoPrice } from "../../providers/coingecko.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { CryptoPrice } from "../../types/market.js";
-import { formatLargeNumber } from "../formatting.js";
+import { formatCryptoPrice, formatLargeNumber } from "../formatting.js";
 
 const params = Type.Object({
   id: Type.String({
@@ -40,10 +40,10 @@ export const cryptoPriceTool: AgentTool<
     });
     const sign = crypto.changePercent24h >= 0 ? "+" : "";
     const text = [
-      `${crypto.name} (${crypto.symbol.toUpperCase()}): $${formatPrice(crypto.price)} (${sign}${crypto.changePercent24h.toFixed(2)}%)`,
-      `24h High: $${formatPrice(crypto.high24h)} | 24h Low: $${formatPrice(crypto.low24h)}`,
+      `${crypto.name} (${crypto.symbol.toUpperCase()}): $${formatCryptoPrice(crypto.price)} (${sign}${crypto.changePercent24h.toFixed(2)}%)`,
+      `24h High: $${formatCryptoPrice(crypto.high24h)} | 24h Low: $${formatCryptoPrice(crypto.low24h)}`,
       `Market Cap: $${formatLargeNumber(crypto.marketCap)} | 24h Volume: $${formatLargeNumber(crypto.volume24h)}`,
-      `ATH: $${formatPrice(crypto.ath)} (${crypto.athDate.split("T")[0]})`,
+      `ATH: $${formatCryptoPrice(crypto.ath)} (${crypto.athDate.split("T")[0]})`,
       `Circulating: ${formatLargeNumber(crypto.circulatingSupply)} ${crypto.symbol.toUpperCase()}`,
       formatAsOfLine(freshness),
     ].join("\n");
@@ -51,9 +51,3 @@ export const cryptoPriceTool: AgentTool<
     return { content: [{ type: "text", text }], details: { ...crypto, freshness } };
   },
 };
-
-function formatPrice(n: number): string {
-  if (n >= 1) return n.toFixed(2);
-  if (n >= 0.01) return n.toFixed(4);
-  return n.toFixed(8);
-}
