@@ -265,7 +265,9 @@ async function formatTwitterSentimentResult(
     lines.push(`⚠ Stale data (cached at ${metadata.timestamp})`);
   }
 
-  let details: TwitterSentimentResult = result;
+  let details: TwitterSentimentResult = metadata.stale
+    ? { ...result, sourceWarnings: [`stale data (cached at ${metadata.timestamp})`] }
+    : result;
 
   // Index in sentiment store and append trend context
   try {
@@ -283,7 +285,7 @@ async function formatTwitterSentimentResult(
             ],
           }
         : pipelineResult.insight;
-      details = { ...result, insight };
+      details = { ...details, insight };
       lines.push(...formatInsightSection(insight));
     }
     if (pipelineResult.trend && pipelineResult.trend.length > 0) {

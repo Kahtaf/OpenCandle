@@ -1,5 +1,5 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Toaster } from "./components/ui/toaster.jsx";
 import { ChatPanel } from "./features/chat/ChatPanel.jsx";
 import { createOptimisticUserMessageEvents } from "./features/chat/optimistic-user-message.js";
@@ -188,9 +188,11 @@ export function AppShell() {
   });
   // Model and thinking level are per-session (issue #217): the picker shows,
   // and changes, the model of the session on screen.
-  const visibleModelSetup = resolveVisibleModelSetup(
-    gui.modelSetup,
-    gui.sessionSnapshots[sessionView.activeSessionId]?.sessionModel,
+  // Memoized because a new object tells the key form its save was answered.
+  const visibleSessionModel = gui.sessionSnapshots[sessionView.activeSessionId]?.sessionModel;
+  const visibleModelSetup = useMemo(
+    () => resolveVisibleModelSetup(gui.modelSetup, visibleSessionModel),
+    [gui.modelSetup, visibleSessionModel],
   );
   const guiSend = gui.send;
   const visibleSessionId = sessionView.activeSessionId;

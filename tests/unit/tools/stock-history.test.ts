@@ -264,6 +264,18 @@ describe("historyRangeToStart", () => {
   ] as const)("starts the %s LSE window at %s", (range, start) => {
     expect(historyRangeToStart(range, now)).toBe(start);
   });
+
+  it.each([
+    ["1mo", "2026-03-31", "2026-02-28"],
+    ["1mo", "2028-03-31", "2028-02-29"],
+    ["1mo", "2026-05-31", "2026-04-30"],
+    ["3mo", "2026-05-31", "2026-02-28"],
+    ["6mo", "2026-08-31", "2026-02-28"],
+    ["1mo", "2026-01-31", "2025-12-31"],
+    ["1y", "2028-02-29", "2027-02-28"],
+  ] as const)("starts a %s window taken on %s at %s, not days later", (range, from, start) => {
+    expect(historyRangeToStart(range, new Date(`${from}T12:00:00Z`))).toBe(start);
+  });
 });
 
 describe("fallback history venue", () => {
