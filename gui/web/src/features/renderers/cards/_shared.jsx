@@ -1,31 +1,21 @@
 // biome-ignore-all lint/security/noDangerouslySetInnerHtml: PlainOutput renders sanitized rich text from renderRichText.
 
+import { lazy } from "react";
 import { Badge } from "../../../components/ui/badge.jsx";
 import { cn } from "../../../lib/utils.js";
 import { renderRichText } from "../../../rendering/text.js";
 import { prefixDigits, stripOpenCandleTags } from "./card-format.js";
 
-export function ToolCard({ children, isError, className }) {
-  return (
-    <div
-      className={cn(
-        "grid max-w-[760px] gap-3 rounded-lg border border-border bg-card p-4",
-        isError && "border-destructive",
-        className,
-      )}
-    >
-      {children}
-    </div>
-  );
-}
+export const MarketChart = lazy(() =>
+  import("../../../components/market-chart.jsx").then(({ MarketChart: Component }) => ({
+    default: Component,
+  })),
+);
 
-export function ToolHeader({ category, title, manual, isError }) {
+export function ToolCard({ children }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Badge>{category}</Badge>
-      <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{title}</span>
-      {isError ? <Badge variant="destructive">error</Badge> : null}
-      {manual ? <Badge variant="warning">manual</Badge> : null}
+    <div className="grid max-w-[760px] gap-3 rounded-lg border border-border bg-card p-4">
+      {children}
     </div>
   );
 }
@@ -43,7 +33,7 @@ export function WarningRow({ items }) {
   );
 }
 
-export function MoneyTile({ label, value, tone, className }) {
+export function MoneyTile({ label, value, tone }) {
   const toneClass =
     tone === "success"
       ? "text-success"
@@ -51,7 +41,7 @@ export function MoneyTile({ label, value, tone, className }) {
         ? "text-destructive"
         : "text-foreground";
   return (
-    <div className={cn("min-w-0 rounded-md bg-secondary px-3 py-2.5", className)}>
+    <div className="min-w-0 rounded-md bg-secondary px-3 py-2.5">
       <div className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
         {label}
       </div>
@@ -62,19 +52,11 @@ export function MoneyTile({ label, value, tone, className }) {
   );
 }
 
-export function StatRow({ label, value, tone, mono = true }) {
-  const toneClass =
-    tone === "success"
-      ? "text-success"
-      : tone === "destructive"
-        ? "text-destructive"
-        : "text-foreground";
+export function StatRow({ label, value }) {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-border py-1.5 last:border-b-0">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className={cn("text-sm", mono && "tabular-nums", toneClass, "font-medium")}>
-        {value}
-      </span>
+      <span className="text-sm font-medium tabular-nums text-foreground">{value}</span>
     </div>
   );
 }
@@ -104,7 +86,7 @@ export function DeltaChip({ value, percent, prefix = "$", size = "md" }) {
   );
 }
 
-export function Sparkline({ values, height = 56, className, fill = true }) {
+export function Sparkline({ values, height }) {
   if (!Array.isArray(values) || values.length < 2) return null;
   const width = 600;
   const numeric = values.filter((v) => Number.isFinite(v));
@@ -131,11 +113,11 @@ export function Sparkline({ values, height = 56, className, fill = true }) {
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
-      className={cn("w-full", className)}
+      className="w-full"
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      {fill ? <path d={area} fill={fillColor} stroke="none" /> : null}
+      <path d={area} fill={fillColor} stroke="none" />
       <path
         d={path}
         fill="none"
@@ -155,12 +137,10 @@ export function RangeBar({ low, high, current, label, prefix = "$" }) {
   const pct = Math.max(0, Math.min(100, ((current - low) / span) * 100));
   return (
     <div>
-      {label ? (
-        <div className="mb-1 flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          <span>{label}</span>
-          <span className="tabular-nums normal-case tracking-normal">{Math.round(pct)}%</span>
-        </div>
-      ) : null}
+      <div className="mb-1 flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        <span>{label}</span>
+        <span className="tabular-nums normal-case tracking-normal">{Math.round(pct)}%</span>
+      </div>
       <div className="relative h-1.5 rounded-full bg-secondary">
         <div
           className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-foreground"
@@ -182,17 +162,7 @@ export function RangeBar({ low, high, current, label, prefix = "$" }) {
   );
 }
 
-export function StackBar({
-  left,
-  right,
-  leftLabel,
-  rightLabel,
-  leftClass = "bg-success",
-  rightClass = "bg-destructive",
-  neutral,
-  neutralLabel,
-  neutralClass = "bg-hard",
-}) {
+export function StackBar({ left, right, leftLabel, rightLabel, neutral, neutralLabel }) {
   const total = (left || 0) + (right || 0) + (neutral || 0) || 1;
   const lp = ((left || 0) / total) * 100;
   const np = ((neutral || 0) / total) * 100;
@@ -205,11 +175,22 @@ export function StackBar({
         <span>{rightLabel}</span>
       </div>
       <div className="mt-1 flex h-2 overflow-hidden rounded-full bg-secondary">
-        <div style={{ width: `${lp}%` }} className={leftClass} />
-        {neutral ? <div style={{ width: `${np}%` }} className={neutralClass} /> : null}
-        <div style={{ width: `${rp}%` }} className={rightClass} />
+        <div style={{ width: `${lp}%` }} className="bg-success" />
+        {neutral ? <div style={{ width: `${np}%` }} className="bg-hard" /> : null}
+        <div style={{ width: `${rp}%` }} className="bg-destructive" />
       </div>
     </div>
+  );
+}
+
+export function Caveats({ items }) {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  return (
+    <ul className="grid gap-1 text-xs text-muted-foreground">
+      {items.map((caveat) => (
+        <li key={caveat}>{caveat}</li>
+      ))}
+    </ul>
   );
 }
 

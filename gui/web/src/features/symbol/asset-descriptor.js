@@ -2,12 +2,10 @@ import { formatInstrumentTypeLabel } from "../instruments/exchange-labels.js";
 
 // The symbol page composes itself from an explicit per-asset-type descriptor
 // rather than reading meaning out of the ticker string. A descriptor declares
-// which sections exist, which stats the hero strip shows, what those stats are
+// which sections follow the hero and chart, which stats the hero strip shows, what those stats are
 // called for that asset type, and what the page says about data it cannot have.
 // A section absent from a descriptor is omitted entirely; nothing renders as an
 // empty shell.
-
-export const ASSET_TYPES = ["stock", "etf", "crypto", "fx", "index", "commodity", "unknown"];
 
 const EQUITY_STATS = ["week", "month", "ytd", "year", "fromHigh52w", "dayRange", "volume"];
 const NO_VOLUME_STATS = EQUITY_STATS.filter((stat) => stat !== "volume");
@@ -25,7 +23,7 @@ const BASE_STAT_LABELS = {
 // Saved context belongs to every instrument, so position, alerts and watchlist
 // membership stay in every descriptor including `unknown`.
 const SAVED_CONTEXT_SECTIONS = ["position", "alerts", "watchlist"];
-const MARKET_SECTIONS = ["hero", "chart", "keyLevels", "trend"];
+const MARKET_SECTIONS = ["keyLevels", "trend"];
 
 function descriptor({
   type,
@@ -97,7 +95,7 @@ const DESCRIPTORS = {
     type: "unknown",
     typeLabel: "Instrument",
     stats: [],
-    sections: ["hero", "chart", ...SAVED_CONTEXT_SECTIONS],
+    sections: SAVED_CONTEXT_SECTIONS,
     availabilityNote: "Further detail is not available for this instrument.",
   }),
 };
@@ -133,16 +131,6 @@ function normalizeTypeWord(value) {
     .toLowerCase();
   if (!word) return null;
   return TYPE_ALIASES.get(word) ?? null;
-}
-
-/**
- * @param {{ quoteType?: string, assetType?: string }} [metadata]
- * @returns {string} one of `ASSET_TYPES`
- */
-export function resolveAssetType(metadata = {}) {
-  return (
-    normalizeTypeWord(metadata?.quoteType) ?? normalizeTypeWord(metadata?.assetType) ?? "unknown"
-  );
 }
 
 /** @returns {(typeof DESCRIPTORS)[keyof typeof DESCRIPTORS]} */

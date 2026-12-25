@@ -699,8 +699,14 @@ function isNoToolConceptEducationPrompt(lower: string): boolean {
 }
 
 function isOptionsEducationPrompt(lower: string): boolean {
-  return /\b(?:covered\s+calls?|protective\s+puts?|options?|option\s+premium|assignment\s+risk|strike|expiration|delta|theta|greeks?)\b/.test(
-    lower,
+  return (
+    /\b(?:covered\s+calls?|protective\s+puts?|options?|option\s+premium|assignment\s+risk|strike|expiration|delta|theta|greeks?)\b/.test(
+      lower,
+    ) ||
+    // Bare "put" and "call" are options only as the thing being asked about.
+    /\b(?:explain|define|what\s+(?:is|are|does)|how\s+(?:do|does))\s+(?:an?\s+)?(?:puts?|calls?)\b/.test(
+      lower,
+    )
   );
 }
 
@@ -754,7 +760,7 @@ function isValuationMetricEducationPrompt(lower: string): boolean {
 
 function isPortfolioRebalancePrompt(lower: string): boolean {
   const hasExplicitPortfolioSubject =
-    /\b(?:portfolio|allocation|holdings?|sleeves?|ira|401k|401\(k\)|etfs?|funds?|s&p\s*500|index)\b/.test(
+    /\b(?:401\(k\)|(?:portfolio|allocation|holdings?|sleeves?|ira|401k|etfs?|funds?|s&p\s*500|index)\b)/.test(
       lower,
     );
   const hasOwnedAssetMix =
@@ -780,7 +786,7 @@ function isAddToExistingHoldingsPrompt(lower: string, symbolCount: number): bool
 
 function isExistingRetirementAllocationReviewPrompt(lower: string): boolean {
   return (
-    /\b(?:401k|401\(k\)|target[-\s]?date|tdf)\b/.test(lower) &&
+    /\b(?:401\(k\)|(?:401k|target[-\s]?date|tdf)\b)/.test(lower) &&
     /\b(?:mostly|current(?:ly)?|already|have|holding|invested|allocation)\b/.test(lower) &&
     /\b(?:review|solid|worried|inflation|diversify|boost returns?|other options?|without taking crazy risks?|risk)\b/.test(
       lower,

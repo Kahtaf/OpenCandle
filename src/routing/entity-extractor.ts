@@ -196,6 +196,11 @@ const LOWERCASE_FINANCE_TERMS = new Set([
   "each",
 ]);
 
+/** An English or finance word that names a ticker only when the user marks it as one. */
+export function isOrdinaryWord(word: string): boolean {
+  return COMMON_WORDS.has(word.toUpperCase()) || LOWERCASE_FINANCE_TERMS.has(word.toLowerCase());
+}
+
 export function extractEntities(input: string): ExtractedEntities {
   const symbols = extractSymbols(input);
   const heldSymbol = extractHeldSymbol(input, symbols);
@@ -228,35 +233,41 @@ export function extractBudget(input: string): number | undefined {
     return undefined;
   }
 
-  // Match $10,000 or $10000 or $10k
-  const dollarSign = input.match(/\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?\b/);
-  if (dollarSign) {
-    if (isNonBudgetDollarAmount(input, dollarSign.index ?? 0, dollarSign[0].length)) {
-      return undefined;
-    }
-    const base = parseFloat(dollarSign[1].replace(/,/g, ""));
-    return dollarSign[2] ? base * 1000 : base;
+  // "$10,000", "$10k"; then "10k"; then "10,000 dollars". The first one decides:
+  // where it is only part of a longer amount, no other number stands in for it.
+  const match =
+    input.match(/\$\s*([\d,]+(?:\.\d+)?)\s*(k)?\b/i) ??
+    input.match(/\b(\d+(?:\.\d+)?)\s*(k)\b/i) ??
+    input.match(/\b([\d,]+(?:\.\d+)?)\s+dollars?\b/i);
+  if (!match) return undefined;
+  const start = match.index ?? 0;
+  if (
+    isPartOfLongerAmount(input, start, match[0].trimEnd().length) ||
+    isNonBudgetDollarAmount(input, start, match[0].length)
+  ) {
+    return undefined;
   }
+  const base = parseFloat(match[1].replace(/,/g, ""));
+  return match[2] ? base * 1000 : base;
+}
 
-  // Match "10k" or "10K" standalone
-  const kNotation = input.match(/\b(\d+(?:\.\d+)?)\s*[kK]\b/);
-  if (kNotation) {
-    if (isNonBudgetDollarAmount(input, kNotation.index ?? 0, kNotation[0].length)) {
-      return undefined;
-    }
-    return parseFloat(kNotation[1]) * 1000;
-  }
-
-  // Match "10000 dollars" or "10,000 dollars"
-  const dollarWord = input.match(/\b([\d,]+(?:\.\d+)?)\s+dollars?\b/i);
-  if (dollarWord) {
-    if (isNonBudgetDollarAmount(input, dollarWord.index ?? 0, dollarWord[0].length)) {
-      return undefined;
-    }
-    return parseFloat(dollarWord[1].replace(/,/g, ""));
-  }
-
-  return undefined;
+/**
+ * "$1" in "$1.5M", "$1.5" in "$1.5 million", "$5" in "$5-10k", "500k" in
+ * "1,500k": what was read is not the whole amount, so it is no budget at all and
+ * the router's value stands. Any other wording reads as if this check were not
+ * here, so a word missing from it is safe and a word that can also follow a
+ * whole amount ("$10,000 grand total", "grow $10,000 to 1 million") is not.
+ */
+function isPartOfLongerAmount(input: string, start: number, length: number): boolean {
+  const before = input.slice(0, start);
+  const after = input.slice(start + length);
+  return (
+    /^(?:[.,]?\d[\d.,]*[a-z]|[–-]\$?\d|(?:\s*|-)(?:thousand|million|billion|trillion|mil|mm|bn)s?\b)/i.test(
+      after,
+    ) ||
+    (/\d[–-]$/.test(before) && /^\d/.test(input.slice(start))) ||
+    (/\d,$/.test(before) && /^\d{3}\b|^\d{3}\s*k\b/i.test(input.slice(start)))
+  );
 }
 
 function hasBudgetContext(input: string): boolean {
@@ -265,14 +276,19 @@ function hasBudgetContext(input: string): boolean {
   );
 }
 
+/** "100 shares of AAPL at $150": a stated share count makes the amount a price. */
+const SHARE_PRICE_LEAD =
+  /\b\d[\d,]*\s+(?:shares?(?:\s+of\s+\$?[a-z.]+)?|\$?[a-z.]+\s+shares?)\s+(?:at|@)\s*$/i;
+
 function isNonBudgetDollarAmount(input: string, start: number, length: number): boolean {
   const before = input.slice(Math.max(0, start - 32), start);
   const after = input.slice(start + length, start + length + 24);
   return (
+    SHARE_PRICE_LEAD.test(input.slice(0, start)) ||
     /\b(?:average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|worth|valued?\s+at|pays?|dividends?\s+of|gained|lost|received|made|profit\s+of|up|down|trading\s+(?:at|around|near))\s*(?:is|at|of|:)?\s*$/i.test(
       before,
     ) ||
-    /^\s*(?:premium|max\s+premium|average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|per\s+share|in\s+dividends?|profit|gain|loss)\b/i.test(
+    /^\s*(?:total\s+)?(?:premium|max\s+premium|average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|per\s+share|in\s+dividends?|profit|gain|loss)\b/i.test(
       after,
     )
   );
@@ -344,6 +360,8 @@ function extractSymbols(input: string): string[] {
   // Match standalone uppercase tickers (1-5 chars, all caps)
   const words = input.split(/[\s,]+/);
   for (const word of words) {
+    // The letters of "$1.5M" or "10K," scale a number.
+    if (/^\W*\d[\d.,$–-]*(?:K|M|MM|B|BN)\W*$/.test(word)) continue;
     const cleaned = word.replace(/[^A-Za-z]/g, "");
     if (cleaned === cleaned.toUpperCase()) {
       addSymbol(cleaned);
@@ -393,13 +411,15 @@ function extractMaxPremium(input: string): number | undefined {
   const lower = input.toLowerCase();
   if (!/\bpremium\b/.test(lower)) return undefined;
 
+  // A bare number followed by a unit limits a time, count or level: "max 30
+  // days", "under 30-45 DTE", "up to 20%".
   const under = input.match(
-    /\b(?:under|below|less\s+than|max(?:imum)?|up\s+to)\s+\$?\s*([\d,]+(?:\.\d+)?)\s*([kK])?\b/i,
+    /\b(?:under|below|less\s+than|max(?:imum)?|up\s+to)\s+(?:\$\s*([\d,]+(?:\.\d+)?)\s*(k)?\b|([\d,]+(?:\.\d+)?)\s*(k)?\b(?![.,]?\d)(?!\s*(?:(?:-|–|to)\s*\d+\s*)?-?\s*(?:%|(?:percent|pct|dte|days?|weeks?|months?|years?|contracts|shares|delta|strikes?)\b)))/i,
   );
   if (under) {
-    const base = parseFloat(under[1].replace(/,/g, ""));
+    const base = parseFloat((under[1] ?? under[3]).replace(/,/g, ""));
     if (Number.isNaN(base)) return undefined;
-    return under[2] ? base * 1000 : base;
+    return (under[2] ?? under[4]) ? base * 1000 : base;
   }
 
   const trailing = input.match(/\$\s*([\d,]+(?:\.\d+)?)\s*([kK])?\s*(?:premium|max\s*premium)\b/i);
@@ -438,7 +458,14 @@ function extractCostBasis(input: string): number | undefined {
   return extractCostBasisStatement(input)?.value;
 }
 
-/** The cost basis the text states, with the words it was read from (`span`). */
+const TOTAL_BEFORE = /\b(?:total|overall|combined|aggregate)\s+$/i;
+const TOTAL_AFTER = /^\s*\(?\s*(?:(?:in|as\s+a)\s+)?(?:total|overall|altogether|combined)\b/i;
+
+/**
+ * The per-share cost basis the text states, with the words it was read from
+ * (`span`). An amount called a total is none: only the router reads which
+ * shares it paid for.
+ */
 export function extractCostBasisStatement(
   input: string,
 ): { value: number; span: string } | undefined {
@@ -447,6 +474,13 @@ export function extractCostBasisStatement(
       /\b(?:cost\s*basis|basis|entry(?:\s*price)?)\s*(?:is|at|of|:)?\s*\$?\s*([\d,]+(?:\.\d+)?)\b/i,
     ) ?? input.match(/\$\s*([\d,]+(?:\.\d+)?)\s*(?:cost\s*basis|basis|entry(?:\s*price)?)\b/i);
   if (!match) return undefined;
+  const start = match.index ?? 0;
+  if (
+    TOTAL_BEFORE.test(input.slice(0, start)) ||
+    TOTAL_AFTER.test(input.slice(start + match[0].length))
+  ) {
+    return undefined;
+  }
   const value = parseFloat(match[1].replace(/,/g, ""));
   return Number.isFinite(value) ? { value, span: match[0] } : undefined;
 }
@@ -504,6 +538,10 @@ function isLookbackQualifier(input: string, qualifierEnd: number): boolean {
   );
 }
 
+/** "3-month", "twelve month", "1.5-month"; not "1-month", which "month" does carry. */
+const COUNTED_MONTH =
+  /\b(?!(?:1|one)[\s-]+month)(?:\d+(?:\.\d+)?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]+month\b/g;
+
 function extractDteHint(input: string): string | undefined {
   const lower = input.toLowerCase();
   const withinDaysMatches = lower.matchAll(
@@ -540,7 +578,11 @@ function extractDteHint(input: string): string | undefined {
     /\b(\d+|one|two|three|four)\s*(?:[-–]|to|or)\s*(\d+|one|two|three|four)\s*weeks?\b/,
   );
   if (explicitWeeks) return `${explicitWeeks[1]}-${explicitWeeks[2]} weeks`;
-  if (/\bmonth(?:ly)?\b/.test(lower)) return "month";
+  if (/\bmonth(?:ly)?\b/.test(lower)) {
+    // "3-month" is not the month that the "month" hint means, so it is no hint.
+    // The default window then applies, which is the same one, but as a default.
+    return /\bmonth(?:ly)?\b/.test(lower.replace(COUNTED_MONTH, " ")) ? "month" : undefined;
+  }
   if (
     /\bearnings?\b.*\b(?:today|tonight|this\s+week)\b|\b(?:today|tonight|this\s+week)\b.*\bearnings?\b/.test(
       lower,

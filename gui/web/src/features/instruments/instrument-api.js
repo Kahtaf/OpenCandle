@@ -1,6 +1,4 @@
-import { loopbackRuntimeTransport } from "../../runtime/runtime-transport.js";
-
-export async function searchInstruments(query, transport = loopbackRuntimeTransport) {
+export async function searchInstruments(query, transport) {
   const trimmed = String(query ?? "").trim();
   if (!trimmed) return [];
   const data = await transport.searchInstruments(trimmed);
@@ -10,7 +8,7 @@ export async function searchInstruments(query, transport = loopbackRuntimeTransp
   return data.candidates || [];
 }
 
-export async function getInstrumentQuote(symbol, transport = loopbackRuntimeTransport) {
+export async function getInstrumentQuote(symbol, transport) {
   const trimmed = String(symbol ?? "").trim();
   if (!trimmed) return null;
   return transport.getInstrumentQuote(trimmed);

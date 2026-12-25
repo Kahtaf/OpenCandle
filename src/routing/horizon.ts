@@ -1,13 +1,5 @@
 import type { RiskLookbackPeriod } from "../types/portfolio.js";
 
-export function isLongInvestmentHorizon(timeHorizon: string | undefined): boolean {
-  if (!timeHorizon) return false;
-  const normalized = timeHorizon.toLowerCase();
-  if (normalized === "long" || normalized === "long_term") return true;
-  const years = normalized.match(/^(\d+)_years$/);
-  return years ? Number(years[1]) >= 3 : false;
-}
-
 const QUALITATIVE_HORIZON_MONTHS: Record<string, number> = {
   short: 6,
   short_term: 6,
@@ -22,12 +14,18 @@ function horizonMonths(timeHorizon: string): number | undefined {
   const qualitative = QUALITATIVE_HORIZON_MONTHS[normalized];
   if (qualitative !== undefined) return qualitative;
   const match = normalized.match(
-    /^(\d+(?:\.\d+)?)\s*[-_ ]?\s*(mo|mos|month|months|y|yr|yrs|year|years)(?![a-z])/,
+    /^(\d+(?:\.\d+)?)\+?\s*[-_ ]?\s*(mo|mos|month|months|y|yr|yrs|year|years)(?![a-z])/,
   );
   if (!match) return undefined;
   const amount = Number(match[1]);
   if (!(amount > 0)) return undefined;
   return match[2].startsWith("m") ? amount : amount * 12;
+}
+
+/** Three years or more, in any form the router or a saved preference uses ("10y", "3_years", "long"). */
+export function isLongInvestmentHorizon(timeHorizon: string | undefined): boolean {
+  if (!timeHorizon) return false;
+  return (horizonMonths(timeHorizon) ?? 0) >= 36;
 }
 
 /**

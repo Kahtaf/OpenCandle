@@ -85,12 +85,10 @@ export function buildHoldingRows(lots = [], portfolioQuotes = []) {
         symbol,
         name: quote?.name ?? first.name,
         assetType: first.assetType,
-        instrumentId: first.instrumentId,
         currency: nativeOnly ? quote?.quoteCurrency : (quote?.reportingCurrency ?? first.currency),
         quoteCurrency: quote?.quoteCurrency ?? first.currency,
         costCurrency: sameCostCurrency ? first.currency : null,
         totalQuantity,
-        totalCost: cost,
         blendedCost: cost !== null && totalQuantity > 0 ? cost / totalQuantity : null,
         currentPrice: quote?.currentPrice ?? null,
         marketValue: nativeOnly ? nativeValue : marketValue,
@@ -110,7 +108,6 @@ export function buildHoldingRows(lots = [], portfolioQuotes = []) {
         excludedLotCount,
         excludedFromTotals: excludedLotCount > 0,
         exclusionReason: entries.find((l) => l.quote?.reason)?.quote.reason,
-        nativeMarketValue: nativeValue,
         lots: entries,
       };
     })

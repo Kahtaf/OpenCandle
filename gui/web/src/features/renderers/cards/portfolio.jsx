@@ -1,23 +1,21 @@
 import { Badge } from "../../../components/ui/badge.jsx";
 import { Favicon } from "../../../components/ui/favicon.jsx";
 import { formatQuantity } from "../../../lib/financial-format.js";
-import { DeltaChip, MoneyTile, PlainOutput, ToolCard } from "./_shared.jsx";
+import { Caveats, DeltaChip, MoneyTile, PlainOutput, ToolCard } from "./_shared.jsx";
 import { extractDetails, formatLargeNumber, formatPercent, relativeTime } from "./card-format.js";
 
-export function PortfolioCard({ message, header, text }) {
+export function PortfolioCard({ message, text }) {
   const d = extractDetails(message);
   const positions = Array.isArray(d?.positions) ? d.positions : null;
   if (!positions || positions.length === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
   }
   return (
     <ToolCard>
-      {header}
       <div>
         <div className="flex flex-wrap items-baseline gap-3">
           <span className="text-[2rem] font-semibold leading-none tabular-nums tracking-tight text-foreground">
@@ -92,12 +90,11 @@ export function PortfolioCard({ message, header, text }) {
   );
 }
 
-export function RiskCard({ message, header, text }) {
+export function RiskCard({ message, text }) {
   const d = extractDetails(message);
   if (!d?.symbol && !Number.isFinite(d?.sharpeRatio) && !Number.isFinite(d?.annualizedVolatility)) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
@@ -109,7 +106,6 @@ export function RiskCard({ message, header, text }) {
     d.maxDrawdown >= 0.3 ? "destructive" : d.maxDrawdown >= 0.1 ? "default" : "success";
   return (
     <ToolCard>
-      {header}
       {d.symbol ? (
         <div className="font-mono text-sm font-medium text-foreground">{d.symbol}</div>
       ) : null}
@@ -137,30 +133,13 @@ export function RiskCard({ message, header, text }) {
   );
 }
 
-function Caveats({ items }) {
-  if (!Array.isArray(items) || items.length === 0) return null;
-  return (
-    <ul className="grid gap-1 text-xs text-muted-foreground">
-      {items.map((caveat) => (
-        <li key={caveat}>{caveat}</li>
-      ))}
-    </ul>
-  );
-}
-
-export function CorrelationCard({ message, header, text }) {
+export function CorrelationCard({ message, text }) {
   const d = extractDetails(message);
-  const matrix = d?.matrix || d?.correlations || null;
-  const symbols =
-    Array.isArray(d?.symbols) && d.symbols.length > 0
-      ? d.symbols
-      : matrix && typeof matrix === "object"
-        ? Object.keys(matrix)
-        : null;
-  if (!matrix || !symbols || symbols.length === 0) {
+  const matrix = d?.matrix;
+  const symbols = Object.keys(matrix ?? {});
+  if (symbols.length === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
@@ -168,7 +147,6 @@ export function CorrelationCard({ message, header, text }) {
   const warnings = Array.isArray(d?.warnings) ? d.warnings : [];
   return (
     <ToolCard>
-      {header}
       <div className="overflow-x-auto rounded-md border border-border">
         <table className="w-full border-collapse text-xs tabular-nums">
           <thead>
@@ -200,7 +178,7 @@ export function CorrelationCard({ message, header, text }) {
                   {rowSym}
                 </th>
                 {symbols.map((colSym) => {
-                  const val = matrix[rowSym]?.[colSym] ?? matrix[colSym]?.[rowSym];
+                  const val = matrix[rowSym]?.[colSym];
                   return (
                     <td
                       key={colSym}
@@ -237,62 +215,20 @@ function corrColor(v) {
   return `hsl(0 84% 60% / ${(Math.abs(clamped) * 0.18).toFixed(3)})`;
 }
 
-export function WatchlistCard({ message, header, text }) {
+export function SECFilingsCard({ message, text }) {
   const d = extractDetails(message);
-  const symbols = Array.isArray(d?.symbols)
-    ? d.symbols
-    : Array.isArray(d?.watchlist)
-      ? d.watchlist
-      : Array.isArray(d)
-        ? d
-        : null;
-  if (!symbols || symbols.length === 0) {
+  const filings = d?.filings;
+  if (!Array.isArray(filings) || filings.length === 0) {
     return (
       <ToolCard>
-        {header}
         <PlainOutput text={text} />
       </ToolCard>
     );
   }
-  return (
-    <ToolCard>
-      {header}
-      <div className="text-xs text-muted-foreground">
-        {symbols.length} symbol{symbols.length === 1 ? "" : "s"}
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {symbols.map((s) => (
-          <Badge variant="outline" key={typeof s === "string" ? s : s.symbol} className="font-mono">
-            {typeof s === "string" ? s : s.symbol}
-          </Badge>
-        ))}
-      </div>
-    </ToolCard>
-  );
-}
-
-export function SECFilingsCard({ message, header, text }) {
-  const d = extractDetails(message);
-  const filings = Array.isArray(d?.filings)
-    ? d.filings
-    : Array.isArray(d?.results)
-      ? d.results
-      : Array.isArray(d)
-        ? d
-        : null;
-  if (!filings || filings.length === 0) {
-    return (
-      <ToolCard>
-        {header}
-        <PlainOutput text={text} />
-      </ToolCard>
-    );
-  }
-  const symbol = d?.symbol;
+  const symbol = d.symbol;
   const entity = filings[0]?.entityName;
   return (
     <ToolCard>
-      {header}
       <div className="text-xs text-muted-foreground">
         {symbol ? <span className="font-mono text-foreground">{symbol}</span> : null}
         {entity ? <span> · {entity}</span> : null}
@@ -303,10 +239,10 @@ export function SECFilingsCard({ message, header, text }) {
       </div>
       <ul className="grid gap-0.5">
         {filings.slice(0, 10).map((f, i) => {
-          const filed = f.filedDate || f.filedAt || f.filingDate || f.acceptedAt;
-          const form = f.formType || f.form || f.type;
+          const filed = f.filedDate;
+          const form = f.formType;
           const period = f.periodOfReport;
-          const url = f.url || f.documentUrl || f.link;
+          const url = f.url;
           const accession = f.accessionNumber;
           const Tag = url ? "a" : "div";
           return (
@@ -323,9 +259,7 @@ export function SECFilingsCard({ message, header, text }) {
                 </Badge>
                 <div className="min-w-0">
                   <div className="truncate text-[12.5px] text-foreground">
-                    {period
-                      ? `Period ${period}`
-                      : f.title || f.description || f.primaryDocument || "Filing"}
+                    {period ? `Period ${period}` : "Filing"}
                   </div>
                   {accession ? (
                     <div className="truncate font-mono text-[10.5px] text-muted-foreground">

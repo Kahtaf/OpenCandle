@@ -1,26 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { formatAsOfLine } from "../../../../../../src/infra/freshness.js";
 import { SERIES_COLORS } from "../../../lib/series-colors.js";
-import { PlainOutput, ToolCard, WarningRow } from "./_shared.jsx";
-import { extractDetails } from "./card-format.js";
-import { formatRawClose } from "./price-comparison-format.js";
+import { MarketChart, PlainOutput, ToolCard, WarningRow } from "./_shared.jsx";
+import { barTime, extractDetails } from "./card-format.js";
 
-const MarketChart = lazy(() =>
-  import("../../../components/market-chart.jsx").then(({ MarketChart: Component }) => ({
-    default: Component,
-  })),
-);
-
-const ET_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "America/New_York",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-export function PriceComparisonCard({ message, header, text }) {
+export function PriceComparisonCard({ message, text }) {
   const details = extractDetails(message);
   const sourceSeries = Array.isArray(details?.series) ? details.series : [];
   const series = useMemo(
@@ -28,7 +12,9 @@ export function PriceComparisonCard({ message, header, text }) {
       sourceSeries.map((item) => ({
         symbol: item.symbol,
         indexed: item.indexed,
-        bars: Array.isArray(item.bars) ? item.bars.map(toChartBar) : [],
+        bars: Array.isArray(item.bars)
+          ? item.bars.map((bar) => ({ ...bar, time: barTime(bar) }))
+          : [],
       })),
     [sourceSeries],
   );
@@ -40,7 +26,6 @@ export function PriceComparisonCard({ message, header, text }) {
   if (series.length < 2) {
     return (
       <ToolCard>
-        {header}
         <WarningRow
           items={
             unavailableSymbols.length
@@ -60,7 +45,6 @@ export function PriceComparisonCard({ message, header, text }) {
 
   return (
     <ToolCard>
-      {header}
       <div className="grid gap-0.5 text-xs tabular-nums text-muted-foreground">
         <div>{details.range}</div>
         <div>{formatFreshnessLine(details.freshness)}</div>
@@ -105,7 +89,7 @@ export function PriceComparisonCard({ message, header, text }) {
             <div>{hovered.date}</div>
             {hovered.rows.map((row) => (
               <div key={row.symbol}>
-                {row.symbol} {row.indexed.toFixed(1)} ({formatRawClose(row.close)})
+                {row.symbol} {row.indexed.toFixed(1)} ({row.close.toFixed(2)})
               </div>
             ))}
           </div>
@@ -120,88 +104,11 @@ export function PriceComparisonCard({ message, header, text }) {
   );
 }
 
-function toChartBar(bar) {
-  return {
-    ...bar,
-    time: Number.isFinite(bar.timestamp) ? bar.timestamp : utcMidnightEpochSeconds(bar.date),
-  };
-}
-
-function utcMidnightEpochSeconds(date) {
-  const dateOnly = String(date ?? "").slice(0, 10);
-  return Date.parse(`${dateOnly}T00:00:00.000Z`) / 1000;
-}
-
+// Stamps in older saved chats have no `marketTime`, so it is read off the provider time.
 function formatFreshnessLine(freshness) {
   if (!freshness) return "As of unavailable";
-  if (freshness.isStaleForSession && (freshness.providerDataAt || freshness.providerDataDate)) {
-    const date = freshness.providerDataDate ?? formatEtDate(new Date(freshness.providerDataAt));
-    const parenthetical = staleSessionParenthetical(freshness.marketSession);
-    const cached = freshness.cachedAt
-      ? ` Cached from ${formatEtDateTime(new Date(freshness.cachedAt))} ET.`
-      : "";
-    return `Last available price as of ${date}${parenthetical}. This is not a live quote.${cached}`;
-  }
-
-  if (freshness.cacheStatus === "stale" && freshness.cachedAt) {
-    const notLive = freshness.isStaleForSession ? " This is not a live quote." : "";
-    return `Using cached data from ${formatEtDateTime(new Date(freshness.cachedAt))} ET (provider unavailable).${notLive}`;
-  }
-
-  const delay =
-    freshness.dataDelayMs === undefined
-      ? undefined
-      : `~${Math.round(freshness.dataDelayMs / 60_000)}m delayed`;
-  if (!freshness.providerDataAt && !freshness.providerDataDate) {
-    if (freshness.futureMarketTime) {
-      return "Price time unknown: the provider reported a market time in the future, so this may not be a live price.";
-    }
-    const typicalDelay = delay ? ` (typically ${delay})` : "";
-    return `Price time unknown: the provider reported no market time${typicalDelay}, so this may not be a live price.`;
-  }
-
-  // A market date outside New York is the listing's own date, not an ET date.
-  const asOf = freshness.providerDataDate
-    ? freshness.exchangeTimezone === undefined
-      ? `${freshness.providerDataDate} ET`
-      : freshness.providerDataDate
-    : `${formatEtDateTime(new Date(freshness.providerDataAt))} ET`;
-  return `As of ${asOf} (${delay ?? marketSessionLabel(freshness.marketSession)}).`;
-}
-
-function formatEtDate(date) {
-  return etDateTimeParts(date).date;
-}
-
-function formatEtDateTime(date) {
-  const parts = etDateTimeParts(date);
-  return `${parts.date} ${parts.time}`;
-}
-
-function etDateTimeParts(date) {
-  const parts = ET_DATE_TIME_FORMATTER.formatToParts(date);
-  const value = (type) => parts.find((part) => part.type === type)?.value ?? "00";
-  return {
-    date: `${value("year")}-${value("month")}-${value("day")}`,
-    time: `${value("hour")}:${value("minute")}`,
-  };
-}
-
-function marketSessionLabel(session) {
-  if (session === "open") return "market open";
-  if (session === "pre_market") return "pre-market";
-  if (session === "after_close") return "after close";
-  if (session === "closed_weekend") return "market closed — weekend";
-  if (session === "closed_holiday") return "market closed — holiday";
-  if (session === "closed_after_hours") return "market closed";
-  if (session === "always_open") return "24/7 market";
-  return "market session unknown";
-}
-
-function staleSessionParenthetical(session) {
-  if (session === "closed_weekend") return " (market closed — weekend)";
-  if (session === "closed_holiday") return " (market closed — holiday)";
-  return "";
+  const known = freshness.providerDataAt || freshness.providerDataDate;
+  return formatAsOfLine({ ...freshness, marketTime: known ? "known" : "unknown" });
 }
 
 function makeEndLabels(series) {

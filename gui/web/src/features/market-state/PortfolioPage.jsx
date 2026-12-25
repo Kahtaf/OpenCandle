@@ -18,6 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu.jsx";
+import { ListTabs } from "../../components/ui/list-header.jsx";
 import { Skeleton } from "../../components/ui/skeleton.jsx";
 import {
   Table,
@@ -27,7 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "../../components/ui/table.jsx";
-import { formatPercent, formatQuantity } from "../../lib/financial-format.js";
+import { formatMoney, formatPercent, formatQuantity } from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
 import { symbolPageHref } from "../../route-resolution.js";
 import { degradedQuoteBadge, shortDateLabel } from "./format.js";
@@ -38,17 +39,16 @@ import {
 } from "./portfolio-view-model.js";
 import {
   Badge,
+  countBy,
   EmptyState,
   ExtendedHoursQuote,
   filterItems,
-  money,
   moneyOrDash,
   Panel,
   PanelSearch,
   quoteFlashClass,
   SignedMoney,
   SignedPercent,
-  StateTabs,
   Sym,
   useQuoteChangeFlash,
 } from "./shared.jsx";
@@ -121,7 +121,7 @@ function usePortfolioPageState(state, filter) {
     });
   };
   const portfolioCounts = useMemo(
-    () => countLotsByPortfolio(state.portfolio ?? []),
+    () => countBy(state.portfolio ?? [], "portfolioId"),
     [state.portfolio],
   );
 
@@ -178,7 +178,7 @@ export function PortfolioPage({
   return (
     <div className="flex min-w-0 flex-col gap-3 xl:min-h-0 xl:flex-1">
       {renderPageHeader?.(
-        <StateTabs
+        <ListTabs
           items={portfolios}
           activeItem={activePortfolio}
           counts={portfolioCounts}
@@ -300,6 +300,29 @@ export function PortfolioPage({
   );
 }
 
+function HoldingsHeaderRow() {
+  return (
+    <TableRow className="hover:bg-transparent">
+      <TableHead className="w-11 px-1">
+        <span className="sr-only">Expand lots</span>
+      </TableHead>
+      <TableHead>Symbol</TableHead>
+      <TableHead className={cn("w-[112px] px-2", TREND_COLUMN_CLASS)}>
+        <span className="sr-only">Trend</span>
+      </TableHead>
+      <TableHead className="w-[148px] text-right">Price</TableHead>
+      <TableHead className="w-[148px] text-right">Today</TableHead>
+      <TableHead className="w-[128px] text-right">Value</TableHead>
+      <TableHead className="w-[164px] text-right">Total gain</TableHead>
+      <TableHead className={cn("w-[76px] text-right", BASIS_COLUMN_CLASS)}>Quantity</TableHead>
+      <TableHead className={cn("w-[96px] text-right", BASIS_COLUMN_CLASS)}>Avg cost</TableHead>
+      <TableHead className="w-11 px-1">
+        <span className="sr-only">Lot actions</span>
+      </TableHead>
+    </TableRow>
+  );
+}
+
 function HoldingsTable({
   rows,
   expanded,
@@ -315,28 +338,7 @@ function HoldingsTable({
     <div className="hidden min-w-0 sm:flex sm:flex-col xl:min-h-0 xl:flex-1">
       <Table className="min-w-[900px] table-fixed" containerClassName="xl:min-h-0 xl:flex-1">
         <TableHeader className="sticky top-0 z-10 bg-card">
-          <TableRow className="hover:bg-transparent">
-            <TableHead className="w-11 px-1">
-              <span className="sr-only">Expand lots</span>
-            </TableHead>
-            <TableHead>Symbol</TableHead>
-            <TableHead className={cn("w-[112px] px-2", TREND_COLUMN_CLASS)}>
-              <span className="sr-only">Trend</span>
-            </TableHead>
-            <TableHead className="w-[148px] text-right">Price</TableHead>
-            <TableHead className="w-[148px] text-right">Today</TableHead>
-            <TableHead className="w-[128px] text-right">Value</TableHead>
-            <TableHead className="w-[164px] text-right">Total gain</TableHead>
-            <TableHead className={cn("w-[76px] text-right", BASIS_COLUMN_CLASS)}>
-              Quantity
-            </TableHead>
-            <TableHead className={cn("w-[96px] text-right", BASIS_COLUMN_CLASS)}>
-              Avg cost
-            </TableHead>
-            <TableHead className="w-11 px-1">
-              <span className="sr-only">Lot actions</span>
-            </TableHead>
-          </TableRow>
+          <HoldingsHeaderRow />
         </TableHeader>
         <TableBody>
           {rows.map((row) => {
@@ -434,7 +436,7 @@ function HoldingsTable({
                         <ValuationEvidence quote={lot.quote} />
                       </div>
                       <div className="mt-1 tabular-nums min-[1400px]:hidden">
-                        {formatQuantity(lot.quantity)} @ {money(lot.avgCost, lot.currency)}
+                        {formatQuantity(lot.quantity)} @ {formatMoney(lot.avgCost, lot.currency)}
                       </div>
                     </TableCell>
                     <TableCell className={TREND_COLUMN_CLASS} />
@@ -460,7 +462,7 @@ function HoldingsTable({
                       {formatQuantity(lot.quantity)}
                     </TableCell>
                     <TableCell className={cn("py-2.5 text-right tabular-nums", BASIS_COLUMN_CLASS)}>
-                      {money(lot.avgCost, lot.currency)}
+                      {formatMoney(lot.avgCost, lot.currency)}
                     </TableCell>
                     <TableCell className="px-1 py-2.5 text-right">
                       <LotActions
@@ -491,10 +493,7 @@ function ExpandLotsButton({ symbol, expanded, onToggle }) {
       className="size-10"
       aria-expanded={expanded}
       aria-label={`${expanded ? "Collapse" : "Expand"} ${symbol} lots`}
-      onClick={(event) => {
-        event.stopPropagation();
-        onToggle();
-      }}
+      onClick={onToggle}
     >
       <ChevronRight
         className={`size-3.5 transition-transform duration-150 ease-out ${
@@ -612,7 +611,7 @@ function MobileHoldingRows({
                         <div>Lot · {shortDateLabel(lot.openedAt) || "—"}</div>
                         <ValuationEvidence quote={lot.quote} />
                         <div className="mt-1 tabular-nums">
-                          {formatQuantity(lot.quantity)} @ {money(lot.avgCost, lot.currency)}
+                          {formatQuantity(lot.quantity)} @ {formatMoney(lot.avgCost, lot.currency)}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
@@ -646,7 +645,6 @@ function SymbolPageLink({ symbol, name, navigate }) {
       href={href}
       className="flex min-h-10 min-w-0 items-center rounded-sm transition-transform duration-150 ease-out active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       onClick={(event) => {
-        event.stopPropagation();
         if (!navigate) return;
         event.preventDefault();
         void navigate({ to: href });
@@ -697,18 +695,7 @@ function DesktopHoldingsSkeleton() {
       containerClassName="hidden sm:block"
     >
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead className="w-11 px-1" />
-          <TableHead>Symbol</TableHead>
-          <TableHead className={cn("w-[112px] px-2", TREND_COLUMN_CLASS)} />
-          <TableHead className="w-[148px] text-right">Price</TableHead>
-          <TableHead className="w-[148px] text-right">Today</TableHead>
-          <TableHead className="w-[128px] text-right">Value</TableHead>
-          <TableHead className="w-[164px] text-right">Total gain</TableHead>
-          <TableHead className={cn("w-[76px] text-right", BASIS_COLUMN_CLASS)}>Quantity</TableHead>
-          <TableHead className={cn("w-[96px] text-right", BASIS_COLUMN_CLASS)}>Avg cost</TableHead>
-          <TableHead className="w-11 px-1" />
-        </TableRow>
+        <HoldingsHeaderRow />
       </TableHeader>
       <TableBody>
         {["first", "second", "third", "fourth"].map((key) => (
@@ -744,14 +731,6 @@ function DesktopHoldingsSkeleton() {
       </TableBody>
     </Table>
   );
-}
-
-function countLotsByPortfolio(lots) {
-  const counts = new Map();
-  for (const lot of lots ?? []) {
-    counts.set(lot.portfolioId, (counts.get(lot.portfolioId) ?? 0) + 1);
-  }
-  return counts;
 }
 
 function LotActions({ lot, portfolio, readOnly, openPanel, onRemoveLot }) {

@@ -3,6 +3,7 @@ import { Card } from "../../components/ui/card.jsx";
 import { DetailRailLayout } from "../../components/ui/detail-rail-layout.jsx";
 import { Skeleton } from "../../components/ui/skeleton.jsx";
 import { DesktopSidebarRestore, MobileHeader } from "../layout/AppShellChrome.jsx";
+import { invokeMarketStateMutation } from "../market-state/MarketStatePage.jsx";
 import {
   Panel,
   quoteFlashClass,
@@ -10,7 +11,6 @@ import {
   useQuoteChangeFlash,
 } from "../market-state/shared.jsx";
 import { descriptorHasSection } from "./asset-descriptor.js";
-import { invokeSymbolMutation } from "./symbol-actions.js";
 import {
   AboutCard,
   AlertsCard,
@@ -55,11 +55,11 @@ export default function SymbolPage({
   const quoteFlashes = useQuoteChangeFlash(quoteMap);
 
   const mutate = (toolName, args) =>
-    invokeSymbolMutation({
-      role,
+    invokeMarketStateMutation({
+      readOnly: role !== "writer",
       toolName,
       args,
-      invokeTool,
+      invokeToolRequest: invokeTool,
       setToast,
       refresh: data.refresh,
       refreshQuotes: data.refreshQuotes,

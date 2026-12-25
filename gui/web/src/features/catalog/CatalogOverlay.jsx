@@ -35,7 +35,6 @@ export function CatalogOverlay({
   startChatRun,
   invokeTool,
   fillComposer,
-  sessionId,
 }) {
   const activeInitialTab = initialTab ?? INITIAL_TAB;
   const openStateKey = open ? `open:${activeInitialTab}` : "closed";
@@ -68,10 +67,6 @@ export function CatalogOverlay({
     onClose();
   }, [onClose]);
 
-  // Symbol typeahead requires a dedicated server endpoint (not yet implemented).
-  // Returning undefined keeps SymbolInput in plain uppercase-input mode.
-  const lookupSymbol = undefined;
-
   return (
     <Sheet
       open={open}
@@ -100,8 +95,6 @@ export function CatalogOverlay({
                 invokeTool={invokeTool}
                 fillComposer={fillComposer}
                 onClose={close}
-                lookupSymbol={lookupSymbol}
-                sessionId={sessionId}
               />
             </div>
           </div>
@@ -120,10 +113,6 @@ export function CatalogOverlay({
     </Sheet>
   );
 }
-
-// ---------------------------------------------------------------------------
-// List view
-// ---------------------------------------------------------------------------
 
 function ListHeader({ tab, setTab, query, setQuery, counts }) {
   return (
@@ -258,16 +247,7 @@ function ListBody({ tab, query, catalog, onSelect }) {
     );
   }
   const grouped = groupBy(tools, (tool) => tool.domain ?? "tool");
-  const order = [
-    "market",
-    "fundamentals",
-    "options",
-    "portfolio",
-    "technical",
-    "sentiment",
-    "macro",
-    "interaction",
-  ];
+  const order = Object.keys(DOMAIN_LABELS);
   const sortedDomains = [...grouped.keys()].sort((a, b) => {
     const ai = order.indexOf(a);
     const bi = order.indexOf(b);
@@ -367,10 +347,6 @@ function EmptyState({ query, kind }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Detail / builder view
-// ---------------------------------------------------------------------------
-
 function BuilderHeader({ selection, catalog, onBack }) {
   const entity = resolveSelection(selection, catalog);
   return (
@@ -406,8 +382,6 @@ function BuilderBody({
   invokeTool,
   fillComposer,
   onClose,
-  lookupSymbol,
-  sessionId,
 }) {
   const entity = resolveSelection(selection, catalog);
   if (!entity) {
@@ -433,8 +407,6 @@ function BuilderBody({
         fillComposer={fillComposer}
         onClose={onClose}
         setToast={setToast}
-        lookupSymbol={lookupSymbol}
-        sessionId={sessionId}
       />
     );
   }
@@ -442,12 +414,10 @@ function BuilderBody({
     return (
       <ToolBuilder
         tool={entity}
-        startChatRun={startChatRun}
         invokeTool={invokeTool}
         fillComposer={fillComposer}
         onClose={onClose}
         setToast={setToast}
-        lookupSymbol={lookupSymbol}
       />
     );
   }
@@ -460,16 +430,9 @@ function catalogHasEntries(catalog) {
   );
 }
 
-function WorkflowBuilder({
-  workflow,
-  startChatRun,
-  fillComposer,
-  onClose,
-  setToast,
-  lookupSymbol,
-}) {
+function WorkflowBuilder({ workflow, startChatRun, fillComposer, onClose, setToast }) {
   const schema = schemaForWorkflow(workflow.id);
-  const fields = schema?.fields ?? [];
+  const { fields } = schema;
   const [values, setValues] = useState(() => defaultValuesFor(fields));
   const [showAdvanced, setShowAdvanced] = useState(false);
   const setField = useCallback(
@@ -477,33 +440,9 @@ function WorkflowBuilder({
     [],
   );
   const issues = validateRequired(fields, values);
-  const prompt = useMemo(
-    () => (schema ? safeBuildPrompt(schema, values) : workflow.prompt || workflow.name),
-    [schema, values, workflow],
-  );
+  const prompt = useMemo(() => safeBuildPrompt(schema, values), [schema, values]);
   const baseFields = fields.filter((f) => !f.advanced);
   const advancedFields = fields.filter((f) => f.advanced);
-
-  if (!schema) {
-    return (
-      <div className="p-6">
-        <p className="text-sm text-muted-foreground">
-          No builder defined for "{workflow.name}". The agent will use its default planner.
-        </p>
-        <div className="mt-4 flex gap-2">
-          <Button
-            variant="brand"
-            onClick={() => {
-              void startChatRun(workflow.prompt || workflow.name);
-              onClose();
-            }}
-          >
-            Run with defaults
-          </Button>
-        </div>
-      </div>
-    );
-  }
 
   const submit = (mode) => {
     if (issues.length > 0) {
@@ -530,7 +469,6 @@ function WorkflowBuilder({
             field={field}
             value={values[field.name]}
             onChange={setField}
-            lookupSymbol={lookupSymbol}
           />
         ))}
       </div>
@@ -554,7 +492,6 @@ function WorkflowBuilder({
                   field={field}
                   value={values[field.name]}
                   onChange={setField}
-                  lookupSymbol={lookupSymbol}
                 />
               ))
             : null}
@@ -573,24 +510,7 @@ function WorkflowBuilder({
   );
 }
 
-export function buildCatalogToolInvokePayload(toolName, args, sessionId = "") {
-  return {
-    toolName,
-    args,
-    ...(sessionId ? { sessionId } : {}),
-  };
-}
-
-function ToolBuilder({
-  tool,
-  startChatRun,
-  invokeTool,
-  fillComposer,
-  onClose,
-  setToast,
-  lookupSymbol,
-  sessionId,
-}) {
+function ToolBuilder({ tool, invokeTool, fillComposer, onClose, setToast }) {
   const schema = useMemo(() => fieldsForTool(tool), [tool]);
   const [values, setValues] = useState(() => defaultValuesFor(schema));
   const [running, setRunning] = useState(false);
@@ -611,32 +531,25 @@ function ToolBuilder({
       setToast?.(issues[0]);
       return;
     }
-    if (mode === "send") {
-      void startChatRun(promptText);
-      onClose();
-      return;
-    }
     if (mode === "draft") {
       fillComposer?.(promptText);
       setToast?.("Draft loaded — edit and send when ready.");
       onClose();
       return;
     }
-    if (mode === "run") {
-      if (!invokeTool) {
-        setToast?.("This tool cannot run until the GUI connection is ready.");
-        return;
-      }
-      setRunning(true);
-      try {
-        await invokeTool(tool.name, cleanArgs, sessionId);
-        setToast?.(`${tool.label || tool.name} completed.`);
-        onClose();
-      } catch (error) {
-        setToast?.(error instanceof Error ? error.message : String(error));
-      } finally {
-        setRunning(false);
-      }
+    if (!invokeTool) {
+      setToast?.("This tool cannot run until the GUI connection is ready.");
+      return;
+    }
+    setRunning(true);
+    try {
+      await invokeTool(tool.name, cleanArgs);
+      setToast?.(`${tool.label || tool.name} completed.`);
+      onClose();
+    } catch (error) {
+      setToast?.(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRunning(false);
     }
   };
 
@@ -655,7 +568,6 @@ function ToolBuilder({
               field={field}
               value={values[field.name]}
               onChange={setField}
-              lookupSymbol={lookupSymbol}
             />
           ))}
         </div>
@@ -691,10 +603,6 @@ function PromptPreview({ prompt, title = "Chat prompt" }) {
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function resolveSelection(selection, catalog) {
   if (!selection || !catalog) return null;

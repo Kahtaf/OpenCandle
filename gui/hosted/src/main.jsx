@@ -33,5 +33,5 @@ createRoot(document.getElementById("root")).render(
 );
 
 if ("serviceWorker" in navigator && !import.meta.env.DEV) {
-  void registerHostedServiceWorker({ runtimeHost: host });
+  void registerHostedServiceWorker();
 }

@@ -18,6 +18,10 @@ import {
   buildMarketQuoteSnapshot as buildSharedMarketQuoteSnapshot,
   type MarketStateQuoteSnapshot as SharedMarketStateQuoteSnapshot,
 } from "../shared/market-quote-snapshot.js";
+import {
+  buildMarketStateSnapshot as buildSharedMarketStateSnapshot,
+  type MarketStateSnapshot,
+} from "../shared/market-state-snapshot.js";
 import { HistorySnapshotStore } from "./history-snapshot-store.js";
 
 export interface InstrumentHistoryBar {
@@ -129,22 +133,6 @@ export function resetInstrumentHistoryMemoForTests(): void {
   instrumentHistorySnapshotStore.clear();
 }
 
-export interface MarketStateSnapshot {
-  instruments: Array<NonNullable<ReturnType<MarketStateService["getInstrument"]>>>;
-  watchlists: ReturnType<MarketStateService["listWatchlists"]>;
-  portfolios: ReturnType<MarketStateService["listPortfolios"]>;
-  watchlist: ReturnType<MarketStateService["listWatchlistItems"]>;
-  portfolio: ReturnType<MarketStateService["listPortfolioLots"]>;
-  alerts: ReturnType<MarketStateService["listAlertRules"]>;
-  alertEvents: ReturnType<MarketStateService["listAlertEvents"]>;
-  alertCheckRuns: ReturnType<MarketStateService["listAlertCheckRuns"]>;
-  reportTemplates: ReturnType<MarketStateService["listReportTemplates"]>;
-  reportRuns: ReturnType<MarketStateService["listReportRuns"]>;
-  runnerLease: ReturnType<MarketStateService["getAutomationRunnerLease"]>;
-  notifications: ReturnType<MarketStateService["listNotificationEvents"]>;
-  notificationDeliveryAttempts: ReturnType<MarketStateService["listNotificationDeliveryAttempts"]>;
-}
-
 export type MarketStateQuoteSnapshot = SharedMarketStateQuoteSnapshot;
 
 interface SavedSymbolsMemoOptions {
@@ -173,31 +161,8 @@ export const getSavedMarketStateSymbols = createSavedSymbolsMemo(loadSavedMarket
 
 export function buildMarketStateSnapshot(db?: Database.Database): MarketStateSnapshot {
   const ownedDb = db ?? initDefaultDatabase();
-  const service = new MarketStateService(ownedDb);
   try {
-    const alerts = service.listAlertRules();
-    const instrumentIds = [
-      ...new Set(alerts.map((rule) => rule.instrumentId).filter((id) => id != null)),
-    ];
-    const watchlists = service.listWatchlists();
-    const portfolios = service.listPortfolios();
-    return {
-      instruments: instrumentIds
-        .map((id) => service.getInstrument(id))
-        .filter((instrument) => instrument != null),
-      watchlists,
-      portfolios,
-      watchlist: watchlists.flatMap((watchlist) => service.listWatchlistItems(watchlist.id)),
-      portfolio: portfolios.flatMap((portfolio) => service.listPortfolioLots(portfolio.id)),
-      alerts,
-      alertEvents: service.listAlertEvents(),
-      alertCheckRuns: service.listAlertCheckRuns(),
-      reportTemplates: service.listReportTemplates(),
-      reportRuns: service.listReportRuns(),
-      runnerLease: service.getAutomationRunnerLease(),
-      notifications: service.listNotificationEvents(),
-      notificationDeliveryAttempts: service.listNotificationDeliveryAttempts(),
-    };
+    return buildSharedMarketStateSnapshot(new MarketStateService(ownedDb));
   } finally {
     if (!db) ownedDb.close();
   }

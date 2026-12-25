@@ -1,7 +1,3 @@
-import { createProviderRelay } from "./relay.js";
+import { createProviderRelay, type ProviderRelayEnv } from "./relay.js";
 
-type ProviderRelayWorkerEnv = Env & {
-  RELAY_RUNTIME_TOKEN_SECRET: string;
-};
-
-export default createProviderRelay() satisfies ExportedHandler<ProviderRelayWorkerEnv>;
+export default createProviderRelay() satisfies ExportedHandler<ProviderRelayEnv>;
