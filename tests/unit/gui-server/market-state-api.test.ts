@@ -440,6 +440,20 @@ describe("market-state API helpers", () => {
     });
   });
 
+  it("retries an overview that failed instead of serving the failure from the memo", async () => {
+    vi.mocked(getYahooCompanyOverview)
+      .mockRejectedValueOnce(new Error("rate limited"))
+      .mockResolvedValueOnce(companyOverview("AAPL"));
+
+    await expect(getInstrumentOverviewSnapshot("AAPL")).resolves.toMatchObject({
+      status: "unavailable",
+    });
+    await expect(getInstrumentOverviewSnapshot("AAPL")).resolves.toMatchObject({
+      status: "ok",
+      name: "Apple Inc.",
+    });
+  });
+
   it("keeps overview memo entries independent by symbol", async () => {
     vi.mocked(getYahooCompanyOverview).mockImplementation(async (symbol) =>
       companyOverview(symbol, { name: `${symbol} Company` }),
