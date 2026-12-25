@@ -14,7 +14,7 @@ export function scoreTwitterSentiment(
   let bearishCount = 0;
 
   for (const tweet of tweets) {
-    const engagement = 1 + (tweet.likes ?? 0) + (tweet.retweets ?? 0);
+    const engagement = 1 + tweet.likes + tweet.retweets;
     const tweetBullish = matchTerms(tweet.text, BULLISH_TERMS).length;
     const tweetBearish = matchTerms(tweet.text, BEARISH_TERMS).length;
 
@@ -56,10 +56,10 @@ export async function getTwitterSentiment(
       .slice(0, limit);
 
     // Exclude the searched ticker itself from co-mentions
-    const searchedTicker = normalizedQuery.startsWith("$") ? normalizedQuery.slice(1) : null;
+    const searchedTicker = normalizedQuery.startsWith("$") ? normalizedQuery.slice(1) : undefined;
     const topMentions = topCashtagMentions(
       tweets.map((tweet) => tweet.text),
-      { exclude: searchedTicker ?? undefined },
+      { exclude: searchedTicker },
     );
 
     const sentiment = scoreTwitterSentiment(tweets);

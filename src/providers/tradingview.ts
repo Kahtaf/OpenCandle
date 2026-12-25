@@ -243,7 +243,7 @@ function mapFilterClause(clause: ScreenFilterClause): {
 
 async function scannerFetch(market: string, body: ScannerBody): Promise<TradingViewResponse> {
   const endpoint = `${BASE_URL}/${market}/scan2?label-product=screener-stock`;
-  const cacheKey = `tradingview:scan2:${market}:${stableStringify(body)}`;
+  const cacheKey = `tradingview:scan2:${market}:${JSON.stringify(body)}`;
   const cached = cache.get<TradingViewResponse>(cacheKey);
   if (cached) return cached;
 
@@ -385,18 +385,4 @@ function stringValue(value: unknown): string | undefined {
 
 function numberValue(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function stableStringify(value: unknown): string {
-  return JSON.stringify(sortObjectKeys(value));
-}
-
-function sortObjectKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortObjectKeys);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.entries(value)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, nested]) => [key, sortObjectKeys(nested)]),
-  );
 }

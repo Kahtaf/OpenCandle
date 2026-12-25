@@ -110,7 +110,8 @@ function marketToQuotes(market: GammaMarket, event?: GammaEvent): PredictionMark
   const prices = parseNumberArray(market.outcomePrices);
   if (outcomes.length === 0 || prices.length === 0) return [];
 
-  const resolutionCriteria = firstNonEmpty(market.description, market.resolutionSource);
+  const resolutionCriteria =
+    stringValue(market.description) ?? stringValue(market.resolutionSource);
   const volumeUsd =
     numberValue(market.volumeNum) ?? numberValue(market.volume) ?? numberValue(event?.volume);
   const liquidityUsd =
@@ -216,14 +217,6 @@ function booleanValue(value: unknown): boolean | undefined {
   const normalized = value.trim().toLowerCase();
   if (normalized === "true") return true;
   if (normalized === "false") return false;
-  return undefined;
-}
-
-function firstNonEmpty(...values: unknown[]): string | undefined {
-  for (const value of values) {
-    const text = stringValue(value);
-    if (text) return text;
-  }
   return undefined;
 }
 

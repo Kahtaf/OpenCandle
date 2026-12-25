@@ -100,13 +100,10 @@ export function valuePortfolio(input: {
               supplied?.status === "ok" ? supplied.legs : null,
               input.now,
             );
-      const rate = row.fx.status === "ok" ? row.fx.rate : undefined;
       if (!row.nativeValue) row.reason = "invalid_value";
-      else if (rate === undefined)
-        row.reason = row.fx.status === "unavailable" ? row.fx.reason : "missing_fx";
-      else if (!Number.isFinite(rate) || rate <= 0) row.reason = "invalid_fx";
+      else if (row.fx.status === "unavailable") row.reason = row.fx.reason;
       else {
-        row.reportingValue = money(row.nativeValue.amount * rate, base);
+        row.reportingValue = money(row.nativeValue.amount * row.fx.rate, base);
         if (!row.reportingValue) row.reason = "invalid_value";
         else if (row.reportingCost)
           row.reportingPnl = money(row.reportingValue.amount - row.reportingCost.amount, base);

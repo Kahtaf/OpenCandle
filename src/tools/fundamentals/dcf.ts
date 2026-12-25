@@ -269,15 +269,12 @@ export const dcfTool: AgentTool<typeof params> = {
         loadStatementFinancials(symbol, !!config.lseApiKey, alphaVantageApiKey),
       ]);
 
-    const missing: string[] = [];
-    if (quoteResult.status === "unavailable") missing.push(`stock quote (${quoteResult.reason})`);
-
     if (quoteResult.status === "unavailable") {
       return {
         content: [
           {
             type: "text",
-            text: `⚠ DCF valuation unavailable for ${symbol}. Missing: ${missing.join(", ")}. Both financials and current price are required.`,
+            text: `⚠ DCF valuation unavailable for ${symbol}. Missing: stock quote (${quoteResult.reason}). Both financials and current price are required.`,
           },
         ],
         details: null,
@@ -408,7 +405,7 @@ export const dcfTool: AgentTool<typeof params> = {
       );
       if (overviewResult.status === "ok") marketCap = overviewResult.data.marketCap ?? 0;
     }
-    if (sharesOutstanding <= 0 && quote.price > 0 && marketCap > 0) {
+    if (sharesOutstanding <= 0 && marketCap > 0) {
       sharesOutstanding = marketCap / quote.price;
     }
     if (sharesOutstanding <= 0) {
@@ -416,7 +413,7 @@ export const dcfTool: AgentTool<typeof params> = {
         content: [
           {
             type: "text",
-            text: `⚠ Cannot compute a per-share DCF for ${symbol}: shares outstanding are unavailable from financial statements and cannot be derived because ${quote.price <= 0 ? "the current quote price is unavailable" : "market capitalization is unavailable from the overview and quote providers"}. Per-share intrinsic value requires a real share count.`,
+            text: `⚠ Cannot compute a per-share DCF for ${symbol}: shares outstanding are unavailable from financial statements and cannot be derived because market capitalization is unavailable from the overview and quote providers. Per-share intrinsic value requires a real share count.`,
           },
         ],
         details: null,

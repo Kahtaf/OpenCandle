@@ -123,7 +123,7 @@ export async function getEarnings(symbol: string, apiKey: string): Promise<Earni
     const data = await fetchEarningsPayload(symbol, apiKey);
     const reports = reportRows(data, "quarterlyEarnings");
 
-    const quarterly = reports.slice(0, 8).map((e: any) => ({
+    const quarterly = reports.slice(0, 8).map((e) => ({
       date: e.fiscalDateEnding,
       reportedEPS: parseNullableNum(e.reportedEPS),
       estimatedEPS: parseNullableNum(e.estimatedEPS),
@@ -149,21 +149,9 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
 
   try {
     // Fetch sequentially to respect Alpha Vantage rate limits (5 req/min free tier)
-    const incomeData = await fetchStatement<{ annualReports: any[] }>(
-      "INCOME_STATEMENT",
-      symbol,
-      apiKey,
-    );
-    const balanceData = await fetchStatement<{ annualReports: any[] }>(
-      "BALANCE_SHEET",
-      symbol,
-      apiKey,
-    );
-    const cashFlowData = await fetchStatement<{ annualReports: any[] }>(
-      "CASH_FLOW",
-      symbol,
-      apiKey,
-    );
+    const incomeData = await fetchStatement("INCOME_STATEMENT", symbol, apiKey);
+    const balanceData = await fetchStatement("BALANCE_SHEET", symbol, apiKey);
+    const cashFlowData = await fetchStatement("CASH_FLOW", symbol, apiKey);
 
     const incomeReports = reportRows(incomeData, "annualReports");
     const balanceReports = reportRows(balanceData, "annualReports");
@@ -180,18 +168,18 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
     );
 
     // Index balance sheet and cash flow by fiscal date for merging
-    const balanceByDate = new Map(balanceReports.map((r: any) => [r.fiscalDateEnding, r]));
-    const cashFlowByDate = new Map(cashFlowReports.map((r: any) => [r.fiscalDateEnding, r]));
+    const balanceByDate = new Map(balanceReports.map((r) => [r.fiscalDateEnding, r]));
+    const cashFlowByDate = new Map(cashFlowReports.map((r) => [r.fiscalDateEnding, r]));
 
-    const statements = incomeReports.slice(0, 4).map((r: any) => {
+    const statements = incomeReports.slice(0, 4).map((r) => {
       const eps = annualEps.get(r.fiscalDateEnding);
       if (eps === undefined) {
         throw new Error(
           `Alpha Vantage incomplete financial data: missing annual EPS for ${r.fiscalDateEnding}`,
         );
       }
-      const balance = balanceByDate.get(r.fiscalDateEnding) ?? {};
-      const cf = cashFlowByDate.get(r.fiscalDateEnding) ?? {};
+      const balance: Record<string, string> = balanceByDate.get(r.fiscalDateEnding) ?? {};
+      const cf: Record<string, string> = cashFlowByDate.get(r.fiscalDateEnding) ?? {};
       const opCashFlow = parseNullableNum(cf.operatingCashflow);
       const capex = parseNullableNum(cf.capitalExpenditures);
 
@@ -260,7 +248,7 @@ async function fetchEarningsPayload(symbol: string, apiKey: string): Promise<unk
   return data;
 }
 
-async function fetchStatement<T>(fn: string, symbol: string, apiKey: string): Promise<T> {
+async function fetchStatement<T = unknown>(fn: string, symbol: string, apiKey: string): Promise<T> {
   await rateLimiter.acquire("alphavantage", BASE_URL);
   const url = buildUrl(fn, { symbol }, apiKey);
   const data = await httpGet<T>(url);

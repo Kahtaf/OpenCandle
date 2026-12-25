@@ -93,7 +93,7 @@ export const optionChainTool: AgentTool<
         : []),
       "Option bid/ask and last prices are quoted per share; multiply by 100 for one standard contract premium.",
       ...(status.warning ? [`⚠ ${status.warning}`] : []),
-      `Available expirations: ${formatAvailableExpirations(chain.expirationDates)}`,
+      `Available expirations: ${chain.expirationDates.join(", ")}`,
       "",
     ];
 
@@ -140,9 +140,6 @@ export const optionChainTool: AgentTool<
 };
 
 function parseExpiration(expiration: string): number {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiration)) {
-    throw new Error("expiration must be a valid YYYY-MM-DD date.");
-  }
   const parsed = new Date(`${expiration}T00:00:00.000Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== expiration) {
     throw new Error("expiration must be a valid YYYY-MM-DD date.");
@@ -152,10 +149,6 @@ function parseExpiration(expiration: string): number {
 
 function sortByVolume(contracts: OptionContract[]): OptionContract[] {
   return [...contracts].sort((a, b) => b.volume - a.volume);
-}
-
-function formatAvailableExpirations(expirationDates: string[]): string {
-  return expirationDates.join(", ");
 }
 
 function contractColumns(status: OptionsQuoteStatus): string {

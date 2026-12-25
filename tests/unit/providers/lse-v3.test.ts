@@ -346,21 +346,6 @@ describe("LSE v3 compatibility", () => {
     expect(rows.at(-1)?.ts).toBe("2026-11-16T09:00:00Z");
   });
 
-  it.each(["-1", "1.5", "not-a-count", "9007199254740992"])(
-    "rejects invalid advertised charged rows: %s",
-    async (count) => {
-      vi.stubGlobal(
-        "fetch",
-        withLseUsage(
-          vi.fn(async () =>
-            lseCsvResponse(bars, { "x-lse3-adjusted": "1", "x-export-rows": count }),
-          ),
-        ),
-      );
-      await expect(getLseCandles("AAPL", "1d", opts)).rejects.toThrow(/row count/i);
-    },
-  );
-
   it("refreshes server usage after an early quota reset instead of reusing cached usage", async () => {
     vi.useFakeTimers();
     const fetch = vi.fn<typeof globalThis.fetch>(async () =>

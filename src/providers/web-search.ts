@@ -251,8 +251,8 @@ export async function braveSearch(
 
     cache.set(key, envelope, TTL.WEB_SEARCH);
     return envelope;
-  } catch (error: any) {
-    const status = error instanceof HttpError ? error.status : error?.statusCode;
+  } catch (error) {
+    const status = error instanceof HttpError ? error.status : undefined;
     // Brave answers an invalid token with 422, the status it also uses for bad parameters.
     const tokenInvalid =
       status === 422 &&

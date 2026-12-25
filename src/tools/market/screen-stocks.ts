@@ -5,66 +5,43 @@ import { screenStocks } from "../../providers/tradingview.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 
-const filterOps = [
+const FILTER_OPS = [
   "greater",
-  "GREATER",
   "gt",
-  "GT",
   ">",
   "egreater",
-  "EGREATER",
   "gte",
-  "GTE",
   ">=",
   "less",
-  "LESS",
   "lt",
-  "LT",
   "<",
   "eless",
-  "ELESS",
   "lte",
-  "LTE",
   "<=",
   "equal",
-  "EQUAL",
   "eq",
-  "EQ",
   "==",
   "nequal",
-  "NEQUAL",
   "neq",
-  "NEQ",
   "!=",
   "in_range",
-  "IN_RANGE",
   "not_in_range",
-  "NOT_IN_RANGE",
   "crosses",
-  "CROSSES",
   "crosses_above",
-  "CROSSES_ABOVE",
   "crosses_below",
-  "CROSSES_BELOW",
   "above%",
-  "ABOVE%",
   "below%",
-  "BELOW%",
   "match",
-  "MATCH",
   "nmatch",
-  "NMATCH",
   "has",
-  "HAS",
   "has_none_of",
-  "HAS_NONE_OF",
   "empty",
-  "EMPTY",
   "nempty",
-  "NEMPTY",
-] as const;
+];
 
-const filterOp = Type.String({ enum: [...filterOps] });
+const filterOp = Type.String({
+  enum: [...new Set(FILTER_OPS.flatMap((op) => [op, op.toUpperCase()]))],
+});
 
 const params = Type.Object({
   market: Type.Optional(
@@ -111,15 +88,7 @@ export const screenStocksTool: AgentTool<typeof params, ScreenerRow[]> = {
   parameters: params,
   async execute(_toolCallId, args) {
     const normalized = normalizeArgs(args);
-    const result = await wrapProvider("tradingview", () =>
-      screenStocks({
-        market: normalized.market,
-        columns: normalized.columns,
-        filter: normalized.filter,
-        sort: normalized.sort,
-        limit: normalized.limit,
-      }),
-    );
+    const result = await wrapProvider("tradingview", () => screenStocks(normalized));
 
     if (result.status === "unavailable") {
       return {
@@ -162,8 +131,7 @@ export const screenStocksTool: AgentTool<typeof params, ScreenerRow[]> = {
 
     const lines = [
       `**Stock screen** — ${rows.length} TradingView result${rows.length === 1 ? "" : "s"}`,
-      rows[0]?.dataCaveat ??
-        "TradingView scanner data may be delayed about 15 minutes and comes from an unofficial endpoint.",
+      rows[0].dataCaveat,
       formatInterpretationNote(normalized),
       "",
       ...rows.map(formatRow),

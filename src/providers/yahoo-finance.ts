@@ -268,10 +268,6 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       timestamp: Date.now(),
       asOf: yahooMarketTimeToIso(meta.regularMarketTime),
       ...yahooExchangeSession(meta),
-      currency:
-        typeof meta.currency === "string" && meta.currency.trim() !== ""
-          ? meta.currency.trim().toUpperCase()
-          : null,
       ...(typeof meta.instrumentType === "string" && meta.instrumentType !== ""
         ? { instrumentType: meta.instrumentType }
         : {}),
@@ -1080,11 +1076,9 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
     let fallbackError: unknown;
     try {
       const fallbackData = await fetchOptionsViaYahooFinance2(symbol, expiration);
-      if (fallbackData) {
-        const chain = parseOptionsResponse(symbol, fallbackData);
-        cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
-        return chain;
-      }
+      const chain = parseOptionsResponse(symbol, fallbackData);
+      cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
+      return chain;
     } catch (error) {
       // The fallback did answer; this is about the symbol, not a failed fetch.
       if (error instanceof InvalidSymbolError || error instanceof SymbolDataError) throw error;
@@ -1296,8 +1290,8 @@ function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): Optio
 
   const mapContract = (c: any, type: "call" | "put"): OptionContract => {
     const scale = units.contractScale(c);
-    const strike = (c.strike ?? c.strike?.raw ?? 0) * scale;
-    const quotedIv = c.impliedVolatility ?? c.impliedVolatility?.raw ?? 0;
+    const strike = (c.strike ?? 0) * scale;
+    const quotedIv = c.impliedVolatility ?? 0;
     // Yahoo sends 0 or a stub such as 0.00001 when it has no implied volatility.
     const iv = quotedIv >= 0.001 ? quotedIv : 0;
     const greeks = computeGreeks({
@@ -1313,11 +1307,11 @@ function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): Optio
       type,
       strike,
       expiration: expirationDate,
-      bid: (c.bid ?? c.bid?.raw ?? 0) * scale,
-      ask: (c.ask ?? c.ask?.raw ?? 0) * scale,
-      lastPrice: (c.lastPrice ?? c.lastPrice?.raw ?? 0) * scale,
-      volume: c.volume ?? c.volume?.raw ?? 0,
-      openInterest: c.openInterest ?? c.openInterest?.raw ?? 0,
+      bid: (c.bid ?? 0) * scale,
+      ask: (c.ask ?? 0) * scale,
+      lastPrice: (c.lastPrice ?? 0) * scale,
+      volume: c.volume ?? 0,
+      openInterest: c.openInterest ?? 0,
       impliedVolatility: iv || null,
       inTheMoney: c.inTheMoney ?? false,
       greeks,
@@ -1415,23 +1409,18 @@ function resolveOptionsUnits(
 async function fetchOptionsViaYahooFinance2(
   symbol: string,
   expiration?: number,
-): Promise<YahooOptionsResponse | null> {
-  try {
-    const result = await getYahooFinance2Client().options(
+): Promise<YahooOptionsResponse> {
+  return normalizeYahooFinance2OptionsResponse(
+    await getYahooFinance2Client().options(
       symbol,
       expiration ? { date: new Date(expiration * 1000) } : undefined,
-    );
-    return normalizeYahooFinance2OptionsResponse(result);
-  } catch (error) {
-    throw error instanceof Error ? error : new Error(String(error));
-  }
+    ),
+  );
 }
 
 function normalizeYahooFinance2OptionsResponse(
-  data: YahooFinance2OptionsResult | YahooOptionsResponse,
+  data: YahooFinance2OptionsResult,
 ): YahooOptionsResponse {
-  if ("optionChain" in data) return data as YahooOptionsResponse;
-
   const options = data.options.map((option) => ({
     expirationDate: toYahooUnixSeconds(option.expirationDate),
     calls: option.calls,
