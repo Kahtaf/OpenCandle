@@ -5,7 +5,11 @@ import {
   type WatchlistItemRecord,
 } from "../../market-state/service.js";
 import { initDefaultDatabase } from "../../memory/sqlite.js";
-import { getQuotes, type TradingViewQuote } from "../../providers/tradingview.js";
+import {
+  getQuotes,
+  shouldSkipTradingView,
+  type TradingViewQuote,
+} from "../../providers/tradingview.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
@@ -222,7 +226,7 @@ function formatWatchlistCheck(watchlist: CollectionRecord, checks: WatchlistChec
 async function checkWatchlistPrices(items: WatchlistItemRecord[]): Promise<WatchlistCheck[]> {
   const tradingViewSymbols = items
     .map((item) => item.symbol)
-    .filter((symbol) => !shouldSkipTradingView(symbol));
+    .filter((symbol) => !shouldSkipTradingView(symbol.trim()));
   const tradingViewQuotes = new Map<string, TradingViewQuote>();
 
   if (tradingViewSymbols.length > 0) {
@@ -287,8 +291,4 @@ function buildCheckResult(
     sourceProvider,
     dataCaveat,
   };
-}
-
-function shouldSkipTradingView(symbol: string): boolean {
-  return /(?:-USD|\.(?:TO|DE|T|L|HK))$/i.test(symbol.trim());
 }

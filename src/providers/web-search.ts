@@ -7,6 +7,7 @@ import type { ProviderResult } from "../runtime/evidence.js";
 import type { WebSearchEnvelope, WebSearchResult } from "../types/sentiment.js";
 import { exaSearch } from "./exa-search.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
+import { extractDomain } from "./url-domain.js";
 import { withFallback } from "./with-fallback.js";
 
 export interface WebSearchOpts {
@@ -47,15 +48,6 @@ function mapFreshness(freshness: WebSearchOpts["freshness"]): SearchTimeType {
       return "w" as SearchTimeType;
     case "month":
       return "m" as SearchTimeType;
-  }
-}
-
-function extractDomain(url: string): string {
-  try {
-    const hostname = new URL(url).hostname;
-    return hostname.replace(/^www\./, "");
-  } catch {
-    return url;
   }
 }
 
@@ -148,22 +140,13 @@ function mapBraveFreshness(freshness: WebSearchOpts["freshness"]): string {
   }
 }
 
-interface BraveNewsResult {
+interface BraveResult {
   title: string;
   url: string;
   description: string;
-  age?: string;
   page_age?: string;
+  /** News results only. */
   source?: string;
-  meta_url?: { hostname: string };
-}
-
-interface BraveWebResult {
-  title: string;
-  url: string;
-  description: string;
-  age?: string | null;
-  page_age?: string;
   meta_url?: { hostname: string };
 }
 
@@ -173,25 +156,14 @@ function braveSourceDate(value: string | undefined): string | null {
   return Number.isFinite(epoch) ? new Date(epoch).toISOString() : null;
 }
 
-function mapBraveNewsResult(r: BraveNewsResult): WebSearchResult {
+function mapBraveResult(r: BraveResult, category: WebSearchOpts["category"]): WebSearchResult {
   return {
     title: r.title,
     url: r.url,
     snippet: r.description,
     source: r.source || r.meta_url?.hostname || extractDomain(r.url),
     published: braveSourceDate(r.page_age),
-    category: "news",
-  };
-}
-
-function mapBraveWebResult(r: BraveWebResult): WebSearchResult {
-  return {
-    title: r.title,
-    url: r.url,
-    snippet: r.description,
-    source: r.meta_url?.hostname || extractDomain(r.url),
-    published: braveSourceDate(r.page_age),
-    category: "general",
+    category,
   };
 }
 
@@ -215,21 +187,19 @@ export async function braveSearch(
     const freshness = mapBraveFreshness(opts.freshness);
     const url = `${BRAVE_BASE}/${endpoint}?q=${encodeURIComponent(query)}&count=${opts.limit}&freshness=${freshness}`;
 
-    const data = await httpGet<Record<string, unknown>>(url, {
-      headers: {
-        "X-Subscription-Token": apiKey,
-        Accept: "application/json",
+    const data = await httpGet<{ results?: BraveResult[]; web?: { results?: BraveResult[] } }>(
+      url,
+      {
+        headers: {
+          "X-Subscription-Token": apiKey,
+          Accept: "application/json",
+        },
       },
-    });
+    );
 
-    let results: WebSearchResult[];
-    if (opts.category === "news") {
-      const newsResults = ((data as any).results || []) as BraveNewsResult[];
-      results = newsResults.slice(0, opts.limit).map(mapBraveNewsResult);
-    } else {
-      const webResults = ((data as any).web?.results || []) as BraveWebResult[];
-      results = webResults.slice(0, opts.limit).map(mapBraveWebResult);
-    }
+    let results = ((opts.category === "news" ? data.results : data.web?.results) ?? [])
+      .slice(0, opts.limit)
+      .map((result) => mapBraveResult(result, opts.category));
 
     if (opts.freshness === "hours") {
       const now = Date.now();
@@ -284,55 +254,35 @@ export async function searchWeb(
 ): Promise<ProviderResult<WebSearchEnvelope>> {
   const resolved: WebSearchOpts = { ...DEFAULT_OPTS, ...opts };
   const normalized = normalizeFinancialQuery(query, resolved.category);
-  const config = getConfig();
-
-  const entries: Array<{ provider: string; fn: () => Promise<WebSearchEnvelope> }> = [];
+  const braveApiKey = getConfig().braveApiKey;
   const allowedProviders = resolved.allowedProviders ?? ["exa", "brave", "ddg"];
 
-  // Provider override: skip cascade, use only the specified provider
-  if (resolved.provider) {
-    if (!allowedProviders.includes(resolved.provider)) {
-      return { status: "unavailable", reason: "provider not allowed", provider: resolved.provider };
-    }
-    switch (resolved.provider) {
-      case "exa":
-        entries.push({ provider: "exa", fn: () => exaSearch(normalized, resolved) });
-        break;
-      case "brave":
-        {
-          const braveApiKey = config.braveApiKey;
-          if (!braveApiKey) {
-            return {
-              status: "unavailable",
-              reason: "BRAVE_API_KEY not configured",
-              provider: "brave_search",
-            };
-          }
-          entries.push({
-            provider: "brave_search",
-            fn: () => braveSearch(normalized, resolved, braveApiKey),
-          });
-        }
-        break;
-      case "ddg":
-        entries.push({ provider: "ddg", fn: () => ddgSearch(normalized, resolved) });
-        break;
-    }
-    return withFallback<WebSearchEnvelope>(entries);
+  if (resolved.provider && !allowedProviders.includes(resolved.provider)) {
+    return { status: "unavailable", reason: "provider not allowed", provider: resolved.provider };
+  }
+  if (resolved.provider === "brave" && !braveApiKey) {
+    return {
+      status: "unavailable",
+      reason: "BRAVE_API_KEY not configured",
+      provider: "brave_search",
+    };
   }
 
-  // Default cascade: Exa → Brave → DDG, bounded by the negotiated runtime policy.
-  if (allowedProviders.includes("exa")) {
+  // An explicit provider runs alone. Otherwise cascade Exa → Brave → DDG,
+  // bounded by the negotiated runtime policy.
+  const uses = (provider: "exa" | "brave" | "ddg") =>
+    resolved.provider ? resolved.provider === provider : allowedProviders.includes(provider);
+  const entries: Array<{ provider: string; fn: () => Promise<WebSearchEnvelope> }> = [];
+  if (uses("exa")) {
     entries.push({ provider: "exa", fn: () => exaSearch(normalized, resolved) });
   }
-  const braveApiKey = config.braveApiKey;
-  if (allowedProviders.includes("brave") && braveApiKey) {
+  if (uses("brave") && braveApiKey) {
     entries.push({
       provider: "brave_search",
       fn: () => braveSearch(normalized, resolved, braveApiKey),
     });
   }
-  if (allowedProviders.includes("ddg")) {
+  if (uses("ddg")) {
     entries.push({ provider: "ddg", fn: () => ddgSearch(normalized, resolved) });
   }
 

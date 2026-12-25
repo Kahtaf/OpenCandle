@@ -5,6 +5,8 @@ import { rateLimiter } from "../infra/rate-limiter.js";
 
 const COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json";
 const SUBMISSIONS_BASE = "https://data.sec.gov/submissions";
+/** SEC access policy requires a declared User-Agent. */
+const SEC_HEADERS = { "User-Agent": "OpenCandle/1.0 (financial analysis agent)" };
 const SEC_DOCUMENT_FETCH_TIMEOUT_MS = 10_000;
 
 export interface SECFiling {
@@ -77,7 +79,7 @@ async function searchFilingsFromCompanySubmissions(
   await rateLimiter.acquire("sec_edgar");
   const data = await httpGet<SubmissionsResponse>(`${SUBMISSIONS_BASE}/CIK${cik}.json`, {
     maxRetries: 0,
-    headers: { "User-Agent": "OpenCandle/1.0 (financial analysis agent)" },
+    headers: SEC_HEADERS,
   });
 
   const filings: SECFiling[] = [];
@@ -120,7 +122,7 @@ async function resolveCompanyTicker(ticker: string): Promise<CompanyTickerEntry 
     await rateLimiter.acquire("sec_edgar");
     const data = await httpGet<Record<string, CompanyTickerEntry>>(COMPANY_TICKERS_URL, {
       maxRetries: 0,
-      headers: { "User-Agent": "OpenCandle/1.0 (financial analysis agent)" },
+      headers: SEC_HEADERS,
     });
     companies = Object.values(data);
     cache.set(cacheKey, companies, TTL.FUNDAMENTALS);
@@ -169,7 +171,7 @@ async function enrichWithEvidenceSnippets(filings: SECFiling[]): Promise<void> {
 async function fetchText(url: string): Promise<string> {
   await rateLimiter.acquire("sec_edgar");
   const response = await fetch(url, {
-    headers: { "User-Agent": "OpenCandle/1.0 (financial analysis agent)" },
+    headers: SEC_HEADERS,
     signal: withCurrentAbortSignal(AbortSignal.timeout(SEC_DOCUMENT_FETCH_TIMEOUT_MS)),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);

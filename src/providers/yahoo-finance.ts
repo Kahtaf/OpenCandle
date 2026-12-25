@@ -422,7 +422,7 @@ async function enrichQuoteFromYahooQuote(
       extendedPrice: extended.price,
       extendedChange: extended.change,
       extendedChangePercent: extended.changePercent,
-      extendedAsOf: toIsoString(extended.time),
+      extendedAsOf: yahooMarketTimeToIso(extended.time),
     };
   } catch {
     return chartQuote;
@@ -469,12 +469,6 @@ function postMarketFields(quote: YahooFinance2Quote) {
     changePercent: quote.extendedMarketChangePercent ?? quote.postMarketChangePercent,
     time: quote.extendedMarketTime ?? quote.postMarketTime,
   };
-}
-
-function toIsoString(value: Date | string | number | undefined): string | undefined {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
-  const timestamp = typeof value === "number" ? value : Date.parse(value ?? "");
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : undefined;
 }
 
 type YahooFundamentalsRow = {
@@ -569,7 +563,7 @@ function yahooFundamentalsRowToStatement(
   row: YahooFundamentalsRow,
   currency: string | null,
 ): FinancialStatement | null {
-  const fiscalDate = normalizeYahooDate(row.date);
+  const fiscalDate = yahooMarketTimeToIso(row.date)?.slice(0, 10);
   if (!fiscalDate) return null;
 
   const operatingCashFlowValue =
@@ -602,19 +596,6 @@ function yahooFundamentalsRowToStatement(
       row.basicAverageShares,
     currency,
   };
-}
-
-function normalizeYahooDate(value: Date | string | number | undefined): string | null {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) return null;
-    const timestampMs = Math.abs(value) < 1_000_000_000_000 ? value * 1000 : value;
-    const date = new Date(timestampMs);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
-  }
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 }
 
 function isZeroResultQuote(quote: StockQuote): boolean {
@@ -906,21 +887,18 @@ async function fetchYahooQuoteSummaryWithCrumb(
   symbol: string,
   modules: string,
 ): Promise<YahooQuoteSummaryResponse> {
-  const encodedModules = encodeURIComponent(modules);
-  const { crumb, cookie } = await getYahooCrumb();
-  const url = `${QUOTE_SUMMARY_URL}/${encodeURIComponent(symbol)}?modules=${encodedModules}&crumb=${encodeURIComponent(crumb)}`;
+  const request = ({ crumb, cookie }: YahooCrumb) =>
+    httpGet<YahooQuoteSummaryResponse>(
+      `${QUOTE_SUMMARY_URL}/${encodeURIComponent(symbol)}?modules=${encodeURIComponent(modules)}&crumb=${encodeURIComponent(crumb)}`,
+      { headers: { "User-Agent": BROWSER_UA, Cookie: cookie } },
+    );
+  const crumb = await getYahooCrumb();
   try {
-    return await httpGet<YahooQuoteSummaryResponse>(url, {
-      headers: { "User-Agent": BROWSER_UA, Cookie: cookie },
-    });
+    return await request(crumb);
   } catch (error) {
     if (!isYahooAuthError(error)) throw error;
     clearCrumbCache();
-    const fresh = await getYahooCrumb();
-    const retryUrl = `${QUOTE_SUMMARY_URL}/${encodeURIComponent(symbol)}?modules=${encodedModules}&crumb=${encodeURIComponent(fresh.crumb)}`;
-    return httpGet<YahooQuoteSummaryResponse>(retryUrl, {
-      headers: { "User-Agent": BROWSER_UA, Cookie: fresh.cookie },
-    });
+    return request(await getYahooCrumb());
   }
 }
 
@@ -973,7 +951,12 @@ export function clearCrumbCache(): void {
   cachedCrumb = null;
 }
 
-export async function getYahooCrumb(): Promise<{ crumb: string; cookie: string }> {
+interface YahooCrumb {
+  crumb: string;
+  cookie: string;
+}
+
+export async function getYahooCrumb(): Promise<YahooCrumb> {
   if (cachedCrumb && Date.now() < cachedCrumb.expiresAt) {
     return { crumb: cachedCrumb.crumb, cookie: cachedCrumb.cookie };
   }
@@ -1041,16 +1024,16 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
   await rateLimiter.acquire("yahoo");
 
   const dateParam = expiration ? `&date=${expiration}` : "";
+  const request = ({ crumb, cookie }: YahooCrumb) =>
+    fetch(
+      `https://query1.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol)}?crumb=${encodeURIComponent(crumb)}${dateParam}`,
+      { headers: { "User-Agent": BROWSER_UA, Cookie: cookie }, signal: yahooRawFetchSignal() },
+    );
 
   let res: Response | null = null;
   let fetchError: unknown;
   try {
-    const { crumb, cookie } = await getYahooCrumb();
-    const url = `https://query1.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol)}?crumb=${encodeURIComponent(crumb)}${dateParam}`;
-    res = await fetch(url, {
-      headers: { "User-Agent": BROWSER_UA, Cookie: cookie },
-      signal: yahooRawFetchSignal(),
-    });
+    res = await request(await getYahooCrumb());
   } catch (error) {
     fetchError = error;
   }
@@ -1059,12 +1042,7 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
   if (res?.status === 401 || res?.status === 429) {
     try {
       clearCrumbCache();
-      const fresh = await getYahooCrumb();
-      const retryUrl = `https://query1.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol)}?crumb=${encodeURIComponent(fresh.crumb)}${dateParam}`;
-      res = await fetch(retryUrl, {
-        headers: { "User-Agent": BROWSER_UA, Cookie: fresh.cookie },
-        signal: yahooRawFetchSignal(),
-      });
+      res = await request(await getYahooCrumb());
     } catch (error) {
       fetchError = error;
       res = null;

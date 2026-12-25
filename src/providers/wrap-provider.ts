@@ -74,14 +74,11 @@ export async function wrapProvider<T>(
     if (error instanceof ProviderCredentialError) {
       throw error;
     }
-    if (isExternalToolSetupError(error)) {
-      return {
-        status: "unavailable",
-        reason: redactSecretText(error.message),
-        provider: providerId,
-      };
-    }
-    if (error instanceof InvalidSymbolError || error instanceof SymbolDataError) {
+    if (
+      isExternalToolSetupError(error) ||
+      error instanceof InvalidSymbolError ||
+      error instanceof SymbolDataError
+    ) {
       return {
         status: "unavailable",
         reason: redactSecretText(error.message),

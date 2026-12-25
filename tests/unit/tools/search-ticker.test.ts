@@ -154,6 +154,25 @@ describe("search_ticker tool", () => {
     ]);
   });
 
+  it("reuses the cached TradingView fallback for a repeated search", async () => {
+    globalThis.fetch = vi.fn(async (url) => ({
+      ok: true,
+      json: async () =>
+        String(url).includes("tradingview.com")
+          ? { fields: ["name"], symbols: [{ s: "NASDAQ:MSFT", f: ["MSFT"] }] }
+          : { quotes: [] },
+    })) as unknown as typeof fetch;
+
+    const first = await searchTickerTool.execute("call-1", { query: "MSFT" });
+    const second = await searchTickerTool.execute("call-2", { query: "MSFT" });
+
+    expect(second).toEqual(first);
+    const scans = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url).includes("tradingview.com"));
+    expect(scans).toHaveLength(1);
+  });
+
   it("tries TradingView company-name matching when an exact ticker fallback is empty", async () => {
     vi.useFakeTimers();
     globalThis.fetch = vi

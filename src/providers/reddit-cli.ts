@@ -1,26 +1,21 @@
 import {
+  type CliCommandRunner,
+  type JsonCli,
   normalizeExternalTimestamp,
-  parseCliErrorEnvelope,
-  redactSensitiveOutput,
+  numberValue,
+  runCliCommand,
+  runJsonCli,
+  stringValue,
 } from "./external-cli-utils.js";
-import { type ExternalToolCommandResult, runExternalToolCommand } from "./external-tool-command.js";
-import { ExternalToolError, ExternalToolNotInstalled } from "./external-tool-error.js";
+import { ExternalToolError } from "./external-tool-error.js";
 import type { RedditComment } from "./reddit.js";
 
-const RDT_BINARY = "rdt";
-const RDT_INSTALL_CMD = "uv tool install rdt-cli";
-const COMMAND_TIMEOUT_MS = 20_000;
-const MAX_OUTPUT_CHARS = 2_000_000;
-
-interface RdtEnvelope<T> {
-  readonly ok: boolean;
-  readonly schema_version: string;
-  readonly data?: T;
-  readonly error?: {
-    readonly code?: string;
-    readonly message?: string;
-  };
-}
+const RDT: JsonCli = {
+  binary: "rdt",
+  tool: "rdt",
+  label: "rdt-cli",
+  installCmd: "uv tool install rdt-cli",
+};
 
 export interface RdtPost {
   readonly id: string;
@@ -67,19 +62,14 @@ interface RdtListing<T> {
   };
 }
 
-type RdtCommandRunner = (
-  command: string,
-  args: readonly string[],
-) => Promise<ExternalToolCommandResult>;
+let commandRunner: CliCommandRunner = runCliCommand;
 
-let commandRunner: RdtCommandRunner = runCommand;
-
-export function setRdtCommandRunnerForTests(runner: RdtCommandRunner): void {
+export function setRdtCommandRunnerForTests(runner: CliCommandRunner): void {
   commandRunner = runner;
 }
 
 export function resetRdtCommandRunnerForTests(): void {
-  commandRunner = runCommand;
+  commandRunner = runCliCommand;
 }
 
 export async function searchRedditPosts(
@@ -93,7 +83,7 @@ export async function searchRedditPosts(
   args.push("--json", "--compact", "-n", String(opts.limit));
   const data = await runRdt<RawRdtPost[]>(args);
   if (!Array.isArray(data)) {
-    throw new ExternalToolError(RDT_BINARY, "rdt-cli returned invalid search data");
+    throw new ExternalToolError(RDT.tool, "rdt-cli returned invalid search data");
   }
   return data.map(adaptPost).filter((post) => post.id.length > 0);
 }
@@ -111,7 +101,7 @@ export async function listSubredditPosts(
     String(opts.limit),
   ]);
   if (!Array.isArray(data)) {
-    throw new ExternalToolError(RDT_BINARY, "rdt-cli returned invalid subreddit data");
+    throw new ExternalToolError(RDT.tool, "rdt-cli returned invalid subreddit data");
   }
   return data.map((raw) => adaptPost({ ...raw, subreddit })).filter((post) => post.id.length > 0);
 }
@@ -128,12 +118,12 @@ export async function readRedditPost(
     String(opts.limit),
   ]);
   if (!Array.isArray(data)) {
-    throw new ExternalToolError(RDT_BINARY, "rdt-cli returned invalid read data");
+    throw new ExternalToolError(RDT.tool, "rdt-cli returned invalid read data");
   }
 
   const rawPost = data[0]?.data?.children?.find((child) => child.kind === "t3")?.data;
   if (!rawPost) {
-    throw new ExternalToolError(RDT_BINARY, "rdt-cli read output did not include a post");
+    throw new ExternalToolError(RDT.tool, "rdt-cli read output did not include a post");
   }
 
   const post = adaptPost(rawPost as RawRdtPost);
@@ -149,56 +139,9 @@ export async function readRedditPost(
 }
 
 async function runRdt<T>(args: readonly string[]): Promise<T> {
-  let result: ExternalToolCommandResult;
-  try {
-    result = await commandRunner(RDT_BINARY, args);
-  } catch (err) {
-    const nodeError = err as NodeJS.ErrnoException;
-    if (nodeError.code === "ENOENT") {
-      throw new ExternalToolNotInstalled(RDT_BINARY, RDT_INSTALL_CMD);
-    }
-    throw new ExternalToolError(
-      RDT_BINARY,
-      redactSensitiveOutput(err instanceof Error ? err.message : String(err)),
-    );
-  }
-
-  if (result.code !== 0) {
-    const envelopeError = parseCliErrorEnvelope(result.stdout);
-    if (envelopeError) {
-      throw new ExternalToolError(
-        RDT_BINARY,
-        redactSensitiveOutput(envelopeError.message),
-        envelopeError.code,
-      );
-    }
-    throw new ExternalToolError(
-      RDT_BINARY,
-      redactSensitiveOutput(result.stderr.trim() || `rdt-cli exited with code ${result.code}`),
-    );
-  }
-
-  let envelope: RdtEnvelope<T>;
-  try {
-    envelope = JSON.parse(result.stdout) as RdtEnvelope<T>;
-  } catch {
-    throw new ExternalToolError(
-      RDT_BINARY,
-      `rdt-cli returned non-JSON output: ${redactSensitiveOutput(result.stdout.slice(0, 200))}`,
-    );
-  }
-
-  if (!envelope.ok) {
-    throw new ExternalToolError(
-      RDT_BINARY,
-      redactSensitiveOutput(envelope.error?.message ?? "rdt-cli returned an error"),
-      envelope.error?.code,
-    );
-  }
-  if (envelope.data === undefined) {
-    throw new ExternalToolError(RDT_BINARY, "rdt-cli returned no data");
-  }
-  return envelope.data;
+  const data = await runJsonCli<T>(RDT, commandRunner, args);
+  if (data === undefined) throw new ExternalToolError(RDT.tool, "rdt-cli returned no data");
+  return data;
 }
 
 function adaptPost(raw: RawRdtPost): RdtPost {
@@ -231,19 +174,4 @@ function adaptComment(
     score: numberValue(raw.score),
     permalink: permalink ? `https://reddit.com${permalink}` : "",
   };
-}
-
-function stringValue(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function numberValue(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-function runCommand(command: string, args: readonly string[]): Promise<ExternalToolCommandResult> {
-  return runExternalToolCommand(command, args, {
-    timeoutMs: COMMAND_TIMEOUT_MS,
-    maxOutputChars: MAX_OUTPUT_CHARS,
-  });
 }

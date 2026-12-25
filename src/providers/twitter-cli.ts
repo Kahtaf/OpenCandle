@@ -1,17 +1,21 @@
 import type { TwitterTweet } from "../types/sentiment.js";
 import {
+  type CliCommandRunner,
+  type JsonCli,
   normalizeExternalTimestamp,
-  parseCliErrorEnvelope,
-  redactSensitiveOutput,
+  numberValue,
+  runCliCommand,
+  runJsonCli,
+  stringValue,
 } from "./external-cli-utils.js";
-import { type ExternalToolCommandResult, runExternalToolCommand } from "./external-tool-command.js";
-import { ExternalToolError, ExternalToolNotInstalled } from "./external-tool-error.js";
+import { ExternalToolError } from "./external-tool-error.js";
 
-const TWITTER_CLI_BINARY = "twitter";
-const TWITTER_CLI_TOOL_NAME = "twitter-cli";
-const TWITTER_CLI_INSTALL_CMD = "uv tool install twitter-cli";
-const COMMAND_TIMEOUT_MS = 20_000;
-const MAX_OUTPUT_CHARS = 2_000_000;
+const TWITTER_CLI: JsonCli = {
+  binary: "twitter",
+  tool: "twitter-cli",
+  label: "twitter-cli",
+  installCmd: "uv tool install twitter-cli",
+};
 
 export interface RawTweet {
   readonly id?: string;
@@ -42,33 +46,18 @@ export interface RawTweet {
   };
 }
 
-interface TwitterCliEnvelope<T> {
-  readonly ok: boolean;
-  readonly schema_version: string;
-  readonly data: T;
-  readonly error?: {
-    readonly code?: string;
-    readonly message?: string;
-  };
-}
+let commandRunner: CliCommandRunner = runCliCommand;
 
-type TwitterCliCommandRunner = (
-  command: string,
-  args: readonly string[],
-) => Promise<ExternalToolCommandResult>;
-
-let commandRunner: TwitterCliCommandRunner = runCommand;
-
-export function setTwitterCliCommandRunnerForTests(runner: TwitterCliCommandRunner): void {
+export function setTwitterCliCommandRunnerForTests(runner: CliCommandRunner): void {
   commandRunner = runner;
 }
 
 export function resetTwitterCliCommandRunnerForTests(): void {
-  commandRunner = runCommand;
+  commandRunner = runCliCommand;
 }
 
 export async function searchTweets(query: string, max = 20): Promise<TwitterTweet[]> {
-  const envelope = await runTwitterCli<TwitterCliEnvelope<RawTweet[]>>([
+  const data = await runJsonCli<RawTweet[]>(TWITTER_CLI, commandRunner, [
     "search",
     query,
     "--max",
@@ -78,57 +67,10 @@ export async function searchTweets(query: string, max = 20): Promise<TwitterTwee
     "--json",
   ]);
 
-  if (!envelope.ok) {
-    throw new ExternalToolError(
-      TWITTER_CLI_TOOL_NAME,
-      redactSensitiveOutput(envelope.error?.message ?? "twitter-cli returned an error"),
-      envelope.error?.code,
-    );
+  if (!Array.isArray(data)) {
+    throw new ExternalToolError(TWITTER_CLI.tool, "twitter-cli returned invalid tweet data");
   }
-  if (!Array.isArray(envelope.data)) {
-    throw new ExternalToolError(TWITTER_CLI_TOOL_NAME, "twitter-cli returned invalid tweet data");
-  }
-  return envelope.data.map(adaptRawTweet);
-}
-
-async function runTwitterCli<T>(args: readonly string[]): Promise<T> {
-  let result: ExternalToolCommandResult;
-  try {
-    result = await commandRunner(TWITTER_CLI_BINARY, args);
-  } catch (err) {
-    const nodeError = err as NodeJS.ErrnoException;
-    if (nodeError.code === "ENOENT") {
-      throw new ExternalToolNotInstalled(TWITTER_CLI_TOOL_NAME, TWITTER_CLI_INSTALL_CMD);
-    }
-    throw new ExternalToolError(
-      TWITTER_CLI_TOOL_NAME,
-      redactSensitiveOutput(err instanceof Error ? err.message : String(err)),
-    );
-  }
-
-  if (result.code !== 0) {
-    const envelopeError = parseCliErrorEnvelope(result.stdout);
-    if (envelopeError) {
-      throw new ExternalToolError(
-        TWITTER_CLI_TOOL_NAME,
-        redactSensitiveOutput(envelopeError.message),
-        envelopeError.code,
-      );
-    }
-    throw new ExternalToolError(
-      TWITTER_CLI_TOOL_NAME,
-      redactSensitiveOutput(result.stderr.trim() || `twitter-cli exited with code ${result.code}`),
-    );
-  }
-
-  try {
-    return JSON.parse(result.stdout) as T;
-  } catch {
-    throw new ExternalToolError(
-      TWITTER_CLI_TOOL_NAME,
-      `twitter-cli returned non-JSON output: ${redactSensitiveOutput(result.stdout.slice(0, 200))}`,
-    );
-  }
+  return data.map(adaptRawTweet);
 }
 
 function adaptRawTweet(raw: RawTweet): TwitterTweet {
@@ -151,21 +93,6 @@ function adaptRawTweet(raw: RawTweet): TwitterTweet {
   };
 }
 
-function stringValue(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function numberValue(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
 function nullableNumberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function runCommand(command: string, args: readonly string[]): Promise<ExternalToolCommandResult> {
-  return runExternalToolCommand(command, args, {
-    timeoutMs: COMMAND_TIMEOUT_MS,
-    maxOutputChars: MAX_OUTPUT_CHARS,
-  });
 }

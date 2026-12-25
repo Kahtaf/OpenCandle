@@ -13,7 +13,8 @@ import type { StockQuote } from "../../../src/types/market.js";
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
 }));
-vi.mock("../../../src/providers/tradingview.js", () => ({
+vi.mock("../../../src/providers/tradingview.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/providers/tradingview.js")>()),
   getQuotes: vi.fn(),
 }));
 vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {

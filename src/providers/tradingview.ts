@@ -71,10 +71,13 @@ export interface ScreenStocksOpts {
   limit?: number;
 }
 
-export interface ScreenerRow {
+interface DecodedRow {
   tvSymbol: string;
   symbol: string;
   values: Record<string, unknown | null>;
+}
+
+export interface ScreenerRow extends DecodedRow {
   sourceProvider: "tradingview";
   dataCaveat: string;
 }
@@ -99,7 +102,7 @@ export interface TradingViewQuote {
   dataCaveat: string;
 }
 
-interface TradingViewResponse {
+export interface TradingViewResponse {
   fields?: string[];
   symbols?: Array<{
     s: string;
@@ -107,7 +110,7 @@ interface TradingViewResponse {
   }>;
 }
 
-interface ScannerBody {
+export interface ScannerBody {
   markets?: string[];
   symbols?: { tickers?: string[]; query?: { types: string[] } };
   columns: readonly string[];
@@ -115,12 +118,6 @@ interface ScannerBody {
   sort?: { sortBy: string; sortOrder: "asc" | "desc" };
   range: [number, number];
   options: { lang: "en" };
-}
-
-interface DecodedRow {
-  tvSymbol: string;
-  symbol: string;
-  values: Record<string, unknown | null>;
 }
 
 export function buildTvSymbol(exchange: string, ticker: string): string {
@@ -241,7 +238,10 @@ function mapFilterClause(clause: ScreenFilterClause): {
   };
 }
 
-async function scannerFetch(market: string, body: ScannerBody): Promise<TradingViewResponse> {
+export async function scannerFetch(
+  market: string,
+  body: ScannerBody,
+): Promise<TradingViewResponse> {
   const endpoint = `${BASE_URL}/${market}/scan2?label-product=screener-stock`;
   const cacheKey = `tradingview:scan2:${market}:${JSON.stringify(body)}`;
   const cached = cache.get<TradingViewResponse>(cacheKey);
@@ -375,7 +375,7 @@ export function canUseTradingViewQuote(symbol: string): boolean {
   );
 }
 
-function symbolFromTvSymbol(tvSymbol: string): string {
+export function symbolFromTvSymbol(tvSymbol: string): string {
   return tvSymbol.includes(":") ? (tvSymbol.split(":").at(-1) ?? tvSymbol) : tvSymbol;
 }
 

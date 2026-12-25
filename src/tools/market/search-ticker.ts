@@ -1,6 +1,12 @@
 import { Type } from "@sinclair/typebox";
-import { httpGet, httpPost } from "../../infra/http-client.js";
+import { httpGet } from "../../infra/http-client.js";
 import { rateLimiter } from "../../infra/rate-limiter.js";
+import {
+  type ScannerBody,
+  scannerFetch,
+  symbolFromTvSymbol,
+  type TradingViewResponse,
+} from "../../providers/tradingview.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 
 const params = Type.Object({
@@ -21,14 +27,6 @@ interface YahooSearchQuote {
   quoteType: string;
   exchange: string;
   score: number;
-}
-
-interface TradingViewSearchResponse {
-  fields?: string[];
-  symbols?: Array<{
-    s: string;
-    f: unknown[];
-  }>;
 }
 
 const FALLBACK_SEARCH_MAX_RETRY_AFTER_MS = 1_000;
@@ -113,7 +111,8 @@ async function searchTradingView(
   try {
     const exactTicker = normalizeTickerQuery(normalized);
     if (exactTicker) {
-      const exact = await fetchTradingViewSearch(
+      const exact = await scannerFetch(
+        "america",
         buildTradingViewSearchBody({
           query: normalized,
           ticker: exactTicker,
@@ -123,7 +122,8 @@ async function searchTradingView(
       if (exactQuotes.length > 0) return { quotes: exactQuotes };
     }
 
-    const matched = await fetchTradingViewSearch(
+    const matched = await scannerFetch(
+      "america",
       buildTradingViewSearchBody({
         query: normalized,
       }),
@@ -137,25 +137,7 @@ async function searchTradingView(
   }
 }
 
-async function fetchTradingViewSearch(
-  body: ReturnType<typeof buildTradingViewSearchBody>,
-): Promise<TradingViewSearchResponse> {
-  await rateLimiter.acquire("tradingview");
-  return await httpPost<TradingViewSearchResponse>(
-    "https://scanner.tradingview.com/america/scan2?label-product=screener-stock",
-    body,
-    {
-      headers: {
-        Origin: "https://www.tradingview.com",
-        Referer: "https://www.tradingview.com/",
-        "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      },
-    },
-  );
-}
-
-function buildTradingViewSearchBody(options: { query: string; ticker?: string }) {
+function buildTradingViewSearchBody(options: { query: string; ticker?: string }): ScannerBody {
   const columns = ["name", "description", "exchange", "type", "typespecs"] as const;
   const filter = options.ticker
     ? [
@@ -178,10 +160,7 @@ function buildTradingViewSearchBody(options: { query: string; ticker?: string })
   };
 }
 
-function decodeTradingViewSearch(
-  response: TradingViewSearchResponse,
-  query: string,
-): YahooSearchQuote[] {
+function decodeTradingViewSearch(response: TradingViewResponse, query: string): YahooSearchQuote[] {
   const fields = response.fields ?? [];
   const queryTicker = normalizeTickerQuery(query);
   return (response.symbols ?? [])
@@ -231,10 +210,6 @@ function quoteTypeFromTradingView(type: unknown, typespecs: unknown): string {
 function normalizeTickerQuery(query: string): string | undefined {
   const normalized = query.trim().toUpperCase();
   return /^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(normalized) ? normalized : undefined;
-}
-
-function symbolFromTvSymbol(tvSymbol: string): string {
-  return tvSymbol.includes(":") ? (tvSymbol.split(":").at(-1) ?? tvSymbol) : tvSymbol;
 }
 
 function exchangeFromTvSymbol(tvSymbol: string): string {

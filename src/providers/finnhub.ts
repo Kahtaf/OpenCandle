@@ -1,7 +1,6 @@
-import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
-import { HttpError, httpGet } from "../infra/http-client.js";
+import { httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
-import { ProviderCredentialError } from "./provider-credential-error.js";
+import { cachedFetch } from "./cached-fetch.js";
 
 const FINNHUB_BASE = "https://finnhub.io/api/v1";
 const MAX_ARTICLES = 20;
@@ -41,28 +40,10 @@ export function finnhubDateRange(freshness: "hours" | "day" | "week" | "month"):
   from: string;
   to: string;
 } {
-  const now = new Date();
-  const to = formatDate(now);
-
-  switch (freshness) {
-    case "hours":
-      return { from: to, to };
-    case "day": {
-      const d = new Date(now);
-      d.setDate(d.getDate() - 1);
-      return { from: formatDate(d), to };
-    }
-    case "week": {
-      const d = new Date(now);
-      d.setDate(d.getDate() - 7);
-      return { from: formatDate(d), to };
-    }
-    case "month": {
-      const d = new Date(now);
-      d.setDate(d.getDate() - 30);
-      return { from: formatDate(d), to };
-    }
-  }
+  const from = new Date();
+  const to = formatDate(from);
+  from.setDate(from.getDate() - { hours: 0, day: 1, week: 7, month: 30 }[freshness]);
+  return { from: formatDate(from), to };
 }
 
 function formatDate(d: Date): string {
@@ -107,42 +88,33 @@ export async function getCompanyNews(
   apiKey: string,
 ): Promise<FinnhubArticle[]> {
   const key = cacheKey(symbol, from, to);
-  const cached = cache.get<FinnhubArticle[]>(key);
-  if (cached) return cached;
+  return cachedFetch<FinnhubArticle[]>(
+    key,
+    "FINNHUB_NEWS",
+    async () => {
+      await rateLimiter.acquire("finnhub");
 
-  try {
-    await rateLimiter.acquire("finnhub");
+      const url = `${FINNHUB_BASE}/company-news?symbol=${encodeURIComponent(symbol)}&from=${from}&to=${to}&token=${apiKey}`;
+      const data = await httpGet<FinnhubArticle[]>(url);
 
-    const url = `${FINNHUB_BASE}/company-news?symbol=${encodeURIComponent(symbol)}&from=${from}&to=${to}&token=${apiKey}`;
-    const data = await httpGet<FinnhubArticle[]>(url);
-
-    if (
-      !Array.isArray(data) ||
-      data.some(
-        (article) =>
-          !article ||
-          typeof article.headline !== "string" ||
-          typeof article.summary !== "string" ||
-          typeof article.source !== "string" ||
-          typeof article.url !== "string" ||
-          !Number.isFinite(article.datetime) ||
-          article.datetime <= 0 ||
-          !Number.isFinite(article.id),
-      )
-    ) {
-      throw new Error("Finnhub invalid company-news response schema");
-    }
-    const filtered = filterByRelevance(data, symbol);
-
-    cache.set(key, filtered, TTL.FINNHUB_NEWS);
-    return filtered;
-  } catch (error) {
-    if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
-      throw new ProviderCredentialError("finnhub", "stale", error.status);
-    }
-
-    const stale = cache.getStale<FinnhubArticle[]>(key, STALE_LIMIT.FINNHUB_NEWS);
-    if (stale) return stale.value;
-    throw error;
-  }
+      if (
+        !Array.isArray(data) ||
+        data.some(
+          (article) =>
+            !article ||
+            typeof article.headline !== "string" ||
+            typeof article.summary !== "string" ||
+            typeof article.source !== "string" ||
+            typeof article.url !== "string" ||
+            !Number.isFinite(article.datetime) ||
+            article.datetime <= 0 ||
+            !Number.isFinite(article.id),
+        )
+      ) {
+        throw new Error("Finnhub invalid company-news response schema");
+      }
+      return filterByRelevance(data, symbol);
+    },
+    "finnhub",
+  );
 }
