@@ -171,7 +171,7 @@ describe("buildCompareAssetsWorkflowDefinition", () => {
   it("uses explicit ETF scope for long-horizon funds outside the common-symbol classifier", () => {
     const resolution = makeResolution({
       symbols: ["VGT", "VOO"],
-      timeHorizon: "5_years",
+      timeHorizon: "5y",
       assetScope: "etf_focused",
     });
 
