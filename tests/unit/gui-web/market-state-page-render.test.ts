@@ -1088,6 +1088,23 @@ describe("MarketStatePage rendering", () => {
     ).toBe(false);
   });
 
+  it.each([
+    ["create_price_above", "0", false],
+    ["create_price_below", "-5", false],
+    ["create_price_below", "0.0001", true],
+    ["create_percent_move_up", "0", false],
+    ["create_volume_spike", "0", false],
+    ["create_volume_spike", "", true],
+    ["create_rsi_below", "0", true],
+  ])("matches the server's threshold floor for %s at '%s'", (condition, threshold, valid) => {
+    expect(
+      isAlertDraftValid(
+        { condition, threshold, period: "14" },
+        alertConditionFormFields(condition),
+      ),
+    ).toBe(valid);
+  });
+
   it("renders a focused watchlist rename form", () => {
     const html = renderToStaticMarkup(
       React.createElement(WatchlistRenameForm, {

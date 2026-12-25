@@ -1337,8 +1337,16 @@ export function isAlertDraftValid(draft, fields) {
   ) {
     return false;
   }
-  if (draft.condition.includes("percent_move") && (threshold == null || threshold <= 0))
+  // The server rejects a price, percent or volume level of zero or less. Only
+  // an RSI level can be 0.
+  if (
+    fields.threshold &&
+    !draft.condition.includes("_rsi_") &&
+    threshold != null &&
+    threshold <= 0
+  ) {
     return false;
+  }
   if (
     fields.period &&
     (period == null || period < fields.period.min || period > fields.period.max)
