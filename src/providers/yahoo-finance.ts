@@ -96,7 +96,6 @@ interface YahooQuoteSummaryResult {
   };
   defaultKeyStatistics?: {
     trailingEps?: YahooNumber;
-    forwardEps?: YahooNumber;
     beta?: YahooNumber;
   };
   financialData?: {
@@ -178,9 +177,7 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       marketCap: yahooNullableNumber(result.price.marketCap),
       pe: yahooNullableNumber(result.summaryDetail?.trailingPE),
       forwardPe: yahooNullableNumber(result.summaryDetail?.forwardPE),
-      eps:
-        yahooNullableNumber(result.defaultKeyStatistics?.trailingEps) ??
-        yahooNullableNumber(result.defaultKeyStatistics?.forwardEps),
+      eps: yahooNullableNumber(result.defaultKeyStatistics?.trailingEps),
       dividendYield: yahooNullableNumber(result.summaryDetail?.dividendYield),
       beta:
         yahooNullableNumber(result.summaryDetail?.beta) ??

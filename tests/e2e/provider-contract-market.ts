@@ -98,8 +98,12 @@ export async function getMarketContractCases(): Promise<CanaryCase[]> {
         assert(result.length);
         for (const row of result) {
           dated(row.fiscalDate);
-          positive(row.revenue);
-          assert(Number.isFinite(row.eps));
+          // The DCF inputs. Yahoo stopped reporting annual revenue and EPS in December 2026.
+          assert(row.currency);
+          assert(Number.isFinite(row.freeCashFlow));
+          positive(row.sharesOutstanding ?? null);
+          assert(Number.isFinite(row.totalDebt));
+          assert(Number.isFinite(row.cashAndEquivalents));
         }
       },
     },
