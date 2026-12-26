@@ -141,6 +141,26 @@ describe("ddgSearch", () => {
     expect(first.published).toBe("2024-04-10T16:00:00.000Z");
   });
 
+  it("drops news older than an hour, which DDG's day filter lets through", async () => {
+    const now = Date.now();
+    const [news] = ddgNewsFixture.results;
+    mockedSearchNews.mockResolvedValue({
+      ...ddgNewsFixture,
+      results: [
+        { ...news, title: "fresh", date: Math.floor(now / 1000) - 600 },
+        { ...news, title: "old", date: Math.floor(now / 1000) - 7200 },
+      ],
+    } as any);
+
+    const result = await ddgSearch("Apple stock", {
+      category: "news",
+      freshness: "hours",
+      limit: 5,
+    });
+
+    expect(result.results.map((entry) => entry.title)).toEqual(["fresh"]);
+  });
+
   it("returns empty envelope when DDG returns noResults", async () => {
     mockedSearch.mockResolvedValue({
       noResults: true,

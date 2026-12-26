@@ -23,6 +23,7 @@ import apiResponseFixture from "../../fixtures/exa/api-response.json";
 import mcpEmptyFixture from "../../fixtures/exa/mcp-empty-response.json";
 import mcpErrorFixture from "../../fixtures/exa/mcp-error-response.json";
 import mcpJsonFixture from "../../fixtures/exa/mcp-json-response.json";
+import braveNewsFixture from "../../fixtures/web-search/brave-news.json";
 
 const mockedGetConfig = vi.mocked(getConfig);
 
@@ -267,6 +268,36 @@ describe("exaSearch (MCP path)", () => {
         exaSearch("market developments", { category: "news", freshness: "day", limit: 5 }),
       ).rejects.toThrow("Exa MCP tool reported an error");
       expect(cache.get("web:exa:market developments:news:day:5")).toBeUndefined();
+    },
+  );
+
+  // Every article in the Exa fixture is weeks older than the mocked clock.
+  it.each([
+    [["exa", "brave"] as const, "brave"],
+    [["exa"] as const, "exa"],
+  ])(
+    "tries the next allowed provider (%s) when every hit is outdated",
+    async (allowedProviders, provider) => {
+      mockedGetConfig.mockReturnValue({ braveApiKey: "test-brave-key" } as ReturnType<
+        typeof getConfig
+      >);
+      rateLimiter.configure("brave_search", 100, 100);
+      globalThis.fetch = vi.fn(async (input: string | URL | Request) =>
+        Response.json(
+          String(input).startsWith("https://mcp.exa.ai") ? mcpJsonFixture : braveNewsFixture,
+        ),
+      ) as typeof fetch;
+
+      const result = await searchWeb("Nvidia earnings", {
+        category: "news",
+        freshness: "day",
+        limit: 5,
+        allowedProviders,
+      });
+
+      expect(result).toMatchObject({ status: "ok", data: { provider } });
+      if (result.status !== "ok") throw new Error("expected an answer");
+      expect(result.data.resultCount > 0).toBe(provider === "brave");
     },
   );
 
