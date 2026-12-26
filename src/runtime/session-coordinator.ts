@@ -816,9 +816,11 @@ export class SessionCoordinator {
               stepType: step.stepType,
               currentEvidence: output.evidence,
               priorEvidence: priorStepEvidence,
+              evidenceGaps,
             };
             let validationErrors = outputValidation?.validate(rawText, validationContext) ?? [];
             let finalValidationContext = validationContext;
+            let metExceptRequest = false;
             if (outputValidation && validationErrors.length > 0) {
               this.appendWorkflowEvent(pi, "output_validation_failed", {
                 stepType: step.stepType,
@@ -831,6 +833,7 @@ export class SessionCoordinator {
                 // attempt + repair), from live capture or session entries.
                 currentEvidence: output.evidence,
                 priorEvidence: priorStepEvidence,
+                evidenceGaps,
               };
               validationErrors = outputValidation.validate(rawText, repairedContext);
               finalValidationContext = repairedContext;
@@ -856,6 +859,7 @@ export class SessionCoordinator {
                   notice: unmetRequest,
                 });
                 unmetRequests.push(unmetRequest);
+                metExceptRequest = true;
               } else if (validationErrors.length > 0) {
                 this.appendWorkflowEvent(pi, "output_validation_failed", {
                   stepType: step.stepType,
@@ -884,7 +888,7 @@ export class SessionCoordinator {
                 : undefined;
             if (outputRecord) pi.appendEntry(outputRecord.customType, outputRecord.data);
             const outputNotice =
-              validationErrors.length === 0
+              validationErrors.length === 0 || metExceptRequest
                 ? outputValidation?.notice?.(rawText, finalValidationContext)
                 : undefined;
             if (outputNotice) outputNotices.push(outputNotice);

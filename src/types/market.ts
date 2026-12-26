@@ -48,6 +48,12 @@ export interface OHLCV {
   low: number;
   close: number;
   volume: number;
+  /**
+   * The close with later splits and dividends taken off, for total-return math
+   * only: it is no price anyone paid, so never show it as one. Absent when the
+   * provider gives none that can be trusted.
+   */
+  adjustedClose?: number;
 }
 
 /** Price history with the listing exchange's session, as the provider reported it. */

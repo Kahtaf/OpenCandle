@@ -1,4 +1,5 @@
 import { escapeRegExp } from "../infra/escape-regexp.js";
+import { readExpiry } from "./expiry-horizon.js";
 import { FINANCE_ACRONYM_DICTIONARY } from "./symbol-disambiguator.js";
 import type { ExtractedEntities } from "./types.js";
 
@@ -279,19 +280,45 @@ function hasBudgetContext(input: string): boolean {
 const SHARE_PRICE_LEAD =
   /\b\d[\d,]*\s+(?:shares?(?:\s+of\s+\$?[a-z.]+)?|\$?[a-z.]+\s+shares?)\s+(?:at|@)\s*$/i;
 
+/** "on AAPL", "in the MSFT position": the holding named between a basis and its amount. */
+const NAMED_HOLDING = String.raw`(?:\s+(?:on|of|for|in)\s+(?:(?:my|the)\s+)?\$?[a-z][\w.-]*(?:\s+(?:shares?|stock|position))?)?`;
+const NON_BUDGET_LEAD = new RegExp(
+  String.raw`\b(?:(?:average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?)${NAMED_HOLDING}(?:\s+was)?|worth|valued?\s+at|pays?|dividends?\s+of|gained|lost|received|made|profit\s+of|up|down|trading\s+(?:at|around|near))\s*(?:is|at|of|:)?\s*$`,
+  "i",
+);
+
 function isNonBudgetDollarAmount(input: string, start: number, length: number): boolean {
-  const before = input.slice(Math.max(0, start - 32), start);
+  const before = input.slice(Math.max(0, start - 64), start);
   const after = input.slice(start + length, start + length + 24);
   return (
     SHARE_PRICE_LEAD.test(input.slice(0, start)) ||
-    /\b(?:average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|worth|valued?\s+at|pays?|dividends?\s+of|gained|lost|received|made|profit\s+of|up|down|trading\s+(?:at|around|near))\s*(?:is|at|of|:)?\s*$/i.test(
-      before,
-    ) ||
+    NON_BUDGET_LEAD.test(before) ||
+    (/\bpaid\s*$/i.test(before) && /^\s*(?:for|each|apiece|a\s+share)\b/i.test(after)) ||
     /^\s*(?:total\s+)?(?:premium|max\s+premium|average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|per\s+share|in\s+dividends?|profit|gain|loss)\b/i.test(
       after,
     )
   );
 }
+
+/** A ticker as typed, with its share class or exchange suffix: "BRK.B", "BRK-B", "RY.TO". */
+const TICKER = String.raw`[A-Za-z]{1,5}(?:\.[A-Za-z]{1,2}|-[A-Za-z])?`;
+/** The same, uppercase; "U.S" and "J.P" are abbreviations, not tickers. */
+const TICKER_SHAPE =
+  /^(?:[A-Z]{1,5}|(?:[A-Z]{2,5}|\d{4,6})\.[A-Z]{1,2}|[A-Z]\.[A-Z]{2}|[A-Z]{2,5}-[A-Z])$/;
+
+const CASHTAG = new RegExp(String.raw`\$(${TICKER})\b`, "g");
+const COMPARE_PAIR = new RegExp(
+  String.raw`\bcompare\s+(${TICKER})\s+(?:and|vs\.?|versus)\s+(${TICKER})\b`,
+  "i",
+);
+const TICKER_CONTEXT = new RegExp(
+  String.raw`\b(?:analy[sz]e|quote|ticker)\s+\$?(${TICKER})\b|(?<![\w.-])\$?(${TICKER})\s+(?:ticker|stock|shares?|quote|options?|calls?|puts?)\b`,
+  "gi",
+);
+const HELD_LOT = new RegExp(
+  String.raw`\b(?:own|hold|holding|long|protect|hedge|have)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?(${TICKER})\b|\b\d+(?:,\d{3})*\s+shares?\s+of\s+\$?(${TICKER})\b`,
+  "gi",
+);
 
 function extractSymbols(input: string): string[] {
   const symbols: string[] = [];
@@ -313,9 +340,7 @@ function extractSymbols(input: string): string[] {
     }
     if (
       symbol &&
-      symbol.length >= 1 &&
-      symbol.length <= 5 &&
-      /^[A-Z]+$/.test(symbol) &&
+      TICKER_SHAPE.test(symbol) &&
       (!COMMON_WORDS.has(symbol) ||
         (options.explicitTicker && FINANCE_ACRONYM_DICTIONARY.has(symbol))) &&
       !isAmbiguousConceptUsage(input, symbol) &&
@@ -326,29 +351,23 @@ function extractSymbols(input: string): string[] {
   };
 
   // Match $TICKER patterns
-  const dollarTickers = input.matchAll(/\$([A-Za-z]{1,5})\b/g);
+  const dollarTickers = input.matchAll(CASHTAG);
   for (const match of dollarTickers) {
     addSymbol(match[1], { explicitTicker: true });
   }
 
   // Match explicit lowercase ticker contexts without treating arbitrary short
   // words as symbols.
-  const lowercaseCompare = input.match(
-    /\bcompare\s+([a-z]{1,5})\s+(?:and|vs\.?|versus)\s+([a-z]{1,5})\b/i,
-  );
+  const lowercaseCompare = input.match(COMPARE_PAIR);
   if (lowercaseCompare) {
     addSymbol(lowercaseCompare[1], { lowercaseContext: true });
     addSymbol(lowercaseCompare[2], { lowercaseContext: true });
   }
-  const lowercaseTickerContext = input.matchAll(
-    /\b(?:analy[sz]e|quote|ticker)\s+\$?([a-z]{1,5})\b|\b\$?([a-z]{1,5})\s+(?:ticker|stock|shares?|quote|options?|calls?|puts?)\b/gi,
-  );
+  const lowercaseTickerContext = input.matchAll(TICKER_CONTEXT);
   for (const match of lowercaseTickerContext) {
     addSymbol(match[1] ?? match[2], { lowercaseContext: true, explicitTicker: true });
   }
-  const lowercaseHeldPosition = input.matchAll(
-    /\b(?:own|hold|holding|long|protect|hedge|have)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?([a-z]{1,5})\b|\b\d+(?:,\d{3})*\s+shares?\s+of\s+\$?([a-z]{1,5})\b/gi,
-  );
+  const lowercaseHeldPosition = input.matchAll(HELD_LOT);
   for (const match of lowercaseHeldPosition) {
     const raw = match[1] ?? match[2];
     if (raw && raw !== raw.toUpperCase()) {
@@ -361,6 +380,13 @@ function extractSymbols(input: string): string[] {
   for (const word of words) {
     // The letters of "$1.5M" or "10K," scale a number.
     if (/^\W*\d[\d.,$–-]*(?:K|M|MM|B|BN)\W*$/.test(word)) continue;
+    const trimmed = word.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+    // A dot or dash inside a word belongs to the ticker ("BRK.B") or makes the
+    // word none ("J.P. Morgan"); dropping it would name another company.
+    if (/^\d+\.[A-Z]|[A-Z][.-][A-Z]/.test(trimmed)) {
+      if (trimmed === trimmed.toUpperCase()) addSymbol(trimmed);
+      continue;
+    }
     const cleaned = word.replace(/[^A-Za-z]/g, "");
     if (cleaned === cleaned.toUpperCase()) {
       addSymbol(cleaned);
@@ -431,15 +457,16 @@ function extractMaxPremium(input: string): number | undefined {
   return undefined;
 }
 
+const HELD_PATTERNS = [
+  String.raw`\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?(${TICKER})\b`,
+  String.raw`\b(?:my\s+)?\d+(?:,\d{3})*\s+\$?(${TICKER})\s+shares?\b`,
+  // "long AMD calls" is an option position, not held shares.
+  String.raw`\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\$?(${TICKER})\b(?!\s+(?:calls?|puts?|options?)\b)`,
+  String.raw`\bmy\s+\$?(${TICKER})\s+(?:position|shares?|stock)\b`,
+].map((pattern) => new RegExp(pattern, "i"));
+
 function extractHeldSymbol(input: string, symbols: string[]): string | undefined {
-  const patterns = [
-    /\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?([A-Za-z]{1,5})\b/i,
-    /\b(?:my\s+)?\d+(?:,\d{3})*\s+\$?([A-Za-z]{1,5})\s+shares?\b/i,
-    // "long AMD calls" is an option position, not held shares.
-    /\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\$?([A-Za-z]{1,5})\b(?!\s+(?:calls?|puts?|options?)\b)/i,
-    /\bmy\s+\$?([A-Za-z]{1,5})\s+(?:position|shares?|stock)\b/i,
-  ];
-  for (const pattern of patterns) {
+  for (const pattern of HELD_PATTERNS) {
     const match = input.match(pattern);
     const symbol = match?.[1]?.toUpperCase();
     if (symbol && symbols.includes(symbol)) return symbol;
@@ -512,81 +539,26 @@ function extractRiskProfile(input: string): string | undefined {
   return undefined;
 }
 
-function isNegatedDteQualifier(input: string, qualifierIndex: number): boolean {
-  const clauseBoundary = Math.max(
-    input.lastIndexOf(";", qualifierIndex - 1),
-    input.lastIndexOf(",", qualifierIndex - 1),
-    input.lastIndexOf(".", qualifierIndex - 1),
-    input.lastIndexOf("!", qualifierIndex - 1),
-    input.lastIndexOf("?", qualifierIndex - 1),
-  );
-  const prefix = input.slice(clauseBoundary + 1, qualifierIndex);
-  const qualifierScope = prefix.split(/\b(?:and|but|then)\b/).at(-1) ?? prefix;
-  return /\b(?:don't|don’t|do\s+not|not|never|avoid|exclude|excluding|without)\b/.test(
-    qualifierScope,
-  );
-}
-
-function isLookbackQualifier(input: string, qualifierEnd: number): boolean {
-  const suffix = input.slice(qualifierEnd);
-  return /^\s+of\s+(?:price|market|trading|historical|return|volatility|volume|data|history)\b/.test(
-    suffix,
-  );
-}
-
-/** "3-month", "twelve month", "1.5-month"; not "1-month", which "month" does carry. */
-const COUNTED_MONTH =
-  /\b(?!(?:1|one)[\s-]+month)(?:\d+(?:\.\d+)?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]+month\b/g;
+/** A past week or month ("last month", "a week ago") is not a time to expiry. */
+const PAST_PERIOD =
+  /\b(?:last|past|previous)\s+(?:few\s+|couple\s+(?:of\s+)?)?(?:weeks?|months?)\b|\b(?:weeks?|months?)\s+ago\b/g;
 
 function extractDteHint(input: string): string | undefined {
-  const lower = input.toLowerCase();
-  const withinDaysMatches = lower.matchAll(
-    /\b(?:within|up\s+to|no\s+more\s+than|at\s+most|max(?:imum)?)\s+(\d+)\s*(?:dte|days?)\b/g,
-  );
-  for (const withinDays of withinDaysMatches) {
-    if (
-      !isNegatedDteQualifier(lower, withinDays.index) &&
-      !isLookbackQualifier(lower, withinDays.index + withinDays[0].length)
-    ) {
-      return `0-${withinDays[1]} days`;
-    }
-  }
-  const withinWeeksMatches = lower.matchAll(
-    /\b(?:within|up\s+to|no\s+more\s+than|at\s+most|max(?:imum)?)\s+(\d+|one|two|three|four)\s*weeks?\b/g,
-  );
-  for (const withinWeeks of withinWeeksMatches) {
-    if (
-      !isNegatedDteQualifier(lower, withinWeeks.index) &&
-      !isLookbackQualifier(lower, withinWeeks.index + withinWeeks[0].length)
-    ) {
-      const namedWeekCounts: Record<string, number> = { one: 1, two: 2, three: 3, four: 4 };
-      const weekCount = namedWeekCounts[withinWeeks[1]] ?? Number(withinWeeks[1]);
-      return `0-${weekCount * 7} days`;
-    }
-  }
-  const explicitDays = lower.match(/\b(\d+)\s*(?:-|to|or)\s*(\d+)\s*(?:dte|days?)\b/);
-  if (explicitDays) return `${explicitDays[1]}-${explicitDays[2]} days`;
-  // An explicit user week range ("1-2 weeks out") must outrank the
-  // catalyst-derived event_week inference below; a same-day earnings
-  // mention otherwise collapses the requested horizon to 0-7 days
-  // (historical "1-2 weeks DTE preservation" loss class).
-  const explicitWeeks = lower.match(
-    /\b(\d+|one|two|three|four)\s*(?:[-–]|to|or)\s*(\d+|one|two|three|four)\s*weeks?\b/,
-  );
-  if (explicitWeeks) return `${explicitWeeks[1]}-${explicitWeeks[2]} weeks`;
-  if (/\bmonth(?:ly)?\b/.test(lower)) {
-    // "3-month" is not the month that the "month" hint means, so it is no hint.
-    // The default window then applies, which is the same one, but as a default.
-    return /\bmonth(?:ly)?\b/.test(lower.replace(COUNTED_MONTH, " ")) ? "month" : undefined;
-  }
+  // An expiry the user counted out ("1-2 weeks out") outranks the
+  // catalyst-derived event_week below: a same-day earnings mention otherwise
+  // collapses the requested horizon to 0-7 days.
+  const { window, rest } = readExpiry(input);
+  if (window) return window;
+  const uncounted = rest.replace(PAST_PERIOD, " ");
+  if (/\bmonth(?:ly)?\b/.test(uncounted)) return "month";
   if (
     /\bearnings?\b.*\b(?:today|tonight|this\s+week)\b|\b(?:today|tonight|this\s+week)\b.*\bearnings?\b/.test(
-      lower,
+      uncounted,
     )
   )
     return "event_week";
-  if (/\bleaps?\b/i.test(lower) || /\blong[\s-]*dated\b/.test(lower)) return "leaps";
-  if (/\bweek(?:ly|s?)?\b/.test(lower)) return "week";
+  if (/\bleaps?\b/i.test(uncounted) || /\blong[\s-]*dated\b/.test(uncounted)) return "leaps";
+  if (/\bweek(?:ly|s?)?\b/.test(uncounted)) return "week";
   return undefined;
 }
 

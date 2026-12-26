@@ -102,6 +102,13 @@ describe("RiskCard loss figures", () => {
     expect(tile("Max drawdown", { maxDrawdown: 0.05 })).toContain("text-success");
   });
 
+  it("names what the annualized return counts", () => {
+    expect(tile("Annualized total return", { returnBasis: "total" })).toContain("10.00%");
+    expect(tile("Annualized price return", { returnBasis: "price" })).toContain("10.00%");
+    // A card stored before the basis was recorded.
+    expect(tile("Annualized return", {})).toContain("10.00%");
+  });
+
   it("prints value at risk and volatility without a gain sign", () => {
     expect(tile("VaR 95% (daily)", {})).toMatch(/>3\.00%/);
     expect(tile("Volatility (annl.)", {})).toMatch(/>20\.00%/);

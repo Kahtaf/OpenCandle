@@ -1,4 +1,5 @@
 import { parseDteTarget } from "../routing/defaults.js";
+import { expirationWindow } from "../routing/expiry-horizon.js";
 import { areLikelyFundOrIndexSymbols, isFundOrIndexAssetScope } from "../routing/fund-symbols.js";
 import {
   horizonEvidencePriority,
@@ -261,11 +262,8 @@ export function buildOptionsScreenerPrompt(
   const dteWindow = parseDteTarget(s.dteTarget);
   let expirationSection = "";
   if (dteWindow) {
-    const windowStart = new Date();
-    windowStart.setDate(windowStart.getDate() + dteWindow.minDays);
-    const windowEnd = new Date();
-    windowEnd.setDate(windowEnd.getDate() + dteWindow.maxDays);
-    expirationSection = `\nTarget expiration window: ${formatLocalDate(windowStart)} to ${formatLocalDate(windowEnd)}`;
+    const { start, end } = expirationWindow(dteWindow, new Date());
+    expirationSection = `\nTarget expiration window: ${formatLocalDate(start)} to ${formatLocalDate(end)}`;
   }
 
   const isBalanced = s.objective.includes("balanced");

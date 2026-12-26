@@ -7,6 +7,7 @@ import { correlationTool } from "../../../src/tools/portfolio/correlation.js";
 import { riskAnalysisTool } from "../../../src/tools/portfolio/risk-analysis.js";
 import avDailyCompact from "../../fixtures/alphavantage/AAPL-time-series-daily-compact.json";
 import yahooHistory5y from "../../fixtures/yahoo/AAPL-history-5y.json";
+import sgovHistory1y from "../../fixtures/yahoo/SGOV-history-1y.json";
 import { withInstantTimers } from "../../support/instant-timers.js";
 import { lseCsvResponse, lseUsageFixture } from "../../support/lse.js";
 
@@ -133,7 +134,11 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
       "1",
     ]);
     expect(text).toContain("Source: London Strategic Edge");
-    expect(result.details).toMatchObject({ symbol: "AAPL", provider: "lse", caveats: [] });
+    expect(result.details).toMatchObject({ symbol: "AAPL", provider: "lse", returnBasis: "price" });
+    // The fallback has no dividend-adjusted closes, and says so.
+    expect(result.details?.caveats).toEqual([
+      expect.stringMatching(/dividends are not included.*London Strategic Edge/),
+    ]);
     expect(result.details?.annualizedReturn).toBeGreaterThan(0);
     expect(result.details?.maxDrawdown).toBeLessThan(0.01);
     expect(text).not.toMatch(/split-adjusted/i);
@@ -232,10 +237,10 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
   });
 
   it("analyze_risk attributes Yahoo with no caveats when Yahoo serves the history", async () => {
-    stubProviders(new Set());
+    globalThis.fetch = vi.fn(async () => Response.json(sgovHistory1y));
 
     const result = await withInstantTimers(() =>
-      riskAnalysisTool.execute("risk-primary", { symbol: "AAPL" }),
+      riskAnalysisTool.execute("risk-primary", { symbol: "SGOV" }),
     );
 
     expect(textOf(result)).toContain("Source: Yahoo Finance");
@@ -261,7 +266,7 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
 
     expect(textOf(result)).toMatch(/stale cache/i);
     expect(result.details).toMatchObject({ provider: "yahoo" });
-    expect(result.details?.caveats).toEqual([expect.stringMatching(/stale cache/i)]);
+    expect(result.details?.caveats).toContainEqual(expect.stringMatching(/stale cache/i));
   });
 });
 

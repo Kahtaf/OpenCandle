@@ -52,7 +52,7 @@ interface YahooChartResponse {
           close: number[];
           volume: number[];
         }>;
-        adjclose?: Array<{ adjclose: number[] }>;
+        adjclose?: Array<{ adjclose: Array<number | null> }>;
       };
     }>;
     error?: { code: string; description: string } | null;
@@ -642,6 +642,10 @@ export async function getHistorySeries(
     const localDate = exchangeDateFormatter(session.exchangeTimezone);
     const timestamps = result.timestamp;
     const quotes = result.indicators.quote[0];
+    // For a listing quoted in pence, cents or agorot, Yahoo takes the dividend
+    // off as if it were in pounds, rand or shekels, a hundredth of its size, so
+    // its adjusted closes leave nearly all dividends out.
+    const adjustedCloses = scale === 1 ? result.indicators.adjclose?.[0]?.adjclose : undefined;
 
     const ohlcv: OHLCV[] = timestamps
       .map((ts, i) => ({
@@ -652,6 +656,7 @@ export async function getHistorySeries(
         low: quotes.low[i],
         close: quotes.close[i],
         volume: quotes.volume[i],
+        ...(adjustedCloses?.[i] != null ? { adjustedClose: adjustedCloses[i] } : {}),
       }))
       .filter((bar) => bar.open != null && bar.close != null)
       .map((bar) => ({

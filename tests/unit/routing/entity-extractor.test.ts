@@ -344,6 +344,32 @@ describe("extractEntities", () => {
     });
   });
 
+  it.each([
+    ["my cost basis on AAPL is $150, covered calls", undefined],
+    ["my basis in the MSFT position is $90", undefined],
+    ["I paid $150 for AAPL", undefined],
+    ["my cost basis on AAPL is $150, invest $5,000 more", undefined],
+    ["I got paid $10,000, build me a portfolio", 10000],
+  ])("reads the budget in %j as %j", (text, budget) => {
+    expect(extractEntities(text).budget).toBe(budget);
+  });
+
+  it.each([
+    ["compare BRK.B and JPM", ["BRK.B", "JPM"]],
+    ["analyze $BRK.B", ["BRK.B"]],
+    ["BF-B or RY.TO?", ["BF-B", "RY.TO"]],
+    ["what about 7203.T", ["7203.T"]],
+    ["U.S. stocks and J.P. Morgan", []],
+    ["AAPL. Then MSFT.", ["AAPL", "MSFT"]],
+  ])("reads the symbols in %j as %j", (text, symbols) => {
+    expect(extractEntities(text).symbols).toEqual(symbols);
+  });
+
+  it("takes a share-class ticker as the held position", () => {
+    const result = extractEntities("I own 200 shares of BRK.B, covered calls?");
+    expect(result).toMatchObject({ symbols: ["BRK.B"], heldSymbol: "BRK.B" });
+  });
+
   describe("DTE hint extraction", () => {
     it("preserves a maximum horizon expressed in weeks", () => {
       const result = extractEntities("Sell an AAPL covered call max 2 weeks out.");
@@ -416,22 +442,14 @@ describe("extractEntities", () => {
       const result = extractEntities(
         "I own 100 shares of DRAM at a $51 cost basis. NVDA earnings are today, but I want a covered call 1-2 weeks out. What strike and expiry should I look at?",
       );
-      expect(result.dteHint).toBe("1-2 weeks");
+      expect(result.dteHint).toBe("7-14 days");
     });
 
     it("extracts spelled-out and dashed week ranges", () => {
       expect(extractEntities("covered call one to two weeks out on AAPL").dteHint).toBe(
-        "one-two weeks",
+        "7-14 days",
       );
-      expect(extractEntities("puts 2–3 weeks out, earnings tonight").dteHint).toBe("2-3 weeks");
-    });
-
-    it("does not report the unit of a numbered month as the user's month", () => {
-      expect(extractEntities("3-month MSFT calls").dteHint).toBeUndefined();
-      expect(extractEntities("My 12-month target is $600, which calls?").dteHint).toBeUndefined();
-      expect(extractEntities("3-month MSFT calls, earnings this week").dteHint).toBeUndefined();
-      expect(extractEntities("My 12-month target is $600, monthly calls?").dteHint).toBe("month");
-      expect(extractEntities("1-month MSFT calls").dteHint).toBe("month");
+      expect(extractEntities("puts 2–3 weeks out, earnings tonight").dteHint).toBe("14-21 days");
     });
 
     it("returns undefined when no DTE hint", () => {

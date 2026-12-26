@@ -8,6 +8,7 @@ import { getAllTools } from "../../../src/tools/index.js";
 import { priceComparisonTool } from "../../../src/tools/market/price-comparison.js";
 import aaplHistoryFixture from "../../fixtures/yahoo/AAPL-history.json";
 import msftHistoryFixture from "../../fixtures/yahoo/MSFT-history.json";
+import sgovHistory1y from "../../fixtures/yahoo/SGOV-history-1y.json";
 
 const configMock = vi.hoisted(() => ({
   alphaVantageApiKey: undefined as string | undefined,
@@ -263,11 +264,29 @@ describe("get_price_comparison tool", () => {
     const tableRows = lines.filter((line) => line.includes(" | "));
 
     expect(tableRows).toEqual([
+      "Symbol | First close | Last close | Price change (dividends not included)",
       `AAPL | 172.28 | 178.72 | ${((178.72 / 172.28) * 100 - 100).toFixed(2)}%`,
       `MSFT | 419.83 | 421.90 | ${((421.9 / 419.83) * 100 - 100).toFixed(2)}%`,
     ]);
     expect(lines.at(-1)).toBe(formatAsOfLine(result.details.freshness));
     expect(result.details.freshness.providerDataDate).toBe("2024-03-31");
+  });
+
+  it("shows an income fund's total return next to its price change", async () => {
+    globalThis.fetch = vi.fn(async () => Response.json(sgovHistory1y));
+
+    const result = await priceComparisonTool.execute("call-income", {
+      symbols: ["SGOV", "BIL"],
+      range: "1y",
+    });
+    const lines = textContent(result.content[0]).split("\n");
+
+    expect(lines[0]).toBe(
+      "Symbol | First close | Last close | Price change (dividends not included) | Total return (dividends reinvested)",
+    );
+    expect(lines[1]).toBe("SGOV | 100.34 | 100.37 | 0.03% | 3.75%");
+    // The chart series stays on the closes a quote would show.
+    expect(result.details.series[0].indexed.at(-1)).toBeCloseTo(100.03, 2);
   });
 
   it("preserves and discloses stale provider metadata per comparison series", async () => {

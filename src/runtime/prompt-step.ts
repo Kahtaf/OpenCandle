@@ -35,6 +35,8 @@ export interface PromptValidationContext {
   stepType: string;
   currentEvidence: EvidenceRecord[];
   priorEvidence: EvidenceRecord[];
+  /** Disclosures the run already owes, so a validator does not repeat one. */
+  evidenceGaps?: readonly string[];
 }
 
 export interface PromptOutputValidation {
@@ -64,9 +66,10 @@ export interface PromptOutputValidation {
    */
   record?(rawText: string, context: PromptValidationContext): PromptOutputRecord | undefined;
   /**
-   * A user-facing notice owed for output that passed validation, built from
-   * the structured record and captured evidence, never from the model's
-   * wording. The coordinator shows it once the run completes.
+   * A user-facing notice owed for output that passed validation or completed
+   * with an unmet request, built from the structured record and captured
+   * evidence, never from the model's wording. The coordinator shows it once
+   * the run completes.
    */
   notice?(rawText: string, context: PromptValidationContext): PromptOutputNotice | undefined;
 }

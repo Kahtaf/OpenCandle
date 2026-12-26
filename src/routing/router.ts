@@ -14,6 +14,7 @@ import {
   isCurrencyCodeUsage,
   namesStockBondClasses,
 } from "./entity-extractor.js";
+import { countedWindow, isDayWindow, readExpiry } from "./expiry-horizon.js";
 import {
   computeMissingRequiredSlots,
   isDispatchableWorkflow,
@@ -35,7 +36,7 @@ import type {
   RouterSlot,
   ToolBundleName,
 } from "./router-types.js";
-import { costBasisSlotSource, keepExpiryNumber, mapDteHintToTarget } from "./slot-resolver.js";
+import { costBasisSlotSource, mapDteHintToTarget } from "./slot-resolver.js";
 import { isSplitStatedInText } from "./split-grounding.js";
 import { isStatefulTrackingRequest } from "./stateful-intent.js";
 import { disambiguateSymbols } from "./symbol-disambiguator.js";
@@ -117,6 +118,31 @@ function isCountedExpiry(dte: string): boolean {
   const target = mapDteHintToTarget(dte);
   const window = target === undefined ? null : parseDteTarget(target);
   return window !== null && window.maxDays > 14 && target !== mapDteHintToTarget("month");
+}
+
+/** The expiry slot the router says the user filled, under any name routers give it. */
+function userExpirySlot({ slots }: RouterOutput): string | undefined {
+  return ["dte_target", "dte", "dte_hint", "expiration", "expiry"]
+    .map((key) => slots[key])
+    .filter((slot) => slot?.source === "user")
+    .map((slot) => slot.value)
+    .find(
+      (value): value is string =>
+        typeof value === "string" && mapDteHintToTarget(value) !== undefined,
+    );
+}
+
+/**
+ * Routers also put an option's expiry in `timeHorizon` and leave `dteHint` out.
+ * Such a horizon is the expiry only when the user wrote that count and the
+ * words around it do not tie it to something else.
+ */
+function horizonAsExpiry(
+  { dteHint, timeHorizon }: ExtractedEntities,
+  text: string,
+): string | undefined {
+  const window = dteHint === undefined && timeHorizon ? countedWindow(timeHorizon) : undefined;
+  return window && readExpiry(text).unclear.includes(window) ? window : undefined;
 }
 
 function isAbortLikeError(error: unknown, signal?: AbortSignal): boolean {
@@ -339,7 +365,7 @@ function validateEntities(raw: unknown): ExtractedEntities {
   if (stockBondSplit) out.stockBondSplit = stockBondSplit;
   if (typeof e.riskProfile === "string") out.riskProfile = e.riskProfile;
   if (e.direction === "bullish" || e.direction === "bearish") out.direction = e.direction;
-  if (typeof e.dteHint === "string") out.dteHint = keepExpiryNumber(e.dteHint);
+  if (typeof e.dteHint === "string") out.dteHint = e.dteHint;
   if (e.optionStrategy === "covered_call" || e.optionStrategy === "protective_put")
     out.optionStrategy = e.optionStrategy;
   if (typeof e.heldSymbol === "string") out.heldSymbol = e.heldSymbol.toUpperCase();
@@ -365,28 +391,25 @@ export function postProcessRouterOutput(
   const symbolsAfterAmbiguousFilter = output.entities.symbols.filter(
     (symbol) => !isAmbiguousConceptUsage(text, symbol),
   );
-  const userDteTarget =
-    output.workflow === "options_screener" &&
-    output.slots.dte_target?.source === "user" &&
-    typeof output.slots.dte_target.value === "string"
-      ? output.slots.dte_target.value
-      : undefined;
+  const userDteTarget = output.workflow === "options_screener" ? userExpirySlot(output) : undefined;
+  // An expiry counted out in the user's own words stands whatever the router read.
+  const statedDte = isDayWindow(extracted.dteHint);
   const extractedDteShouldWin =
-    extracted.dteHint !== undefined &&
-    (extracted.dteHint.startsWith("0-") ||
-      (userDteTarget === undefined && mapDteHintToTarget(output.entities.dteHint) === undefined));
-  // The router's expiry count, as its hint or else its slot, stands where the
-  // extractor saw none or only a unit or an event. Days the user typed stay.
+    statedDte ||
+    (extracted.dteHint !== undefined &&
+      userDteTarget === undefined &&
+      mapDteHintToTarget(output.entities.dteHint) === undefined);
+  // The router's expiry count, as its hint or else its slot or its horizon,
+  // stands where the extractor saw none or only a unit or an event.
   const routerDte =
     mapDteHintToTarget(output.entities.dteHint) !== undefined
       ? output.entities.dteHint
-      : userDteTarget && keepExpiryNumber(userDteTarget);
+      : (userDteTarget ?? horizonAsExpiry(output.entities, text));
   const routerDteWindow =
     routerDte &&
     /\d/.test(routerDte) &&
     mapDteHintToTarget(routerDte) !== undefined &&
-    (extracted.dteHint === undefined ||
-      (!/\d days$/.test(extracted.dteHint) && isCountedExpiry(routerDte)))
+    (extracted.dteHint === undefined || (!statedDte && isCountedExpiry(routerDte)))
       ? routerDte
       : undefined;
   const authoritativeTimeHorizon = extracted.timeHorizon?.replace(/^(\d+)_years$/, "$1y");
@@ -612,25 +635,24 @@ export function postProcessRouterOutput(
   // the slot on an options dispatch, the deterministic extraction preserves
   // the user's stated range (mirrors the profile risk-slot fill below).
   const dteHint = next.entities.dteHint ?? extracted.dteHint;
-  const extractedMaximumDteTarget = extracted.dteHint?.startsWith("0-")
-    ? mapDteHintToTarget(extracted.dteHint)
-    : undefined;
-  const shouldCorrectMaximumDte =
-    extractedMaximumDteTarget !== undefined &&
-    next.slots.dte_target?.value !== extractedMaximumDteTarget;
+  const statedDteTarget = statedDte ? mapDteHintToTarget(extracted.dteHint) : undefined;
+  const shouldCorrectDte =
+    statedDteTarget !== undefined &&
+    next.slots.dte_target !== undefined &&
+    next.slots.dte_target.value !== statedDteTarget;
   if (
     next.workflow === "options_screener" &&
-    (!next.slots.dte_target || shouldCorrectMaximumDte) &&
+    (!next.slots.dte_target || shouldCorrectDte) &&
     dteHint
   ) {
     const dteTarget = mapDteHintToTarget(dteHint);
     if (dteTarget) {
       diagnostics.push({
-        code: shouldCorrectMaximumDte
+        code: shouldCorrectDte
           ? "dte_slot_corrected_from_extraction"
           : "dte_slot_filled_from_extraction",
-        message: shouldCorrectMaximumDte
-          ? "dte_target slot corrected from explicit maximum horizon extraction"
+        message: shouldCorrectDte
+          ? "dte_target slot corrected from the expiry the user stated"
           : "dte_target slot filled from deterministic horizon extraction",
       });
       next = {
@@ -1315,8 +1337,14 @@ function isSpecificOptionContractSelectionRequest(text: string): boolean {
   );
 }
 
+/** Both lists without repeats; `BRK.B` and `BRK-B` are one symbol, spelled as first seen. */
 function mergeSymbols(primary: string[], secondary: string[]): string[] {
-  return [...new Set([...primary, ...secondary])];
+  const merged = new Map<string, string>();
+  for (const symbol of [...primary, ...secondary]) {
+    const key = symbol.replace(/\./g, "-");
+    if (!merged.has(key)) merged.set(key, symbol);
+  }
+  return [...merged.values()];
 }
 
 function mergeStringArrays(primary: string[] = [], secondary: string[] = []): string[] | undefined {
@@ -1606,6 +1634,10 @@ function withCheckedCostBasis(
   });
   const settled: ExtractedEntities = {
     ...next.entities,
+    // The words that state the basis do not also state a budget.
+    ...(citesAmount(basis.citation, turns.length - 1, next.entities.budget)
+      ? { budget: undefined }
+      : {}),
     costBasis: basis.costBasis,
     costBasisSource: basis.from === undefined ? basis.citation?.source : undefined,
     costBasisFrom: basis.from,
@@ -1616,6 +1648,18 @@ function withCheckedCostBasis(
     entities: settled,
     slots: costBasisSlotAgreeing(next.slots, output.entities.costBasis, settled),
   };
+}
+
+/** Whether a basis the current turn states was read from the words that hold `amount`. */
+function citesAmount(
+  citation: CostBasisCitation | undefined,
+  currentTurn: number,
+  amount: number | undefined,
+): boolean {
+  if (citation?.source.turn !== currentTurn || amount === undefined) return false;
+  return [...citation.source.span.matchAll(/\d[\d,]*(?:\.\d+)?/g)].some(
+    ([figure]) => Number(figure.replace(/,/g, "")) === amount,
+  );
 }
 
 /**

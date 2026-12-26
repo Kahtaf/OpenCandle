@@ -1,5 +1,10 @@
 export interface RiskMetrics {
   symbol: string;
+  /** What every figure here is measured on: closes with dividends reinvested, or closes alone. */
+  returnBasis: "total" | "price";
+  /** Change over the whole window, as a fraction. */
+  periodReturn: number;
+  /** `periodReturn` as a compound yearly rate. */
   annualizedReturn: number;
   annualizedVolatility: number;
   sharpeRatio: number;

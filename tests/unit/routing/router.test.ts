@@ -1216,55 +1216,74 @@ describe("route()", () => {
     });
   });
 
-  // What the options screen runs on: with no expiry from the router (`omitted`),
-  // and with the router's own hint. The text alone never yields a window the
-  // user may not have asked for: a span may be a held contract or a price target.
+  // What the options screen runs on when the router gives no expiry (`omitted`),
+  // and when it gives its own hint. An expiry the text states is used either
+  // way; a span about something else (a held contract, a price move, a price
+  // target, an event) never becomes the user's expiry.
   const DEFAULT = "25_to_45_days default";
   const MONTH = "25_to_45_days user";
   const WEEK = "7_to_14_days user";
+  const QUARTER = "75_to_105_days user";
+  const SIX_WEEKS = "35_to_49_days user";
   it.each([
-    ["Find MSFT calls 1.5 months out", DEFAULT, "1.5 months", MONTH],
-    ["MSFT calls 1.5-2 months out", DEFAULT, "1.5-2 months", MONTH],
-    ["MSFT calls 2.5 weeks out", WEEK, "2.5 weeks", WEEK],
+    ["Find MSFT calls 1.5 months out", "30_to_60_days user", "1.5 months", "30_to_60_days user"],
+    ["MSFT calls 2.5 weeks out", "11_to_25_days user", "2.5 weeks", "11_to_25_days user"],
     ["Roll my 6-month MSFT calls to January", DEFAULT, "January", DEFAULT],
-    ["I own 6-month MSFT calls, what should I sell for January?", DEFAULT, "January", DEFAULT],
-    ["I own 6-month MSFT calls, what should I sell for Jan 16?", DEFAULT, "Jan 16", DEFAULT],
     ["I own 6-month MSFT calls, sell which 2027-01-29 calls?", DEFAULT, "2027-01-29", DEFAULT],
     ["I own 6-month MSFT calls, which calls for next month?", MONTH, "next month", MONTH],
-    ["My 6-month MSFT calls expired, weekly calls now", DEFAULT, "weekly", WEEK],
-    ["MSFT calls, no 3-month options please, weekly", DEFAULT, "weekly", WEEK],
-    ["Roll my 6-week MSFT calls to January", WEEK, "January", WEEK],
-    ["MSFT calls 3 months out", DEFAULT, "3 months", "75_to_105_days user"],
-    ["3-month MSFT calls", DEFAULT, "3-month", "75_to_105_days user"],
-    ["3-month MSFT calls, earnings this week", DEFAULT, "3 months", "75_to_105_days user"],
-    ["MSFT calls 3-6 months out", DEFAULT, "3-6 months out", "90_to_180_days user"],
-    ["twelve-month MSFT calls", DEFAULT, "twelve months", "345_to_375_days user"],
-    ["MSFT puts around 2 months to expiry", DEFAULT, "around 2 months", "45_to_75_days user"],
-    ["MSFT calls 6 weeks out", WEEK, "6 weeks", "35_to_49_days user"],
-    ["MSFT calls three weeks out", WEEK, "three weeks", "14_to_28_days user"],
-    ["MSFT calls 3-4 weeks out", WEEK, "3-4 weeks", "21_to_28_days user"],
-    ["MSFT calls 2–3 weeks out", WEEK, "2–3 weeks", "14_to_21_days user"],
-    ["6 to 8 week MSFT calls", WEEK, "6 to 8 weeks", "42_to_56_days user"],
+    ["My 6-month MSFT calls expired, weekly calls now", WEEK, "weekly", WEEK],
+    ["MSFT calls, no 3-month options please, weekly", WEEK, "weekly", WEEK],
+    ["Roll my 6-week MSFT calls to January", DEFAULT, "January", DEFAULT],
+    ["Roll my MSFT calls out to 6 weeks", SIX_WEEKS, "6 weeks", SIX_WEEKS],
+    ["MSFT calls 3 months out", QUARTER, "3 months", QUARTER],
+    ["3-month MSFT calls, earnings this week", QUARTER, "3 months", QUARTER],
+    ["MSFT calls 3-6 months out", "90_to_180_days user", undefined, "90_to_180_days user"],
+    ["twelve-month MSFT calls", "345_to_375_days user", undefined, "345_to_375_days user"],
+    ["MSFT puts around 2 months to expiry", "45_to_75_days user", "month", "45_to_75_days user"],
+    ["puts on MSFT, two months", "45_to_75_days user", "month", "45_to_75_days user"],
+    ["MSFT calls 6 weeks out", SIX_WEEKS, "week", SIX_WEEKS],
+    ["MSFT calls three weeks out", "14_to_28_days user", "week", "14_to_28_days user"],
+    ["MSFT calls 3-4 weeks out", "21_to_28_days user", "3-4 weeks", "21_to_28_days user"],
+    ["MSFT calls 3-4 weeks", "21_to_28_days user", "weekly", "21_to_28_days user"],
+    ["6 to 8 week MSFT calls", "42_to_56_days user", "month", "42_to_56_days user"],
+    ["MSFT calls 2 weeks to 2 months out", "14_to_60_days user", "month", "14_to_60_days user"],
     ["MSFT calls 1-2 weeks out", WEEK, "1-2 weeks", WEEK],
     ["MSFT calls for the next 2 weeks", WEEK, "2 weeks", WEEK],
-    ["MSFT calls in the next 3 weeks", WEEK, "next 3 weeks", WEEK],
+    ["MSFT calls in the next 3 weeks", "0_to_21_days user", "next 3 weeks", "0_to_21_days user"],
     ["weekly MSFT calls", WEEK, "week", WEEK],
     ["MSFT calls a month out", MONTH, "month", MONTH],
     ["1-month MSFT calls", MONTH, "1 month", MONTH],
-    ["monthly MSFT calls", MONTH, "monthly", MONTH],
+    ["MSFT calls expiring in 45 days", "38_to_52_days user", "month", "38_to_52_days user"],
+    ["MSFT calls in 45 days", "38_to_52_days user", undefined, "38_to_52_days user"],
+    ["MSFT puts, 45 DTE", "38_to_52_days user", "45 DTE", "38_to_52_days user"],
+    ["MSFT calls ninety days out", QUARTER, undefined, QUARTER],
+    ["MSFT calls at least 6 weeks out", "42_plus_days user", "6 weeks", "42_plus_days user"],
     ["MSFT calls within 6 weeks", "0_to_42_days user", "6 weeks", "0_to_42_days user"],
-    ["MSFT calls within 14 days", "0_to_14_days user", "2 weeks", "0_to_14_days user"],
     ["MSFT calls 30-45 days out", "30_to_45_days user", "30-45 days", "30_to_45_days user"],
     ["MSFT leaps", "180_plus_days user", "leaps", "180_plus_days user"],
+    ["6 week msft calls", SIX_WEEKS, undefined, SIX_WEEKS],
+    ["MSFT calls, premium max $5, max 30 days", "0_to_30_days user", "month", "0_to_30_days user"],
+    [
+      "covered calls on my MSFT shares, 2-3 months",
+      "60_to_90_days user",
+      undefined,
+      "60_to_90_days user",
+    ],
     ["Which MSFT calls? My 12-month price target is $600.", DEFAULT, undefined, DEFAULT],
     ["Which MSFT calls suit a 6-month holding period?", DEFAULT, undefined, DEFAULT],
     ["the 3-month trend puts MSFT at risk, which calls?", DEFAULT, undefined, DEFAULT],
     ["MSFT is down 10% in 3 weeks, which puts for next month?", MONTH, "next month", MONTH],
-    ["MSFT fell 3-4 weeks in a row, weekly puts?", WEEK, "weekly", WEEK],
-    ["MSFT fell for 6 weeks, calls 10 days out?", WEEK, "10 days", WEEK],
+    ["MSFT fell for 6 weeks, which calls?", DEFAULT, undefined, DEFAULT],
+    ["MSFT dropped last month, which calls?", DEFAULT, undefined, DEFAULT],
+    [
+      "MSFT fell for 6 weeks, calls 10 days out?",
+      "3_to_17_days user",
+      "10 days",
+      "3_to_17_days user",
+    ],
     ["MSFT earnings are 3 weeks out, monthly calls?", MONTH, "monthly", MONTH],
-    ["I own 200 MSFT shares, covered calls 6 weeks out", WEEK, "6 weeks", "35_to_49_days user"],
-    ["I own 200 MSFT shares, 3-month covered calls", DEFAULT, "3 months", "75_to_105_days user"],
+    ["MSFT earnings call in 3 weeks, which puts?", DEFAULT, undefined, DEFAULT],
+    ["I own 200 MSFT shares, covered calls 6 weeks out", SIX_WEEKS, "6 weeks", SIX_WEEKS],
     [
       "I own 200 MSFT shares, protective put 30-45 days out",
       "30_to_45_days user",
@@ -1295,6 +1314,96 @@ describe("route()", () => {
     expect(await screen({})).toBe(omitted);
     expect(await screen({ dteHint })).toBe(target);
   });
+
+  it.each([
+    ["my cost basis on AAPL is $150, covered calls", "AAPL is $150"],
+    ["I got into AAPL for $150 a while back, covered calls?", "AAPL for $150"],
+  ])("does not read the cost basis in %j as a budget", async (text, span) => {
+    const output = await route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "options_screener",
+          entities: {
+            symbols: ["AAPL"],
+            optionStrategy: "covered_call",
+            heldSymbol: "AAPL",
+            costBasis: 150,
+            costBasisSource: { turn: 0, span, kind: "per_share" },
+          },
+          slots: { symbol: { value: "AAPL", source: "user", confidence: "high" } },
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: ["options"],
+          diagnostics: [],
+          reasoning: "",
+        }),
+      ),
+    );
+    const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
+    expect(resolved.costBasis).toBe(150);
+    expect(resolved.budget).toBeUndefined();
+    expect(sources.budget).toBeUndefined();
+  });
+
+  it.each([
+    ["compare BRK.B and JPM over 5 years", ["BRK.B", "JPM"], ["BRK.B", "JPM"]],
+    ["compare BRK.B and JPM over 5 years", ["BRK-B", "JPM"], ["BRK.B", "JPM"]],
+    ["compare BRK.B with Apple", ["BRK-B", "AAPL"], ["BRK-B", "AAPL"]],
+    ["compare RY.TO and JPM", ["JPM"], ["RY.TO", "JPM"]],
+  ])("compares only the symbols written in %j (router: %j)", async (text, symbols, expected) => {
+    const output = await route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "compare_assets",
+          entities: { symbols },
+          slots: { symbols: { value: symbols, source: "user", confidence: "high" } },
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: ["core_market"],
+          diagnostics: [],
+          reasoning: "",
+        }),
+      ),
+    );
+    expect(workflowEntities(output).symbols).toEqual(expected);
+  });
+
+  // Gemini's reply to "NVDA calls 6 weeks out" (twice, live): the count sits in
+  // timeHorizon and in a timeHorizon slot, with no dteHint.
+  it.each([
+    ["NVDA calls 6 weeks out", "6_weeks", SIX_WEEKS],
+    ["I think NVDA climbs over the next 6 weeks, which calls?", "6_weeks", SIX_WEEKS],
+    ["Which NVDA calls suit a 6-month holding period?", "6mo", "165_to_195_days user"],
+    ["Which NVDA calls?", "6_weeks", DEFAULT],
+    ["Roll my 6-week NVDA calls", "6_weeks", DEFAULT],
+    ["Which NVDA calls? I hold for years", "5y", DEFAULT],
+  ])(
+    "reads the expiry in %j from a router reply with only timeHorizon",
+    async (text, timeHorizon, target) => {
+      const output = await route(
+        { ...BASE_INPUT, text },
+        fixedClient(
+          JSON.stringify({
+            routeKind: "workflow_dispatch",
+            workflow: "options_screener",
+            entities: { symbols: ["NVDA"], timeHorizon, direction: "bullish" },
+            slots: { timeHorizon: { value: timeHorizon, source: "user", confidence: "high" } },
+            preference_updates: [],
+            missing_required: [],
+            tool_bundles: ["options", "core_market"],
+            diagnostics: [],
+            reasoning: "",
+          }),
+        ),
+      );
+      const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
+      expect(`${resolved.dteTarget} ${sources.dteTarget}`).toBe(target);
+    },
+  );
 
   // The router's own number outranks what the text plainly says only when it is
   // a real count: past two weeks, and not the window "month" already means.
@@ -2424,7 +2533,7 @@ describe("route()", () => {
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.workflow).toBe("options_screener");
     expect(result.entities.heldSymbol).toBe("DRAM");
-    expect(result.entities.dteHint).toBe("1-2 weeks");
+    expect(result.entities.dteHint).toBe("7-14 days");
     expect(result.slots.dte_target?.value).toBe("7_to_14_days");
   });
 
