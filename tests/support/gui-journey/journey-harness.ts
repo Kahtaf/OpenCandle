@@ -37,6 +37,7 @@ export interface GuiJourneyHarness {
   readonly aux: GuiJourneyFixtureServer;
   readonly browserGuard: ReturnType<typeof createBrowserRequestGuard>;
   readonly unexpectedServerRequests: () => string[];
+  readonly openCandleHome: string;
   /** Parsed JSONL entries of the persisted session, one object per line. */
   readSessionEntries(sessionId: string): unknown[];
   /** Resolves once the harness is stopped; safe to call once. */
@@ -51,6 +52,11 @@ export interface StartHarnessOptions {
   extraModelIds?: string[];
   /** Pi compaction settings for the child's agent dir. */
   compaction?: { keepRecentTokens?: number; reserveTokens?: number };
+  /** Provider id the fixture model is served under; a custom one by default. */
+  providerId?: string;
+  modelId?: string;
+  /** Changes the isolated homes before the server starts, e.g. to an older version's. */
+  prepareHome?: (home: { agentDir: string; openCandleHome: string; cwd: string }) => void;
 }
 
 /**
@@ -111,7 +117,10 @@ export async function startGuiJourneyHarness(
       modelBaseUrl: modelServer.baseUrl,
       extraModelIds: options.extraModelIds,
       compaction: options.compaction,
+      providerId: options.providerId,
+      modelId: options.modelId,
     });
+    options.prepareHome?.({ agentDir, openCandleHome, cwd: process.cwd() });
 
     const port = await allocatePort();
     gui = await startGuiServer({
@@ -148,6 +157,7 @@ export async function startGuiJourneyHarness(
     return {
       baseUrl: activeGui.baseUrl,
       page: activePage,
+      openCandleHome,
       modelServer: activeModel,
       aux: activeAux,
       browserGuard: activeGuard,

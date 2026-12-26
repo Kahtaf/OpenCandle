@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "providers": {
+    "fred": {
+      "status": "never_ask",
+      "lastPromptAt": "2026-12-26T01:43:07.707Z"
+    }
+  }
+}
