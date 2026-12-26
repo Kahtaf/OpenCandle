@@ -31,7 +31,9 @@ export function needsSelectionText(
   { query, candidates }: Extract<MutationInstrumentResolution, { status: "needs_selection" }>,
   before: string,
 ): string {
-  const matches = candidates
+  // Yahoo's search pads its matches with option contracts, which no list or lot can hold.
+  const listings = candidates.filter(({ quoteType }) => quoteType !== "OPTION");
+  const matches = (listings.length > 0 ? listings : candidates)
     .slice(0, LISTED_CANDIDATES)
     .map(({ symbol, name }) => (name ? `${symbol} (${name})` : symbol));
   return [
