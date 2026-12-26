@@ -244,6 +244,11 @@ export async function getGlobalQuote(symbol: string, apiKey: string): Promise<St
       }
 
       const price = parseFloat(gq["05. price"]) || 0;
+      // A session nothing traded in, as on a holiday, repeats the last close in
+      // every field; its zero change is not the stock's.
+      if (!(parseInt(gq["06. volume"], 10) > 0) && Number(gq["09. change"]) === 0) {
+        throw new Error(`Alpha Vantage: no trades yet in the current session for ${symbol}`);
+      }
       const result: StockQuote = {
         symbol: gq["01. symbol"] ?? symbol,
         price,
