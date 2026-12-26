@@ -11,8 +11,10 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { loadEnv } from "../../src/config.js";
 import { createOpenCandleSession } from "../../src/index.js";
 import { assertSupportedNodeVersion } from "../../src/infra/node-version.js";
+import { exitIfStateDatabaseIsUnusable } from "../../src/memory/sqlite.js";
 import { normalizeMonitorIntervalMs } from "../../src/monitor-interval.js";
 import { createAskUserBridge } from "../shared/ask-user-bridge.js";
 import { fetchQuoteSnapshot } from "../shared/market-data.js";
@@ -67,6 +69,8 @@ const settingsManager = SettingsManager.create(cwd, agentDir);
 let sessionManager = SessionManager.create(cwd);
 const sessionDir = sessionManager.getSessionDir();
 const initialWriterLockScope = writerLockScopeForSession(sessionManager);
+loadEnv(); // OPENCANDLE_HOME may come from .env.
+exitIfStateDatabaseIsUnusable();
 const lockResult = await acquireWriterLock(initialWriterLockScope, "gui", {
   coordinatorEndpoint: localCoordinatorEndpoint,
   coordinatorSecret: localCoordinatorSecret,

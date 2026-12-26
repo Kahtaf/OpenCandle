@@ -93,4 +93,25 @@ describe("opencandle monitor", () => {
     },
     30_000,
   );
+
+  it("names an unusable state database in one plain error", async () => {
+    const home = mkdtempSync(join(tmpdir(), "opencandle-monitor-broken-"));
+    homes.push(home);
+    const path = join(home, "state.db");
+    writeFileSync(path, "not a database ".repeat(400));
+
+    const child = spawn(
+      process.execPath,
+      ["--import", import.meta.resolve("tsx"), resolve("src/monitor.ts"), "--once"],
+      { cwd: home, env: { ...process.env, OPENCANDLE_HOME: home }, stdio: "pipe" },
+    );
+    let errors = "";
+    child.stderr.on("data", (chunk) => {
+      errors += String(chunk);
+    });
+    expect((await once(child, "close"))[0]).toBe(1);
+
+    expect(errors).toContain(`State database ${path} is damaged`);
+    expect(errors.trim().split("\n")).toHaveLength(1);
+  }, 30_000);
 });

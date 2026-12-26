@@ -5,7 +5,7 @@ import { loadEnv } from "./config.js";
 import { assertSupportedNodeVersion } from "./infra/node-version.js";
 import { runLocalAutomationHeartbeat } from "./market-state/local-automation-service.js";
 import { MarketStateService } from "./market-state/service.js";
-import { initDefaultDatabase } from "./memory/sqlite.js";
+import { exitIfStateDatabaseIsUnusable, initDefaultDatabase } from "./memory/sqlite.js";
 import { normalizeMonitorIntervalMs } from "./monitor-interval.js";
 
 assertSupportedNodeVersion();
@@ -88,6 +88,7 @@ function stopOnSignal(once: boolean): void {
 
 async function main(): Promise<void> {
   loadEnv();
+  exitIfStateDatabaseIsUnusable();
   const options = parseMonitorOptions();
   let inFlight = false;
   const runOnce = async (): Promise<void> => {
