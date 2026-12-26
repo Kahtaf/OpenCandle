@@ -1,6 +1,7 @@
 import { unlink } from "node:fs/promises";
 import { type AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { getSessionCancellationState } from "../../src/pi/session-cancellation.js";
+import { getSessionCoordinator } from "../../src/pi/session-core.js";
 import type { DetachedSessionRegistry } from "./gui-session-manager.js";
 import type {
   LocalSessionCoordinator,
@@ -8,7 +9,6 @@ import type {
 } from "./local-session-coordinator.js";
 import { type PromptObservation, selectReplayPrompt } from "./prompt-observation.js";
 import {
-  settleIdleGraceMsForPrompt,
   waitForNewEntryId,
   waitForResolvedToolCalls,
   waitForSessionTurnSettlement,
@@ -355,11 +355,7 @@ export async function promptAndSettle(
   isCancelled?: () => boolean,
 ): Promise<void> {
   await runSession.prompt(prompt, options);
-  await settleWithEventProgress(
-    runSession,
-    settleIdleGraceMsForPrompt(prompt, runSession.sessionManager.getEntries(), beforeIds),
-    isCancelled,
-  );
+  await settleWithEventProgress(runSession);
   await waitForNewEntryId(
     () => runSession.sessionManager.getEntries().map((entry) => entry.id),
     beforeIds,
@@ -375,33 +371,23 @@ export async function promptAndSettle(
  * keeps isStreaming/pendingMessageCount frozen for its whole duration, and
  * without an activity signal the stall detector killed healthy long turns.
  *
- * `idleGraceMs` widens the default idle window for a dispatched multi-step
- * workflow (see settleIdleGraceMsForPrompt): the gap between one step's
- * turn going idle and the workflow runner sending the next step's prompt
- * can easily exceed the default grace, which is tuned for an ordinary
- * single-turn reply.
+ * A dispatched workflow counts as active until its runner is done: between two
+ * steps the Pi session itself is idle, and only the runner knows whether
+ * another prompt follows.
  */
-async function settleWithEventProgress(
-  runSession: AgentSession,
-  idleGraceMs?: number,
-  isCancelled?: () => boolean,
-): Promise<void> {
+async function settleWithEventProgress(runSession: AgentSession): Promise<void> {
+  const coordinator = getSessionCoordinator(runSession);
   let progressToken = 0;
   const unsubscribe = runSession.subscribe(() => {
     progressToken += 1;
   });
   try {
-    await waitForSessionTurnSettlement(
-      () => ({
-        isStreaming: runSession.isStreaming,
-        pendingMessageCount: runSession.pendingMessageCount,
-        progressToken,
-      }),
-      {
-        ...(idleGraceMs !== undefined ? { idleGraceMs } : {}),
-        ...(isCancelled ? { isCancelled } : {}),
-      },
-    );
+    await waitForSessionTurnSettlement(() => ({
+      isStreaming: runSession.isStreaming,
+      pendingMessageCount: runSession.pendingMessageCount,
+      workflowActive: coordinator?.hasActiveWorkflow() ?? false,
+      progressToken,
+    }));
   } finally {
     unsubscribe();
   }

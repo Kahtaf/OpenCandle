@@ -642,6 +642,11 @@ export class SessionCoordinator {
     return this.activeWorkflowRunRef?.providerTracker;
   }
 
+  /** Whether a workflow run has not reached its terminal marker yet. */
+  hasActiveWorkflow(): boolean {
+    return this.activeWorkflowPromise !== null;
+  }
+
   /** Wait until the current workflow, including every queued Pi prompt, is terminal. */
   async waitForActiveWorkflow(): Promise<void> {
     while (this.activeWorkflowPromise) {
