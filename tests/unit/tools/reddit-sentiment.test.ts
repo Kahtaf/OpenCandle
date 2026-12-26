@@ -15,6 +15,7 @@ import {
   setRdtCommandRunnerForTests,
 } from "../../../src/providers/reddit-cli.js";
 import type { AskUserHandler } from "../../../src/types/index.js";
+import readFixture from "../../fixtures/rdt-cli/read-object-0.4.2.json";
 import listingFixture from "../../fixtures/rdt-cli/sub-stocks.json";
 
 // Mock the sentiment singleton to use :memory:
@@ -70,10 +71,34 @@ describe("get_reddit_sentiment tool", () => {
     expect(result.content[0].text).toMatch(/^\*\*Reddit: r\/stocks\*\* — [1-9]\d* posts/);
   });
 
+  it("says when a post's comments could not be read", async () => {
+    setRdtCommandRunnerForTests(
+      vi.fn(async (_command: string, args: readonly string[]) => ({
+        code: 0,
+        stdout: JSON.stringify(
+          args[0] === "read" ? { ok: true, data: "unexpected shape" } : listingFixture,
+        ),
+        stderr: "",
+      })),
+    );
+
+    const result = await redditSentimentTool.execute("call-1", { subreddit: "stocks" });
+
+    const warning = expect.stringMatching(
+      /^comments unavailable for \d+ of \d+ posts: rdt-cli returned invalid read data$/,
+    );
+    expect(result.details?.sourceWarnings).toEqual([warning]);
+    expect(result.content[0].text).toMatch(/⚠ comments unavailable for/);
+  });
+
   it("warns when posts come from an expired cache entry", async () => {
     const start = Date.now();
     setRdtCommandRunnerForTests(
-      vi.fn().mockResolvedValue({ code: 0, stdout: JSON.stringify(listingFixture), stderr: "" }),
+      vi.fn(async (_command: string, args: readonly string[]) => ({
+        code: 0,
+        stdout: JSON.stringify(args[0] === "read" ? readFixture : listingFixture),
+        stderr: "",
+      })),
     );
     const fresh = await redditSentimentTool.execute("call-fresh", { subreddit: "stocks" });
     expect(fresh.content[0].text).not.toMatch(/stale/i);
@@ -86,7 +111,10 @@ describe("get_reddit_sentiment tool", () => {
 
     expect(result.details?.postCount).toBeGreaterThan(0);
     const warning = expect.stringMatching(/^r\/stocks: stale data \(cached at \d{4}-.*Z\)$/);
-    expect(result.details?.sourceWarnings).toEqual([warning]);
+    expect(result.details?.sourceWarnings).toEqual([
+      warning,
+      expect.stringMatching(/^comments unavailable for .*: rdt-cli crashed$/),
+    ]);
     expect(result.details?.insight?.caveats).toEqual(expect.arrayContaining([warning]));
     expect(result.content[0].text).toMatch(/⚠ r\/stocks: stale data \(cached at /);
   });

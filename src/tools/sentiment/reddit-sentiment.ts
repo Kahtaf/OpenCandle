@@ -212,9 +212,10 @@ export function createRedditSentimentTool(
         .sort((a, b) => b.engagement.score - a.engagement.score)
         .slice(0, 10);
 
-      for (const post of topPosts) {
+      const discussed = topPosts.filter((post) => (post.engagement.replies ?? 0) > 0);
+      const commentFailures: string[] = [];
+      for (const post of discussed) {
         const sub = (post.metadata.subreddit as string) ?? subreddits[0];
-        if ((post.engagement.replies ?? 0) === 0) continue;
         try {
           const comments = await getPostComments(sub, post.sourceId, commentsPerPost);
           const commentRecords = adapter.mapCommentsToRecords(
@@ -228,9 +229,15 @@ export function createRedditSentimentTool(
               ? commentRecords.filter((record) => recordMatchesSentimentQuery(record, queryTerms))
               : commentRecords),
           );
-        } catch {
-          // Comment fetch failures are non-fatal
+        } catch (error) {
+          // Posts alone still make a result, but it must say the comments are missing.
+          commentFailures.push(error instanceof Error ? error.message : String(error));
         }
+      }
+      if (commentFailures.length > 0) {
+        warnings.push(
+          `comments unavailable for ${commentFailures.length} of ${discussed.length} posts: ${commentFailures[0]}`,
+        );
       }
 
       const pipeline = getSentimentPipeline();

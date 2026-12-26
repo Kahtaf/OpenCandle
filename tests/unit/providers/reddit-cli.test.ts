@@ -11,6 +11,7 @@ import {
   setRdtCommandRunnerForTests,
 } from "../../../src/providers/reddit-cli.js";
 import readEnvelope from "../../fixtures/rdt-cli/read-1u1jsys.json";
+import readObjectEnvelope from "../../fixtures/rdt-cli/read-object-0.4.2.json";
 import searchEnvelope from "../../fixtures/rdt-cli/search-spcx.json";
 import subEnvelope from "../../fixtures/rdt-cli/sub-stocks.json";
 
@@ -87,6 +88,22 @@ describe("rdt-cli provider wrapper", () => {
       author: "launch_bull",
       score: 41,
     });
+  });
+
+  it("maps the object shape rdt-cli 0.4.2 returns from read", async () => {
+    setRdtCommandRunnerForTests(
+      vi
+        .fn()
+        .mockResolvedValue({ code: 0, stdout: JSON.stringify(readObjectEnvelope), stderr: "" }),
+    );
+
+    const result = await readRedditPost("1u1jsys", { limit: 5 });
+
+    expect(result.post).toMatchObject({ id: "1u1jsys", comments: 14, subreddit: "stocks" });
+    expect(result.comments.map(({ id, score }) => ({ id, score }))).toEqual([
+      { id: "c1", score: 41 },
+      { id: "c2", score: 29 },
+    ]);
   });
 
   it("throws typed not-installed error on ENOENT", async () => {
