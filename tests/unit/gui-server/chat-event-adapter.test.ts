@@ -1391,6 +1391,22 @@ describe("sessionEntriesToChatEvents", () => {
       expect(notices(finished, true)).toEqual([]);
       expect(notices([...finished, interruptedTurn[1]], true)).toEqual([]);
     });
+
+    it("reads an analysis killed between its synthesis and its validation as Stopped", () => {
+      const synthesized = [
+        customEntry("wf", "opencandle-workflow", { workflow: "comprehensive_analysis" }),
+        interruptedTurn[0],
+        messageEntry("a2", assistantMessage("Synthesis")),
+        customEntry("validation", "opencandle-validation", { passed: true, mismatches: [] }),
+      ];
+      const completed = customEntry("done", "opencandle-workflow-complete", {
+        workflow: "comprehensive_analysis",
+        status: "completed",
+      });
+
+      expect(notices(synthesized, true)).toHaveLength(1);
+      expect(notices([...synthesized, completed], true)).toEqual([]);
+    });
   });
 
   it("does not derive a user bubble when the cancelled marker has no text", () => {
