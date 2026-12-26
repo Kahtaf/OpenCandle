@@ -212,12 +212,16 @@ export function createWsHub({
           );
           broadcast({ type: "catalog", catalog: buildCatalog() });
           break;
+        case "provider.reenable":
+          reenableProvider(String(data.providerId ?? ""));
+          broadcast({ type: "catalog", catalog: buildCatalog() });
+          break;
         case "provider.status.check": {
           const providerId = String(data.providerId ?? "") as ProviderId;
           getProvider(providerId);
           const mode = data.mode === "session" ? "session" : "install";
           if (data.reenable === true) {
-            saveOnboardingState(clearProviderOnboardingEntry(loadOnboardingState(), providerId));
+            reenableProvider(providerId);
             broadcast({ type: "catalog", catalog: buildCatalog() });
           }
           const status = await probeProviderStatus(providerId, { mode, force: true });
@@ -534,4 +538,10 @@ export function broadcastModelSetupChange(
 function optionalSessionId(data: Record<string, unknown>): string | undefined {
   const sessionId = String(data.sessionId ?? "").trim();
   return sessionId || undefined;
+}
+
+/** Undoes a provider's "Never ask" or snooze, so OpenCandle may ask for it again. */
+export function reenableProvider(providerId: string): void {
+  const { id } = getProvider(providerId as ProviderId);
+  saveOnboardingState(clearProviderOnboardingEntry(loadOnboardingState(), id));
 }

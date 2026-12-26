@@ -85,7 +85,12 @@ import {
   startWriterLockHeartbeat,
   writerLockScopeForSession,
 } from "./writer-lock.js";
-import { broadcastModelSetupChange, preferenceMutationLockBlocked, type WsHub } from "./ws-hub.js";
+import {
+  broadcastModelSetupChange,
+  preferenceMutationLockBlocked,
+  reenableProvider,
+  type WsHub,
+} from "./ws-hub.js";
 
 interface GuiHttpRouteOptions {
   host: string;
@@ -293,6 +298,15 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
           String(body.providerId ?? ""),
           String(body.apiKey ?? ""),
         );
+        options.wsHub.broadcast({ type: "catalog", catalog: buildCatalog() });
+      });
+      return;
+    }
+
+    if (url.pathname === "/api/provider-setup/reenable" && req.method === "POST") {
+      if (!allowTrustedGuiRequest(req, res, "Provider setup API", options)) return;
+      await handleTrustedGuiMutation(req, res, options, async (body) => {
+        reenableProvider(String(body.providerId ?? ""));
         options.wsHub.broadcast({ type: "catalog", catalog: buildCatalog() });
       });
       return;

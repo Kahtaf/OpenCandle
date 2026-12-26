@@ -20,6 +20,11 @@ export function statusLine(provider, status = providerStatus(provider)) {
   return statusLabel(status);
 }
 
+/** True while the user has told OpenCandle not to ask for this provider's key. */
+export function askingPaused(provider) {
+  return provider.onboarding?.status === "never_ask" || Boolean(snoozeDate(provider));
+}
+
 function snoozeDate(provider) {
   const raw = provider.onboarding?.snoozeUntil;
   if (!raw) return "";

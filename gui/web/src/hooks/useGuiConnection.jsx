@@ -18,6 +18,7 @@ const GLOBAL_GUI_COMMANDS = new Set([
   "model.setup.select_model",
   "model.setup.set_thinking",
   "provider.save_api_key",
+  "provider.reenable",
 ]);
 
 export const TOOL_INVOKE_TIMEOUT_MESSAGE =
@@ -125,6 +126,8 @@ export function buildHttpFallbackMessageRequest(type, payload = {}) {
         path: "/api/provider-setup/api-key",
         body: { providerId: payload.providerId, apiKey: payload.apiKey },
       };
+    case "provider.reenable":
+      return { path: "/api/provider-setup/reenable", body: { providerId: payload.providerId } };
     default:
       return null;
   }

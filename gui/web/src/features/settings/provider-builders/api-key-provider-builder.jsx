@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "../../../components/ui/button.jsx";
 import { Input } from "../../../components/ui/input.jsx";
 import { cn } from "../../../lib/utils.js";
+import { askingPaused } from "../sections/provider-row-info.js";
 import { ProviderStatusDot } from "./provider-status.jsx";
 import { providerStatus, statusColor, statusLabel } from "./provider-status-info.js";
 
@@ -13,6 +14,8 @@ export function ApiKeyProviderBuilder({ provider, send, setToast }) {
   const [showApiKey, setShowApiKey] = useState(false);
   const status = providerStatus(provider);
   const envBlocked = status === "env";
+  // A key found anyway (saved or from the environment) leaves nothing to ask for.
+  const muted = !envBlocked && status !== "file" && askingPaused(provider);
   const trimmed = apiKey.trim();
   const canSave = !envBlocked && trimmed.length > 0;
 
@@ -56,6 +59,31 @@ export function ApiKeyProviderBuilder({ provider, send, setToast }) {
           )}
         </p>
       </div>
+
+      {muted ? (
+        <div
+          data-slot="provider-ask-again"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-secondary px-3 py-2"
+        >
+          <p className="m-0 min-w-0 flex-1 basis-48 text-pretty text-xs leading-5 text-muted-foreground">
+            {provider.onboarding.status === "never_ask"
+              ? "OpenCandle does not ask for this key when a tool needs it."
+              : "OpenCandle has paused asking for this key."}
+          </p>
+          <Button
+            type="button"
+            variant="bordered"
+            size="sm"
+            onClick={() => {
+              if (send?.("provider.reenable", { providerId: provider.id })) {
+                setToast?.(`OpenCandle may ask for the ${provider.displayName} key again.`);
+              }
+            }}
+          >
+            Ask again
+          </Button>
+        </div>
+      ) : null}
 
       <div className="grid gap-2">
         <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
