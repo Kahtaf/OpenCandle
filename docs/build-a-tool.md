@@ -24,7 +24,12 @@ Every tool is an `AgentTool` with [Typebox](https://github.com/sinclairzx81/type
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { AgentTool } from "../../types/agent-tool.js";
+
+interface TwitterSentiment {
+  sentiment: number;
+  volume: number;
+}
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL)" }),
@@ -45,6 +50,8 @@ export const twitterSentimentTool: AgentTool<typeof params, TwitterSentiment> = 
   },
 };
 ```
+
+In an add-on package, import both `Type` and `AgentTool` from `opencandle/tool-kit` instead.
 
 ### Naming Rules
 
