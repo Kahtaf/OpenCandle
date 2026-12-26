@@ -90,7 +90,9 @@ describe("writer lock fd lifecycle", () => {
       const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 3 };
       await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
       killed = true;
-      await acquireWriterLock(dir, "gui", { ...options, pid: 2, ownerId: "killed" });
+      await expect(
+        acquireWriterLock(dir, "gui", { ...options, pid: 2, ownerId: "killed" }),
+      ).rejects.toThrow("process killed");
       expect(readWriterLock(dir)?.ownerId).toBe("crashed");
       killed = false;
 
@@ -122,6 +124,30 @@ describe("writer lock fd lifecycle", () => {
 
       expect(next.role).toBe("writer");
       expect(readdirSync(dir)).toEqual(["writer.lock"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("says why a new lock cannot be written", async () => {
+    const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-full-"));
+    vi.doMock("node:fs", () => ({
+      ...actualFs,
+      writeFileSync: () => {
+        throw Object.assign(new Error("ENOSPC: no space left on device, write"), {
+          code: "ENOSPC",
+        });
+      },
+    }));
+
+    try {
+      const { acquireWriterLock } = await import("../../../gui/server/writer-lock.js");
+
+      await expect(acquireWriterLock(dir, "tui", { staleGraceMs: 1 })).rejects.toThrow(
+        /cannot write the session lock .*writer\.lock: ENOSPC: no space left on device/,
+      );
+      expect(readdirSync(dir)).toEqual([]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -152,6 +152,36 @@ describe("writer lock", () => {
     }
   });
 
+  it("takes over at once when the owner died on this host", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
+    try {
+      await acquireWriterLock(dir, "tui", { pid: 99_999_999 });
+
+      const next = await acquireWriterLock(dir, "tui", { staleGraceMs: 60_000 });
+
+      expect(next.role).toBe("writer");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // A process id from another host or container says nothing here.
+  it("still waits before taking over a lock from another host", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-"));
+    try {
+      const { lock } = await acquireWriterLock(dir, "tui", { pid: 99_999_999 });
+      writeFileSync(join(dir, "writer.lock"), JSON.stringify({ ...lock, host: "elsewhere" }));
+
+      const startedAt = Date.now();
+      const next = await acquireWriterLock(dir, "tui", { staleGraceMs: 300 });
+
+      expect(next.role).toBe("writer");
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(300);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   // process.kill(pid, 0) reports EPERM for a live process of another user, for
   // example a GUI started with sudo.
   it("does not take over a lock whose live owner belongs to another user", async () => {
@@ -207,23 +237,21 @@ describe("writer lock", () => {
         ownerId: "rival",
       };
 
-      // The liveness check runs right after each read of the lock. On the last
-      // one, the rival finishes its own recovery before this process acts.
+      // The liveness check runs right after the lock is read. The rival finishes
+      // its own recovery there, before this process acts.
       let staleChecks = 0;
       const second = await acquireWriterLock(dir, "gui", {
         staleGraceMs: 1,
         isPidAlive: (pid) => {
           if (pid !== stalePid) return true;
           staleChecks += 1;
-          if (staleChecks === 2) {
-            rmSync(join(dir, "writer.lock"));
-            writeFileSync(join(dir, "writer.lock"), JSON.stringify(rivalLock));
-          }
+          rmSync(join(dir, "writer.lock"));
+          writeFileSync(join(dir, "writer.lock"), JSON.stringify(rivalLock));
           return false;
         },
       });
 
-      expect(staleChecks).toBe(2);
+      expect(staleChecks).toBe(1);
       expect(second).toMatchObject({ role: "follower", lock: { ownerId: "rival" } });
       expect(readWriterLock(dir)?.ownerId).toBe("rival");
       expect(readdirSync(dir)).toEqual(["writer.lock"]);
