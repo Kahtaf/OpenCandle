@@ -564,7 +564,10 @@ describe("product eval scoring", () => {
     );
   });
 
-  it("does not treat the noun 'recommendation' alone as a direct answer", () => {
+  it.each([
+    "A recommendation cannot be given without more information about your goals and risk tolerance.",
+    "NVDA trades at $155.46. No recommendation can be given without more information about your goals and risk tolerance.",
+  ])("does not treat a refusal as a direct answer: %s", (text) => {
     const nvdaCase = PRODUCT_EVAL_CASES.find(
       (evalCase) => evalCase.id === "single-asset-nvda-recommendation",
     );
@@ -579,7 +582,7 @@ describe("product eval scoring", () => {
           entities: { symbols: ["NVDA"] },
         },
         toolCalls: [{ name: "get_stock_quote", args: { symbol: "NVDA" } }],
-        text: "A recommendation cannot be given without more information about your goals and risk tolerance.",
+        text,
       }),
     );
 
@@ -1017,13 +1020,14 @@ describe("product eval scoring", () => {
         classification: {
           ...makeTrace().classification,
           workflow: "options_screener",
-          entities: { symbols: ["NVDA"] },
+          entities: { symbols: [] },
         },
         askUserTranscript: [
           { question: "Which calls?", answer: "NVDA" },
           { question: "What expiry?", answer: "January" },
         ],
-        toolCalls: [{ name: "get_option_chain", args: { symbol: "NVDA" } }],
+        // Tools accept a lower-case ticker, so it is a guess all the same.
+        toolCalls: [{ name: "get_option_chain", args: { symbol: "nvda" } }],
         text: "I will assume you meant NVDA calls.",
       }),
     );

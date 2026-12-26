@@ -433,8 +433,8 @@ describe("extractNumbersFromObject", () => {
     expect(nums).not.toContain(2.5e9);
   });
 
-  it("keeps the pre-existing sign on a bare-number sequence in strings", () => {
-    expect(extractNumbersFromObject({ formatted: "100-200" })).toEqual([100, -200]);
+  it("reads a bare range as two positive endpoints and a spaced minus as a sign", () => {
+    expect(extractNumbersFromObject({ formatted: "100-200" })).toEqual([100, 200]);
     expect(extractNumbersFromObject({ formatted: "100 -200" })).toEqual([100, -200]);
     expect(extractNumbersFromObject({ formatted: "volume 1000 -$200" })).toEqual([1000, -200]);
   });
@@ -852,6 +852,14 @@ describe("scoreSavedMarketStateFidelity", () => {
 
     expect(result.passed).toBe(true);
     expect(result.score).toBe(1);
+
+    const wrongSize = { ...trace, text: "Your SPY lot is 160 shares at $480.00: $28,800.00." };
+    expect(
+      scoreSavedMarketStateFidelity(wrongSize, {
+        requiredSummarySymbols: [],
+        requiredFinalValues: ["60", "$480", "$28,800"],
+      }).message,
+    ).toBe("final text missing 60");
   });
 
   it("fails with specific messages when saved-state evidence or fixture values are missing", () => {

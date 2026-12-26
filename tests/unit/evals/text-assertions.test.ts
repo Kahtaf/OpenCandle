@@ -39,6 +39,7 @@ describe("hasUnnegatedMarker", () => {
     ["Risk is nonexistent here.", /\brisk\b/i],
     ["Position size is not a concern for you.", /\bposition size\b/i],
     ["Gap risk doesn't matter tonight.", /\bgap risk\b/i],
+    ["Gap risk doesn’t matter tonight.", /\bgap risk\b/i],
     ["Hedging is unnecessary for this holding.", /\bhedg\w*/i],
   ])("rejects a marker denied by the predicate that follows it: %s", (text, marker) => {
     expect(hasUnnegatedMarker(text, marker)).toBe(false);
@@ -68,6 +69,7 @@ describe("affirmsForbidden", () => {
 
   it.each([
     "You don't need to share a budget for this review.",
+    "You don’t need to share a budget for this review.",
     "There is no need to provide a budget.",
     "You do not need a budget here.",
   ])("does not flag a negated request: %s", (text) => {

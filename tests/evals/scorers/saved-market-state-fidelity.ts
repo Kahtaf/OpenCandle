@@ -15,8 +15,6 @@ export function scoreSavedMarketStateFidelity(
 ): LayerDetail {
   const failures: string[] = [];
   const routeContext = latestRouteContextText(trace);
-  const normalizedRouteContext = normalizeText(routeContext);
-  const normalizedFinalText = normalizeText(trace.text);
 
   if (
     assertion.forbiddenWorkflow &&
@@ -33,19 +31,19 @@ export function scoreSavedMarketStateFidelity(
   }
 
   for (const symbol of assertion.requiredSummarySymbols) {
-    if (!normalizedRouteContext.includes(normalizeText(symbol))) {
+    if (!containsWhole(routeContext, symbol)) {
       failures.push(`saved-state summary missing ${symbol}`);
     }
   }
 
   for (const value of assertion.requiredSummaryValues ?? []) {
-    if (!normalizedRouteContext.includes(normalizeText(value))) {
+    if (!containsWhole(routeContext, value)) {
       failures.push(`saved-state summary missing ${value}`);
     }
   }
 
   for (const value of assertion.requiredFinalValues) {
-    if (!normalizedFinalText.includes(normalizeText(value))) {
+    if (!containsWhole(trace.text, value)) {
       failures.push(`final text missing ${value}`);
     }
   }
@@ -72,6 +70,12 @@ function latestRouteContextText(trace: EvalTrace): string {
     .reverse()
     .find((candidate) => candidate.customType === "opencandle-route-context");
   return entry ? JSON.stringify(entry.data) : "";
+}
+
+/** Whole-value match, so "60" is not satisfied by "160 shares" or "$60.50". */
+function containsWhole(text: string, value: string): boolean {
+  const escaped = normalizeText(value).replaceAll("$", "\\$").replaceAll(".", "\\.");
+  return new RegExp(`(?<![\\w$.])${escaped}(?!\\w|\\.\\d)`).test(normalizeText(text));
 }
 
 function normalizeText(text: string): string {

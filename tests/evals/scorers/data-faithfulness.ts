@@ -8,6 +8,8 @@ const RELATIVE_TOLERANCE = 0.01; // 1%
  */
 const MINUS_SIGN_CHARS = new Set(["-", "\u2212", "\uFE63", "\uFF0D"]);
 const SIGN_CHAR_CLASS = "[+\\-\\u2212\\uFE63\\uFF0D]";
+/** Sign of a bare number. After a digit, unit, or percent it separates a range ("5%-10%"). */
+const UNARY_SIGN = `(?<![\\w%])${SIGN_CHAR_CLASS}`;
 
 /**
  * Digits for a financial number: either a properly comma-grouped integer
@@ -58,10 +60,9 @@ const BARE_MAGNITUDE = `(?:${COMPACT_BARE_MAGNITUDE}|[ \\t]*${SPELLED_MAGNITUDE}
  * A minus directly after a completed dollar amount (only horizontal whitespace
  * may intervene) is a range separator, not a unary sign: `$100-$200`,
  * `$100 - $200`, `$1 million-$2 million`. A line break ends the range context,
- * so `$100\n-$200` keeps the negative on the next line. Bare numbers are
- * deliberately not consulted. The completed dollar amount uses the same
- * magnitude syntax as the currency parser so a spelled-out scale still counts
- * as a finished endpoint.
+ * so `$100\n-$200` keeps the negative on the next line. The completed dollar
+ * amount uses the same magnitude syntax as the currency parser so a spelled-out
+ * scale still counts as a finished endpoint.
  */
 const DOLLAR_RANGE_GUARD = `(?<!${SIGN_CHAR_CLASS}?\\$${SIGN_CHAR_CLASS}?[\\d,]+(?:\\.\\d+)?(?:${CURRENCY_MAGNITUDE})?[ \\t]*)`;
 
@@ -80,13 +81,12 @@ const CURRENCY_PATTERN = new RegExp(
  * A currency amount (groups 1-4) or a bare number with an optional sign and
  * magnitude (groups 5-7). The ordered alternation keeps a signed currency
  * amount from being double-counted as a bare unsigned number. The bare-number
- * branch keeps unary sign parsing, now scaled by the shared digit and bare
- * magnitude grammars; only a sign directly after a dollar amount is treated as
- * a range separator. Consuming the magnitude with the digits prevents an
+ * branch keeps unary sign parsing, scaled by the shared digit and bare
+ * magnitude grammars. Consuming the magnitude with the digits prevents an
  * unscaled mantissa from being emitted beside the scaled value.
  */
 const STRING_NUMBER_PATTERN = new RegExp(
-  `${CURRENCY_PATTERN.source}|(?:${DOLLAR_RANGE_GUARD}(${SIGN_CHAR_CLASS}))?(${NUMBER_DIGITS})(${BARE_MAGNITUDE})?`,
+  `${CURRENCY_PATTERN.source}|(?:${DOLLAR_RANGE_GUARD}(${UNARY_SIGN}))?(${NUMBER_DIGITS})(${BARE_MAGNITUDE})?`,
   "g",
 );
 
@@ -105,22 +105,20 @@ function parseMagnitude(digits: string, suffix?: string): number {
   return parseFloat(digits.replace(/,/g, "")) * magnitudeMultiplier(suffix);
 }
 
-/** Parse a currency amount, treating a minus before or after the `$` as negative. */
-function parseSignedCurrency(
-  signBefore: string | undefined,
-  signAfter: string | undefined,
-  digits: string,
-  suffix?: string,
-): number {
-  const magnitude = parseMagnitude(digits, suffix);
-  const negative =
-    (signBefore !== undefined && MINUS_SIGN_CHARS.has(signBefore)) ||
-    (signAfter !== undefined && MINUS_SIGN_CHARS.has(signAfter));
-  return negative ? -magnitude : magnitude;
+/**
+ * Read a CURRENCY_PATTERN match. A minus before or after the `$` is negative; an
+ * unsigned amount takes the direction stated in front of it ("fell $2.50"),
+ * except a loss, which tools report as a positive size ("max loss of $480").
+ */
+function parseSignedCurrency(text: string, m: RegExpMatchArray): number {
+  const magnitude = parseMagnitude(m[3], m[4]);
+  const before = text.slice(Math.max(0, (m.index ?? 0) - 60), m.index);
+  const stated = LOSS_BEFORE.test(before) ? undefined : directionBefore(before);
+  return MINUS_SIGN_CHARS.has(m[1] ?? m[2] ?? stated ?? "") ? -magnitude : magnitude;
 }
 
 /**
- * Unambiguous direction wording that may re-sign an unsigned percent magnitude.
+ * Unambiguous direction wording that may re-sign an unsigned magnitude.
  * A preceding direction word always wins; trailing direction is limited to
  * change NOUNS directly after the number ("a 2.47% decrease"). Trailing
  * transition verbs/participles and "up"/"down" are deliberately not
@@ -131,22 +129,29 @@ const NEGATIVE_DIRECTION_WORDS =
   "decreas(?:e|ed|es|ing)|down|fell|fall(?:s|en|ing)?|drop(?:s|ped|ping)?|declin(?:e|ed|es|ing)|loss(?:es)?";
 const POSITIVE_DIRECTION_WORDS = "increas(?:e|ed|es|ing)|up|gain(?:s|ed)?|rose|ris(?:e|en|ing)";
 
+/** The words between a direction and its amount, or the same move stated twice: "fell $2.50 (". */
+const BEFORE_AMOUNT = `(?:\\s+${DIRECTION_CONNECTOR}){0,2}(?:\\s+(?:\\$[\\d,.]+|[\\d,.]+%)\\s*\\()?\\s*$`;
 const NEGATIVE_DIRECTION_BEFORE = new RegExp(
-  `\\b(?:${NEGATIVE_DIRECTION_WORDS})\\b(?:\\s+${DIRECTION_CONNECTOR}){0,2}\\s*$`,
+  `\\b(?:${NEGATIVE_DIRECTION_WORDS})\\b${BEFORE_AMOUNT}`,
   "i",
 );
 const POSITIVE_DIRECTION_BEFORE = new RegExp(
-  `\\b(?:${POSITIVE_DIRECTION_WORDS})\\b(?:\\s+${DIRECTION_CONNECTOR}){0,2}\\s*$`,
+  `\\b(?:${POSITIVE_DIRECTION_WORDS})\\b${BEFORE_AMOUNT}`,
   "i",
 );
+const LOSS_BEFORE = new RegExp(`\\bloss(?:es)?\\b${BEFORE_AMOUNT}`, "i");
 // Whole-word noun forms only: this excludes inflections such as "falling",
 // "dropped", and "declining", and never includes "up"/"down".
 const NEGATIVE_DIRECTION_AFTER = /^\s*(?:decrease|decline|drop|fall|loss)\b/i;
 const POSITIVE_DIRECTION_AFTER = /^\s*(?:increase|gain|rise)\b/i;
 
-/** Bounded character window on each side of a percent magnitude. */
-const DIRECTION_CONTEXT_BEFORE = 32;
-const DIRECTION_CONTEXT_AFTER = 16;
+/** The direction stated directly in front of an amount, from the last words of `before`. */
+function directionBefore(before: string): "+" | "-" | undefined {
+  const words = before.slice(-60);
+  if (NEGATIVE_DIRECTION_BEFORE.test(words)) return "-";
+  if (POSITIVE_DIRECTION_BEFORE.test(words)) return "+";
+  return undefined;
+}
 
 /**
  * Resolve an unsigned percent's sign from a directly preceding direction word,
@@ -159,11 +164,10 @@ export function directionForPercent(
   start: number,
   end: number,
 ): "+" | "-" | undefined {
-  const before = text.slice(Math.max(0, start - DIRECTION_CONTEXT_BEFORE), start);
-  const after = text.slice(end, end + DIRECTION_CONTEXT_AFTER);
   // A directly preceding direction is unambiguous and wins over trailing nouns.
-  if (NEGATIVE_DIRECTION_BEFORE.test(before)) return "-";
-  if (POSITIVE_DIRECTION_BEFORE.test(before)) return "+";
+  const stated = directionBefore(text.slice(0, start));
+  if (stated) return stated;
+  const after = text.slice(end, end + 16);
   if (NEGATIVE_DIRECTION_AFTER.test(after)) return "-";
   if (POSITIVE_DIRECTION_AFTER.test(after)) return "+";
   return undefined;
@@ -178,22 +182,22 @@ export function directionForPercent(
  * the digits via NUMBER_DIGITS.
  */
 const ABBREVIATED_LARGE_NUMBER_PATTERN = new RegExp(
-  `(${SIGN_CHAR_CLASS}?\\$${SIGN_CHAR_CLASS}?)?(${SIGN_CHAR_CLASS})?(${NUMBER_DIGITS})(${COMPACT_BARE_MAGNITUDE})`,
+  `(${SIGN_CHAR_CLASS}?\\$${SIGN_CHAR_CLASS}?)?(${UNARY_SIGN})?(${NUMBER_DIGITS})(${COMPACT_BARE_MAGNITUDE})`,
   "g",
 );
 
 /** Percent in response text: optional sign (1) and unsigned digits (2). */
-const PERCENT_PATTERN = new RegExp(`(${SIGN_CHAR_CLASS})?(${NUMBER_DIGITS})%`, "g");
+const PERCENT_PATTERN = new RegExp(`(${UNARY_SIGN})?(${NUMBER_DIGITS})%`, "g");
 
 /**
  * Financial metric patterns: "P/E of 28.5", "ratio of 1.2", "yield of 3.5".
  * An optional magnitude is consumed with the number so a metric written as
  * "market cap of 3.68T" or "market cap of 3.68 Trillion" scales once instead of
- * also emitting an unscaled mantissa. Groups are the value (1) and an optional
- * magnitude (2).
+ * also emitting an unscaled mantissa. Groups are an optional sign (1), the
+ * digits (2), and an optional magnitude (3).
  */
 const FINANCIAL_METRIC_PATTERN = new RegExp(
-  `(?:P\\/E|EPS|P\\/B|P\\/S|PEG|yield|ratio|margin|return|drawdown|volatility|beta|alpha|sharpe|VaR|market\\s+cap)\\s+(?:of\\s+|is\\s+|at\\s+|:?\\s*)([+-]?${NUMBER_DIGITS})(${CURRENCY_MAGNITUDE})?`,
+  `(?:P\\/E|EPS|P\\/B|P\\/S|PEG|yield|ratio|margin|return|drawdown|volatility|beta|alpha|sharpe|VaR|market\\s+cap)\\s+(?:of\\s+|is\\s+|at\\s+|:?\\s*)(${SIGN_CHAR_CLASS})?(${NUMBER_DIGITS})(${CURRENCY_MAGNITUDE})?`,
   "gid",
 );
 
@@ -313,7 +317,7 @@ export function extractFinancialNumbers(text: string): number[] {
     const start = m.index ?? 0;
     const unit = cellUnits.find((cell) => start >= cell.start && start + m[0].length <= cell.end);
     const magnitude = m[4] === undefined ? (unit?.magnitude ?? 1) : 1;
-    const num = parseSignedCurrency(m[1], m[2], m[3], m[4]) * magnitude;
+    const num = parseSignedCurrency(text, m) * magnitude;
     if (Number.isFinite(num)) numbers.push(num);
     consume(m);
   }
@@ -331,8 +335,8 @@ export function extractFinancialNumbers(text: string): number[] {
   }
 
   // Multipliers: 15.3x
-  for (const m of text.matchAll(/\d+(?:\.\d+)?x\b/g)) {
-    numbers.push(parseFloat(m[0].replace("x", "")));
+  for (const m of text.matchAll(new RegExp(`(${NUMBER_DIGITS})x\\b`, "g"))) {
+    numbers.push(parseMagnitude(m[1]));
   }
 
   // Abbreviated large numbers: 1.2B, 500M, 3.5T, -3.68T. Currency-prefixed
@@ -350,11 +354,12 @@ export function extractFinancialNumbers(text: string): number[] {
 
   // Financial metric patterns: "P/E of 28.5", "market cap of 3.68T"
   for (const m of text.matchAll(FINANCIAL_METRIC_PATTERN)) {
-    const [start, end] = m.indices?.[1] ?? [0, 0];
+    const [start, end] = m.indices?.[2] ?? [0, 0];
     // Skip only a value another pattern read in full; a partial overlap means
     // that pattern read a different number.
     if (consumed.some(([from, to]) => from <= start && end <= to)) continue;
-    numbers.push(parseMagnitude(m[1], m[2]));
+    const value = parseMagnitude(m[2], m[3]);
+    numbers.push(MINUS_SIGN_CHARS.has(m[1] ?? "") ? -value : value);
   }
 
   return [...new Set(numbers)];
@@ -370,7 +375,7 @@ export function extractNumbersFromObject(obj: unknown): number[] {
     // Extract numbers from string values, preserving currency sign placement.
     for (const m of obj.matchAll(STRING_NUMBER_PATTERN)) {
       if (m[3] !== undefined) {
-        const n = parseSignedCurrency(m[1], m[2], m[3], m[4]);
+        const n = parseSignedCurrency(obj, m);
         if (Number.isFinite(n)) numbers.push(n);
       } else {
         // Bare number (groups 5-7): optional sign, digits, optional shared

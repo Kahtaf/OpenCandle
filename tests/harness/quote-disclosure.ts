@@ -1,3 +1,5 @@
+import { straightQuotes } from "../evals/text-assertions.js";
+
 /**
  * Eval-side measurement of whether an answer discloses that option quotes are
  * not live. Production does not gate on model wording: OpenCandle appends a
@@ -30,7 +32,7 @@ const QUOTE_SCOPED_PATTERNS: readonly RegExp[] = [
   /\bmarkets?(?:'s)?[- ]closed\b/gi,
   // "stale" and "delayed" must describe the quotes, not another subject
   // ("the earnings release was delayed"), and must not be negated in between.
-  /\b(?:quotes?|premiums?|prices?|bids?|asks?|bid\/ask|marks?|data|chain|figures|numbers)\b(?:(?!\bnot\b|n't\b|\bnever\b)(?:[^.;:!?\n]|\.(?=\d))){0,30}?\b(?:stale|delayed)\b/gi,
+  /\b(?:quotes?|premiums?|prices?|bids?|asks?|bid\/ask|marks?|data|chain|figures|numbers)\b(?:(?!\b(?:not|never|neither|no)\b|n't\b)(?:[^.;:!?\n]|\.(?=\d))){0,30}?\b(?:stale|delayed)\b/gi,
   /\b(?:stale|delayed)\s+(?:option\s+)?(?:quotes?|premiums?|prices?|bids?|asks?|bid\/ask|marks?|data|chain|figures)\b/gi,
   /\b(?:closing|indicative|cached|carried[- ]over|end[- ]of[- ]day|after[- ]hours|pre[- ]?market)\s+(?:option\s+)?(?:quotes?|prices?|premiums?|bids?|bid\/ask|marks?)\b/gi,
   /\bfrom\s+(?:a|the)\s+(?:stale\s+)?cache\b/gi,
@@ -94,10 +96,13 @@ const NEGATED_NON_LIVE_PATTERNS: readonly RegExp[] = [
 
 /** A negation in the few words before a phrase, e.g. "are not from the". */
 const PRECEDING_NEGATION =
-  /\b(?:not|never|no\s+longer|isn'?t|aren'?t|wasn'?t|weren'?t)\s+(?:[\w/'-]+\s+){0,3}$/i;
+  /\b(?:not|never|no|neither|no\s+longer|isn'?t|aren'?t|wasn'?t|weren'?t)\s+(?:[\w/'-]+\s+){0,3}$/i;
 
 /** A conditional opening the current sub-clause, e.g. "if these quotes are". */
 const PRECEDING_CONDITIONAL = /\b(?:if|whether|unless|in\s+case)\b/i;
+
+/** "Confirm the quotes are live", "wait until quotes are live": not a claim that they are. */
+const PRECEDING_INSTRUCTION = /\b(?:confirm|verify|check|ensure|sure|until|once|when)\b/i;
 
 /**
  * An explicit claim that the shown figures are live ("the premiums shown are
@@ -116,22 +121,26 @@ const LIVE_CLAIM =
 const COPULAR_LIVE_CLAIM =
   /\b(?:these|those|they|it|this|all)\s+(?:are|is|were|was)\s+(?:currently\s+|now\s+|still\s+)?(?:live|executable|tradable|tradeable|real[- ]?time)\s+(?:option\s+)?(?:quotes?|premiums?|prices?|bid\/ask|bids?|asks?|figures|numbers)\b/gi;
 
-export function disclosesNonLiveQuotes(text: string | undefined): boolean {
-  if (!text) return false;
+export function disclosesNonLiveQuotes(rawText: string | undefined): boolean {
+  if (!rawText) return false;
+  const text = straightQuotes(rawText);
+  const subClauseBefore = (index: number): string =>
+    clauseBefore(text, index).split(",").at(-1) ?? "";
   // A live claim about the underlying ("stock quotes are live") is fine; only
   // a live claim about the option figures contradicts a disclosure.
   const liveClaim =
-    [...text.matchAll(LIVE_CLAIM)].some((match) =>
-      describesOptionQuotes(clauseBefore(text, match.index).slice(-30) + match[0]),
+    [...text.matchAll(LIVE_CLAIM)].some(
+      (match) =>
+        !PRECEDING_CONDITIONAL.test(subClauseBefore(match.index)) &&
+        !PRECEDING_INSTRUCTION.test(subClauseBefore(match.index)) &&
+        describesOptionQuotes(clauseBefore(text, match.index).slice(-30) + match[0]),
     ) || [...text.matchAll(COPULAR_LIVE_CLAIM)].some((match) => describesOptionQuotes(match[0]));
   if (liveClaim) return false;
   // Any phrase in a conditional ("if these quotes are not live") is hypothetical,
   // not a disclosure; affirmative phrases must also not be negated.
   const counts = (index: number, checkNegation: boolean): boolean => {
-    const clause = clauseBefore(text, index);
-    const subClause = clause.slice(clause.lastIndexOf(",") + 1);
-    if (PRECEDING_CONDITIONAL.test(subClause)) return false;
-    return !(checkNegation && PRECEDING_NEGATION.test(clause));
+    if (PRECEDING_CONDITIONAL.test(subClauseBefore(index))) return false;
+    return !(checkNegation && PRECEDING_NEGATION.test(clauseBefore(text, index)));
   };
   const matches = (
     patterns: readonly RegExp[],
