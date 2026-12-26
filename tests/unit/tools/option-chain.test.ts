@@ -90,6 +90,21 @@ describe("get_option_chain tool", () => {
     },
   );
 
+  it("says an expiration has no contracts instead of a zero put/call ratio", async () => {
+    const fixture = structuredClone(optionsFixture);
+    Object.assign(fixture.optionChain.result[0].options[0], { calls: [], puts: [] });
+    mockCrumbAndOptions(fixture);
+
+    const result = await optionChainTool.execute("empty", { symbol: "AAPL" });
+    const text = (result.content[0] as any).text as string;
+
+    expect(text).toMatch(
+      /No contracts are listed for \d{4}-\d{2}-\d{2}\. Choose one of the available expirations above\./,
+    );
+    expect(text).toContain("Put/Call Ratio: N/A");
+    expect(result.details.putCallRatio).toBeNull();
+  });
+
   it("returns typed OptionsChain in details", async () => {
     mockCrumbAndOptions();
     const result = await optionChainTool.execute("call-2", { symbol: "AAPL" });

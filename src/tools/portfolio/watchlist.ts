@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { needsSelectionText } from "../../market-state/resolve-for-mutation.js";
 import {
   type CollectionRecord,
   MarketStateService,
@@ -123,7 +124,7 @@ export function createWatchlistTool(options: StatefulToolOptions): AgentTool<typ
               content: [
                 {
                   type: "text",
-                  text: `Could not verify ${instrument.query}. Choose one of the returned candidates before adding it to ${watchlist.name}.`,
+                  text: needsSelectionText(instrument, `adding it to ${watchlist.name}`),
                 },
               ],
               details: instrument,

@@ -7,6 +7,7 @@ import currencyQuotesFixture from "../../fixtures/tradingview/currency-quotes.js
 import qualifiedQuotesFixture from "../../fixtures/tradingview/qualified-quotes.json";
 import shuffledFieldsFixture from "../../fixtures/tradingview/screen-fields-shuffled.json";
 import screenResultsFixture from "../../fixtures/tradingview/screen-results.json";
+import ukScreenFixture from "../../fixtures/tradingview/uk-screen.json";
 import { withInstantTimers } from "../../support/instant-timers.js";
 
 describe("TradingView provider", () => {
@@ -65,7 +66,16 @@ describe("TradingView provider", () => {
         }),
         body: JSON.stringify({
           markets: ["america"],
-          columns: ["name", "close", "change", "volume", "market_cap_basic", "RSI|60"],
+          columns: [
+            "name",
+            "close",
+            "change",
+            "volume",
+            "market_cap_basic",
+            "RSI|60",
+            "currency",
+            "fundamental_currency_code",
+          ],
           filter: [
             { left: "RSI|60", operation: "less", right: 30 },
             { left: "market_cap_basic", operation: "greater", right: 10000000000 },
@@ -190,6 +200,18 @@ describe("TradingView provider", () => {
     });
 
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the currency of a screened price and of the company figures", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(ukScreenFixture),
+    });
+
+    const [row] = await screenStocks({ market: "uk", columns: ["close", "market_cap_basic"] });
+
+    expect(row).toMatchObject({ symbol: "0HD6", currency: "USD", fundamentalCurrency: "GBP" });
+    expect(Object.keys(row.values)).toEqual(["close", "market_cap_basic"]);
   });
 
   it("decodes rows by response fields and backfills missing requested columns as null", async () => {

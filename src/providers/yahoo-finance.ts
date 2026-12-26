@@ -21,7 +21,7 @@ import type {
   OptionsQuoteStatus,
 } from "../types/options.js";
 import type { FundHoldings } from "../types/portfolio.js";
-import { InvalidSymbolError, SymbolDataError } from "./errors.js";
+import { InvalidSymbolError, SymbolDataError, shareClassHint } from "./errors.js";
 
 const BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart";
 const QUOTE_SUMMARY_URL = "https://query1.finance.yahoo.com/v10/finance/quoteSummary";
@@ -411,14 +411,19 @@ async function fetchYahooChart(
   } catch (error) {
     const chartError =
       error instanceof HttpError && error.status === 404 && chartErrorOf(error.body);
-    if (chartError) throw new SymbolDataError(symbol, "yahoo", chartError);
+    if (chartError) throw rejectedSymbol(symbol, chartError);
     throw error;
   }
   const chartError = chartErrorOf(data);
-  if (chartError) throw new SymbolDataError(symbol, "yahoo", chartError);
+  if (chartError) throw rejectedSymbol(symbol, chartError);
   const result = data?.chart?.result?.[0];
   if (!result) throw new SymbolDataError(symbol, "yahoo", "no chart data returned");
   return result;
+}
+
+function rejectedSymbol(symbol: string, detail: string): SymbolDataError {
+  const hint = shareClassHint(symbol);
+  return new SymbolDataError(symbol, "yahoo", hint ? `${detail}. ${hint}` : detail);
 }
 
 function chartErrorOf(body: unknown): string | undefined {
@@ -1412,7 +1417,7 @@ function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): Optio
     puts,
     totalCallVolume,
     totalPutVolume,
-    putCallRatio: totalCallVolume > 0 ? totalPutVolume / totalCallVolume : 0,
+    putCallRatio: totalCallVolume > 0 ? totalPutVolume / totalCallVolume : null,
     quoteStatus,
     fetchedAt: new Date().toISOString(),
     asOf: yahooMarketTimeToIso(quote.regularMarketTime),

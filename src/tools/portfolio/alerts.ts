@@ -15,7 +15,10 @@ import {
   runAlertChecks,
 } from "../../market-state/alert-runner.js";
 import { deliverPendingNotifications } from "../../market-state/notification-delivery.js";
-import type { MutationInstrumentResolution } from "../../market-state/resolve-for-mutation.js";
+import {
+  type MutationInstrumentResolution,
+  needsSelectionText,
+} from "../../market-state/resolve-for-mutation.js";
 import { type AlertRuleRecord, MarketStateService } from "../../market-state/service.js";
 import { initDefaultDatabase } from "../../memory/sqlite.js";
 import type { AgentTool } from "../../types/agent-tool.js";
@@ -604,7 +607,7 @@ function candidateResult(resolution: NeedsSelection) {
     content: [
       {
         type: "text" as const,
-        text: `Could not verify ${resolution.query}. Choose one of the returned candidates before creating the alert.`,
+        text: needsSelectionText(resolution, "creating the alert"),
       },
     ],
     details: resolution,

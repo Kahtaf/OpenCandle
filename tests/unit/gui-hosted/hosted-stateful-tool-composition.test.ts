@@ -163,7 +163,7 @@ describe("hosted canonical stateful tools", () => {
   it("does not treat a supplied currency as explicit permission to skip symbol resolution", async () => {
     const resolveInstrument = vi.fn(async () => ({
       status: "needs_selection" as const,
-      message: "Choose the intended instrument.",
+      query: "APPL",
       candidates: [
         {
           symbol: "AAPL",

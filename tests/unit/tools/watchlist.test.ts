@@ -433,7 +433,9 @@ describe("watchlistTool", () => {
       symbol: "APL",
     });
 
-    expect(result.content[0].text).toContain("Could not verify APL");
+    expect(result.content[0].text).toBe(
+      "Could not verify APL. Yahoo Finance matches: AAPL (Apple Inc.). Choose one of these before adding it to Default.",
+    );
     expect(result.details).toMatchObject({
       status: "needs_selection",
       query: "APL",
