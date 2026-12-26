@@ -480,10 +480,12 @@ function workflowStepMetadata(entries: SessionEntry[]): Map<string, WorkflowStep
   const groups: WorkflowStepCandidate[][] = [];
   let activeGroup: WorkflowStepCandidate[] | null = null;
   let pendingOriginalInput = false;
+  let synthesisDone = false;
 
   for (const [index, entry] of entries.entries()) {
     if (isCustomEntry(entry, "opencandle-workflow")) {
       activeGroup = [];
+      synthesisDone = false;
       groups.push(activeGroup);
       continue;
     }
@@ -499,6 +501,7 @@ function workflowStepMetadata(entries: SessionEntry[]): Map<string, WorkflowStep
         const candidate: WorkflowStepCandidate = {
           messageId: entry.id,
           preserveUserTurn: pendingOriginalInput,
+          ...(synthesisDone ? { stage: "validation", label: "Validation" } : {}),
         };
         activeGroup.push(candidate);
       }
@@ -511,15 +514,16 @@ function workflowStepMetadata(entries: SessionEntry[]): Map<string, WorkflowStep
       assignPendingWorkflowSteps(activeGroup, stage, workflowStepLabel(stage, data));
       continue;
     }
+    // Recorded when the synthesis step ends. The step that validates it still follows.
     if (isCustomEntry(entry, "opencandle-validation")) {
-      assignPendingWorkflowSteps(activeGroup, "validation", "Validation and synthesis");
-      activeGroup = null;
-      pendingOriginalInput = false;
+      assignPendingWorkflowSteps(activeGroup, "synthesis", "Synthesis");
+      synthesisDone = true;
       continue;
     }
     if (
       isCustomEntry(entry, "opencandle-workflow-complete") ||
-      isCustomEntry(entry, "opencandle-workflow-aborted")
+      isCustomEntry(entry, "opencandle-workflow-aborted") ||
+      isCustomEntry(entry, RUN_STOPPED_CUSTOM_TYPE)
     ) {
       activeGroup = null;
       pendingOriginalInput = false;
