@@ -127,6 +127,34 @@ describe("alertsTool", () => {
     expect(listed.content[0].text).toContain("manual checks available");
   });
 
+  it.each([
+    [{ action: "create_price_above", threshold: 345.67 }, "above 345.67"],
+    [{ action: "create_price_below", threshold: 0.0000123 }, "below 0.0000123"],
+    [{ action: "create_percent_move_down", threshold: 5 }, "down 5% in 1d"],
+    [{ action: "create_rsi_above", threshold: 70 }, "RSI above 70 (14-day)"],
+  ] as const)("lists the level an alert waits for: %o", async (alert, level) => {
+    await alertsTool.execute("test", { ...alert, symbol: "AAPL" });
+
+    const listed = await alertsTool.execute("test", { action: "list" });
+    expect(listed.content[0].text).toContain(level);
+  });
+
+  it("keeps the reason an indicator alert could not be checked", async () => {
+    await alertsTool.execute("test", {
+      action: "create_rsi_above",
+      symbol: "AAPL",
+      threshold: 70,
+    });
+    vi.mocked(getHistorySeries).mockRejectedValueOnce(new Error("HTTP 503 from Yahoo"));
+    const failed = await alertsTool.execute("test", { action: "check" });
+    expect(failed.content[0].text).toContain("HTTP 503 from Yahoo");
+
+    cache.clear();
+    vi.mocked(getHistorySeries).mockResolvedValueOnce(history([100, 101]));
+    const tooShort = await alertsTool.execute("test", { action: "check" });
+    expect(tooShort.content[0].text).toContain("not enough to compute RSI above 70 (14-day)");
+  });
+
   it("rejects invalid alert thresholds before resolving or persisting instruments", async () => {
     const invalidAlerts = [
       { action: "create_price_above" as const, threshold: 0 },

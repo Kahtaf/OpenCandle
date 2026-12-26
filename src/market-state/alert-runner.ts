@@ -8,7 +8,7 @@ import { normalizeCurrencyUnit } from "../portfolio/currency-unit.js";
 import { canUseTradingViewQuote, getQuotes } from "../providers/tradingview.js";
 import { wrapProvider } from "../providers/wrap-provider.js";
 import { getHistorySeries, getQuote } from "../providers/yahoo-finance.js";
-import { currencyPrefix, formatMoney } from "../tools/formatting.js";
+import { currencyPrefix, formatMoney, formatUnitMoney } from "../tools/formatting.js";
 import { computeRSI, computeSMA } from "../tools/technical/indicators.js";
 import type { HistorySeries } from "../types/market.js";
 import { ALERT_CONDITION_VERSION } from "./alert-conditions.js";
@@ -231,20 +231,29 @@ export async function runAlertChecks(
       const observationKey = isPriceRule(item.rule)
         ? quoteObservationKey(item.instrument.symbol, allowsDelayedObservation(item.rule))
         : item.instrument.symbol;
-      const observation = isPriceRule(item.rule)
-        ? quoteObservations.observations.get(observationKey)
-        : await loadHistoricalObservation(
+      let observation: AlertQuoteObservation | null | undefined;
+      let failure: string | undefined;
+      if (isPriceRule(item.rule)) {
+        observation = quoteObservations.observations.get(observationKey);
+        failure =
+          quoteObservations.unavailableReasons.get(observationKey) ??
+          quoteObservations.unavailableReasons.get(item.instrument.symbol);
+      } else {
+        try {
+          observation = await loadHistoricalObservation(
             item,
             options.providers,
             providerBudget,
             historyCache,
             now,
           );
+          failure = `daily price history is not enough to compute ${conditionTargetLabel(item.rule)}`;
+        } catch (error) {
+          failure = error instanceof Error ? error.message : String(error);
+        }
+      }
       if (!observation) {
-        const reason =
-          quoteObservations.unavailableReasons.get(observationKey) ??
-          quoteObservations.unavailableReasons.get(item.instrument.symbol) ??
-          `no provider observation for ${item.instrument.symbol}`;
+        const reason = failure ?? `no provider observation for ${item.instrument.symbol}`;
         unavailable++;
         service.recordAlertUnavailable({
           ruleId: item.rule.id,
@@ -455,6 +464,7 @@ async function loadPriceObservations(
   return { observations, unavailableReasons };
 }
 
+/** Null when the history cannot answer the condition; throws when it could not be read. */
 async function loadHistoricalObservation(
   item: RunnableRule,
   providers: AlertRunnerProviders,
@@ -464,77 +474,73 @@ async function loadHistoricalObservation(
 ): Promise<AlertQuoteObservation | null> {
   const loadSeries = (range: string) =>
     loadHistory(item.instrument.symbol, range, providers, providerBudget, historyCache, now);
-  try {
-    if (item.rule.conditionType === "price_crosses_sma") {
-      const condition = item.rule.conditionJson as { period?: unknown };
-      const period = typeof condition.period === "number" ? condition.period : 50;
-      const series = await loadSeries("1y");
-      const { bars } = series;
-      const closes = bars.map((bar) => bar.close);
-      const sma = computeSMA(closes, period);
-      const latestClose = closes.at(-1);
-      const latestSma = sma.at(-1);
-      if (latestClose == null || latestSma == null) return null;
-      return historicalObservation(item.instrument, series, latestClose - latestSma, now, {
-        price: latestClose,
-        sma: latestSma,
-      });
-    }
+  if (item.rule.conditionType === "price_crosses_sma") {
+    const condition = item.rule.conditionJson as { period?: unknown };
+    const period = typeof condition.period === "number" ? condition.period : 50;
+    const series = await loadSeries("1y");
+    const { bars } = series;
+    const closes = bars.map((bar) => bar.close);
+    const sma = computeSMA(closes, period);
+    const latestClose = closes.at(-1);
+    const latestSma = sma.at(-1);
+    if (latestClose == null || latestSma == null) return null;
+    return historicalObservation(item.instrument, series, latestClose - latestSma, now, {
+      price: latestClose,
+      sma: latestSma,
+    });
+  }
 
-    if (item.rule.conditionType === "percent_move") {
-      const series = await loadSeries("5d");
-      const { bars } = series;
-      const latest = bars.at(-1);
-      const prior = bars.at(-2);
-      if (latest == null || prior == null || prior.close === 0) return null;
-      const move = (latest.close / prior.close - 1) * 100;
-      return historicalObservation(item.instrument, series, roundObservation(move), now);
-    }
+  if (item.rule.conditionType === "percent_move") {
+    const series = await loadSeries("5d");
+    const { bars } = series;
+    const latest = bars.at(-1);
+    const prior = bars.at(-2);
+    if (latest == null || prior == null || prior.close === 0) return null;
+    const move = (latest.close / prior.close - 1) * 100;
+    return historicalObservation(item.instrument, series, roundObservation(move), now);
+  }
 
-    if (item.rule.conditionType === "sma_cross") {
-      const condition = item.rule.conditionJson as { fast_period?: unknown; slow_period?: unknown };
-      const fastPeriod = typeof condition.fast_period === "number" ? condition.fast_period : 50;
-      const slowPeriod = typeof condition.slow_period === "number" ? condition.slow_period : 200;
-      const series = await loadSeries("2y");
-      const { bars } = series;
-      const closes = bars.map((bar) => bar.close);
-      const fast = computeSMA(closes, fastPeriod).at(-1);
-      const slow = computeSMA(closes, slowPeriod).at(-1);
-      if (fast == null || slow == null) return null;
-      return historicalObservation(item.instrument, series, roundObservation(fast - slow), now, {
-        fast_sma: fast,
-        slow_sma: slow,
-      });
-    }
+  if (item.rule.conditionType === "sma_cross") {
+    const condition = item.rule.conditionJson as { fast_period?: unknown; slow_period?: unknown };
+    const fastPeriod = typeof condition.fast_period === "number" ? condition.fast_period : 50;
+    const slowPeriod = typeof condition.slow_period === "number" ? condition.slow_period : 200;
+    const series = await loadSeries("2y");
+    const { bars } = series;
+    const closes = bars.map((bar) => bar.close);
+    const fast = computeSMA(closes, fastPeriod).at(-1);
+    const slow = computeSMA(closes, slowPeriod).at(-1);
+    if (fast == null || slow == null) return null;
+    return historicalObservation(item.instrument, series, roundObservation(fast - slow), now, {
+      fast_sma: fast,
+      slow_sma: slow,
+    });
+  }
 
-    if (item.rule.conditionType === "rsi_threshold") {
-      const condition = item.rule.conditionJson as { period?: unknown };
-      const period = typeof condition.period === "number" ? condition.period : 14;
-      const series = await loadSeries("6mo");
-      const { bars } = series;
-      const rsi = computeRSI(
-        bars.map((bar) => bar.close),
-        period,
-      );
-      const latestRsi = rsi.at(-1);
-      if (latestRsi == null) return null;
-      return historicalObservation(item.instrument, series, latestRsi, now);
-    }
+  if (item.rule.conditionType === "rsi_threshold") {
+    const condition = item.rule.conditionJson as { period?: unknown };
+    const period = typeof condition.period === "number" ? condition.period : 14;
+    const series = await loadSeries("6mo");
+    const { bars } = series;
+    const rsi = computeRSI(
+      bars.map((bar) => bar.close),
+      period,
+    );
+    const latestRsi = rsi.at(-1);
+    if (latestRsi == null) return null;
+    return historicalObservation(item.instrument, series, latestRsi, now);
+  }
 
-    if (item.rule.conditionType === "volume_spike") {
-      const condition = item.rule.conditionJson as { lookback_period?: unknown };
-      const period = typeof condition.lookback_period === "number" ? condition.lookback_period : 20;
-      const series = await loadSeries("6mo");
-      const { bars } = series;
-      const latest = bars.at(-1);
-      const prior = bars.slice(Math.max(0, bars.length - 1 - period), bars.length - 1);
-      if (latest == null || prior.length < period) return null;
-      const averageVolume = prior.reduce((sum, bar) => sum + bar.volume, 0) / prior.length;
-      if (averageVolume <= 0) return null;
-      return historicalObservation(item.instrument, series, latest.volume / averageVolume, now);
-    }
-  } catch {
-    return null;
+  if (item.rule.conditionType === "volume_spike") {
+    const condition = item.rule.conditionJson as { lookback_period?: unknown };
+    const period = typeof condition.lookback_period === "number" ? condition.lookback_period : 20;
+    const series = await loadSeries("6mo");
+    const { bars } = series;
+    const latest = bars.at(-1);
+    const prior = bars.slice(Math.max(0, bars.length - 1 - period), bars.length - 1);
+    if (latest == null || prior.length < period) return null;
+    const averageVolume = prior.reduce((sum, bar) => sum + bar.volume, 0) / prior.length;
+    if (averageVolume <= 0) return null;
+    return historicalObservation(item.instrument, series, latest.volume / averageVolume, now);
   }
   return null;
 }
@@ -626,13 +632,14 @@ function observationField(rule: AlertRuleRecord): string {
   return "last_price";
 }
 
-function conditionTargetLabel(rule: AlertRuleRecord): string {
+/** What an alert waits for, e.g. "above 250.00" or "RSI above 70 (14-day)". */
+export function conditionTargetLabel(rule: AlertRuleRecord): string {
   const c = (rule.conditionJson ?? {}) as Record<string, unknown>;
   switch (rule.conditionType) {
     case "price_crosses_above":
-      return `above ${Number(c.threshold).toFixed(2)}`;
+      return `above ${formatUnitMoney(Number(c.threshold), null)}`;
     case "price_crosses_below":
-      return `below ${Number(c.threshold).toFixed(2)}`;
+      return `below ${formatUnitMoney(Number(c.threshold), null)}`;
     case "rsi_threshold":
       return `RSI ${c.direction === "below" ? "below" : "above"} ${c.threshold} (${c.period}-day)`;
     case "percent_move":

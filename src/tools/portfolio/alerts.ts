@@ -9,7 +9,11 @@ import {
   smaCross,
   volumeSpike,
 } from "../../market-state/alert-conditions.js";
-import { defaultAlertRunnerProviders, runAlertChecks } from "../../market-state/alert-runner.js";
+import {
+  conditionTargetLabel,
+  defaultAlertRunnerProviders,
+  runAlertChecks,
+} from "../../market-state/alert-runner.js";
 import { deliverPendingNotifications } from "../../market-state/notification-delivery.js";
 import type { MutationInstrumentResolution } from "../../market-state/resolve-for-mutation.js";
 import { type AlertRuleRecord, MarketStateService } from "../../market-state/service.js";
@@ -162,7 +166,7 @@ export function createAlertsTool(options: StatefulToolOptions): AgentTool<typeof
             const instrument =
               rule.instrumentId == null ? null : service.getInstrument(rule.instrumentId);
             lines.push(
-              `  #${rule.id} ${instrument?.symbol ?? "watchlist"} ${rule.conditionType} (${rule.enabled ? "enabled" : "disabled"})`,
+              `  #${rule.id} ${instrument?.symbol ?? "watchlist"} ${rule.conditionType}: ${conditionTargetLabel(rule)} (${rule.enabled ? "enabled" : "disabled"})`,
             );
           }
           return { content: [{ type: "text", text: lines.join("\n") }], details: rules };

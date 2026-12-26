@@ -115,6 +115,25 @@ describe("local automation service", () => {
     expect(next.lease).toMatchObject({ acquired: true, ownerId: "gui-1" });
   });
 
+  it("lets another process take over when the runner has not checked for five minutes", async () => {
+    const beat = (ownerId: string, now: string) =>
+      runLocalAutomationHeartbeat(db, {
+        ownerId,
+        ownerKind: "monitor",
+        now,
+        // What a monitor with a very long interval asks for.
+        ttlSeconds: 4_000_000,
+        checkAlerts: false,
+      });
+    await beat("monitor-1", "2026-06-01T12:00:00.000Z");
+
+    expect((await beat("gui-1", "2026-06-01T12:04:59.000Z")).lease.acquired).toBe(false);
+    // Nobody else wants the job, so the slow runner still counts as running.
+    expect(service.getAutomationRunnerLease("2026-06-01T12:05:00.000Z")).not.toBeNull();
+    expect((await beat("gui-1", "2026-06-01T12:05:00.000Z")).lease.acquired).toBe(true);
+    expect((await beat("monitor-1", "2026-06-01T12:05:01.000Z")).lease.acquired).toBe(false);
+  });
+
   it("runs due alerts through the shared alert runner when the lease holder owns the heartbeat", async () => {
     const instrument = service.upsertInstrumentRecord({
       symbol: "AAPL",
@@ -333,6 +352,54 @@ describe("local automation service", () => {
     expect(first.reportRuns.length + second.reportRuns.length).toBe(1);
     expect(service.listReportRuns()).toHaveLength(1);
     expect(service.listNotificationEvents()).toHaveLength(1);
+  });
+
+  it("keeps a scheduled report due when the runner dies while making it, and makes it once", async () => {
+    const template = service.createReportTemplate({
+      name: "Morning watchlist",
+      reportType: "watchlist_daily",
+      cadence: "daily",
+      timezone: "America/Toronto",
+      localTime: "08:00",
+      config: { targets: { default_watchlist: true } },
+      enabled: true,
+      nextRunAt: "2026-03-08T12:00:00.000Z",
+    });
+    service.addWatchlistItem({
+      instrument: { symbol: "AAPL", assetType: "equity", provider: "yahoo" },
+    });
+    let finishSlowQuote!: (value: StockQuote) => void;
+    vi.mocked(getQuote).mockImplementationOnce(
+      () => new Promise((resolve) => (finishSlowQuote = resolve)),
+    );
+
+    const interrupted = runLocalAutomationHeartbeat(db, {
+      ownerId: "monitor-1",
+      ownerKind: "monitor",
+      now: "2026-03-08T12:00:30.000Z",
+      checkAlerts: false,
+    });
+    await vi.waitFor(() => expect(getQuote).toHaveBeenCalledOnce());
+    // What a kill at this moment leaves behind.
+    expect(service.getReportTemplate(template.id).nextRunAt).toBe("2026-03-08T12:00:00.000Z");
+
+    service.releaseAutomationRunnerLease("monitor-1");
+    const next = await runLocalAutomationHeartbeat(db, {
+      ownerId: "gui-1",
+      ownerKind: "writer",
+      now: "2026-03-08T12:01:00.000Z",
+      checkAlerts: false,
+    });
+    expect(next.reportRuns).toEqual([
+      expect.objectContaining({ status: "completed", ownerId: "gui-1" }),
+    ]);
+
+    // A runner that was only slow must not add a second report for the same day.
+    finishSlowQuote(quote("AAPL", 180));
+    expect((await interrupted).reportRuns).toEqual([]);
+    expect(service.listReportRuns()).toHaveLength(1);
+    expect(service.listNotificationEvents()).toHaveLength(1);
+    expect(service.getReportTemplate(template.id).nextRunAt).toBe("2026-03-09T12:00:00.000Z");
   });
 
   it("records failed scheduled reports and restores the due time for retry", async () => {

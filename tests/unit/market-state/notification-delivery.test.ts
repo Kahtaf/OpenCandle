@@ -79,6 +79,57 @@ describe("notification delivery", () => {
     expect(service.listNotificationDeliveryAttempts(notification.id)).toHaveLength(1);
   });
 
+  it("sends one webhook when a second pass overlaps a slow receiver", async () => {
+    const notification = service.recordNotificationEvent({
+      sourceType: "alert_event",
+      severity: "warning",
+      title: "AAPL alert triggered",
+      body: "AAPL crossed 250.",
+    });
+    let answer!: (response: Response) => void;
+    const fetchImpl = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const deliver = () =>
+      deliverPendingNotifications(service, {
+        webhookUrl: "https://example.test/opencandle",
+        fetchImpl,
+      });
+
+    const heartbeat = deliver();
+    const manualCheck = await deliver();
+    expect(manualCheck).toMatchObject({ attempted: 0 });
+    answer(new Response("ok", { status: 200 }));
+
+    expect(await heartbeat).toMatchObject({ attempted: 1, succeeded: 1 });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(service.listNotificationDeliveryAttempts(notification.id)).toEqual([
+      expect.objectContaining({ status: "success", responseJson: { status: 200 } }),
+    ]);
+  });
+
+  it("retries a delivery whose process died while sending", async () => {
+    service.recordNotificationEvent({
+      sourceType: "alert_event",
+      severity: "warning",
+      title: "AAPL alert triggered",
+      body: "AAPL crossed 250.",
+    });
+    void deliverPendingNotifications(service, {
+      webhookUrl: "https://example.test/opencandle",
+      fetchImpl: () => new Promise<Response>(() => {}),
+      now: "2026-06-01T12:00:00.000Z",
+    });
+    const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
+    const deliverAt = (now: string) =>
+      deliverPendingNotifications(service, {
+        webhookUrl: "https://example.test/opencandle",
+        fetchImpl,
+        now,
+      });
+
+    expect(await deliverAt("2026-06-01T12:00:30.000Z")).toMatchObject({ attempted: 0 });
+    expect(await deliverAt("2026-06-01T12:01:01.000Z")).toMatchObject({ succeeded: 1 });
+  });
+
   it("records failed webhook attempts without changing notification state", async () => {
     const notification = service.recordNotificationEvent({
       sourceType: "alert_event",

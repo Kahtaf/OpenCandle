@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import type Database from "better-sqlite3";
 import { ensureOpenCandleHomeDir, getStateDbPath } from "../infra/opencandle-paths.js";
 import type { StateDatabase } from "../runtime/state-database.js";
@@ -10,7 +10,10 @@ export { CURRENT_SCHEMA_VERSION } from "../runtime/state-schema-version.js";
 
 const require = createRequire(import.meta.url);
 
-type NativeDatabaseConstructor = new (path: string) => Database.Database;
+type NativeDatabaseConstructor = new (
+  path: string,
+  options?: Database.Options,
+) => Database.Database;
 
 const CURRENT_SCHEMA = `
   CREATE TABLE IF NOT EXISTS schema_version (
@@ -337,28 +340,89 @@ const CURRENT_SCHEMA = `
     WHERE source_row_id IS NOT NULL;
 `;
 
+/** A state database OpenCandle cannot use. Its message names the file and what to do. */
+export class StateDatabaseError extends Error {
+  constructor(
+    /** Starts with the file's path. */
+    readonly problem: string,
+    readonly remedy: string,
+    options?: ErrorOptions,
+  ) {
+    super(`State database ${problem}. ${remedy}`, options);
+    this.name = "StateDatabaseError";
+  }
+}
+
 export function initDatabase(path: string): Database.Database {
   if (path !== ":memory:") {
     mkdirSync(dirname(path), { recursive: true });
   }
   const NativeDatabase = loadNativeDatabaseConstructor();
-  const db = new NativeDatabase(path);
+  let db: Database.Database | undefined;
   try {
+    db = new NativeDatabase(path);
     db.pragma("busy_timeout = 5000");
-    const currentVersion = readSchemaVersion(db);
-    if (currentVersion !== null && currentVersion > CURRENT_SCHEMA_VERSION) {
-      throw new Error(
-        `State database uses newer OpenCandle schema version ${currentVersion}; this build supports version ${CURRENT_SCHEMA_VERSION}. Update OpenCandle before opening this data.`,
-      );
-    }
+    assertUsableSchema(db);
     db.pragma("journal_mode = WAL");
     db.pragma("foreign_keys = ON");
     initializeStateDatabase(db);
     return db;
   } catch (error) {
-    db.close();
-    throw error;
+    db?.close();
+    throw toStateDatabaseError(path, error);
   }
+}
+
+/** Why the state database at `path` cannot be used, or null. Never changes the file. */
+export function findStateDatabaseProblem(path: string): StateDatabaseError | null {
+  const NativeDatabase = loadNativeDatabaseConstructor();
+  let db: Database.Database | undefined;
+  try {
+    db = new NativeDatabase(path, { readonly: true, fileMustExist: true });
+    const integrity = db.pragma("quick_check(1)", { simple: true });
+    if (integrity !== "ok") return damagedDatabaseError(path, String(integrity));
+    assertUsableSchema(db);
+    return null;
+  } catch (error) {
+    const problem = toStateDatabaseError(path, error);
+    if (problem instanceof StateDatabaseError) return problem;
+    throw error;
+  } finally {
+    db?.close();
+  }
+}
+
+/** Ends a program that is starting with one plain line when its state database cannot be used. */
+export function exitIfStateDatabaseIsUnusable(): void {
+  try {
+    initDefaultDatabase().close();
+  } catch (error) {
+    if (!(error instanceof StateDatabaseError)) throw error;
+    console.error(error.message);
+    process.exit(1);
+  }
+}
+
+function toStateDatabaseError(path: string, error: unknown): unknown {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code !== "string" || !code.startsWith("SQLITE_")) return error;
+  const reason = (error as Error).message;
+  if (code === "SQLITE_NOTADB" || code.startsWith("SQLITE_CORRUPT")) {
+    return damagedDatabaseError(path, reason, error);
+  }
+  return new StateDatabaseError(
+    `${path} could not be opened (${reason})`,
+    "Check that OpenCandle can read and write this file and its folder, and that no other program has locked it.",
+    { cause: error },
+  );
+}
+
+function damagedDatabaseError(path: string, reason: string, cause?: unknown): StateDatabaseError {
+  return new StateDatabaseError(
+    `${path} is damaged (${reason})`,
+    `OpenCandle left it untouched. Restore a backup of it, or move it and any ${basename(path)}-wal and ${basename(path)}-shm files elsewhere to start with empty state.`,
+    { cause },
+  );
 }
 
 function loadNativeDatabaseConstructor(): NativeDatabaseConstructor {
@@ -433,6 +497,7 @@ const MIGRATIONS: readonly SchemaMigration[] = [
 const OLDEST_MIGRATABLE_VERSION = MIGRATIONS[0].from;
 
 export function initializeStateDatabase(db: StateDatabase): void {
+  assertUsableSchema(db);
   const currentVersion = readSchemaVersion(db);
 
   if (currentVersion === CURRENT_SCHEMA_VERSION) {
@@ -442,33 +507,37 @@ export function initializeStateDatabase(db: StateDatabase): void {
     return;
   }
 
-  if (currentVersion !== null && currentVersion > CURRENT_SCHEMA_VERSION) {
-    throw new Error(
-      `State database uses newer OpenCandle schema version ${currentVersion}; this build supports version ${CURRENT_SCHEMA_VERSION}. Update OpenCandle before opening this data.`,
-    );
-  }
-
   if (currentVersion === null || currentVersion < OLDEST_MIGRATABLE_VERSION) {
-    // No ladder can reach this database. Recreating the schema is only safe on a
-    // genuinely fresh (or foreign) file — never over tables that may hold saved
-    // watchlists, portfolios or alerts.
-    const ownTables = findKnownStateTables(db);
-    if (ownTables.length > 0) {
-      throw new Error(
-        `State database at ${describeDatabaseLocation(db)} holds ${ownTables.length} OpenCandle table(s) but ` +
-          `${
-            currentVersion === null
-              ? "no readable schema version"
-              : `an unsupported schema version (${currentVersion})`
-          }. Refusing to recreate the schema — your data was left untouched. ` +
-          "Restore a backup, or move the file aside to start with empty state.",
-      );
-    }
     resetSchema(db);
     return;
   }
 
   runMigrations(db, currentVersion);
+}
+
+/** Throws, before anything is written, for a schema this build can neither read nor upgrade. */
+function assertUsableSchema(db: StateDatabase): void {
+  const version = readSchemaVersion(db);
+  if (version !== null && version > CURRENT_SCHEMA_VERSION) {
+    throw new StateDatabaseError(
+      `${describeDatabaseLocation(db)} uses newer OpenCandle schema version ${version}; this build supports version ${CURRENT_SCHEMA_VERSION}`,
+      "Update OpenCandle before opening this data.",
+    );
+  }
+  if (version !== null && version >= OLDEST_MIGRATABLE_VERSION) return;
+
+  // No ladder can reach this database. Recreating the schema is only safe on a
+  // genuinely fresh (or foreign) file — never over tables that may hold saved
+  // watchlists, portfolios or alerts.
+  const ownTables = findKnownStateTables(db);
+  if (ownTables.length === 0) return;
+  throw new StateDatabaseError(
+    `${describeDatabaseLocation(db)} holds ${ownTables.length} OpenCandle table(s) but ` +
+      (version === null
+        ? "no readable schema version"
+        : `an unsupported schema version (${version})`),
+    "Refusing to recreate the schema — your data was left untouched. Restore a backup, or move the file aside to start with empty state.",
+  );
 }
 
 function runMigrations(db: StateDatabase, fromVersion: number): void {

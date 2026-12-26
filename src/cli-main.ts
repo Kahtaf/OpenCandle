@@ -16,6 +16,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { loadEnv } from "./config.js";
+import { exitIfStateDatabaseIsUnusable } from "./memory/sqlite.js";
 import { createOpenCandleSession } from "./pi/session.js";
 import { runFollowerTuiProxy } from "./pi/tui-follower.js";
 import { startTuiSessionCoordinatorServer } from "./pi/tui-session-coordinator.js";
@@ -168,6 +169,7 @@ async function main(): Promise<void> {
   }
 
   // Default: start the OpenCandle interactive agent
+  exitIfStateDatabaseIsUnusable();
   const settingsManager = SettingsManager.create(cwd, agentDir);
   const modelRuntime = await ModelRuntime.create({
     authPath: resolve(agentDir, "auth.json"),

@@ -38,35 +38,34 @@ export function findDefaultWatchlistReportTemplate(
     );
 }
 
+/** `run` is null when `due` was passed and another runner already made that day's report. */
 export async function recordDailyWatchlistReportRun(
   service: MarketStateService,
   params: {
     templateId?: number | null;
     triggerType: "manual" | "scheduled";
-    scheduledFor?: string | null;
+    due?: { scheduledFor: string; nextRunAt: string };
     ownerId?: string | null;
   },
-): Promise<{ report: DailyWatchlistReport; run: ReportRunRecord }> {
+): Promise<{ report: DailyWatchlistReport; run: ReportRunRecord | null }> {
   const report = await generateDailyWatchlistReport(service);
-  const run = service.recordReportRun({
+  const run = service.recordReportOutcome({
     templateId: params.templateId,
     startedAt: report.generatedAt,
     completedAt: new Date().toISOString(),
     status: "completed",
     triggerType: params.triggerType,
-    scheduledFor: params.scheduledFor,
+    scheduledFor: params.due?.scheduledFor,
     ownerId: params.ownerId,
     summary: { ...report.summary, text: report.text },
     errors: report.dataGaps,
-  });
-  service.recordNotificationEvent({
-    sourceType: "report_run",
-    sourceId: run.id,
-    severity: report.dataGaps.length > 0 ? "warning" : "info",
-    title: "Daily watchlist report generated",
-    body: `Generated ${report.summary.quoteCount} quote(s) with ${report.dataGaps.length} data gap(s).`,
-    payload: report.summary,
-    createdAt: run.completedAt ?? report.generatedAt,
+    due: params.due,
+    notification: {
+      severity: report.dataGaps.length > 0 ? "warning" : "info",
+      title: "Daily watchlist report generated",
+      body: `Generated ${report.summary.quoteCount} quote(s) with ${report.dataGaps.length} data gap(s).`,
+      payload: report.summary,
+    },
   });
   return { report, run };
 }

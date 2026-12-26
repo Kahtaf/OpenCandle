@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+import { constants } from "node:os";
 import { parseArgs } from "node:util";
 import { loadEnv } from "./config.js";
 import { assertSupportedNodeVersion } from "./infra/node-version.js";
 import { runLocalAutomationHeartbeat } from "./market-state/local-automation-service.js";
 import { MarketStateService } from "./market-state/service.js";
-import { initDefaultDatabase } from "./memory/sqlite.js";
+import { exitIfStateDatabaseIsUnusable, initDefaultDatabase } from "./memory/sqlite.js";
 import { normalizeMonitorIntervalMs } from "./monitor-interval.js";
 
 assertSupportedNodeVersion();
@@ -64,8 +65,30 @@ async function runMonitorHeartbeat(
   }
 }
 
+function stopOnSignal(once: boolean): void {
+  const stop = (signal: NodeJS.Signals) => {
+    try {
+      const db = initDefaultDatabase();
+      try {
+        new MarketStateService(db).releaseAutomationRunnerLease(MONITOR_OWNER_ID);
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      console.error(
+        `OpenCandle monitor could not release its lease: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    console.log("OpenCandle monitor stopped.");
+    // An interrupted single check did not finish; stopping the loop is how it ends.
+    process.exit(once ? 128 + constants.signals[signal] : 0);
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, stop);
+}
+
 async function main(): Promise<void> {
   loadEnv();
+  exitIfStateDatabaseIsUnusable();
   const options = parseMonitorOptions();
   let inFlight = false;
   const runOnce = async (): Promise<void> => {
@@ -81,33 +104,21 @@ async function main(): Promise<void> {
     }
   };
 
+  // Before the first check, which holds the lease for as long as the network takes.
+  stopOnSignal(options.once);
   await runOnce();
   if (options.once) return;
 
   console.log(
     `OpenCandle monitor running locally every ${options.intervalMs}ms. Keep this process open for local alerts and reports.`,
   );
-  const timer = setInterval(() => {
+  setInterval(() => {
     void runOnce().catch((error) => {
       console.error(
         `OpenCandle monitor heartbeat failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     });
   }, options.intervalMs);
-
-  const stop = () => {
-    clearInterval(timer);
-    const db = initDefaultDatabase();
-    try {
-      new MarketStateService(db).releaseAutomationRunnerLease(MONITOR_OWNER_ID);
-    } finally {
-      db.close();
-    }
-    console.log("OpenCandle monitor stopped.");
-    process.exit(0);
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
 }
 
 await main();

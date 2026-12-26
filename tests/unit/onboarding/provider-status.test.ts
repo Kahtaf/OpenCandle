@@ -144,6 +144,30 @@ describe("provider status probes", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("reports the error line, not the traceback, of a CLI that cannot start", async () => {
+    const runner: CommandRunner = async () => ({
+      code: 1,
+      stdout: "",
+      stderr: [
+        "Traceback (most recent call last):",
+        '  File "/home/me/.local/bin/rdt", line 6, in <module>',
+        "    from rdt_cli.cli import cli",
+        "ModuleNotFoundError: No module named 'rdt_cli'",
+        "",
+      ].join("\n"),
+    });
+
+    const install = await probeProviderStatus("reddit", { commandRunner: runner });
+    const session = await probeProviderStatus("reddit", { mode: "session", commandRunner: runner });
+
+    for (const status of [install, session]) {
+      expect(status).toMatchObject({
+        state: "error",
+        message: "rdt crashed: ModuleNotFoundError: No module named 'rdt_cli'",
+      });
+    }
+  });
+
   it("runs the Twitter session smoke only when explicitly requested", async () => {
     const calls: Array<readonly string[]> = [];
     const runner: CommandRunner = async (_command, args) => {

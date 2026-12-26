@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import {
 } from "../../../src/doctor/report.js";
 import { getUsage, lseCredentialId } from "../../../src/infra/lse-byte-budget.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import { initDatabase } from "../../../src/memory/sqlite.js";
 import {
   type ApiKeyProviderStatus,
   type CommandRunner,
@@ -633,6 +634,70 @@ describe("doctor report", () => {
       status: "warn",
       summary: "OpenCandle GUI health payload was not verified",
     });
+  });
+
+  it.each([
+    ["garbage", (path: string) => writeFileSync(path, "not a database ".repeat(400)), "damaged"],
+    [
+      "truncated",
+      (path: string) => {
+        initDatabase(path).close();
+        writeFileSync(path, readFileSync(path).subarray(0, 40_000));
+      },
+      "damaged",
+    ],
+    [
+      "newer",
+      (path: string) => {
+        const db = initDatabase(path);
+        db.exec("UPDATE schema_version SET version = 999");
+        db.close();
+      },
+      "newer OpenCandle schema version 999",
+    ],
+  ])(
+    "fails for a %s state database, names the file, and leaves it alone",
+    async (_kind, write, problem) => {
+      const path = join(useTempOpenCandleHome(), "state.db");
+      write(path);
+      const before = readFileSync(path);
+
+      const report = await buildDoctorReport({
+        providerStatuses: [],
+        modelSetup: { requirement: "ready" },
+      });
+
+      const check = report.sections
+        .flatMap((section) => section.checks)
+        .find((candidate) => candidate.id === "state.sqlite");
+      expect(check).toMatchObject({
+        status: "fail",
+        summary: expect.stringContaining(problem),
+        remediation: expect.stringMatching(/Restore a backup|Update OpenCandle/),
+      });
+      expect(check?.summary.startsWith(path)).toBe(true);
+      expect(report.status).toBe("blocked");
+      expect(readFileSync(path).equals(before)).toBe(true);
+    },
+  );
+
+  it("gives no fix for a check that passes", async () => {
+    const home = useTempOpenCandleHome();
+    initDatabase(join(home, "state.db")).close();
+
+    const report = await buildDoctorReport({
+      agentDir: home,
+      providerStatuses: [],
+      modelSetup: { requirement: "ready" },
+    });
+
+    const passing = report.sections
+      .flatMap((section) => section.checks)
+      .filter((candidate) => candidate.status === "pass");
+    expect(passing.map((candidate) => candidate.id)).toEqual(
+      expect.arrayContaining(["state.opencandle_home", "state.pi_agent_dir", "state.sqlite"]),
+    );
+    expect(passing.filter((candidate) => candidate.remediation)).toEqual([]);
   });
 
   it("reports an invalid config file as a blocking core failure", async () => {

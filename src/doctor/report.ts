@@ -12,6 +12,7 @@ import {
   getStateDbPath,
   resolveOpenCandlePath,
 } from "../infra/opencandle-paths.js";
+import { findStateDatabaseProblem } from "../memory/sqlite.js";
 import {
   type CommandRunner,
   type ProviderStatus,
@@ -217,22 +218,25 @@ function buildRuntimeChecks(cwd: string): DoctorCheck[] {
 }
 
 function buildStateChecks(home: string, agentDir: string | undefined): DoctorCheck[] {
+  const homeUsable = directoryUsable(home);
   return [
     {
       id: "state.opencandle_home",
       label: "OpenCandle home",
-      status: directoryUsable(home) ? "pass" : existsSync(home) ? "warn" : "skip",
+      status: homeUsable ? "pass" : existsSync(home) ? "warn" : "skip",
       capability: "core",
       summary: `${home} (${process.env.OPENCANDLE_HOME ? "environment override" : "default"})`,
-      remediation: existsSync(home)
-        ? "Ensure the OpenCandle home directory is readable and writable."
-        : "OpenCandle will create this directory when state is first written.",
+      remediation: homeUsable
+        ? undefined
+        : existsSync(home)
+          ? "Ensure the OpenCandle home directory is readable and writable."
+          : "OpenCandle will create this directory when state is first written.",
       metadata: { path: home, source: process.env.OPENCANDLE_HOME ? "env" : "default" },
     },
     piAgentDirCheck(agentDir),
     configCheck(),
     fileStateCheck("state.onboarding", "Onboarding state", getOnboardingPath()),
-    fileStateCheck("state.sqlite", "State database", getStateDbPath()),
+    stateDatabaseCheck(),
     fileStateCheck(
       "state.sentiment",
       "Sentiment history store",
@@ -290,15 +294,18 @@ function piAgentDirCheck(agentDir: string | undefined): DoctorCheck {
       remediation: "Run doctor from an initialized OpenCandle CLI or GUI session.",
     };
   }
+  const usable = directoryUsable(agentDir);
   return {
     id: "state.pi_agent_dir",
     label: "Pi agent directory",
-    status: directoryUsable(agentDir) ? "pass" : existsSync(agentDir) ? "warn" : "skip",
+    status: usable ? "pass" : existsSync(agentDir) ? "warn" : "skip",
     capability: "core",
     summary: agentDir,
-    remediation: existsSync(agentDir)
-      ? "Ensure the Pi agent directory is readable and writable."
-      : "Pi will create this directory when model/auth state is first written.",
+    remediation: usable
+      ? undefined
+      : existsSync(agentDir)
+        ? "Ensure the Pi agent directory is readable and writable."
+        : "Pi will create this directory when model/auth state is first written.",
     metadata: { path: agentDir },
   };
 }
@@ -324,6 +331,16 @@ function fileStateCheck(id: string, label: string, path: string): DoctorCheck {
     remediation: canAccess(path) ? undefined : `Ensure ${path} is readable and writable.`,
     metadata: { path },
   };
+}
+
+function stateDatabaseCheck(): DoctorCheck {
+  const path = getStateDbPath();
+  const access = fileStateCheck("state.sqlite", "State database", path);
+  // Without the native driver nothing can be read; runtime.better_sqlite3 reports that.
+  if (access.status !== "pass" || !canLoadBetterSqlite()) return access;
+  const problem = findStateDatabaseProblem(path);
+  if (!problem) return access;
+  return { ...access, status: "fail", summary: problem.problem, remediation: problem.remedy };
 }
 
 function buildModelCheck(modelSetup: DoctorModelSetupState | undefined): DoctorCheck {

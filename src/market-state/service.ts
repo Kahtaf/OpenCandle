@@ -134,6 +134,25 @@ export interface AlertEventRecord {
   message: string | null;
 }
 
+/** How long a runner may go without checking before another one may take its lease. */
+const LEASE_TAKEOVER_MS = 5 * 60_000;
+
+/** How long a delivery may stay pending; well above the webhook timeout. */
+const DELIVERY_CLAIM_MS = 60_000;
+
+export interface ReportRunInput {
+  templateId?: number | null;
+  startedAt?: string;
+  completedAt?: string | null;
+  status: string;
+  triggerType?: string;
+  scheduledFor?: string | null;
+  ownerId?: string | null;
+  artifactPath?: string | null;
+  summary?: unknown;
+  errors?: unknown;
+}
+
 export interface AutomationRunnerLeaseRecord {
   ownerId: string;
   ownerKind: string;
@@ -975,6 +994,10 @@ export class MarketStateService {
     return mapInstrument(this.upsertInstrument(input));
   }
 
+  /**
+   * Takes the runner lease when it is free, expired, already ours, or held by a
+   * runner that has not checked for five minutes (killed, or on a long interval).
+   */
   acquireAutomationRunnerLease(params: {
     ownerId: string;
     ownerKind: string;
@@ -994,7 +1017,8 @@ export class MarketStateService {
       if (
         current != null &&
         current.owner_id !== params.ownerId &&
-        new Date(current.expires_at).getTime() > nowMs
+        new Date(current.expires_at).getTime() > nowMs &&
+        nowMs - new Date(current.heartbeat_at).getTime() < LEASE_TAKEOVER_MS
       ) {
         return { acquired: false, ...mapAutomationRunnerLease(current) };
       }
@@ -1236,6 +1260,68 @@ export class MarketStateService {
         params.error ?? null,
       );
     return this.getNotificationDeliveryAttempt(Number(result.lastInsertRowid));
+  }
+
+  /**
+   * Reserves one delivery as a `pending` attempt, so overlapping runners send it
+   * once. Returns null when it was delivered or is being sent. A pending attempt
+   * older than a minute belongs to a process that died, and is closed as failed.
+   */
+  claimNotificationDelivery(
+    notificationEventId: number,
+    channel: string,
+    claimedAt: string,
+  ): number | null {
+    const abandonedBefore = new Date(
+      new Date(claimedAt).getTime() - DELIVERY_CLAIM_MS,
+    ).toISOString();
+    return this.db.transaction(() => {
+      this.db
+        .prepare(
+          `UPDATE notification_delivery_attempts
+           SET status = 'failed', completed_at = ?, error = 'Delivery was interrupted'
+           WHERE notification_event_id = ? AND channel = ?
+             AND status = 'pending' AND attempted_at < ?`,
+        )
+        .run(claimedAt, notificationEventId, channel, abandonedBefore);
+      const result = this.db
+        .prepare(
+          `INSERT INTO notification_delivery_attempts (
+             notification_event_id, channel, status, attempted_at
+           )
+           SELECT ?, ?, 'pending', ?
+           WHERE NOT EXISTS (
+             SELECT 1 FROM notification_delivery_attempts
+             WHERE notification_event_id = ? AND channel = ? AND status IN ('pending', 'success')
+           )`,
+        )
+        .run(notificationEventId, channel, claimedAt, notificationEventId, channel);
+      return result.changes === 0 ? null : Number(result.lastInsertRowid);
+    })();
+  }
+
+  completeNotificationDelivery(
+    attemptId: number,
+    outcome: {
+      status: "success" | "failed";
+      completedAt: string;
+      response?: unknown;
+      error?: string;
+    },
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE notification_delivery_attempts
+         SET status = ?, completed_at = ?, response_json = ?, error = ?
+         WHERE id = ?`,
+      )
+      .run(
+        outcome.status,
+        outcome.completedAt,
+        outcome.response == null ? null : JSON.stringify(outcome.response),
+        outcome.error ?? null,
+        attemptId,
+      );
   }
 
   listNotificationDeliveryAttempts(
@@ -1524,24 +1610,6 @@ export class MarketStateService {
     return this.getReportTemplate(id);
   }
 
-  claimDueReportTemplateRun(
-    id: number,
-    params: {
-      scheduledFor: string;
-      nextRunAt: string;
-      claimedAt?: string;
-    },
-  ): ReportTemplateRecord | null {
-    const result = this.db
-      .prepare(
-        `UPDATE report_templates
-         SET next_run_at = ?, updated_at = ?
-         WHERE id = ? AND enabled = 1 AND next_run_at = ?`,
-      )
-      .run(params.nextRunAt, params.claimedAt ?? new Date().toISOString(), id, params.scheduledFor);
-    return result.changes === 0 ? null : this.getReportTemplate(id);
-  }
-
   listReportTemplates(): ReportTemplateRecord[] {
     const rows = this.db
       .prepare("SELECT * FROM report_templates ORDER BY created_at, id")
@@ -1549,50 +1617,74 @@ export class MarketStateService {
     return rows.map(mapReportTemplate);
   }
 
-  recordReportRun(params: {
-    templateId?: number | null;
-    startedAt?: string;
-    completedAt?: string | null;
-    status: string;
-    triggerType?: string;
-    scheduledFor?: string | null;
-    ownerId?: string | null;
-    artifactPath?: string | null;
-    summary?: unknown;
-    errors?: unknown;
-  }): ReportRunRecord {
-    const startedAt = params.startedAt ?? new Date().toISOString();
-    const tx = this.db.transaction(() => {
-      const result = this.db
-        .prepare(
-          `INSERT INTO report_runs (
-             template_id, started_at, completed_at, status, trigger_type, scheduled_for,
-             owner_id, artifact_path, summary_json, errors_json
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          params.templateId ?? null,
-          startedAt,
-          params.completedAt ?? null,
-          params.status,
-          params.triggerType ?? "manual",
-          params.scheduledFor ?? null,
-          params.ownerId ?? null,
-          params.artifactPath ?? null,
-          params.summary == null ? null : JSON.stringify(params.summary),
-          params.errors == null ? null : JSON.stringify(params.errors),
-        );
+  recordReportRun(params: ReportRunInput): ReportRunRecord {
+    return this.getReportRun(this.db.transaction(() => this.insertReportRun(params))());
+  }
 
-      if (params.templateId != null) {
-        this.db
-          .prepare("UPDATE report_templates SET last_run_at = ?, updated_at = ? WHERE id = ?")
-          .run(startedAt, startedAt, params.templateId);
+  /**
+   * Stores a finished report and its notification together. A scheduled report
+   * passes `due`: only the first runner to finish moves the template on, so an
+   * interrupted report stays due and a doubled one returns null, unrecorded.
+   */
+  recordReportOutcome(
+    params: ReportRunInput & {
+      notification: { severity: string; title: string; body: string; payload?: unknown };
+      due?: { scheduledFor: string; nextRunAt: string };
+    },
+  ): ReportRunRecord | null {
+    const { notification, due, ...run } = params;
+    const runId = this.db.transaction(() => {
+      if (due != null) {
+        const claimed = this.db
+          .prepare(
+            `UPDATE report_templates
+             SET next_run_at = ?
+             WHERE id = ? AND enabled = 1 AND next_run_at = ?`,
+          )
+          .run(due.nextRunAt, run.templateId ?? null, due.scheduledFor);
+        if (claimed.changes === 0) return null;
       }
+      const id = this.insertReportRun(run);
+      this.recordNotificationEvent({
+        ...notification,
+        sourceType: "report_run",
+        sourceId: id,
+        createdAt: run.completedAt ?? run.startedAt,
+      });
+      return id;
+    })();
+    return runId == null ? null : this.getReportRun(runId);
+  }
 
-      return Number(result.lastInsertRowid);
-    });
-    return this.getReportRun(tx());
+  private insertReportRun(params: ReportRunInput): number {
+    const startedAt = params.startedAt ?? new Date().toISOString();
+    const result = this.db
+      .prepare(
+        `INSERT INTO report_runs (
+           template_id, started_at, completed_at, status, trigger_type, scheduled_for,
+           owner_id, artifact_path, summary_json, errors_json
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        params.templateId ?? null,
+        startedAt,
+        params.completedAt ?? null,
+        params.status,
+        params.triggerType ?? "manual",
+        params.scheduledFor ?? null,
+        params.ownerId ?? null,
+        params.artifactPath ?? null,
+        params.summary == null ? null : JSON.stringify(params.summary),
+        params.errors == null ? null : JSON.stringify(params.errors),
+      );
+
+    if (params.templateId != null) {
+      this.db
+        .prepare("UPDATE report_templates SET last_run_at = ?, updated_at = ? WHERE id = ?")
+        .run(startedAt, startedAt, params.templateId);
+    }
+    return Number(result.lastInsertRowid);
   }
 
   listReportRuns(): ReportRunRecord[] {

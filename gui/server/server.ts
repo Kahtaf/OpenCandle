@@ -11,15 +11,15 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { loadEnv } from "../../src/config.js";
 import { createOpenCandleSession } from "../../src/index.js";
 import { assertSupportedNodeVersion } from "../../src/infra/node-version.js";
+import { exitIfStateDatabaseIsUnusable } from "../../src/memory/sqlite.js";
+import { normalizeMonitorIntervalMs } from "../../src/monitor-interval.js";
 import { createAskUserBridge } from "../shared/ask-user-bridge.js";
 import { fetchQuoteSnapshot } from "../shared/market-data.js";
 import { buildMarketIndicesSnapshot } from "../shared/market-quote-snapshot.js";
-import {
-  createLocalAutomationHeartbeat,
-  normalizeAutomationHeartbeatMs,
-} from "./automation-heartbeat.js";
+import { createLocalAutomationHeartbeat } from "./automation-heartbeat.js";
 import { createDetachedSessionRegistry } from "./gui-session-manager.js";
 import { createHttpRequestHandler, resolveSessionManagerById } from "./http-routes.js";
 import { createToolInvokeController } from "./invoke-tool.js";
@@ -49,7 +49,7 @@ installUnhandledRejectionGuard();
 const cwd = process.cwd();
 const host = process.env.OPENCANDLE_GUI_HOST ?? "127.0.0.1";
 const port = Number(process.env.OPENCANDLE_GUI_PORT ?? 14567);
-const automationHeartbeatMs = normalizeAutomationHeartbeatMs(
+const automationHeartbeatMs = normalizeMonitorIntervalMs(
   process.env.OPENCANDLE_AUTOMATION_HEARTBEAT_MS,
 );
 const allowRemotePrivateApi = process.env.OPENCANDLE_GUI_ALLOW_REMOTE_PRIVATE_API === "1";
@@ -69,6 +69,8 @@ const settingsManager = SettingsManager.create(cwd, agentDir);
 let sessionManager = SessionManager.create(cwd);
 const sessionDir = sessionManager.getSessionDir();
 const initialWriterLockScope = writerLockScopeForSession(sessionManager);
+loadEnv(); // OPENCANDLE_HOME may come from .env.
+exitIfStateDatabaseIsUnusable();
 const lockResult = await acquireWriterLock(initialWriterLockScope, "gui", {
   coordinatorEndpoint: localCoordinatorEndpoint,
   coordinatorSecret: localCoordinatorSecret,
@@ -314,3 +316,4 @@ function resolveGuiWebDist(serverDir: string): string {
 
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
+process.once("SIGHUP", shutdown);
