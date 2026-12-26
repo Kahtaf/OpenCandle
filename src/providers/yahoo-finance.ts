@@ -104,9 +104,6 @@ interface YahooQuoteSummaryResult {
     revenueGrowth?: YahooNumber;
     totalRevenue?: YahooNumber;
   };
-  earnings?: {
-    financialsChart?: { yearly?: Array<{ date?: number; revenue?: YahooNumber }> };
-  };
   topHoldings?: {
     stockPosition?: YahooNumber;
     bondPosition?: YahooNumber;
@@ -474,8 +471,6 @@ function postMarketFields(quote: YahooFinance2Quote) {
 type YahooFundamentalsRow = {
   date?: Date | string | number;
   totalRevenue?: number;
-  operatingRevenue?: number;
-  costOfRevenue?: number;
   grossProfit?: number;
   operatingIncome?: number;
   netIncome?: number;
@@ -525,14 +520,8 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
       getYahooReportingCurrency(normalizedSymbol),
     ]);
 
-    const earningsHistory = rows.some(
-      (row) => row.totalRevenue == null && row.operatingRevenue != null,
-    )
-      ? await getYahooEarningsHistoryRevenue(normalizedSymbol)
-      : { byYear: new Map<string, number>(), lookupFailed: false };
-
     const statements = rows
-      .map((row) => yahooFundamentalsRowToStatement(row, currency.code, earningsHistory.byYear))
+      .map((row) => yahooFundamentalsRowToStatement(row, currency.code))
       .filter((statement): statement is FinancialStatement => statement !== null)
       .sort((a, b) => b.fiscalDate.localeCompare(a.fiscalDate))
       .slice(0, 4);
@@ -541,9 +530,8 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
       throw new Error(`Yahoo Finance: no financial statements returned for ${normalizedSymbol}`);
     }
 
-    // A failed currency or revenue lookup is retried on the next call, not kept for a day.
-    if (!currency.lookupFailed && !earningsHistory.lookupFailed)
-      cache.set(cacheKey, statements, TTL.FUNDAMENTALS);
+    // A failed currency lookup is retried on the next call, not kept for a day.
+    if (!currency.lookupFailed) cache.set(cacheKey, statements, TTL.FUNDAMENTALS);
     return statements;
   } catch (error) {
     const stale = cache.getStale<FinancialStatement[]>(cacheKey, STALE_LIMIT.FUNDAMENTALS);
@@ -568,65 +556,9 @@ async function getYahooReportingCurrency(
   }
 }
 
-/** Annual revenue by calendar year of the fiscal year end, from Yahoo's earnings history. */
-async function getYahooEarningsHistoryRevenue(
-  symbol: string,
-): Promise<{ byYear: Map<string, number>; lookupFailed: boolean }> {
-  const byYear = new Map<string, number>();
-  try {
-    await rateLimiter.acquire("yahoo");
-    const summary = (await withTimeout(
-      getYahooFinance2Client().quoteSummary(
-        symbol,
-        { modules: ["earnings"] },
-        { validateResult: false },
-      ),
-      EXTENDED_QUOTE_TIMEOUT_MS,
-    )) as YahooQuoteSummaryResult;
-    for (const { date, revenue } of summary.earnings?.financialsChart?.yearly ?? []) {
-      const value = yahooNumber(revenue);
-      if (date != null && value !== undefined) byYear.set(String(date), value);
-    }
-    return { byYear, lookupFailed: false };
-  } catch {
-    return { byYear, lookupFailed: true };
-  }
-}
-
-/** Absorbs rounding between Yahoo's figures; real definition gaps start near 0.04%. */
-const REVENUE_AGREEMENT_TOLERANCE = 0.0001;
-
-/**
- * Yahoo stopped returning annual TotalRevenue in December 2026. OperatingRevenue
- * is not a synonym: it misses other income (Deere, Exxon) or part of net revenue
- * (JPMorgan). Yahoo's earnings history defines revenue differently and errs for
- * other companies, so a figure counts as revenue only when both state it and
- * gross profit plus cost of revenue, where reported, does not contradict it.
- */
-function yahooAnnualRevenue(
-  row: YahooFundamentalsRow,
-  earningsHistoryRevenue: number | undefined,
-): number | null {
-  if (row.totalRevenue != null) return row.totalRevenue;
-  const revenue = row.operatingRevenue;
-  if (revenue == null || earningsHistoryRevenue === undefined) return null;
-  const agrees = (other: number) =>
-    Math.abs(other - revenue) <= Math.abs(revenue) * REVENUE_AGREEMENT_TOLERANCE;
-  if (!agrees(earningsHistoryRevenue)) return null;
-  if (
-    row.grossProfit != null &&
-    row.costOfRevenue != null &&
-    !agrees(row.grossProfit + row.costOfRevenue)
-  ) {
-    return null;
-  }
-  return revenue;
-}
-
 function yahooFundamentalsRowToStatement(
   row: YahooFundamentalsRow,
   currency: string | null,
-  earningsHistoryRevenue: Map<string, number>,
 ): FinancialStatement | null {
   const fiscalDate = yahooMarketTimeToIso(row.date)?.slice(0, 10);
   if (!fiscalDate) return null;
@@ -642,12 +574,10 @@ function yahooFundamentalsRowToStatement(
 
   return {
     fiscalDate,
-    revenue: yahooAnnualRevenue(row, earningsHistoryRevenue.get(fiscalDate.slice(0, 4))),
+    revenue: row.totalRevenue ?? null,
     grossProfit: row.grossProfit ?? null,
     operatingIncome: row.operatingIncome ?? null,
     netIncome: row.netIncome ?? row.netIncomeCommonStockholders ?? null,
-    // Yahoo stopped returning annual EPS too; trailing EPS or net income over
-    // shares is a different figure, so EPS stays unknown.
     eps: row.dilutedEPS ?? row.basicEPS ?? null,
     totalAssets: row.totalAssets ?? null,
     totalLiabilities: row.totalLiabilitiesNetMinorityInterest ?? row.totalLiabilities ?? null,
