@@ -62,6 +62,42 @@ describe("portfolioTrackerTool", () => {
     expect(result.content[0]).toMatchObject({ text: expect.stringContaining("GBP 1.50") });
   });
 
+  it.each([
+    [1.1, "GBP 1.10", "read as GBP", "GBp"],
+    [110, "GBP 1.10", "read as GBp (1/100 GBP)", "GBP"],
+  ])(
+    "reads a cost of %s with no currency in the unit near the price and says so",
+    async (avgCost, stored, note, other) => {
+      vi.mocked(getQuote).mockResolvedValue({
+        ...quote("VOD.L", 1.27),
+        currency: "GBP",
+        rawCurrency: "GBp",
+      });
+      const result = await portfolioTrackerTool.execute("test", {
+        action: "add",
+        symbol: "VOD.L",
+        shares: 1000,
+        avg_cost: avgCost,
+      });
+      expect((result.details as { avgCost: number }).avgCost).toBeCloseTo(1.1);
+      const text = (result.content[0] as { text: string }).text;
+      expect(text).toContain(`Added 1000 shares of VOD.L at ${stored}`);
+      expect(text).toContain(`No currency was given, so the cost ${avgCost} was ${note}`);
+
+      // The correction the reply offers really re-reads the cost in the other unit.
+      expect(text).toContain(`update the lot with cost ${avgCost} and currency ${other}.`);
+      const corrected = await portfolioTrackerTool.execute("test", {
+        action: "update",
+        lot_id: (result.details as { id: number }).id,
+        avg_cost: avgCost,
+        currency: other,
+      });
+      expect((corrected.details as { avgCost: number }).avgCost).toBeCloseTo(
+        other === "GBP" ? avgCost : avgCost / 100,
+      );
+    },
+  );
+
   it("rejects missing or misplaced reporting currency instead of silently ignoring it", async () => {
     await expect(
       portfolioTrackerTool.execute("test", { action: "set_base_currency" }),

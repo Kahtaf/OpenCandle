@@ -8,6 +8,7 @@ import { riskAnalysisTool } from "../../../src/tools/portfolio/risk-analysis.js"
 import avDailyCompact from "../../fixtures/alphavantage/AAPL-time-series-daily-compact.json";
 import yahooHistory5y from "../../fixtures/yahoo/AAPL-history-5y.json";
 import sgovHistory1y from "../../fixtures/yahoo/SGOV-history-1y.json";
+import shibHistory from "../../fixtures/yahoo/SHIB-USD-history-1y.json";
 import { withInstantTimers } from "../../support/instant-timers.js";
 import { lseCsvResponse, lseUsageFixture } from "../../support/lse.js";
 
@@ -395,5 +396,27 @@ describe("get_stock_history keeps the Alpha Vantage fallback", () => {
     );
 
     expect(textOf(result)).toMatch(/alphavantage: Alpha Vantage: No usable daily closes for MSFT/);
+  });
+});
+
+describe("a price history rounded too coarsely", () => {
+  // Yahoo rounds SHIB-USD to a millionth of a dollar: 8 distinct closes in 365 days.
+  it("refuses risk figures and says why", async () => {
+    cache.clear();
+    rateLimiter.configure("yahoo", 1000, 1000);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(shibHistory))),
+    );
+    try {
+      const result = await riskAnalysisTool.execute("call-shib", { symbol: "SHIB-USD" });
+
+      expect(result.details).toBeNull();
+      expect((result.content[0] as { text: string }).text).toBe(
+        "⚠ Risk analysis unavailable for SHIB-USD: its price history is rounded to 8 distinct closes over 365 days (steps of about 20% of the price), too coarse for return, volatility, drawdown or VaR figures.",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

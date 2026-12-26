@@ -51,6 +51,12 @@ interface RawRdtComment {
   readonly permalink?: unknown;
 }
 
+/** What `rdt read --json` returns from 0.4.2 on; 0.4.1 returns Reddit's own pair of listings. */
+interface RdtReadObject {
+  readonly post?: RawRdtPost;
+  readonly comments?: RawRdtComment[];
+}
+
 interface RdtListingChild<T> {
   readonly kind?: string;
   readonly data?: T;
@@ -110,27 +116,33 @@ export async function readRedditPost(
   postId: string,
   opts: { limit: number },
 ): Promise<{ post: RdtPost; comments: RedditComment[] }> {
-  const data = await runRdt<Array<RdtListing<RawRdtPost | RawRdtComment>>>([
+  const data = await runRdt<Array<RdtListing<RawRdtPost | RawRdtComment>> | RdtReadObject>([
     "read",
     postId,
     "--json",
     "-n",
     String(opts.limit),
   ]);
-  if (!Array.isArray(data)) {
+  let rawPost: RawRdtPost | undefined;
+  let rawComments: Array<RawRdtComment | undefined>;
+  if (Array.isArray(data)) {
+    rawPost = data[0]?.data?.children?.find((child) => child.kind === "t3")?.data;
+    rawComments = (data[1]?.data?.children ?? [])
+      .filter((child) => child.kind === "t1")
+      .map((child) => child.data);
+  } else if (data !== null && typeof data === "object" && Array.isArray(data.comments)) {
+    rawPost = data.post;
+    rawComments = data.comments;
+  } else {
     throw new ExternalToolError(RDT.tool, "rdt-cli returned invalid read data");
   }
-
-  const rawPost = data[0]?.data?.children?.find((child) => child.kind === "t3")?.data;
   if (!rawPost) {
     throw new ExternalToolError(RDT.tool, "rdt-cli read output did not include a post");
   }
 
-  const post = adaptPost(rawPost as RawRdtPost);
-  const commentListing = data[1]?.data?.children ?? [];
-  const comments = commentListing
-    .filter((child): child is RdtListingChild<RawRdtComment> => child.kind === "t1")
-    .map((child) => adaptComment(child.data, post.permalink))
+  const post = adaptPost(rawPost);
+  const comments = rawComments
+    .map((comment) => adaptComment(comment, post.permalink))
     .filter((comment): comment is RedditComment => comment !== null)
     .sort((a, b) => b.score - a.score)
     .slice(0, opts.limit);

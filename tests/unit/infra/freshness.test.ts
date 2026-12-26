@@ -599,3 +599,115 @@ describe("New Year's Day on a Saturday", () => {
     expect(marketHolidayName("2023-01-02")).toBe("New Year's Day observed");
   });
 });
+
+describe("a foreign listing's last close over holidays, with no holiday calendar", () => {
+  const LONDON_XMAS_EVE = {
+    // Yahoo keeps reporting the last real session while the exchange is shut:
+    // recorded for VOD.L on 2026-12-26 (tests/fixtures/yahoo/VOD.L-holiday-weekend.json).
+    regularSession: { start: "2026-12-24T08:00:00.000Z", end: "2026-12-24T12:30:00.000Z" },
+    asOf: "2026-12-24T12:48:08.000Z",
+  };
+  const monday = { start: "2026-12-28T08:00:00.000Z", end: "2026-12-28T16:30:00.000Z" };
+  const tuesday = { start: "2026-12-29T08:00:00.000Z", end: "2026-12-29T16:30:00.000Z" };
+  const stamp = (
+    now: string,
+    asOf: string,
+    regularSession: { start: string; end: string },
+    marketState?: "PRE" | "REGULAR" | "CLOSED",
+    exchangeTimezone = "Europe/London",
+  ) =>
+    buildFreshnessStamp({
+      asOf,
+      now: new Date(now),
+      venue: { exchangeTimezone, regularSession, marketState },
+    });
+
+  it.each([
+    ["Christmas Day", "2026-12-25T12:00:00Z"],
+    ["Saturday the 26th", "2026-12-26T12:00:00Z"],
+    ["Sunday the 27th", "2026-12-27T12:00:00Z"],
+    ["the substitute holiday on Monday the 28th", "2026-12-28T12:00:00Z"],
+  ])("keeps London's 24 December close usable on %s, with its date", (_day, now) => {
+    for (const marketState of ["CLOSED", undefined] as const) {
+      const london = stamp(now, LONDON_XMAS_EVE.asOf, LONDON_XMAS_EVE.regularSession, marketState);
+      expect(london.isStaleForSession).toBe(false);
+      expect(formatAsOfLine(london)).toContain("As of 2026-12-24 07:48 ET");
+    }
+  });
+
+  it("keeps the close usable when Yahoo already shows the holiday's own window as closed", () => {
+    expect(
+      stamp("2026-12-28T12:00:00Z", LONDON_XMAS_EVE.asOf, monday, "CLOSED").isStaleForSession,
+    ).toBe(false);
+  });
+
+  it("keeps the pre-holiday close through the next open's quote delay, then flags it", () => {
+    const at = (time: string) =>
+      stamp(`2026-12-29T${time}:00Z`, LONDON_XMAS_EVE.asOf, tuesday, "REGULAR");
+
+    expect(at("08:10").isStaleForSession).toBe(false);
+    expect(formatAsOfLine(at("08:10"))).toBe(
+      "As of 2026-12-24 07:48 ET (last close; the market has just opened and today's delayed price is not in yet).",
+    );
+    expect(at("08:45").isStaleForSession).toBe(true);
+  });
+
+  it.each(["07:00", "08:10"])(
+    "flags a price that missed several sessions at %s, around the open",
+    (time) => {
+      const today = { start: "2026-12-08T08:00:00.000Z", end: "2026-12-08T16:30:00.000Z" };
+      const at = (asOf: string) => stamp(`2026-12-08T${time}:00Z`, asOf, today);
+
+      expect(at("2026-12-02T16:35:00Z").isStaleForSession).toBe(true);
+      expect(at("2026-12-07T16:35:00Z").isStaleForSession).toBe(false);
+    },
+  );
+
+  it("allows the delay on an ordinary Monday open while Yahoo still shows Friday's session", () => {
+    const friday = { start: "2026-12-04T08:00:00.000Z", end: "2026-12-04T16:30:00.000Z" };
+    const at = (time: string) =>
+      stamp(`2026-12-07T${time}:00Z`, "2026-12-04T16:35:00Z", friday, "REGULAR");
+
+    expect(at("08:10").isStaleForSession).toBe(false);
+    expect(at("13:00").isStaleForSession).toBe(true);
+  });
+
+  it("keeps a close usable across a midweek holiday", () => {
+    // Tokyo is shut from Monday 2026-09-21 to Wednesday the 23rd.
+    const lastSession = { start: "2026-09-18T00:00:00.000Z", end: "2026-09-18T06:30:00.000Z" };
+    expect(
+      stamp("2026-09-23T03:00:00Z", "2026-09-18T06:30:00Z", lastSession, "CLOSED", "Asia/Tokyo")
+        .isStaleForSession,
+    ).toBe(false);
+  });
+
+  it("flags a suspended listing whose price is older than the exchange's last session", () => {
+    expect(
+      stamp(
+        "2026-12-26T12:00:00Z",
+        "2026-12-17T16:35:00Z",
+        LONDON_XMAS_EVE.regularSession,
+        "CLOSED",
+      ).isStaleForSession,
+    ).toBe(true);
+  });
+
+  it("flags a dead quote whose own session is frozen with it", () => {
+    const frozen = { start: "2026-12-01T08:00:00.000Z", end: "2026-12-01T16:30:00.000Z" };
+    expect(
+      stamp("2026-12-26T12:00:00Z", "2026-12-01T16:35:00Z", frozen, "CLOSED").isStaleForSession,
+    ).toBe(true);
+  });
+
+  it("judges a Chicago listing by the US calendar: Yahoo rolls ^VIX onto Christmas Day", () => {
+    const vix = stamp(
+      "2026-12-26T12:00:00Z",
+      "2026-12-24T18:15:00Z",
+      { start: "2026-12-25T08:00:00.000Z", end: "2026-12-25T21:15:00.000Z" },
+      "CLOSED",
+      "America/Chicago",
+    );
+    expect(vix.isStaleForSession).toBe(false);
+    expect(vix.marketSession).toBe("closed_weekend");
+  });
+});

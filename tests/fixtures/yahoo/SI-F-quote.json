@@ -1,0 +1,102 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "SI=F",
+          "exchangeName": "CMX",
+          "isCMEFuture": true,
+          "fullExchangeName": "COMEX",
+          "instrumentType": "FUTURE",
+          "firstTradeDate": 967608000,
+          "regularMarketTime": 1798137899,
+          "hasPrePostMarketData": false,
+          "gmtoffset": -18000,
+          "timezone": "EST",
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 42.753,
+          "regularMarketChangePercent": 2.263,
+          "fulldayPrice": 42.753,
+          "fulldayChange": 0.946,
+          "fulldayChangePercent": 2.263,
+          "fiftyTwoWeekHigh": 121.3,
+          "fiftyTwoWeekLow": 40.052,
+          "regularMarketDayHigh": 43.065,
+          "regularMarketDayLow": 41.85,
+          "regularMarketVolume": 25240,
+          "shortName": "Silver Mar 27",
+          "chartPreviousClose": 42.753,
+          "priceHint": 3,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "EST",
+              "start": 1798088400,
+              "end": 1798122600,
+              "gmtoffset": -18000
+            },
+            "regular": {
+              "timezone": "EST",
+              "start": 1798122600,
+              "end": 1798135200,
+              "gmtoffset": -18000
+            },
+            "post": {
+              "timezone": "EST",
+              "start": 1798135200,
+              "end": 1798174740,
+              "gmtoffset": -18000
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1798122600
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "open": [
+                42.35499954223633
+              ],
+              "volume": [
+                49
+              ],
+              "close": [
+                42.42399978637695
+              ],
+              "low": [
+                42.28499984741211
+              ],
+              "high": [
+                42.435001373291016
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                42.42399978637695
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

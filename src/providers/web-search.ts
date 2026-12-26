@@ -94,7 +94,12 @@ export async function ddgSearch(query: string, opts: WebSearchOpts): Promise<Web
         { time: mapFreshness(opts.freshness), safeSearch: SafeSearchType.STRICT },
         undefined,
       );
-      results = (response.results || []).slice(0, opts.limit).map(mapNewsResult);
+      const news = (response.results || []).map(mapNewsResult);
+      // DDG's narrowest filter is a day, so an hour's news is cut here.
+      const cutoff = opts.freshness === "hours" ? Date.now() - 3_600_000 : 0;
+      results = news
+        .filter((result) => !result.published || Date.parse(result.published) >= cutoff)
+        .slice(0, opts.limit);
     } else {
       const response = await search(
         query,
@@ -286,5 +291,5 @@ export async function searchWeb(
     entries.push({ provider: "ddg", fn: () => ddgSearch(normalized, resolved) });
   }
 
-  return withFallback<WebSearchEnvelope>(entries);
+  return withFallback<WebSearchEnvelope>(entries, (envelope) => envelope.resultCount > 0);
 }

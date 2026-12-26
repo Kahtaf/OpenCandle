@@ -1,7 +1,8 @@
 import { Type } from "@sinclair/typebox";
-import { MarketStateService } from "../../market-state/service.js";
+import { type InstrumentInput, MarketStateService } from "../../market-state/service.js";
 import { initDefaultDatabase } from "../../memory/sqlite.js";
 import { securityFromProvider } from "../../portfolio/acquisition.js";
+import { normalizeCurrencyUnit } from "../../portfolio/currency-unit.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
@@ -21,6 +22,35 @@ async function getCurrentPrice(symbol: string): Promise<PortfolioPriceResult> {
       fetchedAt: result.timestamp,
     };
   return securityFromProvider(result);
+}
+
+/**
+ * The unit of a cost given with no currency. London and similar exchanges trade
+ * in 1/100 units (pence) while our quotes show pounds, so the figure alone is
+ * ambiguous by 100 times: it is read in the unit that puts it nearer the current
+ * price, or in pounds with no price to compare, and the reply says which.
+ */
+function assumedCostUnit(
+  instrument: InstrumentInput,
+  cost: number,
+): { unit: string; note?: string } | null {
+  const listed = instrument.currency?.trim();
+  if (!listed) return null;
+  const unit = normalizeCurrencyUnit(listed);
+  if (!unit || unit.scale === 1) return { unit: listed };
+  const { price } = (instrument.providerMetadata ?? {}) as { price?: unknown };
+  const quoted = typeof price === "number" && price > 0 ? price : null;
+  const distance = (value: number) => Math.abs(Math.log(value / (quoted ?? cost)));
+  const chosen = distance(cost * unit.scale) < distance(cost) ? unit.raw : unit.currency;
+  const other = chosen === unit.raw ? unit.currency : unit.raw;
+  const name = (code: string) => (code === unit.raw ? `${code} (1/100 ${unit.currency})` : code);
+  const near = quoted
+    ? `, the unit nearer its ${formatUnitMoney(quoted, unit.currency)} price`
+    : "";
+  return {
+    unit: chosen,
+    note: `No currency was given, so the cost ${cost} was read as ${name(chosen)}${near}. If it was in ${name(other)}, update the lot with cost ${cost} and currency ${other}.`,
+  };
 }
 
 const params = Type.Object({
@@ -77,7 +107,7 @@ const params = Type.Object({
   currency: Type.Optional(
     Type.String({
       description:
-        "Lot currency, such as USD or CAD (defaults to the resolved instrument currency)",
+        "Lot currency, such as USD or CAD (defaults to the instrument currency). For a listing traded in pence, pass GBP or GBX as the user stated the cost; omit it when they did not say.",
     }),
   ),
 });
@@ -171,7 +201,9 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
               details: instrument,
             };
           }
-          const currency = args.currency?.trim() || instrument.instrument.currency?.trim();
+          const stated = args.currency?.trim();
+          const assumed = stated ? null : assumedCostUnit(instrument.instrument, args.avg_cost);
+          const currency = stated || assumed?.unit;
           if (!currency) {
             return {
               content: [
@@ -197,7 +229,7 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
             content: [
               {
                 type: "text",
-                text: `Added ${args.shares} shares of ${lot.symbol} at ${formatUnitMoney(lot.avgCost, lot.currency)}`,
+                text: `Added ${args.shares} shares of ${lot.symbol} at ${formatUnitMoney(lot.avgCost, lot.currency)}${assumed?.note ? `. ${assumed.note}` : ""}`,
               },
             ],
             details: lot,

@@ -1,0 +1,102 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "GC=F",
+          "exchangeName": "CMX",
+          "isCMEFuture": true,
+          "fullExchangeName": "COMEX",
+          "instrumentType": "FUTURE",
+          "firstTradeDate": 967608000,
+          "regularMarketTime": 1798137897,
+          "hasPrePostMarketData": false,
+          "gmtoffset": -18000,
+          "timezone": "EST",
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 3646.7,
+          "regularMarketChangePercent": 0.777,
+          "fulldayPrice": 3646.7,
+          "fulldayChange": 28.1,
+          "fulldayChangePercent": 0.777,
+          "fiftyTwoWeekHigh": 5586.2,
+          "fiftyTwoWeekLow": 3425.2,
+          "regularMarketDayHigh": 3677.6,
+          "regularMarketDayLow": 3621.4,
+          "regularMarketVolume": 61849,
+          "shortName": "Gold Feb 27",
+          "chartPreviousClose": 3646.7,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "EST",
+              "start": 1798088400,
+              "end": 1798122600,
+              "gmtoffset": -18000
+            },
+            "regular": {
+              "timezone": "EST",
+              "start": 1798122600,
+              "end": 1798135200,
+              "gmtoffset": -18000
+            },
+            "post": {
+              "timezone": "EST",
+              "start": 1798135200,
+              "end": 1798174740,
+              "gmtoffset": -18000
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1798122600
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "high": [
+                3677.60009765625
+              ],
+              "volume": [
+                89293
+              ],
+              "close": [
+                3646.699951171875
+              ],
+              "open": [
+                3641.60009765625
+              ],
+              "low": [
+                3621.39990234375
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                3646.699951171875
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}
