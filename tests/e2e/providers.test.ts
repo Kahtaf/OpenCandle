@@ -133,7 +133,7 @@ function provider(name: string, access: ProviderAccess, notRun?: string) {
 
 const yahoo = provider("Yahoo", "keyless");
 const coingecko = provider("CoinGecko", "keyless");
-const cnn = provider("CNN Fear & Greed", "keyless");
+const alternativeMe = provider("alternative.me Fear & Greed", "keyless");
 const polymarket = provider("Polymarket", "keyless");
 const reddit = provider("Reddit (rdt)", "tool");
 const local = provider("Sentiment store", "local");
@@ -238,7 +238,7 @@ lse("lse_candles", "AAPL", async () =>
 );
 
 // --- MACRO + SENTIMENT ---
-cnn("fear_greed", "index", async () => assertFearGreed(await getFearGreedIndex()));
+alternativeMe("fear_greed", "index", async () => assertFearGreed(await getFearGreedIndex()));
 polymarket("polymarket", "fed rate cut", async () =>
   assertPredictionMarkets(await searchPredictionMarkets("fed rate cut", 3), 3),
 );

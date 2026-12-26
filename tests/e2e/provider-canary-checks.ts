@@ -48,14 +48,17 @@ const DAY_MS = 24 * HOUR_MS;
  */
 export const MAX_AGE_MS = {
   /**
-   * Exchange-traded daily data (quote market time, daily bars, the CNN index):
+   * Exchange-traded daily data (quote market time, daily bars):
    * the longest routine closure is a weekend plus a two-day holiday (Christmas
    * and Boxing Day on the TSX), so the last session can be 4 calendar days
    * back (4) + a date-only bar is stamped at the start of its session day (1)
    * + the nightly run lands up to a day later (1) = 6 days.
    */
   tradingDaily: 6 * DAY_MS,
-  /** A 24/7 market has a bar every day: yesterday's bar dated at its start (1) + run slack (1). */
+  /**
+   * A 24/7 market has a bar, and a crypto Fear & Greed reading, every day:
+   * yesterday's dated at its start (1) + run slack (1).
+   */
   continuousDailyBar: 2 * DAY_MS,
   /**
    * CoinGecko spot prices: refreshed every 1-5 minutes; a full hour is over
@@ -250,7 +253,7 @@ export function assertFearGreed(index: FearGreedData, now = Date.now()): void {
   finite(index.value, "fear & greed value");
   assert(index.value >= 0 && index.value <= 100, "fear & greed value is outside 0-100");
   nonEmpty(index.label, "fear & greed label");
-  freshDate(index.asOf, "fear & greed asOf", now, MAX_AGE_MS.tradingDaily);
+  freshDate(index.asOf, "fear & greed asOf", now, MAX_AGE_MS.continuousDailyBar);
 }
 
 export function assertPredictionMarkets(

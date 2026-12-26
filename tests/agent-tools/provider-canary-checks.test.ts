@@ -385,8 +385,8 @@ describe("provider canary age limits, at their edges", () => {
       (age: number) => assertHistoryBars([bar(age)], 1, NOW, MAX_AGE_MS.continuousDailyBar),
     ],
     [
-      "fear & greed reading",
-      6 * DAY,
+      "daily fear & greed reading",
+      2 * DAY,
       (age: number) => assertFearGreed({ ...fearGreed, asOf: iso(age) }, NOW),
     ],
     [
