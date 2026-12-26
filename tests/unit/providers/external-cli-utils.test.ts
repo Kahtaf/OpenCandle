@@ -64,4 +64,18 @@ describe("runJsonCli", () => {
       'login failed {"session_id":"[redacted]"}',
     );
   });
+
+  it("hides a JSON secret that the 200-character error limit cuts in half", async () => {
+    const cli = { binary: "x", tool: "x", label: "x-cli", installCmd: "install x" };
+    const stdout = `${"-".repeat(170)}{"session_id":"sekret-value-that-runs-past-the-limit"} trailing`;
+
+    const failure = runJsonCli(cli, async () => ({ code: 0, stdout, stderr: "" }), []);
+
+    await expect(failure).rejects.toThrow("returned non-JSON output");
+    await expect(failure).rejects.not.toThrow("sekret");
+  });
+
+  it("hides a JSON secret whose closing quote is missing", () => {
+    expect(redactSensitiveOutput('{"session_id":"sekret')).toBe('{"session_id":"[redacted]"');
+  });
 });

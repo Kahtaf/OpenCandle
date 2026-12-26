@@ -61,7 +61,7 @@ export async function runJsonCli<T>(
   } catch {
     throw new ExternalToolError(
       cli.tool,
-      `${cli.label} returned non-JSON output: ${redactSensitiveOutput(result.stdout.slice(0, 200))}`,
+      `${cli.label} returned non-JSON output: ${redactSensitiveOutput(result.stdout).slice(0, 200)}`,
     );
   }
   if (!envelope.ok) {
@@ -124,7 +124,7 @@ export function redactSensitiveOutput(input: string): string {
   const genericSecretName =
     "[a-z0-9_]*(?:session|token)[a-z0-9_]*|[a-z0-9_]+cookie[a-z0-9_]*|[a-z0-9_]*cookie[a-z0-9_]+";
   const jsonSecret = new RegExp(
-    `"([\\w-]*(?:cookie|session|token|${xCookieNames})[\\w-]*)"\\s*:\\s*"(?:[^"\\\\]|\\\\.)*"`,
+    `"([\\w-]*(?:cookie|session|token|${xCookieNames})[\\w-]*)"\\s*:\\s*"(?:[^"\\\\]|\\\\.)*(?:"|\\\\?$)`,
     "gi",
   );
   return input
