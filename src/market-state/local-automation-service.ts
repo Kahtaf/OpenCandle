@@ -69,7 +69,7 @@ export async function runLocalAutomationHeartbeat(
           providers: params.providers ?? defaultAlertRunnerProviders,
         })
       : null;
-    await deliverPendingNotifications(service, { now });
+    await deliverPendingNotifications(service);
     return { lease, alertCheck, reportRuns };
   } finally {
     if (params.releaseLeaseOnComplete && acquiredLease) {

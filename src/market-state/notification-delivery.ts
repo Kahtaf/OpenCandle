@@ -21,7 +21,7 @@ export async function deliverPendingNotifications(
   const webhookUrl = options.webhookUrl ?? process.env.OPENCANDLE_NOTIFICATION_WEBHOOK_URL ?? null;
   if (!webhookUrl) return { attempted: 0, succeeded: 0, failed: 0 };
 
-  const now = options.now ?? new Date().toISOString();
+  const now = () => options.now ?? new Date().toISOString();
   const timeoutMs = options.timeoutMs ?? 10_000;
   const maxAttempts = options.maxAttempts ?? 5;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -63,14 +63,15 @@ export async function deliverPendingNotifications(
     const rejectedHost = webhookUrlHost(webhookUrl);
     console.warn(`Rejected notification webhook URL host: ${rejectedHost}`);
     const rejectedNotifications = pendingNotifications.slice(0, maxAttempts);
+    const rejectedAt = now();
     const error = `Rejected notification webhook URL host: ${rejectedHost}`;
     for (const notification of rejectedNotifications) {
       service.recordNotificationDeliveryAttempt({
         notificationEventId: notification.id,
         channel: "webhook",
         status: "failed",
-        attemptedAt: now,
-        completedAt: now,
+        attemptedAt: rejectedAt,
+        completedAt: rejectedAt,
         error,
       });
     }
@@ -80,6 +81,8 @@ export async function deliverPendingNotifications(
 
   for (const notification of pendingNotifications) {
     if (attempted >= maxAttempts) break;
+    const attemptId = service.claimNotificationDelivery(notification.id, "webhook", now());
+    if (attemptId == null) continue;
     attempted++;
     const controller = new AbortController();
     const timeout = setTimeout(
@@ -105,12 +108,9 @@ export async function deliverPendingNotifications(
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       clearTimeout(timeout);
-      service.recordNotificationDeliveryAttempt({
-        notificationEventId: notification.id,
-        channel: "webhook",
+      service.completeNotificationDelivery(attemptId, {
         status: "success",
-        attemptedAt: now,
-        completedAt: now,
+        completedAt: now(),
         response: { status: response.status },
       });
       succeeded++;
@@ -121,12 +121,9 @@ export async function deliverPendingNotifications(
         : error instanceof Error
           ? error.message
           : String(error);
-      service.recordNotificationDeliveryAttempt({
-        notificationEventId: notification.id,
-        channel: "webhook",
+      service.completeNotificationDelivery(attemptId, {
         status: "failed",
-        attemptedAt: now,
-        completedAt: now,
+        completedAt: now(),
         error: message,
       });
       failed++;

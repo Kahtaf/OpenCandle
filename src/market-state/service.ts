@@ -137,6 +137,9 @@ export interface AlertEventRecord {
 /** How long a runner may go without checking before another one may take its lease. */
 const LEASE_TAKEOVER_MS = 5 * 60_000;
 
+/** How long a delivery may stay pending; well above the webhook timeout. */
+const DELIVERY_CLAIM_MS = 60_000;
+
 export interface ReportRunInput {
   templateId?: number | null;
   startedAt?: string;
@@ -1257,6 +1260,68 @@ export class MarketStateService {
         params.error ?? null,
       );
     return this.getNotificationDeliveryAttempt(Number(result.lastInsertRowid));
+  }
+
+  /**
+   * Reserves one delivery as a `pending` attempt, so overlapping runners send it
+   * once. Returns null when it was delivered or is being sent. A pending attempt
+   * older than a minute belongs to a process that died, and is closed as failed.
+   */
+  claimNotificationDelivery(
+    notificationEventId: number,
+    channel: string,
+    claimedAt: string,
+  ): number | null {
+    const abandonedBefore = new Date(
+      new Date(claimedAt).getTime() - DELIVERY_CLAIM_MS,
+    ).toISOString();
+    return this.db.transaction(() => {
+      this.db
+        .prepare(
+          `UPDATE notification_delivery_attempts
+           SET status = 'failed', completed_at = ?, error = 'Delivery was interrupted'
+           WHERE notification_event_id = ? AND channel = ?
+             AND status = 'pending' AND attempted_at < ?`,
+        )
+        .run(claimedAt, notificationEventId, channel, abandonedBefore);
+      const result = this.db
+        .prepare(
+          `INSERT INTO notification_delivery_attempts (
+             notification_event_id, channel, status, attempted_at
+           )
+           SELECT ?, ?, 'pending', ?
+           WHERE NOT EXISTS (
+             SELECT 1 FROM notification_delivery_attempts
+             WHERE notification_event_id = ? AND channel = ? AND status IN ('pending', 'success')
+           )`,
+        )
+        .run(notificationEventId, channel, claimedAt, notificationEventId, channel);
+      return result.changes === 0 ? null : Number(result.lastInsertRowid);
+    })();
+  }
+
+  completeNotificationDelivery(
+    attemptId: number,
+    outcome: {
+      status: "success" | "failed";
+      completedAt: string;
+      response?: unknown;
+      error?: string;
+    },
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE notification_delivery_attempts
+         SET status = ?, completed_at = ?, response_json = ?, error = ?
+         WHERE id = ?`,
+      )
+      .run(
+        outcome.status,
+        outcome.completedAt,
+        outcome.response == null ? null : JSON.stringify(outcome.response),
+        outcome.error ?? null,
+        attemptId,
+      );
   }
 
   listNotificationDeliveryAttempts(
