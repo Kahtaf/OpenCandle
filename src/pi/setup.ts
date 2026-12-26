@@ -6,6 +6,7 @@ import {
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import { validateModelKey } from "../onboarding/validate-model-key.js";
+import type { SessionSetupRunner } from "../runtime/session-coordinator.js";
 import { previouslyValidatedModelKeyInteraction } from "./model-key-login-guard.js";
 import {
   type FirstClassModelProviderId,
@@ -13,7 +14,7 @@ import {
   sortModels,
 } from "./model-provider-catalog.js";
 
-type SetupMode = "startup" | "manual";
+type SetModel = (model: Model<Api>) => Promise<boolean>;
 type SetupRequirement = "ready" | "select_model" | "connect_auth";
 type ApiKeyProviderId = FirstClassModelProviderId;
 type OAuthProviderChoice = "openai-codex" | "anthropic" | "advanced";
@@ -159,7 +160,8 @@ async function runLoginDialog(
       .then(() => finish(true))
       .catch((error) => {
         const message = error instanceof Error ? error.message : String(error);
-        if (message !== "Login cancelled") {
+        // Escape aborts the sign-in; each provider words that error its own way.
+        if (!dialog.signal.aborted && message !== "Login cancelled") {
           ctx.ui.notify(`Failed to connect ${providerName}: ${message}`, "error");
         }
         finish(false);
@@ -224,11 +226,11 @@ export async function runApiKeySetup(
 /**
  * Attempt to activate the registered default model for `authProviderId`.
  * Returns `true` on success, `false` if no default is registered, the default
- * isn't currently available in `getAvailable()`, or `api.setModel` fails (in
+ * isn't currently available in `getAvailable()`, or `setModel` fails (in
  * which case the caller should fall through to the model picker).
  */
 async function activateDefaultModel(
-  api: ExtensionAPI,
+  setModel: SetModel,
   ctx: ExtensionContext,
   authProviderId: string,
 ): Promise<boolean> {
@@ -247,7 +249,7 @@ async function activateDefaultModel(
     return false;
   }
 
-  const ok = await api.setModel(match);
+  const ok = await setModel(match);
   if (!ok) {
     return false;
   }
@@ -257,7 +259,7 @@ async function activateDefaultModel(
 }
 
 async function selectModel(
-  api: ExtensionAPI,
+  setModel: SetModel,
   ctx: ExtensionContext,
   preferredProvider?: string,
 ): Promise<boolean> {
@@ -278,7 +280,7 @@ async function selectModel(
     return false;
   }
 
-  const ok = await api.setModel(model);
+  const ok = await setModel(model);
   if (!ok) {
     ctx.ui.notify("Unable to activate the selected model.", "error");
     return false;
@@ -291,18 +293,28 @@ async function selectModel(
 export async function runOpenCandleSetup(
   api: ExtensionAPI,
   ctx: ExtensionContext,
-  { mode }: { mode: SetupMode } = { mode: "startup" },
+  { mode, saveDefaultModel }: Parameters<SessionSetupRunner>[2] = { mode: "startup" },
   modelRuntime?: ModelRuntime,
 ): Promise<SetupResult> {
   const exitSetup = (): SetupResult => {
-    if (mode === "manual") return "cancelled";
+    if (mode === "manual") {
+      ctx.ui.notify("Setup cancelled.", "info");
+      return "cancelled";
+    }
     ctx.ui.notify("OpenCandle needs an AI model before chat can start.", "warning");
     ctx.shutdown();
     return "shutdown";
   };
+  // Without a saved default, the next chat could start on another connected provider.
+  const setModel: SetModel = async (model) => {
+    const ok = await api.setModel(model);
+    if (ok) saveDefaultModel?.(model);
+    return ok;
+  };
   // The provider's default model avoids the picker entirely when it is available.
   const chooseModel = async (providerId: string): Promise<boolean> =>
-    (await activateDefaultModel(api, ctx, providerId)) || selectModel(api, ctx, providerId);
+    (await activateDefaultModel(setModel, ctx, providerId)) ||
+    selectModel(setModel, ctx, providerId);
 
   while (true) {
     const requirement = getLlmSetupRequirement(ctx);
@@ -312,7 +324,7 @@ export async function runOpenCandleSetup(
     }
 
     if (requirement === "select_model") {
-      const selected = await selectModel(api, ctx);
+      const selected = await selectModel(setModel, ctx);
       if (selected) {
         return "ready";
       }

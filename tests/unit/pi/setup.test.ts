@@ -381,8 +381,39 @@ describe("OpenCandle setup", () => {
     });
   });
 
+  it("treats Escape during a browser sign-in as cancelling, not as a failure", async () => {
+    initTheme();
+    const { modelRuntime, modelRegistry } = await createTestModelRuntime();
+    vi.spyOn(modelRuntime, "login").mockImplementation(
+      (_provider, _type, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(new Error("This operation was aborted")));
+        }),
+    );
+    const ui = createUi({
+      custom: (factory: any) =>
+        new Promise((resolve) => {
+          factory({ requestRender: vi.fn() }, {}, {}, resolve).handleInput("\u001b");
+        }),
+    });
+    ui.select
+      .mockResolvedValueOnce("Sign in with browser")
+      .mockResolvedValueOnce("Anthropic")
+      .mockResolvedValueOnce("Exit setup");
+
+    await runOpenCandleSetup(
+      { setModel: vi.fn() } as any,
+      { hasUI: true, ui, modelRegistry, model: undefined, shutdown: vi.fn() } as any,
+      { mode: "manual" },
+      modelRuntime,
+    );
+
+    expect(ui.select).toHaveBeenCalledTimes(3);
+    expect(ui.notify).not.toHaveBeenCalledWith(expect.anything(), "error");
+  });
+
   describe("/setup with a working model", () => {
-    async function reconfigure(ui: ReturnType<typeof createUi>) {
+    async function reconfigure(ui: ReturnType<typeof createUi>, saveDefaultModel = vi.fn()) {
       const { credentials, modelRuntime, modelRegistry } = await createTestModelRuntime({
         google: { type: "api_key", key: "old-key" },
       });
@@ -393,7 +424,7 @@ describe("OpenCandle setup", () => {
       const result = await runOpenCandleSetup(
         { setModel } as any,
         { hasUI: true, ui, modelRegistry, model, shutdown } as any,
-        { mode: "manual" },
+        { mode: "manual", saveDefaultModel },
         modelRuntime,
       );
       return { result, credentials, setModel, shutdown };
@@ -404,11 +435,14 @@ describe("OpenCandle setup", () => {
       ui.select.mockResolvedValueOnce("Paste API key").mockResolvedValueOnce("Anthropic API");
       ui.input.mockResolvedValueOnce("sk-ant-new");
 
-      const { result, credentials, setModel } = await reconfigure(ui);
+      const saveDefaultModel = vi.fn();
+      const { result, credentials, setModel } = await reconfigure(ui, saveDefaultModel);
 
       expect(result).toBe("ready");
       expect(await credentials.read("anthropic")).toEqual({ type: "api_key", key: "sk-ant-new" });
       expect(setModel.mock.calls[0]?.[0].provider).toBe("anthropic");
+      // New chats start on it too.
+      expect(saveDefaultModel).toHaveBeenCalledWith(setModel.mock.calls[0]?.[0]);
     });
 
     it("reports cancelled, not complete, when the user exits without changes", async () => {
@@ -418,6 +452,7 @@ describe("OpenCandle setup", () => {
       const { result, setModel, shutdown } = await reconfigure(ui);
 
       expect(result).toBe("cancelled");
+      expect(ui.notify).toHaveBeenCalledWith("Setup cancelled.", "info");
       expect(setModel).not.toHaveBeenCalled();
       expect(shutdown).not.toHaveBeenCalled();
     });
