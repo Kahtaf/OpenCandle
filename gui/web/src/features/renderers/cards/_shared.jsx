@@ -14,7 +14,7 @@ export const MarketChart = lazy(() =>
 
 export function ToolCard({ children }) {
   return (
-    <div className="grid max-w-[760px] gap-3 rounded-lg border border-border bg-card p-4">
+    <div className="grid max-w-[760px] grid-cols-1 gap-3 rounded-lg border border-border bg-card p-4">
       {children}
     </div>
   );
