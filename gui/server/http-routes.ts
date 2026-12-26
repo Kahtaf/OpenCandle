@@ -179,11 +179,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       }
       let created: Awaited<ReturnType<SessionActionsController["handleNewSession"]>>;
       try {
-        const currentSessionId = options.getSessionManager().getSessionId();
-        created = await options.sessionActionsController.handleNewSession({
-          allowDetached: true,
-          currentRunAdmitted: activeGuiRuns.has(currentSessionId),
-        });
+        created = await options.sessionActionsController.handleNewSession({ allowDetached: true });
       } catch (error) {
         if (error instanceof SessionBusyError) {
           writeJson(res, { error: error.message, code: error.code }, 409);
@@ -450,7 +446,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowLocalCoordinatorRequest(req, res, options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, body)) return;
-      if (!(await waitForModelChanges(res, options, String(body.sessionId)))) return;
+      if (!(await waitForSessionChanges(res, options, String(body.sessionId)))) return;
       const sessionManager = await resolveSessionManagerById(options, String(body.sessionId));
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -541,7 +537,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowTrustedGuiRequest(req, res, "Chat run API", options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, { ...body, sessionId: runSessionId }, false)) return;
-      if (!(await waitForModelChanges(res, options, runSessionId))) return;
+      if (!(await waitForSessionChanges(res, options, runSessionId))) return;
       const sessionManager = await resolveSessionManagerById(options, runSessionId);
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -1529,17 +1525,21 @@ async function handleTrustedPreferencesMutation(
  * A message sent while the chat's model or reasoning change is still queued
  * (issue #386) waits for it, and the chat is opened only after, so the run
  * reads the picked model. When that change failed the message is not sent:
- * answers 409 and returns false, and the browser keeps the text.
+ * answers 409 and returns false, and the browser keeps the text. A replacement
+ * of the server's current session is waited for the same way.
  */
-async function waitForModelChanges(
+async function waitForSessionChanges(
   res: ServerResponse,
   options: GuiHttpRouteOptions,
   sessionId: string,
 ): Promise<boolean> {
   const outcome = await options.modelSetupController.waitForStoredChanges?.(sessionId);
-  if (!outcome?.failure) return true;
-  writeJson(res, { error: outcome.failure, code: "model_change_failed" }, 409);
-  return false;
+  if (outcome?.failure) {
+    writeJson(res, { error: outcome.failure, code: "model_change_failed" }, 409);
+    return false;
+  }
+  await options.sessionActionsController.waitForSessionReplacement?.();
+  return true;
 }
 
 function optionalSessionId(body: Record<string, unknown>): string | undefined {

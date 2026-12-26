@@ -39,6 +39,12 @@ export interface SessionActionsController {
   handleNewSession(options?: NewSessionOptions): Promise<NewSessionResult | undefined>;
   handleRenameSession(path: string, name: string): Promise<void>;
   handleDeleteSession(client: SessionActionClient, path: string): Promise<void>;
+  /**
+   * Resolves once no replacement of the current session is under way. A chat
+   * run waits for it before it looks its session up: a run admitted halfway
+   * would start on an AgentSession that is being disposed.
+   */
+  waitForSessionReplacement?(): Promise<void>;
 }
 
 export interface SessionActionsControllerOptions {
@@ -65,11 +71,6 @@ export interface NewSessionOptions {
    * id back to the browser (the HTTP route) opt in.
    */
   allowDetached?: boolean;
-  /**
-   * A run for the current session is already admitted but may still be in
-   * setup (prompt dispatch, writer lock) before the session itself looks busy.
-   */
-  currentRunAdmitted?: boolean;
 }
 
 export interface NewSessionResult {
@@ -116,10 +117,34 @@ export function createSessionActionsController({
     if (role !== "writer") throw new Error("Read-only follower mode");
   }
 
+  // The server alone replaces its current session, one replacement at a time.
+  // New chat and delete can arrive together (a browser that deletes its open
+  // chat also goes home, which asks for a fresh one), and from several tabs.
+  let replacements: Promise<unknown> = Promise.resolve();
+  function serializeReplacement<T>(task: () => Promise<T>): Promise<T> {
+    const result = replacements.then(task);
+    replacements = result.catch(() => undefined);
+    return result;
+  }
+
+  async function waitForSessionReplacement(): Promise<void> {
+    let seen: Promise<unknown>;
+    do {
+      seen = replacements;
+      await seen;
+    } while (seen !== replacements);
+  }
+
   function isCurrentSessionBusy(): boolean {
     const session = getSession();
     const activeRun = getSessionCancellationState(session)?.current;
-    return Boolean(activeRun || session.isStreaming || session.pendingMessageCount > 0);
+    return Boolean(
+      activeRun ||
+        session.isStreaming ||
+        session.pendingMessageCount > 0 ||
+        // Admitted, but still in setup before the session itself looks busy.
+        hasActiveRun(getSessionManager().getSessionId()),
+    );
   }
 
   function assertCurrentSessionIdle(): void {
@@ -168,15 +193,25 @@ export function createSessionActionsController({
 
   async function handleNewSession(options: NewSessionOptions = {}): Promise<NewSessionResult> {
     ensureWriter();
-    if (options.currentRunAdmitted || isCurrentSessionBusy()) {
-      // Replacing the runtime session would tear down the run in flight.
-      // Leave it running and give the new chat its own session.
-      if (!options.allowDetached || !detachedSessions) throw new SessionBusyError();
-      return { detachedSessionManager: detachedSessions.create(cwd, sessionDir) };
-    }
+    return serializeReplacement(async () => {
+      if (isCurrentSessionBusy()) {
+        // Replacing the runtime session would tear down the run in flight.
+        // Leave it running and give the new chat its own session.
+        if (!options.allowDetached || !detachedSessions) throw new SessionBusyError();
+        return { detachedSessionManager: detachedSessions.create(cwd, sessionDir) };
+      }
+      // An unsent chat may still be open in another tab, whose first message
+      // must find it.
+      const outgoing = getSessionManager();
+      await replaceCurrentSession();
+      detachedSessions?.retain(outgoing);
+      return {};
+    });
+  }
+
+  async function replaceCurrentSession(): Promise<void> {
     const result = await runtime.newSession();
     if (result.cancelled) throw new Error("Session switch cancelled");
-    return {};
   }
 
   async function handleRenameSession(path: string, name: string): Promise<void> {
@@ -193,6 +228,11 @@ export function createSessionActionsController({
 
   async function handleDeleteSession(client: SessionActionClient, path: string): Promise<void> {
     ensureWriter();
+    await serializeReplacement(() => deleteSession(client, path));
+    broadcastSessions();
+  }
+
+  async function deleteSession(client: SessionActionClient, path: string): Promise<void> {
     const deletingCurrent = getSessionManager().getSessionFile() === path;
     if (deletingCurrent) assertCurrentSessionIdle();
     // Unlinking a file its writer still appends to would recreate it without
@@ -207,13 +247,13 @@ export function createSessionActionsController({
           "This chat is open in another OpenCandle window. Close it there, then delete it.",
         );
       }
+      detachedSessions?.forget(sessionId);
     });
     if (deletingCurrent) {
-      await handleNewSession();
+      await replaceCurrentSession();
       sendBoot(client);
       broadcastState();
     }
-    broadcastSessions();
   }
 
   return {
@@ -222,6 +262,7 @@ export function createSessionActionsController({
     handleNewSession,
     handleRenameSession,
     handleDeleteSession,
+    waitForSessionReplacement,
   };
 
   async function runCoordinatedSessionAction(
