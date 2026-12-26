@@ -379,6 +379,59 @@ describe("hosted browser archive", () => {
     expect(JSON.parse(files.get("checkpoint-v1.json") || "null").bootstrap).toBeUndefined();
   });
 
+  it("keeps both chats when two stored files carry the same id", async () => {
+    const archive = createHostedArchive({
+      sessions: [session],
+      stateBytes: sqlite,
+      currentSessionId: "session-1",
+    });
+    const named = {
+      filename: session.filename,
+      content: `${session.content}${JSON.stringify({
+        type: "session_info",
+        id: "entry-2",
+        parentId: "entry-1",
+        timestamp: "2026-07-31T12:00:02.000Z",
+        name: "Apple outlook",
+      })}\n`,
+      actionStore: JSON.stringify({ acceptedActionIds: ["action-1"], pendingActionIds: [] }),
+    };
+    archive.sessions.push(named);
+    const files = new Map([["checkpoint-v1.json", JSON.stringify(archive)]]);
+    const open = () =>
+      createBrowserDataStore({
+        getRoot: async () => createMemoryDirectory(files),
+      }).readRuntimeSnapshot();
+
+    const snapshot = await open();
+
+    expect(snapshot).toMatchObject({ currentSessionId: "session-1", stateBytes: sqlite });
+    const [original, copy] = snapshot.sessions;
+    expect(original).toEqual(session);
+    expect(copy.filename).not.toBe(session.filename);
+    expect(copy.actionStore).toBe(named.actionStore);
+    const [header, ...entries] = copy.content
+      .trim()
+      .split("\n")
+      .map((line: string) => JSON.parse(line));
+    expect(header).toMatchObject({ type: "session", version: 3, cwd: "/workspace" });
+    expect(header.id).not.toBe("session-1");
+    expect(entries.slice(0, 2)).toEqual(
+      named.content
+        .trim()
+        .split("\n")
+        .slice(1)
+        .map((line) => JSON.parse(line)),
+    );
+    expect(entries.at(-1)).toMatchObject({
+      type: "session_info",
+      parentId: "entry-2",
+      name: "Recovered copy: Apple outlook",
+    });
+    // The repair is saved, so the copy keeps its new id on the next start.
+    expect(await open()).toEqual(snapshot);
+  });
+
   it("serializes archive reads and writes across concurrent GUI checkpoints", async () => {
     let content = JSON.stringify(
       createHostedArchive({
