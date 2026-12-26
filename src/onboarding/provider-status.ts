@@ -190,8 +190,10 @@ async function probeExternalTool(
     });
     const output = redactSensitiveOutput(`${result.stderr}\n${result.stdout}`.trim());
 
+    const message = describeFailure(provider.binary, output);
+
     if (mode === "install") {
-      return result.code === 0 ? status("installed") : status("error", output);
+      return result.code === 0 ? status("installed") : status("error", message);
     }
     if (result.code === 0) {
       const session = classifySessionEnvelope(
@@ -200,11 +202,17 @@ async function probeExternalTool(
       );
       return status(session.state, session.message);
     }
-    return status(classifySessionFailure(output), output);
+    return status(classifySessionFailure(output), message);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return status("missing");
     return status("error", redactSensitiveOutput(err instanceof Error ? err.message : String(err)));
   }
+}
+
+/** A crashed Python CLI prints its whole call stack; only the last line says what went wrong. */
+function describeFailure(binary: string, output: string): string {
+  if (!output.includes("Traceback (most recent call last)")) return output;
+  return `${binary} crashed: ${output.trimEnd().split("\n").at(-1)}`;
 }
 
 async function probePublicHttp(
