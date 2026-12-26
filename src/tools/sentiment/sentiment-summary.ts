@@ -13,6 +13,7 @@ import { RedditAdapter } from "../../sentiment/adapters/reddit.js";
 import { TwitterAdapter } from "../../sentiment/adapters/twitter.js";
 import { WebAdapter } from "../../sentiment/adapters/web.js";
 import { getSentimentPipeline } from "../../sentiment/index.js";
+import { labelForScore } from "../../sentiment/insights.js";
 import type { SentimentSource, SentinelRecord } from "../../sentiment/types.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { AskUserHandler } from "../../types/index.js";
@@ -29,14 +30,6 @@ const params = Type.Object({
 });
 
 type ToolTextContent = { type: string; text?: string };
-type SetupAwareExecute<TParams, TDetails> = (
-  toolCallId: string,
-  params: TParams,
-  signal?: AbortSignal,
-  onUpdate?: undefined,
-  ctx?: ExtensionContext,
-) => Promise<{ content: ToolTextContent[]; details: TDetails }>;
-
 interface SentimentSummaryToolOptions {
   askUserHandler?: AskUserHandler;
 }
@@ -68,30 +61,24 @@ export function createSentimentSummaryTool(
       const webAdapter = new WebAdapter();
       const finnhubAdapter = new FinnhubAdapter();
 
-      // Determine if Finnhub should be included (key configured + ticker in
-      // query). `candidateTickers` is extracted unconditionally so we can tell
-      // a "no finnhub-mappable ticker in the query" case apart from a "query
-      // has tickers but user has no Finnhub key" case — the latter warrants a
+      // `candidateTickers` is extracted unconditionally so we can tell a "no
+      // finnhub-mappable ticker in the query" case apart from a "query has
+      // tickers but user has no Finnhub key" case — the latter warrants a
       // soft-degraded tag so the LLM surfaces it in the Data gaps section.
       const candidateTickers = extractTickersFromQuery(args.query);
-      const finnhubTickers = config.finnhubApiKey ? candidateTickers : [];
-      const includeFinnhub = finnhubTickers.length > 0 && Boolean(config.finnhubApiKey);
       const finnhubSoftDegraded = candidateTickers.length > 0 && !hasCredential("finnhub");
 
-      const fetchFinnhub = async (): Promise<
-        import("../../providers/finnhub.js").FinnhubArticle[]
-      > => {
-        if (!includeFinnhub) return [];
+      const fetchFinnhub = async () => {
         const finnhubApiKey = config.finnhubApiKey;
         if (!finnhubApiKey) return [];
         const { from, to } = finnhubDateRange(newsWindow);
         const arrays = await Promise.all(
-          finnhubTickers.map(async (sym) => {
-            const { value, stale } = await runWithStaleMetadata(() =>
+          candidateTickers.map(async (sym) => {
+            const { value, cache } = await runWithStaleMetadata(() =>
               getCompanyNews(sym, from, to, finnhubApiKey),
             );
-            if (stale) {
-              const cachedAt = new Date(stale.cachedAt).toISOString();
+            if (cache?.status === "stale") {
+              const cachedAt = new Date(cache.cachedAt).toISOString();
               warnings.push(`Finnhub: stale ${sym} data (cached at ${cachedAt})`);
             }
             return value;
@@ -107,11 +94,7 @@ export function createSentimentSummaryTool(
         const twitterTool = createTwitterSentimentTool({
           askUserHandler: options.askUserHandler,
         });
-        const executeTwitter = twitterTool.execute as unknown as SetupAwareExecute<
-          { query: string; limit: number; hours: number },
-          NonNullable<Awaited<ReturnType<typeof twitterTool.execute>>["details"]> | null
-        >;
-        const twitterResult = await executeTwitter(
+        const twitterResult = await twitterTool.execute(
           "summary-twitter",
           { query: args.query, limit: 50, hours },
           signal,
@@ -132,11 +115,7 @@ export function createSentimentSummaryTool(
         const redditTool = createRedditSentimentTool({
           askUserHandler: options.askUserHandler,
         });
-        const executeReddit = redditTool.execute as unknown as SetupAwareExecute<
-          { query: string; subreddits: string[] },
-          NonNullable<Awaited<ReturnType<typeof redditTool.execute>>["details"]> | null
-        >;
-        const redditResult = await executeReddit(
+        const redditResult = await redditTool.execute(
           "summary-reddit",
           {
             query: args.query,
@@ -166,11 +145,9 @@ export function createSentimentSummaryTool(
 
       const [webResult, finnhubResult] = await Promise.allSettled([
         searchWeb(args.query, { freshness: newsWindow, limit: 10, category: "news" }),
-        // Finnhub — only when includeFinnhub; otherwise resolves to []
         fetchFinnhub(),
       ]);
 
-      // Process Web
       if (webResult.status === "fulfilled" && webResult.value.status === "ok") {
         const records = webAdapter.mapToRecords(webResult.value.data, args.query);
         allRecords.push(...records);
@@ -187,17 +164,10 @@ export function createSentimentSummaryTool(
         warnings.push(`Web: ${reason}`);
       }
 
-      // Process Finnhub (only when included — otherwise resolves to empty array anyway)
-      if (includeFinnhub) {
-        if (finnhubResult.status === "fulfilled") {
-          const articles = finnhubResult.value;
-          if (articles.length > 0) {
-            const records = finnhubAdapter.mapToRecords(articles, args.query);
-            allRecords.push(...records);
-          }
-        } else {
-          warnings.push(`Finnhub: ${finnhubResult.reason?.message ?? "unknown error"}`);
-        }
+      if (finnhubResult.status === "fulfilled") {
+        allRecords.push(...finnhubAdapter.mapToRecords(finnhubResult.value, args.query));
+      } else {
+        warnings.push(`Finnhub: ${finnhubResult.reason?.message ?? "unknown error"}`);
       }
 
       const softDegradedPrefix = finnhubSoftDegraded
@@ -222,7 +192,6 @@ export function createSentimentSummaryTool(
 
       const summaryWarnings = warnings.map(stripOpenCandleControlLines);
 
-      // Score and index through pipeline
       const pipeline = getSentimentPipeline();
       const result = await pipeline.processRecords(allRecords, args.query);
       const insight =
@@ -255,7 +224,7 @@ export function createSentimentSummaryTool(
       let totalCount = 0;
       for (const [source, stats] of Object.entries(bySource)) {
         const avg = stats.count > 0 ? stats.total / stats.count : 0;
-        const label = sentimentLabel(avg);
+        const label = labelForScore(avg);
         const sourceName =
           source === "web" ? "Web/News" : source.charAt(0).toUpperCase() + source.slice(1);
         lines.push(
@@ -268,7 +237,7 @@ export function createSentimentSummaryTool(
       const aggregate = totalCount > 0 ? totalScore / totalCount : 0;
       lines.push("");
       lines.push(
-        `**Aggregate:** ${aggregate >= 0 ? "+" : ""}${aggregate.toFixed(2)} (${sentimentLabel(aggregate)})`,
+        `**Aggregate:** ${aggregate >= 0 ? "+" : ""}${aggregate.toFixed(2)} (${labelForScore(aggregate)})`,
       );
 
       if (insight) {
@@ -291,16 +260,11 @@ export function createSentimentSummaryTool(
         "Source-coverage risk: sentiment can be noisy and missing sources can skew the signal; treat this as supporting evidence, not a standalone buy/sell input.",
       );
 
-      // Divergence
-      if (result.divergence?.detected) {
-        lines.push("");
-        lines.push(result.divergence.message);
-      } else if (result.divergence && !result.divergence.detected) {
+      if (result.divergence) {
         lines.push("");
         lines.push(result.divergence.message);
       }
 
-      // Trend
       if (result.trend && result.trend.length > 0) {
         const t = result.trend[0];
         lines.push("");
@@ -343,14 +307,6 @@ async function buildPriceContext(
   } catch {
     return null;
   }
-}
-
-function sentimentLabel(score: number): string {
-  if (score > 0.3) return "Bullish";
-  if (score < -0.3) return "Bearish";
-  if (score > 0) return "Leaning Bullish";
-  if (score < 0) return "Leaning Bearish";
-  return "Neutral";
 }
 
 function toolText(content: ToolTextContent[]): string {

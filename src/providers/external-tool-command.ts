@@ -56,17 +56,14 @@ export async function runExternalToolCommand(
   options: ExternalToolCommandOptions = {},
 ): Promise<ExternalToolCommandResult> {
   const uvToolBinDirs = await resolveUvToolBinDirs(options);
-  const candidates = [
+  const candidates = new Set([
     ...getExternalToolCommandCandidates(command),
     ...uvToolBinDirs.flatMap((dir) =>
       commandNames(command, process.platform).map((executable) => join(dir, executable)),
     ),
-  ].filter((candidate, index, all) => all.indexOf(candidate) === index);
-  const existingCandidates = candidates.filter(
-    (candidate) => candidate === command || existsSync(candidate),
-  );
+  ]);
   return runCandidate(
-    existingCandidates.length > 0 ? existingCandidates : [command],
+    [...candidates].filter((candidate) => candidate === command || existsSync(candidate)),
     args,
     options,
   );

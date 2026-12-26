@@ -1,8 +1,8 @@
 import {
   classifyMarketStatus,
-  KNOWN_US_MARKET_HOLIDAYS,
   lastTradingDay,
   localDateTimeParts,
+  marketHolidayName,
 } from "../../src/infra/market-calendar.js";
 import type { ParsedTag } from "../../src/onboarding/tool-tags.js";
 import { parseToolTag } from "../../src/onboarding/tool-tags.js";
@@ -229,7 +229,7 @@ export function buildMarketStatusEvidence(input: MarketStatusInput): PlanningEvi
   const now = input.now ?? new Date();
   const local = localDateTimeParts(now, timezone);
   const temporalReferences = temporalReferencesFor(input.text);
-  const holidayName = KNOWN_US_MARKET_HOLIDAYS[local.date];
+  const holidayName = marketHolidayName(local.date);
   const isWeekend = local.weekday === "Sat" || local.weekday === "Sun";
   const isMarketHoliday = holidayName !== undefined;
   const marketStatus = classifyMarketStatus(local, isWeekend, isMarketHoliday, temporalReferences);

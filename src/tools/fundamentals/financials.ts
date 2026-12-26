@@ -83,9 +83,8 @@ export const financialsTool: AgentTool<
     const lseEligible = !!config.lseApiKey && !isOverSoftThreshold();
     if (!lseEligible) return runAlphaVantageOnly();
 
-    const lseEntry = {
-      provider: "lse",
-      fn: async () => {
+    const loadLse = () =>
+      wrapProvider("lse", async () => {
         try {
           const statements = await getLseFinancials(symbol);
           if (statements.length === 0) throw new Error("no financial statements returned");
@@ -96,11 +95,10 @@ export const financialsTool: AgentTool<
           }
           throw error;
         }
-      },
-    };
+      });
 
     if (!config.alphaVantageApiKey) {
-      const result = await wrapProvider(lseEntry.provider, lseEntry.fn);
+      const result = await loadLse();
       if (result.status === "ok") return renderResult(result, "London Strategic Edge");
       return runAlphaVantageOnly();
     }
@@ -108,7 +106,7 @@ export const financialsTool: AgentTool<
     return withCredentialCheck("alpha_vantage", async () => {
       const apiKey = config.alphaVantageApiKey;
       if (!apiKey) throw new Error("Alpha Vantage credential is missing.");
-      const lseResult = await wrapProvider(lseEntry.provider, lseEntry.fn);
+      const lseResult = await loadLse();
       if (lseResult.status === "ok" && !lseResult.stale) {
         return renderResult(lseResult, "London Strategic Edge");
       }

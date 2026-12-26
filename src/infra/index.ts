@@ -3,9 +3,7 @@ export { type HttpClientOptions, HttpError, httpGet } from "./http-client.js";
 export {
   ensureOpenCandleHomeDir,
   ensureParentDir,
-  getBrowserProfileDir,
   getConfigPath,
-  getLogsDir,
   getOnboardingPath,
   getOpenCandleHomeDir,
   getStateDbPath,

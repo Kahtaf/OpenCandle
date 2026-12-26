@@ -41,27 +41,13 @@ export function registerAskUserTool(pi: ExtensionAPI, askUserHandler?: AskUserHa
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const { question, question_type: questionType } = params;
 
-      // Preserve the pre-refactor error message for the specific misuse case
-      // where the model asks a select question with no options — this is a
-      // model/caller bug, not a cancellation.
+      // A select question with no options is a model/caller bug, not a cancellation.
       if (questionType === "select" && (!params.options || params.options.length === 0)) {
         return {
           content: [
             {
               type: "text",
               text: "Error: No options provided for select question. Provide options or use text type instead.",
-            },
-          ],
-          details: { question, questionType, answer: null, cancelled: true } as AskUserDetails,
-        };
-      }
-
-      if (!ctx && !askUserHandler) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: "UI not available (non-interactive mode). Proceed with your best judgment and clearly disclose your assumption.",
             },
           ],
           details: { question, questionType, answer: null, cancelled: true } as AskUserDetails,

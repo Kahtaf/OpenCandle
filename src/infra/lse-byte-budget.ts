@@ -4,7 +4,6 @@ import { getConfig } from "../config.js";
 import { ensureParentDir, resolveOpenCandlePath } from "./opencandle-paths.js";
 
 export const LSE_WEEKLY_BYTE_CAP = 13_421_772_800;
-export const LSE_SOFT_BYTE_THRESHOLD = 10_737_418_240;
 
 export interface LseByteBudgetUsage {
   weekStart: string;
@@ -28,11 +27,10 @@ function currentWeek(): string {
 }
 
 function budgetPath(): string {
-  // The obsolete monthly meter is deliberately not read or migrated.
   return resolveOpenCandlePath("lse-v3-usage.json");
 }
 
-function readUsage(): LseByteBudgetUsage {
+export function getUsage(): LseByteBudgetUsage {
   const weekStart = currentWeek();
   const empty = { weekStart, bytesUsed: 0, allowanceBytes: LSE_WEEKLY_BYTE_CAP };
   if (!existsSync(budgetPath())) return empty;
@@ -78,16 +76,12 @@ function writeUsage(usage: LseByteBudgetUsage): void {
 
 export function recordBytes(n: number): void {
   if (!Number.isFinite(n) || n < 0) return;
-  const usage = readUsage();
+  const usage = getUsage();
   writeUsage({ ...usage, bytesUsed: usage.bytesUsed + n });
 }
 
-export function getUsage(): LseByteBudgetUsage {
-  return readUsage();
-}
-
 export function isOverSoftThreshold(): boolean {
-  const usage = readUsage();
+  const usage = getUsage();
   // An expired refusal must permit a fresh server usage probe, even if the
   // previous snapshot was over the soft threshold.
   if (usage.blockedUntil !== undefined) return usage.blockedUntil > Date.now();
@@ -95,7 +89,7 @@ export function isOverSoftThreshold(): boolean {
 }
 
 export function markExhausted(reason = "allowance-exhausted", retryAfterSeconds?: number): void {
-  const usage = readUsage();
+  const usage = getUsage();
   const reset = new Date();
   reset.setUTCHours(24, 0, 0, 0);
   if (reason === "allowance-exhausted") {
@@ -116,7 +110,7 @@ export function syncLseUsage(
   weekly: { allowance_bytes: number; used_bytes: number },
   rows: { per_day: number; used_today: number; resets_in_seconds: number },
 ): void {
-  const usage = readUsage();
+  const usage = getUsage();
   writeUsage({
     weekStart: usage.weekStart,
     bytesUsed: weekly.used_bytes,

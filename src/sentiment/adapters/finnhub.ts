@@ -27,17 +27,7 @@ export class FinnhubAdapter {
         shares: null,
         views: null,
       },
-      sentiment: {
-        score: 0,
-        confidence: 0,
-        method: "keyword" as const,
-        tickers: article.related
-          ? article.related
-              .split(",")
-              .map((t) => t.trim())
-              .filter(Boolean)
-          : [],
-      },
+      sentiment: { score: 0, confidence: 0, method: "keyword" as const, tickers: [] },
       metadata: { category: article.category },
     }));
   }

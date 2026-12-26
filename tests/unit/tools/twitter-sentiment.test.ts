@@ -270,6 +270,26 @@ describe("get_twitter_sentiment tool", () => {
     expect(secondText).toContain("You previously asked not to be reminded");
   });
 
+  it("does not save an answer given after the run was stopped", async () => {
+    const { wrapProvider } = await import("../../../src/providers/wrap-provider.js");
+    vi.mocked(wrapProvider).mockResolvedValue({
+      status: "unavailable",
+      reason: "twitter-cli is not installed. Install it with: uv tool install twitter-cli",
+      provider: "twitter",
+    });
+    const run = new AbortController();
+    const tool = createTwitterSentimentTool({
+      askUserHandler: vi.fn(async () => {
+        run.abort();
+        return { answer: "Always skip X/Twitter", cancelled: false };
+      }),
+    });
+
+    await tool.execute("call-stopped", { query: "AAPL" }, run.signal);
+
+    expect(loadOnboardingState().providers.twitter?.status).not.toBe("never_ask");
+  });
+
   it("keeps another provider's choice saved while its own prompt was open", async () => {
     const { wrapProvider } = await import("../../../src/providers/wrap-provider.js");
     vi.mocked(wrapProvider).mockResolvedValue({

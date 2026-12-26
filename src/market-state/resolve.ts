@@ -3,7 +3,6 @@ import { httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
 import { wrapProvider } from "../providers/wrap-provider.js";
 import { getQuote } from "../providers/yahoo-finance.js";
-import type { StockQuote } from "../types/market.js";
 import type { InstrumentInput } from "./service.js";
 
 export interface InstrumentCandidate {
@@ -72,10 +71,6 @@ export async function resolveYahooInstrument(symbol: string): Promise<Instrument
   }
 
   const quote = result.data;
-  if (isZeroFilledQuote(quote)) {
-    throw new Error(`Could not resolve ${normalized}: Yahoo returned no valid market data.`);
-  }
-
   return {
     symbol: quote.symbol?.toUpperCase() ?? normalized,
     assetType: inferAssetType(quote.symbol ?? normalized),
@@ -89,10 +84,6 @@ export async function resolveYahooInstrument(symbol: string): Promise<Instrument
       timestamp: quote.timestamp,
     },
   };
-}
-
-export function isZeroFilledQuote(quote: StockQuote): boolean {
-  return quote.price === 0 && quote.volume === 0 && quote.week52High === 0 && quote.week52Low === 0;
 }
 
 function inferAssetType(symbol: string): string {

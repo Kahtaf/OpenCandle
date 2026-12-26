@@ -40,8 +40,6 @@ describe("FearGreedCard", () => {
     value: 22,
     label: "Extreme Fear",
     previousClose: 25,
-    weekAgo: null,
-    monthAgo: null,
   };
 
   it("draws the gauge for a model-run result", () => {

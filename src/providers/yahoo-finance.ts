@@ -268,10 +268,6 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       timestamp: Date.now(),
       asOf: yahooMarketTimeToIso(meta.regularMarketTime),
       ...yahooExchangeSession(meta),
-      currency:
-        typeof meta.currency === "string" && meta.currency.trim() !== ""
-          ? meta.currency.trim().toUpperCase()
-          : null,
       ...(typeof meta.instrumentType === "string" && meta.instrumentType !== ""
         ? { instrumentType: meta.instrumentType }
         : {}),
@@ -426,7 +422,7 @@ async function enrichQuoteFromYahooQuote(
       extendedPrice: extended.price,
       extendedChange: extended.change,
       extendedChangePercent: extended.changePercent,
-      extendedAsOf: toIsoString(extended.time),
+      extendedAsOf: yahooMarketTimeToIso(extended.time),
     };
   } catch {
     return chartQuote;
@@ -475,60 +471,31 @@ function postMarketFields(quote: YahooFinance2Quote) {
   };
 }
 
-function toIsoString(value: Date | string | number | undefined): string | undefined {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
-  const timestamp = typeof value === "number" ? value : Date.parse(value ?? "");
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : undefined;
-}
-
 type YahooFundamentalsRow = {
   date?: Date | string | number;
   totalRevenue?: number;
-  annualTotalRevenue?: number;
   grossProfit?: number;
-  annualGrossProfit?: number;
   operatingIncome?: number;
-  annualOperatingIncome?: number;
   netIncome?: number;
-  annualNetIncome?: number;
   netIncomeCommonStockholders?: number;
-  annualNetIncomeCommonStockholders?: number;
   basicEPS?: number;
-  annualBasicEPS?: number;
   dilutedEPS?: number;
-  annualDilutedEPS?: number;
   totalAssets?: number;
-  annualTotalAssets?: number;
   totalLiabilitiesNetMinorityInterest?: number;
-  annualTotalLiabilitiesNetMinorityInterest?: number;
   totalLiabilities?: number;
-  annualTotalLiabilities?: number;
   stockholdersEquity?: number;
-  annualStockholdersEquity?: number;
   commonStockEquity?: number;
-  annualCommonStockEquity?: number;
   cashFlowFromContinuingOperatingActivities?: number;
-  annualCashFlowFromContinuingOperatingActivities?: number;
   operatingCashFlow?: number;
-  annualOperatingCashFlow?: number;
   freeCashFlow?: number;
-  annualFreeCashFlow?: number;
   capitalExpenditure?: number;
-  annualCapitalExpenditure?: number;
   capitalExpenditures?: number;
-  annualCapitalExpenditures?: number;
   totalDebt?: number;
-  annualTotalDebt?: number;
   cashAndCashEquivalents?: number;
-  annualCashAndCashEquivalents?: number;
   ordinarySharesNumber?: number;
-  annualOrdinarySharesNumber?: number;
   shareIssued?: number;
-  annualShareIssued?: number;
   dilutedAverageShares?: number;
-  annualDilutedAverageShares?: number;
   basicAverageShares?: number;
-  annualBasicAverageShares?: number;
 };
 
 export async function getYahooFinancials(symbol: string): Promise<FinancialStatement[]> {
@@ -596,21 +563,13 @@ function yahooFundamentalsRowToStatement(
   row: YahooFundamentalsRow,
   currency: string | null,
 ): FinancialStatement | null {
-  const fiscalDate = normalizeYahooDate(row.date);
+  const fiscalDate = yahooMarketTimeToIso(row.date)?.slice(0, 10);
   if (!fiscalDate) return null;
 
   const operatingCashFlowValue =
-    row.annualCashFlowFromContinuingOperatingActivities ??
-    row.cashFlowFromContinuingOperatingActivities ??
-    row.annualOperatingCashFlow ??
-    row.operatingCashFlow;
-  const capitalExpenditureValue =
-    row.annualCapitalExpenditure ??
-    row.capitalExpenditure ??
-    row.annualCapitalExpenditures ??
-    row.capitalExpenditures;
+    row.cashFlowFromContinuingOperatingActivities ?? row.operatingCashFlow;
+  const capitalExpenditureValue = row.capitalExpenditure ?? row.capitalExpenditures;
   const freeCashFlow =
-    row.annualFreeCashFlow ??
     row.freeCashFlow ??
     (operatingCashFlowValue != null && capitalExpenditureValue != null
       ? operatingCashFlowValue + capitalExpenditureValue
@@ -618,57 +577,25 @@ function yahooFundamentalsRowToStatement(
 
   return {
     fiscalDate,
-    revenue: row.annualTotalRevenue ?? row.totalRevenue ?? null,
-    grossProfit: row.annualGrossProfit ?? row.grossProfit ?? null,
-    operatingIncome: row.annualOperatingIncome ?? row.operatingIncome ?? null,
-    netIncome:
-      row.annualNetIncome ??
-      row.netIncome ??
-      row.annualNetIncomeCommonStockholders ??
-      row.netIncomeCommonStockholders ??
-      null,
-    eps: row.annualDilutedEPS ?? row.dilutedEPS ?? row.annualBasicEPS ?? row.basicEPS ?? null,
-    totalAssets: row.annualTotalAssets ?? row.totalAssets ?? null,
-    totalLiabilities:
-      row.annualTotalLiabilitiesNetMinorityInterest ??
-      row.totalLiabilitiesNetMinorityInterest ??
-      row.annualTotalLiabilities ??
-      row.totalLiabilities ??
-      null,
-    totalEquity:
-      row.annualStockholdersEquity ??
-      row.stockholdersEquity ??
-      row.annualCommonStockEquity ??
-      row.commonStockEquity ??
-      null,
+    revenue: row.totalRevenue ?? null,
+    grossProfit: row.grossProfit ?? null,
+    operatingIncome: row.operatingIncome ?? null,
+    netIncome: row.netIncome ?? row.netIncomeCommonStockholders ?? null,
+    eps: row.dilutedEPS ?? row.basicEPS ?? null,
+    totalAssets: row.totalAssets ?? null,
+    totalLiabilities: row.totalLiabilitiesNetMinorityInterest ?? row.totalLiabilities ?? null,
+    totalEquity: row.stockholdersEquity ?? row.commonStockEquity ?? null,
     operatingCashFlow: operatingCashFlowValue ?? null,
     freeCashFlow,
-    totalDebt: row.annualTotalDebt ?? row.totalDebt,
-    cashAndEquivalents: row.annualCashAndCashEquivalents ?? row.cashAndCashEquivalents,
+    totalDebt: row.totalDebt,
+    cashAndEquivalents: row.cashAndCashEquivalents,
     sharesOutstanding:
-      row.annualOrdinarySharesNumber ??
       row.ordinarySharesNumber ??
-      row.annualShareIssued ??
       row.shareIssued ??
-      row.annualDilutedAverageShares ??
       row.dilutedAverageShares ??
-      row.annualBasicAverageShares ??
       row.basicAverageShares,
     currency,
   };
-}
-
-function normalizeYahooDate(value: Date | string | number | undefined): string | null {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) return null;
-    const timestampMs = Math.abs(value) < 1_000_000_000_000 ? value * 1000 : value;
-    const date = new Date(timestampMs);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
-  }
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 }
 
 function isZeroResultQuote(quote: StockQuote): boolean {
@@ -960,21 +887,18 @@ async function fetchYahooQuoteSummaryWithCrumb(
   symbol: string,
   modules: string,
 ): Promise<YahooQuoteSummaryResponse> {
-  const encodedModules = encodeURIComponent(modules);
-  const { crumb, cookie } = await getYahooCrumb();
-  const url = `${QUOTE_SUMMARY_URL}/${encodeURIComponent(symbol)}?modules=${encodedModules}&crumb=${encodeURIComponent(crumb)}`;
+  const request = ({ crumb, cookie }: YahooCrumb) =>
+    httpGet<YahooQuoteSummaryResponse>(
+      `${QUOTE_SUMMARY_URL}/${encodeURIComponent(symbol)}?modules=${encodeURIComponent(modules)}&crumb=${encodeURIComponent(crumb)}`,
+      { headers: { "User-Agent": BROWSER_UA, Cookie: cookie } },
+    );
+  const crumb = await getYahooCrumb();
   try {
-    return await httpGet<YahooQuoteSummaryResponse>(url, {
-      headers: { "User-Agent": BROWSER_UA, Cookie: cookie },
-    });
+    return await request(crumb);
   } catch (error) {
     if (!isYahooAuthError(error)) throw error;
     clearCrumbCache();
-    const fresh = await getYahooCrumb();
-    const retryUrl = `${QUOTE_SUMMARY_URL}/${encodeURIComponent(symbol)}?modules=${encodedModules}&crumb=${encodeURIComponent(fresh.crumb)}`;
-    return httpGet<YahooQuoteSummaryResponse>(retryUrl, {
-      headers: { "User-Agent": BROWSER_UA, Cookie: fresh.cookie },
-    });
+    return request(await getYahooCrumb());
   }
 }
 
@@ -1027,7 +951,12 @@ export function clearCrumbCache(): void {
   cachedCrumb = null;
 }
 
-export async function getYahooCrumb(): Promise<{ crumb: string; cookie: string }> {
+interface YahooCrumb {
+  crumb: string;
+  cookie: string;
+}
+
+export async function getYahooCrumb(): Promise<YahooCrumb> {
   if (cachedCrumb && Date.now() < cachedCrumb.expiresAt) {
     return { crumb: cachedCrumb.crumb, cookie: cachedCrumb.cookie };
   }
@@ -1076,7 +1005,6 @@ interface YahooOptionsResponse {
     result: Array<{
       underlyingSymbol: string;
       expirationDates: number[];
-      strikes: number[];
       quote: Record<string, any>;
       options: Array<{
         expirationDate: number;
@@ -1096,16 +1024,16 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
   await rateLimiter.acquire("yahoo");
 
   const dateParam = expiration ? `&date=${expiration}` : "";
+  const request = ({ crumb, cookie }: YahooCrumb) =>
+    fetch(
+      `https://query1.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol)}?crumb=${encodeURIComponent(crumb)}${dateParam}`,
+      { headers: { "User-Agent": BROWSER_UA, Cookie: cookie }, signal: yahooRawFetchSignal() },
+    );
 
   let res: Response | null = null;
   let fetchError: unknown;
   try {
-    const { crumb, cookie } = await getYahooCrumb();
-    const url = `https://query1.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol)}?crumb=${encodeURIComponent(crumb)}${dateParam}`;
-    res = await fetch(url, {
-      headers: { "User-Agent": BROWSER_UA, Cookie: cookie },
-      signal: yahooRawFetchSignal(),
-    });
+    res = await request(await getYahooCrumb());
   } catch (error) {
     fetchError = error;
   }
@@ -1114,47 +1042,40 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
   if (res?.status === 401 || res?.status === 429) {
     try {
       clearCrumbCache();
-      const fresh = await getYahooCrumb();
-      const retryUrl = `https://query1.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol)}?crumb=${encodeURIComponent(fresh.crumb)}${dateParam}`;
-      res = await fetch(retryUrl, {
-        headers: { "User-Agent": BROWSER_UA, Cookie: fresh.cookie },
-        signal: yahooRawFetchSignal(),
-      });
+      res = await request(await getYahooCrumb());
     } catch (error) {
       fetchError = error;
       res = null;
     }
   }
 
-  // If still failing, fall back to stealth browser (bypasses TLS fingerprinting)
+  // If still failing, fall back to yahoo-finance2
   if (!res?.ok) {
-    let browserError: unknown;
+    let fallbackError: unknown;
     try {
       const fallbackData = await fetchOptionsViaYahooFinance2(symbol, expiration);
-      if (fallbackData) {
-        const chain = parseOptionsResponse(symbol, fallbackData);
-        cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
-        return chain;
-      }
+      const chain = parseOptionsResponse(symbol, fallbackData);
+      cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
+      return chain;
     } catch (error) {
       // The fallback did answer; this is about the symbol, not a failed fetch.
       if (error instanceof InvalidSymbolError || error instanceof SymbolDataError) throw error;
-      browserError = error;
+      fallbackError = error;
     }
     // All fetches failed — try stale cache before giving up
     const stale = cache.getStale<OptionsChain>(cacheKey, STALE_LIMIT.OPTIONS_CHAIN);
     if (stale) return withCurrentOptionsQuoteStatus(stale.value);
     if (res) {
       const message = `Yahoo Finance options: HTTP ${res.status}`;
-      if (browserError instanceof Error) {
-        throw new Error(`${message}; yahoo-finance2 fallback failed: ${browserError.message}`);
+      if (fallbackError instanceof Error) {
+        throw new Error(`${message}; yahoo-finance2 fallback failed: ${fallbackError.message}`);
       }
       throw new Error(message);
     }
-    if (browserError instanceof Error) {
+    if (fallbackError instanceof Error) {
       const message =
         fetchError instanceof Error ? fetchError.message : "Yahoo Finance options: fetch failed";
-      throw new Error(`${message}; yahoo-finance2 fallback failed: ${browserError.message}`);
+      throw new Error(`${message}; yahoo-finance2 fallback failed: ${fallbackError.message}`);
     }
     throw fetchError instanceof Error
       ? fetchError
@@ -1347,8 +1268,8 @@ function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): Optio
 
   const mapContract = (c: any, type: "call" | "put"): OptionContract => {
     const scale = units.contractScale(c);
-    const strike = (c.strike ?? c.strike?.raw ?? 0) * scale;
-    const quotedIv = c.impliedVolatility ?? c.impliedVolatility?.raw ?? 0;
+    const strike = (c.strike ?? 0) * scale;
+    const quotedIv = c.impliedVolatility ?? 0;
     // Yahoo sends 0 or a stub such as 0.00001 when it has no implied volatility.
     const iv = quotedIv >= 0.001 ? quotedIv : 0;
     const greeks = computeGreeks({
@@ -1364,11 +1285,11 @@ function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): Optio
       type,
       strike,
       expiration: expirationDate,
-      bid: (c.bid ?? c.bid?.raw ?? 0) * scale,
-      ask: (c.ask ?? c.ask?.raw ?? 0) * scale,
-      lastPrice: (c.lastPrice ?? c.lastPrice?.raw ?? 0) * scale,
-      volume: c.volume ?? c.volume?.raw ?? 0,
-      openInterest: c.openInterest ?? c.openInterest?.raw ?? 0,
+      bid: (c.bid ?? 0) * scale,
+      ask: (c.ask ?? 0) * scale,
+      lastPrice: (c.lastPrice ?? 0) * scale,
+      volume: c.volume ?? 0,
+      openInterest: c.openInterest ?? 0,
       impliedVolatility: iv || null,
       inTheMoney: c.inTheMoney ?? false,
       greeks,
@@ -1466,44 +1387,29 @@ function resolveOptionsUnits(
 async function fetchOptionsViaYahooFinance2(
   symbol: string,
   expiration?: number,
-): Promise<YahooOptionsResponse | null> {
-  try {
-    const result = await getYahooFinance2Client().options(
+): Promise<YahooOptionsResponse> {
+  return normalizeYahooFinance2OptionsResponse(
+    await getYahooFinance2Client().options(
       symbol,
       expiration ? { date: new Date(expiration * 1000) } : undefined,
-    );
-    return normalizeYahooFinance2OptionsResponse(result);
-  } catch (error) {
-    throw error instanceof Error ? error : new Error(String(error));
-  }
+    ),
+  );
 }
 
 function normalizeYahooFinance2OptionsResponse(
-  data: YahooFinance2OptionsResult | YahooOptionsResponse,
+  data: YahooFinance2OptionsResult,
 ): YahooOptionsResponse {
-  if ("optionChain" in data) return data as YahooOptionsResponse;
-
   const options = data.options.map((option) => ({
     expirationDate: toYahooUnixSeconds(option.expirationDate),
     calls: option.calls,
     puts: option.puts,
   }));
-  const strikes = [
-    ...new Set(
-      options
-        .flatMap((option) => [...option.calls, ...option.puts])
-        .map((contract) => Number((contract as { strike?: unknown }).strike))
-        .filter((strike) => Number.isFinite(strike)),
-    ),
-  ].sort((a, b) => a - b);
-
   return {
     optionChain: {
       result: [
         {
           underlyingSymbol: data.underlyingSymbol,
           expirationDates: data.expirationDates.map(toYahooUnixSeconds),
-          strikes,
           quote: data.quote as Record<string, any>,
           options,
         },

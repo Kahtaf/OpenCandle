@@ -159,15 +159,15 @@ export function createWebSearchTool(
         }
 
         const data = result.data;
+        const softDegradedPrefix = buildSoftDegradedPrefix(data);
+        const sourceGapPrefix = buildOfficialSourceGapPrefix(query, data);
 
         if (data.resultCount === 0) {
-          const zeroPrefix = buildSoftDegradedPrefix(data);
-          const sourceGapPrefix = buildOfficialSourceGapPrefix(query, data);
           return {
             content: [
               {
                 type: "text",
-                text: `${zeroPrefix}${sourceGapPrefix}No results found for "${query}" (${category}, past ${freshness}).`,
+                text: `${softDegradedPrefix}${sourceGapPrefix}No results found for "${query}" (${category}, past ${freshness}).`,
               },
             ],
             details: data,
@@ -175,10 +175,6 @@ export function createWebSearchTool(
         }
 
         const stalePrefix = result.stale ? `⚠ Using cached data from ${result.timestamp}\n\n` : "";
-
-        const softDegradedPrefix = buildSoftDegradedPrefix(data);
-        const sourceGapPrefix = buildOfficialSourceGapPrefix(query, data);
-        const shouldOmitResults = hasOfficialFedSourceGap(query, data);
 
         const header = `**Web Search** — ${data.resultCount} results for "${query}" (${category}, past ${freshness}, via ${data.provider})`;
         const items = data.results.map((r) => {
@@ -190,7 +186,7 @@ export function createWebSearchTool(
           const heading = url ? `[${title}](${url})` : title;
           return `• ${heading} — ${source}\n  ${snippet}\n  Published: ${published}`;
         });
-        const body = shouldOmitResults
+        const body = sourceGapPrefix
           ? "Non-official results were omitted from assistant-visible evidence for this Fed/FOMC announcement query. Verify against an official Federal Reserve or FOMC source before naming announcements or personnel changes."
           : `${untrustedContentHeader("web search results")}\n\n${items.join("\n\n")}`;
 

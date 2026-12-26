@@ -246,8 +246,6 @@ function createEmptySummary(portfolio?: { id: number; baseCurrency?: string | nu
     status: "empty" as const,
     valuedSubtotal: 0,
     costSubtotals: [],
-    includedLotIds: [],
-    excludedLotIds: [],
     totalValue: 0,
     totalCost: 0,
     totalPnl: 0,

@@ -60,8 +60,6 @@ describe("indicative portfolio valuation without historical FX", () => {
       valuedSubtotal: { amount: 25 },
       totalCost: null,
       totalPnl: null,
-      includedLotIds: ["a"],
-      excludedLotIds: ["b"],
     });
     expect(result.rows[0]).toMatchObject({ allocationPercent: null, valuedAllocationPercent: 100 });
     expect(run([], {}).totalValue?.amount).toBe(0);
@@ -96,7 +94,6 @@ describe("indicative portfolio valuation without historical FX", () => {
     ]);
     expect(result.status).toBe("unavailable");
     expect(result.totalValue).toBeNull();
-    expect(result.aggregateReason).toBe("invalid_aggregate");
   });
   it("groups cost by currency and leaves missing quote units unavailable", () => {
     const result = run([lot, { ...lot, id: "b", costCurrency: "USD" }]);

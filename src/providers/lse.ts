@@ -5,8 +5,6 @@ import type { FinancialStatement } from "../types/fundamentals.js";
 import { lseCacheKey, lseExport } from "./lse-transport.js";
 import { ProviderCredentialError } from "./provider-credential-error.js";
 
-export { getLseUsage, LseHttpError } from "./lse-transport.js";
-
 export type LseTimeframe = "1m" | "5m" | "15m" | "1h" | "1d" | "1w" | "1mo";
 export interface LseCandle {
   ts: string;
@@ -17,24 +15,10 @@ export interface LseCandle {
   close: number;
   volume: number;
 }
-export type LseFinancialReportRow = Record<string, unknown>;
+export type LseFinancialReportRow = Record<string, string>;
 interface LseCandleOptions {
   start?: string;
   end?: string;
-  order?: "asc" | "desc";
-  limit?: number;
-}
-interface LseFinancialReportOptions {
-  period?: "FY" | "Q1" | "Q2" | "Q3" | "Q4";
-  start?: string;
-  end?: string;
-  order?: "asc" | "desc";
-  limit?: number;
-}
-
-function validateLimit(limit: number | undefined): void {
-  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1))
-    throw new Error("LSE limit must be a positive integer");
 }
 
 // OC's history tool accepts equity tickers, including Yahoo's exchange suffixes.
@@ -68,7 +52,6 @@ export async function getLseCandles(
   opts: LseCandleOptions = {},
 ): Promise<LseCandle[]> {
   currentAbortSignal()?.throwIfAborted();
-  validateLimit(opts.limit);
   const params = {
     ...equityIdentity(symbol),
     timeframe,
@@ -78,11 +61,7 @@ export async function getLseCandles(
     format: "csv",
   };
   if (params.from > params.to) throw new Error("LSE start date must precede end date");
-  const key = lseCacheKey("candles", {
-    ...params,
-    order: opts.order ?? "asc",
-    limit: String(opts.limit ?? "all"),
-  });
+  const key = lseCacheKey("candles", params);
   const cached = cache.get<LseCandle[]>(key);
   if (cached) return cached;
   try {
@@ -118,10 +97,8 @@ export async function getLseCandles(
       })
       .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
     if (!rows.length) throw new Error("LSE candles response did not contain valid candle rows");
-    if (opts.order === "desc") rows.reverse();
-    const result = opts.limit === undefined ? rows : rows.slice(0, opts.limit);
-    cache.set(key, result, TTL.CANDLES);
-    return result;
+    cache.set(key, rows, TTL.CANDLES);
+    return rows;
   } catch (error) {
     if (currentAbortSignal()?.aborted || error instanceof ProviderCredentialError) throw error;
     const stale = cache.getStale<LseCandle[]>(key, STALE_LIMIT.CANDLES);
@@ -130,13 +107,12 @@ export async function getLseCandles(
   }
 }
 
+/** Annual report rows of one type, in the order the export lists them. */
 export async function getLseFinancialReports(
   symbol: string,
   reportType: "income" | "balance" | "cashflow",
-  opts: LseFinancialReportOptions = {},
 ): Promise<LseFinancialReportRow[]> {
   currentAbortSignal()?.throwIfAborted();
-  validateLimit(opts.limit);
   const params = { dataset: "financial_reports", symbol: symbol.toUpperCase(), format: "csv" };
   const key = lseCacheKey("financial_reports", params);
   let rows = cache.get<LseFinancialReportRow[]>(key);
@@ -165,17 +141,7 @@ export async function getLseFinancialReports(
       rows = stale.value;
     }
   }
-  const filtered = rows
-    .filter(
-      (row) =>
-        row.report_type === reportType &&
-        (opts.period === undefined || row.period === opts.period) &&
-        (opts.start === undefined || String(row.date) >= dateBound(opts.start)) &&
-        (opts.end === undefined || String(row.date) <= dateBound(opts.end)),
-    )
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  if (opts.order === "desc") filtered.reverse();
-  return opts.limit === undefined ? filtered : filtered.slice(0, opts.limit);
+  return rows.filter((row) => row.report_type === reportType && row.period === "FY");
 }
 
 function parseNum(value: unknown): number | undefined {
@@ -186,7 +152,6 @@ function parseNum(value: unknown): number | undefined {
 }
 
 function parseReportData(row: LseFinancialReportRow): Record<string, unknown> | undefined {
-  if (typeof row.data !== "string") return undefined;
   try {
     const parsed: unknown = JSON.parse(row.data);
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
@@ -200,7 +165,6 @@ function parseReportData(row: LseFinancialReportRow): Record<string, unknown> | 
 function indexReportData(rows: LseFinancialReportRow[]): Map<string, Record<string, unknown>> {
   const indexed = new Map<string, Record<string, unknown>>();
   for (const row of rows) {
-    if (typeof row.date !== "string") continue;
     const data = parseReportData(row);
     if (data) indexed.set(row.date, data);
   }
@@ -209,16 +173,15 @@ function indexReportData(rows: LseFinancialReportRow[]): Map<string, Record<stri
 
 export async function getLseFinancials(symbol: string): Promise<FinancialStatement[]> {
   const [incomeRows, balanceRows, cashflowRows] = await Promise.all([
-    getLseFinancialReports(symbol, "income", { period: "FY" }),
-    getLseFinancialReports(symbol, "balance", { period: "FY" }),
-    getLseFinancialReports(symbol, "cashflow", { period: "FY" }),
+    getLseFinancialReports(symbol, "income"),
+    getLseFinancialReports(symbol, "balance"),
+    getLseFinancialReports(symbol, "cashflow"),
   ]);
   const balanceByDate = indexReportData(balanceRows);
   const cashflowByDate = indexReportData(cashflowRows);
 
   const statements = incomeRows
     .flatMap((row) => {
-      if (typeof row.date !== "string") return [];
       const income = parseReportData(row);
       return income ? [{ date: row.date, income, currency: row.reported_currency }] : [];
     })

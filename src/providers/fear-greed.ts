@@ -1,7 +1,7 @@
-import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
 import type { FearGreedData } from "../types/sentiment.js";
+import { cachedFetch } from "./cached-fetch.js";
 
 // alternative.me provides a free crypto Fear & Greed index
 // CNN endpoint (production.dataviz.cnn.io) blocks automated requests (HTTP 418)
@@ -16,11 +16,7 @@ interface AlternativeMeFngResponse {
 }
 
 export async function getFearGreedIndex(): Promise<FearGreedData> {
-  const cacheKey = "feargreed:index";
-  const cached = cache.get<FearGreedData>(cacheKey);
-  if (cached) return cached;
-
-  try {
+  return cachedFetch<FearGreedData>("feargreed:index", "SENTIMENT", async () => {
     await rateLimiter.acquire("feargreed");
     const data = await httpGet<AlternativeMeFngResponse>(ENDPOINT, { maxRetries: 0 });
 
@@ -53,15 +49,8 @@ export async function getFearGreedIndex(): Promise<FearGreedData> {
       timestamp: Date.now(),
       asOf: new Date(Number(current.timestamp) * 1000).toISOString(),
       previousClose: entries[1] ? Number(entries[1].value) : null,
-      weekAgo: null,
-      monthAgo: null,
     };
 
-    cache.set(cacheKey, result, TTL.SENTIMENT);
     return result;
-  } catch (error) {
-    const stale = cache.getStale<FearGreedData>(cacheKey, STALE_LIMIT.SENTIMENT);
-    if (stale) return stale.value;
-    throw error;
-  }
+  });
 }

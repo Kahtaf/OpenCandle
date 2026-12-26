@@ -1,5 +1,4 @@
 import { Type } from "@sinclair/typebox";
-import { isZeroFilledQuote } from "../../market-state/resolve.js";
 import { MarketStateService } from "../../market-state/service.js";
 import { initDefaultDatabase } from "../../memory/sqlite.js";
 import { securityFromProvider } from "../../portfolio/acquisition.js";
@@ -11,7 +10,7 @@ import type { PortfolioPriceResult } from "./portfolio-view.js";
 import { buildPortfolioView, renderPortfolioView } from "./portfolio-view.js";
 import { resolveStatefulInstrument, type StatefulToolOptions } from "./stateful-tool-options.js";
 
-export async function getCurrentPrice(symbol: string): Promise<PortfolioPriceResult> {
+async function getCurrentPrice(symbol: string): Promise<PortfolioPriceResult> {
   const result = await wrapProvider("yahoo", () => getQuote(symbol));
   if (result.status === "unavailable") return { status: "unavailable", reason: result.reason };
   if (result.stale)
@@ -21,9 +20,6 @@ export async function getCurrentPrice(symbol: string): Promise<PortfolioPriceRes
       asOf: result.data.asOf,
       fetchedAt: result.timestamp,
     };
-  if (isZeroFilledQuote(result.data)) {
-    return { status: "unavailable", reason: "Yahoo returned no valid market data." };
-  }
   return securityFromProvider(result);
 }
 
@@ -134,15 +130,9 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
             throw new Error("new_portfolio_name is required for rename action.");
           }
           const currentName = args.portfolio_name?.trim() || service.getDefaultPortfolio().name;
-          const current = args.portfolio_name
-            ? service.getPortfolioByName(currentName)
-            : service.getDefaultPortfolio();
-          if (current == null) {
-            throw new Error(`portfolio ${currentName} not found.`);
-          }
-          const portfolio = service.renamePortfolio(current.name, args.new_portfolio_name);
+          const portfolio = service.renamePortfolio(currentName, args.new_portfolio_name);
           return {
-            content: [{ type: "text", text: `Renamed ${current.name} to ${portfolio.name}` }],
+            content: [{ type: "text", text: `Renamed ${currentName} to ${portfolio.name}` }],
             details: portfolio,
           };
         }
@@ -181,8 +171,8 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
               details: instrument,
             };
           }
-          const resolvedCurrency = args.currency?.trim() || instrument.instrument.currency?.trim();
-          if (!resolvedCurrency) {
+          const currency = args.currency?.trim() || instrument.instrument.currency?.trim();
+          if (!currency) {
             return {
               content: [
                 {
@@ -196,7 +186,6 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
               },
             };
           }
-          const currency = resolvedCurrency;
           const lot = service.addPortfolioLot({
             instrument: instrument.instrument,
             portfolioId: portfolio.id,
@@ -217,16 +206,10 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
 
         if (args.action === "remove") {
           if (args.lot_id != null) {
-            const selectedLot = service
+            const inPortfolio = service
               .listPortfolioLots(portfolio.id)
-              .find((lot) => lot.id === args.lot_id);
-            if (selectedLot == null) {
-              return {
-                content: [{ type: "text", text: `lot ${args.lot_id} not found in portfolio` }],
-                details: null,
-              };
-            }
-            const removed = service.removePortfolioLot(args.lot_id);
+              .some((lot) => lot.id === args.lot_id);
+            const removed = inPortfolio ? service.removePortfolioLot(args.lot_id) : null;
             if (removed == null) {
               return {
                 content: [{ type: "text", text: `lot ${args.lot_id} not found in portfolio` }],
@@ -271,20 +254,15 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
           if (updateParams.avgCost != null && updateParams.avgCost <= 0) {
             throw new Error("avg_cost must be greater than 0.");
           }
-          const selected = service
+          const inPortfolio = service
             .listPortfolioLots(portfolio.id)
-            .find((lot) => lot.id === args.lot_id);
-          if (!selected) {
+            .some((lot) => lot.id === args.lot_id);
+          const updated = inPortfolio
+            ? service.updatePortfolioLot(args.lot_id, updateParams)
+            : null;
+          if (updated == null) {
             return {
               content: [{ type: "text", text: `lot ${args.lot_id} not found in portfolio` }],
-              details: null,
-            };
-          }
-          const updated = service.updatePortfolioLot(args.lot_id, updateParams);
-          if (updated == null) {
-            const target = args.lot_id ? `lot ${args.lot_id}` : args.symbol?.toUpperCase();
-            return {
-              content: [{ type: "text", text: `${target} not found in portfolio` }],
               details: null,
             };
           }

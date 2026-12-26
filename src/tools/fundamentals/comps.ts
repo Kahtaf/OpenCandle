@@ -11,10 +11,7 @@ export interface CompsMetric {
   metric: string;
   values: Record<string, number | null>;
   median: number | null;
-  p25: number | null;
-  p75: number | null;
   best: string;
-  worst: string;
 }
 
 export interface CompsResult {
@@ -67,17 +64,12 @@ export function computeComps(companies: CompanyOverview[]): CompsResult {
     const sorted = [...ranked].sort((a, b) => a.v - b.v);
     const sortedVals = sorted.map((s) => s.v);
     const median = computeMedian(sortedVals);
-    const p25 = computePercentile(sortedVals, 0.25);
-    const p75 = computePercentile(sortedVals, 0.75);
 
     const best = def.lowerIsBetter
       ? (sorted[0]?.sym ?? "")
       : (sorted[sorted.length - 1]?.sym ?? "");
-    const worst = def.lowerIsBetter
-      ? (sorted[sorted.length - 1]?.sym ?? "")
-      : (sorted[0]?.sym ?? "");
 
-    return { metric: def.name, values, median, p25, p75, best, worst };
+    return { metric: def.name, values, median, best };
   });
 
   return { companies, metrics, unavailableSymbols: [], unavailableReasons: {} };
@@ -87,16 +79,6 @@ function computeMedian(sorted: number[]): number | null {
   if (sorted.length === 0) return null;
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
-}
-
-function computePercentile(sorted: number[], p: number): number | null {
-  if (sorted.length === 0) return null;
-  if (sorted.length === 1) return sorted[0];
-  const idx = p * (sorted.length - 1);
-  const lower = Math.floor(idx);
-  const upper = Math.ceil(idx);
-  if (lower === upper) return sorted[lower];
-  return sorted[lower] + (sorted[upper] - sorted[lower]) * (idx - lower);
 }
 
 const params = Type.Object({
@@ -168,18 +150,19 @@ export const compsTool: AgentTool<typeof params> = {
       });
 
       const symHeader = `  ${"Metric".padEnd(16)} ${availableSymbols.map((s) => s.padStart(10)).join("")}`;
-      const noteLines =
+      const unavailableLines =
         unavailableSymbols.length > 0
-          ? ["", `Unavailable fundamentals: ${unavailableSymbols.join(", ")}`]
+          ? [
+              "",
+              `Unavailable fundamentals: ${unavailableSymbols.join(", ")}`,
+              ...unavailableSymbols.map(
+                (symbol) => `  - ${symbol} (${unavailableReasons[symbol]})`,
+              ),
+            ]
           : [];
-      const reasonLines =
-        unavailableSymbols.length > 0
-          ? unavailableSymbols.map((symbol) => `  - ${symbol} (${unavailableReasons[symbol]})`)
-          : [];
-      const text = [header, "", symHeader, ...rows, ...noteLines].join("\n");
-      const textWithReasons = reasonLines.length > 0 ? `${text}\n${reasonLines.join("\n")}` : text;
+      const text = [header, "", symHeader, ...rows, ...unavailableLines].join("\n");
 
-      return { content: [{ type: "text", text: textWithReasons }], details: result };
+      return { content: [{ type: "text", text }], details: result };
     });
   },
 };

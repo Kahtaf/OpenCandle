@@ -1,3 +1,87 @@
+import { type ExternalToolCommandResult, runExternalToolCommand } from "./external-tool-command.js";
+import { ExternalToolError, ExternalToolNotInstalled } from "./external-tool-error.js";
+
+const COMMAND_TIMEOUT_MS = 20_000;
+const MAX_CLI_OUTPUT_CHARS = 2_000_000;
+
+export type CliCommandRunner = (
+  command: string,
+  args: readonly string[],
+) => Promise<ExternalToolCommandResult>;
+
+export interface JsonCli {
+  /** The executable on PATH. */
+  binary: string;
+  /** The tool id its errors carry. */
+  tool: string;
+  /** The name its error messages use. */
+  label: string;
+  installCmd: string;
+}
+
+export function runCliCommand(
+  command: string,
+  args: readonly string[],
+): Promise<ExternalToolCommandResult> {
+  return runExternalToolCommand(command, args, {
+    timeoutMs: COMMAND_TIMEOUT_MS,
+    maxOutputChars: MAX_CLI_OUTPUT_CHARS,
+  });
+}
+
+/** Runs a CLI that prints an `{ ok, data, error }` JSON envelope and returns its data, unchecked. */
+export async function runJsonCli<T>(
+  cli: JsonCli,
+  run: CliCommandRunner,
+  args: readonly string[],
+): Promise<T | undefined> {
+  let result: ExternalToolCommandResult;
+  try {
+    result = await run(cli.binary, args);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new ExternalToolNotInstalled(cli.tool, cli.installCmd);
+    }
+    throw new ExternalToolError(
+      cli.tool,
+      redactSensitiveOutput(err instanceof Error ? err.message : String(err)),
+    );
+  }
+
+  if (result.code !== 0) {
+    const reported = parseCliErrorEnvelope(result.stdout);
+    const message =
+      reported?.message ?? (result.stderr.trim() || `${cli.label} exited with code ${result.code}`);
+    throw new ExternalToolError(cli.tool, redactSensitiveOutput(message), reported?.code);
+  }
+
+  let envelope: { ok: boolean; data?: T; error?: Partial<CliErrorEnvelope> };
+  try {
+    envelope = JSON.parse(result.stdout);
+  } catch {
+    throw new ExternalToolError(
+      cli.tool,
+      `${cli.label} returned non-JSON output: ${redactSensitiveOutput(result.stdout.slice(0, 200))}`,
+    );
+  }
+  if (!envelope.ok) {
+    throw new ExternalToolError(
+      cli.tool,
+      redactSensitiveOutput(envelope.error?.message ?? `${cli.label} returned an error`),
+      envelope.error?.code,
+    );
+  }
+  return envelope.data;
+}
+
+export function stringValue(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+export function numberValue(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
 export interface CliErrorEnvelope {
   code?: string;
   message: string;

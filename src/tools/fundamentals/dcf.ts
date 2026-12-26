@@ -41,15 +41,7 @@ export interface DCFParams {
 }
 
 export function computeDCF(params: DCFParams): DCFResult {
-  const {
-    freeCashFlow,
-    growthRate,
-    discountRate,
-    terminalGrowth,
-    years,
-    netDebt,
-    sharesOutstanding,
-  } = params;
+  const { freeCashFlow, growthRate, discountRate, terminalGrowth, years, netDebt } = params;
 
   // Gordon Growth requires discount > terminal growth; a non-positive spread
   // divides by zero or flips the terminal value's sign.
@@ -59,48 +51,18 @@ export function computeDCF(params: DCFParams): DCFResult {
     );
   }
 
-  // Project future cash flows (mid-year convention: discount at year-0.5)
-  const projectedCashFlows: Array<{ year: number; fcf: number; presentValue: number }> = [];
-  for (let y = 1; y <= years; y++) {
-    const fcf = freeCashFlow * (1 + growthRate) ** y;
-    const pv = fcf / (1 + discountRate) ** (y - 0.5); // mid-year convention
-    projectedCashFlows.push({ year: y, fcf, presentValue: pv });
-  }
-
-  // Terminal value (Gordon Growth Model), discounted at full year (end of projection)
-  const finalFCF = freeCashFlow * (1 + growthRate) ** years;
-  const terminalValue = (finalFCF * (1 + terminalGrowth)) / (discountRate - terminalGrowth);
-  const pvTerminal = terminalValue / (1 + discountRate) ** years;
-
-  // Enterprise value
-  const sumPVs = projectedCashFlows.reduce((s, cf) => s + cf.presentValue, 0);
-  const enterpriseValue = sumPVs + pvTerminal;
-
-  // Equity value → per share
-  const equityValue = enterpriseValue - netDebt;
-  const intrinsicValue = equityValue / sharesOutstanding;
+  const { projectedCashFlows, terminalValue, pvTerminal, enterpriseValue, intrinsicValue } =
+    discountCashFlows(params);
 
   // Sensitivity table: vary growth ±2% and discount ±2%
-  const sensitivityTable: Array<{
-    growthRate: number;
-    discountRate: number;
-    intrinsicValue: number;
-  }> = [];
+  const sensitivityTable: DCFResult["sensitivityTable"] = [];
   for (let gDelta = -0.02; gDelta <= 0.02; gDelta += 0.01) {
     for (let dDelta = -0.02; dDelta <= 0.02; dDelta += 0.01) {
       const g = growthRate + gDelta;
       const d = discountRate + dDelta;
       if (d <= terminalGrowth || d <= 0 || g <= -1) continue;
-      const sensResult = computeDCFSimple(
-        freeCashFlow,
-        g,
-        d,
-        terminalGrowth,
-        years,
-        netDebt,
-        sharesOutstanding,
-      );
-      sensitivityTable.push({ growthRate: g, discountRate: d, intrinsicValue: sensResult });
+      const { intrinsicValue } = discountCashFlows({ ...params, growthRate: g, discountRate: d });
+      sensitivityTable.push({ growthRate: g, discountRate: d, intrinsicValue });
     }
   }
 
@@ -147,23 +109,26 @@ export function computeDCF(params: DCFParams): DCFResult {
   };
 }
 
-function computeDCFSimple(
-  fcf: number,
-  g: number,
-  d: number,
-  tg: number,
-  years: number,
-  debt: number,
-  shares: number,
-): number {
-  let sumPV = 0;
+/** One set of assumptions, projected and discounted to a per-share value. */
+function discountCashFlows(params: DCFParams) {
+  const { freeCashFlow, growthRate, discountRate, terminalGrowth, years } = params;
+
+  // Project future cash flows (mid-year convention: discount at year-0.5)
+  const projectedCashFlows: DCFResult["projectedCashFlows"] = [];
   for (let y = 1; y <= years; y++) {
-    sumPV += (fcf * (1 + g) ** y) / (1 + d) ** (y - 0.5); // mid-year convention
+    const fcf = freeCashFlow * (1 + growthRate) ** y;
+    projectedCashFlows.push({ year: y, fcf, presentValue: fcf / (1 + discountRate) ** (y - 0.5) });
   }
-  const finalFCF = fcf * (1 + g) ** years;
-  const tv = (finalFCF * (1 + tg)) / (d - tg);
-  const pvTV = tv / (1 + d) ** years;
-  return (sumPV + pvTV - debt) / shares;
+
+  // Terminal value (Gordon Growth Model), discounted at full year (end of projection)
+  const finalFCF = freeCashFlow * (1 + growthRate) ** years;
+  const terminalValue = (finalFCF * (1 + terminalGrowth)) / (discountRate - terminalGrowth);
+  const pvTerminal = terminalValue / (1 + discountRate) ** years;
+
+  const sumPVs = projectedCashFlows.reduce((s, cf) => s + cf.presentValue, 0);
+  const enterpriseValue = sumPVs + pvTerminal;
+  const intrinsicValue = (enterpriseValue - params.netDebt) / params.sharesOutstanding;
+  return { projectedCashFlows, terminalValue, pvTerminal, enterpriseValue, intrinsicValue };
 }
 
 export function computeNetDebt(f: FinancialStatement): number | null {
@@ -269,15 +234,12 @@ export const dcfTool: AgentTool<typeof params> = {
         loadStatementFinancials(symbol, !!config.lseApiKey, alphaVantageApiKey),
       ]);
 
-    const missing: string[] = [];
-    if (quoteResult.status === "unavailable") missing.push(`stock quote (${quoteResult.reason})`);
-
     if (quoteResult.status === "unavailable") {
       return {
         content: [
           {
             type: "text",
-            text: `⚠ DCF valuation unavailable for ${symbol}. Missing: ${missing.join(", ")}. Both financials and current price are required.`,
+            text: `⚠ DCF valuation unavailable for ${symbol}. Missing: stock quote (${quoteResult.reason}). Both financials and current price are required.`,
           },
         ],
         details: null,
@@ -408,7 +370,7 @@ export const dcfTool: AgentTool<typeof params> = {
       );
       if (overviewResult.status === "ok") marketCap = overviewResult.data.marketCap ?? 0;
     }
-    if (sharesOutstanding <= 0 && quote.price > 0 && marketCap > 0) {
+    if (sharesOutstanding <= 0 && marketCap > 0) {
       sharesOutstanding = marketCap / quote.price;
     }
     if (sharesOutstanding <= 0) {
@@ -416,7 +378,7 @@ export const dcfTool: AgentTool<typeof params> = {
         content: [
           {
             type: "text",
-            text: `⚠ Cannot compute a per-share DCF for ${symbol}: shares outstanding are unavailable from financial statements and cannot be derived because ${quote.price <= 0 ? "the current quote price is unavailable" : "market capitalization is unavailable from the overview and quote providers"}. Per-share intrinsic value requires a real share count.`,
+            text: `⚠ Cannot compute a per-share DCF for ${symbol}: shares outstanding are unavailable from financial statements and cannot be derived because market capitalization is unavailable from the overview and quote providers. Per-share intrinsic value requires a real share count.`,
           },
         ],
         details: null,
@@ -580,10 +542,7 @@ function describeFx(fx: OkFx): string {
   return `1 ${fx.source} = ${fx.rate.toFixed(4)} ${fx.target} from Yahoo Finance ${symbols}${when}`;
 }
 
-function formatSensitivityTable(
-  table: Array<{ growthRate: number; discountRate: number; intrinsicValue: number }>,
-  unit: string,
-): string[] {
+function formatSensitivityTable(table: DCFResult["sensitivityTable"], unit: string): string[] {
   if (table.length === 0) return ["  (insufficient data for sensitivity table)"];
 
   const discountRates = [...new Set(table.map((e) => e.discountRate))].sort((a, b) => a - b);

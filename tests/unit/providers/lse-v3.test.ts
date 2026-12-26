@@ -11,8 +11,8 @@ import {
   getLseCandles,
   getLseFinancialReports,
   getLseFinancials,
-  getLseUsage,
 } from "../../../src/providers/lse.js";
+import { getLseUsage } from "../../../src/providers/lse-transport.js";
 import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import liveCandles from "../../fixtures/lse/v3-candles-AAPL-1d.json";
 import meteredCandles from "../../fixtures/lse/v3-candles-AAPL-metered.json";
@@ -40,7 +40,7 @@ const bars = [
     trades: 228816,
   },
 ];
-const opts = { start: "2026-10-01", end: "2026-10-02", order: "asc" as const };
+const opts = { start: "2026-10-01", end: "2026-10-02" };
 beforeEach(() => {
   cache.clear();
   rateLimiter.configure("lse", 100, 100);
@@ -142,24 +142,13 @@ describe("LSE v3 compatibility", () => {
   });
 
   it.each([
-    { ...opts, limit: 0 },
     { ...opts, start: "2026-02-31" },
     { ...opts, start: "2026-10-03", end: "2026-10-01" },
-  ])("rejects invalid bounds/limits before contacting the provider: %j", async (options) => {
+  ])("rejects invalid bounds before contacting the provider: %j", async (options) => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    await expect(getLseCandles("AAPL", "1d", options)).rejects.toThrow(/date|limit/i);
+    await expect(getLseCandles("AAPL", "1d", options)).rejects.toThrow(/date/i);
     expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("applies descending order and a row limit to the complete export", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(vi.fn(async () => lseCsvResponse(bars, { "x-lse3-adjusted": "1" }))),
-    );
-    const rows = await getLseCandles("AAPL", "1d", { ...opts, order: "desc", limit: 1 });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.ts).toBe("2026-10-02T04:00:00Z");
   });
 
   it("rejects financial exports for another symbol", async () => {
@@ -356,21 +345,6 @@ describe("LSE v3 compatibility", () => {
     expect(rows).toHaveLength(10);
     expect(rows.at(-1)?.ts).toBe("2026-11-16T09:00:00Z");
   });
-
-  it.each(["-1", "1.5", "not-a-count", "9007199254740992"])(
-    "rejects invalid advertised charged rows: %s",
-    async (count) => {
-      vi.stubGlobal(
-        "fetch",
-        withLseUsage(
-          vi.fn(async () =>
-            lseCsvResponse(bars, { "x-lse3-adjusted": "1", "x-export-rows": count }),
-          ),
-        ),
-      );
-      await expect(getLseCandles("AAPL", "1d", opts)).rejects.toThrow(/row count/i);
-    },
-  );
 
   it("refreshes server usage after an early quota reset instead of reusing cached usage", async () => {
     vi.useFakeTimers();

@@ -29,11 +29,9 @@ export function keywordScore(record: SentinelRecord): ScoreResult {
     if (totalMatches >= 3) confidence += 0.1;
     // Twitter penalty
     if (record.source === "twitter") confidence -= 0.1;
-    // Clamp
     confidence = Math.max(0, Math.min(1, confidence));
   }
 
-  // Extract tickers
   const tickers: string[] = [];
   for (const match of record.text.matchAll(TICKER_REGEX)) {
     if (!tickers.includes(match[1])) {

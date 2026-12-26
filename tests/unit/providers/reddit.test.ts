@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
-import {
-  getPostComments,
-  getSubredditPosts,
-  scoreSentiment,
-} from "../../../src/providers/reddit.js";
+import { getPostComments, getSubredditPosts } from "../../../src/providers/reddit.js";
 import {
   resetRdtCommandRunnerForTests,
   setRdtCommandRunnerForTests,
@@ -37,9 +33,6 @@ describe("reddit provider", () => {
       selftext: expect.stringContaining("Apple just reported"),
       score: 542,
     });
-    expect(result.topMentions).toContain("AAPL");
-    expect(result.sentimentScore).toBeGreaterThan(0);
-    expect(result.bullishCount).toBeGreaterThanOrEqual(1);
   });
 
   it("caches results", async () => {
@@ -85,67 +78,5 @@ describe("getPostComments", () => {
     await getPostComments("stocks", "1u1jsys", 5);
     await getPostComments("stocks", "1u1jsys", 5);
     expect(runner).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("scoreSentiment", () => {
-  it("does not count sentiment terms inside ordinary words", () => {
-    const posts = [{ title: "New drug approved" }, { title: "Subscription revenue tripled" }];
-    expect(scoreSentiment(posts)).toEqual({ score: 0, bullish: 0, bearish: 0 });
-  });
-
-  it("returns positive score for bullish posts", () => {
-    const posts = [
-      { title: "Time to buy the dip! Moon incoming!" },
-      { title: "So bullish on this breakout" },
-    ];
-    const result = scoreSentiment(posts);
-    expect(result.score).toBeGreaterThan(0);
-    expect(result.score).toBeLessThanOrEqual(1);
-    expect(result.bullish).toBeGreaterThan(0);
-  });
-
-  it("returns negative score for bearish posts", () => {
-    const posts = [
-      { title: "This stock is going to crash hard" },
-      { title: "Time to sell, bubble is about to dump" },
-    ];
-    const result = scoreSentiment(posts);
-    expect(result.score).toBeLessThan(0);
-    expect(result.score).toBeGreaterThanOrEqual(-1);
-    expect(result.bearish).toBeGreaterThan(0);
-  });
-
-  it("does not find sentiment terms inside ordinary words", () => {
-    expect(
-      scoreSentiment([{ title: "FDA approves new drug" }, { title: "New trip description" }]),
-    ).toEqual({ score: 0, bullish: 0, bearish: 0 });
-  });
-
-  it("counts market words built on a sentiment term", () => {
-    expect(
-      scoreSentiment([{ title: "Selloff deepens as sellers pile in" }, { title: "Buyers return" }]),
-    ).toMatchObject({ bullish: 1, bearish: 2 });
-    expect(scoreSentiment([{ title: "Was this a rugpull?" }])).toMatchObject({ bearish: 1 });
-  });
-
-  it("returns 0 for neutral posts with no sentiment words", () => {
-    const posts = [
-      { title: "Fed decision tomorrow - what are your plays?" },
-      { title: "Earnings report coming next week" },
-    ];
-    const result = scoreSentiment(posts);
-    expect(result.score).toBe(0);
-    expect(result.bullish).toBe(0);
-    expect(result.bearish).toBe(0);
-  });
-
-  it("returns balanced score for mixed sentiment", () => {
-    const posts = [{ title: "I'm bullish but this could crash" }];
-    const result = scoreSentiment(posts);
-    // 1 bullish + 1 bearish = score of 0
-    expect(result.score).toBe(0);
-    expect(result.bullish).toBe(1);
-    expect(result.bearish).toBe(1);
   });
 });

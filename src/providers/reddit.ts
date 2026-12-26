@@ -1,17 +1,15 @@
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
-import { BEARISH_TERMS, BULLISH_TERMS, matchTerms } from "../sentiment/keywords.js";
-import type { RedditSentimentResult } from "../types/sentiment.js";
+import type { SubredditPosts } from "../types/sentiment.js";
 import { listSubredditPosts, readRedditPost, searchRedditPosts } from "./reddit-cli.js";
-import { topCashtagMentions } from "./social-mentions.js";
 
 export async function getSubredditPosts(
   subreddit: string,
   limit: number = 25,
   query?: string,
-): Promise<RedditSentimentResult> {
+): Promise<SubredditPosts> {
   const cacheKey = `reddit:${subreddit}:${query ?? "hot"}:${limit}`;
-  const cached = cache.get<RedditSentimentResult>(cacheKey);
+  const cached = cache.get<SubredditPosts>(cacheKey);
   if (cached) return cached;
 
   try {
@@ -20,31 +18,21 @@ export async function getSubredditPosts(
       ? await searchRedditPosts(query, { subreddit, limit })
       : await listSubredditPosts(subreddit, { limit });
 
-    const topMentions = topCashtagMentions(posts.map((post) => post.title));
-
-    const sentiment = scoreSentiment(posts);
-
-    const result: RedditSentimentResult = {
+    const result: SubredditPosts = {
       subreddit,
       postCount: posts.length,
       posts,
-      topMentions,
-      sentimentScore: sentiment.score,
-      bullishCount: sentiment.bullish,
-      bearishCount: sentiment.bearish,
       fetchedAt: new Date().toISOString(),
     };
 
     cache.set(cacheKey, result, TTL.SENTIMENT);
     return result;
   } catch (error) {
-    const stale = cache.getStale<RedditSentimentResult>(cacheKey, STALE_LIMIT.SENTIMENT);
+    const stale = cache.getStale<SubredditPosts>(cacheKey, STALE_LIMIT.SENTIMENT);
     if (stale) return stale.value;
     throw error;
   }
 }
-
-// ── Comment fetching ────────────────────────────────────
 
 export interface RedditComment {
   id: string;
@@ -70,25 +58,4 @@ export async function getPostComments(
 
   cache.set(cacheKey, comments, COMMENT_TTL);
   return comments;
-}
-
-// ── Sentiment scoring ───────────────────────────────────
-
-export function scoreSentiment(posts: Array<{ title: string }>): {
-  score: number;
-  bullish: number;
-  bearish: number;
-} {
-  let bullish = 0;
-  let bearish = 0;
-  for (const post of posts) {
-    bullish += matchTerms(post.title, BULLISH_TERMS).length;
-    bearish += matchTerms(post.title, BEARISH_TERMS).length;
-  }
-  const total = bullish + bearish;
-  return {
-    score: total === 0 ? 0 : (bullish - bearish) / total,
-    bullish,
-    bearish,
-  };
 }

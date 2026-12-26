@@ -13,12 +13,7 @@ const params = Type.Object({
   ),
   source: Type.Optional(
     Type.Union(
-      [
-        Type.Literal("twitter"),
-        Type.Literal("reddit"),
-        Type.Literal("web"),
-        Type.Literal("finnhub"),
-      ],
+      SENTIMENT_SOURCES.map((source) => Type.Literal(source)),
       {
         description: "Filter to a single source. Default: all sources.",
       },
@@ -34,7 +29,7 @@ export interface TrendToolResult {
 export const sentimentTrendTool: AgentTool<typeof params> & {
   executeWithStore: (
     toolCallId: string,
-    args: { query: string; days?: number; source?: string },
+    args: { query: string; days?: number; source?: SentimentSource },
     store: SentimentStore,
   ) => Promise<TrendToolResult>;
 } = {
@@ -48,20 +43,21 @@ export const sentimentTrendTool: AgentTool<typeof params> & {
     return sentimentTrendTool.executeWithStore(toolCallId, args, store);
   },
   async executeWithStore(_toolCallId, args, store) {
-    if (args.source !== undefined && !isSentimentTrendSource(args.source)) {
-      return textOnly(
-        `Unknown sentiment source "${args.source}". Use one of: ${SENTIMENT_SOURCES.join(", ")}.`,
-      );
-    }
     const source = args.source;
     const days = Math.min(args.days ?? 7, 30);
     const series = store.getTimeSeries(args.query, { days, bucketHours: 24, source });
     const sourceLabel = source ? `${source} ` : "";
 
     if (series.length === 0) {
-      return textOnly(
-        `No historical ${sourceLabel}sentiment data for "${args.query}". Run a sentiment query first to populate the store.`,
-      );
+      return {
+        content: [
+          {
+            type: "text",
+            text: `No historical ${sourceLabel}sentiment data for "${args.query}". Run a sentiment query first to populate the store.`,
+          },
+        ],
+        details: null,
+      };
     }
 
     const trend = computeTrend(series, source ?? "aggregate");
@@ -76,11 +72,3 @@ export const sentimentTrendTool: AgentTool<typeof params> & {
     return { content: [{ type: "text", text: lines.join("\n") }], details: { trend, series } };
   },
 };
-
-function textOnly(text: string): TrendToolResult {
-  return { content: [{ type: "text", text }], details: null };
-}
-
-function isSentimentTrendSource(source: string | undefined): source is SentimentSource {
-  return source !== undefined && SENTIMENT_SOURCES.includes(source as SentimentSource);
-}

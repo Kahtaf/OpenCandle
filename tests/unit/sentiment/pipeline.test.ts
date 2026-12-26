@@ -98,7 +98,6 @@ describe("SentimentPipeline", () => {
   it("handles empty input", async () => {
     const result = await pipeline.processRecords([], "AAPL");
     expect(result.fresh).toEqual([]);
-    expect(result.warnings).toEqual([]);
   });
 
   it("returns divergence when sources diverge", async () => {

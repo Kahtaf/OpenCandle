@@ -137,10 +137,7 @@ async function httpRequest<T>(url: string, options: HttpRequestOptions): Promise
         const throttled = error instanceof HttpError && error.status === 429;
         retryDelayMs =
           throttled && error.retryAfterMs !== undefined
-            ? capRetryAfterMs(
-                Math.max(error.retryAfterMs, MIN_RATE_LIMIT_RETRY_MS),
-                opts.maxRetryAfterMs,
-              )
+            ? Math.min(Math.max(error.retryAfterMs, MIN_RATE_LIMIT_RETRY_MS), opts.maxRetryAfterMs)
             : throttled && opts.rateLimitDelayMs !== undefined
               ? opts.rateLimitDelayMs
               : opts.retryDelayMs * (attempt + 1);
@@ -203,11 +200,6 @@ function parseRetryAfterMs(value: string | null): number | undefined {
   const dateMs = Date.parse(trimmed);
   if (Number.isNaN(dateMs)) return undefined;
   return Math.max(0, dateMs - Date.now());
-}
-
-function capRetryAfterMs(retryAfterMs: number, maxRetryAfterMs: number | undefined): number {
-  if (maxRetryAfterMs === undefined) return retryAfterMs;
-  return Math.min(retryAfterMs, Math.max(0, maxRetryAfterMs));
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

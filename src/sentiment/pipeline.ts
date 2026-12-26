@@ -18,20 +18,16 @@ export class SentimentPipeline {
   ) {}
 
   async processRecords(records: SentinelRecord[], query: string): Promise<SentimentSummary> {
-    const warnings: string[] = [];
-
     if (records.length === 0) {
-      return { fresh: [], trend: null, divergence: null, warnings };
+      return { fresh: [], trend: null, divergence: null };
     }
 
     // Check if store had prior data before this fetch
     const priorSeries = this.store.getTimeSeries(query, { days: 30, bucketHours: 24 });
     const hadPriorData = priorSeries.length >= 2;
 
-    // Score all records
     const scored = scoreRecords(records);
 
-    // Insert into store
     this.store.insert(scored);
 
     // Compute trend from historical data (only if we had prior data)
@@ -43,7 +39,6 @@ export class SentimentPipeline {
       }
     }
 
-    // Compute divergence from fresh records
     let divergence: DivergenceResult | null = null;
     const sourceGroups = groupBySource(scored);
     const sourceStats: {
@@ -70,13 +65,7 @@ export class SentimentPipeline {
       fresh: scored,
       trend,
       divergence,
-      warnings,
-      insight: buildSentimentInsight({
-        query,
-        records: scored,
-        config: this.config,
-        aggregate: true,
-      }),
+      insight: buildSentimentInsight(scored, this.config),
     };
   }
 }

@@ -1,12 +1,9 @@
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
+import { BEARISH_TERMS, BULLISH_TERMS, matchTerms } from "../sentiment/keywords.js";
 import type { TwitterSentimentResult, TwitterTweet } from "../types/sentiment.js";
 import { topCashtagMentions } from "./social-mentions.js";
 import { searchTweets } from "./twitter-cli.js";
-
-// ── Sentiment scoring ────────────────────────────────────
-
-import { BEARISH_TERMS, BULLISH_TERMS, matchTerms } from "../sentiment/keywords.js";
 
 export function scoreTwitterSentiment(
   tweets: Array<{ text: string; likes: number; retweets: number }>,
@@ -17,7 +14,7 @@ export function scoreTwitterSentiment(
   let bearishCount = 0;
 
   for (const tweet of tweets) {
-    const engagement = 1 + (tweet.likes ?? 0) + (tweet.retweets ?? 0);
+    const engagement = 1 + tweet.likes + tweet.retweets;
     const tweetBullish = matchTerms(tweet.text, BULLISH_TERMS).length;
     const tweetBearish = matchTerms(tweet.text, BEARISH_TERMS).length;
 
@@ -35,14 +32,10 @@ export function scoreTwitterSentiment(
   };
 }
 
-// ── Query normalization ──────────────────────────────────
-
 export function normalizeQuery(query: string): string {
   if (/^[A-Z]{1,5}$/.test(query)) return `$${query}`;
   return query;
 }
-
-// ── Main provider function ───────────────────────────────
 
 export async function getTwitterSentiment(
   query: string,
@@ -63,10 +56,10 @@ export async function getTwitterSentiment(
       .slice(0, limit);
 
     // Exclude the searched ticker itself from co-mentions
-    const searchedTicker = normalizedQuery.startsWith("$") ? normalizedQuery.slice(1) : null;
+    const searchedTicker = normalizedQuery.startsWith("$") ? normalizedQuery.slice(1) : undefined;
     const topMentions = topCashtagMentions(
       tweets.map((tweet) => tweet.text),
-      { exclude: searchedTicker ?? undefined },
+      { exclude: searchedTicker },
     );
 
     const sentiment = scoreTwitterSentiment(tweets);

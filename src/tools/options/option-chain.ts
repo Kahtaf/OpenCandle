@@ -93,7 +93,7 @@ export const optionChainTool: AgentTool<
         : []),
       "Option bid/ask and last prices are quoted per share; multiply by 100 for one standard contract premium.",
       ...(status.warning ? [`⚠ ${status.warning}`] : []),
-      `Available expirations: ${formatAvailableExpirations(chain.expirationDates)}`,
+      `Available expirations: ${chain.expirationDates.join(", ")}`,
       "",
     ];
 
@@ -140,9 +140,6 @@ export const optionChainTool: AgentTool<
 };
 
 function parseExpiration(expiration: string): number {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiration)) {
-    throw new Error("expiration must be a valid YYYY-MM-DD date.");
-  }
   const parsed = new Date(`${expiration}T00:00:00.000Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== expiration) {
     throw new Error("expiration must be a valid YYYY-MM-DD date.");
@@ -152,10 +149,6 @@ function parseExpiration(expiration: string): number {
 
 function sortByVolume(contracts: OptionContract[]): OptionContract[] {
   return [...contracts].sort((a, b) => b.volume - a.volume);
-}
-
-function formatAvailableExpirations(expirationDates: string[]): string {
-  return expirationDates.join(", ");
 }
 
 function contractColumns(status: OptionsQuoteStatus): string {
@@ -209,13 +202,6 @@ function formatContract(c: OptionContract, currency: string | null): string {
   return `${itm}${money(c.strike)} | ${money(c.bid)}/${money(c.ask)} | ${money(c.lastPrice)} | ${lastTrade} | ${c.volume} | ${c.openInterest} | ${iv} | ${greeks}`;
 }
 
-/**
- * Protective-put cost of each shown put for each whole-contract choice
- * (floor and ceiling of owned shares / 100, never zero), computed from the
- * displayed per-share premium and stock mark so the stated figures reconcile
- * with the rounded inputs beside them. The premium is the ask, or the last
- * trade price when the provider shows no ask.
- */
 /** How a cost row names an ask, in the same terms as the chain's bid/ask header. */
 const ASK_SOURCE: Readonly<Record<OptionsBidAskState, string>> = {
   live_quotes: "ask",
@@ -225,6 +211,13 @@ const ASK_SOURCE: Readonly<Record<OptionsBidAskState, string>> = {
   mixed_or_unknown: "ask, not executable",
 };
 
+/**
+ * Protective-put cost of each shown put for each whole-contract choice
+ * (floor and ceiling of owned shares / 100, never zero), computed from the
+ * displayed per-share premium and stock mark so the stated figures reconcile
+ * with the rounded inputs beside them. The premium is the ask, or the last
+ * trade price when the provider shows no ask.
+ */
 function positionCostTable(
   puts: OptionContract[],
   chain: OptionsChain,

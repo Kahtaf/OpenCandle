@@ -1,6 +1,5 @@
 import { Type } from "@sinclair/typebox";
 import { getConfig } from "../../config.js";
-import { isZeroFilledQuote } from "../../market-state/resolve.js";
 import { finnhubDateRange, getCompanyNews } from "../../providers/finnhub.js";
 import { searchWeb } from "../../providers/web-search.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
@@ -51,23 +50,25 @@ export function createHostedSentimentSummaryTool(
       const warnings: string[] = [];
       const { from, to } = finnhubDateRange(providerWindow);
 
-      const [web, finnhub, quote] = await Promise.allSettled([
+      const finnhubNews =
+        (allowedEvidenceProviders == null || allowedEvidenceProviders.includes("finnhub")) &&
+        config.finnhubApiKey &&
+        tickers.length > 0
+          ? collectFinnhubCompanyNews(tickers, from, to, config.finnhubApiKey)
+          : { articles: [], failedSymbols: [] };
+      const [web, quote] = await Promise.allSettled([
         searchWeb(args.query, {
           freshness: providerWindow,
           limit: 10,
           category: "news",
           allowedProviders,
         }),
-        (allowedEvidenceProviders == null || allowedEvidenceProviders.includes("finnhub")) &&
-        config.finnhubApiKey &&
-        tickers.length > 0
-          ? collectFinnhubCompanyNews(tickers, from, to, config.finnhubApiKey)
-          : Promise.resolve({ articles: [], failedSymbols: [] }),
         tickers[0] &&
         (allowedEvidenceProviders == null || allowedEvidenceProviders.includes("yahoo"))
           ? wrapProvider("yahoo", () => getQuote(tickers[0]))
           : Promise.resolve(undefined),
       ]);
+      const { articles: finnhubArticles, failedSymbols } = await finnhubNews;
 
       const webEvidence =
         web.status === "fulfilled" && web.value.status === "ok"
@@ -79,7 +80,6 @@ export function createHostedSentimentSummaryTool(
               results: web.value.data.results,
             }
           : null;
-      const finnhubArticles = finnhub.status === "fulfilled" ? finnhub.value.articles : [];
       const finnhubEvidence =
         finnhubArticles.length > 0
           ? {
@@ -115,30 +115,25 @@ export function createHostedSentimentSummaryTool(
         warnings.push("Web/news search was unavailable.");
       }
 
-      if (finnhub.status === "fulfilled") {
-        for (const item of finnhubArticles) {
-          lines.push(
-            `${renderNewsItem(item.headline, item.url, item.summary, finnhubPublishedAt(item.datetime))} (Finnhub)`,
-          );
-        }
-        for (const symbol of finnhub.value.failedSymbols) {
-          warnings.push(`Finnhub company news was unavailable for ${symbol}.`);
-        }
-        if (finnhubEvidence) {
-          warnings.push(
-            "Finnhub freshness is unknown; use the publication timestamps shown for each article.",
-          );
-        }
-      } else {
-        warnings.push("Finnhub company news was unavailable.");
+      for (const item of finnhubArticles) {
+        lines.push(
+          `${renderNewsItem(item.headline, item.url, item.summary, finnhubPublishedAt(item.datetime))} (Finnhub)`,
+        );
+      }
+      for (const symbol of failedSymbols) {
+        warnings.push(`Finnhub company news was unavailable for ${symbol}.`);
+      }
+      if (finnhubEvidence) {
+        warnings.push(
+          "Finnhub freshness is unknown; use the publication timestamps shown for each article.",
+        );
       }
 
       const validPriceResult =
         quote.status === "fulfilled" &&
         quote.value?.status === "ok" &&
         Number.isFinite(quote.value.data.price) &&
-        Number.isFinite(quote.value.data.changePercent) &&
-        !isZeroFilledQuote(quote.value.data)
+        Number.isFinite(quote.value.data.changePercent)
           ? quote.value
           : undefined;
       if (validPriceResult) {
@@ -170,7 +165,7 @@ export function createHostedSentimentSummaryTool(
           finnhubEvidence,
           sources: {
             web: web.status === "fulfilled" && web.value.status === "ok",
-            finnhub: finnhub.status === "fulfilled" && finnhubArticles.length > 0,
+            finnhub: finnhubArticles.length > 0,
             price: Boolean(validPriceResult),
           },
         },
@@ -178,8 +173,6 @@ export function createHostedSentimentSummaryTool(
     },
   };
 }
-
-export const hostedSentimentSummaryTool = createHostedSentimentSummaryTool();
 
 async function collectFinnhubCompanyNews(
   tickers: string[],

@@ -5,7 +5,7 @@ import type {
   SentimentInsightDriver,
   SentimentRepresentativeItem,
 } from "../types/sentiment.js";
-import type { SentimentSource, SentinelRecord } from "./types.js";
+import type { SentinelRecord } from "./types.js";
 
 const DEFAULT_MIN_SAMPLE = 10;
 const DEFAULT_DRIVER_CAP = 3;
@@ -13,43 +13,29 @@ const DEFAULT_SOURCE_ITEM_CAP = 5;
 const DEFAULT_AGGREGATE_ITEM_CAP = 8;
 const DEFAULT_CLAIM_CAP = 5;
 
-export interface BuildSentimentInsightOptions {
-  query: string;
-  records: SentinelRecord[];
-  score?: number;
-  label?: string;
-  source?: SentimentSource | "aggregate";
-  missingSources?: string[];
-  sourceNotes?: string[];
-  config?: Partial<SentimentConfig>;
-  aggregate?: boolean;
-  extraCaveats?: string[];
-}
-
 interface TermBucket {
   term: string;
   count: number;
   sourceIds: Set<string>;
 }
 
-export function buildSentimentInsight(options: BuildSentimentInsightOptions): SentimentInsight {
-  const records = options.records;
+export function buildSentimentInsight(
+  records: SentinelRecord[],
+  config: SentimentConfig,
+): SentimentInsight {
   const scored = records.filter((record) => Math.abs(record.sentiment.score) > 0);
   const score =
-    typeof options.score === "number"
-      ? options.score
-      : records.length > 0
-        ? records.reduce((sum, record) => sum + record.sentiment.score, 0) / records.length
-        : 0;
+    records.length > 0
+      ? records.reduce((sum, record) => sum + record.sentiment.score, 0) / records.length
+      : 0;
   const sourceCounts = countBySource(records);
-  const positiveDrivers = driversFromTerms(records, "positive", options.config);
-  const negativeDrivers = driversFromTerms(records, "negative", options.config);
-  const caveats = buildCaveats(records, scored, sourceCounts, options);
-  const confidence = buildConfidence(records, scored, sourceCounts, caveats, options.config);
-  const representativeItems = representativeItemsFor(records, options);
+  const positiveDrivers = driversFromTerms(records, "positive", config);
+  const negativeDrivers = driversFromTerms(records, "negative", config);
+  const caveats = buildCaveats(records, scored, sourceCounts, config);
+  const confidence = buildConfidence(records, scored, sourceCounts, caveats, config);
 
   return {
-    label: options.label ?? labelForScore(score),
+    label: labelForScore(score),
     score,
     sampleSize: records.length,
     scoredSampleSize: scored.length,
@@ -57,13 +43,14 @@ export function buildSentimentInsight(options: BuildSentimentInsightOptions): Se
     positiveDrivers,
     negativeDrivers,
     mixedDrivers: buildMixedDrivers(positiveDrivers, negativeDrivers, score),
-    notableClaims: notableClaimsFor(records, options),
-    representativeItems,
+    notableClaims: notableClaimsFor(records, config),
+    representativeItems: representativeItemsFor(
+      records,
+      config.maxAggregateRepresentativeItems ?? DEFAULT_AGGREGATE_ITEM_CAP,
+    ),
     sourceCoverage: {
       sources: Object.keys(sourceCounts),
       counts: sourceCounts,
-      missingSources: options.missingSources?.filter(Boolean),
-      notes: options.sourceNotes?.filter(Boolean),
     },
     caveats,
     method: "deterministic-keyword-v1",
@@ -81,7 +68,7 @@ export function labelForScore(score: number): string {
 function driversFromTerms(
   records: SentinelRecord[],
   polarity: "positive" | "negative",
-  config: Partial<SentimentConfig> | undefined,
+  config: SentimentConfig,
 ): SentimentInsightDriver[] {
   const buckets = new Map<string, TermBucket>();
   const metadataKey = polarity === "positive" ? "matchedBullishTerms" : "matchedBearishTerms";
@@ -98,7 +85,7 @@ function driversFromTerms(
 
   return [...buckets.values()]
     .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term))
-    .slice(0, config?.maxInsightDriversPerPolarity ?? DEFAULT_DRIVER_CAP)
+    .slice(0, config.maxInsightDriversPerPolarity ?? DEFAULT_DRIVER_CAP)
     .map((bucket) => ({
       label: bucket.term,
       count: bucket.count,
@@ -136,12 +123,8 @@ function buildMixedDrivers(
 
 function representativeItemsFor(
   records: SentinelRecord[],
-  options: BuildSentimentInsightOptions,
+  cap: number,
 ): SentimentRepresentativeItem[] {
-  const cap = options.aggregate
-    ? (options.config?.maxAggregateRepresentativeItems ?? DEFAULT_AGGREGATE_ITEM_CAP)
-    : (options.config?.maxRepresentativeItemsPerSource ?? DEFAULT_SOURCE_ITEM_CAP);
-
   return [...records]
     .sort((a, b) => itemRank(b) - itemRank(a))
     .slice(0, cap)
@@ -155,21 +138,17 @@ function representativeItemsFor(
       publishedAt: record.publishedAt,
       engagement: Number.isFinite(record.engagement.score) ? record.engagement.score : null,
       score: record.sentiment.score,
-      matchedTerms: [
-        ...stringArray(record.metadata.matchedBullishTerms),
-        ...stringArray(record.metadata.matchedBearishTerms),
-      ],
       metadata: record.metadata,
     }));
 }
 
-function notableClaimsFor(
-  records: SentinelRecord[],
-  options: BuildSentimentInsightOptions,
-): string[] {
-  const cap = options.config?.maxNotableClaims ?? DEFAULT_CLAIM_CAP;
+function notableClaimsFor(records: SentinelRecord[], config: SentimentConfig): string[] {
+  const cap = config.maxNotableClaims ?? DEFAULT_CLAIM_CAP;
   const claims = new Set<string>();
-  for (const record of representativeItemsFor(records, { ...options, aggregate: false })) {
+  for (const record of representativeItemsFor(
+    records,
+    config.maxRepresentativeItemsPerSource ?? DEFAULT_SOURCE_ITEM_CAP,
+  )) {
     const claim = record.title ?? record.excerpt;
     if (claim) claims.add(claim);
     if (claims.size >= cap) break;
@@ -182,9 +161,9 @@ function buildConfidence(
   scored: SentinelRecord[],
   sourceCounts: Record<string, number>,
   caveats: string[],
-  config: Partial<SentimentConfig> | undefined,
+  config: SentimentConfig,
 ): SentimentInsightConfidence {
-  const minSample = config?.minUsefulSampleSize ?? DEFAULT_MIN_SAMPLE;
+  const minSample = config.minUsefulSampleSize ?? DEFAULT_MIN_SAMPLE;
   const sampleRatio = Math.min(records.length / minSample, 1);
   const scoredRatio = records.length === 0 ? 0 : scored.length / records.length;
   const coverageRatio = Math.min(Object.keys(sourceCounts).length / 3, 1);
@@ -216,10 +195,10 @@ function buildCaveats(
   records: SentinelRecord[],
   scored: SentinelRecord[],
   sourceCounts: Record<string, number>,
-  options: BuildSentimentInsightOptions,
+  config: SentimentConfig,
 ): string[] {
-  const minSample = options.config?.minUsefulSampleSize ?? DEFAULT_MIN_SAMPLE;
-  const caveats = [...(options.extraCaveats ?? [])];
+  const minSample = config.minUsefulSampleSize ?? DEFAULT_MIN_SAMPLE;
+  const caveats: string[] = [];
   if (records.length < minSample) caveats.push(`Low sample size: ${records.length} records.`);
   if (records.length > 0 && scored.length === 0)
     caveats.push("No records contained keyword sentiment matches.");
@@ -227,9 +206,6 @@ function buildCaveats(
     caveats.push("Most records were neutral or unscored by keyword matching.");
   }
   if (Object.keys(sourceCounts).length <= 1) caveats.push("Single-source sentiment coverage.");
-  if (options.missingSources && options.missingSources.length > 0) {
-    caveats.push(`Missing sources: ${options.missingSources.join(", ")}.`);
-  }
   return [...new Set(caveats)];
 }
 

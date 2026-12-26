@@ -8,15 +8,21 @@ import {
   markProviderNeverAsk,
   saveOnboardingState,
 } from "../../onboarding/state.js";
-import { buildExternalToolRequiredTag, buildSkippedTag } from "../../onboarding/tool-tags.js";
+import { buildExternalToolRequiredTag } from "../../onboarding/tool-tags.js";
 import { getTwitterSentiment } from "../../providers/twitter.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { TwitterAdapter } from "../../sentiment/adapters/twitter.js";
 import { getSentimentPipeline } from "../../sentiment/index.js";
+import { labelForScore } from "../../sentiment/insights.js";
 import type { AgentTool } from "../../types/agent-tool.js";
-import type { AskUserHandler } from "../../types/index.js";
 import type { TwitterSentimentResult } from "../../types/sentiment.js";
 import { formatInsightSection } from "./insight-format.js";
+import {
+  resolveAskUserHandler,
+  type SocialSentimentToolOptions,
+  skippedSourceResult,
+  trendLine,
+} from "./social-tool.js";
 import { renderUntrustedText, untrustedContentHeader } from "./untrusted-text.js";
 
 const params = Type.Object({
@@ -32,19 +38,11 @@ const SESSION_CONTINUE_LABEL = "Continue after refreshing X/Twitter session";
 const SKIP_ONCE_LABEL = "Skip X/Twitter once";
 const ALWAYS_SKIP_LABEL = "Always skip X/Twitter";
 
-interface TwitterSentimentToolOptions {
-  askUserHandler?: AskUserHandler;
-}
-
-interface ExtensionContextWithAskUserHandler extends Partial<ExtensionContext> {
-  askUserHandler?: AskUserHandler;
-}
-
 type TwitterUnavailableKind = "install" | "session" | "other";
 type TwitterToolDetails = TwitterSentimentResult | null;
 
 export function createTwitterSentimentTool(
-  options: TwitterSentimentToolOptions = {},
+  options: SocialSentimentToolOptions = {},
 ): AgentTool<typeof params, TwitterToolDetails> {
   return {
     name: "get_twitter_sentiment",
@@ -58,10 +56,11 @@ export function createTwitterSentimentTool(
       const descriptor = getProvider("twitter");
       const state = loadOnboardingState();
       if (state.providers.twitter?.status === "never_ask") {
-        return skippedResult(
+        return skippedSourceResult(
+          "twitter",
           "You previously asked not to be reminded about X/Twitter.",
-          true,
           "run opencandle doctor --enable twitter to re-enable X/Twitter sentiment (silenced)",
+          true,
         );
       }
 
@@ -72,9 +71,7 @@ export function createTwitterSentimentTool(
       if (providerResult.status === "unavailable") {
         const reason = providerResult.reason;
         const unavailableKind = classifyUnavailableReason(reason);
-        const askUserHandler =
-          options.askUserHandler ??
-          (ctx as ExtensionContextWithAskUserHandler | undefined)?.askUserHandler;
+        const askUserHandler = resolveAskUserHandler(options, ctx);
         const canAsk = askUserHandler != null || ctx?.hasUI === true;
 
         if (unavailableKind !== "other" && canAsk) {
@@ -100,10 +97,11 @@ export function createTwitterSentimentTool(
             signal,
           );
           if (!promptResult) {
-            return skippedResult(
+            return skippedSourceResult(
+              "twitter",
               `User chose to skip ${descriptor.displayName} data earlier in this session.`,
-              false,
               "run uv tool install twitter-cli and log into x.com in a supported browser to enable X/Twitter",
+              false,
             );
           }
 
@@ -124,17 +122,19 @@ export function createTwitterSentimentTool(
 
           if (!promptResult.cancelled && promptResult.answer === ALWAYS_SKIP_LABEL) {
             saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "twitter"));
-            return skippedResult(
+            return skippedSourceResult(
+              "twitter",
               `User chose to always skip ${descriptor.displayName} data. Do not ask about X/Twitter setup again unless the user explicitly reconnects it.`,
-              true,
               "run opencandle doctor --enable twitter to re-enable X/Twitter sentiment (silenced)",
+              true,
             );
           }
 
-          return skippedResult(
+          return skippedSourceResult(
+            "twitter",
             `User chose to skip ${descriptor.displayName} data for this request. Do not ask about X/Twitter setup again in this turn.`,
-            false,
             "user chose to skip X/Twitter for this request",
+            false,
           );
         }
 
@@ -205,43 +205,15 @@ function passiveUnavailableResult(
   };
 }
 
-function skippedResult(message: string, silenced: boolean, remediation: string) {
-  return {
-    content: [
-      {
-        type: "text" as const,
-        text: `${buildSkippedTag({
-          provider: "twitter",
-          reason: "credential_not_provided",
-          remediation,
-          silenced,
-        })}\n\n${message}`,
-      },
-    ],
-    details: null,
-  };
-}
-
 async function formatTwitterSentimentResult(
   result: TwitterSentimentResult,
   query: string,
   hours: number,
   metadata: { stale?: boolean; timestamp: string },
 ) {
-  const sentimentLabel =
-    result.sentimentScore > 0.3
-      ? "Bullish"
-      : result.sentimentScore < -0.3
-        ? "Bearish"
-        : result.sentimentScore > 0
-          ? "Leaning Bullish"
-          : result.sentimentScore < 0
-            ? "Leaning Bearish"
-            : "Neutral";
-
   const lines = [
     `**Twitter: ${result.query}** — ${result.tweetCount} tweets (last ${hours}h, ${result.fetchedAt})`,
-    `Sentiment: ${result.sentimentScore.toFixed(2)} (${sentimentLabel}) | Bullish: ${result.bullishCount} | Bearish: ${result.bearishCount}`,
+    `Sentiment: ${result.sentimentScore.toFixed(2)} (${labelForScore(result.sentimentScore)}) | Bullish: ${result.bullishCount} | Bearish: ${result.bearishCount}`,
   ];
 
   if (result.topMentions.length > 0) {
@@ -289,11 +261,8 @@ async function formatTwitterSentimentResult(
       lines.push(...formatInsightSection(insight));
     }
     if (pipelineResult.trend && pipelineResult.trend.length > 0) {
-      const t = pipelineResult.trend[0];
       lines.push("");
-      lines.push(
-        `Trend: ${t.sparkline} ${t.direction} (${t.delta >= 0 ? "+" : ""}${t.delta.toFixed(2)}, ${t.count} records)`,
-      );
+      lines.push(trendLine(pipelineResult.trend[0]));
     }
   } catch {
     // Sentiment indexing is best-effort — don't fail the tool

@@ -3,6 +3,7 @@ import {
   normalizeExternalTimestamp,
   parseCliErrorEnvelope,
   redactSensitiveOutput,
+  runJsonCli,
 } from "../../../src/providers/external-cli-utils.js";
 
 describe("external CLI normalization", () => {
@@ -39,5 +40,28 @@ describe("redactSensitiveOutput", () => {
     ["Cookie: a=abc123; b=abc123\nretry", "Cookie: [redacted]\nretry"],
   ])("hides the secret in %j", (input, expected) => {
     expect(redactSensitiveOutput(input)).toBe(expected);
+  });
+});
+
+describe("runJsonCli", () => {
+  const secret = 'login failed {"session_id":"abc123"}';
+  it.each([
+    ["a run that rejects", () => Promise.reject(new Error(secret))],
+    ["stderr", async () => ({ code: 1, stdout: "", stderr: secret })],
+    ["output that is not JSON", async () => ({ code: 0, stdout: secret, stderr: "" })],
+    [
+      "a reported error",
+      async () => ({
+        code: 0,
+        stdout: JSON.stringify({ ok: false, error: { message: secret } }),
+        stderr: "",
+      }),
+    ],
+  ])("hides JSON secrets in the error from %s", async (_route, run) => {
+    const cli = { binary: "x", tool: "x", label: "x-cli", installCmd: "install x" };
+
+    await expect(runJsonCli(cli, run, [])).rejects.toThrow(
+      'login failed {"session_id":"[redacted]"}',
+    );
   });
 });

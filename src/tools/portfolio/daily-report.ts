@@ -3,7 +3,6 @@ import {
   findDefaultWatchlistReportTemplate,
   nextDailyReportRunAt,
   recordDailyWatchlistReportRun,
-  targetsDefaultWatchlist,
 } from "../../market-state/daily-report.js";
 import { deliverPendingNotifications } from "../../market-state/notification-delivery.js";
 import { MarketStateService } from "../../market-state/service.js";
@@ -53,13 +52,7 @@ export function createDailyReportTool(options: StatefulToolOptions): AgentTool<t
             enabled: true,
           };
           const nextRunAt = nextDailyReportRunAt(templateParams.timezone, templateParams.localTime);
-          const existing = service
-            .listReportTemplates()
-            .find(
-              (template) =>
-                template.reportType === "watchlist_daily" &&
-                targetsDefaultWatchlist(template.configJson),
-            );
+          const existing = findDefaultWatchlistReportTemplate(service);
           const template = existing
             ? service.updateReportTemplate(existing.id, { ...templateParams, nextRunAt })
             : service.createReportTemplate({ ...templateParams, nextRunAt });

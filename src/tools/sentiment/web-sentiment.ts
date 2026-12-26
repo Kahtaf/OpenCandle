@@ -3,6 +3,7 @@ import { withRejectedCredentialResult } from "../../onboarding/tool-helpers.js";
 import { searchWeb } from "../../providers/web-search.js";
 import { WebAdapter } from "../../sentiment/adapters/web.js";
 import { getSentimentPipeline } from "../../sentiment/index.js";
+import { labelForScore } from "../../sentiment/insights.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import { formatInsightSection } from "./insight-format.js";
 import { renderUntrustedText, untrustedContentHeader } from "./untrusted-text.js";
@@ -64,7 +65,7 @@ export const webSentimentTool: AgentTool<typeof params> = {
       } else {
         const avgScore =
           result.fresh.reduce((s, r) => s + r.sentiment.score, 0) / result.fresh.length;
-        const label = sentimentLabel(avgScore);
+        const label = labelForScore(avgScore);
         lines.push(
           `**Web sentiment for "${args.query}"** — ${result.fresh.length} results (${label}, ${avgScore.toFixed(2)})`,
         );
@@ -104,14 +105,6 @@ export const webSentimentTool: AgentTool<typeof params> = {
     });
   },
 };
-
-function sentimentLabel(score: number): string {
-  if (score > 0.3) return "Bullish";
-  if (score < -0.3) return "Bearish";
-  if (score > 0) return "Leaning Bullish";
-  if (score < 0) return "Leaning Bearish";
-  return "Neutral";
-}
 
 function isHttpUrl(url: string | null): url is string {
   return typeof url === "string" && (url.startsWith("http://") || url.startsWith("https://"));

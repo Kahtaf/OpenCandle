@@ -63,7 +63,6 @@ describe("shared acquisition contract for tracker/local/hosted consumers", () =>
       totalPnl: null,
     });
     expect(result.valuation.rows[0]?.securityObservedAt).toBe(Date.parse(asOf));
-    expect(result.securities.EU?.freshness?.isStaleForSession).toBe(false);
   });
   it("preserves pair-specific unavailable FX reasons and partial accounting", async () => {
     const result = await acquirePortfolioValuation({
@@ -83,7 +82,6 @@ describe("shared acquisition contract for tracker/local/hosted consumers", () =>
       totalValue: null,
       valuedSubtotal: { amount: 10 },
       totalPnl: null,
-      excludedLotIds: ["a"],
     });
     expect(result.valuation.rows[0]).toMatchObject({
       reason: "provider_rate_limited",
@@ -138,25 +136,8 @@ describe("shared acquisition contract for tracker/local/hosted consumers", () =>
       resolveFx: (source, target) =>
         resolveFx(source, target, { ...leg, observedAt: Date.parse(asOf) }, now),
     });
-    expect(result.securities.EU?.eligible).toBe(true);
     expect(result.valuation.rows[0]?.reason).toBe("stale_fx_observation");
   });
-});
-
-it("retains unavailable provider identity through security mapping", async () => {
-  const source = {
-    status: "unavailable" as const,
-    reason: "provider_circuit_open",
-    provider: "yahoo",
-  };
-  const result = await acquirePortfolioValuation({
-    lots,
-    reportingCurrency: "USD",
-    now,
-    resolveSecurity: () => securityFromProvider(source),
-    resolveFx: vi.fn(),
-  });
-  expect(result.securities.EU?.observation).toEqual(source);
 });
 
 describe("security eligibility by the listing's own exchange", () => {
@@ -183,7 +164,6 @@ describe("security eligibility by the listing's own exchange", () => {
       tokyoMorning,
     );
 
-    expect(security.freshness?.marketSession).toBe("open");
     expect(security.reason).toBe("stale_security_observation");
   });
 
@@ -206,17 +186,19 @@ describe("security eligibility by the listing's own exchange", () => {
   });
 
   it("never judges a non-dollar quote with no venue data by New York hours", () => {
+    // Wednesday 13:00 ET: New York is open, so by its hours Tuesday's price would be stale.
+    const newYorkMidday = Date.parse("2026-12-09T18:00:00Z");
     const security = assessSecurity(
       {
         status: "ok",
         price: 3000,
         currency: "JPY",
         asOf: tuesdayClose,
-        fetchedAt: new Date(tokyoMorning).toISOString(),
+        fetchedAt: new Date(newYorkMidday).toISOString(),
       },
-      tokyoMorning,
+      newYorkMidday,
     );
 
-    expect(security.freshness?.marketSession).toBe("unknown");
+    expect(security.reason).toBeNull();
   });
 });

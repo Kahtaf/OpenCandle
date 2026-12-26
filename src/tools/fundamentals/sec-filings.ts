@@ -36,7 +36,7 @@ export const secFilingsTool: AgentTool<typeof params> = {
     const includeSnippets = args.include_snippets ?? true;
 
     const result = await wrapProvider("sec-edgar", () =>
-      searchFilings(symbol, formTypes, limit, { includeSnippets, snippetLimitPerFiling: 2 }),
+      searchFilings(symbol, formTypes, limit, { includeSnippets }),
     );
     if (result.status === "unavailable") {
       return {

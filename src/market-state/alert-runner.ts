@@ -12,7 +12,6 @@ import { currencyPrefix, formatMoney } from "../tools/formatting.js";
 import { computeRSI, computeSMA } from "../tools/technical/indicators.js";
 import type { HistorySeries } from "../types/market.js";
 import { ALERT_CONDITION_VERSION } from "./alert-conditions.js";
-import { isZeroFilledQuote } from "./resolve.js";
 import type { AlertRuleRecord, InstrumentRecord, MarketStateService } from "./service.js";
 
 export interface AlertQuoteObservation {
@@ -149,7 +148,6 @@ export const defaultAlertRunnerProviders: AlertRunnerProviders = {
     const result = await wrapProvider("yahoo", () => getQuote(symbol));
     if (result.status === "unavailable") throw new Error(result.reason);
     if (result.stale) throw new Error("provider returned stale market data");
-    if (isZeroFilledQuote(result.data)) throw new Error("Yahoo returned no valid market data.");
     return {
       symbol,
       value: result.data.price,

@@ -237,8 +237,6 @@ lse("lse_candles", "AAPL", async () =>
   assertLseCandles(
     await getLseCandles("AAPL", "1d", {
       start: new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10),
-      order: "desc",
-      limit: 5,
     }),
   ),
 );

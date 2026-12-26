@@ -1,8 +1,8 @@
 import { getConfig } from "../config.js";
-import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { type HttpClientOptions, HttpError, httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
 import type { CryptoPrice, OHLCV } from "../types/market.js";
+import { cachedFetch } from "./cached-fetch.js";
 
 const BASE_URL = "https://api.coingecko.com/api/v3";
 // CoinGecko counts its limit per minute, 429s included. Wait up to 30s per
@@ -86,10 +86,7 @@ interface CoinGeckoDetailResponse {
 
 export async function getCryptoPrice(id: string): Promise<CryptoPrice> {
   const cacheKey = `coingecko:price:${id}`;
-  const cached = cache.get<CryptoPrice>(cacheKey);
-  if (cached) return cached;
-
-  try {
+  return cachedFetch<CryptoPrice>(cacheKey, "QUOTE", async () => {
     const url = `${BASE_URL}/coins/${encodeURIComponent(id)}?localization=false&tickers=false&community_data=false&developer_data=false`;
     const data = await coingeckoGet<CoinGeckoDetailResponse>(url);
 
@@ -113,21 +110,13 @@ export async function getCryptoPrice(id: string): Promise<CryptoPrice> {
       asOf: md.last_updated,
     };
 
-    cache.set(cacheKey, result, TTL.QUOTE);
     return result;
-  } catch (error) {
-    const stale = cache.getStale<CryptoPrice>(cacheKey, STALE_LIMIT.QUOTE);
-    if (stale) return stale.value;
-    throw error;
-  }
+  });
 }
 
 export async function getCryptoHistory(id: string, days: number = 180): Promise<OHLCV[]> {
   const cacheKey = `coingecko:history:${id}:${days}`;
-  const cached = cache.get<OHLCV[]>(cacheKey);
-  if (cached) return cached;
-
-  try {
+  return cachedFetch<OHLCV[]>(cacheKey, "HISTORY", async () => {
     const url = `${BASE_URL}/coins/${encodeURIComponent(id)}/ohlc?vs_currency=usd&days=${days}`;
     const data = await coingeckoGet<number[][]>(url);
 
@@ -158,11 +147,6 @@ export async function getCryptoHistory(id: string, days: number = 180): Promise<
       volume: 0, // OHLC endpoint doesn't include volume
     }));
 
-    cache.set(cacheKey, ohlcv, TTL.HISTORY);
     return ohlcv;
-  } catch (error) {
-    const stale = cache.getStale<OHLCV[]>(cacheKey, STALE_LIMIT.HISTORY);
-    if (stale) return stale.value;
-    throw error;
-  }
+  });
 }

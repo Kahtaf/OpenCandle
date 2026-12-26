@@ -91,11 +91,6 @@ export class SentimentStore {
     }
   }
 
-  getSchemaVersion(): number {
-    const row = this.db.prepare("SELECT version FROM schema_version").get() as { version: number };
-    return row.version;
-  }
-
   insert(records: SentinelRecord[]): void {
     const stmt = this.db.prepare(`
       INSERT OR IGNORE INTO sentinel_records

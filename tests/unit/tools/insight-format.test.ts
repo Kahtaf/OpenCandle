@@ -25,7 +25,6 @@ describe("formatInsightSection", () => {
           publishedAt: null,
           engagement: 12,
           score: 0.5,
-          matchedTerms: ["bullish"],
         },
       ],
       sourceCoverage: { sources: ["reddit"], counts: { reddit: 14 } },

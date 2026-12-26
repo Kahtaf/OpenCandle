@@ -1,9 +1,4 @@
-import {
-  buildFreshnessStamp,
-  type FreshnessStamp,
-  type QuoteVenue,
-  quoteVenue,
-} from "../infra/freshness.js";
+import { buildFreshnessStamp, type QuoteVenue, quoteVenue } from "../infra/freshness.js";
 import { normalizeCurrencyUnit } from "./currency-unit.js";
 import { type FxResult, resolveFx } from "./fx.js";
 import { type ValuationLot, type ValuationQuote, valuePortfolio } from "./valuation.js";
@@ -30,27 +25,19 @@ export type SecurityObservation =
       venue?: QuoteVenue;
     };
 
+type UnavailableSecurity = Extract<SecurityObservation, { status: "unavailable" }>;
+
 /** Exchange session fields a quote may report for itself. */
 type VenueFields = Pick<QuoteVenue, "exchangeTimezone" | "regularSession" | "marketState">;
 
 export interface EligibleSecurity extends ValuationQuote {
   reason: string | null;
-  freshness: FreshnessStamp | null;
-  fetchedAt: string | null;
-  observation: SecurityObservation;
 }
 
 /** Structural mapping for tracker/provider results, before provenance is discarded. */
 export function securityFromProvider(
   result:
-    | {
-        status: "unavailable";
-        reason: string;
-        provider?: string;
-        asOf?: string;
-        fetchedAt?: string;
-        dataAsOf?: string;
-      }
+    | UnavailableSecurity
     | {
         status: "ok";
         data: VenueFields & { price: number; currency?: string | null; asOf?: string };
@@ -75,14 +62,7 @@ export function securityFromProvider(
 /** Structural mapping for local/hosted snapshots. Fetch time is never observation time. */
 export function securityFromSnapshot(
   result:
-    | {
-        status: "unavailable";
-        reason: string;
-        provider?: string;
-        asOf?: string;
-        fetchedAt?: string;
-        dataAsOf?: string;
-      }
+    | UnavailableSecurity
     | (VenueFields & {
         status: "ok";
         price: number;
@@ -115,11 +95,8 @@ export function assessSecurity(observation: SecurityObservation, now: number): E
         observation.asOf && Number.isFinite(Date.parse(observation.asOf))
           ? Date.parse(observation.asOf)
           : null,
-      fetchedAt: observation.fetchedAt ?? null,
       eligible: false,
       reason: observation.reason,
-      freshness: null,
-      observation,
     };
   const freshness = buildFreshnessStamp({
     asOf: observation.asOf,
@@ -145,11 +122,8 @@ export function assessSecurity(observation: SecurityObservation, now: number): E
     price: observation.price,
     currency: observation.currency ?? "",
     observedAt,
-    fetchedAt: observation.fetchedAt,
     eligible: reason === null,
     reason,
-    freshness,
-    observation,
   };
 }
 
@@ -193,5 +167,5 @@ export async function acquirePortfolioValuation(input: {
       return result;
     }),
   );
-  return { securities, valuation: valuePortfolio({ ...input, quotes: securities, rates }) };
+  return { valuation: valuePortfolio({ ...input, quotes: securities, rates }) };
 }

@@ -46,17 +46,6 @@ describe("fear-greed provider", () => {
     });
   });
 
-  it("returns null for weekAgo and monthAgo when not available", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(fixture),
-    });
-
-    const fg = await getFearGreedIndex();
-    expect(fg.weekAgo).toBeNull();
-    expect(fg.monthAgo).toBeNull();
-  });
-
   it.each([{}, { data: null }, { data: {} }, { data: [] }])(
     "rejects malformed response %j without caching an observation",
     async (response) => {

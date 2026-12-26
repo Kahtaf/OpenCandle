@@ -38,7 +38,6 @@ export function alignReturnsByDate(
   historiesBySymbol: Map<string, OHLCV[]>,
   minOverlap: number = DEFAULT_MIN_OVERLAP,
 ): Map<string, number[]> {
-  // Build date → close price maps for each symbol
   const priceByDate = new Map<string, Map<string, number>>();
   for (const [symbol, bars] of historiesBySymbol) {
     const dateMap = new Map<string, number>();
@@ -48,7 +47,6 @@ export function alignReturnsByDate(
     priceByDate.set(symbol, dateMap);
   }
 
-  // Find common dates across all symbols
   const symbols = [...historiesBySymbol.keys()];
   const firstSymbol = symbols[0];
   if (!firstSymbol) {
@@ -68,7 +66,6 @@ export function alignReturnsByDate(
     );
   }
 
-  // Extract aligned close prices, then compute returns
   const result = new Map<string, number[]>();
   for (const symbol of symbols) {
     const dateMap = priceByDate.get(symbol);
@@ -115,7 +112,6 @@ export const correlationTool: AgentTool<typeof params> = {
       throw new Error("Need at least 2 symbols for correlation analysis.");
     }
 
-    // Fetch history for all symbols in parallel
     const results = await Promise.all(
       symbols.map(async (s) => ({
         symbol: s,
@@ -159,7 +155,6 @@ export const correlationTool: AgentTool<typeof params> = {
     const returnsBySymbol = alignReturnsByDate(historiesBySymbol);
     const survivorSymbols = [...historiesBySymbol.keys()];
 
-    // Build correlation matrix
     const matrix: Record<string, Record<string, number>> = {};
     const warnings: string[] = [];
 
@@ -185,7 +180,6 @@ export const correlationTool: AgentTool<typeof params> = {
       }
     }
 
-    // Format output
     const header = `**Correlation Matrix** (${period} lookback, daily returns)`;
     const colHeader = `${"".padEnd(8)} ${survivorSymbols.map((s) => s.padStart(8)).join("")}`;
     const rows = survivorSymbols.map((a) => {

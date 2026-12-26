@@ -5,6 +5,8 @@ import { rateLimiter } from "../infra/rate-limiter.js";
 
 const COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json";
 const SUBMISSIONS_BASE = "https://data.sec.gov/submissions";
+/** SEC access policy requires a declared User-Agent. */
+const SEC_HEADERS = { "User-Agent": "OpenCandle/1.0 (financial analysis agent)" };
 const SEC_DOCUMENT_FETCH_TIMEOUT_MS = 10_000;
 
 export interface SECFiling {
@@ -22,7 +24,6 @@ export interface SECFiling {
 
 export interface SearchFilingsOptions {
   includeSnippets?: boolean;
-  snippetLimitPerFiling?: number;
 }
 
 interface CompanyTickerEntry {
@@ -61,7 +62,7 @@ export async function searchFilings(
   }
   const filings = selected.map((filing) => ({ ...filing, items: filing.items?.slice() }));
   if (options.includeSnippets) {
-    await enrichWithEvidenceSnippets(filings, options.snippetLimitPerFiling ?? 3);
+    await enrichWithEvidenceSnippets(filings);
   }
   return filings;
 }
@@ -78,7 +79,7 @@ async function searchFilingsFromCompanySubmissions(
   await rateLimiter.acquire("sec_edgar");
   const data = await httpGet<SubmissionsResponse>(`${SUBMISSIONS_BASE}/CIK${cik}.json`, {
     maxRetries: 0,
-    headers: { "User-Agent": "OpenCandle/1.0 (financial analysis agent)" },
+    headers: SEC_HEADERS,
   });
 
   const filings: SECFiling[] = [];
@@ -121,7 +122,7 @@ async function resolveCompanyTicker(ticker: string): Promise<CompanyTickerEntry 
     await rateLimiter.acquire("sec_edgar");
     const data = await httpGet<Record<string, CompanyTickerEntry>>(COMPANY_TICKERS_URL, {
       maxRetries: 0,
-      headers: { "User-Agent": "OpenCandle/1.0 (financial analysis agent)" },
+      headers: SEC_HEADERS,
     });
     companies = Object.values(data);
     cache.set(cacheKey, companies, TTL.FUNDAMENTALS);
@@ -150,16 +151,15 @@ function buildEdgarArchiveDir(cik: string, accession: string): string {
   return `https://www.sec.gov/Archives/edgar/data/${cikNum}/${accessionNoDash}`;
 }
 
-async function enrichWithEvidenceSnippets(
-  filings: SECFiling[],
-  limitPerFiling: number,
-): Promise<void> {
+const MAX_SNIPPETS_PER_FILING = 2;
+
+async function enrichWithEvidenceSnippets(filings: SECFiling[]): Promise<void> {
   await Promise.all(
     filings.map(async (filing) => {
       if (!filing.primaryDocumentUrl) return;
       try {
         const raw = await fetchText(filing.primaryDocumentUrl);
-        filing.evidenceSnippets = extractEvidenceSnippets(raw, limitPerFiling);
+        filing.evidenceSnippets = extractEvidenceSnippets(raw);
       } catch (error) {
         filing.evidenceSnippets = [];
         filing.evidenceWarning = `Evidence fetch failed for primary document: ${error instanceof Error ? error.message : String(error)}`;
@@ -171,7 +171,7 @@ async function enrichWithEvidenceSnippets(
 async function fetchText(url: string): Promise<string> {
   await rateLimiter.acquire("sec_edgar");
   const response = await fetch(url, {
-    headers: { "User-Agent": "OpenCandle/1.0 (financial analysis agent)" },
+    headers: SEC_HEADERS,
     signal: withCurrentAbortSignal(AbortSignal.timeout(SEC_DOCUMENT_FETCH_TIMEOUT_MS)),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
@@ -195,7 +195,7 @@ const EVIDENCE_KEYWORDS = [
   "going concern",
 ];
 
-function extractEvidenceSnippets(raw: string, limit: number): string[] {
+function extractEvidenceSnippets(raw: string): string[] {
   const text = stripFilingMarkup(raw);
   const snippets: string[] = [];
   const lower = text.toLowerCase();
@@ -219,7 +219,7 @@ function extractEvidenceSnippets(raw: string, limit: number): string[] {
         break;
       }
     }
-    if (snippets.length >= limit) break;
+    if (snippets.length >= MAX_SNIPPETS_PER_FILING) break;
   }
 
   return snippets;

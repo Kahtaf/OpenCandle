@@ -9,16 +9,22 @@ import {
   markProviderNeverAsk,
   saveOnboardingState,
 } from "../../onboarding/state.js";
-import { buildExternalToolRequiredTag, buildSkippedTag } from "../../onboarding/tool-tags.js";
+import { buildExternalToolRequiredTag } from "../../onboarding/tool-tags.js";
 import { getPostComments, getSubredditPosts } from "../../providers/reddit.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { RedditAdapter } from "../../sentiment/adapters/reddit.js";
 import { getSentimentPipeline } from "../../sentiment/index.js";
+import { labelForScore } from "../../sentiment/insights.js";
 import type { AgentTool } from "../../types/agent-tool.js";
-import type { AskUserHandler } from "../../types/index.js";
-import type { RedditSentimentResult } from "../../types/sentiment.js";
+import type { RedditSentimentResult, SubredditPosts } from "../../types/sentiment.js";
 import { formatInsightSection } from "./insight-format.js";
 import { recordMatchesSentimentQuery, sentimentQueryTerms } from "./query-match.js";
+import {
+  resolveAskUserHandler,
+  type SocialSentimentToolOptions,
+  skippedSourceResult,
+  trendLine,
+} from "./social-tool.js";
 import { renderUntrustedText, untrustedContentHeader } from "./untrusted-text.js";
 
 const params = Type.Object({
@@ -49,18 +55,10 @@ const SESSION_CONTINUE_LABEL = "Continue after logging in to Reddit";
 const SKIP_ONCE_LABEL = "Skip Reddit once";
 const ALWAYS_SKIP_LABEL = "Always skip Reddit";
 
-interface ExtensionContextWithAskUserHandler extends Partial<ExtensionContext> {
-  askUserHandler?: AskUserHandler;
-}
-
-interface RedditSentimentToolOptions {
-  askUserHandler?: AskUserHandler;
-}
-
 type RedditToolDetails = RedditSentimentResult | null;
 
 export function createRedditSentimentTool(
-  options: RedditSentimentToolOptions = {},
+  options: SocialSentimentToolOptions = {},
 ): AgentTool<typeof params, RedditToolDetails> {
   return {
     name: "get_reddit_sentiment",
@@ -74,14 +72,14 @@ export function createRedditSentimentTool(
       const state = loadOnboardingState();
       const descriptor = getProvider("reddit");
       if (state.providers.reddit?.status === "never_ask") {
-        return skippedRedditResult(
+        return skippedSourceResult(
+          "reddit",
           "You previously asked not to be reminded about Reddit.",
           "run opencandle doctor --enable reddit to re-enable Reddit sentiment (silenced)",
           true,
         );
       }
 
-      // Determine subreddits to search
       let subreddits: string[];
       if (args.subreddits && args.subreddits.length > 0) {
         subreddits = args.subreddits;
@@ -104,9 +102,7 @@ export function createRedditSentimentTool(
         const setupIssue = classifyRedditSetupIssue(warnings);
         if (setupIssue) {
           promptedSetupIssue = setupIssue;
-          const askUserHandler =
-            options.askUserHandler ??
-            (ctx as ExtensionContextWithAskUserHandler | undefined)?.askUserHandler;
+          const askUserHandler = resolveAskUserHandler(options, ctx);
           const canAsk = askUserHandler != null || ctx?.hasUI === true;
           if (canAsk) {
             const promptResult = await askSetupOncePerSession(
@@ -135,7 +131,8 @@ export function createRedditSentimentTool(
               signal,
             );
             if (!promptResult) {
-              return skippedRedditResult(
+              return skippedSourceResult(
+                "reddit",
                 `User chose to skip ${descriptor.displayName} data earlier in this session.`,
                 "run uv tool install rdt-cli and rdt login to enable Reddit",
                 false,
@@ -151,13 +148,15 @@ export function createRedditSentimentTool(
               ));
             } else if (!promptResult.cancelled && promptResult.answer === ALWAYS_SKIP_LABEL) {
               saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), "reddit"));
-              return skippedRedditResult(
+              return skippedSourceResult(
+                "reddit",
                 `User chose to always skip ${descriptor.displayName} data. Do not ask about Reddit setup again unless the user explicitly re-enables it.`,
                 "run opencandle doctor --enable reddit to re-enable Reddit sentiment (silenced)",
                 true,
               );
             } else {
-              return skippedRedditResult(
+              return skippedSourceResult(
+                "reddit",
                 `User chose to skip ${descriptor.displayName} data for this request. Do not ask about Reddit setup again in this turn.`,
                 "user chose to skip Reddit for this request",
                 false,
@@ -200,7 +199,6 @@ export function createRedditSentimentTool(
       );
       const queryTerms = args.query ? sentimentQueryTerms(args.query) : null;
 
-      // Topic filtering
       if (queryTerms) {
         allRecords = allRecords.filter((record) => recordMatchesSentimentQuery(record, queryTerms));
       }
@@ -240,7 +238,6 @@ export function createRedditSentimentTool(
         }
       }
 
-      // Process through pipeline
       const pipeline = getSentimentPipeline();
       const pipelineResult = await pipeline.processRecords(
         allRecords,
@@ -276,22 +273,11 @@ export function createRedditSentimentTool(
           ? sentimentRecords.reduce((s, r) => s + r.sentiment.score, 0) / sentimentRecords.length
           : 0;
 
-      const sentimentLabel =
-        avgScore > 0.3
-          ? "Bullish"
-          : avgScore < -0.3
-            ? "Bearish"
-            : avgScore > 0
-              ? "Leaning Bullish"
-              : avgScore < 0
-                ? "Leaning Bearish"
-                : "Neutral";
-
       const subLabel =
         subreddits.length === 1 ? `r/${subreddits[0]}` : `${subreddits.length} subreddits`;
       const lines = [
         `**Reddit: ${args.query ?? subLabel}** — ${postRecords.length} posts, ${commentRecords.length} comments`,
-        `Sentiment: ${avgScore.toFixed(2)} (${sentimentLabel})`,
+        `Sentiment: ${avgScore.toFixed(2)} (${labelForScore(avgScore)})`,
       ];
 
       const insight = pipelineResult.insight && {
@@ -331,11 +317,8 @@ export function createRedditSentimentTool(
       }
 
       if (pipelineResult.trend && pipelineResult.trend.length > 0) {
-        const t = pipelineResult.trend[0];
         lines.push("");
-        lines.push(
-          `Trend: ${t.sparkline} ${t.direction} (${t.delta >= 0 ? "+" : ""}${t.delta.toFixed(2)}, ${t.count} records)`,
-        );
+        lines.push(trendLine(pipelineResult.trend[0]));
       }
 
       if (warnings.length > 0) {
@@ -364,8 +347,8 @@ async function fetchRedditSubreddits(
   subreddits: readonly string[],
   limit: number,
   query: string | undefined,
-): Promise<{ allResults: RedditSentimentResult[]; warnings: string[] }> {
-  const allResults: RedditSentimentResult[] = [];
+): Promise<{ allResults: SubredditPosts[]; warnings: string[] }> {
+  const allResults: SubredditPosts[] = [];
   const warnings: string[] = [];
   for (const sub of subreddits) {
     const providerResult = await wrapProvider("reddit", () => getSubredditPosts(sub, limit, query));
@@ -379,27 +362,6 @@ async function fetchRedditSubreddits(
     allResults.push(providerResult.data);
   }
   return { allResults, warnings };
-}
-
-function skippedRedditResult(
-  message: string,
-  remediation: string,
-  silenced: boolean,
-): { content: [{ type: "text"; text: string }]; details: null } {
-  return {
-    content: [
-      {
-        type: "text",
-        text: `${buildSkippedTag({
-          provider: "reddit",
-          reason: "credential_not_provided",
-          remediation,
-          silenced,
-        })}\n\n${message}`,
-      },
-    ],
-    details: null,
-  };
 }
 
 function classifyRedditSetupIssue(
