@@ -96,13 +96,17 @@ export const guiReleaseProject: ViteUserConfig = {
 // Full-stack deterministic GUI journeys: a real Playwright browser against a
 // real `gui/server/server.ts` child with local external-HTTP fixtures. Every case
 // owns its server child, browser, ports, and temp home, so the files run in
-// parallel.
+// parallel. The terminal journey is the same kind of test for the TUI: the real
+// app in a pseudo-terminal against the scripted model.
 export const guiJourneyProject: ViteUserConfig = {
   test: {
     name: "gui-journey",
     globals: true,
     environment: "node",
-    include: ["tests/e2e/gui-session-journey*.test.ts"],
+    include: [
+      "tests/e2e/gui-session-journey*.test.ts",
+      "tests/e2e/terminal-session-journey.test.ts",
+    ],
     testTimeout: 180_000,
     hookTimeout: 120_000,
   },
