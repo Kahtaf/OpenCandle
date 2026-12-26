@@ -57,6 +57,19 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
       };
     }
 
+    const coarse = coarsePriceSteps(closes);
+    if (coarse) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `⚠ Risk analysis unavailable for ${symbol}: its price history is rounded to ${coarse.distinct} distinct closes over ${closes.length} days (steps of about ${Math.round(coarse.step * 100)}% of the price), too coarse for return, volatility, drawdown or VaR figures.`,
+          },
+        ],
+        details: null,
+      };
+    }
+
     const annualization = periodsPerYear(bars.map((b) => b.date));
     let metrics: RiskMetrics;
     try {
@@ -117,6 +130,23 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
     };
   },
 };
+
+/** Rounding steps above this share of the price swamp the daily moves being measured. */
+const MAX_PRICE_STEP = 0.05;
+
+/**
+ * Closes the source rounded so coarsely that most daily returns are rounding,
+ * as Yahoo does for a coin worth millionths of a dollar. A flat series has no
+ * steps and passes.
+ */
+function coarsePriceSteps(closes: number[]): { distinct: number; step: number } | null {
+  const levels = [...new Set(closes)].sort((a, b) => a - b);
+  if (levels.length < 2) return null;
+  const middle = (sorted: number[]) => sorted[Math.floor(sorted.length / 2)];
+  const steps = levels.slice(1).map((level, i) => level - levels[i]);
+  const step = middle(steps.sort((a, b) => a - b)) / middle([...closes].sort((a, b) => a - b));
+  return step > MAX_PRICE_STEP ? { distinct: levels.length, step } : null;
+}
 
 /** Daily bars per year: exchange-traded series have ~252 sessions, 24/7 markets such as crypto have 365. */
 export type PeriodsPerYear = 252 | 365;
