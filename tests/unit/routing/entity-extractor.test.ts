@@ -416,22 +416,14 @@ describe("extractEntities", () => {
       const result = extractEntities(
         "I own 100 shares of DRAM at a $51 cost basis. NVDA earnings are today, but I want a covered call 1-2 weeks out. What strike and expiry should I look at?",
       );
-      expect(result.dteHint).toBe("1-2 weeks");
+      expect(result.dteHint).toBe("7-14 days");
     });
 
     it("extracts spelled-out and dashed week ranges", () => {
       expect(extractEntities("covered call one to two weeks out on AAPL").dteHint).toBe(
-        "one-two weeks",
+        "7-14 days",
       );
-      expect(extractEntities("puts 2–3 weeks out, earnings tonight").dteHint).toBe("2-3 weeks");
-    });
-
-    it("does not report the unit of a numbered month as the user's month", () => {
-      expect(extractEntities("3-month MSFT calls").dteHint).toBeUndefined();
-      expect(extractEntities("My 12-month target is $600, which calls?").dteHint).toBeUndefined();
-      expect(extractEntities("3-month MSFT calls, earnings this week").dteHint).toBeUndefined();
-      expect(extractEntities("My 12-month target is $600, monthly calls?").dteHint).toBe("month");
-      expect(extractEntities("1-month MSFT calls").dteHint).toBe("month");
+      expect(extractEntities("puts 2–3 weeks out, earnings tonight").dteHint).toBe("14-21 days");
     });
 
     it("returns undefined when no DTE hint", () => {

@@ -1,5 +1,6 @@
 import type { WorkflowPreferences } from "../memory/storage.js";
 import { OPTIONS_SCREENER_DEFAULTS, PORTFOLIO_DEFAULTS } from "./defaults.js";
+import { countedWindow, isDayWindow } from "./expiry-horizon.js";
 import { assetScopeHoldsBonds } from "./portfolio-universe.js";
 import type {
   ExtractedEntities,
@@ -20,15 +21,12 @@ export function mapDteHintToTarget(dteHint: string | undefined): string | undefi
   if (/\bleaps?\b/.test(normalized) || /\blong[\s-]*dated\b/.test(normalized)) {
     return "180_plus_days";
   }
-  if (/\b(?:1|one)\s*(?:-|to|or)\s*(?:2|two)\s*weeks?\b/.test(normalized)) {
-    return "7_to_14_days";
-  }
   if (/\bevent[_\s-]?week\b/.test(normalized)) {
     return "0_to_7_days";
   }
-  const explicitDays = normalized.match(/\b(\d+)\s*(?:-|to|or)\s*(\d+)\s*(?:days?|dte)\b/);
-  if (explicitDays) {
-    return `${explicitDays[1]}_to_${explicitDays[2]}_days`;
+  const window = isDayWindow(normalized) ? normalized : countedWindow(normalized);
+  if (window) {
+    return window.replace("-", "_to_").replace("+", "_plus").replace(" days", "_days");
   }
   if (/\b(?:week|weekly|weeks?)\b/.test(normalized)) {
     return "7_to_14_days";
@@ -38,35 +36,6 @@ export function mapDteHintToTarget(dteHint: string | undefined): string | undefi
   }
 
   return undefined;
-}
-
-const COUNT_WORDS = "one two three four five six seven eight nine ten eleven twelve".split(" ");
-const COUNT = `(\\d{1,2}|${COUNT_WORDS.join("|")})`;
-/** A hint that is a whole number of weeks or months, or a range of them, and nothing else. */
-const NUMBERED_EXPIRY = new RegExp(
-  `^(?:(?:about|around)\\s+|~\\s*)?${COUNT}(?:\\s*(?:[-–]|to|or)\\s*${COUNT})?[\\s-]*(week|month)s?(?:\\s+out)?$`,
-);
-
-/**
- * The router's expiry hint with its number kept: "3-4 weeks" becomes
- * "21_to_28_days" and "3 months" "75_to_105_days", where `mapDteHintToTarget`
- * reads only the unit. Any other hint ("1.5 months", "within 6 weeks", "month")
- * is returned as it is. A range is used as stated; a single count gets a week,
- * or half a month, either side.
- */
-export function keepExpiryNumber(dteHint: string): string {
-  const match = NUMBERED_EXPIRY.exec(dteHint.toLowerCase().trim());
-  if (!match) return dteHint;
-  const count = (raw: string) => COUNT_WORDS.indexOf(raw) + 1 || Number(raw);
-  const first = count(match[1]);
-  const second = match[2] === undefined ? first : count(match[2]);
-  const [low, high] = [Math.min(first, second), Math.max(first, second)];
-  // Up to two weeks and one month are what "week" and "month" already map to.
-  if (high <= (match[3] === "week" ? 2 : 1)) return dteHint;
-  const days = match[3] === "week" ? 7 : 30;
-  if (low !== high) return `${low * days}_to_${high * days}_days`;
-  if (match[3] === "week") return `${(low - 1) * 7}_to_${(low + 1) * 7}_days`;
-  return `${low * 30 - 15}_to_${low * 30 + 15}_days`;
 }
 
 /** The slot source a cost basis is shown under. */

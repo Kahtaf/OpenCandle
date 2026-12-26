@@ -1,4 +1,5 @@
 import { escapeRegExp } from "../infra/escape-regexp.js";
+import { readExpiry } from "./expiry-horizon.js";
 import { FINANCE_ACRONYM_DICTIONARY } from "./symbol-disambiguator.js";
 import type { ExtractedEntities } from "./types.js";
 
@@ -512,81 +513,26 @@ function extractRiskProfile(input: string): string | undefined {
   return undefined;
 }
 
-function isNegatedDteQualifier(input: string, qualifierIndex: number): boolean {
-  const clauseBoundary = Math.max(
-    input.lastIndexOf(";", qualifierIndex - 1),
-    input.lastIndexOf(",", qualifierIndex - 1),
-    input.lastIndexOf(".", qualifierIndex - 1),
-    input.lastIndexOf("!", qualifierIndex - 1),
-    input.lastIndexOf("?", qualifierIndex - 1),
-  );
-  const prefix = input.slice(clauseBoundary + 1, qualifierIndex);
-  const qualifierScope = prefix.split(/\b(?:and|but|then)\b/).at(-1) ?? prefix;
-  return /\b(?:don't|don’t|do\s+not|not|never|avoid|exclude|excluding|without)\b/.test(
-    qualifierScope,
-  );
-}
-
-function isLookbackQualifier(input: string, qualifierEnd: number): boolean {
-  const suffix = input.slice(qualifierEnd);
-  return /^\s+of\s+(?:price|market|trading|historical|return|volatility|volume|data|history)\b/.test(
-    suffix,
-  );
-}
-
-/** "3-month", "twelve month", "1.5-month"; not "1-month", which "month" does carry. */
-const COUNTED_MONTH =
-  /\b(?!(?:1|one)[\s-]+month)(?:\d+(?:\.\d+)?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]+month\b/g;
+/** A past week or month ("last month", "a week ago") is not a time to expiry. */
+const PAST_PERIOD =
+  /\b(?:last|past|previous)\s+(?:few\s+|couple\s+(?:of\s+)?)?(?:weeks?|months?)\b|\b(?:weeks?|months?)\s+ago\b/g;
 
 function extractDteHint(input: string): string | undefined {
-  const lower = input.toLowerCase();
-  const withinDaysMatches = lower.matchAll(
-    /\b(?:within|up\s+to|no\s+more\s+than|at\s+most|max(?:imum)?)\s+(\d+)\s*(?:dte|days?)\b/g,
-  );
-  for (const withinDays of withinDaysMatches) {
-    if (
-      !isNegatedDteQualifier(lower, withinDays.index) &&
-      !isLookbackQualifier(lower, withinDays.index + withinDays[0].length)
-    ) {
-      return `0-${withinDays[1]} days`;
-    }
-  }
-  const withinWeeksMatches = lower.matchAll(
-    /\b(?:within|up\s+to|no\s+more\s+than|at\s+most|max(?:imum)?)\s+(\d+|one|two|three|four)\s*weeks?\b/g,
-  );
-  for (const withinWeeks of withinWeeksMatches) {
-    if (
-      !isNegatedDteQualifier(lower, withinWeeks.index) &&
-      !isLookbackQualifier(lower, withinWeeks.index + withinWeeks[0].length)
-    ) {
-      const namedWeekCounts: Record<string, number> = { one: 1, two: 2, three: 3, four: 4 };
-      const weekCount = namedWeekCounts[withinWeeks[1]] ?? Number(withinWeeks[1]);
-      return `0-${weekCount * 7} days`;
-    }
-  }
-  const explicitDays = lower.match(/\b(\d+)\s*(?:-|to|or)\s*(\d+)\s*(?:dte|days?)\b/);
-  if (explicitDays) return `${explicitDays[1]}-${explicitDays[2]} days`;
-  // An explicit user week range ("1-2 weeks out") must outrank the
-  // catalyst-derived event_week inference below; a same-day earnings
-  // mention otherwise collapses the requested horizon to 0-7 days
-  // (historical "1-2 weeks DTE preservation" loss class).
-  const explicitWeeks = lower.match(
-    /\b(\d+|one|two|three|four)\s*(?:[-–]|to|or)\s*(\d+|one|two|three|four)\s*weeks?\b/,
-  );
-  if (explicitWeeks) return `${explicitWeeks[1]}-${explicitWeeks[2]} weeks`;
-  if (/\bmonth(?:ly)?\b/.test(lower)) {
-    // "3-month" is not the month that the "month" hint means, so it is no hint.
-    // The default window then applies, which is the same one, but as a default.
-    return /\bmonth(?:ly)?\b/.test(lower.replace(COUNTED_MONTH, " ")) ? "month" : undefined;
-  }
+  // An expiry the user counted out ("1-2 weeks out") outranks the
+  // catalyst-derived event_week below: a same-day earnings mention otherwise
+  // collapses the requested horizon to 0-7 days.
+  const { window, rest } = readExpiry(input);
+  if (window) return window;
+  const uncounted = rest.replace(PAST_PERIOD, " ");
+  if (/\bmonth(?:ly)?\b/.test(uncounted)) return "month";
   if (
     /\bearnings?\b.*\b(?:today|tonight|this\s+week)\b|\b(?:today|tonight|this\s+week)\b.*\bearnings?\b/.test(
-      lower,
+      uncounted,
     )
   )
     return "event_week";
-  if (/\bleaps?\b/i.test(lower) || /\blong[\s-]*dated\b/.test(lower)) return "leaps";
-  if (/\bweek(?:ly|s?)?\b/.test(lower)) return "week";
+  if (/\bleaps?\b/i.test(uncounted) || /\blong[\s-]*dated\b/.test(uncounted)) return "leaps";
+  if (/\bweek(?:ly|s?)?\b/.test(uncounted)) return "week";
   return undefined;
 }
 
