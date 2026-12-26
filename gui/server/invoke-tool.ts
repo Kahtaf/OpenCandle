@@ -127,11 +127,17 @@ export function createToolInvokeController({
     }
     let acquiredLockScope = "";
     let lockHeartbeat: ReturnType<typeof setInterval> | undefined;
-    const needsWriterLock = !useCurrentSession || role !== "writer";
+    // A save that leaves the transcript alone writes nothing the session lock
+    // guards. Taking the lock would also release it under a run that holds it.
+    const unrecorded = options.recordTranscript === false && role === "writer";
+    if (unrecorded && shouldBlockFailedCoordinatorAction(runSessionManager)) {
+      throw new Error("OpenCandle is reconnecting to this session.");
+    }
+    const needsWriterLock = role !== "writer" || (!useCurrentSession && !unrecorded);
     // The writer fast path must fail closed like chat runs when this process
     // lost its lock scope migration, or it can double-write to a session
     // another process now owns.
-    if (!needsWriterLock) syncWriterLockScope?.();
+    if (useCurrentSession && !needsWriterLock) syncWriterLockScope?.();
     if (needsWriterLock) {
       const lockScope = writerLockScopeForSession(runSessionManager);
       const lockResult = await acquireWriterLock(lockScope, "gui", {
@@ -205,7 +211,11 @@ export function createToolInvokeController({
           recordTranscript,
         });
       const actionResult = await localSessionCoordinator.runSessionAction(
-        { sessionId, actionId, actionType: "tool.invoke" },
+        {
+          sessionId,
+          actionId,
+          actionType: recordTranscript === false ? "tool.invoke_unrecorded" : "tool.invoke",
+        },
         invoke,
       );
       if (!actionResult.ok) throw new Error(actionResult.message);
