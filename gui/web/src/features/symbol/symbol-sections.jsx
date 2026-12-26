@@ -167,6 +167,8 @@ export function SymbolHero({
   );
 }
 
+const NBSP = "\u00a0";
+
 /**
  * One horizon-and-context strip under the price. Every entry is read from the
  * view model; a stat the fetched data cannot support is left out of the strip
@@ -187,7 +189,9 @@ function HeroStatStrip({ ticker, descriptor, viewModel, currency, basisNote, loa
       stats.push({
         key,
         label,
-        value: `${formatUnitMoney(range.low, currency, ticker)} – ${formatUnitMoney(range.high, currency, ticker)}`,
+        value: [range.low, range.high]
+          .map((price) => formatUnitMoney(price, currency, ticker).replaceAll(" ", NBSP))
+          .join(" – "),
       });
       continue;
     }
@@ -320,7 +324,7 @@ export function KeyLevelsCard({
                 <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
                   {level.label}
                 </span>
-                <span className="w-[86px] shrink-0 text-right text-[13px] tabular-nums text-foreground">
+                <span className="min-w-[86px] shrink-0 text-right text-[13px] tabular-nums text-foreground">
                   {/* A level whose currency is unknown is a number, not a
                       dollar amount. */}
                   {formatUnitMoney(level.value, currency, ticker)}

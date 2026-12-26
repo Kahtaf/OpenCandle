@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { plainUsTickerCurrency } from "../../../lib/financial-format.js";
+import { cn } from "../../../lib/utils.js";
 import {
   Caveats,
   DeltaChip,
@@ -57,12 +58,14 @@ export function StockQuoteCard({ message }) {
           <span className="tabular-nums">{formatPrice(d.previousClose, unit, d.symbol)}</span>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Open" value={formatPrice(d.open, unit, d.symbol)} />
-        <MoneyTile label="High" value={formatPrice(d.high, unit, d.symbol)} />
-        <MoneyTile label="Low" value={formatPrice(d.low, unit, d.symbol)} />
-        <MoneyTile label="Volume" value={formatLargeNumber(d.volume)} />
-      </div>
+      <PriceTiles
+        tiles={[
+          { label: "Open", value: formatPrice(d.open, unit, d.symbol) },
+          { label: "High", value: formatPrice(d.high, unit, d.symbol) },
+          { label: "Low", value: formatPrice(d.low, unit, d.symbol) },
+          { label: "Volume", value: formatLargeNumber(d.volume) },
+        ]}
+      />
       <RangeBar
         low={d.week52Low}
         high={d.week52High}
@@ -111,18 +114,14 @@ export function CryptoPriceCard({ message }) {
         </div>
         <div className="mt-1.5 text-xs text-muted-foreground">{d.name} · 24h change</div>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="High 24h" value={formatPrice(d.high24h)} />
-        <MoneyTile label="Low 24h" value={formatPrice(d.low24h)} />
-        <MoneyTile
-          label="Volume 24h"
-          value={d.volume24h ? `$${formatLargeNumber(d.volume24h)}` : "—"}
-        />
-        <MoneyTile
-          label="Market cap"
-          value={d.marketCap ? `$${formatLargeNumber(d.marketCap)}` : "—"}
-        />
-      </div>
+      <PriceTiles
+        tiles={[
+          { label: "High 24h", value: formatPrice(d.high24h) },
+          { label: "Low 24h", value: formatPrice(d.low24h) },
+          { label: "Volume 24h", value: d.volume24h ? `$${formatLargeNumber(d.volume24h)}` : "—" },
+          { label: "Market cap", value: d.marketCap ? `$${formatLargeNumber(d.marketCap)}` : "—" },
+        ]}
+      />
       <div className="grid grid-cols-2 gap-2">
         <MoneyTile label="All-time high" value={formatPrice(d.ath)} />
         <MoneyTile label="ATH date" value={d.athDate ? formatDateShort(d.athDate) : "—"} />
@@ -207,17 +206,33 @@ export function HistoryCard({ message, text }) {
           />
         </Suspense>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Period high" value={formatPrice(high, unit, symbol)} />
-        <MoneyTile label="Period low" value={formatPrice(low, unit, symbol)} />
-        <MoneyTile label="First close" value={formatPrice(first.close, unit, symbol)} />
-        <MoneyTile
-          label="Avg volume"
-          value={volumeAvailable ? formatLargeNumber(avgVolume) : "Unavailable"}
-        />
-      </div>
+      <PriceTiles
+        tiles={[
+          { label: "Period high", value: formatPrice(high, unit, symbol) },
+          { label: "Period low", value: formatPrice(low, unit, symbol) },
+          { label: "First close", value: formatPrice(first.close, unit, symbol) },
+          {
+            label: "Avg volume",
+            value: volumeAvailable ? formatLargeNumber(avgVolume) : "Unavailable",
+          },
+        ]}
+      />
       <Caveats items={raw?.caveats} />
     </ToolCard>
+  );
+}
+
+// The longest figure a four-column tile shows whole in the tool drawer.
+const NARROW_TILE_CHARS = 10;
+
+function PriceTiles({ tiles }) {
+  const fits = tiles.every(({ value }) => value.length <= NARROW_TILE_CHARS);
+  return (
+    <div className={cn("grid grid-cols-2 gap-2", fits && "sm:grid-cols-4")}>
+      {tiles.map((tile) => (
+        <MoneyTile key={tile.label} {...tile} />
+      ))}
+    </div>
   );
 }
 

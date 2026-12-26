@@ -489,7 +489,8 @@ function DesktopQuoteTable({
                   "—"
                 )}
               </TableCell>
-              <TableCell className="hidden whitespace-nowrap py-2.5 text-right align-top sm:table-cell">
+              {/* A long sub-cent change puts its percent on the row's second line. */}
+              <TableCell className="hidden py-2.5 text-right align-top sm:table-cell">
                 <SignedMoney
                   value={quote?.status === "ok" ? quote.change : null}
                   price={quote?.price}

@@ -35,6 +35,12 @@ describe("StockQuoteCard", () => {
     expect(html).not.toContain("<div>—</div>");
   });
 
+  it("gives a long price two columns, where a four-column tile would cut its digits off", () => {
+    const shib = { price: 0.00000321, open: 0.000003211, high: 0.000003215, low: 0.000003197 };
+    expect(renderQuote({ symbol: "SHIB-USD", ...shib })).not.toContain("sm:grid-cols-4");
+    expect(renderQuote({})).toContain("sm:grid-cols-4");
+  });
+
   function renderQuote(extra: Record<string, unknown>) {
     return renderToStaticMarkup(
       React.createElement(StockQuoteCard, {
