@@ -1,0 +1,133 @@
+{
+    "timeseries": {
+        "result": [
+            {
+                "meta": {
+                    "symbol": [
+                        "TSM"
+                    ],
+                    "type": [
+                        "annualTotalAssets"
+                    ]
+                },
+                "timestamp": [
+                    1672444800,
+                    1703980800,
+                    1735603200,
+                    1767139200
+                ],
+                "annualTotalAssets": [
+                    {
+                        "dataId": 23220,
+                        "asOfDate": "2022-12-31",
+                        "periodType": "12M",
+                        "currencyCode": "TWD",
+                        "reportedValue": {
+                            "raw": 4964459100000.0,
+                            "fmt": "4.96T"
+                        }
+                    },
+                    {
+                        "dataId": 23220,
+                        "asOfDate": "2023-12-31",
+                        "periodType": "12M",
+                        "currencyCode": "TWD",
+                        "reportedValue": {
+                            "raw": 5532196600000.0,
+                            "fmt": "5.53T"
+                        }
+                    },
+                    {
+                        "dataId": 23220,
+                        "asOfDate": "2024-12-31",
+                        "periodType": "12M",
+                        "currencyCode": "TWD",
+                        "reportedValue": {
+                            "raw": 6691764700000.0,
+                            "fmt": "6.69T"
+                        }
+                    },
+                    {
+                        "dataId": 23220,
+                        "asOfDate": "2025-12-31",
+                        "periodType": "12M",
+                        "currencyCode": "TWD",
+                        "reportedValue": {
+                            "raw": 7932842500000.0,
+                            "fmt": "7.93T"
+                        }
+                    }
+                ]
+            },
+            {
+                "meta": {
+                    "symbol": [
+                        "TSM"
+                    ],
+                    "type": [
+                        "annualNetIncome"
+                    ]
+                },
+                "timestamp": [
+                    1672444800,
+                    1703980800,
+                    1735603200,
+                    1767139200
+                ],
+                "annualNetIncome": [
+                    {
+                        "dataId": 20091,
+                        "asOfDate": "2022-12-31",
+                        "periodType": "12M",
+                        "currencyCode": "TWD",
+                        "reportedValue": {
+                            "raw": 992923400000.0,
+                            "fmt": "992.92B"
+                        }
+                    },
+                    {
+                        "dataId": 20091,
+                        "asOfDate": "2023-12-31",
+                        "periodType": "12M",
+                        "currencyCode": "TWD",
+                        "reportedValue": {
+                            "raw": 851740000000.0,
+                            "fmt": "851.74B"
+                        }
+                    },
+                    {
+                        "dataId": 20091,
+                        "asOfDate": "2024-12-31",
+                        "periodType": "12M",
+                        "currencyCode": "TWD",
+                        "reportedValue": {
+                            "raw": 1158380200000.0,
+                            "fmt": "1.16T"
+                        }
+                    },
+                    {
+                        "dataId": 20091,
+                        "asOfDate": "2025-12-31",
+                        "periodType": "12M",
+                        "currencyCode": "TWD",
+                        "reportedValue": {
+                            "raw": 1697604000000.0,
+                            "fmt": "1.70T"
+                        }
+                    }
+                ]
+            },
+            {
+                "meta": {
+                    "symbol": [
+                        "TSM"
+                    ],
+                    "type": [
+                        "annualTotalRevenue"
+                    ]
+                }
+            }
+        ],
+        "error": null
+    }
+}

@@ -19,6 +19,7 @@ import brkaQuoteFixture from "../../fixtures/yahoo/BRK-A-quote.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import sgovQuoteFixture from "../../fixtures/yahoo/SGOV-quote.json";
+import tsmTimeseriesFixture from "../../fixtures/yahoo/TSM-fundamentals-timeseries.json";
 import delistedChartFixture from "../../fixtures/yahoo/TWTR-delisted-chart.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
@@ -519,6 +520,37 @@ describe("yahoo-finance provider", () => {
 
   describe("getYahooFinancials", () => {
     const row = { date: "2025-03-31", totalRevenue: 1, freeCashFlow: 1 };
+
+    beforeEach(() => {
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error("offline"));
+    });
+
+    it("reads the reporting currency from the raw rows when the library quote is unreachable", async () => {
+      // The hosted app cannot reach the page yahoo-finance2 takes its crumb from.
+      yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([row]);
+      yahooFinanceMock.quote.mockRejectedValue(new Error("crumb rejected"));
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify(tsmTimeseriesFixture)));
+
+      const statements = await getYahooFinancials("tsm");
+
+      expect(statements.map((statement) => statement.currency)).toEqual(["TWD"]);
+      expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toContain(
+        "/timeseries/TSM?symbol=TSM&type=annualTotalRevenue",
+      );
+    });
+
+    it("states no currency when the raw rows disagree on it", async () => {
+      const mixed = JSON.stringify(tsmTimeseriesFixture).replace('"TWD"', '"USD"');
+      yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([row]);
+      yahooFinanceMock.quote.mockRejectedValue(new Error("crumb rejected"));
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(mixed));
+
+      const [statement] = await getYahooFinancials("TSM");
+
+      expect(statement.currency).toBeNull();
+    });
 
     it("stamps each statement with the quote's financialCurrency", async () => {
       yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([row]);
