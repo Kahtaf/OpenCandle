@@ -597,12 +597,17 @@ const RANGE_TERM = /\b(?:(volatilit(?:y|ies))|drawdowns?)\b/gi;
 const PORTFOLIO_PART =
   /\b(?:equit(?:y|ies)|stocks?|bonds?|fixed[- ]income|treasur(?:y|ies)|cash|crypto\w*|coins?|gold|metals?|commodit(?:y|ies)|real estate|reits?|emerging|developed|international|foreign|domestic|growth|value|(?:small|mid|large)[- ]cap|core|defensive|sleeves?)\b/i;
 
+interface HoldingFigure {
+  symbol: string;
+  figure: number;
+}
+
 interface NarrowRiskRange {
   kind: "volatility" | "drawdown";
   stated: [number, number];
   /** The lowest and highest figure of this kind over the table's holdings. */
-  measured: [number, number];
-  leftOut: { symbol: string; figure: number }[];
+  measured: { lowest: HoldingFigure; highest: HoldingFigure };
+  leftOut: HoldingFigure[];
 }
 
 /**
@@ -648,14 +653,20 @@ function narrowRiskRanges(
         ({ figure }) => figure < low - FIGURE_TOLERANCE_PCT || figure > high + FIGURE_TOLERANCE_PCT,
       );
       if (leftOut.length === 0) return [];
-      const figures = held.map(({ figure }) => figure);
-      return [{ kind, stated, measured: [Math.min(...figures), Math.max(...figures)], leftOut }];
+      const ranked = [...held].sort((a, b) => a.figure - b.figure);
+      const measured = { lowest: ranked[0], highest: ranked[ranked.length - 1] };
+      return [{ kind, stated, measured, leftOut }];
     });
   });
 }
 
-function formatRange([from, to]: [number, number]): string {
+function formatStated({ stated: [from, to] }: NarrowRiskRange): string {
   return `${formatNumber(from)}% to ${formatNumber(to)}%`;
+}
+
+/** Names the holding at each end, as a range must to pass the unsupported-figure check. */
+function formatMeasured({ measured: { lowest, highest } }: NarrowRiskRange): string {
+  return `${formatNumber(lowest.figure)}% (${lowest.symbol}) to ${formatNumber(highest.figure)}% (${highest.symbol})`;
 }
 
 function formatLeftOut({ leftOut }: NarrowRiskRange): string {
@@ -663,11 +674,11 @@ function formatLeftOut({ leftOut }: NarrowRiskRange): string {
 }
 
 function riskRangeError(range: NarrowRiskRange): string {
-  return `${RISK_RANGE_ERROR}: the ${range.kind} range ${formatRange(range.stated)} does not include ${formatLeftOut(range)}; state the range over every measured holding in the table (${formatRange(range.measured)}), or name the holdings it covers`;
+  return `${RISK_RANGE_ERROR}: the ${range.kind} range ${formatStated(range)} does not include ${formatLeftOut(range)}; state the range over every measured holding in the table (${formatMeasured(range)}), or name the holdings it covers`;
 }
 
 function riskRangeNotice(range: NarrowRiskRange): string {
-  return `The ${range.kind} range of ${formatRange(range.stated)} stated above leaves out ${formatLeftOut(range)}. Over the holdings in the table that the risk tools measured, ${range.kind} runs from ${formatRange(range.measured)}.`;
+  return `The ${range.kind} range of ${formatStated(range)} stated above leaves out ${formatLeftOut(range)}. Over the holdings in the table that the risk tools measured, ${range.kind} runs from ${formatMeasured(range)}.`;
 }
 
 /** Whether `line` contains `word` with no letter or digit on either side. */

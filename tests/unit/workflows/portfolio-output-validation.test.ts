@@ -1117,6 +1117,12 @@ describe("risk the final table leaves unchecked or misstates", () => {
 
     expect(errors).toEqual([expect.stringContaining(`${kind} range`)]);
     expect(errors[0]).toContain(left);
+    // The range the error asks for has to pass when the model writes it.
+    const advised = /in the table \((.*%.*)\), or name/.exec(errors[0])?.[1];
+    expect(
+      validation.validate(answer(`Max ${kind} runs from ${advised}.`), run([gldRisk])),
+    ).toEqual([]);
+    expect(advised).toMatch(/^[\d.]+% \(SGOV\) to [\d.]+% \(GLD\)$/);
   });
 
   it.each([
@@ -1133,7 +1139,7 @@ describe("risk the final table leaves unchecked or misstates", () => {
     const text = answer("Max drawdowns range from 0.68% (SGOV) to 31.06% (VWO).");
 
     expect(validation.unmetRequest?.(run([gldRisk]), text)).toMatch(
-      /drawdown range of 0\.68% to 31\.06%.*leaves out GLD 34\.89%.*0\.68% to 34\.89%/,
+      /drawdown range of 0\.68% to 31\.06%.*leaves out GLD 34\.89%.*0\.68% \(SGOV\) to 34\.89% \(GLD\)/,
     );
   });
 
