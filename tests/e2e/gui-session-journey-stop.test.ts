@@ -493,10 +493,10 @@ describe("GUI session journey: Stop and Retry", () => {
 
     // The retried workflow runs both steps to its verdict.
     await expectVisible(page.getByText(COMPARE_VERDICT_TEXT).first(), 30_000);
+    // The run ends with the workflow: the composer offers Send, not Stop.
+    await expectVisible(page.getByRole("button", { name: "Send message" }), 5_000);
 
-    // After reload the stopped run still reads Stopped. This does not wait for
-    // the composer first: the server holds a finished workflow run open for a
-    // 30s grace, which is not what this case checks.
+    // After reload the stopped run still reads Stopped.
     await page.reload({ waitUntil: "networkidle" });
     await expectVisible(page.locator('[data-run-status="stopped"]').first(), 30_000);
     await expectVisible(page.getByText(COMPARE_VERDICT_TEXT).first(), 30_000);

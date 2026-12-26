@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
-import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createToolInvokeController, invokeToolFromUi } from "../../../gui/server/invoke-tool.js";
@@ -182,6 +182,7 @@ describe("invokeToolFromUi", () => {
     const broadcastState = vi.fn();
     const sessionManager = {
       getSessionId: () => "session-1",
+      getSessionFile: () => join(openCandleHome, "session-1.jsonl"),
       appendMessage(message: Message) {
         messages.push(message);
       },
@@ -231,6 +232,68 @@ describe("invokeToolFromUi", () => {
         isError: false,
       },
     });
+  });
+
+  it("saves without a transcript entry while a run holds the chat, and leaves the run its lock", async () => {
+    const running = SessionManager.create(openCandleHome, join(openCandleHome, "sessions"));
+    const sessionId = running.getSessionId();
+    const lockScope = writerLockScopeForSession(running);
+    const execute = vi.fn(async () => ({
+      content: [{ type: "text" as const, text: "Added AAPL" }],
+      details: { symbol: "AAPL" },
+    }));
+    const params = Type.Object({ symbol: Type.String() });
+    const tool: AgentTool<typeof params> = {
+      name: "manage_watchlist",
+      label: "Watchlist",
+      description: "test",
+      parameters: params,
+      execute,
+    };
+    const localSessionCoordinator = createLocalSessionCoordinator();
+    const controller = createToolInvokeController({
+      role: "writer",
+      getSessionManager: () => SessionManager.inMemory(openCandleHome),
+      resolveSessionManager: async () => running,
+      broadcastState: vi.fn(),
+      getTools: () => [tool],
+      localSessionCoordinator,
+    });
+    const save = async (actionId: string, recordTranscript: boolean) => {
+      const sent: unknown[] = [];
+      await controller.handleToolInvokeMessage(
+        { send: (message: unknown) => sent.push(message) },
+        {
+          requestId: actionId,
+          sessionId,
+          actionId,
+          toolName: "manage_watchlist",
+          args: { symbol: "AAPL" },
+          recordTranscript,
+        },
+      );
+      return sent[0];
+    };
+
+    await acquireWriterLock(lockScope, "gui");
+    let endRun = () => {};
+    const run = localSessionCoordinator.runSessionAction(
+      { sessionId, actionId: "chat-1", actionType: "chat.prompt" },
+      () =>
+        new Promise<void>((resolve) => {
+          endRun = resolve;
+        }),
+    );
+
+    expect(await save("quiet", false)).toMatchObject({ ok: true });
+    expect(readWriterLock(lockScope)).toMatchObject({ pid: process.pid });
+    // A save that would write into the running chat's transcript still waits its turn.
+    expect(await save("recorded", true)).toMatchObject({ ok: false });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(running.getEntries()).toEqual([]);
+
+    endRun();
+    await run;
   });
 
   it("aborts writer-path tool invocations when the writer lock scope is lost", async () => {

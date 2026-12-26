@@ -259,13 +259,23 @@ describe("sessionEntriesToChatEvents", () => {
         }),
         messageEntry("workflow-user-3", {
           role: "user",
-          content: "Full validation and synthesis prompt",
+          content: "Full synthesis prompt",
           timestamp: Date.now(),
         } as Message),
         messageEntry("assistant-3", assistantMessage("Final synthesis")),
         customEntry("validation", "opencandle-validation", {
           passed: true,
           mismatches: [],
+        }),
+        messageEntry("workflow-user-4", {
+          role: "user",
+          content: "Full validation prompt",
+          timestamp: Date.now(),
+        } as Message),
+        messageEntry("assistant-4", assistantMessage("Checked synthesis")),
+        customEntry("workflow-complete", "opencandle-workflow-complete", {
+          workflow: "comprehensive_analysis",
+          status: "completed",
         }),
         customEntry("genuine-original", "opencandle-user-input", {
           original: "What is the biggest risk?",
@@ -294,17 +304,22 @@ describe("sessionEntriesToChatEvents", () => {
       {
         messageId: "workflow-step-workflow-user-1",
         content: [{ type: "text", text: "Full valuation analyst prompt" }],
-        details: { label: "Valuation analyst", stage: "analyst_valuation", step: 1, total: 3 },
+        details: { label: "Valuation analyst", stage: "analyst_valuation", step: 1, total: 4 },
       },
       {
         messageId: "workflow-step-workflow-user-2",
         content: [{ type: "text", text: "Full bear researcher prompt" }],
-        details: { label: "Bear researcher", stage: "debate_bear", step: 2, total: 3 },
+        details: { label: "Bear researcher", stage: "debate_bear", step: 2, total: 4 },
       },
       {
         messageId: "workflow-step-workflow-user-3",
-        content: [{ type: "text", text: "Full validation and synthesis prompt" }],
-        details: { label: "Validation and synthesis", stage: "validation", step: 3, total: 3 },
+        content: [{ type: "text", text: "Full synthesis prompt" }],
+        details: { label: "Synthesis", stage: "synthesis", step: 3, total: 4 },
+      },
+      {
+        messageId: "workflow-step-workflow-user-4",
+        content: [{ type: "text", text: "Full validation prompt" }],
+        details: { label: "Validation", stage: "validation", step: 4, total: 4 },
       },
     ]);
   });
@@ -355,42 +370,6 @@ describe("sessionEntriesToChatEvents", () => {
           event.type === "custom.message" && event.customType === "opencandle-workflow-step",
       ),
     ).toHaveLength(3);
-  });
-
-  it("closes the workflow group after terminal validation", () => {
-    const events = sessionEntriesToChatEvents(
-      [
-        customEntry("workflow", "opencandle-workflow", {
-          workflow: "comprehensive_analysis",
-        }),
-        customEntry("original", "opencandle-user-input", { original: "Analyze NVDA" }),
-        messageEntry("workflow-user-synthesis", {
-          role: "user",
-          content: "Synthesis prompt",
-          timestamp: Date.now(),
-        } as Message),
-        messageEntry("assistant-synthesis", assistantMessage("Synthesis output")),
-        customEntry("validation", "opencandle-validation", { passed: true, mismatches: [] }),
-        messageEntry("genuine-follow-up", {
-          role: "user",
-          content: "What is the biggest risk?",
-          timestamp: Date.now(),
-        } as Message),
-      ],
-      { sessionId: "s1", startSeq: 1 },
-    );
-
-    expect(
-      events.filter(
-        (event) => event.type === "message.completed" && event.messageId === "genuine-follow-up",
-      ),
-    ).toHaveLength(1);
-    expect(
-      events.filter(
-        (event) =>
-          event.type === "custom.message" && event.messageId === "workflow-step-genuine-follow-up",
-      ),
-    ).toHaveLength(0);
   });
 
   it("closes a non-synthesis workflow group after its terminal completion marker", () => {
@@ -1369,6 +1348,64 @@ describe("sessionEntriesToChatEvents", () => {
 
       expect(modelFailures(events)).toHaveLength(1);
       expect(stoppedNotices(events).map((event) => event.messageId)).toEqual(["cancel-1"]);
+    });
+  });
+
+  describe("a turn whose process was killed", () => {
+    const interruptedTurn = [
+      messageEntry("u1", { role: "user", content: "What is AAPL trading at?", timestamp: 1 }),
+      messageEntry("a1", {
+        ...assistantMessage(""),
+        content: [
+          {
+            type: "toolCall",
+            id: "call-1",
+            name: "get_stock_quote",
+            arguments: { symbol: "AAPL" },
+          },
+        ],
+        stopReason: "toolUse",
+      } as Message),
+    ];
+    const notices = (entries: SessionEntry[], markInterruptedTurn: boolean) =>
+      sessionEntriesToChatEvents(entries, { sessionId: "s1", markInterruptedTurn }).filter(
+        (event) =>
+          event.type === "custom.message" && event.customType === "opencandle-run-cancelled",
+      );
+
+    it("reads as Stopped with its question to retry, unless something still runs it", () => {
+      expect(notices(interruptedTurn, true)).toEqual([
+        expect.objectContaining({
+          content: [{ type: "text", text: "Run stopped before it finished." }],
+          details: { reason: "stopped", prompt: "What is AAPL trading at?" },
+        }),
+      ]);
+      expect(notices(interruptedTurn, false)).toEqual([]);
+    });
+
+    it("leaves a finished turn alone, also when the user ran a tool from the GUI after it", () => {
+      const finished = [
+        interruptedTurn[0],
+        messageEntry("a2", assistantMessage("AAPL is at $189.42.")),
+      ];
+      expect(notices(finished, true)).toEqual([]);
+      expect(notices([...finished, interruptedTurn[1]], true)).toEqual([]);
+    });
+
+    it("reads an analysis killed between its synthesis and its validation as Stopped", () => {
+      const synthesized = [
+        customEntry("wf", "opencandle-workflow", { workflow: "comprehensive_analysis" }),
+        interruptedTurn[0],
+        messageEntry("a2", assistantMessage("Synthesis")),
+        customEntry("validation", "opencandle-validation", { passed: true, mismatches: [] }),
+      ];
+      const completed = customEntry("done", "opencandle-workflow-complete", {
+        workflow: "comprehensive_analysis",
+        status: "completed",
+      });
+
+      expect(notices(synthesized, true)).toHaveLength(1);
+      expect(notices([...synthesized, completed], true)).toEqual([]);
     });
   });
 

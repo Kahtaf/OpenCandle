@@ -164,14 +164,22 @@ export function ChatPanel({
         symbol,
         ...(watchlist?.name ? { watchlist_name: watchlist.name } : {}),
       };
-      const saved = await invokeTool("manage_watchlist", args);
+      // While a reply is being written the transcript belongs to that run, so
+      // the save goes through without a card of its own.
+      const running = runState === "connecting" || runState === "streaming";
+      const saved = await invokeTool(
+        "manage_watchlist",
+        args,
+        undefined,
+        running ? { recordTranscript: false } : {},
+      );
       if (saved) {
         await marketState.refresh();
         await marketState.refreshQuotes();
         setSelectedSymbol("");
       }
     },
-    [invokeTool, marketState],
+    [invokeTool, marketState, runState],
   );
 
   const askAboutSymbol = useCallback(

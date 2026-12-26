@@ -66,7 +66,11 @@ import {
   createGuiRunRegistry,
   type GuiRunRegistry,
 } from "./run-cancellation.js";
-import { buildRunStoppedMarker, RUN_STOPPED_CUSTOM_TYPE } from "./run-stop-marker.js";
+import {
+  buildRunStoppedMarker,
+  endsInUnfinishedTurn,
+  RUN_STOPPED_CUSTOM_TYPE,
+} from "./run-stop-marker.js";
 import {
   promptAndSettle,
   type SessionActionsController,
@@ -87,7 +91,7 @@ import {
 } from "./writer-lock.js";
 import {
   broadcastModelSetupChange,
-  preferenceMutationLockBlocked,
+  isHeldByAnotherProcess,
   reenableProvider,
   type WsHub,
 } from "./ws-hub.js";
@@ -179,11 +183,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       }
       let created: Awaited<ReturnType<SessionActionsController["handleNewSession"]>>;
       try {
-        const currentSessionId = options.getSessionManager().getSessionId();
-        created = await options.sessionActionsController.handleNewSession({
-          allowDetached: true,
-          currentRunAdmitted: activeGuiRuns.has(currentSessionId),
-        });
+        created = await options.sessionActionsController.handleNewSession({ allowDetached: true });
       } catch (error) {
         if (error instanceof SessionBusyError) {
           writeJson(res, { error: error.message, code: error.code }, 409);
@@ -450,7 +450,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowLocalCoordinatorRequest(req, res, options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, body)) return;
-      if (!(await waitForModelChanges(res, options, String(body.sessionId)))) return;
+      if (!(await waitForSessionChanges(res, options, String(body.sessionId)))) return;
       const sessionManager = await resolveSessionManagerById(options, String(body.sessionId));
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -541,7 +541,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       if (!allowTrustedGuiRequest(req, res, "Chat run API", options)) return;
       const body = asRecord(await readJsonBody(req));
       if (!requireSessionActionFields(res, { ...body, sessionId: runSessionId }, false)) return;
-      if (!(await waitForModelChanges(res, options, runSessionId))) return;
+      if (!(await waitForSessionChanges(res, options, runSessionId))) return;
       const sessionManager = await resolveSessionManagerById(options, runSessionId);
       if (!sessionManager) {
         writeJson(res, { error: "Unknown saved session" }, 404);
@@ -891,6 +891,7 @@ async function streamAcceptedSseChatRun({
     // when there is no further transcript event to clear their Stop control.
     if (useCurrentSession) options.wsHub.broadcastState();
     else options.wsHub.broadcastSessionSnapshot(runSessionManager);
+    options.wsHub.broadcastSessions();
   };
 
   let dispatchedPrompt = "";
@@ -998,6 +999,14 @@ async function streamAcceptedSseChatRun({
   // token cancel above only reaches the extension input hook, which slash
   // commands such as `/analyze` never pass through.
   const cancelledDuringSetup = runHandle.cancelRequested;
+  // The transcript shows an interrupted turn as Stopped while it is the last
+  // one. Record that before another turn follows it.
+  if (endsInUnfinishedTurn(runSessionManager.getEntries())) {
+    runSessionManager.appendCustomEntry(
+      RUN_STOPPED_CUSTOM_TYPE,
+      buildRunStoppedMarker([], { actionId: "", prompt: "" }),
+    );
+  }
   const beforeEntries = runSessionManager.getEntries();
   const beforeCount = beforeEntries.length;
   const beforeIds = new Set(beforeEntries.map((entry) => entry.id));
@@ -1044,8 +1053,15 @@ async function streamAcceptedSseChatRun({
     actionAccepted = true;
   };
 
+  // A new chat is listed once Pi has saved its first reply, which a workflow
+  // run reaches long before it ends.
+  let listed = isSessionPersisted(runSessionManager);
   const unsubscribeLive = runSession.subscribe((event) => {
     liveAdapter.handle(event);
+    if (!listed && event.type === "turn_end" && isSessionPersisted(runSessionManager)) {
+      listed = true;
+      options.wsHub.broadcastSessions();
+    }
     observePromptEvent(observation, event);
     if (
       !prompt.startsWith("/") &&
@@ -1303,7 +1319,6 @@ async function broadcastRunSessionSnapshot(
     options.wsHub.broadcastState();
   } else {
     options.wsHub.broadcastSessionSnapshot(sessionManager);
-    options.wsHub.broadcastSessions();
   }
 }
 
@@ -1321,8 +1336,8 @@ async function broadcastFreshRunSessionSnapshot(
     });
   } else {
     options.wsHub.broadcastSessionSnapshot(freshSessionManager);
-    options.wsHub.broadcastSessions();
   }
+  options.wsHub.broadcastSessions();
 }
 
 async function reloadSessionManager(
@@ -1364,6 +1379,7 @@ export async function buildSessionBootstrapPayload(
 ): Promise<Record<string, unknown>> {
   const sessionId = sessionManager.getSessionId();
   const entries = sessionManager.getEntries();
+  const activeRunActionId = options.runRegistry?.activeActionId(sessionId);
   const bootstrap = await options.wsHub.buildBootstrapPayload();
   // The model and thinking level this session runs on, not the server's
   // current session's (issue #217). A failed preview still loads the chat,
@@ -1399,15 +1415,14 @@ export async function buildSessionBootstrapPayload(
     sessions: await listDisplaySessions(options.cwd, options.sessionDir),
     snapshot: {
       sessionId,
-      activeRun: options.runRegistry?.activeActionId(sessionId)
-        ? { actionId: options.runRegistry.activeActionId(sessionId) }
-        : null,
+      activeRun: activeRunActionId ? { actionId: activeRunActionId } : null,
       state: projectDashboard(entries, getSavedMarketStateSymbols()),
       ...(sessionModelUnavailable ? { sessionModelUnavailable } : { sessionModel }),
       entries,
       events: sessionEntriesToChatEvents(entries, {
         sessionId,
         title: sessionManager.getSessionName(),
+        markInterruptedTurn: !activeRunActionId && !isHeldByAnotherProcess(sessionManager),
       }),
     },
   };
@@ -1497,7 +1512,7 @@ function requireSessionActionFields(
  * not change out from under it. Answers 409 and returns true when refused.
  */
 function refusedSavedStateChange(res: ServerResponse, options: GuiHttpRouteOptions): boolean {
-  if (options.role === "writer" && !preferenceMutationLockBlocked(options.getSessionManager)) {
+  if (options.role === "writer" && !isHeldByAnotherProcess(options.getSessionManager())) {
     return false;
   }
   writeJson(res, { error: "OpenCandle is reconnecting to this session.", code: "syncing" }, 409);
@@ -1529,17 +1544,21 @@ async function handleTrustedPreferencesMutation(
  * A message sent while the chat's model or reasoning change is still queued
  * (issue #386) waits for it, and the chat is opened only after, so the run
  * reads the picked model. When that change failed the message is not sent:
- * answers 409 and returns false, and the browser keeps the text.
+ * answers 409 and returns false, and the browser keeps the text. A replacement
+ * of the server's current session is waited for the same way.
  */
-async function waitForModelChanges(
+async function waitForSessionChanges(
   res: ServerResponse,
   options: GuiHttpRouteOptions,
   sessionId: string,
 ): Promise<boolean> {
   const outcome = await options.modelSetupController.waitForStoredChanges?.(sessionId);
-  if (!outcome?.failure) return true;
-  writeJson(res, { error: outcome.failure, code: "model_change_failed" }, 409);
-  return false;
+  if (outcome?.failure) {
+    writeJson(res, { error: outcome.failure, code: "model_change_failed" }, 409);
+    return false;
+  }
+  await options.sessionActionsController.waitForSessionReplacement?.();
+  return true;
 }
 
 function optionalSessionId(body: Record<string, unknown>): string | undefined {

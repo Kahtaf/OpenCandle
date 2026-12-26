@@ -126,6 +126,29 @@ describe("GUI session journey", () => {
     expect(userMessageCount(journey.harness, aaplSessionId)).toBe(1);
   }, 90_000);
 
+  it("lists a new chat at once, and after deleting it while open the next message starts another", async () => {
+    const page = journey.harness.page;
+    await page.goto(journey.harness.baseUrl, { waitUntil: "networkidle" });
+    await submitPrompt(page, QUOTE_PROMPT);
+    await waitForRunIdle(page);
+    const deleted = sessionIdFromUrl(page);
+    const row = page.getByRole("button", { name: "AAPL quote journey", exact: true });
+    await expectVisible(row, 5_000);
+
+    page.once("dialog", (dialog) => void dialog.accept());
+    await row.hover();
+    await page.getByRole("button", { name: "Session options for AAPL quote journey" }).click();
+    await page.getByRole("menuitem", { name: "Delete chat" }).click();
+    await row.waitFor({ state: "detached" });
+
+    await submitPrompt(page, SECOND_PROMPT);
+    await expectVisible(page.getByText("MSFT is trading at $512.34").first(), 30_000);
+    await waitForRunIdle(page);
+    expect(sessionIdFromUrl(page)).not.toBe(deleted);
+    await expectVisible(page.getByRole("button", { name: "MSFT quote journey", exact: true }));
+    expect(journey.harness.readSessionEntries(deleted)).toEqual([]);
+  }, 120_000);
+
   it("persists a watchlist item and a learned preference across reopen", async () => {
     const page = journey.harness.page;
     await page.goto(`${journey.harness.baseUrl}/watchlists`, { waitUntil: "networkidle" });

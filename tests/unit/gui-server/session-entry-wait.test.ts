@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   findUnresolvedToolCalls,
-  settleIdleGraceMsForPrompt,
   waitForNewEntryId,
   waitForSessionTurnSettlement,
   waitWithStallGuard,
@@ -62,6 +61,28 @@ describe("waitForSessionTurnSettlement", () => {
     await settled;
 
     expect(resolvedAt).toBe(30);
+  });
+
+  it("waits out the idle gap between workflow steps, then ends as soon as the workflow does", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    let workflowActive = true;
+    setTimeout(() => {
+      workflowActive = false;
+    }, 60_000);
+    let resolvedAt: number | undefined;
+    const settled = waitForSessionTurnSettlement(() => ({
+      isStreaming: false,
+      pendingMessageCount: 0,
+      workflowActive,
+    })).then(() => {
+      resolvedAt = Date.now();
+    });
+
+    await vi.advanceTimersByTimeAsync(61_000);
+    await settled;
+    expect(resolvedAt).toBeGreaterThanOrEqual(60_000);
+    expect(resolvedAt).toBeLessThan(60_500);
   });
 
   it("waits until queued follow-ups clear and the session remains idle", async () => {
@@ -204,81 +225,6 @@ describe("waitWithStallGuard", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe("settleIdleGraceMsForPrompt", () => {
-  // Regression coverage for the GUI/TUI parity gap: dispatching
-  // comprehensive_analysis ("analyze NVDA") produced only its first-step
-  // opencandle-workflow/user-input entries over the GUI chat-run endpoint,
-  // missing every opencandle-analyst-step/disclaimer/validation/
-  // workflow-event/workflow-complete entry the same prompt produces over
-  // the TUI harness. The GUI's default idle grace (tuned for an ordinary
-  // single-turn reply) elapsed in the gap between one workflow step's turn
-  // going idle and the runner sending the next step's prompt, so the chat
-  // run reported "complete" after only the first step.
-  it("widens the grace for a comprehensive-analysis prompt, matching the TUI harness's settleGraceMsForTurn", () => {
-    expect(settleIdleGraceMsForPrompt("analyze NVDA", [], new Set())).toBe(30_000);
-    expect(settleIdleGraceMsForPrompt("full analysis of NVDA", [], new Set())).toBe(30_000);
-    expect(settleIdleGraceMsForPrompt("deep dive on $NVDA", [], new Set())).toBe(30_000);
-  });
-
-  it("does not widen the grace for a multi-step workflow entry from a previous prompt", () => {
-    const entries = [
-      {
-        id: "old-1",
-        type: "custom",
-        customType: "opencandle-workflow",
-        data: { workflow: "portfolio_builder" },
-      },
-    ] as unknown[] as Parameters<typeof settleIdleGraceMsForPrompt>[1];
-    // Regression: a session that once ran portfolio_builder must not give
-    // every later ordinary prompt the multi-step grace. The workflow entry
-    // predates this prompt, so it says nothing about what this prompt
-    // dispatches.
-    expect(
-      settleIdleGraceMsForPrompt("what is NVDA trading at?", entries, new Set(["old-1"])),
-    ).toBeUndefined();
-  });
-
-  it.each(["portfolio_builder", "options_screener"])(
-    "widens the grace for a %s entry added by the current prompt",
-    (workflow) => {
-      const entries = [
-        {
-          id: "old-1",
-          type: "custom",
-          customType: "opencandle-workflow",
-          data: { workflow: "portfolio_builder" },
-        },
-        {
-          id: "new-1",
-          type: "custom",
-          customType: "opencandle-workflow",
-          data: { workflow },
-        },
-      ] as unknown[] as Parameters<typeof settleIdleGraceMsForPrompt>[1];
-      expect(
-        settleIdleGraceMsForPrompt("what is NVDA trading at?", entries, new Set(["old-1"])),
-      ).toBe(30_000);
-    },
-  );
-
-  it("does not widen the grace for a workflow type that settles in one turn", () => {
-    const entries = [
-      {
-        id: "new-1",
-        type: "custom",
-        customType: "opencandle-workflow",
-        data: { workflow: "comprehensive_analysis" },
-      },
-    ] as unknown[] as Parameters<typeof settleIdleGraceMsForPrompt>[1];
-    // comprehensive_analysis is detected from the prompt text itself
-    // (isAnalysisRequest), not from its own workflow-dispatch entry, so an
-    // unrelated prompt sharing a session with one does not get widened.
-    expect(
-      settleIdleGraceMsForPrompt("what is NVDA trading at?", entries, new Set()),
-    ).toBeUndefined();
   });
 });
 

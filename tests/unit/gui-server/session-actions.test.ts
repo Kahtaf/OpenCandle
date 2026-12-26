@@ -48,43 +48,6 @@ describe("GUI session actions", () => {
     });
   });
 
-  it("waits through a comprehensive-analysis workflow's full idle grace instead of settling on its first step", async () => {
-    // Regression coverage for the GUI/TUI parity gap: the default settle
-    // idle grace (tuned for an ordinary single-turn reply) elapsed in the
-    // gap between one workflow step's turn going idle and the runner
-    // sending the next step's prompt, so promptAndSettle (and the chat-run
-    // endpoint built on it) resolved after only the first step.
-    vi.useFakeTimers();
-    try {
-      const entries = [{ id: "before" }, { id: "after" }];
-      const runSession = {
-        prompt: vi.fn(async () => undefined),
-        subscribe: vi.fn(() => () => undefined),
-        isStreaming: false,
-        pendingMessageCount: 0,
-        sessionManager: {
-          getEntries: vi.fn(() => entries),
-        },
-      } as unknown as AgentSession;
-
-      let settled = false;
-      const settling = promptAndSettle(runSession, "analyze NVDA", new Set(["before"])).then(() => {
-        settled = true;
-      });
-
-      // An ordinary single-turn reply would already be considered settled
-      // well before this point (the default idle grace is far shorter).
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(settled).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(30_000);
-      await settling;
-      expect(settled).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("renames a Pi session by appending session_info so the TUI session list sees it", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
     const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
@@ -614,21 +577,74 @@ describe("GUI session actions", () => {
     // no cancellation token, stream, or pending message yet.
     const { controller, newSession } = makeController({
       session: { isStreaming: false, pendingMessageCount: 0 } as unknown as AgentSession,
+      sessionManager: SessionManager.inMemory("/tmp"),
       detachedSessions,
+      hasActiveRun: () => true,
     });
 
-    const result = await controller.handleNewSession({
-      allowDetached: true,
-      currentRunAdmitted: true,
-    });
+    const result = await controller.handleNewSession({ allowDetached: true });
 
     expect(newSession).not.toHaveBeenCalled();
     expect(result?.detachedSessionManager).toBeDefined();
-    await expect(controller.handleNewSession({ currentRunAdmitted: true })).rejects.toThrow(
+    await expect(controller.handleNewSession()).rejects.toThrow(
       "Session already has an active run",
     );
     expect(newSession).not.toHaveBeenCalled();
   });
+
+  // A browser that deletes its open chat also goes home, which asks for a fresh
+  // chat; two tabs can ask for one together. Each keeps the session id it got.
+  it.each(["delete first", "new chat first"])(
+    "leaves every chat it handed out usable when a delete and a new chat overlap: %s",
+    async (order) => {
+      const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
+      const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
+      try {
+        let current = SessionManager.create(cwd, sessionDir);
+        current.appendMessage({ role: "user", content: "Delete me", timestamp: Date.now() });
+        current.appendMessage(assistantMessage("Deleted response"));
+        const deletedId = current.getSessionId();
+        const deletedFile = current.getSessionFile() ?? "";
+        const handedOut: string[] = [];
+        let replacing = 0;
+        const detachedSessions = createDetachedSessionRegistry();
+        const { controller, newSession } = makeController({
+          session: { isStreaming: false, pendingMessageCount: 0 } as unknown as AgentSession,
+          getSessionManager: () => current,
+          cwd,
+          sessionDir,
+          detachedSessions,
+          newSession: async () => {
+            replacing += 1;
+            expect(replacing).toBe(1);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            current = SessionManager.create(cwd, sessionDir);
+            handedOut.push(current.getSessionId());
+            replacing -= 1;
+            return { cancelled: false };
+          },
+        });
+
+        const remove = () => controller.handleDeleteSession({ send: vi.fn() }, deletedFile);
+        const create = () => controller.handleNewSession({ allowDetached: true });
+        await Promise.all(
+          order === "delete first"
+            ? [remove(), create(), create()]
+            : [create(), remove(), create()],
+        );
+
+        expect(existsSync(deletedFile)).toBe(false);
+        expect(newSession.mock.calls.length).toBe(handedOut.length);
+        const resolves = (id: string) =>
+          id === current.getSessionId() || detachedSessions.get(id) !== undefined;
+        expect(handedOut.map(resolves)).toEqual(handedOut.map(() => true));
+        expect(resolves(deletedId)).toBe(false);
+      } finally {
+        await rm(cwd, { recursive: true, force: true });
+        await rm(sessionDir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("still switches the runtime to a fresh session when the idle path allows detaching", async () => {
     const detachedSessions = createDetachedSessionRegistry();
@@ -777,6 +793,7 @@ function makeController(
   options: {
     session?: AgentSession;
     sessionManager?: SessionManager;
+    getSessionManager?: () => SessionManager;
     newSession?: () => Promise<{ cancelled: boolean }>;
     cwd?: string;
     sessionDir?: string;
@@ -790,9 +807,15 @@ function makeController(
     cwd: options.cwd ?? "/tmp",
     sessionDir: options.sessionDir ?? "/tmp/sessions",
     getSession: () => options.session ?? ({} as AgentSession),
-    getSessionManager: () =>
-      options.sessionManager ??
-      ({ getEntries: () => [], getSessionFile: () => null } as unknown as SessionManager),
+    getSessionManager:
+      options.getSessionManager ??
+      (() =>
+        options.sessionManager ??
+        ({
+          getEntries: () => [],
+          getSessionFile: () => null,
+          getSessionId: () => "current",
+        } as unknown as SessionManager)),
     askUserBridge: { answer: () => true, cancel: () => true },
     runtime: { newSession },
     sendBoot: vi.fn(),

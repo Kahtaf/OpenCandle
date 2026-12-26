@@ -145,6 +145,7 @@ describe("stored-chat snapshot order", () => {
         wsHub: {
           broadcastState: vi.fn(),
           broadcastSessionSnapshot: vi.fn(),
+          broadcastSessions: vi.fn(),
         } as unknown as WsHub,
         modelSetupController: fakeModelSetupController(),
         session: { ...fakeSession(), prompt } as unknown as AgentSession,

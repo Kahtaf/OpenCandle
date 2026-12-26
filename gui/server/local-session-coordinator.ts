@@ -1,5 +1,11 @@
 export type SessionActionType =
-  "chat.prompt" | "tool.invoke" | "ask_user.answer" | "ask_user.cancel" | "run.cancel";
+  | "chat.prompt"
+  | "tool.invoke"
+  /** A tool call that leaves the chat's transcript alone, so a run does not block it. */
+  | "tool.invoke_unrecorded"
+  | "ask_user.answer"
+  | "ask_user.cancel"
+  | "run.cancel";
 
 export interface SessionActionEnvelope {
   sessionId: string;
