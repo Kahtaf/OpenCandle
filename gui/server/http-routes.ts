@@ -887,6 +887,7 @@ async function streamAcceptedSseChatRun({
     // when there is no further transcript event to clear their Stop control.
     if (useCurrentSession) options.wsHub.broadcastState();
     else options.wsHub.broadcastSessionSnapshot(runSessionManager);
+    options.wsHub.broadcastSessions();
   };
 
   let dispatchedPrompt = "";
@@ -1040,8 +1041,15 @@ async function streamAcceptedSseChatRun({
     actionAccepted = true;
   };
 
+  // A new chat is listed once Pi has saved its first reply, which a workflow
+  // run reaches long before it ends.
+  let listed = isSessionPersisted(runSessionManager);
   const unsubscribeLive = runSession.subscribe((event) => {
     liveAdapter.handle(event);
+    if (!listed && event.type === "turn_end" && isSessionPersisted(runSessionManager)) {
+      listed = true;
+      options.wsHub.broadcastSessions();
+    }
     observePromptEvent(observation, event);
     if (
       !prompt.startsWith("/") &&
@@ -1299,7 +1307,6 @@ async function broadcastRunSessionSnapshot(
     options.wsHub.broadcastState();
   } else {
     options.wsHub.broadcastSessionSnapshot(sessionManager);
-    options.wsHub.broadcastSessions();
   }
 }
 
@@ -1317,8 +1324,8 @@ async function broadcastFreshRunSessionSnapshot(
     });
   } else {
     options.wsHub.broadcastSessionSnapshot(freshSessionManager);
-    options.wsHub.broadcastSessions();
   }
+  options.wsHub.broadcastSessions();
 }
 
 async function reloadSessionManager(
