@@ -305,7 +305,7 @@ export class BrowserHostedGuiRuntime {
 
   private async createNewSession(): Promise<BrowserHostedBootstrap> {
     this.assertArchiveAdmission(await this.bootstrap(), SESSION_COMPLETION_RESERVE_BYTES);
-    const existing = await SessionManager.list(this.options.cwd, this.options.sessionDir);
+    const existing = await this.listSavedSessions();
     if (new Set(existing.map((session) => session.id)).size >= MAX_SESSION_FILES) {
       throw new Error(`Hosted OpenCandle supports at most ${MAX_SESSION_FILES} saved sessions.`);
     }
@@ -903,6 +903,16 @@ export class BrowserHostedGuiRuntime {
     }
   }
 
+  /**
+   * Every chat in this browser, whichever folder it was created in. A
+   * WebContainer started again (another tab, an import, a saved or cleared key)
+   * can get a different home folder, and SessionManager.list would drop the
+   * chats made in the earlier one.
+   */
+  private listSavedSessions(): Promise<SessionInfo[]> {
+    return SessionManager.listAll(this.options.sessionDir);
+  }
+
   private async resolveCurrentManager(): Promise<SessionManager> {
     if (this.currentSessionId) {
       try {
@@ -911,7 +921,7 @@ export class BrowserHostedGuiRuntime {
         this.currentSessionId = undefined;
       }
     }
-    const sessions = await SessionManager.list(this.options.cwd, this.options.sessionDir);
+    const sessions = await this.listSavedSessions();
     const latest = sessions[0];
     if (latest) {
       this.currentSessionId = latest.id;
@@ -925,7 +935,7 @@ export class BrowserHostedGuiRuntime {
 
   private async resolveManager(sessionId: string): Promise<SessionManager> {
     const id = requireSessionId(sessionId);
-    const sessions = await SessionManager.list(this.options.cwd, this.options.sessionDir);
+    const sessions = await this.listSavedSessions();
     const match = sessions.find((session) => session.id === id);
     if (!match) throw new Error("Unknown saved session");
     return SessionManager.open(match.path, this.options.sessionDir, this.options.cwd);
@@ -1056,7 +1066,7 @@ export class BrowserHostedGuiRuntime {
   }
 
   private async listDisplaySessions(): Promise<SessionInfo[]> {
-    const sessions = await SessionManager.list(this.options.cwd, this.options.sessionDir);
+    const sessions = await this.listSavedSessions();
     return [
       ...new Map(
         sessions

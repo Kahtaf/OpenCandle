@@ -648,6 +648,18 @@ try {
     // dialog either way, so this holds with or without a model key.
     await waitForText(follower, "What are we watching?", 30_000);
 
+    if (!live) {
+      // A WebContainer started again in the same browser gets a different home
+      // folder: here, after clearing secrets, and after an import. Chats belong
+      // to the browser, not to the folder they were created in.
+      stage = "saved chats across tabs";
+      await askScriptedQuestion(follower, SCRIPTED_QUESTIONS[1]);
+      await waitForSavedChats(follower, SCRIPTED_QUESTIONS, "the second tab");
+      await waitForSavedChats(page, SCRIPTED_QUESTIONS, "the first tab");
+      await savedChat(follower, SCRIPTED_QUESTIONS[0]).click();
+      await waitForText(follower, scriptedAnswer(SCRIPTED_QUESTIONS[0]), 60_000);
+    }
+
     const mobile = await context.newPage();
     stage = "mobile layout";
     await mobile.setViewportSize({ width: 390, height: 844 });
@@ -712,6 +724,7 @@ try {
     await page.getByRole("button", { name: "Clear secrets", exact: true }).click();
     await page.locator('[data-slot="alert-dialog-action"]').click();
     assert(await credentialsAreAbsent(page), "clear model key removes persistent and session keys");
+    if (!live) await waitForSavedChats(page, SCRIPTED_QUESTIONS, "the restarted runtime");
     await page.reload({ waitUntil: "domcontentloaded" });
     await openWatchlists(page);
     await waitForText(page, "AAPL", 120_000);
@@ -792,6 +805,7 @@ try {
     await openWatchlists(page);
     await waitForText(page, "AAPL", 120_000);
     assert(await credentialsAreAbsent(page), "archive restore excludes the model key");
+    if (!live) await waitForSavedChats(page, SCRIPTED_QUESTIONS, "the restored archive");
   }
 
   if (!live) {
