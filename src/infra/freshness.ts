@@ -17,6 +17,8 @@ interface FreshnessFields {
    * that is unknown. A market date is then the listing's own date, not ET's.
    */
   exchangeTimezone?: string | null;
+  /** The listing's market has just opened and its delayed feed still shows the last close. */
+  awaitingFirstTrade?: true;
 }
 
 /** The provider reported when its price was set. */
@@ -40,12 +42,18 @@ interface UnknownMarketTimeStamp extends FreshnessFields {
 export type FreshnessStamp = KnownMarketTimeStamp | UnknownMarketTimeStamp;
 
 const NEW_YORK = "America/New_York";
+/** Exchanges on the US holiday calendar and regular hours; Cboe indices such as ^VIX state Chicago. */
+const US_TIMEZONES = new Set([NEW_YORK, "America/Chicago"]);
 /** Clock skew allowed before a market time counts as in the future. */
 const FUTURE_TOLERANCE_MS = 60_000;
+/** How long after a foreign open a 15-20 minute delayed feed may still show the last close. */
+const OPENING_DELAY_MINUTES = 30;
+/** No major exchange stays shut longer: a Lunar New Year or Golden Week close is 11 days old. */
+const LONGEST_CLOSURE_DAYS = 11;
 
 /**
  * The listing exchange's own session data, as the provider reported it. A New
- * York timezone applies the US calendar. A venue with no timezone is a listing
+ * York or Chicago timezone applies the US calendar. A venue with no timezone is a listing
  * outside New York whose session data is unknown: New York hours never stand
  * in for it.
  */
@@ -92,6 +100,8 @@ interface VenueSession {
   session: MarketSession;
   /** True when the venue's data shows that today is a trading day there. */
   tradingToday: boolean;
+  /** The regular session the provider last reported, which may be an earlier day's. */
+  reported?: { date: string; openMinutes: number };
 }
 
 interface FreshnessInputBase {
@@ -119,7 +129,7 @@ export function buildFreshnessStamp(input: FreshnessInput): FreshnessStamp {
   // An untyped caller with no venue gets an unknown session, never New York's.
   const equityVenue = input.assetClass === "crypto" ? undefined : (input.venue ?? UNKNOWN_VENUE);
   const outsideNewYork =
-    equityVenue && equityVenue.exchangeTimezone !== NEW_YORK ? equityVenue : undefined;
+    equityVenue && !US_TIMEZONES.has(equityVenue.exchangeTimezone ?? "") ? equityVenue : undefined;
   const timezone = outsideNewYork ? (outsideNewYork.exchangeTimezone ?? null) : undefined;
   // Without the venue's timezone its local dates are unknown; UTC stands in for
   // date arithmetic only, never for session hours.
@@ -131,6 +141,7 @@ export function buildFreshnessStamp(input: FreshnessInput): FreshnessStamp {
   const venue = outsideNewYork
     ? classifyVenueSession(now, localTimezone, outsideNewYork, cacheStatus)
     : undefined;
+  const venueAge = venue ? venuePriceAge(parsedAsOf, cacheStatus, now, localTimezone, venue) : null;
   const fields: FreshnessFields = {
     fetchedAt: now.toISOString(),
     cacheStatus,
@@ -143,10 +154,11 @@ export function buildFreshnessStamp(input: FreshnessInput): FreshnessStamp {
     isStaleForSession:
       input.assetClass === "crypto"
         ? isCryptoStale(parsedAsOf?.date, cachedAt, now, cacheStatus)
-        : venue
-          ? isVenueStale(parsedAsOf, cacheStatus, now, localTimezone, venue)
+        : venueAge
+          ? venueAge === "stale"
           : isEquityStale(parsedAsOf, cacheStatus, now),
     ...(timezone === undefined ? {} : { exchangeTimezone: timezone }),
+    ...(venueAge === "awaiting_first_trade" ? { awaitingFirstTrade: true as const } : {}),
   };
   if (!parsedAsOf) {
     return {
@@ -196,6 +208,9 @@ export function formatAsOfLine(stamp: FreshnessStamp): string {
       ? `${stamp.providerDataDate} ET`
       : stamp.providerDataDate
     : `${formatEtDateTime(new Date(stamp.providerDataAt))} ET`;
+  if (stamp.awaitingFirstTrade) {
+    return `As of ${asOf} (last close; the market has just opened and today's delayed price is not in yet).`;
+  }
   return `As of ${asOf} (${delay ?? marketSessionLabel(stamp.marketSession)}).`;
 }
 
@@ -279,49 +294,61 @@ function classifyVenueSession(
   const today = localDateTimeParts(now, timezone).date;
   const start = venue.regularSession ? normalizeDate(venue.regularSession.start) : undefined;
   const end = venue.regularSession ? normalizeDate(venue.regularSession.end) : undefined;
-  if (start && end && localDateTimeParts(start, timezone).date === today) {
+  const opening = start ? localDateTimeParts(start, timezone) : undefined;
+  const reported = opening
+    ? { date: opening.date, openMinutes: opening.minutesSinceMidnight }
+    : undefined;
+  if (start && end && reported?.date === today) {
     if (marketState === "CLOSED" && now >= start && now < end) {
-      return { session: "closed_after_hours", tradingToday: false };
+      return { session: "closed_after_hours", tradingToday: false, reported };
     }
-    if (now < start) return { session: "pre_market", tradingToday: true };
-    if (now < end) return { session: "open", tradingToday: true };
-    return { session: "closed_after_hours", tradingToday: true };
+    if (now < start) return { session: "pre_market", tradingToday: true, reported };
+    if (now < end) return { session: "open", tradingToday: true, reported };
+    return { session: "closed_after_hours", tradingToday: true, reported };
   }
   switch (marketState) {
     case "REGULAR":
-      return { session: "open", tradingToday: true };
+      return { session: "open", tradingToday: true, reported };
     case "POST":
-      return { session: "after_close", tradingToday: true };
+      return { session: "after_close", tradingToday: true, reported };
     case "PRE":
-      return { session: "pre_market", tradingToday: true };
+      return { session: "pre_market", tradingToday: true, reported };
     case "CLOSED":
-      return { session: "closed_after_hours", tradingToday: false };
+      return { session: "closed_after_hours", tradingToday: false, reported };
     default:
-      return { session: "unknown", tradingToday: false };
+      return { session: "unknown", tradingToday: false, reported };
   }
 }
 
 /**
  * Once the venue's own session has opened today, an earlier day's price is
- * stale. Otherwise the last weekday's close is the latest price expected; the
- * venue's holidays are not modelled.
+ * stale, after a short allowance for a delayed feed. While it is shut, its last
+ * close is the latest price there is. That close is dated by the exchange, not
+ * by a calendar: Yahoo keeps reporting the last real session through a holiday,
+ * so a price older than that session is stale however few days have passed.
  */
-function isVenueStale(
+function venuePriceAge(
   parsedAsOf: { date: Date; dateOnly?: string } | undefined,
   cacheStatus: FreshnessStamp["cacheStatus"],
   now: Date,
   timezone: string,
-  venue: VenueSession,
-): boolean {
-  if (!parsedAsOf) return cacheStatus === "stale";
-  const today = localDateTimeParts(now, timezone).date;
+  { session, tradingToday, reported }: VenueSession,
+): "current" | "awaiting_first_trade" | "stale" {
+  if (!parsedAsOf) return cacheStatus === "stale" ? "stale" : "current";
+  const local = localDateTimeParts(now, timezone);
   const providerDate = parsedAsOf.dateOnly ?? localDateTimeParts(parsedAsOf.date, timezone).date;
-  const sessionStarted =
-    venue.tradingToday &&
-    (venue.session === "open" ||
-      venue.session === "after_close" ||
-      venue.session === "closed_after_hours");
-  return providerDate < (sessionStarted ? today : previousWeekday(today));
+  if (providerDate >= local.date) return "current";
+  // A dead quote can freeze its own session data with it.
+  const ageDays = (Date.parse(local.date) - Date.parse(providerDate)) / 86_400_000;
+  if (ageDays > LONGEST_CLOSURE_DAYS) return "stale";
+  // With no session reported, the last weekday's close is the latest price expected.
+  const lastSession = reported?.date ?? previousWeekday(local.date);
+  if (lastSession < local.date && providerDate < lastSession) return "stale";
+  if (!tradingToday || session === "pre_market") return "current";
+  const sinceOpen = reported ? local.minutesSinceMidnight - reported.openMinutes : Infinity;
+  return session === "open" && sinceOpen >= 0 && sinceOpen < OPENING_DELAY_MINUTES
+    ? "awaiting_first_trade"
+    : "stale";
 }
 
 function previousWeekday(localDate: string): string {
