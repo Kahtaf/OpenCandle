@@ -10,6 +10,7 @@ import globalQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.js
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import bndChartFixture from "../../fixtures/yahoo/BND-quote.json";
 import bndTopHoldingsFixture from "../../fixtures/yahoo/BND-top-holdings.json";
+import brkBNotFoundFixture from "../../fixtures/yahoo/BRK.B-not-found.json";
 import btcAboveHighFixture from "../../fixtures/yahoo/BTC-USD-price-above-high.json";
 import gldChartFixture from "../../fixtures/yahoo/GLD-quote.json";
 import gldTopHoldingsFixture from "../../fixtures/yahoo/GLD-top-holdings.json";
@@ -55,6 +56,19 @@ describe("get_stock_quote tool", () => {
       process.env.ALPHA_VANTAGE_API_KEY = originalAlphaVantageApiKey;
     }
     resetConfigCache();
+  });
+
+  it("tells a dotted share class how Yahoo writes it, and says nothing for a London listing", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn(async () => Response.json(brkBNotFoundFixture, { status: 404 }));
+
+    const text = async (symbol: string) => {
+      const { content } = await stockQuoteTool.execute("call", { symbol });
+      return content[0].type === "text" ? content[0].text : "";
+    };
+
+    expect(await text("BRK.B")).toContain("Yahoo Finance writes a share class with a dash: BRK-B");
+    expect(await text("XYZQ.L")).not.toContain("share class");
   });
 
   it("normalizes the symbol and returns a formatted and structured price", async () => {
@@ -219,7 +233,7 @@ describe("get_stock_quote tool", () => {
     expect(text.text).not.toContain("$");
     expect(text.text).toContain("VOD.L: GBP 1.08 (-0.41%)");
     expect(text.text).toContain("Market Cap: GBP 25.02B");
-    expect(text.text).toContain("52W Range: GBP 0.93 - GBP 1.32");
+    expect(text.text).toContain("52W Range: GBP 0.9326 - GBP 1.32");
   });
 
   it("labels a London quote by London's session, not New York's (#409)", async () => {

@@ -6,6 +6,7 @@ import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote } from "../../providers/yahoo-finance.js";
 import { extractTickersFromQuery } from "../../sentiment/adapters/finnhub.js";
 import type { AgentTool } from "../../types/agent-tool.js";
+import { formatUnitMoney } from "../formatting.js";
 import {
   renderUntrustedText,
   renderUntrustedUrl,
@@ -136,7 +137,7 @@ export function createHostedSentimentSummaryTool(
         const currency = renderUntrustedText(value.currency ?? "", 16);
         lines.push(
           "",
-          `${label} (Yahoo Finance, as of ${validPriceResult.timestamp}): ${symbol} ${value.price.toFixed(2)} ${currency}; day change ${value.changePercent >= 0 ? "+" : ""}${value.changePercent.toFixed(2)}%.`,
+          `${label} (Yahoo Finance, as of ${validPriceResult.timestamp}): ${symbol} ${formatUnitMoney(value.price, null, value.symbol)} ${currency}; day change ${value.changePercent >= 0 ? "+" : ""}${value.changePercent.toFixed(2)}%.`,
         );
       } else if (tickers[0]) {
         warnings.push(`Price context was unavailable for ${tickers[0]}.`);

@@ -8,6 +8,7 @@ import {
 } from "../../infra/freshness.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
+import { formatUnitMoney } from "../formatting.js";
 import {
   fetchHistorySeriesWithFallback,
   HISTORY_INTERVALS,
@@ -166,7 +167,8 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
       const change = (indexed.at(-1) ?? 100) - 100;
       const total = totalReturns[index];
       const totalCell = total === undefined ? "unavailable" : `${total.toFixed(2)}%`;
-      return `${symbol} | ${first.toFixed(2)} | ${last.toFixed(2)} | ${change.toFixed(2)}%${showsTotalReturn ? ` | ${totalCell}` : ""}`;
+      const prices = [first, last].map((price) => formatUnitMoney(price, null, symbol));
+      return `${symbol} | ${prices.join(" | ")} | ${change.toFixed(2)}%${showsTotalReturn ? ` | ${totalCell}` : ""}`;
     });
     const alignmentLosses = survivingAvailable.flatMap(({ symbol, bars }) => {
       const dropped = bars.length - commonKeys.size;

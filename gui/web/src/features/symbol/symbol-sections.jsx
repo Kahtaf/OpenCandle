@@ -10,6 +10,7 @@ import {
   formatNumber,
   formatPercent,
   formatQuantity,
+  formatUnitMoney,
 } from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
 import { degradedQuoteBadge } from "../market-state/format.js";
@@ -108,7 +109,7 @@ export function SymbolHero({
           <div className={cn("rounded-lg px-1 py-1", flashClass)} data-slot="symbol-price-row">
             <div className="flex flex-wrap items-end gap-3">
               <span className="text-4xl font-semibold leading-none tabular-nums text-foreground sm:text-5xl">
-                {formatMoney(quote?.price, currency)}
+                {formatUnitMoney(quote?.price, currency, ticker)}
               </span>
               {currency ? (
                 <span className="pb-0.5 text-xs font-medium text-muted-foreground">{currency}</span>
@@ -126,7 +127,12 @@ export function SymbolHero({
                 >
                   <span className="sr-only">Price moved {direction}: </span>
                   <DirectionIcon className="size-3.5" aria-hidden="true" />
-                  <SignedMoney value={change} currency={currency} />
+                  <SignedMoney
+                    value={change}
+                    price={quote.price}
+                    symbol={ticker}
+                    currency={currency}
+                  />
                   <SignedPercent value={quote.changePercent} />
                 </span>
               ) : null}
@@ -149,6 +155,7 @@ export function SymbolHero({
           </div>
         </div>
         <HeroStatStrip
+          ticker={ticker}
           descriptor={descriptor}
           viewModel={viewModel}
           currency={currency}
@@ -160,12 +167,14 @@ export function SymbolHero({
   );
 }
 
+const NBSP = "\u00a0";
+
 /**
  * One horizon-and-context strip under the price. Every entry is read from the
  * view model; a stat the fetched data cannot support is left out of the strip
  * rather than printed as a zero or a dash.
  */
-function HeroStatStrip({ descriptor, viewModel, currency, basisNote, loading }) {
+function HeroStatStrip({ ticker, descriptor, viewModel, currency, basisNote, loading }) {
   const keys = descriptor?.stats ?? [];
   if (keys.length === 0) return null;
   if (loading) return <StatStripSkeleton count={keys.length} />;
@@ -180,7 +189,9 @@ function HeroStatStrip({ descriptor, viewModel, currency, basisNote, loading }) 
       stats.push({
         key,
         label,
-        value: `${formatMoney(range.low, currency)} – ${formatMoney(range.high, currency)}`,
+        value: [range.low, range.high]
+          .map((price) => formatUnitMoney(price, currency, ticker).replaceAll(" ", NBSP))
+          .join(" – "),
       });
       continue;
     }
@@ -313,10 +324,10 @@ export function KeyLevelsCard({
                 <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
                   {level.label}
                 </span>
-                <span className="w-[86px] shrink-0 text-right text-[13px] tabular-nums text-foreground">
+                <span className="min-w-[86px] shrink-0 text-right text-[13px] tabular-nums text-foreground">
                   {/* A level whose currency is unknown is a number, not a
                       dollar amount. */}
-                  {formatMoney(level.value, currency)}
+                  {formatUnitMoney(level.value, currency, ticker)}
                 </span>
                 <SignedPercent
                   value={level.distancePercent}
@@ -561,7 +572,7 @@ export function PositionCard({ ticker, positionRows = [] }) {
             <dl className="divide-y divide-border/70 px-4 text-sm">
               <ContextMetric
                 label="Market value"
-                detail={`${formatQuantity(row.totalQuantity)} shares @ ${moneyOrUnknown(row.blendedCost, row.costCurrency)}`}
+                detail={`${formatQuantity(row.totalQuantity)} shares @ ${Number.isFinite(row.blendedCost) ? formatUnitMoney(row.blendedCost, row.costCurrency) : "Unknown"}`}
                 value={moneyOrUnknown(row.marketValue, row.currency)}
               />
               <ContextMetric

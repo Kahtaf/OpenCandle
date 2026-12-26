@@ -1,5 +1,6 @@
 import { BellPlus, Loader2, Plus, RefreshCw, Search, Settings, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { unitMoneyDigits } from "../../../../../src/tools/formatting.js";
 import { toolOutcomeNeedsInput } from "../../../../shared/tool-output.js";
 import {
   AlertDialog,
@@ -1230,12 +1231,12 @@ export function nextAlertThreshold(previousCondition, nextCondition, threshold) 
   return nextCondition === "create_volume_spike" ? "2" : "";
 }
 
-// The quoted price, not a rounded version of it. Two decimals read best for
-// ordinary listings, but rounding a sub-cent quote would write 0.00, which
-// validates as a threshold the price has already crossed.
-export function alertThresholdPrefill(price) {
+// The quoted price at the decimals it is shown with, never a rounder one: a
+// sub-cent quote written as 0.00, or a currency rate cut to two decimals, would
+// validate as a threshold the price has already crossed.
+export function alertThresholdPrefill(price, symbol) {
   if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) return "";
-  if (price >= 0.01) return price.toFixed(2);
+  if (price >= 0.01) return price.toFixed(unitMoneyDigits(price, null, symbol));
   return String(Number(price.toPrecision(6)));
 }
 
@@ -1378,9 +1379,11 @@ export function AlertCreateForm({
   const fields = alertConditionFormFields(condition);
   const resolvedSymbol = selected;
   const currentPrice = quote?.status === "ok" ? quote.price : null;
+  // The symbol the price belongs to: the selection changes before its quote arrives.
+  const quoteSymbol = quote?.symbol;
   const alertCurrency = quote?.currency ?? plainUsTickerCurrency(resolvedSymbol);
   const priceHint = PRICE_THRESHOLD_CONDITIONS.has(condition)
-    ? thresholdDistanceHint(currentPrice, threshold, alertCurrency)
+    ? thresholdDistanceHint(currentPrice, threshold, alertCurrency, resolvedSymbol)
     : null;
   const previewSentence = alertPreviewSentence({
     condition,
@@ -1389,6 +1392,7 @@ export function AlertCreateForm({
     fastPeriod: fast_period,
     slowPeriod: slow_period,
     currency: alertCurrency,
+    symbol: resolvedSymbol,
   });
 
   useEffect(() => {
@@ -1428,7 +1432,7 @@ export function AlertCreateForm({
   useEffect(() => {
     if (isEditing || !PRICE_THRESHOLD_CONDITIONS.has(condition)) return;
     if (typeof currentPrice !== "number" || !Number.isFinite(currentPrice)) return;
-    const prefill = alertThresholdPrefill(currentPrice);
+    const prefill = alertThresholdPrefill(currentPrice, quoteSymbol);
     if (!prefill) return;
     // Same ordering rule as above: compare against the level this effect filled
     // in last, not the one it is about to record.
@@ -1439,7 +1443,7 @@ export function AlertCreateForm({
         ? { ...current, threshold: prefill }
         : current,
     );
-  }, [condition, currentPrice, isEditing]);
+  }, [condition, currentPrice, isEditing, quoteSymbol]);
 
   return (
     <form

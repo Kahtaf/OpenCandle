@@ -78,6 +78,10 @@ interface DecodedRow {
 }
 
 export interface ScreenerRow extends DecodedRow {
+  /** The unit of the row's prices, e.g. USD or GBX (pence). */
+  currency?: string;
+  /** The unit of its company figures, such as market cap; it can differ from the price's. */
+  fundamentalCurrency?: string;
   sourceProvider: "tradingview";
   dataCaveat: string;
 }
@@ -127,19 +131,25 @@ export function buildTvSymbol(exchange: string, ticker: string): string {
   return trimmedExchange ? `${trimmedExchange}:${trimmedTicker}` : trimmedTicker;
 }
 
+const CURRENCY_COLUMNS = ["currency", "fundamental_currency_code"] as const;
+
 export async function screenStocks(opts: ScreenStocksOpts = {}): Promise<ScreenerRow[]> {
   const market = opts.market?.trim().toLowerCase() || "america";
   const columns = opts.columns?.length ? opts.columns : [...DEFAULT_COLUMNS];
+  const requested = [...new Set([...columns, ...CURRENCY_COLUMNS])];
   const body = buildScannerBody({
     market,
-    columns,
+    columns: requested,
     filter: opts.filter,
     sort: opts.sort,
     limit: opts.limit,
   });
-  const rows = decodeScannerRows(await scannerFetch(market, body), columns);
-  return rows.map((row) => ({
+  const response = await scannerFetch(market, body);
+  const units = decodeScannerRows(response, CURRENCY_COLUMNS);
+  return decodeScannerRows(response, columns).map((row, index) => ({
     ...row,
+    currency: stringValue(units[index].values.currency),
+    fundamentalCurrency: stringValue(units[index].values.fundamental_currency_code),
     sourceProvider: "tradingview" as const,
     dataCaveat: DATA_CAVEAT,
   }));

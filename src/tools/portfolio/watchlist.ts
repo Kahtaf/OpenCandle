@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { needsSelectionText } from "../../market-state/resolve-for-mutation.js";
 import {
   type CollectionRecord,
   MarketStateService,
@@ -13,7 +14,7 @@ import {
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
-import { formatMoney } from "../formatting.js";
+import { formatUnitMoney } from "../formatting.js";
 import { resolveStatefulInstrument, type StatefulToolOptions } from "./stateful-tool-options.js";
 
 interface WatchlistCheck extends WatchlistItemRecord {
@@ -123,7 +124,7 @@ export function createWatchlistTool(options: StatefulToolOptions): AgentTool<typ
               content: [
                 {
                   type: "text",
-                  text: `Could not verify ${instrument.query}. Choose one of the returned candidates before adding it to ${watchlist.name}.`,
+                  text: needsSelectionText(instrument, `adding it to ${watchlist.name}`),
                 },
               ],
               details: instrument,
@@ -216,7 +217,7 @@ function formatWatchlistCheck(watchlist: CollectionRecord, checks: WatchlistChec
       : "";
     const priceStr =
       typeof c.currentPrice === "number"
-        ? formatMoney(c.currentPrice, c.quoteCurrency)
+        ? formatUnitMoney(c.currentPrice, c.quoteCurrency, c.symbol)
         : "Unavailable";
     lines.push(`  ${c.symbol} [item ${c.id}]: ${priceStr}${sourceStr}${statusStr}`);
   }

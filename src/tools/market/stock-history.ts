@@ -18,6 +18,7 @@ import { getHistory, getHistorySeries } from "../../providers/yahoo-finance.js";
 import type { ProviderResult, ProviderResultOk } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { HistorySeries, OHLCV } from "../../types/market.js";
+import { formatUnitMoney } from "../formatting.js";
 
 const DAILY_INTERVALS = new Set(["1d", "1wk", "1mo"]);
 export const HISTORY_RANGES = [
@@ -320,10 +321,11 @@ export const stockHistoryTool: AgentTool<typeof params, OHLCV[] | StaleStockHist
     ];
 
     const recent = bars.slice(-10);
+    const price = (value: number) => formatUnitMoney(value, null, symbol);
     const table = recent
       .map(
         (b) =>
-          `${b.date} | O:${b.open.toFixed(2)} H:${b.high.toFixed(2)} L:${b.low.toFixed(2)} C:${b.close.toFixed(2)} V:${b.volume.toLocaleString()}`,
+          `${b.date} | O:${price(b.open)} H:${price(b.high)} L:${price(b.low)} C:${price(b.close)} V:${b.volume.toLocaleString()}`,
       )
       .join("\n");
 

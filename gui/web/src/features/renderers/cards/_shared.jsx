@@ -4,7 +4,7 @@ import { lazy } from "react";
 import { Badge } from "../../../components/ui/badge.jsx";
 import { cn } from "../../../lib/utils.js";
 import { renderRichText } from "../../../rendering/text.js";
-import { prefixDigits, stripOpenCandleTags } from "./card-format.js";
+import { formatPrice, formatPriceChange, stripOpenCandleTags } from "./card-format.js";
 
 export const MarketChart = lazy(() =>
   import("../../../components/market-chart.jsx").then(({ MarketChart: Component }) => ({
@@ -14,7 +14,7 @@ export const MarketChart = lazy(() =>
 
 export function ToolCard({ children }) {
   return (
-    <div className="grid max-w-[760px] gap-3 rounded-lg border border-border bg-card p-4">
+    <div className="grid max-w-[760px] grid-cols-1 gap-3 rounded-lg border border-border bg-card p-4">
       {children}
     </div>
   );
@@ -61,16 +61,14 @@ export function StatRow({ label, value }) {
   );
 }
 
-export function DeltaChip({ value, percent, prefix = "$", size = "md" }) {
+export function DeltaChip({ value, percent, price, symbol, prefix = "$", size = "md" }) {
   const ref = Number.isFinite(percent) ? percent : value;
   const positive = (ref ?? 0) >= 0;
   const arrow = positive ? "↑" : "↓";
   const tone = positive ? "text-success" : "text-destructive";
   const parts = [];
   if (Number.isFinite(value)) {
-    const abs = Math.abs(value);
-    // A sub-cent move (pence on a London listing) would round to 0.00.
-    parts.push(`${prefix}${abs.toFixed(abs > 0 && abs < 0.01 ? 4 : prefixDigits(prefix))}`);
+    parts.push(formatPriceChange(value, price, prefix, symbol));
   }
   if (Number.isFinite(percent)) {
     parts.push(`${Math.abs(percent).toFixed(2)}%`);
@@ -131,7 +129,7 @@ export function Sparkline({ values, height }) {
   );
 }
 
-export function RangeBar({ low, high, current, label, prefix = "$" }) {
+export function RangeBar({ low, high, current, label, symbol, prefix = "$" }) {
   if (!Number.isFinite(low) || !Number.isFinite(high) || !Number.isFinite(current)) return null;
   const span = high - low || 1;
   const pct = Math.max(0, Math.min(100, ((current - low) / span) * 100));
@@ -149,14 +147,8 @@ export function RangeBar({ low, high, current, label, prefix = "$" }) {
         />
       </div>
       <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums text-muted-foreground">
-        <span>
-          {prefix}
-          {Number(low).toFixed(2)}
-        </span>
-        <span>
-          {prefix}
-          {Number(high).toFixed(2)}
-        </span>
+        <span>{formatPrice(low, prefix, symbol)}</span>
+        <span>{formatPrice(high, prefix, symbol)}</span>
       </div>
     </div>
   );

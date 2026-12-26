@@ -129,7 +129,12 @@ export const optionChainTool: AgentTool<
       }
     }
 
-    lines.push(`Put/Call Ratio: ${chain.putCallRatio.toFixed(2)}`);
+    if (chain.calls.length === 0 && chain.puts.length === 0) {
+      lines.push(
+        `No contracts are listed for ${chain.expirationDate}. Choose one of the available expirations above.`,
+      );
+    }
+    lines.push(`Put/Call Ratio: ${chain.putCallRatio?.toFixed(2) ?? "N/A"}`);
     lines.push(formatAsOfLine(freshness));
 
     return {

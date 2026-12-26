@@ -1,3 +1,5 @@
+import { unitMoneyDigits, unitPricePlaces } from "../../../../src/tools/formatting.js";
+
 const DASH = "—";
 const MINUS = "−";
 const formatterCache = new Map();
@@ -141,9 +143,33 @@ export function formatSignedMoney(value, currency) {
   return `${signFor(value)}${formatMoney(Math.abs(value), currency)}`;
 }
 
-export function formatChartPrice(value) {
+/** A price per share, coin or unit. Pass the symbol where it is known, so a currency rate keeps its decimals. */
+export function formatUnitMoney(value, currency, symbol) {
   if (!isFiniteNumber(value)) return DASH;
-  const decimals = Math.abs(value) >= 1000 ? 0 : 2;
+  return formatMoneyWithDigits(value, currency, unitMoneyDigits(value, currency, symbol));
+}
+
+/** A signed change in `price`, at the precision that price is shown to. */
+export function formatSignedUnitChange(change, price, currency, symbol) {
+  if (!isFiniteNumber(change)) return DASH;
+  const reference = isFiniteNumber(price) ? price : change;
+  const digits = unitMoneyDigits(change, currency, symbol, reference);
+  return `${signFor(change)}${formatMoneyWithDigits(Math.abs(change), currency, digits)}`;
+}
+
+/** The chart library's format for one series: an axis fine enough to tell its prices apart. */
+export function chartPriceFormat(price, symbol) {
+  const decimals = unitPricePlaces(isFiniteNumber(price) ? price : 0, null, symbol);
+  return {
+    type: "custom",
+    minMove: 10 ** -decimals,
+    formatter: (value) => formatChartPrice(value, decimals),
+  };
+}
+
+export function formatChartPrice(value, places = 2) {
+  if (!isFiniteNumber(value)) return DASH;
+  const decimals = Math.abs(value) >= 1000 ? 0 : places;
   return formatNumber(value, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,

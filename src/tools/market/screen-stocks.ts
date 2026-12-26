@@ -261,7 +261,15 @@ function formatRow(row: ScreenerRow): string {
     .slice(0, 8)
     .map(([field, value]) => `${field}: ${formatValue(value)}`);
   const suffix = entries.length > 0 ? ` — ${entries.join(" | ")}` : "";
-  return `  ${row.symbol} (${row.tvSymbol})${suffix}`;
+  return `  ${row.symbol} (${row.tvSymbol}${formatUnits(row)})${suffix}`;
+}
+
+/** The units of the row's figures; a screened listing can price in one currency and report in another. */
+function formatUnits({ currency, fundamentalCurrency }: ScreenerRow): string {
+  if (!currency) return "";
+  return fundamentalCurrency && fundamentalCurrency !== currency
+    ? `; price in ${currency}, company figures in ${fundamentalCurrency}`
+    : `; ${currency}`;
 }
 
 function formatValue(value: unknown): string {

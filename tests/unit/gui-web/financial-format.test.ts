@@ -7,6 +7,8 @@ import {
   formatMoney,
   formatQuantity,
   formatSignedMoney,
+  formatSignedUnitChange,
+  formatUnitMoney,
   plainUsTickerCurrency,
 } from "../../../gui/web/src/lib/financial-format.js";
 
@@ -35,6 +37,21 @@ describe("shared financial formatting", () => {
     expect(formatChartPrice(63_086.42)).toBe("63,086");
     expect(formatChartPrice(216)).toBe("216.00");
     expect(formatChartPrice(216.3)).toBe("216.30");
+  });
+
+  it("never shows a sub-cent price, or its change, as zero", () => {
+    expect(formatUnitMoney(0.00000321, "USD")).toBe("$0.00000321");
+    expect(formatSignedUnitChange(-0.00000012, 0.00000321, "USD")).toBe("−$0.00000012");
+    expect(formatUnitMoney(2160.8, "USD")).toBe("$2,160.80");
+    expect(formatUnitMoney(2161, "JPY")).toBe("JPY 2,161");
+    expect(formatUnitMoney(undefined, "USD")).toBe("—");
+  });
+
+  it("keeps a currency rate's decimals in the price and in its change", () => {
+    expect(formatUnitMoney(161.8, "JPY", "JPY=X")).toBe("JPY 161.80");
+    expect(formatSignedUnitChange(-0.154, 161.8, "JPY", "JPY=X")).toBe("−JPY 0.154");
+    expect(formatUnitMoney(1.0704, "USD", "EURUSD=X")).toBe("$1.0704");
+    expect(formatSignedUnitChange(0.0005, 1.0704, "USD", "EURUSD=X")).toBe("+$0.0005");
   });
 
   it("preserves fractional holding quantities", () => {

@@ -129,7 +129,7 @@ function DrawerBody({ run }) {
           <SourceGrid sources={sources} max={3} />
         </div>
       ) : null}
-      <ol className="grid">
+      <ol className="grid grid-cols-1">
         {run.steps.map((step, index) => (
           <ToolDrawerStep
             key={step.id || `${step.name}-${index}`}

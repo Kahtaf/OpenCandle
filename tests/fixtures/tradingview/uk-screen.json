@@ -1,0 +1,53 @@
+{
+  "totalCount": 9708,
+  "fields": [
+    "name",
+    "close",
+    "market_cap_basic",
+    "currency",
+    "fundamental_currency_code"
+  ],
+  "symbols": [
+    {
+      "s": "LSE:0HD6",
+      "f": [
+        "0HD6",
+        289.0255,
+        2784306347809.462,
+        "USD",
+        "GBP"
+      ]
+    },
+    {
+      "s": "LSE:0RIH",
+      "f": [
+        "0RIH",
+        293.09,
+        2784306347809.462,
+        "USD",
+        "GBP"
+      ]
+    },
+    {
+      "s": "LSE:0QYP",
+      "f": [
+        "0QYP",
+        464.04,
+        2710431650216.4707,
+        "USD",
+        "GBP"
+      ]
+    },
+    {
+      "s": "LSIN:0R1I",
+      "f": [
+        "0R1I",
+        136.2,
+        2662433929012.3286,
+        "USD",
+        "GBP"
+      ]
+    }
+  ],
+  "time": "2026-12-26T01:52:01Z"
+}

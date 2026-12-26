@@ -2,7 +2,7 @@ import { Suspense, useMemo, useState } from "react";
 import { formatAsOfLine } from "../../../../../../src/infra/freshness.js";
 import { SERIES_COLORS } from "../../../lib/series-colors.js";
 import { MarketChart, PlainOutput, ToolCard, WarningRow } from "./_shared.jsx";
-import { barTime, extractDetails } from "./card-format.js";
+import { barTime, extractDetails, formatPrice } from "./card-format.js";
 
 export function PriceComparisonCard({ message, text }) {
   const details = extractDetails(message);
@@ -89,7 +89,7 @@ export function PriceComparisonCard({ message, text }) {
             <div>{hovered.date}</div>
             {hovered.rows.map((row) => (
               <div key={row.symbol}>
-                {row.symbol} {row.indexed.toFixed(1)} ({row.close.toFixed(2)})
+                {row.symbol} {row.indexed.toFixed(1)} ({formatPrice(row.close, "", row.symbol)})
               </div>
             ))}
           </div>

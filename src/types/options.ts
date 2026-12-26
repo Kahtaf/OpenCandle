@@ -75,7 +75,8 @@ export interface OptionsChain {
   puts: OptionContract[];
   totalCallVolume: number;
   totalPutVolume: number;
-  putCallRatio: number;
+  /** Null when no call traded, so there is no ratio to state. */
+  putCallRatio: number | null;
   quoteStatus: OptionsQuoteStatus;
   fetchedAt: string;
   asOf?: string;

@@ -1,3 +1,4 @@
+import { unitMoneyDigits } from "../../../../../../src/tools/formatting.js";
 import { currencyDigits, epsDigits } from "../../../lib/financial-format.js";
 
 export function extractDetails(message) {
@@ -17,14 +18,26 @@ export function formatLargeNumber(n) {
   return n.toLocaleString();
 }
 
-export function formatPrice(n, prefix = "$") {
+/** A price after its prefix. Pass the symbol where it is known, so a currency rate keeps its decimals. */
+export function formatPrice(n, prefix = "$", symbol) {
   if (!Number.isFinite(n)) return "—";
-  return `${prefix}${n.toFixed(n < 1 ? 4 : prefixDigits(prefix))}`;
+  return `${prefix}${n.toFixed(unitMoneyDigits(n, prefixCurrency(prefix), symbol))}`;
+}
+
+/** The size of a change in `price`, at the precision that price is shown to. */
+export function formatPriceChange(change, price, prefix = "$", symbol) {
+  const reference = Number.isFinite(price) ? price : change;
+  const digits = unitMoneyDigits(change, prefixCurrency(prefix), symbol, reference);
+  return `${prefix}${Math.abs(change).toFixed(digits)}`;
+}
+
+function prefixCurrency(prefix) {
+  return prefix === "$" ? "USD" : String(prefix ?? "").trim();
 }
 
 /** Minor-unit digits for the currency a prefix names ("$" 2, "JPY " 0); 2 when bare. */
-export function prefixDigits(prefix) {
-  return currencyDigits(prefix === "$" ? "USD" : String(prefix ?? "").trim());
+function prefixDigits(prefix) {
+  return currencyDigits(prefixCurrency(prefix));
 }
 
 /** A per-share figure after its prefix, with two decimals only when it has them in a zero-digit currency. */

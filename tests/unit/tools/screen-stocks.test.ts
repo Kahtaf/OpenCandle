@@ -59,6 +59,39 @@ describe("screen_stocks tool", () => {
     expect((result.details as any).freshness).toBeUndefined();
   });
 
+  it("names the currency of each price, and of the company figures when it differs", async () => {
+    vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
+      status: "ok",
+      data: await fn(),
+      timestamp: "2026-12-26T01:52:01.000Z",
+    }));
+    const row = { sourceProvider: "tradingview" as const, dataCaveat: "Delayed." };
+    vi.mocked(screenStocks).mockResolvedValue([
+      {
+        ...row,
+        tvSymbol: "LSE:0HD6",
+        symbol: "0HD6",
+        values: { close: 289.0255, market_cap_basic: 2784306347809 },
+        currency: "USD",
+        fundamentalCurrency: "GBP",
+      },
+      {
+        ...row,
+        tvSymbol: "LSE:VOD",
+        symbol: "VOD",
+        values: { close: 127.05 },
+        currency: "GBX",
+        fundamentalCurrency: "GBP",
+      },
+    ]);
+
+    const result = await screenStocksTool.execute("call-uk", { market: "uk" });
+    const text = (result.content[0] as any).text as string;
+
+    expect(text).toContain("0HD6 (LSE:0HD6; price in USD, company figures in GBP) — close: 289.03");
+    expect(text).toContain("VOD (LSE:VOD; price in GBX, company figures in GBP) — close: 127.05");
+  });
+
   it("accepts natural comparison and field aliases in any letter case", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",

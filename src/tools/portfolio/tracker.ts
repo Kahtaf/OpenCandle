@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { needsSelectionText } from "../../market-state/resolve-for-mutation.js";
 import { type InstrumentInput, MarketStateService } from "../../market-state/service.js";
 import { initDefaultDatabase } from "../../memory/sqlite.js";
 import { securityFromProvider } from "../../portfolio/acquisition.js";
@@ -195,7 +196,7 @@ export function createPortfolioTrackerTool(options: StatefulToolOptions): AgentT
               content: [
                 {
                   type: "text",
-                  text: `Could not verify ${instrument.query}. Choose one of the returned candidates before adding it to the portfolio.`,
+                  text: needsSelectionText(instrument, "adding it to the portfolio"),
                 },
               ],
               details: instrument,

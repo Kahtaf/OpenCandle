@@ -48,20 +48,60 @@ export function formatEps(value: number, currency: string | null | undefined): s
   return `${currencyPrefix(currency)}${value.toFixed(places)}`;
 }
 
-/** A per-unit price or cost. Below one it keeps four significant digits, so a sub-cent coin is never 0.00. */
-export function formatUnitMoney(value: number, currency: string | null | undefined): string {
-  const magnitude = Math.abs(value);
-  if (magnitude === 0 || magnitude >= 1) return formatEps(value, currency);
-  const places = Math.min(20, 3 - Math.floor(Math.log10(magnitude)));
-  const trimmed = value.toFixed(places).replace(/(\.\d{2}\d*?)0+$/, "$1");
-  return `${currencyPrefix(currency)}${trimmed}`;
+/** Decimals a unit price is stated to: four for a currency rate, four significant digits below one. */
+export function unitPricePlaces(
+  price: number,
+  currency: string | null | undefined,
+  symbol?: string | null,
+): number {
+  const magnitude = Math.abs(price);
+  if (magnitude > 0 && magnitude < 1) {
+    return Math.min(20, 3 - Math.floor(Math.log10(magnitude)));
+  }
+  return isRateSymbol(symbol) ? 4 : Math.max(currencyDigits(currency), 2);
 }
 
-/** A coin price with enough decimals that a tiny one never reads as zero. */
-export function formatCryptoPrice(price: number): string {
-  if (price >= 1) return price.toFixed(2);
-  if (price >= 0.01) return price.toFixed(4);
-  if (price <= 0) return price.toFixed(8);
-  // Four significant digits once eight decimals would show fewer.
-  return price.toFixed(Math.min(100, Math.max(8, 3 - Math.floor(Math.log10(price)))));
+/** Yahoo writes a currency pair as EURUSD=X. */
+function isRateSymbol(symbol: string | null | undefined): boolean {
+  return symbol?.toUpperCase().endsWith("=X") ?? false;
+}
+
+/**
+ * Decimals to print for a price, or for a change in `price`: trailing zeros
+ * past the usual two are dropped, and a figure that is not zero never reads as
+ * zero. The terminal and the browser both format prices with this.
+ */
+export function unitMoneyDigits(
+  value: number,
+  currency: string | null | undefined,
+  symbol?: string | null,
+  price: number = value,
+): number {
+  let places = unitPricePlaces(price, currency, symbol);
+  if (value !== 0 && Number(value.toFixed(places)) === 0) {
+    places = unitPricePlaces(value, currency, symbol);
+  }
+  const used = (value.toFixed(places).split(".")[1] ?? "").replace(/0+$/, "").length;
+  const least = isRateSymbol(symbol) ? 2 : currencyDigits(currency);
+  return used === 0 ? least : Math.max(used, least, 2);
+}
+
+/** A per-unit price or cost. Pass the symbol where it is known, so a currency rate keeps its decimals. */
+export function formatUnitMoney(
+  value: number,
+  currency: string | null | undefined,
+  symbol?: string | null,
+): string {
+  return `${currencyPrefix(currency)}${value.toFixed(unitMoneyDigits(value, currency, symbol))}`;
+}
+
+/** A change in a unit price, or a spread between two, at the precision of the price itself. */
+export function formatUnitChange(
+  change: number,
+  price: number,
+  currency: string | null | undefined,
+  symbol?: string | null,
+): string {
+  const digits = unitMoneyDigits(change, currency, symbol, price);
+  return `${change < 0 ? "-" : ""}${currencyPrefix(currency)}${Math.abs(change).toFixed(digits)}`;
 }

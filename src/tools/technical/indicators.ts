@@ -4,7 +4,7 @@ import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getHistorySeries } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
-import { formatMoney } from "../formatting.js";
+import { formatUnitChange, formatUnitMoney } from "../formatting.js";
 
 export function computeOBV(bars: OHLCV[]): number[] {
   const obv: number[] = [0];
@@ -66,7 +66,7 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
     // A plain US ticker trades in dollars when the history omits its currency.
     const currency = result.data.currency ?? plainUsTickerCurrency(symbol);
     const level = (value: number | null | undefined) =>
-      value == null ? "N/A" : formatMoney(value, currency);
+      value == null ? "N/A" : formatUnitMoney(value, currency, symbol);
     const closes = bars.map((b) => b.close);
 
     if (closes.length < 26) {
@@ -91,6 +91,8 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
     const vwap = computeVWAP(bars);
 
     const latest = closes[closes.length - 1];
+    const spread = (value: number | undefined) =>
+      value === undefined ? "N/A" : formatUnitChange(value, latest, null, symbol);
     const latestRsi = rsi[rsi.length - 1];
     const latestMacd = macd[macd.length - 1];
     const latestBB = bb[bb.length - 1];
@@ -113,7 +115,7 @@ export const technicalIndicatorsTool: AgentTool<typeof params> = {
       ``,
       `SMA(20): ${level(sma20[sma20.length - 1])} | SMA(50): ${level(sma50[sma50.length - 1])}`,
       `RSI(14): ${latestRsi?.toFixed(1) ?? "N/A"} ${rsiSignal(latestRsi)}`,
-      `MACD: ${latestMacd?.macd.toFixed(2) ?? "N/A"} | Signal: ${latestMacd?.signal.toFixed(2) ?? "N/A"} | Histogram: ${latestMacd?.histogram.toFixed(2) ?? "N/A"}`,
+      `MACD: ${spread(latestMacd?.macd)} | Signal: ${spread(latestMacd?.signal)} | Histogram: ${spread(latestMacd?.histogram)}`,
       `Bollinger Bands: Upper ${level(latestBB?.upper)} | Mid ${level(latestBB?.middle)} | Lower ${level(latestBB?.lower)}`,
       `OBV Trend: ${obvTrend} | VWAP (cumulative): ${level(latestVwap)}`,
       ``,

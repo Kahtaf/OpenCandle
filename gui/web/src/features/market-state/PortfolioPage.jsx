@@ -28,7 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "../../components/ui/table.jsx";
-import { formatMoney, formatPercent, formatQuantity } from "../../lib/financial-format.js";
+import { formatPercent, formatQuantity, formatUnitMoney } from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
 import { symbolPageHref } from "../../route-resolution.js";
 import { degradedQuoteBadge, shortDateLabel } from "./format.js";
@@ -50,6 +50,7 @@ import {
   SignedMoney,
   SignedPercent,
   Sym,
+  unitMoneyOrDash,
   useQuoteChangeFlash,
 } from "./shared.jsx";
 
@@ -367,7 +368,7 @@ function HoldingsTable({
                   </TableCell>
                   <TableCell className="whitespace-nowrap py-2.5 text-right align-top tabular-nums">
                     <div className="flex flex-col items-end">
-                      <span>{moneyOrDash(row.currentPrice, row.quoteCurrency)}</span>
+                      <span>{unitMoneyOrDash(row.currentPrice, row.quoteCurrency)}</span>
                       <ExtendedHoursQuote
                         chip
                         showChange={false}
@@ -415,7 +416,7 @@ function HoldingsTable({
                     data-slot="avg-cost-basis"
                     className={cn("py-2.5 text-right align-top tabular-nums", BASIS_COLUMN_CLASS)}
                   >
-                    {moneyOrDash(row.blendedCost, row.costCurrency)}
+                    {unitMoneyOrDash(row.blendedCost, row.costCurrency)}
                   </TableCell>
                   <TableCell className="px-1 py-2.5" />
                 </TableRow>
@@ -436,7 +437,8 @@ function HoldingsTable({
                         <ValuationEvidence quote={lot.quote} />
                       </div>
                       <div className="mt-1 tabular-nums min-[1400px]:hidden">
-                        {formatQuantity(lot.quantity)} @ {formatMoney(lot.avgCost, lot.currency)}
+                        {formatQuantity(lot.quantity)} @{" "}
+                        {formatUnitMoney(lot.avgCost, lot.currency)}
                       </div>
                     </TableCell>
                     <TableCell className={TREND_COLUMN_CLASS} />
@@ -462,7 +464,7 @@ function HoldingsTable({
                       {formatQuantity(lot.quantity)}
                     </TableCell>
                     <TableCell className={cn("py-2.5 text-right tabular-nums", BASIS_COLUMN_CLASS)}>
-                      {formatMoney(lot.avgCost, lot.currency)}
+                      {formatUnitMoney(lot.avgCost, lot.currency)}
                     </TableCell>
                     <TableCell className="px-1 py-2.5 text-right">
                       <LotActions
@@ -563,7 +565,7 @@ function MobileHoldingRows({
                 <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t border-border bg-secondary/40 px-4 py-3 text-xs">
                   <MobileMetric
                     label="Price"
-                    value={moneyOrDash(row.currentPrice, row.quoteCurrency)}
+                    value={unitMoneyOrDash(row.currentPrice, row.quoteCurrency)}
                   />
                   <MobileMetric
                     label="Today"
@@ -601,7 +603,7 @@ function MobileHoldingRows({
                   <MobileMetric label="Quantity" value={formatQuantity(row.totalQuantity)} />
                   <MobileMetric
                     label="Avg cost"
-                    value={moneyOrDash(row.blendedCost, row.costCurrency)}
+                    value={unitMoneyOrDash(row.blendedCost, row.costCurrency)}
                   />
                 </dl>
                 <div className="divide-y divide-border/70 border-t border-border bg-secondary/60">
@@ -611,7 +613,8 @@ function MobileHoldingRows({
                         <div>Lot · {shortDateLabel(lot.openedAt) || "—"}</div>
                         <ValuationEvidence quote={lot.quote} />
                         <div className="mt-1 tabular-nums">
-                          {formatQuantity(lot.quantity)} @ {formatMoney(lot.avgCost, lot.currency)}
+                          {formatQuantity(lot.quantity)} @{" "}
+                          {formatUnitMoney(lot.avgCost, lot.currency)}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
