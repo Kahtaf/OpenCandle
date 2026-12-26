@@ -292,10 +292,23 @@ describe("MarketChart chart behavior", () => {
   it("formats the price axis with separators and disables the in-plot attribution logo", async () => {
     mounted.push(await mount(chartElement()));
 
-    const options = mocks.createChart.mock.calls.at(-1)?.[1];
-    expect(options.layout.attributionLogo).toBe(false);
-    expect(options.localization.priceFormatter(63_086.42)).toBe("63,086");
-    expect(options.localization.priceFormatter(216)).toBe("216.00");
+    const chart = latestChart();
+    expect(mocks.createChart.mock.calls.at(-1)?.[1].layout.attributionLogo).toBe(false);
+    const { formatter } = addedByDefinition(chart, mocks.AreaSeries)[0].options.priceFormat;
+    expect(formatter(63_086.42)).toBe("63,086");
+    expect(formatter(216)).toBe("216.00");
+  });
+
+  it.each([
+    ["SHIB-USD", 0.00000321, "0.00000321", 1e-9],
+    ["EURUSD=X", 1.0704, "1.0704", 1e-4],
+  ])("gives %s an axis fine enough to tell its prices apart", async (symbol, close, text, step) => {
+    const fine = { symbol, bars: bars.map((bar) => ({ ...bar, close })) };
+    mounted.push(await mount(chartElement({ series: [fine] })));
+
+    const { priceFormat } = addedByDefinition(latestChart(), mocks.AreaSeries)[0].options;
+    expect(priceFormat.minMove).toBeCloseTo(step, 12);
+    expect(priceFormat.formatter(close)).toContain(text);
   });
 
   it("renders hovered bar details in a tooltip", async () => {

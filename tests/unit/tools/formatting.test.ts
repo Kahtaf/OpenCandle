@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatCryptoPrice,
   formatEps,
   formatLargeMoney,
   formatLargeNumber,
   formatMoney,
+  formatUnitChange,
   formatUnitMoney,
 } from "../../../src/tools/formatting.js";
 
@@ -73,10 +73,20 @@ describe("tool output formatting", () => {
     expect(formatUnitMoney(0, "USD")).toBe("$0.00");
   });
 
-  it("shows a coin price with decimals that fit its size", () => {
-    expect(formatCryptoPrice(64_250.5)).toBe("64250.50");
-    expect(formatCryptoPrice(0.0725)).toBe("0.0725");
-    expect(formatCryptoPrice(0.00001234)).toBe("0.00001234");
-    expect(formatCryptoPrice(0)).toBe("0.00000000");
+  it("keeps four decimals for a currency rate, whatever the quote currency", () => {
+    expect(formatUnitMoney(161.8, "JPY", "JPY=X")).toBe("JPY 161.80");
+    expect(formatUnitMoney(161.985, "JPY", "JPY=X")).toBe("JPY 161.985");
+    expect(formatUnitMoney(1.0704, "USD", "EURUSD=X")).toBe("$1.0704");
+    expect(formatUnitMoney(1.0704, "USD", "AAPL")).toBe("$1.07");
+    expect(formatUnitMoney(162, "JPY", "JPY=X")).toBe("JPY 162.00");
+  });
+
+  it("states a price change at the price's precision, and never as a false zero", () => {
+    expect(formatUnitChange(0.456787, 189.72, "USD")).toBe("$0.46");
+    expect(formatUnitChange(-0.154, 161.8, "JPY", "JPY=X")).toBe("-JPY 0.154");
+    expect(formatUnitChange(0.0005, 1.0704, "USD", "EURUSD=X")).toBe("$0.0005");
+    expect(formatUnitChange(0.0035, 1.2705, "GBP")).toBe("GBP 0.0035");
+    expect(formatUnitChange(0.00000012, 0.00000321, "USD")).toBe("$0.00000012");
+    expect(formatUnitChange(0, 189.72, "USD")).toBe("$0.00");
   });
 });

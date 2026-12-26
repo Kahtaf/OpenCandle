@@ -13,7 +13,7 @@ import {
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
-import { formatMoney } from "../formatting.js";
+import { formatUnitMoney } from "../formatting.js";
 import { resolveStatefulInstrument, type StatefulToolOptions } from "./stateful-tool-options.js";
 
 interface WatchlistCheck extends WatchlistItemRecord {
@@ -216,7 +216,7 @@ function formatWatchlistCheck(watchlist: CollectionRecord, checks: WatchlistChec
       : "";
     const priceStr =
       typeof c.currentPrice === "number"
-        ? formatMoney(c.currentPrice, c.quoteCurrency)
+        ? formatUnitMoney(c.currentPrice, c.quoteCurrency, c.symbol)
         : "Unavailable";
     lines.push(`  ${c.symbol} [item ${c.id}]: ${priceStr}${sourceStr}${statusStr}`);
   }

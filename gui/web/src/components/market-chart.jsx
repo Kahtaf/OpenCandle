@@ -10,11 +10,12 @@ import {
   LineSeries,
 } from "lightweight-charts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { unitMoneyDigits } from "../../../../src/tools/formatting.js";
 import {
-  formatChartPrice,
+  chartPriceFormat,
   formatCompactNumber,
-  formatMoney,
   formatNumber,
+  formatUnitMoney,
 } from "../lib/financial-format.js";
 import { SERIES_COLORS } from "../lib/series-colors.js";
 import { cn } from "../lib/utils.js";
@@ -61,7 +62,6 @@ function chartOptions(tokens) {
       vertLines: { visible: false },
       horzLines: { visible: false },
     },
-    localization: { priceFormatter: formatChartPrice },
     rightPriceScale: {
       visible: true,
       minimumWidth: 56,
@@ -76,12 +76,15 @@ function chartOptions(tokens) {
   };
 }
 
-function singleSeriesOptions(mode, bars, tokens) {
+function singleSeriesOptions(mode, item, tokens) {
+  const bars = item?.bars ?? [];
+  const priceFormat = chartPriceFormat(bars.at(-1)?.close, item?.symbol);
   const autoscaleInfo = getChartPriceAutoscaleInfo(bars, mode);
   const autoscaleInfoProvider = () => autoscaleInfo;
   if (mode === "candlestick") {
     return {
       autoscaleInfoProvider,
+      priceFormat,
       upColor: tokens.success,
       downColor: tokens.destructive,
       borderUpColor: tokens.success,
@@ -94,6 +97,7 @@ function singleSeriesOptions(mode, bars, tokens) {
   const direction = rising ? tokens.success : tokens.destructive;
   return {
     autoscaleInfoProvider,
+    priceFormat,
     lineColor: direction,
     topColor: direction,
     bottomColor: tokens.card,
@@ -128,13 +132,15 @@ function toIndexedData(item) {
   }));
 }
 
-function formatValue(value) {
-  return formatMoney(value, null);
+function formatValue(value, symbol) {
+  return formatUnitMoney(value, null, symbol);
 }
 
 function formatAriaValue(value) {
   if (!Number.isFinite(value)) return "unavailable";
-  return formatNumber(value, { maximumFractionDigits: 4 });
+  return formatNumber(value, {
+    maximumFractionDigits: Math.max(4, unitMoneyDigits(value, null)),
+  });
 }
 
 function formatTime(time, intraday) {
@@ -278,10 +284,10 @@ export function MarketChart({
         const datum = record ? param.seriesData?.get(record.api) : null;
         if (datum && current.mode === "candlestick") {
           lines.push(
-            `O ${formatValue(datum.open)} H ${formatValue(datum.high)} L ${formatValue(datum.low)} C ${formatValue(datum.close)}`,
+            `O ${formatValue(datum.open, primary.symbol)} H ${formatValue(datum.high, primary.symbol)} L ${formatValue(datum.low, primary.symbol)} C ${formatValue(datum.close, primary.symbol)}`,
           );
         } else if (datum && Number.isFinite(datum.value)) {
-          lines.push(`Price ${formatValue(datum.value)}`);
+          lines.push(`Price ${formatValue(datum.value, primary.symbol)}`);
         }
       }
       const bar = primary?.bars.find((candidate) => candidate.time === param.time);
@@ -308,7 +314,7 @@ export function MarketChart({
           record.api.applyOptions({ color: colorBySymbolRef.current.get(symbol) });
         } else {
           const item = seriesBySymbol.get(symbol);
-          record.api.applyOptions(singleSeriesOptions(current.mode, item?.bars ?? [], nextTokens));
+          record.api.applyOptions(singleSeriesOptions(current.mode, item, nextTokens));
         }
       }
       volumeSeriesRef.current?.applyOptions(volumeSeriesOptions(nextTokens));
@@ -360,14 +366,14 @@ export function MarketChart({
         const options =
           mode === "indexed"
             ? { color: colorBySymbolRef.current.get(item.symbol) }
-            : singleSeriesOptions(mode, item.bars, tokens);
+            : singleSeriesOptions(mode, item, tokens);
         const api = chart.addSeries(definition, options);
         record = { api, previousClose: null, priceLine: null };
         priceSeriesRef.current.set(item.symbol, record);
       } else if (mode === "indexed") {
         record.api.applyOptions({ color: colorBySymbolRef.current.get(item.symbol) });
       } else {
-        record.api.applyOptions(singleSeriesOptions(mode, item.bars, tokens));
+        record.api.applyOptions(singleSeriesOptions(mode, item, tokens));
       }
 
       const data =

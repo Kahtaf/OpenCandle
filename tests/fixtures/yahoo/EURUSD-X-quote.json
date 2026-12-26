@@ -1,0 +1,103 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "EURUSD=X",
+          "exchangeName": "CCY",
+          "isCMEFuture": false,
+          "fullExchangeName": "CCY",
+          "instrumentType": "CURRENCY",
+          "firstTradeDate": 1070236800,
+          "regularMarketTime": 1798237750,
+          "hasPrePostMarketData": false,
+          "gmtoffset": 0,
+          "timezone": "GMT",
+          "exchangeTimezoneName": "Europe/London",
+          "regularMarketPrice": 1.0704,
+          "regularMarketChangePercent": 0.0428,
+          "fulldayPrice": 1.0704,
+          "fulldayChange": 0.0005,
+          "fulldayChangePercent": 0.0428,
+          "fiftyTwoWeekHigh": 1.2024,
+          "fiftyTwoWeekLow": 1.0665,
+          "regularMarketDayHigh": 1.0716,
+          "regularMarketDayLow": 1.0697,
+          "regularMarketVolume": 0,
+          "longName": "EUR/USD",
+          "shortName": "EUR/USD",
+          "chartPreviousClose": 1.07,
+          "priceHint": 4,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "GMT",
+              "start": 1798156800,
+              "end": 1798156800,
+              "gmtoffset": 0
+            },
+            "regular": {
+              "timezone": "GMT",
+              "start": 1798156800,
+              "end": 1798243140,
+              "gmtoffset": 0
+            },
+            "post": {
+              "timezone": "GMT",
+              "start": 1798243140,
+              "end": 1798243140,
+              "gmtoffset": 0
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1798237750
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "volume": [
+                0
+              ],
+              "high": [
+                1.0715816020965576
+              ],
+              "low": [
+                1.0697474479675293
+              ],
+              "close": [
+                1.0704345703125
+              ],
+              "open": [
+                1.070778489112854
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                1.0704345703125
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

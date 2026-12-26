@@ -226,7 +226,7 @@ describe("EntityPopover", () => {
       }),
     );
 
-    expect(html).toContain("JPY 3377");
+    expect(html).toContain("JPY 3376.50");
     expect(html).toContain("JPY 3350");
     expect(html).not.toContain("JPY 3350.00");
   });

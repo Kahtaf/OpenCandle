@@ -1,7 +1,8 @@
 import { useMemo } from "react";
+import { formatUnitChange } from "../../../../../../src/tools/formatting.js";
 import { cn } from "../../../lib/utils.js";
 import { PlainOutput, ToolCard } from "./_shared.jsx";
-import { currencyPrefix, extractDetails, prefixDigits } from "./card-format.js";
+import { currencyPrefix, extractDetails, formatPrice } from "./card-format.js";
 
 // Technical indicators card. The tool returns a human-readable summary in
 // `text` plus the full per-bar arrays in `details`. Rendering them as numbers
@@ -58,6 +59,7 @@ function projectSeries(d) {
     bbLower: bb.map((b) => b.lower),
     // Histories from before the currency field print a bare range.
     unit: currencyPrefix(d.currency),
+    symbol: d.symbol,
   };
 }
 
@@ -95,7 +97,7 @@ function PriceChart({ series }) {
         { color: "hsl(var(--tw-warning))", label: "SMA(50)" },
         { color: "hsl(var(--tw-foreground) / 0.18)", label: "Bollinger" },
       ]}
-      valueLabel={`${series.unit}${vmin.toFixed(prefixDigits(series.unit))} – ${series.unit}${vmax.toFixed(prefixDigits(series.unit))}`}
+      valueLabel={`${formatPrice(vmin, series.unit, series.symbol)} – ${formatPrice(vmax, series.unit, series.symbol)}`}
     >
       <svg
         viewBox={`0 0 ${width} ${height}`}
@@ -216,6 +218,7 @@ function MacdChart({ series }) {
   const toY = (v) => height - ((v + vmax) / span) * (height - 8) - 4;
   const last = series.macdLine[series.macdLine.length - 1];
   const lastSignal = series.macdSignal[series.macdSignal.length - 1];
+  const spread = (value) => formatUnitChange(value, series.price.at(-1), null, series.symbol);
 
   return (
     <ChartFrame
@@ -228,7 +231,7 @@ function MacdChart({ series }) {
       valueLabel={
         Number.isFinite(last) && Number.isFinite(lastSignal) ? (
           <span className="tabular-nums text-muted-foreground">
-            {last.toFixed(2)} / {lastSignal.toFixed(2)}
+            {spread(last)} / {spread(lastSignal)}
           </span>
         ) : null
       }

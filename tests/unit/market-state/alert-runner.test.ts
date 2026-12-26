@@ -979,6 +979,52 @@ describe("alert runner", () => {
     ]);
   });
 
+  it("fires a sub-cent coin's SMA cross and states the spread", async () => {
+    const instrument = service.upsertInstrumentRecord({
+      symbol: "SHIB-USD",
+      assetType: "crypto",
+      name: "Shiba Inu USD",
+      exchange: "CCC",
+      currency: "USD",
+      provider: "yahoo",
+    });
+    service.createAlertRule({
+      scopeType: "instrument",
+      instrumentId: instrument.id,
+      conditionType: "sma_cross",
+      conditionVersion: ALERT_CONDITION_VERSION,
+      condition: smaCross(1, 2, "above"),
+      timeframe: "1d",
+      cooldownSeconds: 0,
+    });
+    let closes = [0.00000321, 0.00000311];
+    const providers: AlertRunnerProviders = {
+      getTradingViewQuotes: vi.fn(),
+      getYahooQuote: vi.fn(),
+      getHistory: vi.fn(async () =>
+        usSeries(
+          closes.map((close, index) => ({
+            date: `2026-06-0${index + 1}`,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 1_000,
+          })),
+        ),
+      ),
+    };
+    const check = (now: string) =>
+      runAlertChecks(service, { triggerType: "manual", now, providers });
+
+    const seeded = await check("2026-06-01T12:00:00.000Z");
+    expect(seeded.lines[0]).toContain("observed -0.00000005 vs");
+    closes = [0.00000311, 0.00000321];
+    await check("2026-06-02T12:00:00.000Z");
+
+    expect(service.listAlertEvents()[0]?.message).toContain("at +$0.00000005. ");
+  });
+
   it("stores the price and SMA legs behind a price-versus-SMA observation", async () => {
     const instrument = service.upsertInstrumentRecord({
       symbol: "AAPL",

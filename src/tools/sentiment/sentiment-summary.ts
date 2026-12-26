@@ -17,7 +17,7 @@ import { labelForScore } from "../../sentiment/insights.js";
 import type { SentimentSource, SentinelRecord } from "../../sentiment/types.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { AskUserHandler } from "../../types/index.js";
-import { formatMoney } from "../formatting.js";
+import { formatUnitMoney } from "../formatting.js";
 import { formatInsightSection } from "./insight-format.js";
 import { createRedditSentimentTool } from "./reddit-sentiment.js";
 import { createTwitterSentimentTool } from "./twitter-sentiment.js";
@@ -298,7 +298,7 @@ async function buildPriceContext(
     const asOfLine = formatAsOfLine(
       buildFreshnessStamp({ asOf: quote.asOf, venue: quoteVenue(quote) }),
     );
-    return `Price context: ${quote.symbol}: ${formatMoney(quote.price, quote.currency)} (${sign}${quote.changePercent.toFixed(2)}%). ${asOfLine} The ${sentimentDirection} sentiment signal ${relationship}.`;
+    return `Price context: ${quote.symbol}: ${formatUnitMoney(quote.price, quote.currency, quote.symbol)} (${sign}${quote.changePercent.toFixed(2)}%). ${asOfLine} The ${sentimentDirection} sentiment signal ${relationship}.`;
   } catch {
     return null;
   }

@@ -33,6 +33,12 @@ describe("market chart price autoscale", () => {
     });
   });
 
+  it("scales a flat sub-cent series to its own price, not to a dollar", () => {
+    const { priceRange } = getChartPriceAutoscaleInfo([{ close: 0.000003 }], "area");
+    expect(priceRange.minValue).toBeCloseTo(0.00000285, 12);
+    expect(priceRange.maxValue).toBeCloseTo(0.00000315, 12);
+  });
+
   it("keeps the displayed range above zero when positive long-range data approaches zero", () => {
     const autoscaleInfo = getChartPriceAutoscaleInfo([{ close: 1.81 }, { close: 516.1 }], "area");
 

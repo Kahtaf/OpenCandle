@@ -3,7 +3,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.jsx";
 import { Card } from "../../components/ui/card.jsx";
 import { Input } from "../../components/ui/input.jsx";
-import { formatMoney, formatPercent, formatSignedMoney } from "../../lib/financial-format.js";
+import {
+  formatMoney,
+  formatPercent,
+  formatSignedMoney,
+  formatSignedUnitChange,
+  formatUnitMoney,
+} from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
 import { quoteChangeDirections } from "./format.js";
 
@@ -177,7 +183,16 @@ export function SignedPercent({ value, decimals = 2, className }) {
   );
 }
 
-export function SignedMoney({ value, percent, currency, percentDecimals = 1, className }) {
+/** Pass `price` when the value is a change in it, so a small move is not rounded away. */
+export function SignedMoney({
+  value,
+  percent,
+  currency,
+  price,
+  symbol,
+  percentDecimals = 1,
+  className,
+}) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return <span className="text-muted-foreground">—</span>;
   }
@@ -189,7 +204,9 @@ export function SignedMoney({ value, percent, currency, percentDecimals = 1, cla
         className,
       )}
     >
-      {formatSignedMoney(value, currency)}
+      {price === undefined
+        ? formatSignedMoney(value, currency)
+        : formatSignedUnitChange(value, price, currency, symbol)}
       {typeof percent === "number" && Number.isFinite(percent)
         ? ` (${formatPercent(percent, { decimals: percentDecimals, signed: true })})`
         : ""}
@@ -242,7 +259,8 @@ export function ExtendedHoursQuote({
           chip ? (isPreMarket ? "text-warning" : "text-info") : "text-muted-foreground",
         )}
       >
-        {isPreMarket ? "Pre-market" : "After hours"} {formatMoney(quote.extendedPrice, currency)}
+        {isPreMarket ? "Pre-market" : "After hours"}{" "}
+        {formatUnitMoney(quote.extendedPrice, currency)}
       </span>
       {hasChange ? (
         <span className="text-muted-foreground" aria-hidden="true">
@@ -253,6 +271,7 @@ export function ExtendedHoursQuote({
         <ExtendedHoursChange
           change={quote.extendedChange}
           changePercent={quote.extendedChangePercent}
+          price={quote.extendedPrice}
           currency={currency}
         />
       ) : null}
@@ -260,7 +279,7 @@ export function ExtendedHoursQuote({
   );
 }
 
-function ExtendedHoursChange({ change, changePercent, currency }) {
+function ExtendedHoursChange({ change, changePercent, price, currency }) {
   const signedValue = Number.isFinite(change) ? change : changePercent;
   const tone =
     signedValue > 0
@@ -272,7 +291,7 @@ function ExtendedHoursChange({ change, changePercent, currency }) {
     <span className={cn("tabular-nums font-medium", tone)}>
       {Number.isFinite(changePercent)
         ? formatPercent(changePercent, { decimals: 2, signed: true })
-        : formatSignedMoney(change, currency)}
+        : formatSignedUnitChange(change, price, currency)}
     </span>
   );
 }
@@ -342,6 +361,10 @@ export function quoteFlashClass(direction) {
 
 export function moneyOrDash(value, currency) {
   return typeof value === "number" ? formatMoney(value, currency) : "—";
+}
+
+export function unitMoneyOrDash(value, currency) {
+  return typeof value === "number" ? formatUnitMoney(value, currency) : "—";
 }
 
 export function countBy(rows, key) {

@@ -91,7 +91,7 @@ describe("get_crypto_history tool", () => {
     });
     const text = result.content[0].text;
 
-    expect(text).toContain("O:0.00001234 H:0.00001312 L:0.00001210 C:0.00001288");
+    expect(text).toContain("O:0.00001234 H:0.00001312 L:0.0000121 C:0.00001288");
     expect(text).toContain("C:0.0000000004567");
     expect(text).toContain("(high 0.00001312 on 2026-01-01 to low 0.0000000004567 on 2026-01-03)");
     expect(text).not.toMatch(/(?<!\d)0\.00(?!\d)/);

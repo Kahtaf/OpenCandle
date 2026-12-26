@@ -41,18 +41,26 @@ export function StockQuoteCard({ message }) {
             {d.symbol}
           </span>
           <span className="text-[2rem] font-semibold leading-none tabular-nums tracking-tight text-foreground">
-            {formatPrice(d.price, unit)}
+            {formatPrice(d.price, unit, d.symbol)}
           </span>
-          <DeltaChip value={d.change} percent={d.changePercent} prefix={unit} size="lg" />
+          <DeltaChip
+            value={d.change}
+            percent={d.changePercent}
+            price={d.price}
+            symbol={d.symbol}
+            prefix={unit}
+            size="lg"
+          />
         </div>
         <div className="mt-1.5 text-xs text-muted-foreground">
-          Prev close <span className="tabular-nums">{formatPrice(d.previousClose, unit)}</span>
+          Prev close{" "}
+          <span className="tabular-nums">{formatPrice(d.previousClose, unit, d.symbol)}</span>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Open" value={formatPrice(d.open, unit)} />
-        <MoneyTile label="High" value={formatPrice(d.high, unit)} />
-        <MoneyTile label="Low" value={formatPrice(d.low, unit)} />
+        <MoneyTile label="Open" value={formatPrice(d.open, unit, d.symbol)} />
+        <MoneyTile label="High" value={formatPrice(d.high, unit, d.symbol)} />
+        <MoneyTile label="Low" value={formatPrice(d.low, unit, d.symbol)} />
         <MoneyTile label="Volume" value={formatLargeNumber(d.volume)} />
       </div>
       <RangeBar
@@ -60,6 +68,7 @@ export function StockQuoteCard({ message }) {
         high={d.week52High}
         current={d.price}
         label="52-week range"
+        symbol={d.symbol}
         prefix={unit}
       />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -98,7 +107,7 @@ export function CryptoPriceCard({ message }) {
           <span className="text-[2rem] font-semibold leading-none tabular-nums tracking-tight text-foreground">
             {formatPrice(d.price)}
           </span>
-          <DeltaChip value={d.change24h} percent={d.changePercent24h} size="lg" />
+          <DeltaChip value={d.change24h} percent={d.changePercent24h} price={d.price} size="lg" />
         </div>
         <div className="mt-1.5 text-xs text-muted-foreground">{d.name} · 24h change</div>
       </div>
@@ -172,9 +181,15 @@ export function HistoryCard({ message, text }) {
     <ToolCard>
       <div className="flex flex-wrap items-baseline gap-3">
         <span className="text-2xl font-semibold tabular-nums tracking-tight text-foreground">
-          {formatPrice(last.close, unit)}
+          {formatPrice(last.close, unit, symbol)}
         </span>
-        <DeltaChip value={change} percent={changePct} prefix={unit} />
+        <DeltaChip
+          value={change}
+          percent={changePct}
+          price={last.close}
+          symbol={symbol}
+          prefix={unit}
+        />
         <span className="text-xs text-muted-foreground">over {bars.length} bars</span>
       </div>
       <div className="text-xs tabular-nums text-muted-foreground">
@@ -193,9 +208,9 @@ export function HistoryCard({ message, text }) {
         </Suspense>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MoneyTile label="Period high" value={formatPrice(high, unit)} />
-        <MoneyTile label="Period low" value={formatPrice(low, unit)} />
-        <MoneyTile label="First close" value={formatPrice(first.close, unit)} />
+        <MoneyTile label="Period high" value={formatPrice(high, unit, symbol)} />
+        <MoneyTile label="Period low" value={formatPrice(low, unit, symbol)} />
+        <MoneyTile label="First close" value={formatPrice(first.close, unit, symbol)} />
         <MoneyTile
           label="Avg volume"
           value={volumeAvailable ? formatLargeNumber(avgVolume) : "Unavailable"}

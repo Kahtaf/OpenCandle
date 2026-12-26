@@ -1,0 +1,1 @@
+Sub-cent prices no longer print as $0.00 in quotes, price history, technicals, comparisons, watchlists, reports, alerts, charts, and the symbol page, and a moving-average cross alert now works on a sub-cent coin.

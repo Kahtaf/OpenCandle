@@ -85,7 +85,7 @@ describe("OptionsChainCard currency", () => {
       puts: [],
     });
 
-    expect(html).toContain("JPY 2451");
+    expect(html).toContain("JPY 2450.50");
     expect(html).toContain("JPY 2500");
     expect(html).not.toContain("JPY 2500.00");
   });

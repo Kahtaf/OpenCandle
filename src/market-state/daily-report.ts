@@ -6,7 +6,7 @@ import {
 } from "../infra/freshness.js";
 import { wrapProvider } from "../providers/wrap-provider.js";
 import { getQuote } from "../providers/yahoo-finance.js";
-import { formatMoney } from "../tools/formatting.js";
+import { formatUnitMoney } from "../tools/formatting.js";
 import type { StockQuote } from "../types/market.js";
 import type { MarketStateService, ReportRunRecord, ReportTemplateRecord } from "./service.js";
 
@@ -113,7 +113,7 @@ export async function generateDailyWatchlistReport(
           .slice(0, 5)
           .map(
             ({ item, quote }) =>
-              `  ${item.symbol}: ${formatSigned(quote.changePercent)}% to ${formatMoney(quote.price, quote.currency)}`,
+              `  ${item.symbol}: ${formatSigned(quote.changePercent)}% to ${formatUnitMoney(quote.price, quote.currency, item.symbol)}`,
           );
   const dataGapLines = dataGaps.length === 0 ? [`  None.`] : dataGaps.map((gap) => `  ${gap}`);
 
@@ -188,7 +188,7 @@ function quoteFreshnessLines(
 ): string[] {
   return quotes.map(
     ({ item, quote, freshness }) =>
-      `  ${item.symbol}: ${formatMoney(quote.price, quote.currency)}. ${formatAsOfLine(freshness)}`,
+      `  ${item.symbol}: ${formatUnitMoney(quote.price, quote.currency, item.symbol)}. ${formatAsOfLine(freshness)}`,
   );
 }
 

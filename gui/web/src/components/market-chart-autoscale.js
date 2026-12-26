@@ -17,8 +17,7 @@ export function getChartPriceAutoscaleInfo(bars, mode) {
 
   if (!Number.isFinite(minValue) || !Number.isFinite(maxValue)) return null;
   const span = maxValue - minValue;
-  const padding =
-    (span > 0 ? span : Math.max(Math.abs(minValue), Math.abs(maxValue), 1)) * PRICE_PADDING_RATIO;
+  const padding = (span > 0 ? span : Math.abs(maxValue) || 1) * PRICE_PADDING_RATIO;
   let autoscaleMin = minValue - padding;
   let autoscaleMax = maxValue + padding;
   const chartRatio = 1 - PRICE_SCALE_MARGINS.top - PRICE_SCALE_MARGINS.bottom;

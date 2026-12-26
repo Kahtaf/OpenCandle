@@ -219,7 +219,7 @@ describe("get_stock_quote tool", () => {
     expect(text.text).not.toContain("$");
     expect(text.text).toContain("VOD.L: GBP 1.08 (-0.41%)");
     expect(text.text).toContain("Market Cap: GBP 25.02B");
-    expect(text.text).toContain("52W Range: GBP 0.93 - GBP 1.32");
+    expect(text.text).toContain("52W Range: GBP 0.9326 - GBP 1.32");
   });
 
   it("labels a London quote by London's session, not New York's (#409)", async () => {

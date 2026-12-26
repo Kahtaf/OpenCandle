@@ -12,7 +12,7 @@ import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getFundAssetMix, getQuote } from "../../providers/yahoo-finance.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { AssetMix, StockQuote } from "../../types/market.js";
-import { formatLargeMoney, formatMoney } from "../formatting.js";
+import { formatLargeMoney, formatUnitMoney } from "../formatting.js";
 
 const params = Type.Object({
   symbol: Type.String({ description: "Stock ticker symbol (e.g. AAPL, MSFT, TSLA)" }),
@@ -58,7 +58,7 @@ export const stockQuoteTool: AgentTool<
     });
     const sign = quote.changePercent >= 0 ? "+" : "";
     const providerName = result.provider === "alphavantage" ? "Alpha Vantage" : "Yahoo Finance";
-    const money = (value: number) => formatMoney(value, quote.currency);
+    const money = (value: number) => formatUnitMoney(value, quote.currency, quote.symbol);
 
     const dayFigure = (value: number) => (Number.isFinite(value) ? money(value) : "N/A");
 

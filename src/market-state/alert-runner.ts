@@ -8,7 +8,7 @@ import { normalizeCurrencyUnit } from "../portfolio/currency-unit.js";
 import { canUseTradingViewQuote, getQuotes } from "../providers/tradingview.js";
 import { wrapProvider } from "../providers/wrap-provider.js";
 import { getHistorySeries, getQuote } from "../providers/yahoo-finance.js";
-import { currencyPrefix, formatMoney, formatUnitMoney } from "../tools/formatting.js";
+import { formatUnitChange, formatUnitMoney } from "../tools/formatting.js";
 import { computeRSI, computeSMA } from "../tools/technical/indicators.js";
 import type { HistorySeries } from "../types/market.js";
 import { ALERT_CONDITION_VERSION } from "./alert-conditions.js";
@@ -247,7 +247,7 @@ export async function runAlertChecks(
             historyCache,
             now,
           );
-          failure = `daily price history is not enough to compute ${conditionTargetLabel(item.rule)}`;
+          failure = `daily price history is not enough to compute ${conditionTargetLabel(item.rule, item.instrument.symbol)}`;
         } catch (error) {
           failure = error instanceof Error ? error.message : String(error);
         }
@@ -328,7 +328,7 @@ export async function runAlertChecks(
         );
       } else {
         lines.push(
-          `${item.instrument.symbol}: ${previous == null ? "seeded" : "checked"} — observed ${observation.value.toFixed(2)} vs ${conditionTargetLabel(item.rule)} (condition ${conditionState})${observationSourceSuffix(observation)}`,
+          `${item.instrument.symbol}: ${previous == null ? "seeded" : "checked"} — observed ${observedLabel(item.rule, observation, item.instrument.symbol)} vs ${conditionTargetLabel(item.rule, item.instrument.symbol)} (condition ${conditionState})${observationSourceSuffix(observation)}`,
         );
       }
     }
@@ -510,7 +510,7 @@ async function loadHistoricalObservation(
     const fast = computeSMA(closes, fastPeriod).at(-1);
     const slow = computeSMA(closes, slowPeriod).at(-1);
     if (fast == null || slow == null) return null;
-    return historicalObservation(item.instrument, series, roundObservation(fast - slow), now, {
+    return historicalObservation(item.instrument, series, roundSpread(fast - slow, slow), now, {
       fast_sma: fast,
       slow_sma: slow,
     });
@@ -633,13 +633,13 @@ function observationField(rule: AlertRuleRecord): string {
 }
 
 /** What an alert waits for, e.g. "above 250.00" or "RSI above 70 (14-day)". */
-export function conditionTargetLabel(rule: AlertRuleRecord): string {
+export function conditionTargetLabel(rule: AlertRuleRecord, symbol?: string): string {
   const c = (rule.conditionJson ?? {}) as Record<string, unknown>;
   switch (rule.conditionType) {
     case "price_crosses_above":
-      return `above ${formatUnitMoney(Number(c.threshold), null)}`;
+      return `above ${formatUnitMoney(Number(c.threshold), null, symbol)}`;
     case "price_crosses_below":
-      return `below ${formatUnitMoney(Number(c.threshold), null)}`;
+      return `below ${formatUnitMoney(Number(c.threshold), null, symbol)}`;
     case "rsi_threshold":
       return `RSI ${c.direction === "below" ? "below" : "above"} ${c.threshold} (${c.period}-day)`;
     case "percent_move":
@@ -669,7 +669,7 @@ function observationSourceSuffix(observation: {
 function alertTriggerMessage(
   symbol: string,
   rule: AlertRuleRecord,
-  observation: Pick<AlertQuoteObservation, "value" | "currency">,
+  observation: Pick<AlertQuoteObservation, "value" | "currency" | "observationDetails">,
 ): string {
   const { value, currency } = observation;
   if (rule.conditionType === "rsi_threshold") {
@@ -681,7 +681,7 @@ function alertTriggerMessage(
     return `${symbol} volume spike at ${value.toFixed(2)}x average volume`;
   }
   if (rule.conditionType === "price_crosses_sma") {
-    return `${symbol} price/SMA spread at ${formatSignedCurrency(value, currency)}`;
+    return `${symbol} price/SMA spread at ${formatSpread(observation, currency, symbol)}`;
   }
   if (rule.conditionType === "percent_move") {
     const direction =
@@ -691,13 +691,45 @@ function alertTriggerMessage(
   if (rule.conditionType === "sma_cross") {
     const direction =
       (rule.conditionJson as { direction?: unknown }).direction === "below" ? "below" : "above";
-    return `${symbol} fast SMA crossed ${direction} slow SMA at ${formatSignedCurrency(value, currency)}`;
+    return `${symbol} fast SMA crossed ${direction} slow SMA at ${formatSpread(observation, currency, symbol)}`;
   }
-  return `${symbol} ${rule.conditionType} at ${formatMoney(value, currency)}`;
+  return `${symbol} ${rule.conditionType} at ${formatUnitMoney(value, currency, symbol)}`;
 }
 
-function formatSignedCurrency(value: number, currency: string | null | undefined): string {
-  return `${value >= 0 ? "+" : "-"}${currencyPrefix(currency)}${Math.abs(value).toFixed(2)}`;
+type SpreadObservation = Pick<AlertQuoteObservation, "value" | "observationDetails">;
+
+/** A price/SMA or SMA/SMA spread, at the precision of the prices it lies between. */
+function formatSpread(
+  { value, observationDetails }: SpreadObservation,
+  currency: string | null | undefined,
+  symbol: string,
+): string {
+  const price = observationDetails?.sma ?? observationDetails?.slow_sma ?? value;
+  return `${value >= 0 ? "+" : ""}${formatUnitChange(value, price, currency, symbol)}`;
+}
+
+function observedLabel(
+  rule: AlertRuleRecord,
+  observation: SpreadObservation,
+  symbol: string,
+): string {
+  switch (rule.conditionType) {
+    case "rsi_threshold":
+    case "volume_spike":
+    case "percent_move":
+      return observation.value.toFixed(2);
+    case "price_crosses_sma":
+    case "sma_cross":
+      return formatSpread(observation, null, symbol);
+    default:
+      return formatUnitMoney(observation.value, null, symbol);
+  }
+}
+
+/** Rounds float noise off a spread at eight digits of the price, so a sub-cent spread is kept. */
+function roundSpread(spread: number, price: number): number {
+  const magnitude = Math.floor(Math.log10(Math.abs(price) || 1));
+  return Number(spread.toFixed(Math.min(20, Math.max(4, 7 - magnitude))));
 }
 
 function roundObservation(value: number): number {

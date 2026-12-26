@@ -1,0 +1,103 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "JPY",
+          "symbol": "USDJPY=X",
+          "exchangeName": "CCY",
+          "isCMEFuture": false,
+          "fullExchangeName": "CCY",
+          "instrumentType": "CURRENCY",
+          "firstTradeDate": 846633600,
+          "regularMarketTime": 1798186782,
+          "hasPrePostMarketData": false,
+          "gmtoffset": 0,
+          "timezone": "GMT",
+          "exchangeTimezoneName": "Europe/London",
+          "regularMarketPrice": 161.8,
+          "regularMarketChangePercent": -0.0951,
+          "fulldayPrice": 161.8,
+          "fulldayChange": -0.154,
+          "fulldayChangePercent": -0.0951,
+          "fiftyTwoWeekHigh": 163.979,
+          "fiftyTwoWeekLow": 152.278,
+          "regularMarketDayHigh": 161.985,
+          "regularMarketDayLow": 161.717,
+          "regularMarketVolume": 0,
+          "longName": "USD/JPY",
+          "shortName": "USD/JPY",
+          "chartPreviousClose": 161.954,
+          "priceHint": 4,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "GMT",
+              "start": 1798156800,
+              "end": 1798156800,
+              "gmtoffset": 0
+            },
+            "regular": {
+              "timezone": "GMT",
+              "start": 1798156800,
+              "end": 1798243140,
+              "gmtoffset": 0
+            },
+            "post": {
+              "timezone": "GMT",
+              "start": 1798243140,
+              "end": 1798243140,
+              "gmtoffset": 0
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1798186782
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "close": [
+                161.8000030517578
+              ],
+              "high": [
+                161.98500061035156
+              ],
+              "open": [
+                161.9340057373047
+              ],
+              "low": [
+                161.7169952392578
+              ],
+              "volume": [
+                0
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                161.8000030517578
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

@@ -34,9 +34,9 @@ import {
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import {
   formatCompactNumber,
-  formatMoney,
   formatNumber,
   formatQuantity,
+  formatUnitMoney,
   plainUsTickerCurrency,
 } from "../../lib/financial-format.js";
 import { cn } from "../../lib/utils.js";
@@ -61,6 +61,7 @@ import {
   SignedPercent,
   StatusDot,
   Sym,
+  unitMoneyOrDash,
   useQuoteChangeFlash,
 } from "./shared.jsx";
 
@@ -367,7 +368,11 @@ function MobileQuoteList({
                 />
               </span>
               <span className="flex min-w-0 flex-col items-end tabular-nums">
-                <span>{quote?.status === "ok" ? formatMoney(quote.price, currency) : "—"}</span>
+                <span>
+                  {quote?.status === "ok"
+                    ? formatUnitMoney(quote.price, currency, item.symbol)
+                    : "—"}
+                </span>
                 <span className="mt-0.5">
                   <SignedPercent value={quote?.status === "ok" ? quote.changePercent : null} />
                 </span>
@@ -477,7 +482,7 @@ function DesktopQuoteTable({
               <TableCell className="whitespace-nowrap px-2 py-2.5 text-right align-top tabular-nums sm:px-3">
                 {quote?.status === "ok" ? (
                   <div className="flex flex-col items-end">
-                    <span>{formatMoney(quote.price, currency)}</span>
+                    <span>{formatUnitMoney(quote.price, currency, item.symbol)}</span>
                     <ExtendedHoursQuote chip showChange={false} quote={quote} currency={currency} />
                   </div>
                 ) : (
@@ -487,6 +492,8 @@ function DesktopQuoteTable({
               <TableCell className="hidden whitespace-nowrap py-2.5 text-right align-top sm:table-cell">
                 <SignedMoney
                   value={quote?.status === "ok" ? quote.change : null}
+                  price={quote?.price}
+                  symbol={item.symbol}
                   percent={quote?.status === "ok" ? quote.changePercent : undefined}
                   percentDecimals={2}
                   currency={currency}
@@ -664,12 +671,14 @@ function SymbolInspector({
             <span className="sr-only">Open symbol page</span>
           </a>
           <div className="mt-2 text-[28px] font-semibold leading-tight tabular-nums text-foreground">
-            {quote?.status === "ok" ? formatMoney(quote.price, currency) : "—"}
+            {quote?.status === "ok" ? formatUnitMoney(quote.price, currency, item.symbol) : "—"}
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
             {quote?.status === "ok" ? (
               <SignedMoney
                 value={quote.change}
+                price={quote.price}
+                symbol={item.symbol}
                 percent={quote.changePercent}
                 percentDecimals={2}
                 currency={currency}
@@ -694,7 +703,7 @@ function SymbolInspector({
             <div className="flex items-baseline justify-between text-[13px]">
               <span className="text-muted-foreground">
                 {formatQuantity(positionRow.totalQuantity)} shares @{" "}
-                {moneyOrDash(positionRow.blendedCost, positionRow.costCurrency)}
+                {unitMoneyOrDash(positionRow.blendedCost, positionRow.costCurrency)}
               </span>
               <span className="tabular-nums">
                 {moneyOrDash(positionRow.marketValue, positionRow.currency)}
@@ -773,7 +782,8 @@ function QuoteRanges({ quote, currency }) {
           <div key={label} className="flex items-baseline justify-between gap-3">
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="tabular-nums">
-              {formatMoney(low, currency)} – {formatMoney(high, currency)}
+              {formatUnitMoney(low, currency, quote.symbol)} –{" "}
+              {formatUnitMoney(high, currency, quote.symbol)}
             </dd>
           </div>
         ))}

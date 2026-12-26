@@ -1,4 +1,4 @@
-import { formatMoney, plainUsTickerCurrency } from "../../lib/financial-format.js";
+import { formatUnitMoney, plainUsTickerCurrency } from "../../lib/financial-format.js";
 import { relativeTime } from "./format.js";
 
 export function buildAlertSentenceRows(
@@ -28,13 +28,19 @@ export function buildAlertSentenceRows(
     return {
       id: rule.id,
       symbol: rule.instrumentId ? (instrument?.symbol ?? "Unknown") : scopeLabel(rule),
-      sentence: conditionSentence(rule.conditionType, rule.conditionJson, false, currency),
-      detail: detailLine(rule, enabled, nowMs, currency),
+      sentence: conditionSentence(
+        rule.conditionType,
+        rule.conditionJson,
+        false,
+        currency,
+        instrument?.symbol,
+      ),
+      detail: detailLine(rule, enabled, nowMs, currency, instrument?.symbol),
       // The row shows the short status; the chain of observed values moves
       // behind the row's disclosure so an armed rule that has not fired can
       // still explain itself.
       status: rowStatusLabel(tone, rule, nowMs),
-      explanation: explanationLine(rule, enabled, tone, nowMs, currency),
+      explanation: explanationLine(rule, enabled, tone, nowMs, currency, instrument?.symbol),
       tone,
       cadence: rule.retriggerMode === "once" ? "Once" : "Repeats",
       enabled,
@@ -43,11 +49,17 @@ export function buildAlertSentenceRows(
   });
 }
 
-function conditionSentence(conditionType, condition = {}, placeholders = false, currency = null) {
+function conditionSentence(
+  conditionType,
+  condition = {},
+  placeholders = false,
+  currency = null,
+  symbol = null,
+) {
   const c = condition && typeof condition === "object" ? condition : {};
   const price = (value) =>
     typeof value === "number"
-      ? moneyLabel(value, currency)
+      ? moneyLabel(value, currency, symbol)
       : placeholders
         ? "a price you set"
         : "N/A";
@@ -78,7 +90,7 @@ function conditionSentence(conditionType, condition = {}, placeholders = false, 
   }
 }
 
-function detailLine(rule, enabled, nowMs, currency = null) {
+function detailLine(rule, enabled, nowMs, currency = null, symbol = null) {
   if (!enabled) return "Paused";
   if (!rule.lastCheckedAt) return "Armed · not checked yet";
   const observedValue = formatAlertObservedValue(
@@ -86,6 +98,7 @@ function detailLine(rule, enabled, nowMs, currency = null) {
     rule.conditionJson,
     rule.lastObservedJson,
     currency,
+    symbol,
   );
   return `Armed · last checked ${relativeTime(rule.lastCheckedAt, nowMs)}${
     observedValue ? ` · ${observedValue}` : ""
@@ -99,7 +112,7 @@ function rowStatusLabel(tone, rule, nowMs) {
   return `Armed · checked ${relativeTime(rule.lastCheckedAt, nowMs)}`;
 }
 
-function explanationLine(rule, enabled, tone, nowMs, currency = null) {
+function explanationLine(rule, enabled, tone, nowMs, currency = null, symbol = null) {
   const parts = [];
   if (rule.lastCheckedAt) parts.push(`Last checked ${relativeTime(rule.lastCheckedAt, nowMs)}`);
   if (tone === "degraded") parts.push("the last check could not read this market");
@@ -108,6 +121,7 @@ function explanationLine(rule, enabled, tone, nowMs, currency = null) {
     rule.conditionJson,
     rule.lastObservedJson,
     currency,
+    symbol,
   );
   if (observedValue) parts.push(observedValue);
   if (!enabled) parts.push("paused rules are not checked");
@@ -137,12 +151,18 @@ function scopeLabel(rule) {
 
 // A price is stated in the currency its listing trades in when the caller knows
 // it, and as a bare number otherwise rather than a guessed currency.
-function moneyLabel(value, currency = null) {
+function moneyLabel(value, currency = null, symbol = null) {
   if (typeof value !== "number") return "N/A";
-  return formatMoney(value, currency);
+  return formatUnitMoney(value, currency, symbol);
 }
 
-export function formatAlertObservedValue(conditionType, condition, observed, currency = null) {
+export function formatAlertObservedValue(
+  conditionType,
+  condition,
+  observed,
+  currency = null,
+  symbol = null,
+) {
   const c = record(condition);
   const observation = record(observed);
   const value = numberValue(observation.value);
@@ -156,10 +176,10 @@ export function formatAlertObservedValue(conditionType, condition, observed, cur
       if (isAboveTriggerSide || isBelowTriggerSide) {
         const relation = isAboveTriggerSide ? "above" : "below";
         const direction = isAboveTriggerSide ? "upward" : "downward";
-        return `price ${moneyLabel(value, currency)} · ${relation} ${moneyLabel(threshold, currency)}, waiting for next ${direction} cross`;
+        return `price ${moneyLabel(value, currency, symbol)} · ${relation} ${moneyLabel(threshold, currency, symbol)}, waiting for next ${direction} cross`;
       }
     }
-    return `price ${moneyLabel(value, currency)} vs threshold ${moneyLabel(threshold, currency)}`;
+    return `price ${moneyLabel(value, currency, symbol)} vs threshold ${moneyLabel(threshold, currency, symbol)}`;
   }
 
   if (conditionType === "price_crosses_sma") {
@@ -169,7 +189,7 @@ export function formatAlertObservedValue(conditionType, condition, observed, cur
     if (price == null || sma == null || sma === 0) {
       return `price is ${value < 0 ? "below" : "above"} the ${period}-day SMA (exact values unavailable)`;
     }
-    return `price ${moneyLabel(price, currency)} is ${formatPercent(Math.abs((price / sma - 1) * 100))} ${
+    return `price ${moneyLabel(price, currency, symbol)} is ${formatPercent(Math.abs((price / sma - 1) * 100))} ${
       price < sma ? "below" : "above"
     } the ${period}-day SMA`;
   }
@@ -191,9 +211,9 @@ export function formatAlertObservedValue(conditionType, condition, observed, cur
     if (fastSma == null || slowSma == null || slowSma === 0) {
       return `${fastPeriod}-day SMA is ${relation} ${slowPeriod}-day SMA (exact values unavailable)`;
     }
-    return `${fastPeriod}-day SMA ${moneyLabel(fastSma, currency)} is ${formatPercent(
+    return `${fastPeriod}-day SMA ${moneyLabel(fastSma, currency, symbol)} is ${formatPercent(
       Math.abs((fastSma / slowSma - 1) * 100),
-    )} ${fastSma < slowSma ? "below" : "above"} ${slowPeriod}-day SMA ${moneyLabel(slowSma, currency)}`;
+    )} ${fastSma < slowSma ? "below" : "above"} ${slowPeriod}-day SMA ${moneyLabel(slowSma, currency, symbol)}`;
   }
 
   return null;
@@ -268,6 +288,7 @@ export function alertPreviewSentence({
   fastPeriod,
   slowPeriod,
   currency = null,
+  symbol = null,
 } = {}) {
   const number = (value) => {
     if (value === "" || value == null) return undefined;
@@ -303,7 +324,7 @@ export function alertPreviewSentence({
     ],
   };
   const [conditionType, conditionJson] = map[condition] ?? map.create_price_above;
-  return conditionSentence(conditionType, conditionJson, true, currency);
+  return conditionSentence(conditionType, conditionJson, true, currency, symbol);
 }
 
 export function alertCadenceSentence(cooldownSeconds) {
@@ -332,11 +353,11 @@ function pluralWindow(count, unit) {
 
 // The threshold sheet keeps the live price beside the level being typed so the
 // number never has to be judged in isolation.
-export function thresholdDistanceHint(currentPrice, threshold, currency = null) {
+export function thresholdDistanceHint(currentPrice, threshold, currency = null, symbol = null) {
   if (typeof currentPrice !== "number" || !Number.isFinite(currentPrice) || currentPrice <= 0) {
     return null;
   }
-  const current = `Current ${formatMoney(currentPrice, currency)}`;
+  const current = `Current ${formatUnitMoney(currentPrice, currency, symbol)}`;
   const parsed = threshold === "" || threshold == null ? Number.NaN : Number(threshold);
   if (!Number.isFinite(parsed)) return current;
   const distance = (parsed / currentPrice - 1) * 100;
