@@ -6,6 +6,7 @@ import {
   decodeStateBase64,
   validateHostedArchive,
 } from "../../../gui/hosted/src/runtime/browser-data-store.js";
+import { HOSTED_RUN_PENDING } from "../../../gui/shared/hosted-gui-protocol.js";
 import { createSqlJsStateDatabase } from "../../../src/runtime/sqljs-state-database-node.js";
 
 const session = {
@@ -318,7 +319,11 @@ describe("hosted browser archive", () => {
       getRoot: async () => createMemoryDirectory(files),
     });
 
-    await expect(store.readOfflineBootstrap()).resolves.toMatchObject(bootstrap);
+    await expect(store.readOfflineBootstrap()).resolves.toMatchObject({
+      sessionId: "session-1",
+      sessions: [{ id: "session-1", firstMessage: "Hello" }],
+      marketState: bootstrap.marketState,
+    });
     expect(files.get("checkpoint-v1.json")).toBe(JSON.stringify(archive));
   });
 
@@ -430,6 +435,91 @@ describe("hosted browser archive", () => {
     });
     // The repair is saved, so the copy keeps its new id on the next start.
     expect(await open()).toEqual(snapshot);
+  });
+
+  it("reads every saved chat offline as its last checkpoint left it", async () => {
+    const sessionLine = (id: string) =>
+      JSON.stringify({
+        type: "session",
+        version: 3,
+        id,
+        timestamp: "2026-07-31T12:00:00.000Z",
+        cwd: "/workspace",
+      });
+    const file = (id: string, ...entries: object[]) => ({
+      filename: `2026-07-31_${id}.jsonl`,
+      content: `${[sessionLine(id), ...entries.map((entry) => JSON.stringify(entry))].join("\n")}\n`,
+    });
+    const question = (text: string, timestamp: number) => ({
+      type: "message",
+      id: "entry-1",
+      parentId: null,
+      timestamp: "2026-07-31T12:00:01.000Z",
+      message: { role: "user", content: [{ type: "text", text }], timestamp },
+    });
+    const files = new Map<string, string>();
+    const store = createBrowserDataStore({ getRoot: async () => createMemoryDirectory(files) });
+    await store.persistCheckpoint({
+      role: "writer",
+      sessionId: "session-1",
+      sessions: [],
+      snapshot: { sessionId: "session-1", entries: [], events: [], state: {} },
+      marketState: { watchlist: [{ id: 2, symbol: "AAPL" }] },
+      checkpoint: { sessions: [file("session-1")] },
+    });
+    // Chat runs checkpoint their files without a new list or transcript.
+    await store.persistCheckpoint({
+      sessionId: "session-1",
+      checkpoint: {
+        sessions: [
+          file("session-1", question("Hello", 1_000)),
+          file("session-2", question("Other chat", 2_000), {
+            type: "session_info",
+            id: "entry-2",
+            parentId: "entry-1",
+            timestamp: "2026-07-31T12:00:02.000Z",
+            name: "Named chat",
+          }),
+          file("session-3", {
+            type: "custom",
+            id: "entry-1",
+            parentId: null,
+            timestamp: "2026-07-31T12:00:01.000Z",
+            customType: HOSTED_RUN_PENDING,
+            data: { actionId: "run-1", prompt: "Interrupted question" },
+          }),
+          file("session-4"),
+        ],
+      },
+    });
+
+    const current = await store.readOfflineBootstrap();
+    const other = await store.readOfflineBootstrap("session-2");
+
+    expect(current.sessions).toEqual([
+      expect.objectContaining({ id: "session-3", firstMessage: "Interrupted question" }),
+      expect.objectContaining({
+        id: "session-2",
+        path: "session-2",
+        name: "Named chat",
+        firstMessage: "Other chat",
+        messageCount: 1,
+        created: "2026-07-31T12:00:00.000Z",
+        modified: "1970-01-01T00:00:02.000Z",
+      }),
+      expect.objectContaining({ id: "session-1", firstMessage: "Hello" }),
+    ]);
+    expect(other.sessions).toEqual(current.sessions);
+    for (const [view, id, text] of [
+      [current, "session-1", "Hello"],
+      [other, "session-2", "Other chat"],
+    ]) {
+      expect(view).toMatchObject({ sessionId: id, snapshot: { sessionId: id } });
+      expect(view.snapshot.events).toContainEqual(
+        expect.objectContaining({ type: "message.completed", content: [{ type: "text", text }] }),
+      );
+    }
+    await expect(store.readOfflineBootstrap("missing")).rejects.toThrow("Unknown saved session");
   });
 
   it("serializes archive reads and writes across concurrent GUI checkpoints", async () => {

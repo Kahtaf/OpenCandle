@@ -743,6 +743,12 @@ try {
       }
       return visibleMutationStates.length > 0 && visibleMutationStates.every(Boolean);
     }, 30_000, "offline mutations disabled");
+    if (!live) {
+      for (const question of SCRIPTED_QUESTIONS) {
+        await savedChat(page, question).click();
+        await waitForText(page, scriptedAnswer(question), 30_000);
+      }
+    }
     await openHostedDataSettings(page);
     assert(
       await page.getByRole("button", { name: "Export", exact: true }).isEnabled(),

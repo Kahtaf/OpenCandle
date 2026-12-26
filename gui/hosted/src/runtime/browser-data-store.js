@@ -1,4 +1,7 @@
 import { CURRENT_SCHEMA_VERSION } from "../../../../src/runtime/state-schema-version.js";
+import { sessionEntriesToChatEvents } from "../../../server/chat-event-adapter.js";
+import { projectDashboard } from "../../../server/projector.js";
+import { HOSTED_RUN_PENDING } from "../../../shared/hosted-gui-protocol.js";
 
 const ARCHIVE_VERSION = 1;
 const ARCHIVE_FILENAME = "checkpoint-v1.json";
@@ -54,8 +57,13 @@ class BrowserDataStore {
     });
   }
 
-  async readOfflineBootstrap() {
-    return this.enqueue(async () => (await this.readArchiveWithBackupRecovery())?.bootstrap ?? null);
+  /** The read-only view of the given saved chat, or of the one that was open. */
+  async readOfflineBootstrap(sessionId = "") {
+    return this.enqueue(async () => {
+      const archive = await this.readArchiveWithBackupRecovery();
+      if (!archive?.bootstrap) return null;
+      return projectOfflineBootstrap(archive, sessionId || archive.bootstrap.sessionId);
+    });
   }
 
   async persistCheckpoint(value) {
@@ -222,6 +230,66 @@ class BrowserDataStore {
       throw error;
     }
   }
+}
+
+/**
+ * Chat runs save their chat files without a new list or transcript, so both
+ * come from the files here and not from the last saved bootstrap.
+ */
+function projectOfflineBootstrap({ sessions, bootstrap }, sessionId) {
+  const saved = sessions.map(({ content }) => {
+    const [header, ...entries] = parseSessionLines(content);
+    return { header, entries };
+  });
+  const open = saved.find(({ header }) => header.id === sessionId);
+  if (!open) throw new Error("Unknown saved session");
+  const symbols = safeArray(bootstrap.marketState?.watchlist).map((item) => item.symbol);
+  return {
+    ...bootstrap,
+    sessionId,
+    sessions: saved
+      .map(describeSavedSession)
+      .filter((session) => session.name || session.firstMessage)
+      .sort((a, b) => b.modified.localeCompare(a.modified)),
+    snapshot: {
+      sessionId,
+      entries: open.entries,
+      events: sessionEntriesToChatEvents(open.entries, { sessionId }),
+      state: projectDashboard(open.entries, symbols),
+    },
+  };
+}
+
+/** Mirrors the list row the runtime builds from Pi's session files. */
+function describeSavedSession({ header, entries }) {
+  const messages = entries.filter((entry) => entry.type === "message");
+  const turns = messages.filter(({ message }) => ["user", "assistant"].includes(message?.role));
+  const questions = turns.filter(({ message }) => message.role === "user");
+  const pending = entries.find((entry) => entry.customType === HOSTED_RUN_PENDING);
+  const name = entries.findLast((entry) => entry.type === "session_info")?.name?.trim();
+  const lastTurn = Math.max(
+    ...turns.map(({ message, timestamp }) => message.timestamp ?? Date.parse(timestamp)),
+  );
+  return {
+    id: header.id,
+    path: header.id,
+    ...(name ? { name } : {}),
+    created: header.timestamp,
+    modified: lastTurn > 0 ? new Date(lastTurn).toISOString() : header.timestamp,
+    messageCount: messages.length,
+    firstMessage:
+      questions.map(({ message }) => messageText(message)).find(Boolean) ||
+      pending?.data?.prompt ||
+      "",
+  };
+}
+
+function messageText({ content }) {
+  if (typeof content === "string") return content;
+  return safeArray(content)
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join(" ");
 }
 
 function parseSessionLines(content) {

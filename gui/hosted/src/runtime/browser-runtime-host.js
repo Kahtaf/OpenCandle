@@ -338,9 +338,9 @@ class BrowserRuntimeHost {
     if (!navigator.onLine) {
       if (
         operation === "gui" &&
-        (payload?.action === "bootstrap" || payload?.action === "market_state")
+        ["bootstrap", "market_state", "load_session"].includes(payload?.action)
       ) {
-        const bootstrap = await this.dataStore.readOfflineBootstrap();
+        const bootstrap = await this.dataStore.readOfflineBootstrap(payload.sessionId);
         if (!bootstrap) {
           throw new Error("OpenCandle is offline and no saved session is available yet.");
         }

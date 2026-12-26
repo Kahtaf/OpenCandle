@@ -135,7 +135,13 @@ class BrowserRuntimeCoordinator {
     // Session-changing UI actions must execute in the tab that initiated them.
     // A background writer can be throttled while a user is actively navigating
     // or saving in another tab, which otherwise surfaces as "did not respond".
-    if (this.role !== "writer" && isMutatingRequest(operation, payload)) {
+    // Offline no tab can start a runtime, so ownership stays where it is and
+    // the current writer answers from the saved archive.
+    if (
+      this.role !== "writer" &&
+      globalThis.navigator?.onLine !== false &&
+      isMutatingRequest(operation, payload)
+    ) {
       await this.takeWriter();
     }
     if (this.role === "writer") {

@@ -65,10 +65,10 @@ import {
 } from "../../../src/runtime/sqljs-state-database-node.js";
 import {
   BrowserPiSession,
-  HOSTED_RUN_PENDING,
   recoverInterruptedHostedRun,
   type BrowserPiThinkingState,
 } from "./browser-pi-session.js";
+import { HOSTED_RUN_PENDING } from "../../shared/hosted-gui-protocol.js";
 import type { StatefulToolOptions } from "../../../src/tools/portfolio/stateful-tool-options.js";
 import { getBrowserHostedToolDefinitions } from "./hosted-tool-composition.js";
 import type { FirstClassModelProviderId } from "../../../src/pi/model-provider-metadata.js";
