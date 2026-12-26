@@ -105,7 +105,7 @@ export function runStateDatabaseConformance(
         confidence: "high",
         source: "explicit",
       });
-      expect(memory.getPreference("global", "time_horizon")?.value_json).toBe('"long"');
+      expect(memory.getPreferencesByNamespace("global")[0]?.value_json).toBe('"long"');
 
       const marketState = new MarketStateService(database);
       marketState.addWatchlistItem({

@@ -642,10 +642,7 @@ function tableExists(db: StateDatabase, tableName: string): boolean {
 }
 
 function readSchemaVersion(db: StateDatabase): number | null {
-  const table = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'")
-    .get() as { name: string } | undefined;
-  if (!table) {
+  if (!tableExists(db, "schema_version")) {
     return null;
   }
 
@@ -656,44 +653,8 @@ function readSchemaVersion(db: StateDatabase): number | null {
 }
 
 function resetSchema(db: StateDatabase): void {
-  db.exec(`
-    DROP TABLE IF EXISTS import_rows;
-    DROP TABLE IF EXISTS import_batches;
-    DROP TABLE IF EXISTS notification_delivery_attempts;
-    DROP TABLE IF EXISTS notification_events;
-    DROP TABLE IF EXISTS automation_runner_leases;
-    DROP TABLE IF EXISTS alert_check_runs;
-    DROP TABLE IF EXISTS report_runs;
-    DROP TABLE IF EXISTS report_templates;
-    DROP TABLE IF EXISTS alert_events;
-    DROP TABLE IF EXISTS alert_rules;
-    DROP TABLE IF EXISTS prediction_records;
-    DROP TABLE IF EXISTS portfolio_lots;
-    DROP TABLE IF EXISTS portfolios;
-    DROP TABLE IF EXISTS watchlist_items;
-    DROP TABLE IF EXISTS watchlists;
-    DROP TABLE IF EXISTS instrument_aliases;
-    DROP TABLE IF EXISTS instruments;
-    DROP TABLE IF EXISTS recommendations;
-    DROP TABLE IF EXISTS workflow_runs;
-    DROP TABLE IF EXISTS user_preferences;
-    DROP TABLE IF EXISTS tool_defaults;
-    DROP TABLE IF EXISTS schema_version;
-  `);
+  // Only reached when no OpenCandle table exists; an unreadable schema_version may.
+  db.exec("DROP TABLE IF EXISTS schema_version");
   db.exec(CURRENT_SCHEMA);
   db.prepare("INSERT INTO schema_version (version) VALUES (?)").run(CURRENT_SCHEMA_VERSION);
-}
-
-export function getTableNames(db: StateDatabase): string[] {
-  const rows = db
-    .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-    .all() as Array<{ name: string }>;
-  return rows.map((r) => r.name);
-}
-
-export function getSchemaVersion(db: StateDatabase): number {
-  const row = db.prepare("SELECT version FROM schema_version LIMIT 1").get() as
-    | { version: number }
-    | undefined;
-  return row?.version ?? 0;
 }

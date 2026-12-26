@@ -14,19 +14,10 @@ import { TYPED_CONFIRM_WORD } from "./typed-confirm-word.js";
 
 const NO_ITEMS = Object.freeze([]);
 
-function TypedConfirmBody({
-  title,
-  description,
-  items,
-  confirmLabel,
-  confirmWord,
-  cancelLabel,
-  pending,
-  onConfirm,
-}) {
+function TypedConfirmBody({ title, description, items, confirmLabel, pending, onConfirm }) {
   const inputId = useId();
   const [typed, setTyped] = useState("");
-  const matches = typed.trim() === confirmWord;
+  const matches = typed.trim() === TYPED_CONFIRM_WORD;
 
   return (
     <AlertDialogContent data-slot="typed-confirm-dialog">
@@ -42,7 +33,7 @@ function TypedConfirmBody({
         </ul>
       ) : null}
       <label htmlFor={inputId} className="grid gap-1 text-xs font-medium text-muted-foreground">
-        Type {confirmWord} to confirm
+        Type {TYPED_CONFIRM_WORD} to confirm
         <Input
           id={inputId}
           value={typed}
@@ -52,7 +43,7 @@ function TypedConfirmBody({
         />
       </label>
       <AlertDialogFooter>
-        <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
         <AlertDialogAction
           data-slot="typed-confirm-action"
           disabled={!matches || pending}
@@ -73,8 +64,6 @@ export function TypedConfirmDialog({
   description,
   items = NO_ITEMS,
   confirmLabel,
-  confirmWord = TYPED_CONFIRM_WORD,
-  cancelLabel = "Cancel",
   pending = false,
   onConfirm,
 }) {
@@ -86,8 +75,6 @@ export function TypedConfirmDialog({
           description={description}
           items={items}
           confirmLabel={confirmLabel}
-          confirmWord={confirmWord}
-          cancelLabel={cancelLabel}
           pending={pending}
           onConfirm={onConfirm}
         />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildFallbackPlaybook,
+  buildAgentTaskPlaybook,
   buildRoutePlaybook,
   PromptContextBuilder,
 } from "../../../src/prompts/context-builder.js";
@@ -66,21 +66,14 @@ describe("PromptContextBuilder", () => {
     expect(result).not.toContain("memory-context");
   });
 
-  it("reports section lengths and truncation markers for a built prompt", () => {
+  it("truncates a section that exceeds its budget", () => {
     const builder = new PromptContextBuilder({ "base-role": 50 });
     builder.setSection("base-role", "x".repeat(200));
 
-    const { prompt, sections, truncationMarkers } = builder.buildWithReport();
+    const prompt = builder.build();
 
     expect(prompt).toContain("[...truncated]");
-    expect(truncationMarkers).toBe(1);
-    expect(sections).toContainEqual({
-      name: "base-role",
-      originalLength: 200,
-      renderedLength: 50,
-      characterBudget: 50,
-      truncated: true,
-    });
+    expect(prompt).toHaveLength(50);
   });
 
   it("populateFromOptions sets all standard sections", () => {
@@ -109,21 +102,10 @@ describe("PromptContextBuilder", () => {
     expect(result).toContain("my_custom_tool");
   });
 
-  it("injects workflow instructions when provided", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      workflowInstructions: "Build a 5-position portfolio with these constraints...",
-    });
-
-    const result = builder.build();
-    expect(result).toContain("5-position portfolio");
-  });
-
   it("hides finance tool catalog when resolved route has no active tools", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Explain how to use valuation ratios.",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -155,7 +137,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Is ARMH still the right ticker for Arm?",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -203,7 +184,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Should I buy protective puts on SPY before CPI?",
         priorTurns: [],
         routeKind: "workflow_dispatch",
         workflow: "options_screener",
@@ -276,7 +256,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput,
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -314,7 +293,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Add AAPL to my watchlist with a $248 target.",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "watchlist_or_tracking",
@@ -364,7 +342,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Analyze NVDA and tell me whether to buy, wait, or avoid.",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "single_asset_analysis",
@@ -419,8 +396,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput:
-          "Given the current macro outlook for 2026, critically evaluate a balanced portfolio with 60% equity and 40% fixed income.",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -482,8 +457,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput:
-          "Critically evaluate a 60/40 portfolio for the next year. Do not build a new portfolio; just review the existing allocation.",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -537,7 +510,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Backtest a simple moving average crossover on SPY over 1 year.",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "single_asset_analysis",
@@ -588,7 +560,7 @@ describe("PromptContextBuilder", () => {
   });
 
   it("keeps the fallback playbook generic so competitive fixes do not recreate a broad mega prompt", () => {
-    const result = buildFallbackPlaybook({
+    const result = buildAgentTaskPlaybook({
       assumptionsBlock: "No assumptions.",
       missingRequired: [],
     });
@@ -606,7 +578,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Why did Boeing move today?",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -651,7 +622,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Explain how to use P/E ratios without over relying on them.",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -697,8 +667,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput:
-          "What’s the retail mood around GME right now across Reddit, X/Twitter, and recent news, and is it diverging from price action?",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -747,7 +715,7 @@ describe("PromptContextBuilder", () => {
     expect(result).toContain("whether sentiment diverges from price action");
     expect(result).toContain("price-action divergence could not be evaluated");
     expect(
-      buildFallbackPlaybook({
+      buildAgentTaskPlaybook({
         assumptionsBlock: "No assumptions.",
         missingRequired: [],
       }),
@@ -758,7 +726,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput: "Look at COIN's latest 10-Q. Separate SEC filing evidence from news.",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "single_asset_analysis",
@@ -806,8 +773,6 @@ describe("PromptContextBuilder", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
       resolvedTurnContext: {
-        userInput:
-          "Where should I keep cash I might need in 6-12 months: HYSA, money-market fund, T-bills, CDs, or a bond ETF?",
         priorTurns: [],
         routeKind: "agent_task",
         workflow: "general_finance_qa",
@@ -855,7 +820,6 @@ describe("PromptContextBuilder", () => {
 
   it("renders clarification playbook from resolved route context", () => {
     const result = buildRoutePlaybook({
-      userInput: "build me an options setup",
       priorTurns: [],
       routeKind: "clarification",
       workflow: "options_screener",
@@ -883,7 +847,6 @@ describe("PromptContextBuilder", () => {
 
   it("renders pass-through playbook without finance tool instructions", () => {
     const result = buildRoutePlaybook({
-      userInput: "write a haiku",
       priorTurns: [],
       routeKind: "pass_through",
       entities: { symbols: [] },
@@ -906,37 +869,17 @@ describe("PromptContextBuilder", () => {
     expect(result).toContain("without invoking finance tools");
   });
 
-  it("assembled prompt contains no refusal / fiduciary-advisor vocabulary", () => {
+  it("assembled prompt keeps the analyst stance and contains no refusal / fiduciary-advisor vocabulary", () => {
     const builder = new PromptContextBuilder();
     builder.populateFromOptions({
-      workflowInstructions: "Build a portfolio for $10k",
       memoryContext: "risk_profile: aggressive",
     });
     const result = builder.build();
+    expect(result.toLowerCase()).toContain("analyst");
+    expect(result.toLowerCase()).toContain("invalidation");
     expect(result).not.toMatch(/\bfinancial advice\b/i);
     expect(result).not.toMatch(/\bnot financial advice\b/i);
     expect(result).not.toMatch(/\bconsult (?:a )?qualified (?:financial )?advisor/i);
     expect(result).not.toMatch(/\bstandard disclaimer\b/i);
-  });
-
-  it("stance is present on every workflow type and the unclassified path", () => {
-    for (const workflowType of [
-      "portfolio_builder",
-      "options_screener",
-      "compare_assets",
-      "unclassified",
-    ]) {
-      const builder = new PromptContextBuilder();
-      builder.populateFromOptions({
-        workflowType,
-        workflowInstructions:
-          workflowType === "unclassified" ? undefined : `Workflow: ${workflowType}`,
-      });
-      const result = builder.build();
-      expect(result.toLowerCase()).toContain("analyst");
-      expect(result.toLowerCase()).toContain("invalidation");
-      expect(result).not.toMatch(/\bnot financial advice\b/i);
-      expect(result).not.toMatch(/\bstandard disclaimer\b/i);
-    }
   });
 });

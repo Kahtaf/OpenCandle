@@ -31,6 +31,7 @@ function createFakeTransport(bootstrapData: Record<string, unknown>) {
     ),
     postCommand: vi.fn(async () => bootstrapData),
     loadSession: vi.fn(async () => bootstrapData),
+    createSession: vi.fn(async () => bootstrapData),
     openEventChannel: vi.fn(
       ({ onMessage, onClose }: { onMessage: (raw: string) => void; onClose: () => void }) => {
         const channel: FakeChannel = {
@@ -157,7 +158,7 @@ describe("useGuiConnection event channel (issue #334)", () => {
     expect(fake.channels[0].closed).toBe(false);
     expect(latest?.role).toBe("writer");
     expect(latest?.currentSessionId).toBe("live-session");
-    expect(latest?.entries).toEqual([{ id: "live-entry" }]);
+    expect(latest?.sessionSnapshots["live-session"].entries).toEqual([{ id: "live-entry" }]);
 
     // Commands now travel over the live socket, not the HTTP fallback.
     await act(async () => {
@@ -209,6 +210,46 @@ describe("useGuiConnection event channel (issue #334)", () => {
     expect(fake.transport.loadSession).toHaveBeenCalledWith("http-session");
   });
 
+  it("keeps the writer role while loading a chat another process is writing", async () => {
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+    await act(async () => fake.channels[0].deliver(BOOT));
+
+    fake.transport.loadSession.mockResolvedValue({
+      ...HTTP_BOOTSTRAP,
+      role: "follower",
+      coordination: { sessionId: "older-session", writable: false },
+      sessionId: "older-session",
+      snapshot: { sessionId: "older-session", entries: [], events: [] },
+    });
+    await act(async () => {
+      await latest?.loadSession("older-session");
+    });
+
+    expect(latest?.currentSessionId).toBe("older-session");
+    expect(latest?.role).toBe("writer");
+  });
+
+  it("keeps the current session and role when a new chat is created beside a running one", async () => {
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+    await act(async () => fake.channels[0].deliver(BOOT));
+
+    fake.transport.createSession.mockResolvedValue({
+      ...HTTP_BOOTSTRAP,
+      role: "follower",
+      coordination: { sessionId: "http-session", writable: false },
+      detached: true,
+    });
+    await act(async () => {
+      await latest?.newSession();
+    });
+
+    expect(latest?.currentSessionId).toBe("live-session");
+    expect(latest?.role).toBe("writer");
+    expect(latest?.sessionSnapshots["http-session"].entries).toEqual([{ id: "stale-http-entry" }]);
+  });
+
   it("drops an HTTP fallback bootstrap that resolves after the socket booted", async () => {
     const fake = createFakeTransport(HTTP_BOOTSTRAP);
     await render(fake.transport);
@@ -222,7 +263,7 @@ describe("useGuiConnection event channel (issue #334)", () => {
     await act(async () => fake.resolveBootstrap());
 
     expect(latest?.currentSessionId).toBe("live-session");
-    expect(latest?.entries).toEqual([{ id: "live-entry" }]);
+    expect(latest?.sessionSnapshots["live-session"].entries).toEqual([{ id: "live-entry" }]);
   });
 
   it("ignores a replaced socket's boot timer after an online reconnect", async () => {

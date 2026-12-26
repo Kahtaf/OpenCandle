@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   attachMenuOptions,
-  normalizeWatchlistOptions,
-  watchlistAttachmentForOption,
+  attachmentForOption,
+  normalizeNamedOptions,
 } from "../../../gui/web/src/features/chat/watchlist-options.js";
 
 describe("GUI watchlist options", () => {
   it("normalizes named watchlists for chat controls", () => {
     expect(
-      normalizeWatchlistOptions([
+      normalizeNamedOptions([
         { id: 7, name: "MAG7" },
         { id: 8, name: " ETFs " },
         { id: 9, name: "" },
@@ -20,11 +20,11 @@ describe("GUI watchlist options", () => {
   });
 
   it("falls back to the default watchlist when state has not loaded", () => {
-    expect(normalizeWatchlistOptions([])).toEqual([{ id: "default", name: "Default" }]);
+    expect(normalizeNamedOptions([])).toEqual([{ id: "default", name: "Default" }]);
   });
 
   it("labels watchlist chat attachments with the selected list name", () => {
-    expect(watchlistAttachmentForOption({ id: "7", name: "MAG7" })).toEqual({
+    expect(attachmentForOption("watchlist", { id: "7", name: "MAG7" })).toEqual({
       kind: "watchlist",
       id: "7",
       label: "Watchlist: MAG7",

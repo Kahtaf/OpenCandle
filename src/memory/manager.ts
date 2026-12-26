@@ -1,16 +1,11 @@
 import { preferenceKeysForOverriddenSlots } from "./preference-suppression.js";
 import type { MemoryStorage } from "./storage.js";
 import type { MemoryCategory, MemoryEntry } from "./types.js";
-import {
-  isStale,
-  KEY_TO_CATEGORY,
-  NEVER_TRUST_FROM_MEMORY,
-  WORKFLOW_RELEVANT_CATEGORIES,
-} from "./types.js";
+import { isStale, NEVER_TRUST_FROM_MEMORY, WORKFLOW_RELEVANT_CATEGORIES } from "./types.js";
 
 export interface FilteredMemoryEntry {
   entry: MemoryEntry;
-  reason: "suppressed_by_user_slot" | "never_trust" | "stale" | "irrelevant_category";
+  reason: "suppressed_by_user_slot" | "never_trust" | "stale";
 }
 
 export interface MemoryRetrievalResult {
@@ -58,11 +53,10 @@ export class MemoryManager {
       const prefs = this.storage.getPreferencesByNamespace("global");
       for (const pref of prefs) {
         const key = String(pref.key);
-        const category = KEY_TO_CATEGORY[key] ?? "investor_profile";
         const entry: MemoryEntry = {
           key,
           value: tryParseValue(String(pref.value_json ?? "")),
-          category,
+          category: "investor_profile",
           recordedAt: String(pref.updated_at ?? pref.created_at ?? now.toISOString()),
           confidence: pref.confidence != null ? String(pref.confidence) : undefined,
           source: pref.source != null ? String(pref.source) : undefined,
@@ -74,10 +68,6 @@ export class MemoryManager {
         }
         if (NEVER_TRUST_FROM_MEMORY.has(key)) {
           filtered.push({ entry, reason: "never_trust" });
-          continue;
-        }
-        if (!relevantCategories.includes(category)) {
-          filtered.push({ entry, reason: "irrelevant_category" });
           continue;
         }
         if (isStale(entry, now)) {

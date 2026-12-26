@@ -146,6 +146,16 @@ describe("legacy provider deep links", () => {
     expect(providerSettingsNavigations()).toHaveLength(0);
   });
 
+  it("opens the catalog from Ctrl+K without the provider a settings link left behind", () => {
+    renderAt("/settings/providers", { provider: "alpha_vantage" });
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+    });
+
+    const [options] = routerMocks.navigate.mock.calls.at(-1) ?? [];
+    expect(resolvedSearch(options)).toEqual({ drawer: "catalog", provider: undefined });
+  });
+
   it("opens the named provider row once Settings renders", () => {
     renderAt("/settings/providers", { provider: "alpha_vantage" });
 

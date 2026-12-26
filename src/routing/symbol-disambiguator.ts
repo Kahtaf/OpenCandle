@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../infra/escape-regexp.js";
 export const FINANCE_ACRONYM_DICTIONARY = new Set([
   "IV",
   "HV",
@@ -65,8 +66,4 @@ function hasLocalTickerPhrase(token: string, rawInput: string): boolean {
     `\\b${escaped}\\s+(?:ticker|stock|symbol)\\b|\\b(?:ticker|stock|symbol)\\s+${escaped}\\b`,
     "i",
   ).test(rawInput);
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

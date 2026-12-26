@@ -14,10 +14,9 @@ import { isLocalOnly, statusLine } from "./provider-row-info.js";
 /**
  * Settings -> Data providers.
  *
- * One row per provider in the shared registry, carrying the status the catalog
- * tab used to show, with that provider's existing builder opening inline. The
- * builders themselves are unchanged; this section only decides which one is
- * open and which rows have nothing to offer in this runtime.
+ * One row per provider in the shared registry, with its status and its builder
+ * opening inline. This section only decides which one is open and which rows
+ * have nothing to offer in this runtime.
  */
 export function ProvidersSection({ catalog, send, setToast, focusProvider = "" }) {
   const providers = catalog?.providers ?? [];

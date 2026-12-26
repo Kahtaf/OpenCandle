@@ -7,9 +7,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { SETTINGS_SECTIONS } from "../../route-resolution.js";
+import { DiagnosticsContent } from "../diagnostics/DiagnosticsPage.jsx";
 import { AutomationSection } from "./sections/AutomationSection.jsx";
 import { DataSection } from "./sections/DataSection.jsx";
-import { DiagnosticsSection } from "./sections/DiagnosticsSection.jsx";
 import { ModelSection } from "./sections/ModelSection.jsx";
 import { PreferencesSection } from "./sections/PreferencesSection.jsx";
 import { ProvidersSection } from "./sections/ProvidersSection.jsx";
@@ -43,7 +43,7 @@ const SECTION_DEFINITIONS = {
     label: "Diagnostics",
     icon: ClipboardCheck,
     description: "Health checks for the runtime, model, providers, and local state.",
-    Component: DiagnosticsSection,
+    Component: DiagnosticsContent,
   },
   data: {
     label: "Data & privacy",
@@ -53,8 +53,7 @@ const SECTION_DEFINITIONS = {
   },
 };
 
-export const settingsSectionRegistry = Object.fromEntries(
-  SETTINGS_SECTIONS.map((slug) => [slug, { slug, ...SECTION_DEFINITIONS[slug] }]),
-);
-
-export const settingsSectionList = SETTINGS_SECTIONS.map((slug) => settingsSectionRegistry[slug]);
+export const settingsSectionList = SETTINGS_SECTIONS.map((slug) => ({
+  slug,
+  ...SECTION_DEFINITIONS[slug],
+}));

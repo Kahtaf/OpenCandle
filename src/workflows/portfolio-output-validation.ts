@@ -1,9 +1,11 @@
+import { escapeRegExp } from "../infra/escape-regexp.js";
 import { type PortfolioUniverse, portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { StockBondSplit } from "../routing/types.js";
 import type { EvidenceRecord, ToolEvidenceOutcome } from "../runtime/evidence.js";
 import type { PromptOutputValidation, PromptValidationContext } from "../runtime/prompt-step.js";
 import type { RiskStats } from "../runtime/tool-evidence-utils.js";
 import type { AssetMix } from "../types/market.js";
+import { pipeRowCells } from "./protective-put-output-validation.js";
 
 export interface PortfolioOutputConstraints {
   positionCount: number;
@@ -560,10 +562,6 @@ function namesWord(line: string, word: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(word)}(?:$|[^a-z0-9])`, "i").test(line);
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export type PortfolioEvidenceStep = "fetch_candidates" | "risk_review";
 
 export interface PortfolioEvidenceValidationOptions {
@@ -571,13 +569,15 @@ export interface PortfolioEvidenceValidationOptions {
   assetScope: string;
 }
 
-const PRICING_EVIDENCE_TOOLS = new Set([
+/** Single-asset tools whose successful result carries that asset's price. */
+const PRICE_TOOLS = new Set([
   "get_stock_quote",
   "get_stock_history",
   "get_crypto_price",
   "get_crypto_history",
-  "get_price_comparison",
 ]);
+
+const PRICING_EVIDENCE_TOOLS = new Set([...PRICE_TOOLS, "get_price_comparison"]);
 
 type RiskAssetClass = "stock" | "crypto";
 
@@ -607,7 +607,7 @@ const ASSET_CLASS_RISK: Record<RiskAssetClass, AssetClassRiskRule> = {
   },
   crypto: {
     positions: "cryptocurrency positions",
-    fetchTools: new Set(["get_crypto_price", "get_crypto_history"]),
+    fetchTools: CRYPTO_TOOLS,
     // analyze_risk annualizes with 252 trading days, which misstates 24/7
     // crypto series, so coin risk must rest on crypto history.
     riskTools: new Set(["get_crypto_history"]),
@@ -800,14 +800,6 @@ function fetchedAssetNames(evidence: EvidenceRecord[]): Map<string, string> {
   return names;
 }
 
-/** Single-asset tools whose successful result carries that asset's price. */
-const PRICE_TOOLS = new Set([
-  "get_stock_quote",
-  "get_stock_history",
-  "get_crypto_price",
-  "get_crypto_history",
-]);
-
 /** Holdings that at least one price tool call returned usable data for. */
 function pricedHoldings(
   evidence: EvidenceRecord[],
@@ -887,13 +879,7 @@ const PRICE_COLUMN = /price|shares|units|quantity|qty/i;
 
 /** A table line's cells, empty ones kept so each stays under its header. */
 function tableCells(line: string): string[] {
-  const trimmed = line.trim();
-  if (!trimmed.includes("|")) return [];
-  return trimmed
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((cell) => cell.trim());
+  return line.includes("|") ? pipeRowCells(line) : [];
 }
 
 /**

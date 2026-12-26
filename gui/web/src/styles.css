@@ -3,10 +3,6 @@
 @config "../tailwind.config.cjs";
 
 @layer base {
-  * {
-    box-sizing: border-box;
-  }
-
   html,
   body {
     height: 100dvh;
@@ -14,7 +10,6 @@
   }
 
   body {
-    margin: 0;
     min-width: 320px;
     background: hsl(var(--tw-background));
     color: hsl(var(--tw-foreground));
@@ -31,14 +26,6 @@
   select,
   textarea {
     appearance: none;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-  }
-  a {
-    color: inherit;
-    text-decoration: inherit;
   }
   button {
     cursor: pointer;
@@ -61,18 +48,6 @@
     border-radius: 4px;
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 12px;
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
   }
 }
 
@@ -279,15 +254,6 @@
     to {
       opacity: 1;
     }
-  }
-
-  /* Tooltip transitions for SourcePill hover previews (Radix data-state).
-     The `data-state=delayed-open` selector matches when the tooltip just
-     opened after its delay; `closed` matches the unmount. */
-  .tt-anim {
-    transition:
-      opacity 120ms ease,
-      transform 120ms ease;
   }
 }
 

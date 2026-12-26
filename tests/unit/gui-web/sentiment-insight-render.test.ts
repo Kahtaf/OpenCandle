@@ -143,17 +143,12 @@ describe("sentiment insight GUI rendering", () => {
     expect(html).toContain("2d ago");
   });
 
-  it("carries a web record's text and publication time into the run's source list", () => {
+  it("carries a web record's text into the run's source list", () => {
     expect(
       extractRunSources({
         steps: [{ name: "get_web_sentiment", result: { details: { fresh: [webRecord] } } }],
       }),
-    ).toEqual([
-      expect.objectContaining({
-        snippet: "Shares rose after earnings.",
-        published: webRecord.publishedAt,
-      }),
-    ]);
+    ).toEqual([expect.objectContaining({ snippet: "Shares rose after earnings." })]);
   });
 
   it("renders sentiment summary insights without legacy score fields", () => {

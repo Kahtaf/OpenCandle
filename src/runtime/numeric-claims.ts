@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../infra/escape-regexp.js";
 import type { EvidenceRecord } from "./evidence.js";
 
 /**
@@ -43,7 +44,7 @@ export function extractNumericClaims(
     const metric = label.split(".").at(-1);
     if (!metric) continue;
     const pattern = new RegExp(
-      `\\b${escapeRegex(metric)}\\b[^\\d-]{0,30}(-?\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|-?\\d+(?:\\.\\d+)?)`,
+      `\\b${escapeRegExp(metric)}\\b[^\\d-]{0,30}(-?\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|-?\\d+(?:\\.\\d+)?)`,
       "i",
     );
     const match = text.match(pattern);
@@ -87,10 +88,6 @@ function flattenNumericValues(
     }
   }
   return values;
-}
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function parseMaybeJson(raw: unknown): Record<string, unknown> | undefined {

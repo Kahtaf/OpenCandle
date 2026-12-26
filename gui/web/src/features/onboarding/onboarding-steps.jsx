@@ -14,25 +14,22 @@ const PLATE_HEIGHT = "h-[196px] sm:h-[228px] [@media(min-height:880px)]:h-[256px
  * The rules that shape it:
  *
  * - No plate, no floating card. DESIGN.md bans nested rounded containers, and a
- *   small card centred in a large tint is what made this read as filler. The
- *   band IS the surface; hairline dividers and type do the structural work.
+ *   small card centred in a large tint reads as filler. The band IS the
+ *   surface; hairline dividers and type do the structural work.
  * - Crop, don't shrink. A whole miniature screen at 40% is illegible; one
  *   fragment at full size reads as a window onto working software.
  * - Three different shapes. Slide one is a wide strip built on one oversized
  *   figure, slide two a dense status table, slide three two-line rows carrying
- *   sparkline graphics. Three identical centred compositions were the tell.
+ *   sparkline graphics.
  *
  * Colour is only ever market direction or provider state, and every figure is
  * signed and tabular.
  *
- * There is no "Example" kicker. Nothing here is a claim OpenCandle is making
- * about a live market, and the way that is said is compositional rather than
- * written: every band runs past two of its own edges and fades there, so what
- * you see is plainly a fragment of an interface rather than a panel reporting a
- * current price. Do not put the label back; if this ever stops reading as
- * illustrative, change the drawing.
+ * There is no "Example" label: every band runs past its own edges and fades
+ * there, so it plainly reads as a fragment of an interface rather than a panel
+ * reporting a current price. If it stops reading that way, change the drawing.
  */
-function Band({ children, className, fadeRight, fadeBottom, fill }) {
+function Band({ children, fadeBottom, fill }) {
   return (
     // The tint and the hairline live on the outer box so the scrims sit inside
     // the band without covering its own bottom border.
@@ -49,16 +46,12 @@ function Band({ children, className, fadeRight, fadeBottom, fill }) {
           )}
         >
           {/* Bleeds past the right edge: the frame does the cropping. */}
-          <div className={cn("w-[calc(100%+40px)]", fill && "flex h-full flex-col", className)}>
+          <div className={cn("w-[calc(100%+40px)]", fill && "flex h-full flex-col")}>
             {children}
           </div>
         </div>
       </div>
-      {fadeRight ? (
-        <span
-          className={cn(EDGE_SCRIM, "inset-y-0 right-0 w-20 bg-gradient-to-l from-secondary")}
-        />
-      ) : null}
+      <span className={cn(EDGE_SCRIM, "inset-y-0 right-0 w-20 bg-gradient-to-l from-secondary")} />
       {fadeBottom ? (
         <span
           className={cn(EDGE_SCRIM, "inset-x-0 bottom-0 h-9 bg-gradient-to-t from-secondary")}
@@ -121,7 +114,7 @@ function BrandPlate() {
  */
 function AuditedAnswerBand() {
   return (
-    <Band fadeRight fill>
+    <Band fill>
       <div className="flex items-end gap-4">
         <div>
           <div className="text-[12px] font-semibold leading-4 tracking-tight text-foreground">
@@ -193,7 +186,7 @@ function SourceReadinessBand() {
     { label: "TradingView", detail: "Screener · breadth" },
   ];
   return (
-    <Band fadeBottom fadeRight>
+    <Band fadeBottom>
       <div className="border-t border-hard">
         {rows.map((row) => (
           <div
@@ -310,7 +303,7 @@ function LocalDeskBand() {
     },
   ];
   return (
-    <Band fadeBottom fadeRight>
+    <Band fadeBottom>
       <div className="border-t border-hard">
         {rows.map((row) => (
           <div key={row.symbol} className="border-b border-border py-2">

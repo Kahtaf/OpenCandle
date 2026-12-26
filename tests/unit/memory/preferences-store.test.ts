@@ -83,8 +83,8 @@ describe("preference transparency accessors", () => {
       });
 
       expect(storage.deletePreference("global", "risk_profile")).toBe(true);
-      expect(storage.getPreference("global", "risk_profile")).toBeNull();
-      expect(storage.getPreference("workspace", "risk_profile")).toBeTruthy();
+      expect(storage.getPreferencesByNamespace("global")).toEqual([]);
+      expect(storage.getPreferencesByNamespace("workspace")).toHaveLength(1);
     });
 
     it("reports false when nothing matched", () => {

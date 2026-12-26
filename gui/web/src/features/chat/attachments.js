@@ -1,12 +1,14 @@
-export const IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-export const MAX_IMAGE_ATTACHMENTS = 4;
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+import {
+  IMAGE_MIME_TYPES,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_COUNT,
+} from "../../../../shared/image-attachment-limits.ts";
 
 export function validateImageFiles(files, existingCount = 0) {
   const fileList = Array.from(files ?? []);
   const errors = [];
-  if (existingCount + fileList.length > MAX_IMAGE_ATTACHMENTS) {
-    errors.push(`Attach up to ${MAX_IMAGE_ATTACHMENTS} images.`);
+  if (existingCount + fileList.length > MAX_IMAGE_COUNT) {
+    errors.push(`Attach up to ${MAX_IMAGE_COUNT} images.`);
   }
   for (const file of fileList) {
     if (!IMAGE_MIME_TYPES.has(file.type)) {
@@ -40,6 +42,23 @@ export async function attachmentsFromImageFiles(files) {
     });
   }
   return attachments;
+}
+
+/**
+ * Validates, encodes and adds picked or pasted images. Returns false, after
+ * showing the first problem, when the files are refused.
+ */
+export async function addImageFiles(files, { pendingAttachments, onAddAttachment, setToast }) {
+  const imageCount = pendingAttachments.filter((attachment) => attachment.kind === "image").length;
+  const errors = validateImageFiles(files, imageCount);
+  if (errors.length > 0) {
+    setToast?.(errors[0], { destructive: true });
+    return false;
+  }
+  for (const attachment of await attachmentsFromImageFiles(files)) {
+    onAddAttachment?.(attachment);
+  }
+  return true;
 }
 
 export function attachmentLabel(attachment) {
@@ -77,27 +96,11 @@ export function attachmentsForOptimisticMessage(attachments) {
 }
 
 async function readFileAsBase64(file) {
-  if (typeof file.arrayBuffer === "function") {
-    const buffer = await file.arrayBuffer();
-    return bytesToBase64(new Uint8Array(buffer));
-  }
-  return readFileAsDataUrl(file).then((dataUrl) => dataUrl.split(",")[1] ?? "");
-}
-
-function bytesToBase64(bytes) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = "";
   const chunkSize = 0x8000;
   for (let offset = 0; offset < bytes.length; offset += chunkSize) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
   }
   return btoa(binary);
-}
-
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error("Unable to read image."));
-    reader.readAsDataURL(file);
-  });
 }

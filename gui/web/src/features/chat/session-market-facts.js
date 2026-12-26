@@ -1,37 +1,16 @@
 import { extractDetails } from "../renderers/cards/card-format.js";
 
-const FUNDAMENTAL_FIELDS = [
-  "name",
-  "marketCap",
-  "pe",
-  "forwardPe",
-  "eps",
-  "profitMargin",
-  "revenueGrowth",
-  "dividendYield",
-  "beta",
-];
-
+// Only the fields the symbol popover and the enriched quote card read.
+const FUNDAMENTAL_FIELDS = ["name", "marketCap", "pe"];
 const QUOTE_FIELDS = [
-  "symbol",
-  "name",
+  ...FUNDAMENTAL_FIELDS,
   "price",
-  "currentPrice",
   "currency",
-  "change",
   "changePercent",
   "open",
   "high",
   "low",
-  "previousClose",
   "volume",
-  "marketCap",
-  "pe",
-  "week52High",
-  "week52Low",
-  "timestamp",
-  "asOf",
-  "freshness",
 ];
 
 export function collectSessionMarketFacts(rows = []) {
@@ -100,10 +79,9 @@ function mergeFactsFromToolMessage(facts, message) {
 
 function mergeComparisonMetrics(facts, details) {
   for (const metric of details?.metrics || []) {
-    const field = fieldForMetric(metric?.metric);
-    if (!field) continue;
+    if (String(metric?.metric || "").toLowerCase() !== "p/e") continue;
     for (const [symbol, value] of Object.entries(metric.values || {})) {
-      mergeSymbolFact(facts, symbol, { [field]: value }, [field]);
+      mergeSymbolFact(facts, symbol, { pe: value }, ["pe"]);
     }
   }
 }
@@ -150,23 +128,5 @@ function normalizeSymbol(symbol) {
 function hasValue(value, field = "") {
   if (value === null || value === undefined || value === "") return false;
   if (typeof value === "number" && !Number.isFinite(value)) return false;
-  if (
-    typeof value === "number" &&
-    value === 0 &&
-    !["change", "changePercent", "dividendYield"].includes(field)
-  )
-    return false;
-  return true;
-}
-
-function fieldForMetric(metric) {
-  const normalized = String(metric || "").toLowerCase();
-  if (normalized === "p/e") return "pe";
-  if (normalized === "forward p/e") return "forwardPe";
-  if (normalized === "eps") return "eps";
-  if (normalized === "profit margin") return "profitMargin";
-  if (normalized === "revenue growth") return "revenueGrowth";
-  if (normalized === "dividend yield") return "dividendYield";
-  if (normalized === "beta") return "beta";
-  return "";
+  return value !== 0 || field === "changePercent";
 }

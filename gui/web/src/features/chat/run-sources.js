@@ -1,10 +1,9 @@
 // Walk a tool_run's steps and collect every "source-like" link the tools
-// surfaced. Used by the StepsCard (compact stack pill), the assistant message
-// (SourceGrid above the answer), and the drawer (full list view).
+// surfaced. Used by the StepsCard (compact stack pill) and the drawer (SourceGrid).
 //
 // We're permissive about shape: providers nest results under different keys
-// (results, fresh, records, filings, sources) so the extractor inspects all
-// of them. Dedupe by URL.
+// (results, fresh, records, filings, tweets, posts) so the extractor inspects
+// all of them. Dedupe by URL.
 export function extractRunSources(run) {
   if (!run?.steps) return [];
   const seen = new Set();
@@ -13,7 +12,7 @@ export function extractRunSources(run) {
     const result = step.result;
     if (!result) continue;
     const details = result.details?.value ?? result.details ?? {};
-    const collected = collectFromTool(step.name, details);
+    const collected = collectFromTool(details);
     for (const src of collected) {
       const key = src.url || `${src.title || ""}::${src.source || ""}`;
       if (!key || seen.has(key)) continue;
@@ -24,7 +23,7 @@ export function extractRunSources(run) {
   return out;
 }
 
-function collectFromTool(_name, details) {
+function collectFromTool(details) {
   if (!details || typeof details !== "object") return [];
 
   // search_web → { results: [{ url, title, snippet, source, ... }] }
@@ -36,7 +35,6 @@ function collectFromTool(_name, details) {
         title: r.title,
         snippet: r.snippet,
         source: r.source,
-        published: r.published,
       }));
   }
 
@@ -54,7 +52,6 @@ function collectFromTool(_name, details) {
         title: r.title,
         snippet: r.text ?? r.snippet ?? r.summary,
         source: r.source ?? r.publisher,
-        published: r.publishedAt ?? r.published,
       }));
   }
 
@@ -68,7 +65,6 @@ function collectFromTool(_name, details) {
         title: `${f.formType || f.form || "Filing"}${f.periodOfReport ? ` · ${f.periodOfReport}` : ""}`,
         snippet: f.entityName || f.title || f.description,
         source: "sec.gov",
-        published: f.filedDate || f.filedAt,
       }));
   }
 
@@ -87,15 +83,7 @@ function collectFromTool(_name, details) {
         title: p.title || p.text,
         snippet: p.text || p.body,
         source: p.author || p.subreddit,
-        published: p.created,
       }));
-  }
-
-  // sentiment_summary → maybe a per-source list with urls
-  if (Array.isArray(details.sources) && details.sources.every((s) => typeof s === "object")) {
-    return details.sources
-      .filter((s) => s?.url)
-      .map((s) => ({ url: s.url, title: s.title, source: s.name, snippet: s.snippet }));
   }
 
   return [];

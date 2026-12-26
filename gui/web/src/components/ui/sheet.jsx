@@ -1,7 +1,8 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext } from "react";
 import { Drawer } from "vaul";
+import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { cn } from "../../lib/utils.js";
 
 // Sheet picks the right physical metaphor for the viewport: a centered modal
@@ -11,27 +12,10 @@ import { cn } from "../../lib/utils.js";
 // produced a slide-from-right that ended in a hard re-position. Splitting the
 // implementation by viewport keeps each metaphor honest.
 
-const DESKTOP_QUERY = "(min-width: 820px)";
-
-function useIsDesktop() {
-  const [isDesktop, setIsDesktop] = useState(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return false;
-    return window.matchMedia(DESKTOP_QUERY).matches;
-  });
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return undefined;
-    const mq = window.matchMedia(DESKTOP_QUERY);
-    const onChange = (event) => setIsDesktop(event.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-  return isDesktop;
-}
-
 const SheetContext = createContext({ isDesktop: false });
 
 export function Sheet({ open, onOpenChange, children, autoFocus = false }) {
-  const isDesktop = useIsDesktop();
+  const isDesktop = useMediaQuery("(min-width: 820px)");
   const Root = isDesktop ? DialogPrimitive.Root : Drawer.Root;
   return (
     <SheetContext.Provider value={{ isDesktop }}>

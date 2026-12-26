@@ -1,13 +1,12 @@
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { ExternalLink } from "lucide-react";
-import { cn } from "../../lib/utils.js";
 import { Favicon } from "./favicon.jsx";
 import { hostFrom, shortHost } from "./favicon-utils.js";
 
 // Compact pill: favicon + hostname. Clickable when given a url; the surrounding
 // HoverCard supplies the rich preview (title/snippet) lazily.
-export function SourcePill({ url, label, title, snippet, className, onClick }) {
-  const host = shortHost(url) || label || url || "source";
+export function SourcePill({ url, title, snippet }) {
+  const host = shortHost(url) || url || "source";
   const showHover = Boolean(title || snippet);
 
   const pill = (
@@ -15,11 +14,7 @@ export function SourcePill({ url, label, title, snippet, className, onClick }) {
       href={url || undefined}
       target={url ? "_blank" : undefined}
       rel={url ? "noreferrer" : undefined}
-      onClick={onClick}
-      className={cn(
-        "inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-2 text-[11px] text-foreground transition-[background-color,border-color,transform,scale] duration-150 ease-out hover:bg-secondary active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-        className,
-      )}
+      className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-2 text-[11px] text-foreground transition-[background-color,border-color,transform,scale] duration-150 ease-out hover:bg-secondary active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       <Favicon url={url} size="xs" />
       <span className="max-w-[120px] truncate">{host}</span>

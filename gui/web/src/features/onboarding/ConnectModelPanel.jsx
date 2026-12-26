@@ -138,9 +138,7 @@ export function ConnectModelPanel({
 
 function ConnectModelHeading({ variant, role, requirement, hosted }) {
   const setupUnavailable = role === "follower" && !hosted;
-  // No status badge here. Semantic colour is reserved for market and system
-  // state (DESIGN.md), and "First run" was decorating a screen whose position
-  // the step dots already report.
+  // No status badge: semantic colour is for market and system state (DESIGN.md).
   if (variant === "first-run") {
     return (
       <div className="grid gap-2 pr-10">

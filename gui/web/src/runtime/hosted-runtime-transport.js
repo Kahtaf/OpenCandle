@@ -1,12 +1,7 @@
 import { GUI_HTTP_COMMAND_TYPES } from "../../../shared/hosted-gui-protocol.js";
-import { runtimeTransportContractVersion } from "./runtime-transport.js";
+import { requireSessionId, runtimeTransportContractVersion } from "./runtime-transport.js";
 
 const EMPTY_CATALOG = { tools: [], workflows: [], providers: [] };
-const EMPTY_MODEL_SETUP = {
-  requirement: "api_key",
-  providers: [],
-  availableModels: [],
-};
 export function createHostedRuntimeTransport({ host, hostedData = null }) {
   if (!host || typeof host.request !== "function") {
     throw new Error("Hosted runtime transport requires a browser runtime host");
@@ -84,7 +79,7 @@ export function createHostedRuntimeTransport({ host, hostedData = null }) {
         role !== "offline" &&
         coordination.writable !== false,
       catalog: payload?.catalog || EMPTY_CATALOG,
-      modelSetup: host.getModelSetup?.() || payload?.modelSetup || EMPTY_MODEL_SETUP,
+      modelSetup: host.getModelSetup(),
     };
   };
 
@@ -99,7 +94,6 @@ export function createHostedRuntimeTransport({ host, hostedData = null }) {
       supportsSessionActions: bootstrap.supportsSessionActions,
       catalog: bootstrap.catalog,
       modelSetup: bootstrap.modelSetup,
-      askUserPrompts: bootstrap.askUserPrompts || [],
     });
     publish({
       type: "sessions",
@@ -140,7 +134,7 @@ export function createHostedRuntimeTransport({ host, hostedData = null }) {
   const transport = {
     kind: "hosted",
     contractVersion: runtimeTransportContractVersion,
-    initialModelSetup: host.getModelSetup?.() || EMPTY_MODEL_SETUP,
+    initialModelSetup: host.getModelSetup(),
     // Export, import, clear, and update flows, bound to this browser runtime by
     // the hosted entrypoint so Settings and the status strip run the same ones.
     hostedData,
@@ -161,7 +155,7 @@ export function createHostedRuntimeTransport({ host, hostedData = null }) {
           role: "offline",
           coordination: { ownerKind: "offline", writable: false },
           supportsSessionActions: false,
-          modelSetup: host.getModelSetup?.() || EMPTY_MODEL_SETUP,
+          modelSetup: host.getModelSetup(),
         });
       };
       globalThis.addEventListener?.("offline", publishOffline);
@@ -209,7 +203,7 @@ export function createHostedRuntimeTransport({ host, hostedData = null }) {
             role,
             coordination,
             supportsSessionActions: role !== "offline",
-            modelSetup: host.getModelSetup?.() || EMPTY_MODEL_SETUP,
+            modelSetup: host.getModelSetup(),
           });
           return;
         }
@@ -259,7 +253,6 @@ export function createHostedRuntimeTransport({ host, hostedData = null }) {
             supportsSessionActions: bootstrap.supportsSessionActions,
             catalog: bootstrap.catalog,
             modelSetup: bootstrap.modelSetup,
-            askUserPrompts: bootstrap.askUserPrompts || [],
           });
           publish({
             type: "sessions",
@@ -324,7 +317,7 @@ export function createHostedRuntimeTransport({ host, hostedData = null }) {
               if (result?.modelSetup || String(command.type || "").startsWith("model.setup.")) {
                 publish({
                   type: "model.setup",
-                  modelSetup: host.getModelSetup?.() || result?.modelSetup || EMPTY_MODEL_SETUP,
+                  modelSetup: host.getModelSetup(),
                 });
               }
               await refresh();
@@ -335,7 +328,7 @@ export function createHostedRuntimeTransport({ host, hostedData = null }) {
                 publish({
                   type: "model.setup",
                   modelSetup: {
-                    ...(host.getModelSetup?.() || EMPTY_MODEL_SETUP),
+                    ...host.getModelSetup(),
                     error: message,
                   },
                 });
@@ -530,10 +523,4 @@ async function refreshCanonicalState(refresh) {
   } catch {
     // Keep the original stream failure or cancellation as the caller-visible result.
   }
-}
-
-function requireSessionId(value) {
-  const sessionId = String(value ?? "").trim();
-  if (!sessionId) throw new Error("sessionId is required");
-  return sessionId;
 }

@@ -1,13 +1,9 @@
-import type { EvidenceRecord } from "../runtime/evidence.js";
 import type {
   AnalystOutput,
   AnalystSignal,
   DebateOutput,
   DebateSide,
 } from "../runtime/workflow-types.js";
-
-/** All analyst roles. */
-export type AnalystRole = "valuation" | "momentum" | "options" | "contrarian" | "risk";
 
 /**
  * Parse an LLM response into a structured AnalystOutput.
@@ -90,10 +86,7 @@ export function tallyVotes(outputs: AnalystOutput[]): {
   return { buy, hold, sell, weightedConviction, verdict };
 }
 
-/**
- * Parse an LLM debate response into a structured DebateOutput.
- * Eval/test helper only — not used in the live workflow path.
- */
+/** Parse an LLM debate response into a structured DebateOutput. */
 export function parseDebateOutput(side: DebateSide, responseText: string): DebateOutput {
   // Detect skipped rebuttal
   if (/^rebuttal skipped/i.test(responseText.trim())) {
@@ -157,20 +150,8 @@ function extractRemainingConviction(text: string): number {
   return 0;
 }
 
-/**
- * Check whether analysts produced a BUY+SELL split.
- * Eval/test helper only — not used in the live workflow path.
- */
+/** Check whether analysts produced a BUY+SELL split. */
 export function isAnalystSplit(outputs: AnalystOutput[]): boolean {
   const votes = tallyVotes(outputs);
   return votes.buy > 0 && votes.sell > 0;
-}
-
-/** Collect all evidence from analyst outputs. */
-export function collectEvidence(outputs: AnalystOutput[]): EvidenceRecord[] {
-  const evidence: EvidenceRecord[] = [];
-  for (const output of outputs) {
-    evidence.push(...output.evidence);
-  }
-  return evidence;
 }

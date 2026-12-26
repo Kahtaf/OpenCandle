@@ -2,13 +2,6 @@ import type { MemoryCategory } from "../memory/types.js";
 import type { RouterOutput, RouterRouteKind, ToolBundleName } from "./router-types.js";
 import type { ExtractedEntities, WorkflowType } from "./types.js";
 
-export const ROUTE_KINDS: readonly RouterRouteKind[] = [
-  "workflow_dispatch",
-  "agent_task",
-  "clarification",
-  "pass_through",
-];
-
 export const TOOL_BUNDLE_TOOLS: Record<ToolBundleName, readonly string[]> = {
   core_market: [
     "search_ticker",
@@ -58,7 +51,6 @@ interface RouteCapability {
   promptPlaybook: PromptPlaybookId;
   toolBundles: ToolBundleName[];
   memoryScopes: MemoryCategory[];
-  allowWorkflow: boolean;
 }
 
 interface WorkflowCapability {
@@ -76,28 +68,24 @@ export const ROUTE_CAPABILITY_MANIFEST: Record<RouterRouteKind, RouteCapability>
     promptPlaybook: "workflow_dispatch",
     toolBundles: ["core_market"],
     memoryScopes: ["investor_profile", "workflow_history"],
-    allowWorkflow: true,
   },
   agent_task: {
     routeKind: "agent_task",
     promptPlaybook: "agent_task",
     toolBundles: ["core_market"],
     memoryScopes: ["investor_profile", "workflow_history"],
-    allowWorkflow: false,
   },
   clarification: {
     routeKind: "clarification",
     promptPlaybook: "clarification",
     toolBundles: ["clarification"],
     memoryScopes: ["investor_profile", "workflow_history"],
-    allowWorkflow: true,
   },
   pass_through: {
     routeKind: "pass_through",
     promptPlaybook: "pass_through",
     toolBundles: [],
     memoryScopes: [],
-    allowWorkflow: false,
   },
 };
 
@@ -156,7 +144,11 @@ export const WORKFLOW_CAPABILITY_MANIFEST: Record<
 };
 
 export function isRouteKind(value: string): value is RouterRouteKind {
-  return ROUTE_KINDS.includes(value as RouterRouteKind);
+  return Object.hasOwn(ROUTE_CAPABILITY_MANIFEST, value);
+}
+
+export function isWorkflowName(value: unknown): value is Exclude<WorkflowType, "unclassified"> {
+  return typeof value === "string" && Object.hasOwn(WORKFLOW_CAPABILITY_MANIFEST, value);
 }
 
 export function isToolBundleName(value: string): value is ToolBundleName {
@@ -167,14 +159,14 @@ export function isDispatchableWorkflow(
   workflow: Exclude<WorkflowType, "unclassified"> | undefined,
 ): boolean {
   if (!workflow) return false;
-  return WORKFLOW_CAPABILITY_MANIFEST[workflow]?.dispatchable === true;
+  return WORKFLOW_CAPABILITY_MANIFEST[workflow].dispatchable;
 }
 
 export function workflowRequiredSlots(
   workflow: Exclude<WorkflowType, "unclassified"> | undefined,
 ): string[] {
   if (!workflow) return [];
-  return WORKFLOW_CAPABILITY_MANIFEST[workflow]?.requiredSlots ?? [];
+  return WORKFLOW_CAPABILITY_MANIFEST[workflow].requiredSlots;
 }
 
 export function computeMissingRequiredSlots(
@@ -229,18 +221,10 @@ export function selectToolBundles(
   if (output.routeKind === "pass_through") return [];
   if (output.routeKind === "clarification") return ["clarification"];
 
-  const bundles = new Set<ToolBundleName>();
-  const routeBundles = ROUTE_CAPABILITY_MANIFEST[output.routeKind]?.toolBundles ?? [];
-  for (const bundle of routeBundles) {
-    bundles.add(bundle);
-  }
-
+  const bundles = new Set(ROUTE_CAPABILITY_MANIFEST[output.routeKind].toolBundles);
   if (output.workflow) {
-    const workflow = WORKFLOW_CAPABILITY_MANIFEST[output.workflow];
-    if (workflow) {
-      for (const bundle of workflow.toolBundles) {
-        bundles.add(bundle);
-      }
+    for (const bundle of WORKFLOW_CAPABILITY_MANIFEST[output.workflow].toolBundles) {
+      bundles.add(bundle);
     }
   }
 
@@ -254,9 +238,6 @@ export function selectToolBundles(
     bundles.add("macro");
   }
 
-  if (output.entities.symbols.length > 0) {
-    bundles.add("core_market");
-  }
   if (output.entities.optionStrategy) {
     bundles.add("options");
   }
@@ -270,7 +251,7 @@ export function activeToolsForBundles(
 ): string[] {
   const selected = new Set<string>();
   for (const bundle of bundles) {
-    for (const tool of TOOL_BUNDLE_TOOLS[bundle] ?? []) {
+    for (const tool of TOOL_BUNDLE_TOOLS[bundle]) {
       selected.add(tool);
     }
   }
@@ -284,6 +265,6 @@ export function memoryScopesForRoute(
   routeKind: RouterRouteKind,
   workflow?: Exclude<WorkflowType, "unclassified">,
 ): MemoryCategory[] {
-  if (workflow) return WORKFLOW_CAPABILITY_MANIFEST[workflow]?.memoryScopes ?? [];
-  return ROUTE_CAPABILITY_MANIFEST[routeKind]?.memoryScopes ?? [];
+  if (workflow) return WORKFLOW_CAPABILITY_MANIFEST[workflow].memoryScopes;
+  return ROUTE_CAPABILITY_MANIFEST[routeKind].memoryScopes;
 }
