@@ -1351,6 +1351,48 @@ describe("sessionEntriesToChatEvents", () => {
     });
   });
 
+  describe("a turn whose process was killed", () => {
+    const interruptedTurn = [
+      messageEntry("u1", { role: "user", content: "What is AAPL trading at?", timestamp: 1 }),
+      messageEntry("a1", {
+        ...assistantMessage(""),
+        content: [
+          {
+            type: "toolCall",
+            id: "call-1",
+            name: "get_stock_quote",
+            arguments: { symbol: "AAPL" },
+          },
+        ],
+        stopReason: "toolUse",
+      } as Message),
+    ];
+    const notices = (entries: SessionEntry[], markInterruptedTurn: boolean) =>
+      sessionEntriesToChatEvents(entries, { sessionId: "s1", markInterruptedTurn }).filter(
+        (event) =>
+          event.type === "custom.message" && event.customType === "opencandle-run-cancelled",
+      );
+
+    it("reads as Stopped with its question to retry, unless something still runs it", () => {
+      expect(notices(interruptedTurn, true)).toEqual([
+        expect.objectContaining({
+          content: [{ type: "text", text: "Run stopped before it finished." }],
+          details: { reason: "stopped", prompt: "What is AAPL trading at?" },
+        }),
+      ]);
+      expect(notices(interruptedTurn, false)).toEqual([]);
+    });
+
+    it("leaves a finished turn alone, also when the user ran a tool from the GUI after it", () => {
+      const finished = [
+        interruptedTurn[0],
+        messageEntry("a2", assistantMessage("AAPL is at $189.42.")),
+      ];
+      expect(notices(finished, true)).toEqual([]);
+      expect(notices([...finished, interruptedTurn[1]], true)).toEqual([]);
+    });
+  });
+
   it("does not derive a user bubble when the cancelled marker has no text", () => {
     const events = sessionEntriesToChatEvents(
       [customEntry("cancel-2", "opencandle-run-cancelled", {})],

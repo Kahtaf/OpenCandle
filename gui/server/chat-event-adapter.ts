@@ -11,7 +11,11 @@ import {
 } from "../shared/chat-events.js";
 import { userMessageContent } from "../shared/live-chat-event-adapter.js";
 import { normalizeToolOutput } from "../shared/tool-output.js";
-import { RUN_STOPPED_CUSTOM_TYPE, userStoppedAssistantEntries } from "./run-stop-marker.js";
+import {
+  endsInUnfinishedTurn,
+  RUN_STOPPED_CUSTOM_TYPE,
+  userStoppedAssistantEntries,
+} from "./run-stop-marker.js";
 import { parseSessionEntries } from "./session-entries.js";
 
 export interface SessionEventOptions {
@@ -20,6 +24,8 @@ export interface SessionEventOptions {
   updatedAt?: string;
   startSeq?: number;
   markUnresolvedToolCalls?: boolean;
+  /** Nothing is running the session, so a last turn without an end was cut off. */
+  markInterruptedTurn?: boolean;
 }
 
 export function sessionEntriesToChatEvents(
@@ -142,15 +148,7 @@ export function sessionEntriesToChatEvents(
       lastEntryWasUserMessage = false;
       if (!turnHasTerminalNotice) {
         const prompt = stringField(customEntryData(entry), "prompt") || lastRetryPrompt;
-        events.push({
-          type: "custom.message",
-          sessionId: options.sessionId,
-          messageId: `stopped-${entry.id}`,
-          customType: "opencandle-run-cancelled",
-          content: [{ type: "text", text: "Run stopped before it finished." }],
-          details: { reason: "stopped", ...(prompt ? { prompt } : {}) },
-          seq: seq++,
-        });
+        events.push(unfinishedRunEvent(options.sessionId, entry.id, prompt, seq++));
         turnHasTerminalNotice = true;
       }
       continue;
@@ -348,7 +346,29 @@ export function sessionEntriesToChatEvents(
     }
   }
 
+  const lastEntryId = entries.at(-1)?.id;
+  if (options.markInterruptedTurn && lastEntryId && endsInUnfinishedTurn(entries)) {
+    events.push(unfinishedRunEvent(options.sessionId, lastEntryId, lastRetryPrompt, seq++));
+  }
+
   return events;
+}
+
+function unfinishedRunEvent(
+  sessionId: string,
+  entryId: string,
+  retryPrompt: string | null,
+  seq: number,
+): ChatEvent {
+  return {
+    type: "custom.message",
+    sessionId,
+    messageId: `stopped-${entryId}`,
+    customType: "opencandle-run-cancelled",
+    content: [{ type: "text", text: "Run stopped before it finished." }],
+    details: { reason: "stopped", ...(retryPrompt ? { prompt: retryPrompt } : {}) },
+    seq,
+  };
 }
 
 function supersededAssistantFailureIds(entries: SessionEntry[]): Set<string> {

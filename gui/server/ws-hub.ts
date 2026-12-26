@@ -284,7 +284,7 @@ export function createWsHub({
 
   function assertSavedStateWritable(): void {
     if (role !== "writer") throw new Error("Read-only follower mode");
-    if (preferenceMutationLockBlocked(getSessionManager)) {
+    if (isHeldByAnotherProcess(getSessionManager())) {
       throw new Error("OpenCandle is reconnecting to this session.");
     }
   }
@@ -421,6 +421,8 @@ export function createWsHub({
       events: sessionEntriesToChatEvents(entries, {
         sessionId,
         title: sessionManager.getSessionName(),
+        markInterruptedTurn:
+          !getActiveRunActionId(sessionId) && !isHeldByAnotherProcess(sessionManager),
       }),
     };
   }
@@ -433,10 +435,14 @@ export function createWsHub({
   function currentChatEvents(entries = getSessionManager().getEntries()): ChatEvent[] {
     const sessionManager = getSessionManager();
     const session = getSession();
+    const sessionId = sessionManager.getSessionId();
+    const idle = !(session.isStreaming || session.pendingMessageCount > 0);
     return sessionEntriesToChatEvents(entries, {
-      sessionId: sessionManager.getSessionId(),
+      sessionId,
       title: sessionManager.getSessionName(),
-      markUnresolvedToolCalls: !(session.isStreaming || session.pendingMessageCount > 0),
+      markUnresolvedToolCalls: idle,
+      markInterruptedTurn:
+        idle && !getActiveRunActionId(sessionId) && !isHeldByAnotherProcess(sessionManager),
     });
   }
 
@@ -470,14 +476,16 @@ export function createWsHub({
   };
 }
 
-// A stale hub role is not enough to authorize deleting durable prompt-context
-// data: the current session's live writer lock can belong to a TUI.
-export function preferenceMutationLockBlocked(getSessionManager: () => SessionManager): boolean {
+/**
+ * Whether another live process, such as a TUI, owns the session. A stale hub
+ * role is not enough to authorize deleting durable prompt-context data, nor to
+ * call a turn interrupted that the owner may still be running.
+ */
+export function isHeldByAnotherProcess(sessionManager: SessionManager): boolean {
   try {
-    return shouldBlockFailedCoordinatorAction(getSessionManager());
+    return shouldBlockFailedCoordinatorAction(sessionManager);
   } catch {
-    // Fail closed: an unresolvable session lock state is not permission to
-    // delete durable prompt-context data.
+    // Fail closed on an unresolvable lock state.
     return true;
   }
 }

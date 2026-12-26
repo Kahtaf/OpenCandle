@@ -66,7 +66,11 @@ import {
   createGuiRunRegistry,
   type GuiRunRegistry,
 } from "./run-cancellation.js";
-import { buildRunStoppedMarker, RUN_STOPPED_CUSTOM_TYPE } from "./run-stop-marker.js";
+import {
+  buildRunStoppedMarker,
+  endsInUnfinishedTurn,
+  RUN_STOPPED_CUSTOM_TYPE,
+} from "./run-stop-marker.js";
 import {
   promptAndSettle,
   type SessionActionsController,
@@ -87,7 +91,7 @@ import {
 } from "./writer-lock.js";
 import {
   broadcastModelSetupChange,
-  preferenceMutationLockBlocked,
+  isHeldByAnotherProcess,
   reenableProvider,
   type WsHub,
 } from "./ws-hub.js";
@@ -995,6 +999,14 @@ async function streamAcceptedSseChatRun({
   // token cancel above only reaches the extension input hook, which slash
   // commands such as `/analyze` never pass through.
   const cancelledDuringSetup = runHandle.cancelRequested;
+  // The transcript shows an interrupted turn as Stopped while it is the last
+  // one. Record that before another turn follows it.
+  if (endsInUnfinishedTurn(runSessionManager.getEntries())) {
+    runSessionManager.appendCustomEntry(
+      RUN_STOPPED_CUSTOM_TYPE,
+      buildRunStoppedMarker([], { actionId: "", prompt: "" }),
+    );
+  }
   const beforeEntries = runSessionManager.getEntries();
   const beforeCount = beforeEntries.length;
   const beforeIds = new Set(beforeEntries.map((entry) => entry.id));
@@ -1367,6 +1379,7 @@ export async function buildSessionBootstrapPayload(
 ): Promise<Record<string, unknown>> {
   const sessionId = sessionManager.getSessionId();
   const entries = sessionManager.getEntries();
+  const activeRunActionId = options.runRegistry?.activeActionId(sessionId);
   const bootstrap = await options.wsHub.buildBootstrapPayload();
   // The model and thinking level this session runs on, not the server's
   // current session's (issue #217). A failed preview still loads the chat,
@@ -1402,15 +1415,14 @@ export async function buildSessionBootstrapPayload(
     sessions: await listDisplaySessions(options.cwd, options.sessionDir),
     snapshot: {
       sessionId,
-      activeRun: options.runRegistry?.activeActionId(sessionId)
-        ? { actionId: options.runRegistry.activeActionId(sessionId) }
-        : null,
+      activeRun: activeRunActionId ? { actionId: activeRunActionId } : null,
       state: projectDashboard(entries, getSavedMarketStateSymbols()),
       ...(sessionModelUnavailable ? { sessionModelUnavailable } : { sessionModel }),
       entries,
       events: sessionEntriesToChatEvents(entries, {
         sessionId,
         title: sessionManager.getSessionName(),
+        markInterruptedTurn: !activeRunActionId && !isHeldByAnotherProcess(sessionManager),
       }),
     },
   };
@@ -1500,7 +1512,7 @@ function requireSessionActionFields(
  * not change out from under it. Answers 409 and returns true when refused.
  */
 function refusedSavedStateChange(res: ServerResponse, options: GuiHttpRouteOptions): boolean {
-  if (options.role === "writer" && !preferenceMutationLockBlocked(options.getSessionManager)) {
+  if (options.role === "writer" && !isHeldByAnotherProcess(options.getSessionManager())) {
     return false;
   }
   writeJson(res, { error: "OpenCandle is reconnecting to this session.", code: "syncing" }, 409);

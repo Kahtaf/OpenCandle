@@ -44,6 +44,35 @@ export function buildRunStoppedMarker(
   };
 }
 
+/** Entries that end a turn without an assistant reply. */
+const TURN_END_CUSTOM_TYPES: ReadonlySet<string> = new Set([
+  RUN_STOPPED_CUSTOM_TYPE,
+  "opencandle-run-cancelled",
+  "opencandle-model-run-failed",
+  "opencandle-model-setup",
+]);
+
+/**
+ * Whether the last user turn never reached a final reply, a Stop, or a failure
+ * notice. With no run in progress, the process running it died.
+ */
+export function endsInUnfinishedTurn(entries: readonly SessionEntry[]): boolean {
+  let unfinished = false;
+  for (const entry of entries) {
+    if (entry.type === "custom" || entry.type === "custom_message") {
+      if (TURN_END_CUSTOM_TYPES.has(entry.customType)) unfinished = false;
+      continue;
+    }
+    if (entry.type !== "message") continue;
+    const message = entry.message as Message;
+    if (message.role === "user") unfinished = true;
+    // A reply that calls tools is not the last one. That also leaves a tool
+    // the user ran from the GUI after a finished turn out of it.
+    else if (message.role === "assistant" && message.stopReason !== "toolUse") unfinished = false;
+  }
+  return unfinished;
+}
+
 /**
  * Assistant entry ids a recorded user Stop covers, mapped to the stopped
  * run's original prompt (for Retry). Only abort-shaped errors qualify.
