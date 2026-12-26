@@ -143,6 +143,7 @@ function stageOf(
   if (prompt.includes("Present the final portfolio draft")) return "synthesize";
   if (prompt.includes("usable market price evidence")) return "fetch_repair";
   if (prompt.includes("usable risk or correlation evidence")) return "risk_repair";
+  if (prompt.includes("no risk figures for")) return "risk_repair";
   if (prompt.includes("failed deterministic validation")) return "synthesize_repair";
   throw new Error(`unrecognized portfolio prompt: ${prompt.slice(0, 80)}`);
 }
@@ -357,6 +358,44 @@ describe("portfolio workflow absent-evidence guard", () => {
       promptsMatching(harness.sentPrompts, "usable risk or correlation evidence"),
     ).toHaveLength(0);
   });
+
+  it.each([
+    { repaired: true, notices: 0 },
+    { repaired: false, notices: 1 },
+  ])(
+    "risk-checks a holding swapped in during the risk step, or says once that it did not (repaired: $repaired)",
+    async ({ repaired, notices }) => {
+      const riskCall = (symbol: string): ToolScript => ({
+        tool: "analyze_risk",
+        args: { symbol },
+        details: { symbol, annualizedVolatility: 0.16, maxDrawdown: 0.25 },
+      });
+      const harness = startHarness((prompt) => {
+        switch (stageOf(prompt)) {
+          case "fetch":
+            return { tools: QUOTED_CANDIDATES, text: "Quoted candidates with real prices." };
+          case "risk":
+            return {
+              tools: ["VOO", "VXUS", "BND", "SHY", "TIP"].map(riskCall),
+              text: `BNDX replaces VTV.\n\n${VALID_TABLE}`,
+            };
+          case "risk_repair":
+            return { tools: repaired ? [riskCall("BNDX")] : [], text: VALID_TABLE };
+          default:
+            return { text: VALID_TABLE };
+        }
+      });
+
+      await harness.advance();
+      await harness.coord.waitForActiveWorkflow();
+
+      expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
+      expect(promptsMatching(harness.sentPrompts, "no risk figures for BNDX")).toHaveLength(1);
+      const sent = harness.pi.sendMessage.mock.calls.map(([message]) => JSON.stringify(message));
+      expect(sent).toHaveLength(notices);
+      for (const message of sent) expect(message).toContain("Risk check incomplete for BNDX");
+    },
+  );
 
   it("fails closed when fetch succeeds but risk evidence never arrives", async () => {
     const harness = startHarness((prompt) => {
@@ -652,6 +691,7 @@ describe("portfolio workflow absent-evidence guard", () => {
             return {
               tools: [
                 { tool: "analyze_risk", args: { symbol: "VOO" }, details: { volatility: 0.2 } },
+                { tool: "analyze_risk", args: { symbol: "BND" }, details: { volatility: 0.06 } },
                 {
                   tool: "get_crypto_history",
                   args: { id: "bitcoin", symbol: "BTC" },
@@ -937,7 +977,11 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
             return { tools: quotes, text: "Quoted SPY, QQQ, BND and AGG." };
           case "risk":
             return {
-              tools: [{ tool: "analyze_risk", details: { volatility: 0.15 } }],
+              tools: ["SPY", "QQQ", "BND", "AGG"].map((symbol) => ({
+                tool: "analyze_risk",
+                args: { symbol },
+                details: { volatility: 0.15 },
+              })),
               text: "Risk reviewed.",
             };
           case "synthesize_repair":

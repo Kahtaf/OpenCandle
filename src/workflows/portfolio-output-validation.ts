@@ -3,6 +3,7 @@ import { isPlainObject } from "../infra/untyped-values.js";
 import { type PortfolioUniverse, portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { StockBondSplit } from "../routing/types.js";
 import type { EvidenceRecord, ToolEvidenceOutcome } from "../runtime/evidence.js";
+import { EVIDENCE_GAP_NOTICE_TYPE } from "../runtime/evidence-gap-notice.js";
 import type { PromptOutputValidation, PromptValidationContext } from "../runtime/prompt-step.js";
 import type { RiskStats } from "../runtime/tool-evidence-utils.js";
 import type { AssetMix } from "../types/market.js";
@@ -105,6 +106,7 @@ export function validatePortfolioOutput(
   const cryptoDisclosure = cryptoRiskDisclosureError(rawText, rows, evidence, assetNames);
   if (cryptoDisclosure) errors.push(cryptoDisclosure);
   errors.push(...unsupportedPortfolioRiskFigures(rawText, rows, evidence, assetNames));
+  errors.push(...narrowRiskRanges(rawText, rows, evidence, assetNames).map(riskRangeError));
 
   const priced = pricedHoldings(evidence, assetNames);
   for (const row of rows) {
@@ -236,7 +238,10 @@ function stockBondSplitFits(split: StockBondSplit, positionCount: number, cap: n
  * itself or the positions and cap may not hold the split, and a table with a
  * plain notice serves the user better than no answer. The notice states the
  * shares the table holds, so it corrects an answer that still calls the
- * portfolio the requested split.
+ * portfolio the requested split. A crypto disclosure still missing and a risk
+ * range still leaving a holding out are reported the same way. This step makes
+ * no tool calls, so a final holding whose risk was never measured gets a
+ * notice, not a repair.
  */
 export function createPortfolioOutputValidation(
   constraints: PortfolioOutputConstraints,
@@ -247,10 +252,16 @@ export function createPortfolioOutputValidation(
     validate: (rawText, context) => validatePortfolioOutput(rawText, constraints, context),
     repairPrompt: (errors) => buildPortfolioRepairPrompt(errors, constraints, assetScope),
     unmetRequest(context, rawText) {
-      // Only a missed split and a missing crypto disclosure become notices;
-      // any other error left after the repair fails the run.
+      // Only a missed split, a missing crypto disclosure and a risk range that
+      // leaves a holding out become notices; any other error left after the
+      // repair fails the run.
       const withoutSplitErrors = validatePortfolioOutput(rawText, withoutSplit, context);
-      if (withoutSplitErrors.some((error) => !error.startsWith(CRYPTO_DISCLOSURE_ERROR)))
+      if (
+        withoutSplitErrors.some(
+          (error) =>
+            !error.startsWith(CRYPTO_DISCLOSURE_ERROR) && !error.startsWith(RISK_RANGE_ERROR),
+        )
+      )
         return undefined;
       const evidence = [...context.priorEvidence, ...context.currentEvidence];
       const assetNames = fetchedAssetNames(evidence);
@@ -274,7 +285,12 @@ export function createPortfolioOutputValidation(
       }
       const cryptoNotice = cryptoRiskNotice(rawText, rows, evidence, assetNames);
       if (cryptoNotice) notices.push(cryptoNotice);
+      notices.push(...narrowRiskRanges(rawText, rows, evidence, assetNames).map(riskRangeNotice));
       return notices.length > 0 ? notices.join(" ") : undefined;
+    },
+    notice(rawText, context) {
+      const riskGap = undisclosedRiskGap(rawText, context);
+      return riskGap ? { customType: EVIDENCE_GAP_NOTICE_TYPE, text: riskGap } : undefined;
     },
   };
 }
@@ -413,12 +429,7 @@ function missingCryptoDisclosure(
   evidence: EvidenceRecord[],
   assetNames: Map<string, string>,
 ): { share: number; facts: string[] } | undefined {
-  const coinHoldings = new Set<string | undefined>();
-  for (const { value } of evidence) {
-    if (!isPlainObject(value) || !CRYPTO_TOOLS.has(String(value.tool))) continue;
-    // fetchedAssetNames holds every name a crypto tool was called with.
-    for (const name of calledAssetNames(value.args)) coinHoldings.add(assetNames.get(name));
-  }
+  const coinHoldings = fetchedCoins(evidence, assetNames);
   const coinRows = rows.filter((row) => coinHoldings.has(row.holding));
   if (coinRows.length === 0) return undefined;
 
@@ -459,6 +470,20 @@ function missingCryptoDisclosure(
     share,
     facts: coinStats.map(({ row, stats: rowStats }) => coinRiskFact(row.symbol, rowStats)),
   };
+}
+
+/** Holdings a crypto tool was called for. */
+function fetchedCoins(
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): Set<string | undefined> {
+  const coins = new Set<string | undefined>();
+  for (const { value } of evidence) {
+    if (!isPlainObject(value) || !CRYPTO_TOOLS.has(String(value.tool))) continue;
+    // fetchedAssetNames holds every name a crypto tool was called with.
+    for (const name of calledAssetNames(value.args)) coins.add(assetNames.get(name));
+  }
+  return coins;
 }
 
 function coinRiskFact(symbol: string, stats: RiskStats): string {
@@ -558,6 +583,93 @@ function unsupportedPortfolioRiskFigures(
   return errors;
 }
 
+const RISK_RANGE_ERROR = "risk range leaves out a holding";
+
+/** The holding a figure is credited to: "31.06% (VWO)", "31.06% for VWO". */
+const FIGURE_CREDIT = "(?:\\s*\\([^)]*\\)|\\s+(?:for|in|at)\\s+[A-Z][A-Z0-9.-]*)?";
+const PERCENT_RANGE = new RegExp(
+  `(\\d{1,3}(?:\\.\\d+)?)\\s*%?${FIGURE_CREDIT}\\s*(to|through|and|[-–—])\\s*[-−~≈]?\\s*(\\d{1,3}(?:\\.\\d+)?)\\s*%${FIGURE_CREDIT}`,
+  "g",
+);
+const RANGE_TERM = /\b(?:(volatilit(?:y|ies))|drawdowns?)\b/gi;
+
+/** Words that narrow a statement to part of the portfolio. */
+const PORTFOLIO_PART =
+  /\b(?:equit(?:y|ies)|stocks?|bonds?|fixed[- ]income|treasur(?:y|ies)|cash|crypto\w*|coins?|gold|metals?|commodit(?:y|ies)|real estate|reits?|emerging|developed|international|foreign|domestic|growth|value|(?:small|mid|large)[- ]cap|core|defensive|sleeves?)\b/i;
+
+interface NarrowRiskRange {
+  kind: "volatility" | "drawdown";
+  stated: [number, number];
+  /** The lowest and highest figure of this kind over the table's holdings. */
+  measured: [number, number];
+  leftOut: { symbol: string; figure: number }[];
+}
+
+/**
+ * Volatility and drawdown ranges stated for the whole table that do not reach
+ * every holding's measured figure. Only a range between two figures of that
+ * kind the risk tools returned counts, so a scenario or a threshold is never
+ * read as one; nor is a range whose clause names the holdings or the part of
+ * the portfolio it covers.
+ */
+function narrowRiskRanges(
+  rawText: string,
+  rows: AllocationRow[],
+  evidence: EvidenceRecord[],
+  assetNames: Map<string, string>,
+): NarrowRiskRange[] {
+  const statsByHolding = riskStatsByHolding(evidence, assetNames);
+  const rowLines = new Set(rows.map((row) => row.line));
+  const names = [...assetNames.keys(), ...rows.map((row) => row.symbol)];
+  const clauses = rawText
+    .split("\n")
+    .filter((_line, index) => !rowLines.has(index))
+    .flatMap((line) => cleanMarkdown(line).split(/;|\.\s|,\s+(?:while|whereas|but)\b/));
+  return clauses.flatMap((clause) => {
+    const subject = clause.replace(PERCENT_RANGE, " ");
+    if (PORTFOLIO_PART.test(subject) || names.some((name) => namesWord(subject, name))) return [];
+    const terms = [...clause.matchAll(RANGE_TERM)];
+    return [...clause.matchAll(PERCENT_RANGE)].flatMap((range) => {
+      const before = clause.slice(0, range.index);
+      if (range[2] === "and" && !/\bbetween\b[^%]*$/i.test(before)) return [];
+      if (THRESHOLD_LEAD.test(before)) return [];
+      const term = terms.filter((match) => match.index < range.index).at(-1) ?? terms[0];
+      if (!term) return [];
+      const kind = term[1] ? "volatility" : "drawdown";
+      const stated: [number, number] = [Number(range[1]), Number(range[3])];
+      const known = [...statsByHolding.values()].flatMap((stats) => riskFigures(stats, [kind]));
+      if (!stated.every((end) => known.some((figure) => near(figure, end)))) return [];
+      const held = rows.flatMap(({ symbol, holding }) => {
+        const stats = statsByHolding.get(holding);
+        return stats ? riskFigures(stats, [kind]).map((figure) => ({ symbol, figure })) : [];
+      });
+      const [low, high] = [Math.min(...stated), Math.max(...stated)];
+      const leftOut = held.filter(
+        ({ figure }) => figure < low - FIGURE_TOLERANCE_PCT || figure > high + FIGURE_TOLERANCE_PCT,
+      );
+      if (leftOut.length === 0) return [];
+      const figures = held.map(({ figure }) => figure);
+      return [{ kind, stated, measured: [Math.min(...figures), Math.max(...figures)], leftOut }];
+    });
+  });
+}
+
+function formatRange([from, to]: [number, number]): string {
+  return `${formatNumber(from)}% to ${formatNumber(to)}%`;
+}
+
+function formatLeftOut({ leftOut }: NarrowRiskRange): string {
+  return leftOut.map(({ symbol, figure }) => `${symbol} ${formatNumber(figure)}%`).join(", ");
+}
+
+function riskRangeError(range: NarrowRiskRange): string {
+  return `${RISK_RANGE_ERROR}: the ${range.kind} range ${formatRange(range.stated)} does not include ${formatLeftOut(range)}; state the range over every measured holding in the table (${formatRange(range.measured)}), or name the holdings it covers`;
+}
+
+function riskRangeNotice(range: NarrowRiskRange): string {
+  return `The ${range.kind} range of ${formatRange(range.stated)} stated above leaves out ${formatLeftOut(range)}. Over the holdings in the table that the risk tools measured, ${range.kind} runs from ${formatRange(range.measured)}.`;
+}
+
 /** Whether `line` contains `word` with no letter or digit on either side. */
 function namesWord(line: string, word: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(word)}(?:$|[^a-z0-9])`, "i").test(line);
@@ -642,7 +754,9 @@ const RISK_EVIDENCE_ERROR =
  * evidence the step fails and the run fails closed. The one exception is a
  * risk-provider outage: when each asset class still lacking risk evidence had
  * its risk tools return unavailable, the step completes with a disclosed
- * evidence gap for those classes instead.
+ * evidence gap for those classes instead. A draft holding without risk figures
+ * of its own, such as a replacement picked after the risk calls, also uses the
+ * repair, and is disclosed when the retry still does not measure it.
  */
 export function createPortfolioEvidenceValidation(
   options: PortfolioEvidenceValidationOptions,
@@ -665,21 +779,90 @@ export function createPortfolioEvidenceValidation(
 
   const classes = riskEvidenceClasses(options.assetScope);
   return {
-    validate(_rawText: string, context?: PromptValidationContext): string[] {
-      return riskEvidenceReview(classes, context).shortfalls.map(({ assetClass }) =>
+    validate(rawText: string, context?: PromptValidationContext): string[] {
+      const errors = riskEvidenceReview(classes, context).shortfalls.map(({ assetClass }) =>
         classes.length > 1
           ? `${RISK_EVIDENCE_ERROR} for the ${ASSET_CLASS_RISK[assetClass].positions}`
           : RISK_EVIDENCE_ERROR,
       );
+      // The draft may hold a replacement picked after the risk calls were made.
+      const unchecked = uncheckedHoldings(rawText, context);
+      if (errors.length === 0 && unchecked.length > 0) {
+        errors.push(
+          `risk_review has no risk figures for ${unchecked.map(({ symbol }) => symbol).join(", ")}, which the draft allocation holds`,
+        );
+      }
+      return errors;
     },
     repairPrompt,
-    evidenceGap(context: PromptValidationContext): string | undefined {
+    evidenceGap(context: PromptValidationContext, rawText: string): string | undefined {
       const { required, shortfalls } = riskEvidenceReview(classes, context);
-      if (shortfalls.length === 0 || shortfalls.some(({ outage }) => !outage)) return undefined;
+      if (shortfalls.some(({ outage }) => !outage)) return undefined;
       if (shortfalls.length === required.length) return RISK_EVIDENCE_GAP_DISCLOSURE;
-      return shortfalls.map(({ assetClass }) => assetClassRiskGap(assetClass)).join(" ");
+      const classGaps = shortfalls.map(({ assetClass }) => assetClassRiskGap(assetClass));
+      const riskGap = undisclosedRiskGap(rawText, { ...context, evidenceGaps: classGaps });
+      const gaps = [...classGaps, ...(riskGap ? [riskGap] : [])];
+      return gaps.length > 0 ? gaps.join(" ") : undefined;
     },
   };
+}
+
+/** Tools whose successful result holds one asset's own volatility or drawdown. */
+const HOLDING_RISK_TOOLS = new Set(["analyze_risk", "get_crypto_history"]);
+
+interface UncheckedHolding {
+  symbol: string;
+  holding: string;
+  assetClass: RiskAssetClass;
+}
+
+/** The allocation table's holdings no risk tool returned figures for, in any step. */
+function uncheckedHoldings(rawText: string, context?: PromptValidationContext): UncheckedHolding[] {
+  const evidence = [...(context?.priorEvidence ?? []), ...(context?.currentEvidence ?? [])];
+  const assetNames = fetchedAssetNames(evidence);
+  const checked = new Set<string>();
+  for (const { value } of evidence) {
+    if (!isPlainObject(value) || value.outcome !== "ok") continue;
+    if (!HOLDING_RISK_TOOLS.has(String(value.tool))) continue;
+    for (const name of calledAssetNames(value.args)) checked.add(assetNames.get(name) ?? name);
+  }
+  const coins = fetchedCoins(evidence, assetNames);
+  const unchecked = new Map<string, UncheckedHolding>();
+  for (const { symbol, holding, percent } of extractAllocationRows(rawText, assetNames)) {
+    // A cash line has no price series to measure.
+    const isCash = /^(?:cash|usd)$/.test(holding) && !assetNames.has(holding);
+    if (percent === 0 || isCash || checked.has(holding)) continue;
+    unchecked.set(holding, {
+      symbol,
+      holding,
+      assetClass: coins.has(holding) ? "crypto" : "stock",
+    });
+  }
+  return [...unchecked.values()];
+}
+
+/** The disclosure for unchecked holdings that no gap in the context already covers. */
+function undisclosedRiskGap(rawText: string, context: PromptValidationContext): string | undefined {
+  const gaps = context.evidenceGaps ?? [];
+  const disclosed = (text: string) => gaps.some((gap) => gap.includes(text));
+  if (disclosed(RISK_EVIDENCE_GAP_DISCLOSURE)) return undefined;
+  const named = new Set(
+    gaps.flatMap((gap) =>
+      [...gap.matchAll(/Risk check incomplete for ([^:]+):/g)].flatMap(([, list]) =>
+        list.split(", ").map(holdingName),
+      ),
+    ),
+  );
+  const symbols = uncheckedHoldings(rawText, context)
+    .filter(
+      ({ symbol, assetClass }) =>
+        !named.has(holdingName(symbol)) && !disclosed(assetClassRiskGap(assetClass)),
+    )
+    .map(({ symbol }) => symbol);
+  if (symbols.length === 0) return undefined;
+  const [subject, object] =
+    symbols.length === 1 ? ["this holding", "it"] : ["these holdings", "them"];
+  return `Risk check incomplete for ${symbols.join(", ")}: no risk tool returned figures for ${subject}, so volatility and drawdown were not checked for ${object} in this portfolio draft. Treat ${object} as unverified and review the risk before investing.`;
 }
 
 const RISK_EVIDENCE_GAP_DISCLOSURE =
@@ -826,31 +1009,39 @@ function calledAssetNames(args: unknown): string[] {
 }
 
 /**
- * The answer's allocation rows: a holding followed by a percent. Once a table
- * heads that percent as an allocation, a table heading it as anything else
- * (volatility, drawdown) holds none.
+ * The answer's allocation rows: a holding with a percent in the column headed
+ * as an allocation, or next to it when no column is. Once a table heads an
+ * allocation, a table heading none (volatility, drawdown) holds none.
  */
 function extractAllocationRows(rawText: string, assetNames: Map<string, string>): AllocationRow[] {
   const rows: Array<AllocationRow & { percentHeader: string | undefined }> = [];
   let previousCells: string[] = [];
   let percentHeader: string | undefined;
+  let percentColumn = 1;
   let priceColumns: number[] = [];
   for (const [lineIndex, line] of rawText.split("\n").entries()) {
     const cells = tableCells(line);
     if (cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell))) {
       // A markdown separator row: the line above it is this table's header.
-      percentHeader = previousCells[1];
+      const allocationColumn = previousCells.findIndex(
+        (name, index) => index > 0 && ALLOCATION_COLUMN.test(name),
+      );
+      percentColumn = allocationColumn > 0 ? allocationColumn : 1;
+      percentHeader = previousCells[percentColumn];
       priceColumns = previousCells.flatMap((name, index) =>
         PRICE_COLUMN.test(name) ? [index] : [],
       );
     } else if (cells.length === 0) {
       percentHeader = undefined;
+      percentColumn = 1;
       priceColumns = [];
     }
     previousCells = cells;
     if (cells.length < 2) continue;
     const symbol = cleanSymbolCell(cells[0], assetNames);
-    const percentMatch = cleanMarkdown(cells[1]).match(/^(\d{1,3}(?:\.\d+)?)\s*%$/);
+    const percentMatch = cleanMarkdown(cells[percentColumn] ?? "").match(
+      /^(\d{1,3}(?:\.\d+)?)\s*%$/,
+    );
     if (!symbol || !percentMatch) continue;
     const holding = assetNames.get(holdingName(symbol)) ?? holdingName(symbol);
     rows.push({

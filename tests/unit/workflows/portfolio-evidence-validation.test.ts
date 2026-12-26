@@ -255,7 +255,7 @@ describe("createPortfolioEvidenceValidation", () => {
       expect(mixedRisk.validate("Risk reviewed.", step)).toEqual([
         expect.stringMatching(/no usable risk or correlation evidence.*cryptocurrency positions/i),
       ]);
-      const gap = mixedRisk.evidenceGap?.(step);
+      const gap = mixedRisk.evidenceGap?.(step, "Risk reviewed.");
       expect(gap).toMatch(/^Risk check incomplete for the cryptocurrency positions/);
       expect(gap).not.toMatch(/stock/i);
     });
@@ -264,7 +264,7 @@ describe("createPortfolioEvidenceValidation", () => {
       const step = context(stockRisk, fetched);
 
       expect(mixedRisk.validate("Risk reviewed.", step)).toHaveLength(1);
-      expect(mixedRisk.evidenceGap?.(step)).toBeUndefined();
+      expect(mixedRisk.evidenceGap?.(step, "Risk reviewed.")).toBeUndefined();
     });
 
     it("passes when both the stocks and the coins have risk evidence", () => {
@@ -284,13 +284,65 @@ describe("createPortfolioEvidenceValidation", () => {
       );
 
       expect(mixedRisk.validate("Risk reviewed.", step)).toHaveLength(2);
-      expect(mixedRisk.evidenceGap?.(step)).toBe(WHOLE_PORTFOLIO_RISK_GAP);
+      expect(mixedRisk.evidenceGap?.(step, "Risk reviewed.")).toBe(WHOLE_PORTFOLIO_RISK_GAP);
     });
 
     it("requires only the asset classes the run fetched", () => {
       const stocksOnlyRun = context(stockRisk, fetched.slice(0, 2));
 
       expect(mixedRisk.validate("Risk reviewed.", stocksOnlyRun)).toEqual([]);
+    });
+  });
+
+  describe("a holding the draft adds after the risk calls", () => {
+    const riskReview = createPortfolioEvidenceValidation({
+      step: "risk_review",
+      assetScope: "diversified_etf_building_blocks",
+    });
+    const risk = (symbol: string, outcome: ToolEvidenceOutcome = "ok") =>
+      toolEvidence("analyze_risk", outcome, { args: JSON.stringify({ symbol, period: "5y" }) });
+    const quote = (symbol: string) =>
+      toolEvidence("get_stock_quote", "ok", { args: JSON.stringify({ symbol }) });
+    // The shape the risk step really writes: the allocation is the third column.
+    const draft = `VNQ is replaced by **DBC**.
+
+| Symbol | Asset Class / Role | Allocation % | Dollar Amount |
+| :--- | :--- | :---: | :---: |
+| **VOO** | Core Equity | 50% | $25,000 |
+| **GLD** | Gold | 30% | $15,000 |
+| **DBC** | Commodities | 20% | $10,000 |
+| **Total** | | **100%** | **$50,000** |`;
+    const quotes = ["VOO", "GLD", "VNQ"].map(quote);
+
+    it("asks for the risk figures of the replacement and accepts them", () => {
+      const step = context([risk("VOO"), risk("GLD"), risk("VNQ"), quote("DBC")], quotes);
+
+      const errors = riskReview.validate(draft, step);
+      expect(errors).toEqual([expect.stringMatching(/no risk figures for DBC\b/)]);
+      expect(riskReview.repairPrompt(errors, step)).toContain("Call analyze_risk");
+      expect(
+        riskReview.validate(
+          draft,
+          context([...step.currentEvidence, risk("DBC")], step.priorEvidence),
+        ),
+      ).toEqual([]);
+    });
+
+    it.each<[string, EvidenceRecord[]]>([
+      ["was never requested", []],
+      ["was unavailable", [risk("DBC", "unavailable")]],
+    ])("discloses the holding when its risk still %s", (_case, extra) => {
+      const step = context([risk("VOO"), risk("GLD"), quote("DBC"), ...extra], quotes);
+
+      const gap = riskReview.evidenceGap?.(step, draft);
+      expect(gap).toMatch(/^Risk check incomplete for DBC:/);
+      expect(gap).not.toMatch(/VOO|GLD|VNQ/);
+    });
+
+    it("counts a correlation as a check of no single holding", () => {
+      expect(
+        riskReview.validate(draft, context([toolEvidence("analyze_correlation", "ok")], quotes)),
+      ).toEqual([expect.stringMatching(/no risk figures for VOO, GLD, DBC\b/)]);
     });
   });
 

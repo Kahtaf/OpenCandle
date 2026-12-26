@@ -1059,3 +1059,94 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
     ).toBeUndefined();
   });
 });
+
+describe("risk the final table leaves unchecked or misstates", () => {
+  const constraints = { positionCount: 4, maxSinglePositionPct: 40 };
+  const risk = (symbol: string, volatility: number, drawdown: number) => ({
+    tool: "analyze_risk",
+    args: { symbol, period: "5y" },
+    details: { symbol, annualizedVolatility: volatility, maxDrawdown: drawdown },
+  });
+  const run = (extra: Array<{ tool: string; args: unknown; details: unknown }> = []) => ({
+    stepType: "synthesize",
+    currentEvidence: [],
+    priorEvidence: fetchedEvidence([
+      ...["VOO", "VWO", "SGOV", "TIP", "GLD"].map((symbol) => ({
+        tool: "get_stock_quote",
+        args: { symbol },
+        details: { symbol, price: 100 },
+      })),
+      risk("VOO", 0.1732, 0.2541),
+      risk("VWO", 0.1816, 0.3106),
+      risk("SGOV", 0.0114, 0.0068),
+      risk("TIP", 0.0631, 0.1433),
+      ...extra,
+    ]),
+  });
+  const gldRisk = risk("GLD", 0.1961, 0.3489);
+  const answer = (summary: string) => `Bottom line: a balanced mix.
+
+| Symbol | Alloc | Role |
+|---|---|---|
+| VOO | 40% | Core Equity |
+| SGOV | 30% | Cash Stability |
+| GLD | 20% | Inflation Ballast |
+| VWO | 10% | Emerging Mkts |
+
+**Risk Summary:**
+- ${summary}`;
+  const validation = createPortfolioOutputValidation(
+    constraints,
+    "diversified_etf_building_blocks",
+  );
+
+  it.each([
+    [
+      "Underlying max drawdowns range from 0.68% (SGOV) to 31.06% (VWO); correlation is low.",
+      "drawdown",
+      "GLD 34.89%",
+    ],
+    [
+      "Drawdowns reach 31.06% (VWO); volatilities span 1.14% to 18.16%.",
+      "volatility",
+      "GLD 19.61%",
+    ],
+    ["Historical 5y drawdowns span 25.4% (VOO) to 34.9% (GLD).", "drawdown", "SGOV 0.68%"],
+  ])("sends back a range that leaves a holding out: %s", (summary, kind, left) => {
+    const errors = validation.validate(answer(summary), run([gldRisk]));
+
+    expect(errors).toEqual([expect.stringContaining(`${kind} range`)]);
+    expect(errors[0]).toContain(left);
+  });
+
+  it.each([
+    "Underlying max drawdowns range from 0.68% (SGOV) to 34.89% (GLD).",
+    "The horizon absorbs equity volatility (VOO/VWO drawdowns ~25-31%).",
+    "Equity drawdowns ranged from 25.41% to 31.06% for VOO and VWO.",
+    "GLD fell most; revisit if VOO drawdowns exceed 25-31%.",
+    "VOO volatility 17.32%, max drawdown 25.41%; GLD volatility 19.61%, max drawdown 34.89%.",
+  ])("accepts a full range, or one stated for named holdings: %s", (summary) => {
+    expect(validation.validate(answer(summary), run([gldRisk]))).toEqual([]);
+  });
+
+  it("completes with the measured range when the repair keeps the wrong one", () => {
+    const text = answer("Max drawdowns range from 0.68% (SGOV) to 31.06% (VWO).");
+
+    expect(validation.unmetRequest?.(run([gldRisk]), text)).toMatch(
+      /drawdown range of 0\.68% to 31\.06%.*leaves out GLD 34\.89%.*0\.68% to 34\.89%/,
+    );
+  });
+
+  it("owes a notice for a final holding no risk tool measured, unless a gap already names it", () => {
+    const text = answer("Low correlation.");
+
+    expect(validation.validate(text, run())).toEqual([]);
+    const notice = validation.notice?.(text, run());
+    expect(notice?.text).toMatch(/^Risk check incomplete for GLD:/);
+    expect(notice?.text).not.toMatch(/VOO|VWO|SGOV|TIP/);
+    expect(validation.notice?.(text, run([gldRisk]))).toBeUndefined();
+    expect(
+      validation.notice?.(text, { ...run(), evidenceGaps: [notice?.text ?? ""] }),
+    ).toBeUndefined();
+  });
+});
