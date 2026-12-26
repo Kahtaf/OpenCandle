@@ -155,7 +155,59 @@ describe.skipIf(process.platform !== "linux").concurrent("terminal app", () => {
     await app.say("/quit");
     expect(await app.ended()).toBe(0);
   });
+
+  it("shares the browser's chat, printing each message once, and ends when the GUI server dies", async (context) => {
+    const home = await openHome(context, { connected: true });
+    const gui = await home.startGui();
+    const browser = await openBrowserSession(gui.baseUrl);
+    await browser.say("first question");
+
+    const terminal = home.start();
+    await terminal.sees(ATTACHED);
+    await terminal.say("terminal question");
+    await terminal.sees("Reply(terminal question)");
+    await browser.say("browser question");
+    await terminal.sees("Reply(browser question)");
+    expect(questionsOnOneThread(home.entries(home.chats()[0]))).toEqual([
+      "first question",
+      "terminal question",
+      "browser question",
+    ]);
+
+    gui.child.kill("SIGKILL");
+    await terminal.say("lost question");
+    await terminal.sees("Lost the connection to the active OpenCandle window");
+    expect(await terminal.ended()).toBe(1);
+    for (const question of ["terminal", "browser"]) {
+      expect(terminal.screen().split(`Reply(${question}question)`)).toHaveLength(2);
+    }
+  });
 });
+
+/** Talks to the GUI server as its page does, on the chat the page opens with. */
+async function openBrowserSession(baseUrl: string) {
+  const page = await fetch(baseUrl);
+  const headers = {
+    cookie: page.headers.get("set-cookie")?.split(";")[0] ?? "",
+    "content-type": "application/json",
+  };
+  const bootstrap = await fetch(`${baseUrl}/api/bootstrap`, { headers });
+  const { sessionId } = (await bootstrap.json()) as { sessionId: string };
+  let sent = 0;
+  return {
+    async say(prompt: string) {
+      const body = JSON.stringify({ sessionId, actionId: `browser-${++sent}`, prompt });
+      const url = `${baseUrl}/api/sessions/${sessionId}/runs`;
+      let response = await fetch(url, { method: "POST", headers, body });
+      // The page also waits for the run before this one to be released.
+      for (let tries = 0; response.status === 409 && tries < 50; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        response = await fetch(url, { method: "POST", headers, body });
+      }
+      expect(await response.text()).toContain("run.completed");
+    },
+  };
+}
 
 async function openHome(
   { onTestFinished }: TestContext,

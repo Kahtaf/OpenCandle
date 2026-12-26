@@ -38,12 +38,16 @@ export async function allocatePort(): Promise<number> {
 }
 
 export async function startGuiServer(options: StartGuiServerOptions): Promise<GuiServerProcess> {
-  const child = spawn(process.execPath, ["--import", "tsx", options.bootstrapPath], {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true,
-  });
+  const child = spawn(
+    process.execPath,
+    ["--import", import.meta.resolve("tsx"), options.bootstrapPath],
+    {
+      cwd: options.cwd,
+      env: options.env,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    },
+  );
   let log = "";
   child.stdout?.on("data", (chunk: Buffer) => {
     log += chunk.toString();

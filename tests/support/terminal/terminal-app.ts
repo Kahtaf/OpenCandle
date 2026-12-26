@@ -11,6 +11,7 @@ import {
   startDeterministicModelServer,
 } from "../../helpers/deterministic-model-server.js";
 import { blankedCredentialEnv } from "../credential-env.js";
+import { allocatePort, type GuiServerProcess, startGuiServer } from "../gui-journey/gui-process.js";
 
 /**
  * Drives the real terminal app (`src/cli.ts`) in a pseudo-terminal against a
@@ -54,6 +55,8 @@ export interface SessionEntry {
 export interface TerminalHome {
   modelServer: DeterministicModelServer;
   start(): TerminalApp;
+  /** Starts the real GUI server on the same home and work folder. */
+  startGui(): Promise<GuiServerProcess>;
   /** Saved chats, oldest first. */
   chats(): string[];
   entries(chat: string): SessionEntry[];
@@ -111,6 +114,20 @@ export async function startTerminalHome(
 
   const running = new Map<ChildProcessWithoutNullStreams, TerminalApp>();
   let started = 0;
+  let gui: GuiServerProcess | undefined;
+  const env = {
+    PATH: process.env.PATH,
+    SHELL: "/bin/sh",
+    TERM: "xterm-256color",
+    LANG: "C.UTF-8",
+    ...blankedCredentialEnv(),
+    HOME: join(root, "home"),
+    OPENCANDLE_HOME: join(root, "opencandle"),
+    PI_CODING_AGENT_DIR: agentDir,
+    PI_OFFLINE: "1",
+    PI_SKIP_VERSION_CHECK: "1",
+    OPENCANDLE_MODEL_KEY_PROBE_BASE_URL: keyProbe.url,
+  };
   const sessionsDir = join(agentDir, "sessions");
   const files = () =>
     readdirSync(sessionsDir, { recursive: true, encoding: "utf8" })
@@ -128,27 +145,27 @@ export async function startTerminalHome(
           `stty cols 150 rows 50 && echo $$ > '${pidFile}' && exec '${process.execPath}' --import '${import.meta.resolve("tsx")}' '${join(REPO_ROOT, "src/cli.ts")}'`,
           "/dev/null",
         ],
-        {
-          cwd: work,
-          env: {
-            PATH: process.env.PATH,
-            SHELL: "/bin/sh",
-            TERM: "xterm-256color",
-            LANG: "C.UTF-8",
-            ...blankedCredentialEnv(),
-            HOME: join(root, "home"),
-            OPENCANDLE_HOME: join(root, "opencandle"),
-            PI_CODING_AGENT_DIR: agentDir,
-            PI_OFFLINE: "1",
-            PI_SKIP_VERSION_CHECK: "1",
-            OPENCANDLE_MODEL_KEY_PROBE_BASE_URL: keyProbe.url,
-          },
-        },
+        { cwd: work, env },
       );
       const app = terminalApp(child, pidFile);
       running.set(child, app);
       child.once("exit", () => running.delete(child));
       return app;
+    },
+    async startGui() {
+      const port = await allocatePort();
+      gui = await startGuiServer({
+        cwd: work,
+        bootstrapPath: join(REPO_ROOT, "gui/server/server.ts"),
+        port,
+        env: {
+          ...env,
+          OPENCANDLE_GUI_HOST: "127.0.0.1",
+          OPENCANDLE_GUI_PORT: String(port),
+          OPENCANDLE_AUTOMATION_HEARTBEAT_MS: "3600000",
+        },
+      });
+      return gui;
     },
     chats: () => files().filter((file) => file.endsWith(".jsonl")),
     entries: (chat) =>
@@ -171,6 +188,7 @@ export async function startTerminalHome(
           await exited;
         }),
       );
+      await gui?.stop();
       keyProbe.server.close();
       await modelServer.stop();
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
