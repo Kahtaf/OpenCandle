@@ -15,7 +15,6 @@ import {
   COMPETITIVE_STATE_FIXTURE,
   competitivePreflightTimeoutMs,
   competitiveReportAnalysisPath,
-  extractUsableAnswerFromCliFailure,
   FROZEN_COMPETITIVE_PANEL,
   findCachedCompetitorAnswer,
   findCachedPromptMetadata,
@@ -119,6 +118,12 @@ describe("competitive finance benchmarking", () => {
         evaluationFocus: "clarity and correctness",
       },
     ]);
+  });
+
+  it("rejects a generated prompt without text", () => {
+    expect(() => parseGeneratedPrompts('[{"id":"x","complexity":"simple"}]')).toThrow(
+      /no prompt text/,
+    );
   });
 
   it("gives generic agents the same saved-state facts for fairness", () => {
@@ -273,6 +278,21 @@ describe("competitive finance benchmarking", () => {
     expect(() => parseComparisonJudgment(raw("gemini"), { allowedWinners })).toThrow(/winner/i);
   });
 
+  it("rejects a judgment without a numeric score for every contestant", () => {
+    const raw = (openCandleScore: unknown, competitorScores: unknown) =>
+      JSON.stringify({ winner: "opencandle", openCandleScore, competitorScores });
+    const allowedWinners = ["opencandle", "claude", "tie"];
+
+    for (const [own, others] of [
+      ["8", { claude: 7 }],
+      [undefined, { claude: 7 }],
+      [8, { claude: "7" }],
+      [8, {}],
+    ]) {
+      expect(() => parseComparisonJudgment(raw(own, others), { allowedWinners })).toThrow(/score/i);
+    }
+  });
+
   it("repairs common missing-comma JSON from comparison judgments", () => {
     const judgment = parseComparisonJudgment(`{
       "winner": "opencandle",
@@ -383,24 +403,6 @@ describe("competitive finance benchmarking", () => {
 
     expect(judgment.winner).toBe("opencandle");
     expect(judgment.openCandleImprovementIdeas).toEqual(["lead with the recommendation"]);
-  });
-
-  it("extracts usable agent text from non-zero CLI failures", () => {
-    const answer = extractUsableAnswerFromCliFailure(
-      "/repo/node_modules/.bin/acpx --cwd /tmp/oc failed: As of May 17, 2026, here is the analysis.\n\nDetails follow.",
-    );
-
-    expect(answer).toBe("As of May 17, 2026, here is the analysis.\n\nDetails follow.");
-  });
-
-  it("does not treat infrastructure failures as usable agent answers", () => {
-    expect(extractUsableAnswerFromCliFailure("failed: Internal error: bad auth")).toBeNull();
-    expect(
-      extractUsableAnswerFromCliFailure("failed: Gemini CLI ACP startup timed out"),
-    ).toBeNull();
-    expect(
-      extractUsableAnswerFromCliFailure("failed: Error handling request { denied: true }"),
-    ).toBeNull();
   });
 
   it("prefers stdout answers over stderr diagnostics on CLI failures", () => {
@@ -846,6 +848,21 @@ describe("competitive finance benchmarking", () => {
     ).toBe(largeContext);
   });
 
+  it("never swaps a requested provider for another one", () => {
+    const google = { provider: "google", id: "gemini-2.5-flash", contextWindow: 1_000_000 };
+    const openai = { provider: "openai", id: "gpt-4", contextWindow: 8192 };
+    const select = (provider: string) =>
+      selectDefaultCompetitiveModel({
+        googleAuthConfigured: true,
+        googleModel: google,
+        available: [google, openai],
+        requested: { provider },
+      });
+
+    expect(select("openai")).toBe(openai);
+    expect(select("anthropic")).toBeUndefined();
+  });
+
   it("lets the env override the Codex model id", () => {
     expect(
       selectCompetitiveCodexModel({
@@ -870,12 +887,8 @@ describe("competitive finance benchmarking", () => {
       provider: "google",
       model: "gemini-3-flash",
     });
+    // Nothing reads GOOGLE_API_KEY for auth, so it cannot select API mode.
     expect(selectCompetitiveGeminiBaseline({ GOOGLE_API_KEY: "key" })).toEqual({
-      mode: "api",
-      provider: "google",
-      model: "gemini-2.5-flash",
-    });
-    expect(selectCompetitiveGeminiBaseline({})).toEqual({
       mode: "acpx",
       provider: "acpx/gemini",
       model: "subscription",

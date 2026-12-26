@@ -593,11 +593,23 @@ export function parseComparisonJudgment(
     }
     winner = options.allowedWinners[allowed.indexOf(winner)];
   }
+  const { openCandleScore } = value;
+  const competitorScores = numberRecord(value.competitorScores);
+  const scoredIds =
+    options?.allowedWinners?.filter((id) => id !== "opencandle" && id !== "tie") ??
+    Object.keys(isRecord(value.competitorScores) ? value.competitorScores : {});
+  const unscored = scoredIds.filter((id) => !Object.hasOwn(competitorScores, id));
+  if (typeof openCandleScore !== "number" || !Number.isFinite(openCandleScore)) {
+    unscored.unshift("opencandle");
+  }
+  if (unscored.length > 0 || typeof openCandleScore !== "number") {
+    throw new Error(`Comparison judgment has no numeric score for: ${unscored.join(", ")}`);
+  }
 
   return {
     winner,
-    openCandleScore: numberValue(value.openCandleScore),
-    competitorScores: numberRecord(value.competitorScores),
+    openCandleScore,
+    competitorScores,
     reason: stringValue(value.reason),
     openCandleDidBetter: stringArray(value.openCandleDidBetter),
     competitorsDidBetter: stringArrayRecord(value.competitorsDidBetter),
@@ -982,25 +994,6 @@ export function fixedPromptFromEnv(
   };
 }
 
-export function extractUsableAnswerFromCliFailure(message: string): string | null {
-  const match = /\bfailed:\s*/i.exec(message);
-  const candidate = (match ? message.slice(match.index + match[0].length) : message).trim();
-  if (!candidate) return null;
-  if (
-    /^(Internal error|Error handling request|Gemini CLI ACP startup timed out|exit status)\b/i.test(
-      candidate,
-    )
-  ) {
-    return null;
-  }
-  if (
-    /Failed to authenticate|Invalid authentication credentials|Permission denied/i.test(candidate)
-  ) {
-    return null;
-  }
-  return candidate;
-}
-
 export function selectCliFailureMessage(options: {
   stdout: string;
   stderr: string;
@@ -1111,11 +1104,16 @@ export function selectDefaultCompetitiveModel<T extends CompetitiveModelCandidat
   googleAuthConfigured: boolean;
   googleModel: T;
   available: T[];
+  requested?: { provider?: string; model?: string };
 }): T | undefined {
-  if (options.googleAuthConfigured) return options.googleModel;
+  const { provider, model: modelId } = options.requested ?? {};
+  if (!provider && !modelId && options.googleAuthConfigured) return options.googleModel;
+  const candidates = options.available.filter(
+    (model) => (!provider || model.provider === provider) && (!modelId || model.id === modelId),
+  );
   return (
-    options.available.find((model) => (model.contextWindow ?? 0) >= PREFERRED_CONTEXT_WINDOW) ??
-    options.available[0]
+    candidates.find((model) => (model.contextWindow ?? 0) >= PREFERRED_CONTEXT_WINDOW) ??
+    candidates[0]
   );
 }
 
@@ -1141,11 +1139,7 @@ export function selectCompetitiveGeminiBaseline(env: Record<string, string | und
     return { mode: "acpx", provider: "acpx/gemini", model: "subscription" };
   }
   const model = env.OPENCANDLE_COMPETITIVE_GEMINI_MODEL ?? "gemini-2.5-flash";
-  if (
-    env.OPENCANDLE_COMPETITIVE_GEMINI_AGENT === "api" ||
-    env.GEMINI_API_KEY ||
-    env.GOOGLE_API_KEY
-  ) {
+  if (env.OPENCANDLE_COMPETITIVE_GEMINI_AGENT === "api" || env.GEMINI_API_KEY) {
     return { mode: "api", provider: "google", model };
   }
   return { mode: "acpx", provider: "acpx/gemini", model: "subscription" };
@@ -1204,9 +1198,11 @@ function normalizeGeneratedPrompt(item: unknown, index: number): GeneratedFinanc
   if (complexity !== "simple" && complexity !== "moderate" && complexity !== "complex") {
     throw new Error(`Generated prompt ${index + 1} has invalid complexity: ${complexity}`);
   }
+  const prompt = stringValue(item.prompt).trim();
+  if (!prompt) throw new Error(`Generated prompt ${index + 1} has no prompt text`);
   return {
     id: stringValue(item.id) || `prompt-${index + 1}`,
-    prompt: stringValue(item.prompt),
+    prompt,
     topic: stringValue(item.topic),
     complexity,
     evaluationFocus: stringValue(item.evaluationFocus),
