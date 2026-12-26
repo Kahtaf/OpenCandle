@@ -10,6 +10,7 @@ import globalQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.js
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import bndChartFixture from "../../fixtures/yahoo/BND-quote.json";
 import bndTopHoldingsFixture from "../../fixtures/yahoo/BND-top-holdings.json";
+import btcAboveHighFixture from "../../fixtures/yahoo/BTC-USD-price-above-high.json";
 import gldChartFixture from "../../fixtures/yahoo/GLD-quote.json";
 import gldTopHoldingsFixture from "../../fixtures/yahoo/GLD-top-holdings.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
@@ -77,6 +78,18 @@ describe("get_stock_quote tool", () => {
     expect(text.text).toContain("178.72");
     expect(text.text).toContain("52W Range");
     expect(text.text.split("\n").at(-1)).toMatch(/^As of 2026-07-02 16:00 ET \(.+\)\.$/);
+  });
+
+  it("shows a day figure Yahoo contradicts as N/A beside the price", async () => {
+    rateLimiter.configure("yahoo", 1000, 1000);
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(btcAboveHighFixture)));
+
+    const result = await stockQuoteTool.execute("call-btc", { symbol: "BTC-USD" });
+
+    expect(result.content[0]).toEqual({
+      type: "text",
+      text: expect.stringContaining("Open: $49857.88 | High: N/A | Low: $49705.94"),
+    });
   });
 
   it("reports the market cap Yahoo returns for a large cap", async () => {

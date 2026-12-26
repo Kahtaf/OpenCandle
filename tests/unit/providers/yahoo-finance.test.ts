@@ -16,11 +16,16 @@ import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import bhpHistoryFixture from "../../fixtures/yahoo/BHP.AX-history.json";
 import bilQuoteFixture from "../../fixtures/yahoo/BIL-quote.json";
 import brkaQuoteFixture from "../../fixtures/yahoo/BRK-A-quote.json";
+import btcAboveHighFixture from "../../fixtures/yahoo/BTC-USD-price-above-high.json";
+import goldFixture from "../../fixtures/yahoo/GC-F-closed.json";
+import naspersFixture from "../../fixtures/yahoo/NPN.JO-open-below-low.json";
 import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import sgovQuoteFixture from "../../fixtures/yahoo/SGOV-quote.json";
+import silverFixture from "../../fixtures/yahoo/SI-F-quote.json";
 import tsmTimeseriesFixture from "../../fixtures/yahoo/TSM-fundamentals-timeseries.json";
 import delistedChartFixture from "../../fixtures/yahoo/TWTR-delisted-chart.json";
+import vixFixture from "../../fixtures/yahoo/VIX-zero-open.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
@@ -170,24 +175,60 @@ describe("yahoo-finance provider", () => {
       expect(quote.low).toBe(854974.9);
     });
 
-    it("still rejects a high-priced session whose high is a float32 step below its price", async () => {
-      const fixture = structuredClone(brkaQuoteFixture);
-      const result = fixture.chart.result[0]!;
-      result.meta.regularMarketPrice = 865238.5;
-      delete (result.meta as { regularMarketDayHigh?: number }).regularMarketDayHigh;
-      result.indicators.quote[0]!.high = [Math.fround(865238.4)];
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+    // Live 2026-12-26 responses. Yahoo's day range can lag the last trade (BTC),
+    // omit the open (VIX), exclude the open (NPN.JO) or sit beside another contract's candle (SI=F).
+    it.each([
+      [
+        "BTC-USD",
+        btcAboveHighFixture,
+        { price: 50025.89, open: 49857.883, high: NaN, low: 49705.94 },
+      ],
+      ["^VIX", vixFixture, { price: 14.82, open: NaN, high: 14.82, low: 14.82 }],
+      ["NPN.JO", naspersFixture, { price: 735.51, open: 720.01, high: 743.92, low: 720.01 }],
+      ["SI=F", silverFixture, { price: 42.753, open: NaN, high: 43.065, low: 41.85 }],
+    ])(
+      "keeps the %s price and drops only the day figures that disagree with it",
+      async (symbol, fixture, expected) => {
+        globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+        yahooFinanceMock.quote.mockResolvedValue(null);
 
-      await expect(getQuote("BRK-A")).rejects.toBeInstanceOf(SymbolDataError);
-    });
+        const quote = await getQuote(symbol);
 
-    it("rejects a session whose high is below its price in both the candle and meta", async () => {
+        for (const [field, value] of Object.entries(expected)) {
+          const actual = quote[field as keyof typeof expected];
+          if (Number.isNaN(value)) expect(actual, field).toBeNaN();
+          else expect(actual, field).toBeCloseTo(value, 2);
+        }
+      },
+    );
+
+    it("rejects a price far outside the day range in both the candle and meta", async () => {
       const fixture = structuredClone(quoteFixture);
       fixture.chart.result[0]!.meta.regularMarketDayHigh = 170;
       fixture.chart.result[0]!.indicators.quote[0]!.high = [170];
       globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
 
       await expect(getQuote("AAPL")).rejects.toBeInstanceOf(SymbolDataError);
+    });
+
+    it("rejects a response with no price", async () => {
+      const fixture = structuredClone(quoteFixture);
+      delete (fixture.chart.result[0]!.meta as { regularMarketPrice?: number }).regularMarketPrice;
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+
+      await expect(getQuote("AAPL")).rejects.toBeInstanceOf(SymbolDataError);
+    });
+
+    // While a future is closed, chartPreviousClose repeats the last price (3646.70).
+    it("takes a closed future's change from Yahoo's own day change", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(goldFixture)));
+      yahooFinanceMock.quote.mockResolvedValue(null);
+
+      const quote = await getQuote("GC=F");
+
+      expect(quote.previousClose).toBeCloseTo(3618.6, 6);
+      expect(quote.change).toBeCloseTo(28.1, 6);
+      expect(quote.changePercent).toBeCloseTo(0.777, 3);
     });
 
     it("returns a StockQuote for a valid symbol", async () => {

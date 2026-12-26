@@ -60,6 +60,8 @@ export const stockQuoteTool: AgentTool<
     const providerName = result.provider === "alphavantage" ? "Alpha Vantage" : "Yahoo Finance";
     const money = (value: number) => formatMoney(value, quote.currency);
 
+    const dayFigure = (value: number) => (Number.isFinite(value) ? money(value) : "N/A");
+
     const week52 =
       quote.week52High > 0 && quote.week52Low > 0
         ? `${money(quote.week52Low)} - ${money(quote.week52High)}`
@@ -71,7 +73,7 @@ export const stockQuoteTool: AgentTool<
 
     const text = [
       `${quote.symbol}: ${money(quote.price)} (${sign}${quote.changePercent.toFixed(2)}%)`,
-      `Open: ${money(quote.open)} | High: ${money(quote.high)} | Low: ${money(quote.low)}`,
+      `Open: ${dayFigure(quote.open)} | High: ${dayFigure(quote.high)} | Low: ${dayFigure(quote.low)}`,
       `Volume: ${quote.volume.toLocaleString()} | Market Cap: ${marketCapStr}`,
       `52W Range: ${week52}`,
       ...(quote.currency ? [] : [`Currency: not reported by ${providerName}`]),

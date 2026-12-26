@@ -1,0 +1,1 @@
+A quote whose day high, low or open disagrees with the last price now keeps the price and leaves out only the figure that disagrees, so BTC, ETH, ^VIX, silver futures and some Johannesburg listings no longer read as unavailable.

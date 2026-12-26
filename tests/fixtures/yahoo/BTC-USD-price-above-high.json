@@ -1,0 +1,103 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "BTC-USD",
+          "exchangeName": "CCC",
+          "isCMEFuture": false,
+          "fullExchangeName": "CCC",
+          "instrumentType": "CRYPTOCURRENCY",
+          "firstTradeDate": 1410912000,
+          "regularMarketTime": 1798249356,
+          "hasPrePostMarketData": false,
+          "gmtoffset": 0,
+          "timezone": "UTC",
+          "exchangeTimezoneName": "UTC",
+          "regularMarketPrice": 50025.89,
+          "regularMarketChangePercent": 1.018,
+          "fulldayPrice": 50025.89,
+          "fulldayChange": 504.129,
+          "fulldayChangePercent": 1.018,
+          "fiftyTwoWeekHigh": 97860.6,
+          "fiftyTwoWeekLow": 40863.93,
+          "regularMarketDayHigh": 50021.633,
+          "regularMarketDayLow": 49705.94,
+          "regularMarketVolume": 25830930432,
+          "longName": "Bitcoin USD",
+          "shortName": "Bitcoin USD",
+          "chartPreviousClose": 49857.883,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "UTC",
+              "end": 1798243200,
+              "start": 1798243200,
+              "gmtoffset": 0
+            },
+            "regular": {
+              "timezone": "UTC",
+              "end": 1798329540,
+              "start": 1798243200,
+              "gmtoffset": 0
+            },
+            "post": {
+              "timezone": "UTC",
+              "end": 1798329540,
+              "start": 1798329540,
+              "gmtoffset": 0
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1798249356
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "high": [
+                50021.6328125
+              ],
+              "low": [
+                49705.94140625
+              ],
+              "volume": [
+                25830930432
+              ],
+              "close": [
+                50025.890625
+              ],
+              "open": [
+                49857.8828125
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                50025.890625
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

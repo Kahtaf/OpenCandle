@@ -217,32 +217,11 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       providerName: "Yahoo Finance",
     });
     const meta = result.meta;
-    const indicators = result.indicators.quote[0];
 
     const price = meta.regularMarketPrice ?? 0;
-    const prevClose = meta.chartPreviousClose ?? meta.previousClose ?? price;
-    const change = price - prevClose;
+    const { prevClose, change } = dayChange(meta, price);
     const changePercent = prevClose !== 0 ? (change / prevClose) * 100 : 0;
-
-    // Daily indicator fields share a candle; metadata extrema can be rounded differently.
-    const candle = [indicators?.open?.[0], indicators?.high?.[0], indicators?.low?.[0]].map(
-      decodeFloat32,
-    );
-    const metadata = [meta.regularMarketOpen, meta.regularMarketDayHigh, meta.regularMarketDayLow];
-    const ohlc = [candle, metadata]
-      .find(
-        ([open, high, low]) =>
-          [open, high, low].every(
-            (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
-          ) &&
-          atLeastAsFloat32(high, Math.max(open, price)) &&
-          atLeastAsFloat32(Math.min(open, price), low),
-      )
-      // A float32 tie can decode the extreme a cent inside the price; the session
-      // traded at that price, so the price bounds the extreme.
-      ?.map((value, index) =>
-        index === 1 ? Math.max(value, price) : index === 2 ? Math.min(value, price) : value,
-      );
+    const day = dayFigures(price, meta, result.indicators.quote[0]);
 
     const quote: StockQuote = {
       symbol: meta.symbol,
@@ -255,9 +234,9 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       price,
       change,
       changePercent,
-      open: ohlc?.[0] ?? NaN,
-      high: ohlc?.[1] ?? NaN,
-      low: ohlc?.[2] ?? NaN,
+      open: day?.open ?? NaN,
+      high: day?.high ?? NaN,
+      low: day?.low ?? NaN,
       previousClose: prevClose,
       volume: meta.regularMarketVolume ?? 0,
       marketCap: 0,
@@ -276,7 +255,7 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
       throw new InvalidSymbolError(symbol.toUpperCase(), "yahoo");
     }
 
-    if (!ohlc) throw new SymbolDataError(symbol, "yahoo", "inconsistent session OHLC");
+    if (!day) throw new SymbolDataError(symbol, "yahoo", "price disagrees with its day range");
 
     const enrichedQuote = await enrichQuoteFromYahooQuote(symbol, quote);
     const rawCurrency = typeof meta.currency === "string" ? meta.currency.trim() : null;
@@ -327,6 +306,86 @@ function yahooExchangeSession(
   return {
     exchangeTimezone: timezone,
     ...(start && end && start < end ? { regularSession: { start, end } } : {}),
+  };
+}
+
+/**
+ * The previous close and the move from it. While a future is closed, the
+ * chart's previous close repeats the last price, which would read as a flat
+ * day, so Yahoo's own day change is used instead.
+ */
+function dayChange(
+  meta: Record<string, any>,
+  price: number,
+): { prevClose: number; change: number } {
+  const prevClose = meta.chartPreviousClose ?? meta.previousClose ?? price;
+  const reported = meta.fulldayPrice === price ? meta.fulldayChange : undefined;
+  if (prevClose === price && Number.isFinite(reported) && reported < price) {
+    return { prevClose: price - reported, change: reported };
+  }
+  return { prevClose, change: price - prevClose };
+}
+
+/** How far the last trade may sit outside Yahoo's day range, which can lag it by a few seconds. */
+const DAY_RANGE_LAG = 0.02;
+
+/**
+ * The day's open, high and low, each left out when it disagrees with the last
+ * price. Null when the price is missing, or so far outside every day range
+ * Yahoo reports that the price itself is not to be trusted.
+ */
+function dayFigures(
+  price: number,
+  meta: Record<string, any>,
+  indicators:
+    | YahooChartResponse["chart"]["result"][number]["indicators"]["quote"][number]
+    | undefined,
+): { open?: number; high?: number; low?: number } | null {
+  const positive = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+  if (positive(price) === undefined) return null;
+
+  const range = (high: unknown, low: unknown) => {
+    const top = positive(high);
+    const bottom = positive(low);
+    return top !== undefined && bottom !== undefined ? [{ high: top, low: bottom }] : [];
+  };
+  const holds = (day: { high: number; low: number }, value: number) =>
+    atLeastAsFloat32(day.high, value) && atLeastAsFloat32(value, day.low);
+  const candle = range(decodeFloat32(indicators?.high?.[0]), decodeFloat32(indicators?.low?.[0]));
+  const ranges = [...candle, ...range(meta.regularMarketDayHigh, meta.regularMarketDayLow)];
+
+  // A candle that neither spans nor closes at the last price belongs to another
+  // observation, so its open does too.
+  const candleClose = indicators?.close?.[0];
+  const candleIsCurrent =
+    candle.some((day) => holds(day, price)) ||
+    (candleClose != null && Math.fround(candleClose) === Math.fround(price));
+  const open =
+    (candleIsCurrent ? positive(decodeFloat32(indicators?.open?.[0])) : undefined) ??
+    positive(meta.regularMarketOpen);
+
+  const spansPrice = ranges.filter((day) => holds(day, price));
+  const day =
+    spansPrice.find((candidate) => open !== undefined && holds(candidate, open)) ?? spansPrice[0];
+  if (day) {
+    return {
+      open: open !== undefined && holds(day, open) ? open : undefined,
+      // A float32 tie can decode the extreme a cent inside the price; the session
+      // traded at that price, so the price bounds the extreme.
+      high: Math.max(day.high, price),
+      low: Math.min(day.low, price),
+    };
+  }
+  if (ranges.length === 0) return { open };
+  const lagging = ranges.find(
+    ({ high, low }) => price <= high * (1 + DAY_RANGE_LAG) && price >= low * (1 - DAY_RANGE_LAG),
+  );
+  if (!lagging) return null;
+  return {
+    open,
+    high: lagging.high >= price ? lagging.high : undefined,
+    low: lagging.low <= price ? lagging.low : undefined,
   };
 }
 

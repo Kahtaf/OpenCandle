@@ -1,0 +1,103 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "ZAc",
+          "symbol": "NPN.JO",
+          "exchangeName": "JNB",
+          "isCMEFuture": false,
+          "fullExchangeName": "Johannesburg",
+          "instrumentType": "EQUITY",
+          "firstTradeDate": 946969200,
+          "regularMarketTime": 1798106993,
+          "hasPrePostMarketData": false,
+          "gmtoffset": 7200,
+          "timezone": "SAST",
+          "exchangeTimezoneName": "Africa/Johannesburg",
+          "regularMarketPrice": 73551.0,
+          "regularMarketChangePercent": 0.168,
+          "fulldayPrice": 73551.0,
+          "fulldayChange": 123.0,
+          "fulldayChangePercent": 0.168,
+          "fiftyTwoWeekHigh": 115559.0,
+          "fiftyTwoWeekLow": 60435.0,
+          "regularMarketDayHigh": 74392.0,
+          "regularMarketDayLow": 72001.0,
+          "regularMarketVolume": 350944,
+          "longName": "Naspers Limited",
+          "shortName": "Naspers Ltd -N-",
+          "chartPreviousClose": 73428.0,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "SAST",
+              "start": 1798095600,
+              "end": 1798095600,
+              "gmtoffset": 7200
+            },
+            "regular": {
+              "timezone": "SAST",
+              "start": 1798095600,
+              "end": 1798106520,
+              "gmtoffset": 7200
+            },
+            "post": {
+              "timezone": "SAST",
+              "start": 1798106520,
+              "end": 1798124400,
+              "gmtoffset": 7200
+            }
+          },
+          "dataGranularity": "1d",
+          "range": "1d",
+          "validRanges": [
+            "1d",
+            "5d",
+            "1mo",
+            "3mo",
+            "6mo",
+            "1y",
+            "2y",
+            "5y",
+            "10y",
+            "ytd",
+            "max"
+          ]
+        },
+        "timestamp": [
+          1798095600
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "volume": [
+                350944
+              ],
+              "high": [
+                74392.0
+              ],
+              "open": [
+                72001.0
+              ],
+              "low": [
+                72024.0
+              ],
+              "close": [
+                73551.0
+              ]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [
+                73551.0
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

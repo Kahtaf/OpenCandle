@@ -4,6 +4,7 @@ export interface StockQuote {
   price: number;
   change: number;
   changePercent: number;
+  /** `open`, `high` and `low` are NaN when the provider's figure is missing or contradicts the price. */
   open: number;
   high: number;
   low: number;
