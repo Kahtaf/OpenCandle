@@ -186,6 +186,26 @@ describe("browser runtime host", () => {
     expect(readOfflineBootstrap).toHaveBeenCalledOnce();
   });
 
+  it("opens a saved chat read-only while offline", async () => {
+    vi.stubGlobal("addEventListener", vi.fn());
+    vi.stubGlobal("removeEventListener", vi.fn());
+    vi.stubGlobal("navigator", { onLine: false });
+    const readOfflineBootstrap = vi.fn(async (sessionId: string) => ({ sessionId, sessions: [] }));
+    const host = createBrowserRuntimeHost({
+      storage: memoryStorage(),
+      sessionStorage: memoryStorage(),
+      dataStore: { readOfflineBootstrap },
+    });
+
+    await expect(
+      host.request("gui", { action: "load_session", sessionId: "session-2" }),
+    ).resolves.toMatchObject({
+      sessionId: "session-2",
+      role: "offline",
+      coordination: { writable: false },
+    });
+  });
+
   it("advances the recovery backup only after the imported runtime boots successfully", async () => {
     vi.stubGlobal("addEventListener", vi.fn());
     vi.stubGlobal("removeEventListener", vi.fn());

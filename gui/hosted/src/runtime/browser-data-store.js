@@ -1,4 +1,7 @@
 import { CURRENT_SCHEMA_VERSION } from "../../../../src/runtime/state-schema-version.js";
+import { sessionEntriesToChatEvents } from "../../../server/chat-event-adapter.js";
+import { projectDashboard } from "../../../server/projector.js";
+import { HOSTED_RUN_PENDING } from "../../../shared/hosted-gui-protocol.js";
 
 const ARCHIVE_VERSION = 1;
 const ARCHIVE_FILENAME = "checkpoint-v1.json";
@@ -10,6 +13,7 @@ const MAX_ACTION_STORE_BYTES = 1_024 * 1_024;
 const MAX_STATE_BYTES = 32 * 1_024 * 1_024;
 const MAX_ARCHIVE_BYTES = 256 * 1_024 * 1_024;
 const MAX_ACTION_TIMESTAMP_SKEW_MS = 5 * 60 * 1_000;
+const DUPLICATE_SESSION_ERROR = "Duplicate session identity in hosted archive";
 const SQLITE_SIGNATURE = "SQLite format 3\0";
 const REQUIRED_STATE_COLUMNS = {
   instruments: ["id", "symbol", "asset_type", "provider", "created_at", "updated_at"],
@@ -53,8 +57,13 @@ class BrowserDataStore {
     });
   }
 
-  async readOfflineBootstrap() {
-    return this.enqueue(async () => (await this.readArchiveWithBackupRecovery())?.bootstrap ?? null);
+  /** The read-only view of the given saved chat, or of the one that was open. */
+  async readOfflineBootstrap(sessionId = "") {
+    return this.enqueue(async () => {
+      const archive = await this.readArchiveWithBackupRecovery();
+      if (!archive?.bootstrap) return null;
+      return projectOfflineBootstrap(archive, sessionId || archive.bootstrap.sessionId);
+    });
   }
 
   async persistCheckpoint(value) {
@@ -223,21 +232,132 @@ class BrowserDataStore {
   }
 }
 
+/**
+ * Chat runs save their chat files without a new list or transcript, so both
+ * come from the files here and not from the last saved bootstrap.
+ */
+function projectOfflineBootstrap({ sessions, bootstrap }, sessionId) {
+  const saved = sessions.map(({ content }) => {
+    const [header, ...entries] = parseSessionLines(content);
+    return { header, entries };
+  });
+  const open = saved.find(({ header }) => header.id === sessionId);
+  if (!open) throw new Error("Unknown saved session");
+  const symbols = safeArray(bootstrap.marketState?.watchlist).map((item) => item.symbol);
+  return {
+    ...bootstrap,
+    sessionId,
+    sessions: saved
+      .map(describeSavedSession)
+      .filter((session) => session.name || session.firstMessage)
+      .sort((a, b) => b.modified.localeCompare(a.modified)),
+    snapshot: {
+      sessionId,
+      entries: open.entries,
+      events: sessionEntriesToChatEvents(open.entries, { sessionId }),
+      state: projectDashboard(open.entries, symbols),
+    },
+  };
+}
+
+/** Mirrors the list row the runtime builds from Pi's session files. */
+function describeSavedSession({ header, entries }) {
+  const messages = entries.filter((entry) => entry.type === "message");
+  const turns = messages.filter(({ message }) => ["user", "assistant"].includes(message?.role));
+  const questions = turns.filter(({ message }) => message.role === "user");
+  const pending = entries.find((entry) => entry.customType === HOSTED_RUN_PENDING);
+  const name = entries.findLast((entry) => entry.type === "session_info")?.name?.trim();
+  const lastTurn = Math.max(
+    ...turns.map(({ message, timestamp }) => message.timestamp ?? Date.parse(timestamp)),
+  );
+  return {
+    id: header.id,
+    path: header.id,
+    ...(name ? { name } : {}),
+    created: header.timestamp,
+    modified: lastTurn > 0 ? new Date(lastTurn).toISOString() : header.timestamp,
+    messageCount: messages.length,
+    firstMessage:
+      questions.map(({ message }) => messageText(message)).find(Boolean) ||
+      pending?.data?.prompt ||
+      "",
+  };
+}
+
+function messageText({ content }) {
+  if (typeof content === "string") return content;
+  return safeArray(content)
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join(" ");
+}
+
+function parseSessionLines(content) {
+  return content
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+/**
+ * Two stored files with one chat id would stop the app from starting, and
+ * dropping either could lose research. The later file becomes a chat of its
+ * own, named so the user can see where it came from.
+ */
+function separateDuplicateSessions(sessions) {
+  const ids = new Set();
+  const filenames = new Set();
+  return sessions.map((session) => {
+    const [header, ...entries] = parseSessionLines(session.content);
+    if (!ids.has(header.id) && !filenames.has(session.filename)) {
+      ids.add(header.id);
+      filenames.add(session.filename);
+      return session;
+    }
+    const id = crypto.randomUUID();
+    const name = entries.findLast((entry) => entry.type === "session_info")?.name;
+    const label = {
+      type: "session_info",
+      id: crypto.randomUUID(),
+      parentId: entries.at(-1)?.id ?? null,
+      timestamp: new Date().toISOString(),
+      name: name ? `Recovered copy: ${name}` : "Recovered copy",
+    };
+    return {
+      ...session,
+      filename: `recovered-${id}.jsonl`,
+      content: `${[{ ...header, id }, ...entries, label].map((line) => JSON.stringify(line)).join("\n")}\n`,
+    };
+  });
+}
+
 function loadLocalArchive(serialized) {
-  const value = JSON.parse(serialized);
+  return loadArchiveValue(JSON.parse(serialized));
+}
+
+function loadArchiveValue(value) {
   try {
     return { archive: validateHostedArchive(value), repaired: false };
   } catch (error) {
-    // The bootstrap payload is a regenerated offline projection. It has no
-    // authority over the canonical JSONL and SQLite checkpoint, so a stale
-    // projection from an older build (or one that was interrupted mid-write)
-    // must not make durable browser state impossible to load.
-    if (!(error instanceof Error) || !error.message.startsWith("Offline bootstrap snapshot")) {
-      throw error;
-    }
-    const { bootstrap: _bootstrap, ...archive } = value;
-    return { archive: validateHostedArchive(archive), repaired: true };
+    return { ...loadArchiveValue(repairLocalArchive(value, error)), repaired: true };
   }
+}
+
+/** The archive with the reported problem removed, or the error when it cannot be. */
+function repairLocalArchive(value, error) {
+  if (!(error instanceof Error)) throw error;
+  if (error.message === DUPLICATE_SESSION_ERROR) {
+    return { ...value, sessions: separateDuplicateSessions(value.sessions) };
+  }
+  // The bootstrap payload is a regenerated offline projection. It has no
+  // authority over the canonical JSONL and SQLite checkpoint, so a stale
+  // projection from an older build (or one that was interrupted mid-write)
+  // must not make durable browser state impossible to load.
+  if (error.message.startsWith("Offline bootstrap snapshot")) {
+    const { bootstrap: _bootstrap, ...archive } = value;
+    return archive;
+  }
+  throw error;
 }
 
 async function validateStateDatabaseBytes(bytes) {
@@ -326,7 +446,7 @@ export function validateHostedArchive(value) {
     const sessionId = validateSessionContent(session.content);
     if (session.actionStore !== undefined) validateActionStore(session.actionStore);
     if (filenames.has(session.filename) || sessionIds.has(sessionId)) {
-      throw new Error("Duplicate session identity in hosted archive");
+      throw new Error(DUPLICATE_SESSION_ERROR);
     }
     filenames.add(session.filename);
     sessionIds.add(sessionId);

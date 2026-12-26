@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { auditRuntimeComposition } from "./runtime-composition.mjs";
+import { auditRuntimeComposition, RUNTIME_LOG_OPTIONS } from "./runtime-composition.mjs";
 
 const hostedRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outputDirectory = resolve(hostedRoot, "public/runtime");
@@ -25,6 +25,7 @@ const result = await build({
   sourcemap: false,
   legalComments: "none",
   minify: true,
+  ...RUNTIME_LOG_OPTIONS,
   banner: {
     js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
   },

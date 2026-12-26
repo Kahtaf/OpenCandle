@@ -10,6 +10,9 @@ import initSqlJs from "sql.js";
 import {
   classifyHostedRequest,
   HOSTED_GUARD_PROBE_URL,
+  SCRIPTED_QUESTIONS,
+  scriptedAnswer,
+  scriptedRelayResponse,
 } from "./hosted-deterministic-network.mjs";
 import { waitFor, waitForKeySaved, waitForModel, waitForModelText } from "./model-waits.mjs";
 
@@ -20,7 +23,7 @@ import { waitFor, waitForKeySaved, waitForModel, waitForModelText } from "./mode
 //     boot infrastructure (stackblitz.com, *.staticblitz.com,
 //     *.webcontainer-api.io) still reaches the real network on purpose and is
 //     documented in hosted-deterministic-network.mjs; this lane is
-//     provider-isolated, not offline.
+//     provider-isolated, not offline. Chats run on a scripted model.
 //   - `test:browser:live` (OPENCANDLE_HOSTED_LIVE=1): the original live probes,
 //     including direct browser provider/CORS fetches and real model-key turns.
 const live = process.env.OPENCANDLE_HOSTED_LIVE === "1";
@@ -121,9 +124,15 @@ async function installDeterministicNetwork(context) {
     // (blob:, data:, about:) is not a provider transport.
     if (!target.startsWith("http://") && !target.startsWith("https://")) return route.continue();
     const classification = classifyHostedRequest(target, origin);
-    if (classification.kind === "local" || classification.kind === "infrastructure") {
-      return route.continue();
+    if (classification.kind === "local") {
+      const scripted = scriptedRelayResponse(
+        classification.url,
+        request.headers(),
+        request.postData() ?? "",
+      );
+      return scripted ? route.fulfill(scripted) : route.continue();
     }
+    if (classification.kind === "infrastructure") return route.continue();
     if (classification.kind === "fixture") {
       const { fixture, url } = classification;
       fixtureHits.set(fixture.id, (fixtureHits.get(fixture.id) ?? 0) + 1);
@@ -354,36 +363,7 @@ try {
   let completedLiveTurn = false;
   if (live && apiKey) {
     stage = "model setup";
-    // First run shows the onboarding deck, whose Skip leads to the key form.
-    // A return visit does not reopen it, so setup is reached the way a user
-    // reaches it then: the composer's model control opens Settings -> Model.
-    const skipOnboarding = page.getByRole("dialog").getByRole("button", { name: "Skip" });
-    const setupFromSettings = !(await skipOnboarding.isVisible().catch(() => false));
-    if (setupFromSettings) {
-      await openModelSettings(page, "No model connected");
-    } else {
-      await skipOnboarding.click();
-    }
-    await page.getByRole("button", { name: /^OpenAI/ }).click();
-    await page
-      .getByRole("radio", { name: /Keep on this device/ })
-      .evaluate((control) => control.click());
-    await page.getByRole("textbox", { name: "OpenAI API key" }).fill(apiKey);
-    await page
-      .locator('[data-slot="provider-key-form"]')
-      .getByRole("button", { name: "Save key" })
-      .click();
-    // Settings keeps the key form open after a save, so this also accepts the
-    // panel reporting the model ready (waitForKeySaved).
-    await waitForKeySaved(page, "OpenAI API key", 120_000, {
-      stopWhen: () =>
-        browserErrors.some((message) => message.includes("Hosted runtime boot failed")),
-    });
-    const bootFailure = browserErrors.findLast((message) =>
-      message.includes("Hosted runtime boot failed"),
-    );
-    if (bootFailure) throw new Error(bootFailure);
-    if (setupFromSettings) await page.goBack();
+    await saveModelKey(page, "OpenAI", apiKey);
     const composer = page.getByRole("textbox", { name: "Message OpenCandle" });
     await waitForModel(page, async () => composer.isEnabled().catch(() => false), 120_000, "enabled composer");
     if (openAiModel !== "gpt-6-luna") {
@@ -524,6 +504,12 @@ try {
     await waitForRuntimeReady(page, 120_000);
   }
 
+  if (!live) {
+    stage = "scripted chat";
+    await saveModelKey(page, "Google Gemini", "scripted-key");
+    await askScriptedQuestion(page, SCRIPTED_QUESTIONS[0]);
+  }
+
   // The opt-in live relay smoke selects a real Yahoo candidate. Ordinary CI
   // exercises the bounded exact-symbol fallback so persistence, multi-tab,
   // offline, archive, update, and responsive coverage stay mandatory even
@@ -585,6 +571,13 @@ try {
     await waitForStateCheckpoint(page, 30_000);
     await page.reload({ waitUntil: "domcontentloaded" });
     await waitForText(page, "MSFT", 120_000);
+
+    if (!live) {
+      stage = "scripted chat reload";
+      await waitForSavedChats(page, SCRIPTED_QUESTIONS.slice(0, 1), "the reloaded tab");
+      await savedChat(page, SCRIPTED_QUESTIONS[0]).click();
+      await waitForText(page, scriptedAnswer(SCRIPTED_QUESTIONS[0]), 60_000);
+    }
 
     if (completedLiveTurn) {
       stage = "saved-state attachment";
@@ -655,6 +648,18 @@ try {
     // dialog either way, so this holds with or without a model key.
     await waitForText(follower, "What are we watching?", 30_000);
 
+    if (!live) {
+      // A WebContainer started again in the same browser gets a different home
+      // folder: here, after clearing secrets, and after an import. Chats belong
+      // to the browser, not to the folder they were created in.
+      stage = "saved chats across tabs";
+      await askScriptedQuestion(follower, SCRIPTED_QUESTIONS[1]);
+      await waitForSavedChats(follower, SCRIPTED_QUESTIONS, "the second tab");
+      await waitForSavedChats(page, SCRIPTED_QUESTIONS, "the first tab");
+      await savedChat(follower, SCRIPTED_QUESTIONS[0]).click();
+      await waitForText(follower, scriptedAnswer(SCRIPTED_QUESTIONS[0]), 60_000);
+    }
+
     const mobile = await context.newPage();
     stage = "mobile layout";
     await mobile.setViewportSize({ width: 390, height: 844 });
@@ -719,6 +724,7 @@ try {
     await page.getByRole("button", { name: "Clear secrets", exact: true }).click();
     await page.locator('[data-slot="alert-dialog-action"]').click();
     assert(await credentialsAreAbsent(page), "clear model key removes persistent and session keys");
+    if (!live) await waitForSavedChats(page, SCRIPTED_QUESTIONS, "the restarted runtime");
     await page.reload({ waitUntil: "domcontentloaded" });
     await openWatchlists(page);
     await waitForText(page, "AAPL", 120_000);
@@ -737,6 +743,12 @@ try {
       }
       return visibleMutationStates.length > 0 && visibleMutationStates.every(Boolean);
     }, 30_000, "offline mutations disabled");
+    if (!live) {
+      for (const question of SCRIPTED_QUESTIONS) {
+        await savedChat(page, question).click();
+        await waitForText(page, scriptedAnswer(question), 30_000);
+      }
+    }
     await openHostedDataSettings(page);
     assert(
       await page.getByRole("button", { name: "Export", exact: true }).isEnabled(),
@@ -799,6 +811,7 @@ try {
     await openWatchlists(page);
     await waitForText(page, "AAPL", 120_000);
     assert(await credentialsAreAbsent(page), "archive restore excludes the model key");
+    if (!live) await waitForSavedChats(page, SCRIPTED_QUESTIONS, "the restored archive");
   }
 
   if (!live) {
@@ -834,7 +847,7 @@ try {
   assert(!apiKey || !serverOutput.includes(apiKey), "model key absent from static host logs");
   assert(!googleApiKey || !serverOutput.includes(googleApiKey), "Google key absent from static host logs");
   process.stdout.write(
-    `HOSTED_PWA_SMOKE PASS chromium=${browser.version()} lane=${live ? "live" : "fixtured"} livePi=${completedLiveTurn ? "PASS" : "SKIP"} modelE2e=${modelE2e ? "requested" : "off"} routedProviderFixtures=${[...fixtureHits.keys()].join("+") || "none"} marketState=PASS multiTab=PASS offline=PASS archive=PASS mobile=PASS\n`,
+    `HOSTED_PWA_SMOKE PASS chromium=${browser.version()} lane=${live ? "live" : "fixtured"} livePi=${completedLiveTurn ? "PASS" : "SKIP"} scriptedChats=${live ? "SKIP" : "PASS"} modelE2e=${modelE2e ? "requested" : "off"} routedProviderFixtures=${[...fixtureHits.keys()].join("+") || "none"} marketState=PASS multiTab=PASS offline=PASS archive=PASS mobile=PASS\n`,
   );
 } catch (error) {
   const pageText = await page?.locator("body").innerText().catch(() => "");
@@ -1141,6 +1154,62 @@ async function selectInstrumentCandidate(page, input, symbol) {
 
 async function waitForEnabled(locator, timeoutMs) {
   await waitFor(async () => locator.isEnabled().catch(() => false), timeoutMs, "enabled control");
+}
+
+async function saveModelKey(page, label, key) {
+  // First run shows the onboarding deck, whose Skip leads to the key form.
+  // A return visit does not reopen it, so setup is reached the way a user
+  // reaches it then: the composer's model control opens Settings -> Model.
+  const skipOnboarding = page.getByRole("dialog").getByRole("button", { name: "Skip" });
+  const setupFromSettings = !(await skipOnboarding.isVisible().catch(() => false));
+  if (setupFromSettings) {
+    await openModelSettings(page, "No model connected");
+  } else {
+    await skipOnboarding.click();
+  }
+  await page.getByRole("button", { name: new RegExp(`^${label}`) }).click();
+  await page
+    .getByRole("radio", { name: /Keep on this device/ })
+    .evaluate((control) => control.click());
+  await page.getByRole("textbox", { name: `${label} API key` }).fill(key);
+  await page
+    .locator('[data-slot="provider-key-form"]')
+    .getByRole("button", { name: "Save key" })
+    .click();
+  // Settings keeps the key form open after a save, so this also accepts the
+  // panel reporting the model ready (waitForKeySaved).
+  await waitForKeySaved(page, `${label} API key`, 120_000, {
+    stopWhen: () =>
+      browserErrors.some((message) => message.includes("Hosted runtime boot failed")),
+  });
+  const bootFailure = browserErrors.findLast((message) =>
+    message.includes("Hosted runtime boot failed"),
+  );
+  if (bootFailure) throw new Error(bootFailure);
+  if (setupFromSettings) await page.goBack();
+}
+
+async function askScriptedQuestion(page, question) {
+  const composer = page.getByRole("textbox", { name: "Message OpenCandle" });
+  await waitForEnabled(composer, 120_000);
+  await composer.fill(question);
+  await page.getByRole("button", { name: "Send message" }).click();
+  await waitForModelText(page, scriptedAnswer(question), 60_000);
+}
+
+function savedChat(page, question) {
+  return page.locator("aside").getByText(question, { exact: true });
+}
+
+async function waitForSavedChats(page, questions, label) {
+  await waitFor(
+    async () => {
+      const counts = await Promise.all(questions.map((question) => savedChat(page, question).count()));
+      return counts.every((count) => count === 1);
+    },
+    60_000,
+    `${label} to list each saved chat once: ${questions.join(", ")}`,
+  );
 }
 
 // Opens Settings -> Model through the composer's model control, the way a

@@ -9,6 +9,11 @@
 // application state (localStorage, OPFS, SQLite) is injected; the fixture only
 // replaces the bytes the provider server would have sent back.
 //
+// Model calls leave the page through the same-origin relay, which the preview
+// server does not run, so scriptedRelayResponse answers for the relay and for
+// Google behind it. It advertises Google only: every other relayed provider
+// stays unavailable, as it is without a relay.
+//
 // Everything else external fails closed: an unexpected provider/model origin or
 // path is aborted by the route guard and recorded. There are deliberately no
 // fixtures for providers the journey does not exercise, because an unused
@@ -27,6 +32,14 @@
 // case the true provider origin is not observable here. The observer installed
 // by the smoke records what the context does see and fails on any unexpected
 // external URL; it does not claim to inspect tunneled container traffic.
+import {
+  MODEL_RELAY_HEADERS,
+  MODEL_RELAY_PATH,
+  PROVIDER_RELAY_CONTRACT_VERSION,
+  PROVIDER_RELAY_HEALTH_PATH,
+  PROVIDER_RELAY_RUNTIME_TOKEN_PATH,
+} from "../../../src/runtime/provider-relay-contract.ts";
+
 export const HOSTED_INFRASTRUCTURE_HOST_SUFFIXES = Object.freeze([
   "stackblitz.com",
   "staticblitz.com",
@@ -77,6 +90,63 @@ export const HOSTED_PROVIDER_FIXTURES = Object.freeze([
 
 export function hostedProviderFixtureFor(url) {
   return HOSTED_PROVIDER_FIXTURES.find((fixture) => fixture.match(url));
+}
+
+export const SCRIPTED_QUESTIONS = Object.freeze(["First tab question", "Second tab question"]);
+export const scriptedAnswer = (question) => `Scripted answer to: ${question}`;
+
+/** The relay's reply to a same-origin /v1/ request, or null for any other request. */
+export function scriptedRelayResponse(url, headers, body) {
+  const json = (status, value) => ({
+    status,
+    contentType: "application/json; charset=utf-8",
+    body: JSON.stringify(value),
+  });
+  switch (url.pathname) {
+    case PROVIDER_RELAY_RUNTIME_TOKEN_PATH:
+      return json(200, {
+        version: PROVIDER_RELAY_CONTRACT_VERSION,
+        token: "scripted.token",
+        expiresAt: Date.now() + 60 * 60_000,
+      });
+    case PROVIDER_RELAY_HEALTH_PATH:
+      return json(200, { version: PROVIDER_RELAY_CONTRACT_VERSION, providers: ["google"] });
+    case MODEL_RELAY_PATH:
+      return headers[MODEL_RELAY_HEADERS.upstreamUrl]?.includes(":streamGenerateContent")
+        ? { status: 200, contentType: "text/event-stream", body: scriptedGeminiStream(body) }
+        : json(200, { models: [{ name: "models/gemini-2.5-flash" }] });
+    default:
+      return url.pathname.startsWith("/v1/") ? json(404, { error: "not_scripted" }) : null;
+  }
+}
+
+// One turn asks the model up to three times: to route the question, to answer
+// it, and to name the chat.
+function scriptedGeminiStream(body) {
+  const question = SCRIPTED_QUESTIONS.find((candidate) => body.includes(candidate));
+  if (!question) throw new Error("Unscripted model request in the deterministic hosted lane");
+  let text = scriptedAnswer(question);
+  if (body.includes("routing agent")) {
+    text = JSON.stringify({
+      routeKind: "agent_task",
+      workflow: "general_finance_qa",
+      entities: { symbols: [] },
+      slots: {},
+      preference_updates: [],
+      missing_required: [],
+      tool_bundles: [],
+      diagnostics: [],
+      reasoning: "scripted",
+    });
+  } else if (body.includes("4-8 word title")) {
+    text = question;
+  }
+  const chunk = {
+    candidates: [{ index: 0, finishReason: "STOP", content: { role: "model", parts: [{ text }] } }],
+    usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 },
+    modelVersion: "gemini-2.5-flash",
+  };
+  return `data: ${JSON.stringify(chunk)}\r\n\r\n`;
 }
 
 export function classifyHostedRequest(rawUrl, localOrigin) {

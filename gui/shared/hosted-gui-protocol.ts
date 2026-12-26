@@ -76,3 +76,6 @@ export type GuiRequest =
 export function hostedGuiActionBlocksUpdate(action: unknown): boolean {
   return !HOSTED_GUI_READ_ACTIONS.has(action);
 }
+
+/** Session entry that records a hosted chat run's prompt before Pi saves its messages. */
+export const HOSTED_RUN_PENDING = "opencandle-hosted-run-pending";

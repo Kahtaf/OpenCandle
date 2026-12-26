@@ -1059,6 +1059,42 @@ describe("browser runtime coordinator", () => {
     await coordinator.dispose();
   });
 
+  it("opens another saved chat offline without moving the runtime between tabs", async () => {
+    FakeBroadcastChannel.channels.clear();
+    vi.stubGlobal("navigator", { onLine: false });
+    const createHost = vi.fn(() => ({
+      request: vi.fn(async (_operation: string, payload: { sessionId: string }) => ({
+        role: "offline",
+        sessionId: payload.sessionId,
+        sessions: [],
+        snapshot: {},
+      })),
+      dispose: vi.fn(),
+    }));
+    const options = {
+      createHost,
+      lockManager: new FakeLockManager(),
+      channelFactory: (name: string) => new FakeBroadcastChannel(name),
+      storage: createStorage(),
+      requestTimeoutMs: 1_000,
+    };
+    const writer = createBrowserRuntimeCoordinator(options);
+    await writer.ready();
+    const follower = createBrowserRuntimeCoordinator(options);
+    try {
+      await follower.ready();
+
+      await expect(
+        follower.request("gui", { action: "load_session", sessionId: "session-2" }),
+      ).resolves.toMatchObject({ role: "offline", sessionId: "session-2" });
+      expect([writer.getRole(), follower.getRole()]).toEqual(["writer", "follower"]);
+      expect(createHost).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      await Promise.all([writer.dispose(), follower.dispose()]);
+    }
+  });
+
   it("streams chunks to the promoted tab before the run ends", async () => {
     FakeBroadcastChannel.channels.clear();
     const locks = new FakeLockManager();

@@ -24,6 +24,23 @@ export class ProxyAgent {
   async close(): Promise<void> {}
 }
 
+function unavailable(): never {
+  throw new Error("Direct undici connections are unavailable in hosted OpenCandle");
+}
+
+// Pi's CLI network setup and Cheerio's URL loader import these; hosted
+// OpenCandle runs neither.
+export const install = unavailable;
+export const setGlobalDispatcher = unavailable;
+export const stream = unavailable;
+export class Client {
+  constructor() {
+    unavailable();
+  }
+}
+export class EnvHttpProxyAgent extends Client {}
+export class Pool extends Client {}
+
 export async function request(
   input: string | URL,
   options: BrowserRequestOptions = {},

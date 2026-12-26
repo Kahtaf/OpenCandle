@@ -116,6 +116,57 @@ describe("BrowserHostedGuiRuntime action safety", () => {
     runtime.dispose();
   });
 
+  it("lists, opens, renames, resumes and deletes chats saved from another container folder", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-other-folder-"));
+    const sessionDir = join(root, "sessions");
+    const saveChat = (folder: string, question: string) => {
+      const manager = SessionManager.create(join(root, folder), sessionDir);
+      manager.appendMessage({ role: "user", content: question, timestamp: Date.now() });
+      persistUnflushedSession(manager);
+      return manager.getSessionId();
+    };
+    const here = saveChat("home", "Chat from this folder");
+    const elsewhere = saveChat("home-second-tab", "Chat from the other folder");
+    const prompt = vi.fn(async () => ({ turnEvents: [] }));
+    const createPiSession = vi.fn(async () => ({
+      prompt,
+      getThinkingState: () => ({ current: "off", available: ["off"] }),
+      dispose: vi.fn(),
+    }));
+    const runtime = await BrowserHostedGuiRuntime.create({
+      cwd: join(root, "home"),
+      sessionDir,
+      stateFile: join(root, "state.sqlite3"),
+      currentSessionId: elsewhere,
+      modelProvider: "openai",
+      modelId: "gpt-6-luna",
+      modelCredentials: { openai: "test-key" },
+      createPiSession: createPiSession as never,
+    });
+
+    const restored = await runtime.bootstrap();
+    expect(restored.sessionId).toBe(elsewhere);
+    expect(restored.sessions.map((session) => session.id).sort()).toEqual([here, elsewhere].sort());
+
+    expect(JSON.stringify((await runtime.loadSession(elsewhere)).snapshot.events)).toContain(
+      "Chat from the other folder",
+    );
+    expect((await runtime.renameSession(elsewhere, "Renamed")).sessions).toContainEqual(
+      expect.objectContaining({ id: elsewhere, name: "Renamed" }),
+    );
+    await runtime.chatRun(
+      elsewhere,
+      { prompt: "Continue", images: [], attachments: [] },
+      "resume-other-folder",
+    );
+    expect(prompt).toHaveBeenCalledOnce();
+
+    const afterDelete = await runtime.deleteSession(elsewhere);
+    expect(afterDelete.sessions.map((session) => session.id)).toEqual([here]);
+    expect(afterDelete.checkpoint.sessions.map((session) => session.sessionId)).toEqual([here]);
+    runtime.dispose();
+  });
+
   it.each([
     { userPersisted: false, attachments: [] },
     { userPersisted: true, attachments: [] },

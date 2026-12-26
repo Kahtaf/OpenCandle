@@ -25,6 +25,8 @@ import { InvalidSymbolError, SymbolDataError } from "./errors.js";
 
 const BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart";
 const QUOTE_SUMMARY_URL = "https://query1.finance.yahoo.com/v10/finance/quoteSummary";
+const TIMESERIES_URL =
+  "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries";
 const STALE_QUOTE_MAX_RETRY_AFTER_MS = 1_000;
 const EXTENDED_QUOTE_TIMEOUT_MS = 3_000;
 
@@ -540,7 +542,7 @@ export async function getYahooFinancials(symbol: string): Promise<FinancialState
   }
 }
 
-/** Timeseries rows drop Yahoo's currency code; the quote's financialCurrency names it. */
+/** The library drops the rows' currency code, so ask the quote, then the raw rows (no crumb). */
 async function getYahooReportingCurrency(
   symbol: string,
 ): Promise<{ code: string | null; lookupFailed: boolean }> {
@@ -552,8 +554,36 @@ async function getYahooReportingCurrency(
     )) as YahooFinance2Quote | null;
     return { code: parseReportingCurrency(quote?.financialCurrency), lookupFailed: false };
   } catch {
+    // Fall through to the raw rows.
+  }
+  try {
+    return { code: await getYahooTimeseriesCurrency(symbol), lookupFailed: false };
+  } catch {
     return { code: null, lookupFailed: true };
   }
+}
+
+type YahooTimeseriesResponse = {
+  timeseries: { result: Array<Record<string, unknown>> };
+};
+
+async function getYahooTimeseriesCurrency(symbol: string): Promise<string | null> {
+  await rateLimiter.acquire("yahoo");
+  const encoded = encodeURIComponent(symbol);
+  const now = new Date();
+  const period2 = Math.floor(now.getTime() / 1000);
+  const period1 = Math.floor(now.setUTCFullYear(now.getUTCFullYear() - 6) / 1000);
+  const data = await httpGet<YahooTimeseriesResponse>(
+    `${TIMESERIES_URL}/${encoded}?symbol=${encoded}&type=annualTotalRevenue,annualNetIncome,annualTotalAssets&period1=${period1}&period2=${period2}`,
+    { headers: { "User-Agent": "OpenCandle/1.0" } },
+  );
+  const codes = new Set(
+    data.timeseries.result
+      .flatMap((series) => Object.values(series).flat())
+      .map((row) => (row as { currencyCode?: string } | null)?.currencyCode)
+      .filter(Boolean),
+  );
+  return codes.size === 1 ? parseReportingCurrency([...codes][0]) : null;
 }
 
 function yahooFundamentalsRowToStatement(

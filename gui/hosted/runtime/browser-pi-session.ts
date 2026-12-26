@@ -24,8 +24,8 @@ import {
 import { createPiAiRouterClient } from "../../../src/routing/router-llm-client.js";
 import type { FirstClassModelProviderId } from "../../../src/pi/model-provider-metadata.js";
 import type { AskUserHandler } from "../../../src/types/index.js";
+import { HOSTED_RUN_PENDING } from "../../shared/hosted-gui-protocol.js";
 
-export const HOSTED_RUN_PENDING = "opencandle-hosted-run-pending";
 const HOSTED_RUN_FINISHED = "opencandle-hosted-run-finished";
 
 /** Called only when a new runtime restores sessions, never for a live writer. */
