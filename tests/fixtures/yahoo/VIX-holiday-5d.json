@@ -1,0 +1,131 @@
+{
+    "chart": {
+        "result": [
+            {
+                "meta": {
+                    "currency": "USD",
+                    "symbol": "^VIX",
+                    "exchangeName": "CXI",
+                    "isCMEFuture": false,
+                    "fullExchangeName": "Cboe Indices",
+                    "instrumentType": "INDEX",
+                    "firstTradeDate": 631267200,
+                    "regularMarketTime": 1798136100,
+                    "hasPrePostMarketData": false,
+                    "gmtoffset": -21600,
+                    "timezone": "CST",
+                    "exchangeTimezoneName": "America/Chicago",
+                    "regularMarketPrice": 14.82,
+                    "regularMarketChangePercent": 0.0,
+                    "fulldayPrice": 14.82,
+                    "fulldayChange": 0.0,
+                    "fulldayChangePercent": 0.0,
+                    "fiftyTwoWeekHigh": 40.03,
+                    "fiftyTwoWeekLow": 13.52,
+                    "regularMarketDayHigh": 14.82,
+                    "regularMarketDayLow": 14.82,
+                    "regularMarketVolume": 0,
+                    "longName": "CBOE Volatility Index",
+                    "shortName": "CBOE Volatility Index",
+                    "chartPreviousClose": 17.0,
+                    "priceHint": 2,
+                    "currentTradingPeriod": {
+                        "pre": {
+                            "timezone": "CST",
+                            "start": 1798185600,
+                            "end": 1798185600,
+                            "gmtoffset": -21600
+                        },
+                        "regular": {
+                            "timezone": "CST",
+                            "start": 1798185600,
+                            "end": 1798233300,
+                            "gmtoffset": -21600
+                        },
+                        "post": {
+                            "timezone": "CST",
+                            "start": 1798233300,
+                            "end": 1798233300,
+                            "gmtoffset": -21600
+                        }
+                    },
+                    "dataGranularity": "1d",
+                    "range": "5d",
+                    "validRanges": [
+                        "1d",
+                        "5d",
+                        "1mo",
+                        "3mo",
+                        "6mo",
+                        "1y",
+                        "2y",
+                        "5y",
+                        "10y",
+                        "ytd",
+                        "max"
+                    ]
+                },
+                "timestamp": [
+                    1797840000,
+                    1797926400,
+                    1798012800,
+                    1798099200,
+                    1798185600
+                ],
+                "indicators": {
+                    "quote": [
+                        {
+                            "low": [
+                                16.850000381469727,
+                                17.079999923706055,
+                                15.680000305175781,
+                                14.6899995803833,
+                                null
+                            ],
+                            "volume": [
+                                0,
+                                0,
+                                0,
+                                0,
+                                null
+                            ],
+                            "close": [
+                                17.0,
+                                17.350000381469727,
+                                15.680000305175781,
+                                14.819999694824219,
+                                null
+                            ],
+                            "high": [
+                                17.940000534057617,
+                                18.219999313354492,
+                                17.5,
+                                15.6899995803833,
+                                null
+                            ],
+                            "open": [
+                                17.739999771118164,
+                                17.5,
+                                17.260000228881836,
+                                15.680000305175781,
+                                null
+                            ]
+                        }
+                    ],
+                    "adjclose": [
+                        {
+                            "adjclose": [
+                                17.0,
+                                17.350000381469727,
+                                15.680000305175781,
+                                14.819999694824219,
+                                null
+                            ]
+                        }
+                    ]
+                }
+            }
+        ],
+        "error": null
+    }
+}

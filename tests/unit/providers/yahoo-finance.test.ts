@@ -25,6 +25,7 @@ import sgovQuoteFixture from "../../fixtures/yahoo/SGOV-quote.json";
 import silverFixture from "../../fixtures/yahoo/SI-F-quote.json";
 import tsmTimeseriesFixture from "../../fixtures/yahoo/TSM-fundamentals-timeseries.json";
 import delistedChartFixture from "../../fixtures/yahoo/TWTR-delisted-chart.json";
+import vixHoliday5dFixture from "../../fixtures/yahoo/VIX-holiday-5d.json";
 import vixFixture from "../../fixtures/yahoo/VIX-zero-open.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
@@ -183,7 +184,6 @@ describe("yahoo-finance provider", () => {
         btcAboveHighFixture,
         { price: 50025.89, open: 49857.883, high: NaN, low: 49705.94 },
       ],
-      ["^VIX", vixFixture, { price: 14.82, open: NaN, high: 14.82, low: 14.82 }],
       ["NPN.JO", naspersFixture, { price: 735.51, open: 720.01, high: 743.92, low: 720.01 }],
       ["SI=F", silverFixture, { price: 42.753, open: NaN, high: 43.065, low: 41.85 }],
     ])(
@@ -229,6 +229,32 @@ describe("yahoo-finance provider", () => {
       expect(quote.previousClose).toBeCloseTo(3618.6, 6);
       expect(quote.change).toBeCloseTo(28.1, 6);
       expect(quote.changePercent).toBeCloseTo(0.777, 3);
+    });
+
+    // On a holiday Yahoo opens an empty session for ^VIX: its last close (24 December)
+    // stands in for the previous close, the high and the low, over an unchanged day.
+    it("reads the last real session when Yahoo reports an empty holiday one", async () => {
+      globalThis.fetch = vi.fn(async (url) =>
+        Response.json(String(url).includes("range=1d") ? vixFixture : vixHoliday5dFixture),
+      );
+      yahooFinanceMock.quote.mockResolvedValue(null);
+
+      const quote = await getQuote("^VIX");
+
+      expect(quote.price).toBe(14.82);
+      expect(quote.previousClose).toBe(15.68);
+      expect(quote.changePercent).toBeCloseTo(-5.48, 2);
+      expect(quote).toMatchObject({ open: 15.68, high: 15.69, low: 14.69 });
+    });
+
+    it("refuses an empty session whose last real one cannot be read", async () => {
+      globalThis.fetch = vi.fn(async (url) =>
+        String(url).includes("range=1d")
+          ? Response.json(vixFixture)
+          : new Response("", { status: 404 }),
+      );
+
+      await expect(getQuote("^VIX")).rejects.toThrow();
     });
 
     it("returns a StockQuote for a valid symbol", async () => {

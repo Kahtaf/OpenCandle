@@ -4,7 +4,7 @@ import { withCurrentAbortSignal } from "../infra/abort-context.js";
 import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { quoteVenue } from "../infra/freshness.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
-import { classifyMarketStatusAt } from "../infra/market-calendar.js";
+import { classifyMarketStatusAt, localDateTimeParts } from "../infra/market-calendar.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
 import {
   type CurrencyUnit,
@@ -219,9 +219,12 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     const meta = result.meta;
 
     const price = meta.regularMarketPrice ?? 0;
-    const { prevClose, change } = dayChange(meta, price);
+    const lastSession = isEmptySession(meta, price) ? await lastRealSession(symbol, meta) : null;
+    const { prevClose, change } = lastSession
+      ? { prevClose: lastSession.prevClose, change: price - lastSession.prevClose }
+      : dayChange(meta, price);
     const changePercent = prevClose !== 0 ? (change / prevClose) * 100 : 0;
-    const day = dayFigures(price, meta, result.indicators.quote[0]);
+    const day = lastSession ?? dayFigures(price, meta, result.indicators.quote[0]);
 
     const quote: StockQuote = {
       symbol: meta.symbol,
@@ -324,6 +327,49 @@ function dayChange(
     return { prevClose: price - reported, change: reported };
   }
   return { prevClose, change: price - prevClose };
+}
+
+/**
+ * On a holiday Yahoo opens a session for an index such as ^VIX with nothing in
+ * it: the last close stands in for the previous close, the high and the low.
+ */
+function isEmptySession(meta: Record<string, any>, price: number): boolean {
+  return (
+    price > 0 &&
+    meta.chartPreviousClose === price &&
+    !meta.fulldayChange &&
+    !meta.regularMarketVolume &&
+    (meta.regularMarketDayHigh ?? 0) === (meta.regularMarketDayLow ?? 0)
+  );
+}
+
+/** The session the last price was set in, and the close before it. Null when the daily bars show no earlier one. */
+async function lastRealSession(
+  symbol: string,
+  meta: Record<string, any>,
+): Promise<{ prevClose: number; open?: number; high?: number; low?: number } | null> {
+  await rateLimiter.acquire("yahoo");
+  const { timestamp, indicators } = await fetchYahooChart(
+    symbol,
+    `${BASE_URL}/${encodeURIComponent(symbol)}?interval=1d&range=5d`,
+    { headers: { "User-Agent": "OpenCandle/1.0" }, providerName: "Yahoo Finance" },
+  );
+  const localDate = (seconds: number) =>
+    localDateTimeParts(new Date(seconds * 1000), meta.exchangeTimezoneName ?? "UTC").date;
+  const session = localDate(meta.regularMarketTime);
+  const { open, high, low, close } = indicators.quote[0];
+  const traded = [...(timestamp ?? []).keys()].filter(
+    (index) => close[index] && localDate(timestamp[index]) <= session,
+  );
+  const [previous, last] = traded.slice(-2);
+  if (last === undefined) return null;
+  const figure = (values: number[], index: number) => decodeFloat32(values[index]) || undefined;
+  return {
+    prevClose: figure(close, previous) as number,
+    open: figure(open, last),
+    high: figure(high, last),
+    low: figure(low, last),
+  };
 }
 
 /** How far the last trade may sit outside Yahoo's day range, which can lag it by a few seconds. */

@@ -284,6 +284,27 @@ describe("alpha-vantage provider", () => {
       expect(quote.asOf).toBe("2026-04-03");
     });
 
+    it("refuses a session with no trades, whose change is a placeholder", async () => {
+      const flat = "587.8400";
+      globalThis.fetch = vi.fn(async () =>
+        Response.json({
+          "Global Quote": {
+            ...globalQuoteFixture["Global Quote"],
+            "02. open": flat,
+            "03. high": flat,
+            "04. low": flat,
+            "05. price": flat,
+            "06. volume": "0",
+            "08. previous close": flat,
+            "09. change": "0.0000",
+            "10. change percent": "0.0000%",
+          },
+        }),
+      );
+
+      await expect(getGlobalQuote("BRK.B", "test-key")).rejects.toThrow("no trades");
+    });
+
     it("sets zero/null for fields not in GLOBAL_QUOTE", async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
