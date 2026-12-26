@@ -335,6 +335,54 @@ describe("local automation service", () => {
     expect(service.listNotificationEvents()).toHaveLength(1);
   });
 
+  it("keeps a scheduled report due when the runner dies while making it, and makes it once", async () => {
+    const template = service.createReportTemplate({
+      name: "Morning watchlist",
+      reportType: "watchlist_daily",
+      cadence: "daily",
+      timezone: "America/Toronto",
+      localTime: "08:00",
+      config: { targets: { default_watchlist: true } },
+      enabled: true,
+      nextRunAt: "2026-03-08T12:00:00.000Z",
+    });
+    service.addWatchlistItem({
+      instrument: { symbol: "AAPL", assetType: "equity", provider: "yahoo" },
+    });
+    let finishSlowQuote!: (value: StockQuote) => void;
+    vi.mocked(getQuote).mockImplementationOnce(
+      () => new Promise((resolve) => (finishSlowQuote = resolve)),
+    );
+
+    const interrupted = runLocalAutomationHeartbeat(db, {
+      ownerId: "monitor-1",
+      ownerKind: "monitor",
+      now: "2026-03-08T12:00:30.000Z",
+      checkAlerts: false,
+    });
+    await vi.waitFor(() => expect(getQuote).toHaveBeenCalledOnce());
+    // What a kill at this moment leaves behind.
+    expect(service.getReportTemplate(template.id).nextRunAt).toBe("2026-03-08T12:00:00.000Z");
+
+    service.releaseAutomationRunnerLease("monitor-1");
+    const next = await runLocalAutomationHeartbeat(db, {
+      ownerId: "gui-1",
+      ownerKind: "writer",
+      now: "2026-03-08T12:01:00.000Z",
+      checkAlerts: false,
+    });
+    expect(next.reportRuns).toEqual([
+      expect.objectContaining({ status: "completed", ownerId: "gui-1" }),
+    ]);
+
+    // A runner that was only slow must not add a second report for the same day.
+    finishSlowQuote(quote("AAPL", 180));
+    expect((await interrupted).reportRuns).toEqual([]);
+    expect(service.listReportRuns()).toHaveLength(1);
+    expect(service.listNotificationEvents()).toHaveLength(1);
+    expect(service.getReportTemplate(template.id).nextRunAt).toBe("2026-03-09T12:00:00.000Z");
+  });
+
   it("records failed scheduled reports and restores the due time for retry", async () => {
     const template = service.createReportTemplate({
       name: "Morning watchlist",

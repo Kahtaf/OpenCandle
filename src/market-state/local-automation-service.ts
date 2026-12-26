@@ -101,23 +101,18 @@ async function runDueReports(
       template.localTime,
       new Date(params.now),
     );
-    const claimed = service.claimDueReportTemplateRun(template.id, {
-      scheduledFor,
-      nextRunAt,
-      claimedAt: params.now,
-    });
-    if (claimed == null) continue;
+    // The template stays due until its report is stored, so stopping here loses nothing.
     try {
       const { run } = await params.recordDailyReportRun(service, {
         templateId: template.id,
         triggerType: "scheduled",
-        scheduledFor,
+        due: { scheduledFor, nextRunAt },
         ownerId: params.ownerId,
       });
-      runs.push(run);
+      if (run) runs.push(run);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const failedRun = service.recordReportRun({
+      const failedRun = service.recordReportOutcome({
         templateId: template.id,
         startedAt: params.now,
         completedAt: new Date().toISOString(),
@@ -126,18 +121,16 @@ async function runDueReports(
         scheduledFor,
         ownerId: params.ownerId,
         errors: [message],
+        // Still due, so the next heartbeat tries again.
+        due: { scheduledFor, nextRunAt: scheduledFor },
+        notification: {
+          severity: "error",
+          title: "Daily watchlist report failed",
+          body: message,
+          payload: { template_id: template.id, scheduled_for: scheduledFor },
+        },
       });
-      service.recordNotificationEvent({
-        sourceType: "report_run",
-        sourceId: failedRun.id,
-        severity: "error",
-        title: "Daily watchlist report failed",
-        body: message,
-        payload: { template_id: template.id, scheduled_for: scheduledFor },
-        createdAt: failedRun.completedAt ?? params.now,
-      });
-      service.updateReportTemplate(template.id, { nextRunAt: scheduledFor });
-      runs.push(failedRun);
+      if (failedRun) runs.push(failedRun);
     }
   }
   return runs;
