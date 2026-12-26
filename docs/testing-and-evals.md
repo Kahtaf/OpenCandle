@@ -73,6 +73,8 @@ npm run eval -- <suite> [options]
 npm run eval -- release
 ```
 
+The `cases` evals call paid models, so plain `vitest` never runs them: the front door sets `OPENCANDLE_RUN_PAID_EVALS=1` for its own run. The front door also refuses an option or value it does not know.
+
 `npm run eval` lists the available suites and the env flags the front door can set. Before each run, the front door prints the delegated command plus the env flags it resolved, then appends a JSONL record to `tests/evals/runs/index.jsonl` after completion. Legacy `test:evals*` and `eval:*` npm aliases are intentionally not supported; use `npm run eval -- <suite>` for every eval suite.
 
 | Suite | Delegates to | Key options |

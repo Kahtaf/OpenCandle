@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   appendRunIndexEntry,
   diffRunReports,
@@ -14,7 +14,7 @@ describe("eval front door dispatch table", () => {
     expect(resolveEvalCommand("cases", [])).toMatchObject({
       command: "vitest",
       args: ["run", "--project", "evals"],
-      env: {},
+      env: { OPENCANDLE_RUN_PAID_EVALS: "1" },
     });
     expect(resolveEvalCommand("product", [])).toMatchObject({
       command: "tsx",
@@ -31,22 +31,50 @@ describe("eval front door dispatch table", () => {
     });
   });
 
+  it("leaves the paid eval project out of a bare vitest run", async () => {
+    const projects = async () => {
+      vi.resetModules();
+      const { default: config } = await import("../../../vitest.config.js");
+      return JSON.stringify(config.test?.projects);
+    };
+    expect(await projects()).not.toContain("tests/evals");
+    for (const [name, value] of Object.entries(resolveEvalCommand("cases", []).env)) {
+      vi.stubEnv(name, value);
+    }
+    expect(await projects()).toContain("tests/evals");
+  });
+
   it("prints the known suite list when an unknown suite is requested", () => {
     expect(() => resolveEvalCommand("missing", [])).toThrow(
       /Unknown eval suite "missing".*cases.*product.*release/s,
     );
   });
 
+  // An ignored filter would run the full paid suite.
+  it.each([
+    ["product", ["--limit", "abc"]],
+    ["product", ["--limit"]],
+    ["product", ["--cases", "foo"]],
+    ["product", ["foo"]],
+    ["cases", ["--tier", "usualy"]],
+    ["competitive:frozen", ["--count", "1"]],
+  ])("refuses a mistyped filter for %s: %j", (suite, argv) => {
+    expect(() => resolveEvalCommand(suite, argv)).toThrow(/option|argument|accept/i);
+  });
+
   it("maps front-door options to existing env flags", () => {
     expect(resolveEvalCommand("cases", ["--tier", "usually"]).env).toEqual({
+      OPENCANDLE_RUN_PAID_EVALS: "1",
       EVAL_TIER: "usually",
     });
     expect(resolveEvalCommand("cases", ["--known-fail", "e1"]).env).toEqual({
+      OPENCANDLE_RUN_PAID_EVALS: "1",
       EVAL_TIER: "usually",
       OPENCANDLE_LIVE_MULTI_TURN_EVAL: "1",
       OPENCANDLE_RUN_KNOWN_FAIL_EVALS: "1",
     });
     expect(resolveEvalCommand("cases", ["--known-fail", "e2"]).env).toEqual({
+      OPENCANDLE_RUN_PAID_EVALS: "1",
       EVAL_TIER: "usually",
       OPENCANDLE_EVAL_KNOWN_FAIL_E2: "1",
     });
@@ -57,8 +85,7 @@ describe("eval front door dispatch table", () => {
         "--family",
         "portfolio",
         "--include-opt-in",
-        "--limit",
-        "2",
+        "--limit=2",
       ]).env,
     ).toEqual({
       PRODUCT_EVAL_CASE: "portfolio-1",

@@ -1,5 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
+import { parseArgs } from "node:util";
+import { PAID_EVALS_FLAG } from "../../vitest.projects.js";
 
 export interface ResolvedEvalCommand {
   suite: string;
@@ -35,8 +37,8 @@ const SUITES: EvalSuite[] = [
       "OPENCANDLE_EVAL_KNOWN_FAIL_E2",
     ],
     resolve(argv) {
-      const options = parseOptions(argv);
-      const env: Record<string, string> = {};
+      const options = parseOptions(argv, ["tier", "known-fail"]);
+      const env: Record<string, string> = { [PAID_EVALS_FLAG]: "1" };
       if (options.tier) env.EVAL_TIER = options.tier;
       if (options["known-fail"] === "e1") {
         env.EVAL_TIER = "usually";
@@ -61,7 +63,7 @@ const SUITES: EvalSuite[] = [
       "PRODUCT_EVAL_LIMIT",
     ],
     resolve(argv) {
-      const options = parseOptions(argv);
+      const options = parseOptions(argv, ["case", "family", "limit"], ["include-opt-in"]);
       return command("product", "tsx", ["tests/scripts/run-product-evals.ts"], {
         ...valueEnv(options, "case", "PRODUCT_EVAL_CASE"),
         ...valueEnv(options, "family", "PRODUCT_EVAL_FAMILY"),
@@ -81,7 +83,7 @@ const SUITES: EvalSuite[] = [
       "OPENCANDLE_COMPETITIVE_PANEL",
     ],
     resolve(argv) {
-      const options = parseOptions(argv);
+      const options = parseOptions(argv, ["provider", "model", "count", "seed"]);
       return command("competitive", "tsx", ["tests/scripts/run-competitive-finance-eval.ts"], {
         ...valueEnv(options, "provider", "OPENCANDLE_COMPETITIVE_PROVIDER"),
         ...valueEnv(options, "model", "OPENCANDLE_COMPETITIVE_MODEL"),
@@ -99,7 +101,7 @@ const SUITES: EvalSuite[] = [
       "OPENCANDLE_COMPETITIVE_MODEL",
     ],
     resolve(argv) {
-      const options = parseOptions(argv);
+      const options = parseOptions(argv, ["provider", "model"]);
       return command(
         "competitive:frozen",
         "tsx",
@@ -117,7 +119,7 @@ const SUITES: EvalSuite[] = [
     description: "Live router fixture eval",
     envFlags: ["OPENCANDLE_ROUTER_PROVIDER", "OPENCANDLE_ROUTER_MODEL"],
     resolve(argv) {
-      const options = parseOptions(argv);
+      const options = parseOptions(argv, ["provider", "model"]);
       return command("router-live", "tsx", ["tests/scripts/run-live-router-eval.ts"], {
         ...valueEnv(options, "provider", "OPENCANDLE_ROUTER_PROVIDER"),
         ...valueEnv(options, "model", "OPENCANDLE_ROUTER_MODEL"),
@@ -292,25 +294,38 @@ function command(
   };
 }
 
-function parseOptions(argv: string[]): Record<string, string> {
-  const options: Record<string, string> = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (!arg.startsWith("--")) continue;
-    const key = arg.slice(2);
-    const next = argv[index + 1];
-    if (!next || next.startsWith("--")) {
-      options[key] = "1";
-    } else {
-      options[key] = next;
-      index += 1;
-    }
-  }
-  return options;
+const OPTION_VALUES: Record<string, RegExp> = {
+  tier: /^(always|usually)$/,
+  limit: /^[1-9]\d*$/,
+  count: /^[1-9]\d*$/,
+};
+
+/** Refuses anything it does not know: an ignored filter would run the full paid suite. */
+function parseOptions(
+  argv: string[],
+  valueNames: string[],
+  flagNames: string[] = [],
+): Record<string, string | undefined> {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      ...Object.fromEntries(valueNames.map((name) => [name, { type: "string" as const }])),
+      ...Object.fromEntries(flagNames.map((name) => [name, { type: "boolean" as const }])),
+    },
+  });
+  return Object.fromEntries(
+    Object.entries(values).map(([name, value]) => {
+      const valid = OPTION_VALUES[name] ?? /\S/;
+      if (typeof value === "string" && !valid.test(value)) {
+        throw new Error(`Option '--${name}' does not accept "${value}"`);
+      }
+      return [name, value === true ? "1" : (value as string)];
+    }),
+  );
 }
 
 function valueEnv(
-  options: Record<string, string>,
+  options: Record<string, string | undefined>,
   optionName: string,
   envName: string,
 ): Record<string, string> {

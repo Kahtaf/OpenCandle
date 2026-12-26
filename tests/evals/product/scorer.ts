@@ -468,7 +468,7 @@ function traceResolvedSymbols(trace: EvalTrace): Set<string> {
 
 function collectSymbols(value: unknown, symbols: Set<string>): void {
   if (typeof value === "string") {
-    if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(value)) symbols.add(value.toUpperCase());
+    if (/^[A-Z][A-Z0-9.-]{0,9}$/i.test(value)) symbols.add(value.toUpperCase());
     return;
   }
   if (Array.isArray(value)) {

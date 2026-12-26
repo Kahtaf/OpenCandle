@@ -73,7 +73,8 @@ each model call takes. The whole prompt is bounded by `--timeout` (default 900s
 for analysis prompts, 300s otherwise). If the timeout hits first, `run` writes
 the partial trace, sets status `incomplete`, writes `incomplete.json`
 (`reason`: `workflow_running` with the `workflow` name, or `session_busy`), and
-exits 3. It never reports a timed-out run as `done`.
+exits 3. SIGINT or SIGTERM during a prompt does the same with `reason`
+`interrupted`. It never reports an unfinished run as `done`.
 
 `send` requires the target `run` to be in `done` or `waiting` status and its process to still be alive (checked via the `pid` file); it fails fast with a non-zero exit if the run already exited its linger window.
 
@@ -88,7 +89,7 @@ exits 3. It never reports a timed-out run as `done`.
 ├── prompt-request.json  follow-up prompt from `send` (agent writes, harness reads)
 ├── events.jsonl  streaming event log (append-only)
 ├── trace.json    final structured trace (status=done), or partial trace (status=incomplete)
-├── incomplete.json  why the run timed out before completing (when status=incomplete)
+├── incomplete.json  why the run stopped before completing (when status=incomplete)
 └── error.txt     error message (when status=error)
 ```
 

@@ -1,13 +1,6 @@
-import {
-  classifyMarketStatus,
-  lastTradingDay,
-  localDateTimeParts,
-  marketHolidayName,
-} from "../../src/infra/market-calendar.js";
 import type { ParsedTag } from "../../src/onboarding/tool-tags.js";
 import { parseToolTag } from "../../src/onboarding/tool-tags.js";
-import type { CapabilityGapId, EvidencePlanId, TaskFamily } from "../../src/routing/planning.js";
-import type { ProviderResult } from "../../src/runtime/evidence.js";
+import type { CapabilityGapId } from "../../src/routing/planning.js";
 import { extractQuoteStatusSummary, nonLiveQuoteKind } from "../../src/runtime/quote-freshness.js";
 
 export type PlanningEvidenceType =
@@ -63,39 +56,10 @@ export interface PlanningEvidenceRecord {
   caveats: string[];
 }
 
-export interface EvidencePlanDefinition {
-  id: EvidencePlanId;
-  taskFamilies: TaskFamily[];
-  implemented: boolean;
-  requiredEvidence: PlanningEvidenceType[];
-  optionalEvidence: PlanningEvidenceType[];
-  capabilityGapIds: CapabilityGapId[];
-  roadmapPlaceholder?: string;
-}
-
-export interface MarketStatusInput {
-  text: string;
-  now?: Date;
-  timezone?: string;
-  traceId?: string;
-}
-
 export interface TickerDisambiguationInput {
   text: string;
   symbols?: string[];
   traceId?: string;
-}
-
-export interface PortfolioExposureMapInput {
-  text: string;
-  now?: Date;
-  traceId?: string;
-}
-
-export interface PortfolioExposureSleeve {
-  label: string;
-  normalizedSleeve: string;
-  percent: number;
 }
 
 export interface ToolCallEvidenceInput {
@@ -121,153 +85,33 @@ export interface NormalizedProviderGap {
   rawTag: string;
 }
 
-export const EVIDENCE_PLAN_REGISTRY: Record<EvidencePlanId, EvidencePlanDefinition> = {
-  market_status: {
-    id: "market_status",
-    taskFamilies: ["current_event_explanation", "macro_allocation_review"],
-    implemented: true,
-    requiredEvidence: ["market_status"],
-    optionalEvidence: ["tool_result"],
-    capabilityGapIds: ["market_calendar"],
-  },
-  ticker_disambiguation: {
-    id: "ticker_disambiguation",
-    taskFamilies: ["ticker_disambiguation"],
-    implemented: true,
-    requiredEvidence: ["ticker_disambiguation"],
-    optionalEvidence: ["tool_result"],
-    capabilityGapIds: ["earnings_event_risk"],
-  },
-  placeholder_single_asset_decision: placeholderPlan(
-    "placeholder_single_asset_decision",
-    ["single_asset_decision"],
-    [],
-  ),
-  placeholder_asset_compare: placeholderPlan(
-    "placeholder_asset_compare",
-    ["asset_compare"],
-    ["etf_holdings_overlap"],
-  ),
-  placeholder_portfolio_build: placeholderPlan(
-    "placeholder_portfolio_build",
-    ["portfolio_build"],
-    [],
-  ),
-  placeholder_portfolio_review: placeholderPlan(
-    "placeholder_portfolio_review",
-    ["portfolio_review"],
-    [],
-  ),
-  placeholder_options_strategy: placeholderPlan(
-    "placeholder_options_strategy",
-    ["options_strategy"],
-    [],
-  ),
-  placeholder_current_event_explanation: placeholderPlan(
-    "placeholder_current_event_explanation",
-    ["current_event_explanation"],
-    ["market_calendar"],
-  ),
-  placeholder_sentiment_snapshot: placeholderPlan(
-    "placeholder_sentiment_snapshot",
-    ["sentiment_snapshot"],
-    ["sentiment_sample_depth"],
-  ),
-  placeholder_filing_thesis_review: placeholderPlan(
-    "placeholder_filing_thesis_review",
-    ["filing_thesis_review"],
-    [],
-  ),
-  placeholder_retail_finance_tradeoff: placeholderPlan(
-    "placeholder_retail_finance_tradeoff",
-    ["retail_finance_tradeoff"],
-    ["brokerage_comparison", "cash_yield_products", "fund_tax_efficiency"],
-  ),
-  placeholder_concept_explainer: placeholderPlan(
-    "placeholder_concept_explainer",
-    ["concept_explainer"],
-    [],
-  ),
-  placeholder_backtest_review: placeholderPlan(
-    "placeholder_backtest_review",
-    ["backtest_review"],
-    [],
-  ),
-  placeholder_stateful_tracking_update: placeholderPlan(
-    "placeholder_stateful_tracking_update",
-    ["stateful_tracking_update"],
-    [],
-  ),
-  placeholder_general_fallback: placeholderPlan(
-    "placeholder_general_fallback",
-    ["general_fallback"],
-    [],
-  ),
-};
-
-function placeholderPlan(
-  id: EvidencePlanId,
-  taskFamilies: TaskFamily[],
-  capabilityGapIds: CapabilityGapId[],
-): EvidencePlanDefinition {
+/** What a planned route grounds without a tool call, with the gap it leaves open. */
+function plannedEvidence(
+  evidenceType: PlanningEvidenceType,
+  query: string,
+  capabilityGapId: CapabilityGapId,
+  reason: string,
+): PlanningEvidenceRecord {
   return {
-    id,
-    taskFamilies,
-    implemented: false,
-    requiredEvidence: [],
-    optionalEvidence: ["tool_result"],
-    capabilityGapIds,
-    roadmapPlaceholder: "openspec/changes/prompt-to-policy-agent-planning/future-roadmap.md",
+    id: `${evidenceType}:deterministic`,
+    evidenceType,
+    source: { toolName: `deterministic_${evidenceType}` },
+    entityScope: { query },
+    observedAt: new Date().toISOString(),
+    providerStatus: "available",
+    normalizedFacts: {},
+    gaps: [{ kind: "capability_gap", capabilityGapId, reason }],
+    caveats: [],
   };
 }
 
-export function buildMarketStatusEvidence(input: MarketStatusInput): PlanningEvidenceRecord {
-  const timezone = input.timezone ?? "America/New_York";
-  const now = input.now ?? new Date();
-  const local = localDateTimeParts(now, timezone);
-  const temporalReferences = temporalReferencesFor(input.text);
-  const holidayName = marketHolidayName(local.date);
-  const isWeekend = local.weekday === "Sat" || local.weekday === "Sun";
-  const isMarketHoliday = holidayName !== undefined;
-  const marketStatus = classifyMarketStatus(local, isWeekend, isMarketHoliday, temporalReferences);
-  const lastTradingDate = marketStatus === "open" ? local.date : lastTradingDay(local.date);
-  const gaps: EvidenceGap[] = [
-    {
-      kind: "capability_gap",
-      capabilityGapId: "market_calendar",
-      reason:
-        "V1 uses deterministic weekday and known-holiday grounding, not a live exchange-calendar provider.",
-    },
-  ];
-
-  return {
-    id: "market_status:deterministic",
-    evidenceType: "market_status",
-    source: { toolName: "deterministic_market_status" },
-    entityScope: { query: input.text },
-    observedAt: now.toISOString(),
-    providerStatus: "available",
-    normalizedFacts: {
-      timezone,
-      localDate: local.date,
-      localTime: local.time,
-      weekday: local.weekday,
-      temporalReferences,
-      isWeekend,
-      isMarketHoliday,
-      holidayName,
-      marketStatus,
-      lastTradingDay: lastTradingDate,
-      quoteAsOfCaveat: quoteAsOfCaveat(marketStatus),
-    },
-    rawTracePointer: input.traceId
-      ? { traceId: input.traceId, toolName: "deterministic_market_status" }
-      : undefined,
-    gaps,
-    caveats: [
-      "Market status is deterministic V1 grounding and should be verified against an exchange calendar for edge cases.",
-    ],
-  };
+export function buildMarketStatusEvidence(prompt: string): PlanningEvidenceRecord {
+  return plannedEvidence(
+    "market_status",
+    prompt,
+    "market_calendar",
+    "V1 uses deterministic weekday and known-holiday grounding, not a live exchange-calendar provider.",
+  );
 }
 
 export function buildTickerDisambiguationEvidence(
@@ -307,58 +151,13 @@ export function buildTickerDisambiguationEvidence(
   };
 }
 
-export function buildPortfolioExposureMapEvidence(
-  input: PortfolioExposureMapInput,
-): PlanningEvidenceRecord {
-  const sleeves = extractPortfolioSleeves(input.text);
-  const normalizedSleeves = new Set(sleeves.map((sleeve) => sleeve.normalizedSleeve));
-  const hasBroadIndex =
-    normalizedSleeves.has("broad_us_index") || normalizedSleeves.has("broad_equity");
-  const hasSectorSleeve = sleeves.some((sleeve) => sleeve.normalizedSleeve.endsWith("_sector"));
-  const broadIndexOverlapCaveat = hasBroadIndex && hasSectorSleeve;
-
-  return {
-    id: "portfolio_exposure_map:deterministic",
-    evidenceType: "portfolio_exposure_map",
-    source: { toolName: "deterministic_portfolio_exposure_map" },
-    entityScope: { query: input.text },
-    observedAt: (input.now ?? new Date()).toISOString(),
-    providerStatus: "available",
-    normalizedFacts: {
-      directSleeves: sleeves,
-      directExposureTotalPercent: roundPercent(
-        sleeves.reduce((sum, sleeve) => sum + sleeve.percent, 0),
-      ),
-      broadIndexOverlapCaveat,
-      exactHoldingsOverlapAvailable: false,
-      targetBandGuidanceNeeded:
-        /\b(?:rebalance|target\s+bands?|drift|overweight|underweight|concentration|diversif)/i.test(
-          input.text,
-        ),
-    },
-    rawTracePointer: input.traceId
-      ? {
-          traceId: input.traceId,
-          toolName: "deterministic_portfolio_exposure_map",
-        }
-      : undefined,
-    gaps: [
-      {
-        kind: "capability_gap",
-        capabilityGapId: "etf_holdings_overlap",
-        reason:
-          "V1 records user-stated sleeves and overlap caveats but does not fetch exact ETF/index holdings or issuer weights.",
-      },
-    ],
-    caveats: [
-      "Exact ETF/index holdings overlap requires a provider-backed holdings source.",
-      ...(broadIndexOverlapCaveat
-        ? [
-            "Broad index exposure may already include sector exposure; V1 does not estimate exact constituent weights.",
-          ]
-        : []),
-    ],
-  };
+export function buildPortfolioExposureMapEvidence(prompt: string): PlanningEvidenceRecord {
+  return plannedEvidence(
+    "portfolio_exposure_map",
+    prompt,
+    "etf_holdings_overlap",
+    "V1 does not fetch exact ETF/index holdings or issuer weights.",
+  );
 }
 
 export function captureEvidenceFromToolCall(
@@ -420,47 +219,6 @@ export function normalizeProviderGapFromToolText(text: string): NormalizedProvid
     remediation: remediationFromTag(parsed),
     silenced: parsed.kind === "skipped" ? parsed.silenced : undefined,
     rawTag: text,
-  };
-}
-
-export function providerResultToPlanningEvidence<T>(
-  label: string,
-  result: ProviderResult<T>,
-  rawTracePointer?: RawTracePointer,
-): PlanningEvidenceRecord {
-  if (result.status === "ok") {
-    return {
-      id: `provider_result:${label}`,
-      evidenceType: "tool_result",
-      source: {},
-      entityScope: {},
-      observedAt: result.timestamp,
-      providerStatus: "available",
-      normalizedFacts: { label, data: result.data, stale: result.stale === true },
-      rawTracePointer,
-      gaps: [],
-      caveats: result.stale ? ["Provider result came from stale cache."] : [],
-    };
-  }
-
-  return {
-    id: `provider_result:${label}`,
-    evidenceType: "provider_gap",
-    source: { provider: result.provider },
-    entityScope: {},
-    observedAt: new Date(0).toISOString(),
-    providerStatus: "unavailable",
-    normalizedFacts: { label },
-    rawTracePointer,
-    gaps: [
-      {
-        kind: "provider_status",
-        providerStatus: "unavailable",
-        provider: result.provider,
-        reason: result.reason,
-      },
-    ],
-    caveats: [],
   };
 }
 
@@ -541,73 +299,6 @@ function symbolsFromArgs(args: Record<string, unknown>): EntityScope {
     return { symbols: [...symbols] };
   }
   return {};
-}
-
-function extractPortfolioSleeves(text: string): PortfolioExposureSleeve[] {
-  const matches: PortfolioExposureSleeve[] = [];
-  const pattern =
-    /(\d+(?:\.\d+)?)\s*%\s*(?:in|to|of|toward|towards|allocated\s+to)?\s*([^,;.\n?]+)/gi;
-  for (const match of text.matchAll(pattern)) {
-    const percent = Number(match[1]);
-    if (!Number.isFinite(percent)) continue;
-    const label = cleanSleeveLabel(match[2] ?? "");
-    if (!label) continue;
-    matches.push({
-      label,
-      normalizedSleeve: normalizePortfolioSleeve(label),
-      percent: roundPercent(percent),
-    });
-  }
-  return matches;
-}
-
-function cleanSleeveLabel(label: string): string {
-  return label
-    .replace(/^(?:and|plus|with)\s+/i, "")
-    .replace(/\b(?:should|can|could|would|do|does|rebalance|diversify|target|bands?).*$/i, "")
-    .trim();
-}
-
-function normalizePortfolioSleeve(label: string): string {
-  const lower = label.toLowerCase();
-  if (/\b(?:s&p\s*500|sp\s*500|index|voo|spy|ivv)\b/.test(lower)) return "broad_us_index";
-  if (/\b(?:tech|technology|software|semis?|semiconductors?)\b/.test(lower))
-    return "technology_sector";
-  if (/\b(?:bond|bonds|fixed\s+income|treasur(?:y|ies))\b/.test(lower)) return "bonds";
-  if (/\b(?:cash|savings?|money\s*market|t[-\s]?bills?)\b/.test(lower)) return "cash";
-  if (/\b(?:international|ex[-\s]?us|foreign|global)\b/.test(lower)) return "international_equity";
-  if (/\b(?:stock|stocks|equity|equities)\b/.test(lower)) return "broad_equity";
-  return (
-    lower
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .slice(0, 48) || "unknown_sleeve"
-  );
-}
-
-function roundPercent(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function temporalReferencesFor(text: string): string[] {
-  const lower = text.toLowerCase();
-  const refs: string[] = [];
-  if (/\btoday\b/.test(lower)) refs.push("today");
-  if (/\bright now\b/.test(lower)) refs.push("right_now");
-  if (/\bthis morning\b/.test(lower)) refs.push("this_morning");
-  if (/\bafter close\b|\bafter the close\b/.test(lower)) refs.push("after_close");
-  if (/\bmarket(?: is|'s)? closed\b|\bmarket-closed\b/.test(lower)) refs.push("market_closed");
-  if (/\bweekend\b/.test(lower)) refs.push("weekend");
-  if (/\bholiday\b/.test(lower)) refs.push("holiday");
-  return refs;
-}
-
-function quoteAsOfCaveat(marketStatus: string): string {
-  if (marketStatus === "open")
-    return "Quote evidence may be intraday or delayed depending on provider.";
-  if (marketStatus === "pre_market")
-    return "Quote evidence may reflect the previous regular session until premarket data is fetched.";
-  return "Quote evidence should distinguish the current calendar date from the most recent trading session.";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

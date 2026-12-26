@@ -3,58 +3,13 @@ import { buildSkippedTag, buildSoftDegradedTag } from "../../../src/onboarding/t
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
 import regularFixture from "../../fixtures/yahoo/options-AAPL-regular.json";
 import {
-  buildMarketStatusEvidence,
-  buildPortfolioExposureMapEvidence,
   buildTickerDisambiguationEvidence,
   captureEvidenceFromToolCall,
   normalizeProviderGapFromToolText,
-  providerResultToPlanningEvidence,
 } from "../../harness/planning-evidence.js";
 import { optionChainToolResult } from "../../helpers/option-chain-results.js";
 
 describe("planning evidence plans", () => {
-  it("captures deterministic market status for today-style prompts during market hours", () => {
-    const record = buildMarketStatusEvidence({
-      text: "Why is AAPL moving today right now?",
-      now: new Date("2026-05-22T14:00:00Z"),
-      timezone: "America/New_York",
-      traceId: "trace-1",
-    });
-
-    expect(record.evidenceType).toBe("market_status");
-    expect(record.providerStatus).toBe("available");
-    expect(record.rawTracePointer?.traceId).toBe("trace-1");
-    expect(record.normalizedFacts.temporalReferences).toEqual(["today", "right_now"]);
-    expect(record.normalizedFacts.localDate).toBe("2026-05-22");
-    expect(record.normalizedFacts.marketStatus).toBe("open");
-    expect(record.normalizedFacts.lastTradingDay).toBe("2026-05-22");
-  });
-
-  it("captures market-closed, weekend, holiday, and after-close caveats", () => {
-    const weekend = buildMarketStatusEvidence({
-      text: "Why did TSLA move today if the market is closed?",
-      now: new Date("2026-05-24T16:00:00Z"),
-      timezone: "America/New_York",
-    });
-    const holiday = buildMarketStatusEvidence({
-      text: "What happened today on the holiday?",
-      now: new Date("2026-05-25T16:00:00Z"),
-      timezone: "America/New_York",
-    });
-    const afterClose = buildMarketStatusEvidence({
-      text: "What happened after close this morning?",
-      now: new Date("2026-05-22T21:30:00Z"),
-      timezone: "America/New_York",
-    });
-
-    expect(weekend.normalizedFacts.marketStatus).toBe("closed_weekend");
-    expect(weekend.normalizedFacts.lastTradingDay).toBe("2026-05-22");
-    expect(holiday.normalizedFacts.marketStatus).toBe("closed_holiday");
-    expect(holiday.normalizedFacts.holidayName).toBe("Memorial Day");
-    expect(afterClose.normalizedFacts.marketStatus).toBe("after_close");
-    expect(afterClose.normalizedFacts.temporalReferences).toEqual(["this_morning", "after_close"]);
-  });
-
   it("captures quote and news tool calls as tool_result evidence", () => {
     const quote = captureEvidenceFromToolCall(
       {
@@ -100,36 +55,6 @@ describe("planning evidence plans", () => {
         capabilityGapId: "earnings_event_risk",
       }),
     );
-  });
-
-  it("builds deterministic portfolio exposure-map evidence from user-stated allocations", () => {
-    const record = buildPortfolioExposureMapEvidence({
-      text: "I have 45% tech, 25% S&P 500 index, 20% bonds, and 10% cash. Should I rebalance?",
-      traceId: "trace-portfolio",
-    });
-
-    expect(record.evidenceType).toBe("portfolio_exposure_map");
-    expect(record.rawTracePointer).toEqual(
-      expect.objectContaining({
-        traceId: "trace-portfolio",
-        toolName: "deterministic_portfolio_exposure_map",
-      }),
-    );
-    expect(record.normalizedFacts.directSleeves).toEqual([
-      { label: "tech", normalizedSleeve: "technology_sector", percent: 45 },
-      { label: "S&P 500 index", normalizedSleeve: "broad_us_index", percent: 25 },
-      { label: "bonds", normalizedSleeve: "bonds", percent: 20 },
-      { label: "cash", normalizedSleeve: "cash", percent: 10 },
-    ]);
-    expect(record.normalizedFacts.directExposureTotalPercent).toBe(100);
-    expect(record.normalizedFacts.broadIndexOverlapCaveat).toBe(true);
-    expect(record.normalizedFacts.targetBandGuidanceNeeded).toBe(true);
-    expect(record.gaps).toContainEqual(
-      expect.objectContaining({
-        capabilityGapId: "etf_holdings_overlap",
-      }),
-    );
-    expect(record.caveats.join(" ")).toMatch(/exact ETF\/index holdings overlap/i);
   });
 });
 
@@ -190,22 +115,6 @@ describe("planning evidence normalization", () => {
         provider: "fred",
         remediation: "run /connect economy",
         silenced: true,
-      }),
-    );
-  });
-
-  it("converts unavailable provider results into structured evidence gaps", () => {
-    const record = providerResultToPlanningEvidence("fred_series", {
-      status: "unavailable",
-      provider: "fred",
-      reason: "missing API key",
-    });
-
-    expect(record.providerStatus).toBe("unavailable");
-    expect(record.gaps).toContainEqual(
-      expect.objectContaining({
-        provider: "fred",
-        reason: "missing API key",
       }),
     );
   });

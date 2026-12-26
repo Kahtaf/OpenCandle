@@ -45,7 +45,7 @@ export interface HarnessRunResult {
 
 /** Default quiet window once the workflow and session signal completion. */
 export const DEFAULT_SETTLE_MS = 2_000;
-/** Exit code for a run that hit its timeout before the prompt completed. */
+/** Exit code for a run that timed out or was interrupted before the prompt completed. */
 export const INCOMPLETE_EXIT_CODE = 3;
 
 export async function runHarnessCli(options: HarnessRunOptions): Promise<HarnessRunResult> {
@@ -110,34 +110,6 @@ export async function runHarnessCli(options: HarnessRunOptions): Promise<Harness
       trackPromptIndex: true,
     });
 
-    // Graceful shutdown
-    let shutdownRequested = false;
-    if (options.installSignalHandlers) {
-      const onShutdown = () => {
-        if (shutdownRequested) return;
-        shutdownRequested = true;
-        console.error("Shutdown requested, writing partial trace...");
-        if (collector) {
-          const drained = drainOpenCandleCustomEntries(
-            session.sessionManager,
-            customEntryOffset,
-            prompts.length - 1,
-          );
-          customEntries.push(...drained.entries);
-          ipc.writeTrace({
-            ...collector.getTrace(),
-            prompts,
-            customEntries,
-          });
-        }
-        session.dispose();
-        cleanupHome();
-        process.exit(0);
-      };
-      process.on("SIGINT", onShutdown);
-      process.on("SIGTERM", onShutdown);
-    }
-
     cache.clear();
 
     const currentTrace = (promptIndex: number) => {
@@ -152,6 +124,27 @@ export async function runHarnessCli(options: HarnessRunOptions): Promise<Harness
       return { ...collector.getTrace(), prompts, customEntries };
     };
     const writeCurrentTrace = (promptIndex: number) => ipc.writeTrace(currentTrace(promptIndex));
+
+    let promptRunning = true;
+    let shutdownRequested = false;
+    if (options.installSignalHandlers) {
+      const onShutdown = () => {
+        if (shutdownRequested) return;
+        shutdownRequested = true;
+        const trace = currentTrace(prompts.length - 1);
+        if (promptRunning) {
+          console.error("Interrupted before the prompt completed. Partial trace written.");
+          ipc.writeIncomplete({ reason: "interrupted" }, trace);
+        } else {
+          ipc.writeTrace(trace);
+        }
+        session.dispose();
+        cleanupHome();
+        process.exit(promptRunning ? INCOMPLETE_EXIT_CODE : 0);
+      };
+      process.on("SIGINT", onShutdown);
+      process.on("SIGTERM", onShutdown);
+    }
 
     const finishIncomplete = (
       promptIndex: number,
@@ -175,6 +168,7 @@ export async function runHarnessCli(options: HarnessRunOptions): Promise<Harness
       resolveSettleMs: () => settleMs,
     });
     if (first.status === "incomplete") return finishIncomplete(0, first);
+    promptRunning = false;
     writeCurrentTrace(0);
     console.log(`IPC dir: ${ipcDir}`);
     console.log("Session complete. Trace written.");
@@ -194,6 +188,8 @@ export async function runHarnessCli(options: HarnessRunOptions): Promise<Harness
         await new Promise((resolve) => setTimeout(resolve, 100));
         continue;
       }
+      promptRunning = true;
+      ipc.setStatus("running");
       const promptIndex = prompts.length;
       prompts.push(request.prompt);
       collector.setPromptIndex(promptIndex);
@@ -206,6 +202,7 @@ export async function runHarnessCli(options: HarnessRunOptions): Promise<Harness
         resolveSettleMs: () => settleMs,
       });
       if (followUp.status === "incomplete") return finishIncomplete(promptIndex, followUp);
+      promptRunning = false;
       writeCurrentTrace(promptIndex);
       idleSince = Date.now();
       console.log("Follow-up complete. Trace written.");

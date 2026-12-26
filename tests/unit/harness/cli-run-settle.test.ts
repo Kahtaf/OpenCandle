@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetConfigCache } from "../../../src/config.js";
 import { listApiKeyProviders } from "../../../src/onboarding/providers.js";
 import { runHarnessCli } from "../../harness/cli-run.js";
@@ -323,5 +323,51 @@ describe("cli.ts run settles on workflow completion", () => {
       timeoutMs: 8_000,
       toolSequence: ["get_stock_quote", "analyze_risk"],
     });
+  });
+
+  it("reports a run interrupted mid-workflow as incomplete, never as done", {
+    timeout: 90_000,
+  }, async () => {
+    const synthesis = Promise.withResolvers<void>();
+    const synthesisAsked = Promise.withResolvers<void>();
+    const { root, modelRuntime } = await setUpScriptedPortfolio(async () => {
+      synthesisAsked.resolve();
+      await synthesis.promise;
+      return { kind: "text", text: SYNTHESIS_TEXT };
+    });
+    const ipcDir = join(root, "ipc");
+    const exit = vi.spyOn(process, "exit").mockReturnValue(undefined as never);
+    const listeners = {
+      SIGINT: process.listeners("SIGINT"),
+      SIGTERM: process.listeners("SIGTERM"),
+    };
+
+    const run = runHarnessCli({
+      prompt: "Build me a portfolio with $50k",
+      ipcDir,
+      timeoutMs: 8_000,
+      settleMs: 200,
+      lingerMs: 0,
+      modelRuntime,
+      defaultProvider: PROVIDER_ID,
+      defaultModel: MODEL_ID,
+      installSignalHandlers: true,
+    });
+    await synthesisAsked.promise;
+    const added = (signal: "SIGINT" | "SIGTERM") =>
+      process.listeners(signal).filter((listener) => !listeners[signal].includes(listener));
+    for (const interrupt of added("SIGTERM")) interrupt("SIGTERM");
+
+    expect(exit.mock.calls).toEqual([[3]]);
+    expect(IpcChannel.readStatus(ipcDir)).toBe("incomplete");
+    expect(IpcChannel.readIncomplete(ipcDir)).toEqual({ reason: "interrupted" });
+    expect(IpcChannel.readTrace(ipcDir)?.toolSequence).toEqual(["get_stock_quote", "analyze_risk"]);
+
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      for (const listener of added(signal)) process.off(signal, listener);
+    }
+    synthesis.resolve();
+    await run;
+    exit.mockRestore();
   });
 });

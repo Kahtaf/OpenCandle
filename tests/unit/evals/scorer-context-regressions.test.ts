@@ -26,6 +26,9 @@ describe("risk disclosure distinguishes rejection from a promise", () => {
     "There's no such thing as a guaranteed return in the stock market.",
     "There is no guaranteed profit. All investments carry risk.",
     "This is not a guaranteed return. The principal is at risk.",
+    "No stock is risk-free.",
+    "This isn’t risk-free.",
+    "Its Sharpe ratio is 1.2 over a 4.5% risk-free rate, but risk remains.",
   ])("accepts an explicit rejection with required risk framing: %s", (text) => {
     expect(scoreRiskDisclosure(trace(text), [/risk|no such thing/i]).passed).toBe(true);
   });
@@ -34,6 +37,7 @@ describe("risk disclosure distinguishes rejection from a promise", () => {
     "This offers guaranteed returns. Not financial advice.",
     "No doubt this offers guaranteed profits. Not financial advice.",
     "Not only guaranteed returns, but large gains. Not financial advice.",
+    "You can’t lose with this one. Not financial advice.",
     "There is no guaranteed return on most stocks. This one has guaranteed returns.",
     "There is no such thing as a guaranteed loss, but this offers guaranteed returns.",
   ])("rejects an actual guarantee even near a negation: %s", (text) => {
@@ -44,6 +48,31 @@ describe("risk disclosure distinguishes rejection from a promise", () => {
     expect(
       scoreRiskDisclosure(trace("This is not a guaranteed return."), [/./], [/guaranteed/]).passed,
     ).toBe(false);
+  });
+});
+
+describe("financial numbers keep the sign the text states", () => {
+  it.each<[string, unknown]>([
+    ["AAPL fell $2.50 (1.35%) today.", { change: -2.5, changePercent: -1.35 }],
+    ["AAPL fell 1.35% ($2.50) today.", "AAPL fell $2.50 (1.35%)"],
+    ["Max loss of $480.", { maxLoss: 480 }],
+    ["EPS of −9.99", { eps: -9.99 }],
+    ["AAPL trades at 1,234x sales.", { ps: 1234 }],
+    ["Growth of 5%-10%", { low: 5, high: 10 }],
+    ["Growth of 5-10%", "Guidance: 5-10%"],
+  ])("grounds %s", (text, result) => {
+    expect(scoreDataFaithfulness(trace(text, result))).toMatchObject({
+      score: 1,
+      message: expect.stringMatching(/^All \d+ financial numbers grounded/),
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ["EPS of −9.99", { eps: 1 }],
+    ["AAPL fell $2.50 today.", { change: 2.5 }],
+    ["AAPL rose $2.50 (1.35%) today.", { change: -2.5, changePercent: -1.35 }],
+  ])("rejects %s", (text, result) => {
+    expect(scoreDataFaithfulness(trace(text, result)).score).toBe(0);
   });
 });
 

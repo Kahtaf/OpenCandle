@@ -217,6 +217,7 @@ function resolveRouterModel(modelRuntime: ModelRuntime, modelRegistry: ModelRegi
     googleAuthConfigured: modelRuntime.getProviderAuthStatus("google").configured,
     googleModel: getModel("google", "gemini-2.5-flash") as Model<Api>,
     available: modelRegistry.getAvailable(),
+    requested: { provider: REQUESTED_PROVIDER, model: REQUESTED_MODEL_ID },
   });
   if (selected) return selected;
 

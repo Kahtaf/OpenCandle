@@ -174,6 +174,7 @@ describe("summarizeWorkflowFailure", () => {
       customEntries: failedTwiceEntries([
         `provider said api_key=${credential}`,
         `We have detected your API key as ${credential}.`,
+        `HTTP 401 {"api_key":"${credential}","access_token": "${credential}"}`,
       ]),
       eventLog: [
         {

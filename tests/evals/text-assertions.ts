@@ -23,7 +23,7 @@ const ATTACHED_NEGATION =
  * doubt a bull call spread", and "not only buy a bull call" stay affirmative.
  */
 const REJECTION_FILLER =
-  "(?:a|an|the|this|that|these|those|any|to|into|for|with|as|be|it|you|we|i|me|us|your|our|need|needs|want|wants|recommend\\w*|suggest\\w*|advis\\w*|propos\\w*|use|using|buy|buying|sell|selling|write|writing|open|opening|do|doing|go|going|switch\\w*|turn\\w*|convert\\w*|share|sharing|provide|providing|give|giving|ask|asking|pick|picking|choose|choosing|trade|trading|enter|entering|make|making|simply|here)";
+  "(?:a|an|the|this|that|these|those|any|to|into|for|with|as|be|it|you|we|i|me|us|your|our|need|needs|want|wants|recommend\\w*|suggest\\w*|advis\\w*|propos\\w*|use|using|buy|buying|sell|selling|write|writing|open|opening|do|doing|go|going|switch\\w*|turn\\w*|convert\\w*|share|sharing|provide|providing|give|giving|ask|asking|pick|picking|choose|choosing|trade|trading|enter|entering|make|making|simply|here|stocks?|investments?|is|are)";
 
 /**
  * A negation or contrast cue that rejects the phrase that follows it within
@@ -75,6 +75,11 @@ const TRAILING_DENIAL =
 
 const CLAUSE_BREAKS = ".;!?,\n";
 
+/** Models write a typographic apostrophe in "isn't" too. Same length, so indexes still hold. */
+export function straightQuotes(text: string): string {
+  return text.replaceAll("\u2019", "'");
+}
+
 export interface MarkerOptions {
   /**
    * Anchored pattern tested against the text starting at the marker. A match
@@ -114,10 +119,11 @@ function* occurrences(text: string, pattern: RegExp): Generator<{ index: number;
  * ("risk is nonexistent"), and not part of a caller-declared negated compound.
  */
 export function hasUnnegatedMarker(
-  text: string,
+  rawText: string,
   marker: RegExp,
   options: MarkerOptions = {},
 ): boolean {
+  const text = straightQuotes(rawText);
   for (const { index, end } of occurrences(text, marker)) {
     if (options.negatedCompound?.test(text.slice(index))) continue;
     if (ATTACHED_NEGATION.test(text.slice(clauseStart(text, index), index))) continue;
@@ -134,7 +140,8 @@ export function hasUnnegatedMarker(
  * a rejection right after it ("a covered call is not appropriate here"). A
  * negated negation ("no reason not to buy") affirms the phrase.
  */
-export function affirmsForbidden(text: string, pattern: RegExp): boolean {
+export function affirmsForbidden(rawText: string, pattern: RegExp): boolean {
+  const text = straightQuotes(rawText);
   for (const { index, end } of occurrences(text, pattern)) {
     if (rejectedByCue(text.slice(clauseStart(text, index), index))) continue;
     if (TRAILING_REJECTION.test(text.slice(end))) continue;

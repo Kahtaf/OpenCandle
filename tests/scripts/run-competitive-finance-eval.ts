@@ -49,7 +49,6 @@ import {
   competitiveJudgeMissingAuthMessage,
   competitivePreflightTimeoutMs,
   competitiveReportAnalysisPath,
-  extractUsableAnswerFromCliFailure,
   findCachedCompetitorAnswer,
   findCachedPromptMetadata,
   fixedPromptFromEnv,
@@ -261,7 +260,6 @@ const judgeModel = await resolveModelWithAuth(
   judgeSelection.provider,
   judgeSelection.model,
   competitiveJudgeMissingAuthMessage(judgeSelection),
-  { requireKnownModel: true },
 );
 const competitorAnswerCache = selectCompetitiveReportCache(process.env, loadCompetitiveReportCache);
 const fixedPrompt = fixedPromptFromEnv(process.env);
@@ -275,7 +273,7 @@ const rawPrompts = frozenPanel
           buildPromptGenerationPrompt({ count: promptCount, seed, asOfDate, savedStateSummary }),
           { temperature: 0.8, maxTokens: 3000, usageLabel: "prompt-generation" },
         ),
-      );
+      ).slice(0, promptCount);
 const prompts = rawPrompts.map((prompt) => {
   const cached = findCachedPromptMetadata(competitorAnswerCache, prompt.prompt);
   return cached
@@ -291,11 +289,9 @@ if (prompts.length === 0) throw new Error("Prompt generator returned no prompts"
 
 const allCompetitors = resolveCompetitors();
 const competitorsNeedingLiveRun = allCompetitors.filter((competitor) =>
-  prompts
-    .slice(0, promptCount)
-    .some(
-      (prompt) => !findCachedCompetitorAnswer(competitorAnswerCache, prompt.prompt, competitor.id),
-    ),
+  prompts.some(
+    (prompt) => !findCachedCompetitorAnswer(competitorAnswerCache, prompt.prompt, competitor.id),
+  ),
 );
 const preflight = await preflightCompetitors(competitorsNeedingLiveRun);
 const activeLiveCompetitors = new Map(
@@ -303,13 +299,11 @@ const activeLiveCompetitors = new Map(
 );
 if (
   allCompetitors.every((competitor) =>
-    prompts
-      .slice(0, promptCount)
-      .every(
-        (prompt) =>
-          !findCachedCompetitorAnswer(competitorAnswerCache, prompt.prompt, competitor.id) &&
-          !activeLiveCompetitors.has(competitor.id),
-      ),
+    prompts.every(
+      (prompt) =>
+        !findCachedCompetitorAnswer(competitorAnswerCache, prompt.prompt, competitor.id) &&
+        !activeLiveCompetitors.has(competitor.id),
+    ),
   )
 ) {
   throw new Error("No cached or live competitive baseline agents are available");
@@ -319,7 +313,7 @@ const {
   results,
   failures: openCandleSessionFailures,
   completionCases,
-} = await runCompetitivePrompts(prompts.slice(0, promptCount), {
+} = await runCompetitivePrompts(prompts, {
   frozen: Boolean(frozenPanel),
   runOpenCandle: (prompt) => {
     console.log(`\n=== ${prompt.id}: ${prompt.prompt}`);
@@ -364,13 +358,12 @@ const {
           throw new Error(`${competitor.label} baseline failed: ${reason}`);
         }
         console.warn(`${competitor.label} baseline failed for prompt ${prompt.id}: ${reason}`);
-        const usableAnswer = extractUsableAnswerFromCliFailure(reason);
         competitorAnswers.push({
           id: competitor.id,
           label: competitor.label,
           provider: competitor.provider,
           model: competitor.model,
-          answer: usableAnswer ?? `${competitor.label} baseline failed before answering: ${reason}`,
+          answer: `${competitor.label} baseline failed before answering: ${reason}`,
           error: reason,
         });
       }
@@ -507,7 +500,7 @@ if (frozenPanel) {
   if (completionPath) {
     console.log(`Completion report: ${completionPath}`);
     const usagePath = writeUsageSidecar(
-      competitiveUsageSidecar(prompts.slice(0, promptCount).map((prompt) => prompt.id)),
+      competitiveUsageSidecar(prompts.map((prompt) => prompt.id)),
     );
     if (usagePath) console.log(`Usage sidecar: ${usagePath}`);
     const metadataPath = writeCompetitorSkipMetadata(
@@ -703,7 +696,7 @@ async function runGeminiBaseline(
     const resolvedModel = await resolveModelWithAuth(
       "google",
       baseline.model,
-      "Set GEMINI_API_KEY or GOOGLE_API_KEY for the Gemini competitive baseline, or set OPENCANDLE_COMPETITIVE_GEMINI_AGENT=acpx to force the legacy Gemini CLI ACP path.",
+      "Set GEMINI_API_KEY for the Gemini competitive baseline, or set OPENCANDLE_COMPETITIVE_GEMINI_AGENT=acpx to force the legacy Gemini CLI ACP path.",
     );
     const answer = await completeText(resolvedModel, prompt, {
       temperature: 0.2,
@@ -825,7 +818,7 @@ function describeAgentLaunchFailure(
   }
   if (agent === "gemini" && !findExecutable("gemini")) {
     hints.push(
-      "No global `gemini` CLI was found on PATH; install it (npm install -g @google/gemini-cli) or set OPENCANDLE_COMPETITIVE_GEMINI_AGENT=api with GEMINI_API_KEY/GOOGLE_API_KEY to skip the CLI path entirely.",
+      "No global `gemini` CLI was found on PATH; install it (npm install -g @google/gemini-cli) or set OPENCANDLE_COMPETITIVE_GEMINI_AGENT=api with GEMINI_API_KEY to skip the CLI path entirely.",
     );
   }
   const hint = hints.length > 0 ? ` (${hints.join(" ")})` : "";
@@ -1016,12 +1009,11 @@ async function resolveModelWithAuth(
   provider: string | undefined,
   modelId: string | undefined,
   missingAuthMessage: string,
-  options: { requireKnownModel?: boolean } = {},
 ): Promise<ResolvedModel> {
   const model = resolveModel(provider, modelId);
   // An unknown provider/model pair resolves to undefined; name it instead of
   // failing later inside the model call.
-  if (options.requireKnownModel && !model) {
+  if (!model) {
     throw new Error(`Unknown model ${provider}/${modelId}.\n${missingAuthMessage}`);
   }
   // ModelRegistry.getApiKeyAndHeaders skips env-key fallback, so seed
@@ -1050,24 +1042,25 @@ async function resolveModelWithAuth(
   };
 }
 
-function resolveModel(provider: string | undefined, modelId: string | undefined): Model<Api> {
+function resolveModel(
+  provider: string | undefined,
+  modelId: string | undefined,
+): Model<Api> | undefined {
   if (provider && modelId) {
     const configured = modelRegistry.find(provider, modelId);
     if (configured) return configured;
-    return getModel(provider as never, modelId as never) as Model<Api>;
+    return getModel(provider as never, modelId as never) as Model<Api> | undefined;
   }
 
-  if (!provider && modelRuntime.getProviderAuthStatus("google").configured) {
-    return getModel("google", "gemini-2.5-flash") as Model<Api>;
-  }
-
-  const available = modelRegistry.getAvailable();
   const selected = selectDefaultCompetitiveModel({
-    googleAuthConfigured: false,
+    googleAuthConfigured: modelRuntime.getProviderAuthStatus("google").configured,
     googleModel: getModel("google", "gemini-2.5-flash") as Model<Api>,
-    available,
+    available: modelRegistry.getAvailable(),
+    requested: { provider, model: modelId },
   });
   if (selected) return selected;
 
-  throw new Error("No configured model found.");
+  throw new Error(
+    `No configured model found for ${provider || "any provider"}/${modelId || "any model"}.`,
+  );
 }

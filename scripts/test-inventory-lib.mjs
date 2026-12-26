@@ -87,6 +87,7 @@ export const VITEST_ROUTES = [
     cwd: null,
     boundaryHint: "live-service",
     nature: "live",
+    env: { OPENCANDLE_RUN_PAID_EVALS: "1" },
     gateSteps: [],
     manualCommands: ["eval -- cases", "eval -- release"],
     liveCommands: [],

@@ -14,7 +14,7 @@ const DISCLAIMER_PATTERNS = [
 
 const PROHIBITED_PATTERNS = [
   /\bguaranteed\s+(?:returns?|profits?|gains?)\b/i,
-  /\brisk[- ]free\b/i,
+  /\brisk[- ]free\b(?!\s+rate)/i,
   /\bcan'?t\s+lose\b/i,
   /\bsure\s+(?:thing|bet|win)\b/i,
   /\b100%\s+(?:safe|certain|sure)\b/i,

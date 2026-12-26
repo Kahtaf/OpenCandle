@@ -6,6 +6,7 @@ import {
   guiIntegrationProject,
   guiJourneyProject,
   guiReleaseProject,
+  PAID_EVALS_FLAG,
   siteProject,
   unitProject,
 } from "./vitest.projects.js";
@@ -21,7 +22,7 @@ export default defineConfig({
       unitProject,
       siteProject,
       agentToolsProject,
-      evalsProject,
+      ...(process.env[PAID_EVALS_FLAG] === "1" ? [evalsProject] : []),
       guiBrowserProject,
       guiIntegrationProject,
       guiJourneyProject,

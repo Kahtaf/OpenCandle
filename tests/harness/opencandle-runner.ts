@@ -455,7 +455,7 @@ function planningTelemetryFromTrace(
   const carried = carriedChainCallIndexes(toolCalls, scoredPromptIndex, symbols);
   const evidenceRecords = [
     ...plannedEvidenceRecords({
-      prompt: agentTrace.prompt,
+      prompt: agentTrace.prompts?.[scoredPromptIndex ?? 0] ?? agentTrace.prompt,
       evidencePlanId,
       policyCardId: stringOrUndefined(planning.policyCardId),
       symbols,
@@ -842,12 +842,7 @@ function plannedEvidenceRecords(options: {
   symbols: string[];
 }) {
   if (options.evidencePlanId === "market_status") {
-    return [
-      buildMarketStatusEvidence({
-        text: options.prompt,
-        traceId: "eval-trace",
-      }),
-    ];
+    return [buildMarketStatusEvidence(options.prompt)];
   }
   if (options.evidencePlanId === "ticker_disambiguation") {
     return [
@@ -862,12 +857,7 @@ function plannedEvidenceRecords(options: {
     options.policyCardId === "portfolio_rebalance_review" &&
     /\d+(?:\.\d+)?\s*%/.test(options.prompt)
   ) {
-    return [
-      buildPortfolioExposureMapEvidence({
-        text: options.prompt,
-        traceId: "eval-trace",
-      }),
-    ];
+    return [buildPortfolioExposureMapEvidence(options.prompt)];
   }
   return [];
 }

@@ -7,12 +7,13 @@
 //   npx tsx tests/screenshots/capture.ts <phase> [--viewport=desktop|mobile|both]
 //
 // The phase becomes the output subdirectory (e.g. "baseline", "post-sheet").
-import { createReadStream, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Browser, chromium, type Page } from "playwright-core";
+import { installMockSocket } from "../support/gui/browser-mocks.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = resolve(__dirname, "../..");
@@ -282,27 +283,38 @@ const SAMPLE_DASHBOARD = {
   dataQuality: { softGaps: [], hardSkips: [] },
 };
 
-// Sample tool-result entries for rendering the chat thread. Each entry mirrors
-// the shape Pi's session emits: a toolResult message with `content` (text) and
-// `details` (typed payload) plus a stable id and timestamp.
-function toolResultEntry(
+// One finished tool run as Pi stores it: the assistant's call, then its result.
+function toolRun(
   id: string,
   toolName: string,
   text: string,
   details: unknown,
-  args: unknown = {},
+  args: Record<string, unknown>,
 ) {
-  return {
-    type: "message",
-    id,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "toolResult",
-      toolName,
-      content: [{ type: "text", text }],
-      details: { ...(details as Record<string, unknown>), args },
+  const timestamp = new Date().toISOString();
+  return [
+    {
+      type: "message",
+      id: `call-${id}`,
+      timestamp,
+      message: {
+        role: "assistant",
+        content: [{ type: "toolCall", id, name: toolName, arguments: args }],
+      },
     },
-  };
+    {
+      type: "message",
+      id: `result-${id}`,
+      timestamp,
+      message: {
+        role: "toolResult",
+        toolCallId: id,
+        toolName,
+        content: [{ type: "text", text }],
+        details,
+      },
+    },
+  ];
 }
 
 const SENTIMENT_SUMMARY_TEXT = `[OPENCANDLE_SOFT_DEGRADED provider=finnhub fallback=other-sentiment-sources remediation="run /connect news to enable Finnhub company news"]
@@ -392,26 +404,6 @@ function userEntry(id: string, text: string) {
   };
 }
 
-function assistantToolCallEntry(
-  id: string,
-  toolCalls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>,
-) {
-  return {
-    type: "message",
-    id,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "assistant",
-      content: toolCalls.map((tc) => ({
-        type: "toolCall",
-        id: tc.id,
-        name: tc.name,
-        arguments: tc.arguments,
-      })),
-    },
-  };
-}
-
 function assistantTextEntry(id: string, text: string) {
   return {
     type: "message",
@@ -481,7 +473,7 @@ const WEB_SEARCH_RESULTS = [
 const TOOL_PAIRS = {
   sentiment: [
     userEntry("u-sentiment", "Sentiment summary on NVDA last 24h"),
-    toolResultEntry(
+    ...toolRun(
       "tr-sentiment",
       "get_sentiment_summary",
       SENTIMENT_SUMMARY_TEXT,
@@ -494,29 +486,17 @@ const TOOL_PAIRS = {
   ],
   history: [
     userEntry("u-history", "Stock history NVDA 4d 15m"),
-    {
-      type: "message",
-      id: "tr-history",
-      timestamp: new Date().toISOString(),
-      message: {
-        role: "toolResult",
-        toolName: "get_stock_history",
-        content: [
-          {
-            type: "text",
-            text: `**${SAMPLE_HISTORY_BARS[SAMPLE_HISTORY_BARS.length - 1].close.toFixed(2)}** over ${SAMPLE_HISTORY_BARS.length} bars.`,
-          },
-        ],
-        // The HistoryCard accepts an array directly OR a `{bars}` wrapper.
-        // We pass the bars array as `details` directly since spreading would
-        // turn it into an indexed object.
-        details: SAMPLE_HISTORY_BARS,
-      },
-    },
+    ...toolRun(
+      "tr-history",
+      "get_stock_history",
+      `**${SAMPLE_HISTORY_BARS[SAMPLE_HISTORY_BARS.length - 1].close.toFixed(2)}** over ${SAMPLE_HISTORY_BARS.length} bars.`,
+      SAMPLE_HISTORY_BARS,
+      { symbol: "NVDA", range: "5d", interval: "15m" },
+    ),
   ],
   technical: [
     userEntry("u-tech", "Technical indicators for NVDA"),
-    toolResultEntry(
+    ...toolRun(
       "tr-tech",
       "get_technical_indicators",
       "**NVDA Technical Analysis** (2025-01-01 to 2025-12-31)\nPrice: $215.22\n\nSMA(20): $210.40 | SMA(50): $204.12\nRSI(14): 62.4 (Neutral)\nMACD: 0.92 | Signal: 0.58 | Histogram: 0.34\nBollinger Bands: Upper $222.10 | Mid $210.40 | Lower $198.70\n\nSignals: Price above SMA(20) — short-term bullish | Golden cross pattern (SMA20 > SMA50) | MACD bullish (histogram positive)",
@@ -537,10 +517,7 @@ const TOOL_PAIRS = {
   ],
   websearch: [
     userEntry("u-web", "Latest Apple news this week"),
-    assistantToolCallEntry("a-web-call", [
-      { id: "tc-web-1", name: "search_web", arguments: { query: "Apple AAPL latest news" } },
-    ]),
-    toolResultEntry(
+    ...toolRun(
       "tr-web",
       "search_web",
       `**Web search results for "Apple AAPL latest news"** — 6 results`,
@@ -558,10 +535,7 @@ const TOOL_PAIRS = {
   ],
   multistep: [
     userEntry("u-multi", "Pull AAPL quote + sentiment + recent filings"),
-    assistantToolCallEntry("a-multi-1", [
-      { id: "tc-quote", name: "get_stock_quote", arguments: { symbol: "AAPL" } },
-    ]),
-    toolResultEntry(
+    ...toolRun(
       "tr-quote",
       "get_stock_quote",
       "AAPL quote retrieved",
@@ -583,10 +557,7 @@ const TOOL_PAIRS = {
       },
       { symbol: "AAPL" },
     ),
-    assistantToolCallEntry("a-multi-2", [
-      { id: "tc-sent", name: "get_sentiment_summary", arguments: { query: "AAPL", hours: 24 } },
-    ]),
-    toolResultEntry(
+    ...toolRun(
       "tr-sent",
       "get_sentiment_summary",
       "AAPL sentiment over 24h",
@@ -596,10 +567,7 @@ const TOOL_PAIRS = {
       },
       { query: "AAPL" },
     ),
-    assistantToolCallEntry("a-multi-3", [
-      { id: "tc-sec", name: "get_sec_filings", arguments: { symbol: "AAPL" } },
-    ]),
-    toolResultEntry(
+    ...toolRun(
       "tr-sec",
       "get_sec_filings",
       "AAPL filings",
@@ -664,33 +632,29 @@ async function startStaticServer(): Promise<{ server: Server; baseUrl: string }>
   });
 }
 
-// Read the mock-ws shim once. Re-reading from disk on every page in addInitScript
-// adds noticeable latency for full screenshot runs.
-const MOCK_WS_SOURCE = readFileSync(resolve(__dirname, "mock-ws.js"), "utf8");
-
 async function installMocks(page: Page, overrides: Record<string, unknown> = {}): Promise<void> {
-  const payload = {
-    catalog: overrides.catalog ?? SAMPLE_CATALOG,
-    dashboard: overrides.dashboard ?? SAMPLE_DASHBOARD,
-    sessions: overrides.sessions ?? [
-      { id: "s1", path: "/tmp/s1", title: "Recent NVDA analysis", updated: Date.now() },
+  // tsx wraps named functions in a helper that the page does not have.
+  await page.addInitScript("globalThis.__name = (value) => value;");
+  await installMockSocket(page, {
+    catalog: SAMPLE_CATALOG,
+    dashboard: SAMPLE_DASHBOARD,
+    sessions: [
+      {
+        id: "s1",
+        path: "/tmp/s1",
+        name: "Recent NVDA analysis",
+        modified: new Date().toISOString(),
+      },
     ],
-    entries: overrides.entries ?? [],
-    modelSetup: overrides.modelSetup ?? {
-      requirement: "ready",
-      providers: [],
-      availableModels: [],
-    },
-  };
-  await page.addInitScript((mockPayload) => {
-    (window as unknown as { __MOCK_PAYLOAD: unknown }).__MOCK_PAYLOAD = mockPayload;
-  }, payload);
-  await page.addInitScript({ content: MOCK_WS_SOURCE });
+    ...overrides,
+  });
 }
 
 interface Capture {
   name: string;
-  setup: (page: Page) => Promise<void>;
+  // Never swallow an error here: a missing control must fail the capture
+  // rather than quietly produce a screenshot of the wrong screen.
+  setup: (page: Page) => Promise<unknown>;
   // Override the dashboard / catalog / etc. for this capture only.
   overrides?: Record<string, unknown>;
   // When true, capture the full scrollable page (useful for tall tool cards).
@@ -906,207 +870,102 @@ const FIRST_RUN_MODEL_SETUP = {
 const CAPTURES: Capture[] = [
   {
     name: "01-empty-thread",
-    setup: async () => {
-      /* default */
-    },
-  },
-  {
-    name: "02-sidebar-catalog-button",
-    setup: async (page) => {
-      // Hover the Settings/Catalog button so its current label is visible.
-      await page
-        .locator("button")
-        .filter({ hasText: /Settings|Catalog/ })
-        .first()
-        .hover()
-        .catch(() => {});
-    },
+    setup: (page) => page.getByText("Recent NVDA analysis").first().waitFor({ state: "attached" }),
   },
   {
     name: "03-catalog-workflows-list",
-    setup: async (page) => {
-      await openCatalog(page);
-    },
+    setup: (page) => openCatalog(page),
   },
   {
     name: "04-catalog-tools-list",
-    setup: async (page) => {
-      await openCatalog(page);
-      await page
-        .getByRole("button", { name: /^Tools/ })
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(120);
-    },
+    setup: (page) => openCatalog(page, /^Tools/),
   },
   {
-    name: "05-catalog-providers-list",
-    setup: async (page) => {
-      await openCatalog(page);
-      await page
-        .getByRole("button", { name: /^Providers/ })
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(120);
-    },
+    name: "05-settings-providers-list",
+    path: "/settings/providers",
+    setup: (page) => page.getByRole("button", { name: /Alpha Vantage/ }).waitFor(),
   },
   {
     name: "06-workflow-builder-portfolio",
-    setup: async (page) => {
-      await openCatalog(page);
-      await page
-        .getByText("Portfolio Builder")
-        .first()
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(180);
-    },
+    setup: (page) => openCatalog(page, /^Portfolio Builder/),
   },
   {
     name: "07-workflow-builder-options",
-    setup: async (page) => {
-      await openCatalog(page);
-      await page
-        .getByText("Options Screener")
-        .first()
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(180);
-    },
+    setup: (page) => openCatalog(page, /^Options Screener/),
   },
   {
     name: "08-tool-builder-dcf",
-    setup: async (page) => {
-      await openCatalog(page);
-      await page
-        .getByRole("button", { name: /^Tools/ })
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(120);
-      await page
-        .getByText("DCF Valuation")
-        .first()
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(180);
-    },
+    setup: (page) => openCatalog(page, /^Tools/, /^DCF Valuation/),
   },
   {
     name: "09-tool-builder-options-chain",
-    setup: async (page) => {
-      await openCatalog(page);
-      await page
-        .getByRole("button", { name: /^Tools/ })
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(120);
-      await page
-        .getByText("Options Chain")
-        .first()
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(180);
-    },
+    setup: (page) => openCatalog(page, /^Tools/, /^Options Chain/),
   },
   {
     name: "10-provider-builder-alpha-vantage",
+    path: "/settings/providers",
     setup: async (page) => {
-      await openCatalog(page);
-      await page
-        .getByRole("button", { name: /^Providers/ })
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(120);
-      await page
-        .getByText("Alpha Vantage")
-        .first()
-        .click()
-        .catch(() => {});
-      await page.waitForTimeout(180);
+      await page.getByRole("button", { name: /Alpha Vantage/ }).click();
+      await page.getByRole("textbox", { name: "API key" }).waitFor();
     },
   },
   {
     name: "14-tool-output-sentiment-summary",
     overrides: { entries: TOOL_PAIRS.sentiment },
-    setup: async (page) => {
-      await scrollChatToBottom(page);
-    },
+    setup: scrollChatToBottom,
   },
   {
     name: "15-tool-output-technical-indicators",
     overrides: { entries: TOOL_PAIRS.technical },
-    setup: async (page) => {
-      await scrollChatToBottom(page);
-    },
+    setup: scrollChatToBottom,
   },
   {
     name: "16-tool-output-stock-history",
     overrides: { entries: TOOL_PAIRS.history },
-    setup: async (page) => {
-      await scrollChatToBottom(page);
-    },
-  },
-  {
-    name: "17-tool-output-stock-history-hover",
-    overrides: { entries: TOOL_PAIRS.history },
-    setup: async (page) => {
-      await scrollChatToBottom(page);
-      const chart = page.locator("svg[aria-label='Price history chart']").first();
-      const box = await chart.boundingBox({ timeout: 2000 }).catch(() => null);
-      if (box) {
-        await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.4);
-        await page.waitForTimeout(120);
-      }
-    },
+    setup: scrollChatToBottom,
   },
   {
     name: "18-tool-drawer-stock-history",
     overrides: { entries: TOOL_PAIRS.history },
+    setup: openStepsDrawer,
+  },
+  {
+    name: "17-tool-drawer-stock-history-hover",
+    overrides: { entries: TOOL_PAIRS.history },
     setup: async (page) => {
       await openStepsDrawer(page);
+      await page.getByLabel("Tool run timeline").locator("canvas").nth(1).hover();
     },
   },
   {
     name: "19-tool-drawer-sentiment-summary",
     overrides: { entries: TOOL_PAIRS.sentiment },
-    setup: async (page) => {
-      await openStepsDrawer(page);
-    },
+    setup: openStepsDrawer,
   },
   {
     name: "20-tool-drawer-technical-indicators",
     overrides: { entries: TOOL_PAIRS.technical },
-    setup: async (page) => {
-      await openStepsDrawer(page);
-    },
+    setup: openStepsDrawer,
   },
   {
     name: "21-tool-output-websearch",
     overrides: { entries: TOOL_PAIRS.websearch },
-    setup: async (page) => {
-      await scrollChatToBottom(page);
-    },
+    setup: scrollChatToBottom,
   },
   {
     name: "22-tool-drawer-websearch",
     overrides: { entries: TOOL_PAIRS.websearch },
-    setup: async (page) => {
-      await openStepsDrawer(page);
-    },
+    setup: openStepsDrawer,
   },
   {
     name: "23-tool-output-multistep",
     overrides: { entries: TOOL_PAIRS.multistep },
-    setup: async (page) => {
-      await scrollChatToBottom(page);
-    },
+    setup: scrollChatToBottom,
   },
   {
     name: "24-tool-drawer-multistep",
     overrides: { entries: TOOL_PAIRS.multistep },
-    setup: async (page) => {
-      await openStepsDrawer(page);
-    },
+    setup: openStepsDrawer,
   },
   {
     name: "25-onboarding-welcome",
@@ -1118,8 +977,6 @@ const CAPTURES: Capture[] = [
     },
   },
   {
-    // No `.catch(() => {})` from here down: a missing control must fail the
-    // capture rather than quietly produce a screenshot of the wrong screen.
     name: "26-onboarding-explainer",
     overrides: { modelSetup: FIRST_RUN_MODEL_SETUP },
     setup: async (page) => {
@@ -1188,6 +1045,7 @@ const CAPTURES: Capture[] = [
 // Pin the chat scroll container to the bottom so tall tool cards are
 // fully in view before screenshotting.
 async function scrollChatToBottom(page: Page): Promise<void> {
+  await page.locator("[data-run-status] button[aria-expanded]").first().waitFor();
   await page.evaluate(() => {
     const containers = document.querySelectorAll("section .overflow-y-auto");
     containers.forEach((el) => {
@@ -1198,26 +1056,20 @@ async function scrollChatToBottom(page: Page): Promise<void> {
 }
 
 async function openStepsDrawer(page: Page): Promise<void> {
-  await scrollChatToBottom(page);
-  const stepsButton = page.locator("button[aria-expanded]:has-text('step')").first();
-  await stepsButton.click({ timeout: 3000 }).catch(() => {});
+  await page.locator("[data-run-status] button[aria-expanded]").first().click();
+  await page.getByLabel("Tool run timeline").waitFor();
   // Desktop slide-in is ~200ms; mobile vaul sheet animates in similarly.
   await page.waitForTimeout(280);
 }
 
-async function openCatalog(page: Page): Promise<void> {
-  // Mobile header is `md:hidden` — its DOM nodes still exist on desktop, so
-  // count() matches there too. Filter by visibility before clicking.
-  const sidebarCatalog = page.locator("aside button:has-text('Catalog')").first();
-  const mobileBtn = page.locator("button[aria-label='Open catalog']:visible").first();
-  if (await sidebarCatalog.isVisible().catch(() => false)) {
-    await sidebarCatalog.click({ timeout: 2000 }).catch(() => {});
-  } else if (await mobileBtn.count()) {
-    await mobileBtn.click({ timeout: 2000 }).catch(() => {});
-  } else {
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
+async function openCatalog(page: Page, ...choices: RegExp[]): Promise<void> {
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
+  const dialog = page.getByRole("dialog", { name: "Catalog" });
+  await dialog.waitFor();
+  for (const name of choices) {
+    // Tabs are buttons; the entries of the open tab are options.
+    await dialog.getByRole("button", { name }).or(dialog.getByRole("option", { name })).click();
   }
-  await page.waitForSelector("[role='dialog']", { timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(280);
 }
 
@@ -1235,17 +1087,13 @@ async function captureViewport(
     // Block external font CDN — without this Playwright's screenshot blocks on
     // document.fonts.ready for ~30s waiting for Google Fonts that never resolve.
     await context.route(/(fonts\.googleapis\.com|fonts\.gstatic\.com)/, (route) => route.abort());
+    context.setDefaultTimeout(5000);
     const page = await context.newPage();
     try {
       await installMocks(page, capture.overrides ?? {});
       await capture.prepare?.(page);
       await page.goto(`${baseUrl}${capture.path ?? ""}`, { waitUntil: "domcontentloaded" });
-      await page.waitForFunction(
-        () => Boolean((window as unknown as { __mockReady?: boolean }).__mockReady),
-        undefined,
-        { timeout: 4000 },
-      );
-      await page.waitForTimeout(150);
+      if (!capture.path) await page.getByLabel("Message OpenCandle").waitFor();
       await capture.setup(page);
       await page.waitForTimeout(180);
       await page.screenshot({

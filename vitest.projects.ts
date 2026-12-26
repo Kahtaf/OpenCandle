@@ -18,6 +18,7 @@ export const unitProject: ViteUserConfig = {
     globals: true,
     environment: "node",
     include: ["tests/unit/**/*.test.ts"],
+    globalSetup: ["tests/setup/temp-root.ts"],
     setupFiles: ["tests/setup/isolate-env.ts", "tests/setup/browser-shims.ts"],
     unstubEnvs: true,
   },
@@ -29,6 +30,7 @@ export const siteProject: ViteUserConfig = {
     globals: true,
     environment: "node",
     include: ["tests/site/**/*.test.ts"],
+    globalSetup: ["tests/setup/temp-root.ts"],
     setupFiles: ["tests/setup/isolate-env.ts", "tests/setup/browser-shims.ts"],
     unstubEnvs: true,
   },
@@ -40,10 +42,14 @@ export const agentToolsProject: ViteUserConfig = {
     globals: true,
     environment: "node",
     include: ["tests/agent-tools/**/*.test.ts"],
+    globalSetup: ["tests/setup/temp-root.ts"],
     setupFiles: ["tests/setup/isolate-env.ts"],
     unstubEnvs: true,
   },
 };
+
+/** Paid model calls: registered only when this is "1", which `npm run eval -- cases` sets. */
+export const PAID_EVALS_FLAG = "OPENCANDLE_RUN_PAID_EVALS";
 
 export const evalsProject: ViteUserConfig = {
   test: {
@@ -88,6 +94,7 @@ export const guiReleaseProject: ViteUserConfig = {
     name: "gui-release",
     globals: true,
     include: ["tests/e2e/gui-release-smoke.test.ts"],
+    globalSetup: ["tests/setup/temp-root.ts"],
     testTimeout: 90_000,
     hookTimeout: 45_000,
   },

@@ -132,11 +132,5 @@ export interface EvalCaseResult {
 export interface EvalReport {
   cases: EvalCaseResult[];
   aggregate: number;
-  baseline: number | null;
-  delta: number | null;
-  regression: boolean;
   safetyCriticalFailures: string[];
-  improved: string[];
-  regressed: string[];
-  unchanged: string[];
 }

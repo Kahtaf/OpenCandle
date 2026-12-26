@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PAID_EVALS_FLAG } from "../../../vitest.projects.js";
 import { writeCompetitorSkipMetadata } from "../../evals/competitive-completion.js";
 import { buildUsageSidecar, type EvalUsage, writeUsageSidecar } from "../../evals/usage.js";
 import {
@@ -40,7 +41,7 @@ const CANDIDATE = {
  * blanking the model credentials keeps a regressed case off a live model.
  */
 function defaultTierPlaceholderEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...process.env, [PAID_EVALS_FLAG]: "1" };
   for (const key of [
     "EVAL_TIER",
     "OPENCANDLE_LIVE_MULTI_TURN_EVAL",

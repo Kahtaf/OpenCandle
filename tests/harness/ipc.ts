@@ -15,9 +15,9 @@ export interface Question {
 }
 
 export interface IncompleteRun {
-  reason: "workflow_running" | "session_busy";
+  reason: "workflow_running" | "session_busy" | "interrupted";
   workflow?: string;
-  timeoutMs: number;
+  timeoutMs?: number;
 }
 
 export interface PromptRequest {
@@ -87,19 +87,23 @@ export class IpcChannel {
     return result;
   }
 
-  /** Write trace.json atomically and set status (done unless stated). */
-  writeTrace(trace: AgentTrace, status: "done" | "incomplete" = "done"): void {
+  /**
+   * Write trace.json atomically and set status: done unless stated, or still
+   * running when a follow-up `send` is already waiting to be picked up.
+   */
+  writeTrace(trace: AgentTrace, status?: "incomplete"): void {
     // tmp+rename like every other IPC write: a follow-up prompt rewrites
     // trace.json, and a concurrent `trace` CLI read of a truncated file
     // throws "Unexpected end of JSON input".
     const tmp = join(this.dir, "trace.json.tmp");
     writeFileSync(tmp, JSON.stringify(trace, null, 2), "utf-8");
     renameSync(tmp, join(this.dir, "trace.json"));
-    this.setStatus(status);
+    const followUpPending = existsSync(join(this.dir, "prompt-request.json"));
+    this.setStatus(status ?? (followUpPending ? "running" : "done"));
   }
 
   /**
-   * Record that the run hit its timeout before the prompt completed, with its
+   * Record that the run stopped before the prompt completed, with its
    * partial trace. status=incomplete is distinct from done and error, and is
    * set only after both files are in place.
    */

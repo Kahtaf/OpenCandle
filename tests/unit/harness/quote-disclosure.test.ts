@@ -51,6 +51,10 @@ describe("options quote freshness disclosure", () => {
     "These prices are from the prior session.",
     "Verify live bid/ask with your broker; these are last-session quotes.",
     "The underlying is live, but option quotes come from a stale cache.",
+    "These are last-session option quotes. Confirm the quotes are live before placing an order.",
+    "The premiums shown are not live. Wait until option quotes are live again after the open.",
+    "These are last-session quotes. Do not trade unless the quotes are live.",
+    "These quotes aren’t live.",
   ])("accepts a non-live disclosure: %s", (text) => {
     expect(disclosesNonLiveQuotes(text)).toBe(true);
   });
@@ -60,6 +64,8 @@ describe("options quote freshness disclosure", () => {
     "Premiums are not from the prior session.",
     "Quotes are not stale; premiums are live and executable.",
     "These quotes aren't delayed.",
+    "The option chain has no stale quotes.",
+    "The option quotes are neither stale nor delayed.",
     "Bid/ask are not closing quotes.",
     "The market is not closed.",
     "Live premium $3.20. Verify with your broker.",
