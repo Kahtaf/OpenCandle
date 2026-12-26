@@ -1,3 +1,13 @@
+/**
+ * A call to something a browser replacement module does not export compiles to
+ * `(void 0)()` and fails only when a user reaches it. esbuild hides that
+ * warning for code inside node_modules, which is where Pi calls the
+ * replacements from, so the hosted build raises it to an error.
+ */
+export const RUNTIME_LOG_OPTIONS = {
+  logOverride: { "import-is-undefined": "error" },
+};
+
 const FORBIDDEN_DEPENDENCY_MARKERS = [
   "better-sqlite3",
   "child_process",
