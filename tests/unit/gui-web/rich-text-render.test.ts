@@ -27,6 +27,12 @@ describe("rich text rendering", () => {
     );
   });
 
+  it("keeps a bullet that contains a pipe as a bullet", () => {
+    expect(renderRichText("- Trend: up | RSI 61\n- Volume: flat")).toBe(
+      "<ul><li>Trend: up | RSI 61</li><li>Volume: flat</li></ul>",
+    );
+  });
+
   it("marks numeric markdown-table columns for right-aligned tabular styling", () => {
     const html = renderRichText(
       "| Symbol | Price | Change | Note |\n| --- | ---: | ---: | --- |\n| NVDA | $1,234.50 | +2.50% | Strong |\n| AMD | $165.25 | −1.20% | Watch |",

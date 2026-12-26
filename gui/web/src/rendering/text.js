@@ -82,7 +82,8 @@ export function renderRichText(markdown, options = {}) {
       flushParagraph();
       continue;
     }
-    if (line.includes("|") && /^\|?.+\|.+/.test(line)) {
+    // A bullet may contain "|"; only a line that is not a list item is a table row.
+    if (line.includes("|") && /^\|?.+\|.+/.test(line) && !/^[-*]\s+\S/.test(line)) {
       flushParagraph();
       flushList();
       table.push(line);
