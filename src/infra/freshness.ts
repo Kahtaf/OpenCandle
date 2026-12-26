@@ -50,6 +50,11 @@ const FUTURE_TOLERANCE_MS = 60_000;
 const OPENING_DELAY_MINUTES = 30;
 /** No major exchange stays shut longer: a Lunar New Year or Golden Week close is 11 days old. */
 const LONGEST_CLOSURE_DAYS = 11;
+/**
+ * Weekdays the last close may skip once Yahoo reports today's session and no
+ * longer dates the one before it: Christmas, Easter and New Year skip two.
+ */
+const MAX_SKIPPED_WEEKDAYS = 2;
 
 /**
  * The listing exchange's own session data, as the provider reported it. A New
@@ -344,11 +349,21 @@ function venuePriceAge(
   // With no session reported, the last weekday's close is the latest price expected.
   const lastSession = reported?.date ?? previousWeekday(local.date);
   if (lastSession < local.date && providerDate < lastSession) return "stale";
+  if (tradingToday && weekdaysBetween(providerDate, local.date) > MAX_SKIPPED_WEEKDAYS) {
+    return "stale";
+  }
   if (!tradingToday || session === "pre_market") return "current";
   const sinceOpen = reported ? local.minutesSinceMidnight - reported.openMinutes : Infinity;
   return session === "open" && sinceOpen >= 0 && sinceOpen < OPENING_DELAY_MINUTES
     ? "awaiting_first_trade"
     : "stale";
+}
+
+/** Weekdays strictly between two local dates. */
+function weekdaysBetween(from: string, to: string): number {
+  let count = 0;
+  for (let date = previousWeekday(to); date > from; date = previousWeekday(date)) count++;
+  return count;
 }
 
 function previousWeekday(localDate: string): string {

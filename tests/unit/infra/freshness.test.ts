@@ -652,6 +652,17 @@ describe("a foreign listing's last close over holidays, with no holiday calendar
     expect(at("08:45").isStaleForSession).toBe(true);
   });
 
+  it.each(["07:00", "08:10"])(
+    "flags a price that missed several sessions at %s, around the open",
+    (time) => {
+      const today = { start: "2026-12-08T08:00:00.000Z", end: "2026-12-08T16:30:00.000Z" };
+      const at = (asOf: string) => stamp(`2026-12-08T${time}:00Z`, asOf, today);
+
+      expect(at("2026-12-02T16:35:00Z").isStaleForSession).toBe(true);
+      expect(at("2026-12-07T16:35:00Z").isStaleForSession).toBe(false);
+    },
+  );
+
   it("allows the delay on an ordinary Monday open while Yahoo still shows Friday's session", () => {
     const friday = { start: "2026-12-04T08:00:00.000Z", end: "2026-12-04T16:30:00.000Z" };
     const at = (time: string) =>
