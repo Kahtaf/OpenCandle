@@ -375,3 +375,35 @@ export function historyBasisNote(viewModel, nowMs = Date.now()) {
   const label = shortDateLabel(viewModel.historyAsOf, nowMs);
   return label ? `Price history as of ${label}` : "Price history is not current";
 }
+
+const NO_SUCH_SYMBOL = /(?:unknown|invalid) symbol|symbol (?:was )?not found|no data found/i;
+const PROVIDER_DOWN =
+  /rate limited|circuit_open|HTTP (?:429|5\d\d)|timed? ?out|abort|fetch failed|network|ECONN|ENOTFOUND/i;
+
+/**
+ * Why a symbol has no price, as far as the provider tells us. Yahoo gives one
+ * answer for a symbol it never had and one it dropped, so those two share a
+ * message; an outage never reads as a bad symbol.
+ */
+export function describeQuoteProblem(ticker, quote) {
+  if (quote?.status !== "unavailable") return null;
+  const reason = String(quote.reason ?? "");
+  if (NO_SUCH_SYMBOL.test(reason)) {
+    return {
+      kind: "not-found",
+      message: `Yahoo Finance has no data for ${ticker}. The symbol may be misspelled, delisted or renamed.`,
+    };
+  }
+  if (PROVIDER_DOWN.test(reason)) {
+    return {
+      kind: "temporary",
+      message: `Yahoo Finance is not answering right now, so ${ticker} has no price. Reload the page in a few minutes.`,
+    };
+  }
+  return {
+    kind: "unusable",
+    message: /stale/i.test(reason)
+      ? `The latest price Yahoo Finance has for ${ticker} is out of date, so it is not shown.`
+      : `Yahoo Finance returned no usable price for ${ticker}. The symbol itself may be fine.`,
+  };
+}

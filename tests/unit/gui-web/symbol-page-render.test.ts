@@ -892,6 +892,45 @@ describe("symbol page", () => {
     expect(html).toContain("ZZZZZZ was not found");
   });
 
+  it("treats Yahoo's delisted answer as not found, and keeps the reader's own holding", () => {
+    const data = okSymbolData("TWTR", {
+      positionRows: deriveSymbolContext(STATE, "MSFT").positionRows,
+    });
+    const html = renderSymbolPage({
+      ticker: "TWTR",
+      data: {
+        ...data,
+        quote: {
+          symbol: "TWTR",
+          status: "unavailable",
+          reason: "yahoo: No data found, symbol may be delisted",
+        },
+        overview: { symbol: "TWTR", status: "unavailable", reason: "HTTP 404 Not Found" },
+      },
+    });
+
+    expect(html).toContain("TWTR was not found");
+    expect(html).toContain("misspelled, delisted or renamed");
+    expect(html).toContain('aria-label="Position"');
+  });
+
+  it.each([
+    ["rate limited: HTTP 429 Too Many Requests", "not answering right now"],
+    ["provider returned stale market data", "out of date"],
+    ["inconsistent session OHLC", "no usable price"],
+  ])("says why there is no price: %s", (reason, expected) => {
+    const html = renderSymbolPage({
+      ticker: "AAPL",
+      data: {
+        ...okSymbolData("AAPL"),
+        quote: { symbol: "AAPL", status: "unavailable", reason },
+      },
+    });
+
+    expect(html).not.toContain("was not found");
+    expect(html).toContain(expected);
+  });
+
   it("shows generic provider unavailability as an error instead of not-found", () => {
     const html = renderSymbolPage({
       ticker: "AAPL",

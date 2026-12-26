@@ -25,15 +25,12 @@ import {
   TrendSkeleton,
   WatchlistMembership,
 } from "./symbol-sections.jsx";
-import { historyBasisNote } from "./symbol-view-model.js";
+import { describeQuoteProblem, historyBasisNote } from "./symbol-view-model.js";
 import { useSymbolData } from "./use-symbol-data.js";
 
 const LazyMarketChart = lazy(() =>
   import("../../components/market-chart.jsx").then((m) => ({ default: m.MarketChart })),
 );
-
-const INVALID_SYMBOL_REASON =
-  /(?:unknown|invalid) symbol|symbol (?:was )?not found|no company fundamentals returned/i;
 
 export default function SymbolPage({
   ticker,
@@ -104,13 +101,10 @@ export function SymbolPageView({
   onExpandSidebar,
   ChartComponent = LazyMarketChart,
 }) {
-  const quoteUnavailable = data.quote?.status === "unavailable";
-  const overviewUnavailable = data.overview?.status === "unavailable";
-  const notFound =
-    quoteUnavailable &&
-    overviewUnavailable &&
-    isInvalidSymbolReason(data.quote.reason) &&
-    isInvalidSymbolReason(data.overview.reason);
+  const quoteProblem = describeQuoteProblem(ticker, data.quote);
+  // The quote decides: fundamentals are also missing for every real fund and
+  // coin. Once they do arrive, the symbol exists and the page is worth showing.
+  const notFound = quoteProblem?.kind === "not-found" && data.overview?.status === "unavailable";
 
   const descriptor = data.descriptor;
   // Left unknown rather than assumed: the derived levels are computed from
@@ -190,18 +184,25 @@ export function SymbolPageView({
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
         <div className="mx-auto flex w-full max-w-[1240px] min-w-0 flex-col gap-3">
           {notFound ? (
-            <Panel title={`${ticker} was not found`} headingLevel="h1" headingClassName="text-xl">
-              <div className="p-6 text-center">
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Check the ticker and try another symbol.
-                </p>
-              </div>
-            </Panel>
+            <>
+              <Panel title={`${ticker} was not found`} headingLevel="h1" headingClassName="text-xl">
+                <div className="p-6 text-center">
+                  <p className="m-0 mt-2 text-pretty text-sm text-muted-foreground">
+                    {quoteProblem.message}
+                  </p>
+                </div>
+              </Panel>
+              {/* A delisted holding is still the reader's own data. */}
+              {(data.positionRows ?? []).length > 0 ? position : null}
+              {(data.alertRows ?? []).length > 0 ? alerts : null}
+              {(data.memberships ?? []).length > 0 ? membership : null}
+            </>
           ) : (
             <>
               {/* Above the layout: a failure the reader needs before they start
                   reading numbers, not after every card. */}
               {data.error ? <StatusBand tone="error">{data.error}</StatusBand> : null}
+              {quoteProblem ? <StatusBand>{quoteProblem.message}</StatusBand> : null}
               <DetailRailLayout
                 // React Doctor's `jsx-no-jsx-as-prop` fires on this slot. It is
                 // accepted here for the same reason the watchlist accepts it:
@@ -305,10 +306,6 @@ export function SymbolPageView({
       </main>
     </section>
   );
-}
-
-function isInvalidSymbolReason(reason) {
-  return INVALID_SYMBOL_REASON.test(String(reason ?? ""));
 }
 
 function ChartSkeleton() {
