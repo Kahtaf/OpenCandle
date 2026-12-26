@@ -55,3 +55,19 @@ it("shows the tool's upside as a percent in the shared currency", () => {
   expect(html).toContain("100.00%");
   expect(html).not.toContain("$");
 });
+
+it("names the assumptions and shows rates as percents", () => {
+  const html = renderDcf({
+    intrinsicValue: 2.16,
+    currency: "GBP",
+    currentPrice: 1.08,
+    priceCurrency: "GBP",
+    upside: 1,
+    assumptions: { growthRate: 0.08, discountRate: 0.105, terminalGrowth: 0.025, years: 5 },
+  });
+
+  expect(html).toContain("Growth rate");
+  expect(html).toContain("8.0%");
+  expect(html).toContain("10.5%");
+  expect(html).not.toMatch(/growthRate|discountRate|terminalGrowth/);
+});
