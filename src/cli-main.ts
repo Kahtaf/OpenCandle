@@ -152,9 +152,16 @@ async function runPackagedScript(
     env: process.env,
     stdio: "inherit",
   });
+  // Ctrl-C reaches the child through the terminal; a signal sent to this
+  // process alone does not, and would leave the child running.
+  const forward = (signal: NodeJS.Signals) => void child.kill(signal);
+  process.on("SIGTERM", forward);
+  process.on("SIGHUP", forward);
   process.exitCode = await new Promise<number>((resolveExit) => {
     child.on("close", (code, signal) => resolveExit(signal ? 1 : (code ?? 0)));
   });
+  process.off("SIGTERM", forward);
+  process.off("SIGHUP", forward);
 }
 
 async function main(): Promise<void> {
