@@ -5,7 +5,6 @@ export interface ModelSetupProvider {
   id: FirstClassModelProviderId;
   label: string;
   envVar: string;
-  defaultProvider: FirstClassModelProviderId;
   defaultModel: string;
   signupUrl: string;
 }
@@ -21,7 +20,6 @@ export const modelSetupProviders: readonly ModelSetupProvider[] = [
     id: "google",
     label: "Google Gemini",
     envVar: "GEMINI_API_KEY",
-    defaultProvider: "google",
     defaultModel: "gemini-2.5-flash",
     signupUrl: "https://aistudio.google.com/app/apikey",
   },
@@ -29,7 +27,6 @@ export const modelSetupProviders: readonly ModelSetupProvider[] = [
     id: "openai",
     label: "OpenAI",
     envVar: "OPENAI_API_KEY",
-    defaultProvider: "openai",
     defaultModel: "gpt-6-luna",
     signupUrl: "https://platform.openai.com/api-keys",
   },
@@ -37,7 +34,6 @@ export const modelSetupProviders: readonly ModelSetupProvider[] = [
     id: "anthropic",
     label: "Anthropic",
     envVar: "ANTHROPIC_API_KEY",
-    defaultProvider: "anthropic",
     defaultModel: "claude-haiku-4-5",
     signupUrl: "https://console.anthropic.com/settings/keys",
   },

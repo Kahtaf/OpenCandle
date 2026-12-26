@@ -1,4 +1,5 @@
 import { normalizeSymbol } from "../../src/analysts/orchestrator.js";
+import { asRecord } from "../../src/infra/untyped-values.js";
 import type { MarketStateService } from "../../src/market-state/service.js";
 import {
   formatLatestReportSummary,
@@ -181,10 +182,4 @@ function decodeStrictBase64(data: string): Uint8Array | null {
   const decoded = Buffer.from(data, "base64");
   if (decoded.byteLength === 0) return null;
   return decoded.toString("base64") === data ? decoded : null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

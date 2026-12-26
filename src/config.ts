@@ -6,11 +6,11 @@ export interface SentimentConfig {
   defaultSubreddits: string[];
   commentsPerPost: number;
   divergenceThreshold: number;
-  minUsefulSampleSize?: number;
-  maxInsightDriversPerPolarity?: number;
-  maxRepresentativeItemsPerSource?: number;
-  maxAggregateRepresentativeItems?: number;
-  maxNotableClaims?: number;
+  minUsefulSampleSize: number;
+  maxInsightDriversPerPolarity: number;
+  maxRepresentativeItemsPerSource: number;
+  maxAggregateRepresentativeItems: number;
+  maxNotableClaims: number;
 }
 
 export interface Config {
@@ -22,7 +22,7 @@ export interface Config {
   lseApiKey?: string;
   /** Optional CoinGecko demo key: a stable 100 calls/min instead of the keyless 5 to 15. */
   coingeckoDemoApiKey?: string;
-  sentiment?: SentimentConfig;
+  sentiment: SentimentConfig;
 }
 
 export interface OpenCandleFileConfig {
@@ -49,17 +49,7 @@ export interface OpenCandleFileConfig {
       demoApiKey?: string;
     };
   };
-  sentiment?: {
-    retentionDays?: number;
-    defaultSubreddits?: string[];
-    commentsPerPost?: number;
-    divergenceThreshold?: number;
-    minUsefulSampleSize?: number;
-    maxInsightDriversPerPolarity?: number;
-    maxRepresentativeItemsPerSource?: number;
-    maxAggregateRepresentativeItems?: number;
-    maxNotableClaims?: number;
-  };
+  sentiment?: Partial<SentimentConfig>;
 }
 
 export function loadEnv(path = ".env"): void {

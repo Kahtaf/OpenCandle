@@ -5,15 +5,12 @@ import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import {
   browserSafeModelProviderIds,
   type FirstClassModelProviderId,
-  isFirstClassModelProvider,
   type ModelCatalogEntry,
   type ModelSetupProvider,
 } from "./model-provider-metadata.js";
 
 export {
-  browserSafeModelProviderIds,
   type FirstClassModelProviderId,
-  isFirstClassModelProvider,
   type ModelCatalogEntry,
   type ModelSetupProvider,
   modelSetupProviders,
@@ -39,16 +36,6 @@ export function listFirstClassModelCatalog(): ModelCatalogEntry[] {
   );
 }
 
-export function resolveFirstClassModel(
-  providerId: unknown,
-  modelId: unknown,
-): Model<Api> | undefined {
-  if (!isFirstClassModelProvider(providerId) || typeof modelId !== "string") return undefined;
-  return providerFactories[providerId]()
-    .getModels()
-    .find((model) => model.id === modelId);
-}
-
 export function sortModels(models: Model<Api>[], preferredProvider?: string): Model<Api>[] {
   return [...models].sort((a, b) => {
     const aPreferred = preferredProvider && a.provider === preferredProvider ? -1 : 0;
@@ -63,10 +50,10 @@ export function findPreferredModel(
   availableModels: readonly Model<Api>[],
   provider: ModelSetupProvider,
 ): Model<Api> | undefined {
-  const available = sortModels([...availableModels], provider.defaultProvider);
+  const available = sortModels([...availableModels], provider.id);
   return (
     available.find(
-      (model) => model.provider === provider.defaultProvider && model.id === provider.defaultModel,
-    ) ?? available.find((model) => model.provider === provider.defaultProvider)
+      (model) => model.provider === provider.id && model.id === provider.defaultModel,
+    ) ?? available.find((model) => model.provider === provider.id)
   );
 }

@@ -18,25 +18,6 @@ describe("ProviderTracker", () => {
     expect(tracker.isCircuitOpen("yahoo-finance")).toBe(false);
   });
 
-  it("shortCircuit returns unavailable result with circuit_open reason", () => {
-    const tracker = new ProviderTracker(1);
-    const result = tracker.shortCircuit("alpha-vantage");
-    expect(result.status).toBe("unavailable");
-    if (result.status === "unavailable") {
-      expect(result.reason).toBe("provider_circuit_open");
-      expect(result.provider).toBe("alpha-vantage");
-    }
-  });
-
-  it("reset clears failures for a specific provider", () => {
-    const tracker = new ProviderTracker(2);
-    tracker.recordFailure("alpha-vantage");
-    tracker.recordFailure("alpha-vantage");
-    expect(tracker.isCircuitOpen("alpha-vantage")).toBe(true);
-    tracker.reset("alpha-vantage");
-    expect(tracker.isCircuitOpen("alpha-vantage")).toBe(false);
-  });
-
   it("resetAll clears all tracked failures", () => {
     const tracker = new ProviderTracker(1);
     tracker.recordFailure("alpha-vantage");

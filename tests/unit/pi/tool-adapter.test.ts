@@ -65,7 +65,7 @@ describe("tool adapter", () => {
       getAllTools: () => [fakeTool],
     }));
     vi.doMock("../../../src/memory/tool-defaults.js", () => ({
-      getDefaults: () => ({ __enabled: true, symbol: "NVDA" }),
+      getAllDefaults: () => new Map([["fake_tool", { __enabled: true, symbol: "NVDA" }]]),
     }));
     vi.doMock("../../../src/runtime/tool-defaults-wrapper.js", () => ({
       wrapWithDefaults: (tool: typeof fakeTool, defaults: Record<string, unknown>) => {

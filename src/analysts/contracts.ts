@@ -6,19 +6,20 @@ import type {
 } from "../runtime/workflow-types.js";
 
 /**
- * Parse an LLM response into a structured AnalystOutput.
- * Falls back to raw text if parsing fails.
+ * Parse an LLM response into a structured AnalystOutput, or undefined when it
+ * lacks a signal, a conviction from 1 to 10, or a thesis line.
  */
-export function parseAnalystOutput(role: string, responseText: string): AnalystOutput {
+export function parseAnalystOutput(role: string, responseText: string): AnalystOutput | undefined {
   const signal = extractSignal(responseText);
   const conviction = extractConviction(responseText);
   const thesis = extractThesis(responseText);
+  if (signal === null || conviction === null || thesis === null) return undefined;
 
   return {
     role,
-    signal: signal ?? "HOLD",
-    conviction: conviction ?? 5,
-    thesis: thesis ?? "",
+    signal,
+    conviction,
+    thesis,
     evidence: [],
     rawText: responseText,
   };

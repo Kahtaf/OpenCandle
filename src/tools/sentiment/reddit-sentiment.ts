@@ -86,12 +86,7 @@ export function createRedditSentimentTool(
       } else if (args.subreddit) {
         subreddits = [args.subreddit];
       } else {
-        subreddits = config.sentiment?.defaultSubreddits ?? [
-          "wallstreetbets",
-          "stocks",
-          "investing",
-          "options",
-        ];
+        subreddits = config.sentiment.defaultSubreddits;
       }
 
       let { allResults, warnings } = await fetchRedditSubreddits(subreddits, limit, args.query);
@@ -212,7 +207,7 @@ export function createRedditSentimentTool(
       });
 
       // Fetch comments for top 10 posts by engagement
-      const commentsPerPost = config.sentiment?.commentsPerPost ?? 5;
+      const commentsPerPost = config.sentiment.commentsPerPost;
       const topPosts = [...allRecords]
         .sort((a, b) => b.engagement.score - a.engagement.score)
         .slice(0, 10);

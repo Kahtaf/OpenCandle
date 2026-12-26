@@ -1,4 +1,5 @@
 import { escapeRegExp } from "../infra/escape-regexp.js";
+import { isPlainObject } from "../infra/untyped-values.js";
 import { type PortfolioUniverse, portfolioUniverse } from "../routing/portfolio-universe.js";
 import type { StockBondSplit } from "../routing/types.js";
 import type { EvidenceRecord, ToolEvidenceOutcome } from "../runtime/evidence.js";
@@ -203,7 +204,7 @@ function assetMixes(
 ): Map<string | undefined, AssetMix> {
   const mixes = new Map<string | undefined, AssetMix>();
   for (const { value } of evidence) {
-    if (!isPlainRecord(value) || value.outcome !== "ok" || !value.assetMix) continue;
+    if (!isPlainObject(value) || value.outcome !== "ok" || !value.assetMix) continue;
     for (const name of calledAssetNames(value.args)) {
       mixes.set(assetNames.get(name), value.assetMix as AssetMix);
     }
@@ -330,7 +331,7 @@ function riskStatsByHolding(
 
 /** The risk figures evidence capture stored for a successful risk tool call. */
 function capturedRiskStats(value: unknown): RiskStats | undefined {
-  return isPlainRecord(value) && value.outcome === "ok" && isPlainRecord(value.riskStats)
+  return isPlainObject(value) && value.outcome === "ok" && isPlainObject(value.riskStats)
     ? (value.riskStats as unknown as RiskStats)
     : undefined;
 }
@@ -414,7 +415,7 @@ function missingCryptoDisclosure(
 ): { share: number; facts: string[] } | undefined {
   const coinHoldings = new Set<string | undefined>();
   for (const { value } of evidence) {
-    if (!isPlainRecord(value) || !CRYPTO_TOOLS.has(String(value.tool))) continue;
+    if (!isPlainObject(value) || !CRYPTO_TOOLS.has(String(value.tool))) continue;
     // fetchedAssetNames holds every name a crypto tool was called with.
     for (const name of calledAssetNames(value.args)) coinHoldings.add(assetNames.get(name));
   }
@@ -736,7 +737,7 @@ function toolOutcomes(
 ): ToolEvidenceOutcome[] {
   const outcomes: ToolEvidenceOutcome[] = [];
   for (const record of evidence) {
-    const value = isPlainRecord(record.value) ? record.value : undefined;
+    const value = isPlainObject(record.value) ? record.value : undefined;
     const tool = value?.tool;
     if (typeof tool !== "string" || !tools.has(tool)) continue;
     // Error and unavailable tool results carry no market evidence.
@@ -774,10 +775,6 @@ function buildPortfolioEvidenceRepairPrompt(
   return lines.join("\n");
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Lowercase name → holding for each asset the run's market tools fetched:
  * the tickers and provider ids the tools were called with, plus each provider
@@ -786,11 +783,11 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 function fetchedAssetNames(evidence: EvidenceRecord[]): Map<string, string> {
   const names = new Map<string, string>();
   for (const { value } of evidence) {
-    if (!isPlainRecord(value) || !PRICING_EVIDENCE_TOOLS.has(String(value.tool))) continue;
+    if (!isPlainObject(value) || !PRICING_EVIDENCE_TOOLS.has(String(value.tool))) continue;
     for (const name of calledAssetNames(value.args)) {
       if (!names.has(name)) names.set(name, name);
     }
-    const asset = isPlainRecord(value.asset) ? value.asset : {};
+    const asset = isPlainObject(value.asset) ? value.asset : {};
     if (typeof asset.id === "string" && typeof asset.symbol === "string") {
       const holding = holdingName(asset.id);
       names.set(holding, holding);
@@ -807,7 +804,7 @@ function pricedHoldings(
 ): Set<string | undefined> {
   const holdings = new Set<string | undefined>();
   for (const { value } of evidence) {
-    if (!isPlainRecord(value) || !PRICE_TOOLS.has(String(value.tool))) continue;
+    if (!isPlainObject(value) || !PRICE_TOOLS.has(String(value.tool))) continue;
     if (value.outcome !== "ok") continue;
     // fetchedAssetNames already holds every name a price tool was called with.
     for (const name of calledAssetNames(value.args)) holdings.add(assetNames.get(name));

@@ -447,6 +447,7 @@ function fakeSession(
   return {
     sessionManager,
     prompt,
+    subscribe: () => () => {},
     isStreaming: state.isStreaming ?? false,
     pendingMessageCount: state.pendingMessageCount ?? 0,
   } as unknown as import("@earendil-works/pi-coding-agent").AgentSession;

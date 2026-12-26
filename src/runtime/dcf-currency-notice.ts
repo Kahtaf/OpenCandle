@@ -1,6 +1,8 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { asRecord } from "../infra/untyped-values.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { captureToolEvidence } from "./prompt-step.js";
+import { latestUserMessageIndex } from "./session-entries.js";
 import type { DcfCurrencyRefusal } from "./tool-evidence-utils.js";
 
 /** Custom message type of the DCF currency notice (also its visible label). */
@@ -37,17 +39,13 @@ export function latestDcfOutcomes(
 }
 
 /**
- * Disclosures for every symbol whose latest DCF in `records` refused the
+ * One disclosure for every symbol whose latest DCF in `records` refused the
  * currency comparison, in first-DCF order.
  */
-export function dcfCurrencyDisclosures(records: readonly EvidenceRecord[]): string[] {
-  return [...latestDcfOutcomes(records).values()]
+export function buildDcfCurrencyNotice(records: readonly EvidenceRecord[]): string | undefined {
+  const disclosures = [...latestDcfOutcomes(records).values()]
     .filter((refusal): refusal is DcfCurrencyRefusal => refusal !== null)
     .map(dcfCurrencyDisclosure);
-}
-
-export function buildDcfCurrencyNotice(records: readonly EvidenceRecord[]): string | undefined {
-  const disclosures = dcfCurrencyDisclosures(records);
   return disclosures.length > 0 ? disclosures.join(" ") : undefined;
 }
 
@@ -56,24 +54,13 @@ export function buildDcfCurrencyNotice(records: readonly EvidenceRecord[]): stri
  * none is owed or one already follows the latest user message.
  */
 export function dcfCurrencyNoticeForTurn(entries: readonly SessionEntry[]): string | undefined {
-  const turn = latestTurn(entries);
+  const turn = entries.slice(latestUserMessageIndex(entries) + 1);
   if (turn.some(isDcfCurrencyNotice)) return undefined;
-  return buildDcfCurrencyNotice(captureToolEvidence([...turn]));
-}
-
-function latestTurn(entries: readonly SessionEntry[]): readonly SessionEntry[] {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i];
-    if (entry.type === "message" && entry.message.role === "user") return entries.slice(i + 1);
-  }
-  return entries;
+  return buildDcfCurrencyNotice(captureToolEvidence(turn));
 }
 
 function isDcfCurrencyNotice(entry: SessionEntry): boolean {
-  return (
-    entry.type === "custom_message" &&
-    (entry as { customType?: unknown }).customType === DCF_CURRENCY_NOTICE_TYPE
-  );
+  return entry.type === "custom_message" && entry.customType === DCF_CURRENCY_NOTICE_TYPE;
 }
 
 /** compute_dcf evidence args are a truncated JSON string; recover the symbol when it parses. */
@@ -85,10 +72,4 @@ function symbolArg(args: unknown): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

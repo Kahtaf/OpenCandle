@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  createFirstClassModelProviders,
   modelSetupProviders,
-  resolveFirstClassModel,
 } from "../../../src/pi/model-provider-catalog.js";
 import { createPiAiRouterClient } from "../../../src/routing/router-llm-client.js";
 
@@ -193,7 +193,9 @@ describe("createPiAiRouterClient", () => {
 
   it("sends the default OpenAI model no temperature and a supported reasoning effort", async () => {
     const openai = modelSetupProviders.find(({ id }) => id === "openai");
-    const defaultModel = resolveFirstClassModel(openai?.defaultProvider, openai?.defaultModel);
+    const defaultModel = createFirstClassModelProviders()
+      .flatMap((provider) => provider.getModels())
+      .find((model) => model.provider === "openai" && model.id === openai?.defaultModel);
     expect(defaultModel).toBeDefined();
     if (!defaultModel) return;
     const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/compat")>(

@@ -47,7 +47,7 @@ export type InterceptAction =
       silenced: boolean;
     };
 
-function buildRemediation(providerId: ProviderId): string {
+export function buildRemediation(providerId: ProviderId): string {
   const descriptor = getProvider(providerId);
   // Prefer the first alias as the friendly target; fall back to the id.
   const alias = descriptor.aliases[0] ?? providerId;
@@ -111,12 +111,6 @@ export function resolveCredentialRequired(input: InterceptInput): InterceptActio
     // snoozed but expired → fall through to prompt.
   }
 
-  // 6. Completed + stale: re-prompt. This is the ONE stale-credential path
-  //    this change ships — the full failure-as-invitation story is deferred.
-  if (entry?.status === "completed" && reason === "stale") {
-    return { action: "prompt", provider, reason };
-  }
-
-  // 7. Default: prompt.
+  // 6. Default (including completed + stale): prompt.
   return { action: "prompt", provider, reason };
 }

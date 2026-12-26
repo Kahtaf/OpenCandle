@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getDefaultOnboardingState,
-  getProviderEntry,
   loadOnboardingState,
   markProviderCompleted,
   markProviderNeverAsk,
@@ -231,10 +230,5 @@ describe("onboarding state — shouldPrompt / shouldShowWelcome", () => {
     };
     expect(shouldShowWelcome(seen, true)).toBe(false);
     expect(shouldShowWelcome(seen, false)).toBe(false);
-  });
-
-  it("getProviderEntry returns undefined for missing provider", () => {
-    const state: OnboardingState = { version: 2, providers: {} };
-    expect(getProviderEntry(state, "exa")).toBeUndefined();
   });
 });

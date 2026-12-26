@@ -8,10 +8,7 @@ import type { ParsedTag } from "../../src/onboarding/tool-tags.js";
 import { parseToolTag } from "../../src/onboarding/tool-tags.js";
 import type { CapabilityGapId, EvidencePlanId, TaskFamily } from "../../src/routing/planning.js";
 import type { ProviderResult } from "../../src/runtime/evidence.js";
-import {
-  extractQuoteStatusSummary,
-  nonLiveQuoteReason,
-} from "../../src/runtime/quote-freshness.js";
+import { extractQuoteStatusSummary, nonLiveQuoteKind } from "../../src/runtime/quote-freshness.js";
 
 export type PlanningEvidenceType =
   | "market_status"
@@ -615,4 +612,18 @@ function quoteAsOfCaveat(marketStatus: string): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Why a tool result's quotes are not live, or undefined when they are live
+ * (or the result carries no quote status at all).
+ */
+function nonLiveQuoteReason(value: unknown): string | undefined {
+  const kind = nonLiveQuoteKind(value);
+  if (!kind) return undefined;
+  if (kind === "stale_cache") {
+    return "Option quotes were served from a stale cache after a provider failure; bid/ask and premiums are not live.";
+  }
+  const status = extractQuoteStatusSummary(value);
+  return `Option quotes are ${status?.bidAskState} (market session: ${status?.marketSession}); bid/ask and premiums are not live or executable now.`;
 }

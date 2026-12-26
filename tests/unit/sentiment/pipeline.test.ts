@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SentimentPipeline } from "../../../src/sentiment/pipeline.js";
 import { SentimentStore } from "../../../src/sentiment/store.js";
 import type { SentinelRecord } from "../../../src/sentiment/types.js";
+import { SENTIMENT_CONFIG } from "../../helpers/sentiment-config.js";
 
 function makeRecord(overrides: Partial<SentinelRecord> = {}): SentinelRecord {
   return {
@@ -28,12 +29,7 @@ describe("SentimentPipeline", () => {
 
   beforeEach(() => {
     store = new SentimentStore(":memory:");
-    pipeline = new SentimentPipeline(store, {
-      retentionDays: 30,
-      defaultSubreddits: ["stocks"],
-      commentsPerPost: 5,
-      divergenceThreshold: 0.4,
-    });
+    pipeline = new SentimentPipeline(store, SENTIMENT_CONFIG);
   });
 
   afterEach(() => {

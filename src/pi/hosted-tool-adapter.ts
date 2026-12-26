@@ -55,32 +55,22 @@ function withParameters<TParams extends TSchema, TDetails, TState>(
   return { ...tool, parameters } as unknown as ReturnType<typeof agentToolToPiTool>;
 }
 
+const DAILY_INTERVAL = Type.Object({
+  interval: Type.Optional(
+    Type.Union([Type.Literal("1d"), Type.Literal("1wk"), Type.Literal("1mo")], {
+      description: "Data interval: 1d, 1wk, or 1mo. Default: 1d",
+    }),
+  ),
+});
+
 const DAILY_ONLY_STOCK_HISTORY = withParameters(
   agentToolToPiTool(stockHistoryTool),
-  Type.Composite([
-    Type.Omit(stockHistoryTool.parameters, ["interval"]),
-    Type.Object({
-      interval: Type.Optional(
-        Type.Union([Type.Literal("1d"), Type.Literal("1wk"), Type.Literal("1mo")], {
-          description: "Data interval: 1d, 1wk, or 1mo. Default: 1d",
-        }),
-      ),
-    }),
-  ]),
+  Type.Composite([Type.Omit(stockHistoryTool.parameters, ["interval"]), DAILY_INTERVAL]),
 );
 
 const DAILY_ONLY_PRICE_COMPARISON = withParameters(
   agentToolToPiTool(priceComparisonTool),
-  Type.Composite([
-    Type.Omit(priceComparisonTool.parameters, ["interval"]),
-    Type.Object({
-      interval: Type.Optional(
-        Type.Union([Type.Literal("1d"), Type.Literal("1wk"), Type.Literal("1mo")], {
-          description: "Data interval: 1d, 1wk, or 1mo. Default: 1d",
-        }),
-      ),
-    }),
-  ]),
+  Type.Composite([Type.Omit(priceComparisonTool.parameters, ["interval"]), DAILY_INTERVAL]),
 );
 
 const HOSTED_SCREEN_STOCKS = withParameters(
@@ -119,7 +109,7 @@ function hostedWebSearchTool(available: ReadonlySet<string>) {
     providers.length === 1
       ? providers[0]
       : Type.Union(providers as [(typeof providers)[number], (typeof providers)[number]]);
-  const tool = withParameters(
+  return withParameters(
     agentToolToPiTool(createWebSearchTool(allowedProviders)),
     Type.Composite([
       Type.Omit(webSearchParameters, ["provider"]),
@@ -132,7 +122,6 @@ function hostedWebSearchTool(available: ReadonlySet<string>) {
       }),
     ]),
   );
-  return Object.assign(tool, { __hostedAllowedProviders: allowedProviders });
 }
 
 /**
@@ -193,26 +182,16 @@ export function getHostedOpenCandleToolDefinitions(
     return tool;
   });
   const search = hostedWebSearchTool(available);
+  if (search) tools.push(search);
   const sentimentProviders = hostedSearchProviders(available);
-  const sentimentEvidenceProviders = [
-    ...(available.has("yahoo") ? (["yahoo"] as const) : []),
-    ...(available.has("finnhub") && hasCredential("finnhub") ? (["finnhub"] as const) : []),
-  ];
-  const sentiment =
-    sentimentProviders.length > 0
-      ? Object.assign(
-          agentToolToPiTool(
-            createHostedSentimentSummaryTool(sentimentProviders, sentimentEvidenceProviders),
-          ) as ReturnType<typeof agentToolToPiTool>,
-          {
-            __hostedAllowedProviders: sentimentProviders,
-            __hostedEvidenceProviders: sentimentEvidenceProviders,
-          },
-        )
-      : null;
-  if (search) {
-    tools.push(search);
+  if (sentimentProviders.length > 0) {
+    const evidenceProviders = [
+      ...(available.has("yahoo") ? (["yahoo"] as const) : []),
+      ...(available.has("finnhub") && hasCredential("finnhub") ? (["finnhub"] as const) : []),
+    ];
+    tools.push(
+      agentToolToPiTool(createHostedSentimentSummaryTool(sentimentProviders, evidenceProviders)),
+    );
   }
-  if (sentiment) tools.push(sentiment);
   return tools;
 }

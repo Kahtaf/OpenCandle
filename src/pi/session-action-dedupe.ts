@@ -1,20 +1,16 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { readFileSync, unlinkSync } from "node:fs";
+import { basename } from "node:path";
+import {
+  isMissingFileError,
+  parseSessionActionStore,
+  readSessionActionStore,
+  type SessionActionStore,
+  sessionActionStorePath,
+  writeSessionActionStore,
+} from "./session-action-store.js";
 import { type SessionLockScopeSource, writerLockScopeForSession } from "./session-writer-lock.js";
 
-interface AcceptedActionStore {
-  acceptedActionIds: string[];
-  pendingActions: PendingActionRecord[];
-  actionFingerprints: Record<string, string>;
-}
-
-interface PendingActionRecord {
-  id: string;
-  pendingAtMs: number;
-  durable?: boolean;
-}
-
-const pendingSessionActionTtlMs = 2 * 60 * 1000;
+const MAX_SNAPSHOT_BYTES = 1_024 * 1_024;
 
 export function hasAcceptedSessionAction(
   sessionManager: SessionLockScopeSource,
@@ -65,16 +61,10 @@ export function recordPendingSessionAction(
       ...(options.durable ? { durable: true } : {}),
     },
   ];
-  writeAcceptedActionStore(storePath, {
+  writeSessionActionStore(storePath, {
     acceptedActionIds: store.acceptedActionIds,
     pendingActions,
-    actionFingerprints: retainActionFingerprints(
-      store.actionFingerprints,
-      store.acceptedActionIds,
-      pendingActions,
-      normalizedActionId,
-      fingerprint,
-    ),
+    actionFingerprints: withFingerprint(store.actionFingerprints, normalizedActionId, fingerprint),
   });
 }
 
@@ -88,14 +78,10 @@ export function clearPendingSessionAction(
   if (!storePath) return;
   const store = readAcceptedActionStore(sessionManager);
   if (!store.pendingActions.some((record) => record.id === normalizedActionId)) return;
-  writeAcceptedActionStore(storePath, {
+  writeSessionActionStore(storePath, {
     acceptedActionIds: store.acceptedActionIds,
     pendingActions: store.pendingActions.filter((record) => record.id !== normalizedActionId),
-    actionFingerprints: Object.fromEntries(
-      Object.entries(store.actionFingerprints).filter(
-        ([id]) => id !== normalizedActionId || store.acceptedActionIds.includes(id),
-      ),
-    ),
+    actionFingerprints: store.actionFingerprints,
   });
 }
 
@@ -115,16 +101,10 @@ export function recordAcceptedSessionAction(
     ? store.acceptedActionIds
     : [...store.acceptedActionIds.slice(-499), normalizedActionId];
   const pendingActions = store.pendingActions.filter((record) => record.id !== normalizedActionId);
-  writeAcceptedActionStore(storePath, {
+  writeSessionActionStore(storePath, {
     acceptedActionIds,
     pendingActions,
-    actionFingerprints: retainActionFingerprints(
-      store.actionFingerprints,
-      acceptedActionIds,
-      pendingActions,
-      normalizedActionId,
-      fingerprint,
-    ),
+    actionFingerprints: withFingerprint(store.actionFingerprints, normalizedActionId, fingerprint),
   });
 }
 
@@ -140,7 +120,7 @@ export function readSessionActionStoreSnapshot(
   if (!storePath) return undefined;
   try {
     const content = readFileSync(storePath, "utf8");
-    parseAcceptedActionStore(content);
+    parseSnapshot(content);
     return { filename: basename(storePath), content };
   } catch (error) {
     if (isMissingFileError(error)) return undefined;
@@ -154,7 +134,7 @@ export function restoreSessionActionStoreSnapshot(
 ): void {
   const storePath = acceptedActionStorePath(sessionManager);
   if (!storePath) return;
-  writeAcceptedActionStore(storePath, parseAcceptedActionStore(content));
+  writeSessionActionStore(storePath, parseSnapshot(content));
 }
 
 export function deleteSessionActionStore(sessionManager: SessionLockScopeSource): void {
@@ -167,101 +147,35 @@ export function deleteSessionActionStore(sessionManager: SessionLockScopeSource)
   }
 }
 
-function readAcceptedActionStore(sessionManager: SessionLockScopeSource): AcceptedActionStore {
-  const storePath = acceptedActionStorePath(sessionManager);
-  if (!storePath) return emptyAcceptedActionStore();
-  try {
-    return parseAcceptedActionStore(readFileSync(storePath, "utf8"));
-  } catch (error) {
-    if (isMissingFileError(error)) return emptyAcceptedActionStore();
-    throw error;
-  }
-}
-
-function isMissingFileError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "ENOENT"
-  );
-}
-
-function writeAcceptedActionStore(storePath: string, store: AcceptedActionStore): void {
-  mkdirSync(dirname(storePath), { recursive: true });
-  writeFileSync(
-    storePath,
-    JSON.stringify(
-      {
-        acceptedActionIds: store.acceptedActionIds,
-        pendingActionIds: store.pendingActions,
-        actionFingerprints: store.actionFingerprints,
-      },
-      null,
-      2,
-    ),
-    { mode: 0o600 },
-  );
-}
-
-function parseAcceptedActionStore(content: string): AcceptedActionStore {
-  if (Buffer.byteLength(content) > 1_024 * 1_024) {
+function parseSnapshot(content: string): SessionActionStore {
+  if (Buffer.byteLength(content) > MAX_SNAPSHOT_BYTES) {
     throw new Error("Session action snapshot is too large");
   }
-  const parsed = JSON.parse(content) as {
-    acceptedActionIds?: unknown;
-    pendingActionIds?: unknown;
-    actionFingerprints?: unknown;
-  };
-  const pendingActions = readPendingActionRecords(parsed.pendingActionIds).activeRecords.slice(
-    -500,
+  return parseSessionActionStore(content);
+}
+
+function readAcceptedActionStore(sessionManager: SessionLockScopeSource): SessionActionStore {
+  const storePath = acceptedActionStorePath(sessionManager);
+  return (
+    (storePath && readSessionActionStore(storePath)) || {
+      acceptedActionIds: [],
+      pendingActions: [],
+      actionFingerprints: {},
+    }
   );
-  const acceptedActionIds = Array.isArray(parsed.acceptedActionIds)
-    ? parsed.acceptedActionIds.filter((id): id is string => typeof id === "string").slice(-500)
-    : [];
-  const actionFingerprints =
-    parsed.actionFingerprints &&
-    typeof parsed.actionFingerprints === "object" &&
-    !Array.isArray(parsed.actionFingerprints)
-      ? Object.fromEntries(
-          Object.entries(parsed.actionFingerprints).filter(
-            (entry): entry is [string, string] =>
-              typeof entry[0] === "string" && typeof entry[1] === "string",
-          ),
-        )
-      : {};
-  return {
-    acceptedActionIds,
-    pendingActions,
-    actionFingerprints: retainActionFingerprints(
-      actionFingerprints,
-      acceptedActionIds,
-      pendingActions,
-    ),
-  };
 }
 
-function emptyAcceptedActionStore(): AcceptedActionStore {
-  return { acceptedActionIds: [], pendingActions: [], actionFingerprints: {} };
-}
-
-function retainActionFingerprints(
+function withFingerprint(
   fingerprints: Record<string, string>,
-  acceptedActionIds: string[],
-  pendingActions: PendingActionRecord[],
-  actionId?: string,
+  actionId: string,
   fingerprint?: string,
 ): Record<string, string> {
-  const retainedIds = new Set([...acceptedActionIds, ...pendingActions.map((record) => record.id)]);
-  const retained = Object.fromEntries(
-    Object.entries(fingerprints).filter(([id]) => retainedIds.has(id)),
-  );
   const normalized = fingerprint?.trim();
-  return normalized && actionId ? { ...retained, [actionId]: normalized } : retained;
+  return normalized ? { ...fingerprints, [actionId]: normalized } : fingerprints;
 }
 
 function requireMatchingFingerprint(
-  store: AcceptedActionStore,
+  store: SessionActionStore,
   actionId: string,
   fingerprint?: string,
 ): void {
@@ -274,40 +188,10 @@ function requireMatchingFingerprint(
   }
 }
 
-function readPendingActionRecords(value: unknown): {
-  activeRecords: PendingActionRecord[];
-} {
-  if (!Array.isArray(value)) return { activeRecords: [] };
-  const now = Date.now();
-  const activeRecords: PendingActionRecord[] = [];
-  for (const entry of value) {
-    const record = (() => {
-      if (typeof entry === "string") return null;
-      if (!entry || typeof entry !== "object") return null;
-      const pending = entry as { id?: unknown; pendingAtMs?: unknown; durable?: unknown };
-      if (typeof pending.id !== "string" || typeof pending.pendingAtMs !== "number") return null;
-      return {
-        id: pending.id,
-        pendingAtMs: pending.pendingAtMs,
-        ...(pending.durable === true ? { durable: true } : {}),
-      };
-    })();
-    if (!record) continue;
-    if (record.durable || now - record.pendingAtMs <= pendingSessionActionTtlMs) {
-      activeRecords.push(record);
-    }
-  }
-  return { activeRecords };
-}
-
 function acceptedActionStorePath(sessionManager: SessionLockScopeSource): string {
-  let scope: string;
   try {
-    scope = writerLockScopeForSession(sessionManager);
+    return sessionActionStorePath(writerLockScopeForSession(sessionManager));
   } catch {
     return "";
   }
-  return scope.endsWith(".jsonl")
-    ? `${scope}.accepted-actions.json`
-    : join(scope, "accepted-actions.json");
 }

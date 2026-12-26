@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
-import { continueOpenCandleSession } from "../../../src/pi/session-storage.js";
 
 describe("GUI and TUI session resume", () => {
   it("lists TUI-created sessions and replays them as GUI chat events", async () => {
@@ -50,7 +49,7 @@ describe("GUI and TUI session resume", () => {
     const cwd = mkdtempSync(join(tmpdir(), "opencandle-gui-cwd-"));
     const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-gui-sessions-"));
     try {
-      const tui = continueOpenCandleSession(cwd, sessionDir);
+      const tui = SessionManager.continueRecent(cwd, sessionDir);
       tui.appendMessage({ role: "user", content: "TUI DRAM prompt" });
       tui.appendMessage({
         role: "assistant",

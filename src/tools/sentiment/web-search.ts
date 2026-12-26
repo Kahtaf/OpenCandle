@@ -116,9 +116,7 @@ function isOfficialFedSource(value: string): boolean {
 
 export function createWebSearchTool(
   allowedProviders?: readonly ("exa" | "brave" | "ddg")[],
-): AgentTool<typeof webSearchParameters, WebSearchEnvelope | CredentialRequiredDetails | null> & {
-  __hostedAllowedProviders?: readonly string[];
-} {
+): AgentTool<typeof webSearchParameters, WebSearchEnvelope | CredentialRequiredDetails | null> {
   return {
     name: "search_web",
     label: "Web Search",
@@ -126,7 +124,6 @@ export function createWebSearchTool(
       "Search the web for financial news, earnings context, company events, regulatory developments, or general information. " +
       "NOT for real-time prices, historical data, fundamentals, macro data, SEC filings, or social sentiment — those have dedicated tools.",
     parameters: webSearchParameters,
-    ...(allowedProviders ? { __hostedAllowedProviders: [...allowedProviders] } : {}),
 
     async execute(_toolCallId, args) {
       return withRejectedCredentialResult(async () => {

@@ -1,6 +1,6 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { getStateDbPath } from "../infra/opencandle-paths.js";
-import { getDefaults } from "../memory/tool-defaults.js";
+import { getAllDefaults } from "../memory/tool-defaults.js";
 import { wrapWithDefaults } from "../runtime/tool-defaults-wrapper.js";
 import { getAllTools } from "../tools/index.js";
 import type { AskUserHandler } from "../types/index.js";
@@ -43,22 +43,21 @@ export const READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
 export function getOpenCandleToolDefinitions(
   options: { askUserHandler?: AskUserHandler } = {},
 ): ToolDefinition[] {
-  return getAllTools(options)
-    .map((tool) => ({ tool, defaults: readToolDefaults(tool.name) }))
-    .filter(({ defaults }) => defaults.__enabled !== false)
-    .map(({ tool, defaults }) => {
-      const { __enabled: _enabled, ...paramDefaults } = defaults;
-      return agentToolToPiTool(wrapWithDefaults(tool, paramDefaults), {
-        abandonOnAbort: READ_ONLY_TOOL_NAMES.has(tool.name),
-      });
+  const defaultsByTool = readToolDefaults();
+  return getAllTools(options).flatMap((tool) => {
+    const { __enabled: enabled, ...paramDefaults } = defaultsByTool.get(tool.name) ?? {};
+    if (enabled === false) return [];
+    return agentToolToPiTool(wrapWithDefaults(tool, paramDefaults), {
+      abandonOnAbort: READ_ONLY_TOOL_NAMES.has(tool.name),
     });
+  });
 }
 
 // Unreadable settings must not count as "enabled": a tool the user turned off
 // would come back without notice. Session creation reports this error instead.
-function readToolDefaults(toolName: string): Record<string, unknown> {
+function readToolDefaults(): ReadonlyMap<string, Record<string, unknown>> {
   try {
-    return getDefaults(toolName);
+    return getAllDefaults();
   } catch (error) {
     throw new Error(
       `OpenCandle could not read which tools are disabled from ${getStateDbPath()}: ${(error as Error).message}`,

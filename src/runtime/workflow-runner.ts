@@ -15,10 +15,8 @@ export type StepExecutor = (
 /** Context passed to step executors. */
 export interface StepExecutionContext {
   runId: string;
-  providerTracker: ProviderTracker;
 }
 
-/** Options for creating a WorkflowRunner. */
 export interface WorkflowRunnerOptions {
   eventLogger?: WorkflowEventLogger;
   providerTracker?: ProviderTracker;
@@ -58,7 +56,6 @@ export class WorkflowRunner {
     stepDefinitions: Omit<WorkflowStep, "status">[],
     executor: StepExecutor,
   ): Promise<WorkflowRun> {
-    // Cancel any active run
     if (this.activeRun && this.activeRun.status === "running") {
       this.cancel();
     }
@@ -75,7 +72,6 @@ export class WorkflowRunner {
       stepCount: stepDefinitions.length,
     });
 
-    // Execute steps
     await this.executeSteps(run, executor);
 
     return run;
@@ -105,29 +101,21 @@ export class WorkflowRunner {
 
   private async executeSteps(run: WorkflowRun, executor: StepExecutor): Promise<void> {
     for (let i = 0; i < run.steps.length; i++) {
-      // Check if run was cancelled externally
       if (run.status !== "running") return;
 
       const step = run.steps[i];
       run.currentStepIndex = i;
 
-      // Collect all prior evidence
       const priorEvidence: EvidenceRecord[] = [];
       for (const [, output] of run.stepOutputs) {
         priorEvidence.push(...output.evidence);
       }
 
-      // Transition to running
       step.status = transitionStepStatus(step.status, "running");
       this.logEvent(run.runId, i, "step_started", { stepType: step.stepType });
 
       try {
-        const context: StepExecutionContext = {
-          runId: run.runId,
-          providerTracker: this.getProviderTracker(),
-        };
-
-        const output = await executor(step, i, priorEvidence, context);
+        const output = await executor(step, i, priorEvidence, { runId: run.runId });
 
         // If run was cancelled during execution, stop without further transitions
         if (run.status !== "running") return;
@@ -140,7 +128,6 @@ export class WorkflowRunner {
           evidenceCount: output.evidence.length,
         });
       } catch (error) {
-        // If run was cancelled during execution, stop without further transitions
         if (run.status !== "running") return;
 
         const message = error instanceof Error ? error.message : "unknown_error";
@@ -178,12 +165,5 @@ export class WorkflowRunner {
     payload: Record<string, unknown>,
   ): void {
     this.eventLogger?.log(runId, stepIndex, eventType, payload);
-  }
-
-  private getProviderTracker(): ProviderTracker {
-    if (!this.providerTracker) {
-      throw new Error("WorkflowRunner requires a ProviderTracker to execute workflow steps.");
-    }
-    return this.providerTracker;
   }
 }

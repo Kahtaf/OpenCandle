@@ -12,7 +12,7 @@ const piMocks = vi.hoisted(() => ({
   ensureOpenCandleNativeDependencies: vi.fn(),
   install: vi.fn(),
   InteractiveMode: vi.fn(),
-  continueOpenCandleSession: vi.fn(),
+  continueRecent: vi.fn(),
   acquireWriterLock: vi.fn(),
   migrateWriterLockScope: vi.fn(),
   refreshWriterLock: vi.fn(),
@@ -72,6 +72,7 @@ vi.mock("@earendil-works/pi-coding-agent", () => {
         hasConfiguredAuth: vi.fn(() => false),
       })),
     },
+    SessionManager: { continueRecent: piMocks.continueRecent },
     SettingsManager: {
       create: vi.fn(() => ({
         getDefaultModel: vi.fn(),
@@ -124,10 +125,6 @@ vi.mock("../../src/doctor/render.js", () => ({
 
 vi.mock("../../src/pi/session.js", () => ({
   createOpenCandleSession: piMocks.createOpenCandleSession,
-}));
-
-vi.mock("../../src/pi/session-storage.js", () => ({
-  continueOpenCandleSession: piMocks.continueOpenCandleSession,
 }));
 
 vi.mock("../../src/pi/session-writer-lock.js", () => ({
@@ -336,7 +333,7 @@ describe("opencandle package commands", () => {
       setRebindSession: vi.fn(),
     };
     const run = vi.fn().mockResolvedValue(undefined);
-    piMocks.continueOpenCandleSession.mockReturnValue(sessionManager);
+    piMocks.continueRecent.mockReturnValue(sessionManager);
     piMocks.createAgentSessionRuntime.mockResolvedValue(runtime);
     piMocks.InteractiveMode.mockImplementation(function InteractiveModeMock() {
       return { run };
@@ -378,7 +375,7 @@ describe("opencandle package commands", () => {
     const run = vi.fn(async () => {
       await rebindSession?.({ sessionManager: nextSessionManager });
     });
-    piMocks.continueOpenCandleSession.mockReturnValue(initialSessionManager);
+    piMocks.continueRecent.mockReturnValue(initialSessionManager);
     piMocks.writerLockScopeForSession.mockImplementation((manager) =>
       manager === nextSessionManager ? "/tmp/session-b.jsonl" : "/tmp/session-a.jsonl",
     );
@@ -421,7 +418,7 @@ describe("opencandle package commands", () => {
         coordinatorSecret: "owner-secret",
       },
     });
-    piMocks.continueOpenCandleSession.mockReturnValue({
+    piMocks.continueRecent.mockReturnValue({
       getSessionId: vi.fn(() => "session-1"),
       getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
       getSessionDir: vi.fn(() => "/tmp/sessions"),
@@ -442,7 +439,7 @@ describe("opencandle package commands", () => {
       modelFallbackMessage: undefined,
       setRebindSession: vi.fn(),
     };
-    piMocks.continueOpenCandleSession.mockReturnValue({
+    piMocks.continueRecent.mockReturnValue({
       getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
       getSessionDir: vi.fn(() => "/tmp/sessions"),
     });

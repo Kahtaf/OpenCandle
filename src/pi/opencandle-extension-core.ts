@@ -14,7 +14,10 @@ import { RunThrottle, runWithRunThrottle } from "../infra/throttle.js";
 import type { InstrumentCandidate } from "../market-state/resolve.js";
 import { userOverriddenSlots } from "../memory/preference-suppression.js";
 import { runProviderConnect } from "../onboarding/connect.js";
-import { resolveCredentialRequired } from "../onboarding/credential-interceptor.js";
+import {
+  buildRemediation,
+  resolveCredentialRequired,
+} from "../onboarding/credential-interceptor.js";
 import { createDegradationAccumulator } from "../onboarding/degradation-accumulator.js";
 import { promptUser } from "../onboarding/prompt-user.js";
 import { getProvider, type ProviderId } from "../onboarding/providers.js";
@@ -52,7 +55,7 @@ import {
   DCF_CURRENCY_NOTICE_TYPE,
   dcfCurrencyNoticeForTurn,
 } from "../runtime/dcf-currency-notice.js";
-import { EVIDENCE_GAP_NOTICE_TYPE } from "../runtime/evidence-gap-notice.js";
+import { EVIDENCE_GAP_NOTICE_TYPE, sendNotice } from "../runtime/evidence-gap-notice.js";
 import {
   PROVIDER_OUTCOMES_TYPE,
   type ProviderOutcome,
@@ -74,6 +77,7 @@ import {
   buildOptionsScreenerWorkflowDefinition,
   buildPortfolioWorkflowDefinition,
 } from "../workflows/index.js";
+import { messageText } from "./message-text.js";
 import { registerOverflowRetry } from "./overflow-retry.js";
 import type { SessionCancellationState, SessionCancellationToken } from "./session-cancellation.js";
 
@@ -204,7 +208,6 @@ export default function openCandleExtension(
   }
   registerAskUserTool(pi, options?.askUserHandler);
 
-  // /analyze command
   pi.registerCommand("analyze", {
     description: "Run the multi-analyst OpenCandle workflow for a ticker symbol",
     handler: async (args, ctx) => {
@@ -269,7 +272,6 @@ export default function openCandleExtension(
       let targetId: ProviderId | undefined;
 
       if (trimmed === "") {
-        // Bare /connect → full picker.
         targetId = await pickProvider(listApiKeyProviders());
       } else {
         const resolved = resolveProviderFromArgument(trimmed);
@@ -319,7 +321,6 @@ export default function openCandleExtension(
     },
   });
 
-  // Session start
   pi.on("session_start", async (_event, ctx) => {
     coordinator.initSession(ctx.sessionManager.getSessionId());
     sessionPromptedSet.clear();
@@ -431,15 +432,7 @@ export default function openCandleExtension(
     if (!branch) return;
     const notice = event.outcome === "completed" ? quoteNoticeForTurn(branch) : undefined;
     if (notice) {
-      pi.sendMessage(
-        {
-          customType: OPTION_QUOTE_NOTICE_TYPE,
-          content: [{ type: "text", text: notice }],
-          display: true,
-          details: { reason: "non_live_option_quotes" },
-        },
-        { triggerTurn: false },
-      );
+      sendNotice(pi, OPTION_QUOTE_NOTICE_TYPE, notice, { reason: "non_live_option_quotes" });
     }
     // A DCF that refused to compare value and price across currencies gets a
     // fixed notice from the tool's structured refusal whatever the model wrote,
@@ -448,30 +441,14 @@ export default function openCandleExtension(
     // sourced itself.
     const dcfNotice = dcfCurrencyNoticeForTurn(branch);
     if (dcfNotice) {
-      pi.sendMessage(
-        {
-          customType: DCF_CURRENCY_NOTICE_TYPE,
-          content: [{ type: "text", text: dcfNotice }],
-          display: true,
-          details: { reason: "dcf_currency_refused" },
-        },
-        { triggerTurn: false },
-      );
+      sendNotice(pi, DCF_CURRENCY_NOTICE_TYPE, dcfNotice, { reason: "dcf_currency_refused" });
     }
     // A tool call that ended with no data because a provider was rate limited
     // or unavailable gets a fixed notice built from the recorded provider
     // outcomes, never from the model's wording. Workflows send their own.
     const gapNotice = providerGapNoticeForTurn(branch);
     if (gapNotice) {
-      pi.sendMessage(
-        {
-          customType: EVIDENCE_GAP_NOTICE_TYPE,
-          content: [{ type: "text", text: gapNotice }],
-          display: true,
-          details: { reason: "provider_unavailable" },
-        },
-        { triggerTurn: false },
-      );
+      sendNotice(pi, EVIDENCE_GAP_NOTICE_TYPE, gapNotice, { reason: "provider_unavailable" });
     }
   });
 
@@ -506,7 +483,7 @@ export default function openCandleExtension(
       }
       if (entry.type !== "message") continue;
       const message = (entry as { message?: { role?: unknown; content?: unknown } }).message;
-      const text = extractMessageText(message?.content);
+      const text = messageText(message?.content);
       if (text.trim().length === 0) continue;
       if (firstUserText === null && message?.role === "user") firstUserText = text;
       if (firstAssistantText === null && message?.role === "assistant") {
@@ -517,7 +494,7 @@ export default function openCandleExtension(
     // Fall back to the just-finished assistant message when the branch has
     // not surfaced it yet at turn_end time.
     if (firstAssistantText === null) {
-      const eventText = extractMessageText((msg as { content?: unknown }).content);
+      const eventText = messageText((msg as { content?: unknown }).content);
       if (eventText.trim().length > 0) firstAssistantText = eventText;
     }
     if (firstUserText === null || firstAssistantText === null) return;
@@ -593,22 +570,14 @@ export default function openCandleExtension(
       if (parsed.kind === "external_tool_required") {
         const state = loadOnboardingState();
         const descriptor = getProvider(parsed.provider);
+        const remediation = `run ${parsed.installCmd} and ${parsed.loginCmd ?? "rdt login"} to enable ${descriptor.displayName}`;
         if (state.providers[parsed.provider]?.status === "never_ask") {
-          return {
-            content: [
-              {
-                type: "text",
-                text:
-                  `${buildSkippedTag({
-                    provider: parsed.provider,
-                    reason: "credential_not_provided",
-                    remediation: `run ${parsed.installCmd} and ${parsed.loginCmd ?? "rdt login"} to enable ${descriptor.displayName} (silenced)`,
-                    silenced: true,
-                  })}\n\n` +
-                  `${descriptor.displayName} data was not fetched because you previously asked not to be reminded about this provider.`,
-              },
-            ],
-          };
+          return skippedResult(
+            parsed.provider,
+            remediation,
+            `${descriptor.displayName} data was not fetched because you previously asked not to be reminded about this provider.`,
+            true,
+          );
         }
         const setupLabel =
           parsed.reason === "not_installed"
@@ -641,20 +610,11 @@ export default function openCandleExtension(
           setupPrompts,
         );
         if (!promptResult) {
-          return {
-            content: [
-              {
-                type: "text",
-                text:
-                  `${buildSkippedTag({
-                    provider: parsed.provider,
-                    reason: "credential_not_provided",
-                    remediation: `run ${parsed.installCmd} and ${parsed.loginCmd ?? "rdt login"} to enable ${descriptor.displayName}`,
-                  })}\n\n` +
-                  `${descriptor.displayName} data was not fetched because setup was already offered in this session.`,
-              },
-            ],
-          };
+          return skippedResult(
+            parsed.provider,
+            remediation,
+            `${descriptor.displayName} data was not fetched because setup was already offered in this session.`,
+          );
         }
 
         const answer = promptResult.cancelled ? skipLabel : (promptResult.answer ?? skipLabel);
@@ -675,23 +635,12 @@ export default function openCandleExtension(
           };
         }
 
-        const silenced = answer.startsWith("Always");
-        const remediation = silenced
-          ? `run ${parsed.installCmd} and ${parsed.loginCmd ?? "rdt login"} to enable ${descriptor.displayName} (silenced)`
-          : `run ${parsed.installCmd} and ${parsed.loginCmd ?? "rdt login"} to enable ${descriptor.displayName}`;
-        return {
-          content: [
-            {
-              type: "text",
-              text: `${buildSkippedTag({
-                provider: parsed.provider,
-                reason: "credential_not_provided",
-                remediation,
-                silenced,
-              })}\n\n${descriptor.displayName} data was omitted per your choice.`,
-            },
-          ],
-        };
+        return skippedResult(
+          parsed.provider,
+          remediation,
+          `${descriptor.displayName} data was omitted per your choice.`,
+          answer.startsWith("Always"),
+        );
       }
 
       const state = loadOnboardingState();
@@ -708,27 +657,15 @@ export default function openCandleExtension(
         // Replace content with a skipped placeholder so the LLM sees a
         // neutral gap note instead of the credential-required tag.
         const descriptor = getProvider(parsed.provider);
-        const remediation = action.silenced
-          ? `${action.remediation} (silenced)`
-          : action.remediation;
-        const tag = buildSkippedTag({
-          provider: parsed.provider,
-          reason: "credential_not_provided",
-          remediation,
-          silenced: action.silenced,
-        });
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                `${tag}\n\n${descriptor.displayName} data was not fetched for this request. ` +
-                (action.silenced
-                  ? `You previously asked not to be reminded about this provider.`
-                  : `To unlock ${descriptor.unlocks.join(", ")}, ${action.remediation}.`),
-            },
-          ],
-        };
+        return skippedResult(
+          parsed.provider,
+          action.remediation,
+          `${descriptor.displayName} data was not fetched for this request. ` +
+            (action.silenced
+              ? `You previously asked not to be reminded about this provider.`
+              : `To unlock ${descriptor.unlocks.join(", ")}, ${action.remediation}.`),
+          action.silenced,
+        );
       }
 
       // action === "prompt": pause and ask the user via promptUser.
@@ -764,37 +701,21 @@ export default function openCandleExtension(
 
       if (promptResult.cancelled) {
         // Treat cancel like "continue without".
-        return {
-          content: [
-            {
-              type: "text",
-              text: `${buildSkippedTag({
-                provider: parsed.provider,
-                reason: "credential_not_provided",
-                remediation: `run /connect ${descriptor.aliases[0] ?? descriptor.id} to unlock`,
-              })}\n\nPrompt was cancelled.`,
-            },
-          ],
-        };
+        return skippedResult(
+          parsed.provider,
+          buildRemediation(parsed.provider),
+          "Prompt was cancelled.",
+        );
       }
 
       const answer = promptResult.answer ?? "";
 
       if (!canConnectInline && answer.startsWith("Show provider")) {
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                `${buildSkippedTag({
-                  provider: parsed.provider,
-                  reason: "credential_not_provided",
-                  remediation: "open Providers settings and add the provider key",
-                })}\n\n` +
-                `Open Providers settings, add the ${descriptor.displayName} key, then re-run the request.`,
-            },
-          ],
-        };
+        return skippedResult(
+          parsed.provider,
+          "open Providers settings and add the provider key",
+          `Open Providers settings, add the ${descriptor.displayName} key, then re-run the request.`,
+        );
       }
 
       if (answer.startsWith("Connect")) {
@@ -825,18 +746,11 @@ export default function openCandleExtension(
               : connectResult.status === "verification_failed"
                 ? `not completed because ${descriptor.displayName} could not verify the key (nothing was saved)`
                 : "cancelled";
-        return {
-          content: [
-            {
-              type: "text",
-              text: `${buildSkippedTag({
-                provider: parsed.provider,
-                reason: "credential_not_provided",
-                remediation: `run /connect ${descriptor.aliases[0] ?? descriptor.id} to unlock`,
-              })}\n\n${descriptor.displayName} connect was ${connectOutcomeDescription}.`,
-            },
-          ],
-        };
+        return skippedResult(
+          parsed.provider,
+          buildRemediation(parsed.provider),
+          `${descriptor.displayName} connect was ${connectOutcomeDescription}.`,
+        );
       }
 
       if (answer.startsWith("Snooze")) {
@@ -851,23 +765,12 @@ export default function openCandleExtension(
         saveOnboardingState(markProviderNeverAsk(loadOnboardingState(), parsed.provider));
       }
       // "Continue" / fallthrough: no state mutation, just skip.
-      const silenced = answer.startsWith("Never");
-      const remediation = silenced
-        ? `run /connect ${descriptor.aliases[0] ?? descriptor.id} to unlock (silenced)`
-        : `run /connect ${descriptor.aliases[0] ?? descriptor.id} to unlock`;
-      return {
-        content: [
-          {
-            type: "text",
-            text: `${buildSkippedTag({
-              provider: parsed.provider,
-              reason: "credential_not_provided",
-              remediation,
-              silenced,
-            })}\n\n${descriptor.displayName} data was omitted per your choice.`,
-          },
-        ],
-      };
+      return skippedResult(
+        parsed.provider,
+        buildRemediation(parsed.provider),
+        `${descriptor.displayName} data was omitted per your choice.`,
+        answer.startsWith("Never"),
+      );
     }
 
     // No OpenCandle tag in this tool result — pass through.
@@ -917,7 +820,7 @@ export default function openCandleExtension(
     // Dispatched a workflow → the original user turn is now represented by
     // the workflow's queued prompts; tell Pi not to also forward it.
     // Fallback path (no dispatch) → let Pi pass the user turn through to the
-    // main agent, which will run under the router-supplied fallback context.
+    // main agent, which answers from the pending resolved-turn context.
     return dispatched || undefined;
   });
 
@@ -943,8 +846,8 @@ export default function openCandleExtension(
   /**
    * Router input handler. The router is the single source of classification
    * and preference extraction; `extractPreferences` is NOT called here. It
-   * dispatches identified workflows, and for every other route kind stashes a
-   * fallback context for the next `before_agent_start` to inject.
+   * dispatches identified workflows and leaves every other route kind to the
+   * main agent, with a resolved-turn context pending for `before_agent_start`.
    */
   async function handleLlmRouterTurn(
     text: string,
@@ -1061,26 +964,8 @@ export default function openCandleExtension(
       return false;
     }
 
-    // Fallback: record the turn and stash the fallback context for the
-    // upcoming `before_agent_start` hook to render into the system prompt.
-    coordinator.recordWorkflowRun(
-      "fallback",
-      output.entities,
-      Object.fromEntries(Object.entries(output.slots).map(([k, v]) => [k, v.value])),
-      [],
-      output.routeKind,
-    );
-
-    const assumptionsBlock = buildAssumptionsBlockFromRouter(output.slots);
-    coordinator.setPendingFallbackContext({
-      assumptionsBlock,
-      missingRequired: output.missing_required,
-      extraContext:
-        output.entities.symbols.length > 0
-          ? `Router-extracted symbols: ${output.entities.symbols.join(", ")}.` +
-            ` Route kind: ${output.routeKind}. Tool bundles: ${output.tool_bundles.join(", ") || "(none)"}.`
-          : undefined,
-    });
+    // The route context set above carries the turn into the system prompt.
+    recordFallbackRun(output);
     return false;
   }
 
@@ -1161,11 +1046,11 @@ export default function openCandleExtension(
           assetScope: entities.assetScope,
         },
         sources: {
-          symbols: sourceForRouterSlot(output, "symbols", "user"),
+          symbols: output.slots.symbols?.source ?? "user",
           ...(entities.timeHorizon ? { timeHorizon: "user" as const } : {}),
           ...(entities.compareMetrics ? { metrics: "user" as const } : {}),
           ...(entities.budget !== undefined
-            ? { budget: sourceForRouterSlot(output, "budget", "user") }
+            ? { budget: output.slots.budget?.source ?? "user" }
             : {}),
           ...(entities.assetScope ? { assetScope: "user" as const } : {}),
         },
@@ -1188,13 +1073,7 @@ export default function openCandleExtension(
       // fallback, stash context, or start the workflow for a cancelled run.
       if (cancelled()) return false;
       if (!preflight) {
-        coordinator.recordWorkflowRun(
-          "fallback",
-          output.entities,
-          Object.fromEntries(Object.entries(output.slots).map(([k, v]) => [k, v.value])),
-          [],
-          output.routeKind,
-        );
+        recordFallbackRun(output);
         coordinator.setPendingResolvedTurnContext(null);
         coordinator.setPendingFallbackContext({
           assumptionsBlock: buildAssumptionsBlockFromRouter(output.slots),
@@ -1212,21 +1091,9 @@ export default function openCandleExtension(
     }
 
     // single_asset_analysis / watchlist / general_qa + any workflow with
-    // unmet required slots: fall through to fallback handling so the main
-    // agent still gets an Assumptions block + ask_user directive.
-    coordinator.recordWorkflowRun(
-      "fallback",
-      output.entities,
-      Object.fromEntries(Object.entries(output.slots).map(([k, v]) => [k, v.value])),
-      [],
-      output.routeKind,
-    );
-    const assumptionsBlock = buildAssumptionsBlockFromRouter(output.slots);
-    coordinator.setPendingFallbackContext({
-      assumptionsBlock,
-      missingRequired: output.missing_required,
-      extraContext: `Router classified as ${workflow} but declined to dispatch. Symbols: ${entities.symbols.join(", ") || "(none)"}.`,
-    });
+    // unmet required slots: the main agent answers from the resolved-turn
+    // context set before dispatch.
+    recordFallbackRun(output);
     return false;
   }
 
@@ -1234,33 +1101,25 @@ export default function openCandleExtension(
     for (const diagnostic of output.diagnostics) {
       if (diagnostic.code !== "symbol_dropped") continue;
       const details = diagnostic.details ?? {};
-      appendSymbolDropEntries(
-        [
-          {
-            token: String(details.token ?? ""),
-            reason: String(details.reason ?? ""),
-            signalsChecked: Array.isArray(details.signalsChecked)
-              ? details.signalsChecked.map(String)
-              : [],
-          },
-        ],
-        String(details.source ?? "llm"),
-      );
+      pi.appendEntry("opencandle-symbol-dropped", {
+        token: String(details.token ?? ""),
+        reason: String(details.reason ?? ""),
+        signalsChecked: Array.isArray(details.signalsChecked)
+          ? details.signalsChecked.map(String)
+          : [],
+        source: String(details.source ?? "llm"),
+      });
     }
   }
 
-  function appendSymbolDropEntries(
-    dropped: Array<{ token: string; reason: string; signalsChecked: string[] }>,
-    source: string,
-  ): void {
-    for (const drop of dropped) {
-      pi.appendEntry("opencandle-symbol-dropped", {
-        token: drop.token,
-        reason: drop.reason,
-        signalsChecked: drop.signalsChecked,
-        source,
-      });
-    }
+  function recordFallbackRun(output: RouterOutput): void {
+    coordinator.recordWorkflowRun(
+      "fallback",
+      output.entities,
+      Object.fromEntries(Object.entries(output.slots).map(([k, v]) => [k, v.value])),
+      [],
+      output.routeKind,
+    );
   }
 
   async function preflightCompareResolution(
@@ -1327,14 +1186,6 @@ export default function openCandleExtension(
     return { ...resolution, sources: sources as SlotResolution<T>["sources"] };
   }
 
-  function sourceForRouterSlot(
-    output: RouterOutput,
-    slotName: "symbol" | "symbols" | "budget",
-    fallback: SlotSource,
-  ): SlotSource {
-    return output.slots[slotName]?.source ?? fallback;
-  }
-
   function safeGetAllToolNames(): string[] {
     try {
       return pi.getAllTools().map((tool) => tool.name);
@@ -1367,7 +1218,7 @@ export default function openCandleExtension(
   }
 
   // System prompt assembly — delegate to coordinator. When a fallback context
-  // is pending (router-mode fallback turns), inject it into the prompt.
+  // is pending (an aborted compare workflow), inject it into the prompt.
   pi.on("before_agent_start", async (event) => {
     const fallbackContext = coordinator.consumePendingFallbackContext() ?? undefined;
     const resolvedTurnContext = coordinator.consumePendingResolvedTurnContext() ?? undefined;
@@ -1390,46 +1241,24 @@ function hasUnconsumedOriginalInputMarker(ctx?: OriginalInputMarkerContext): boo
       : typeof manager?.getEntries === "function"
         ? manager.getEntries()
         : [];
-  let markerAfterLastUser = false;
-  for (const entry of entries) {
-    if (!isSessionEntryRecord(entry)) continue;
-    if (entry.type === "message" && entry.message?.role === "user") {
-      markerAfterLastUser = false;
-      continue;
-    }
-    if (entry.type === "custom" && entry.customType === "opencandle-user-input") {
-      markerAfterLastUser = true;
-      continue;
-    }
-    if (markerAfterLastUser) {
-      markerAfterLastUser = false;
-    }
-  }
-  return markerAfterLastUser;
+  const last = entries.at(-1) as { type?: unknown; customType?: unknown } | undefined;
+  return last?.type === "custom" && last.customType === "opencandle-user-input";
 }
 
-function isSessionEntryRecord(
-  entry: unknown,
-): entry is { type?: unknown; customType?: unknown; message?: { role?: unknown } } {
-  return typeof entry === "object" && entry !== null;
-}
-
-/** Concatenate text from a Pi message `content` (plain string or block array). */
-function extractMessageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  let text = "";
-  for (const block of content) {
-    if (
-      block &&
-      typeof block === "object" &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string"
-    ) {
-      text += (block as { text: string }).text;
-    }
-  }
-  return text;
+/** A tool result telling the model the provider's data was skipped, and how to unlock it. */
+function skippedResult(
+  provider: ProviderId,
+  remediation: string,
+  note: string,
+  silenced = false,
+): { content: Array<{ type: "text"; text: string }> } {
+  const tag = buildSkippedTag({
+    provider,
+    reason: "credential_not_provided",
+    remediation: silenced ? `${remediation} (silenced)` : remediation,
+    silenced,
+  });
+  return { content: [{ type: "text", text: `${tag}\n\n${note}` }] };
 }
 
 /** Plain-language reason recorded on a workflow retired by session shutdown. */

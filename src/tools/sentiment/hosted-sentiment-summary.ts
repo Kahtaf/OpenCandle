@@ -28,20 +28,13 @@ const params = Type.Object({
 export function createHostedSentimentSummaryTool(
   allowedProviders?: readonly ("ddg" | "exa" | "brave")[],
   allowedEvidenceProviders?: readonly ("yahoo" | "finnhub")[],
-): AgentTool<typeof params> & {
-  __hostedAllowedProviders?: readonly string[];
-  __hostedEvidenceProviders?: readonly string[];
-} {
+): AgentTool<typeof params> {
   return {
     name: "get_sentiment_summary",
     label: "Sentiment Evidence",
     description:
       "Collect web/news evidence, optional Finnhub company news, and current price context for a ticker or market topic. Hosted mode excludes X and Reddit.",
     parameters: params,
-    ...(allowedProviders ? { __hostedAllowedProviders: [...allowedProviders] } : {}),
-    ...(allowedEvidenceProviders
-      ? { __hostedEvidenceProviders: [...allowedEvidenceProviders] }
-      : {}),
     async execute(_toolCallId, args) {
       const hours = args.hours ?? 24;
       const providerWindow = hours <= 24 ? "day" : "week";

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { AgentSession, SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
+import { asRecord } from "../../src/infra/untyped-values.js";
 import { probeProviderStatus } from "../../src/onboarding/provider-status.js";
 import { getProvider, type ProviderId } from "../../src/onboarding/providers.js";
 import {
@@ -505,12 +506,6 @@ function publicWriterLock(lock: unknown): unknown {
   if (Object.keys(record).length === 0) return lock;
   const { coordinatorSecret: _coordinatorSecret, ...publicLock } = record;
   return publicLock;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 function isSessionPersisted(sessionManager: SessionManager): boolean {

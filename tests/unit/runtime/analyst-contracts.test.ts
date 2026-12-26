@@ -10,32 +10,28 @@ CONVICTION: 8
 THESIS: Strong fundamentals with accelerating revenue growth`;
 
     const result = parseAnalystOutput("valuation", text);
-    expect(result.signal).toBe("BUY");
-    expect(result.conviction).toBe(8);
-    expect(result.thesis).toBe("Strong fundamentals with accelerating revenue growth");
-    expect(result.role).toBe("valuation");
-    expect(result.rawText).toBe(text);
+    expect(result?.signal).toBe("BUY");
+    expect(result?.conviction).toBe(8);
+    expect(result?.thesis).toBe("Strong fundamentals with accelerating revenue growth");
+    expect(result?.role).toBe("valuation");
+    expect(result?.rawText).toBe(text);
   });
 
-  it("falls back to defaults when parsing fails", () => {
-    const text = "Some analysis without structured output";
-    const result = parseAnalystOutput("momentum", text);
-    expect(result.signal).toBe("HOLD");
-    expect(result.conviction).toBe(5);
-    expect(result.thesis).toBe("");
-    expect(result.rawText).toBe(text);
+  it("returns undefined when the text has no structured output", () => {
+    expect(
+      parseAnalystOutput("momentum", "Some analysis without structured output"),
+    ).toBeUndefined();
   });
 
   it("handles case-insensitive signal matching", () => {
     const text = "SIGNAL: buy\nCONVICTION: 7\nTHESIS: bullish";
     const result = parseAnalystOutput("valuation", text);
-    expect(result.signal).toBe("BUY");
+    expect(result?.signal).toBe("BUY");
   });
 
   it("rejects conviction outside 1-10 range", () => {
     const text = "SIGNAL: BUY\nCONVICTION: 15\nTHESIS: test";
-    const result = parseAnalystOutput("valuation", text);
-    expect(result.conviction).toBe(5); // falls back to default
+    expect(parseAnalystOutput("valuation", text)).toBeUndefined();
   });
 });
 

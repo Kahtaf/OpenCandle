@@ -1,4 +1,5 @@
 import { escapeRegExp } from "../infra/escape-regexp.js";
+import { isPlainObject } from "../infra/untyped-values.js";
 import type { EvidenceRecord } from "./evidence.js";
 
 /**
@@ -98,8 +99,4 @@ function parseMaybeJson(raw: unknown): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -1,3 +1,5 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
 /** Custom message type of the evidence-gap notice (also its visible label). */
 export const EVIDENCE_GAP_NOTICE_TYPE = "Evidence gap notice";
 
@@ -21,4 +23,17 @@ export function withEvidenceGaps(prompt: string, disclosures: readonly string[])
     "",
     prompt,
   ].join("\n");
+}
+
+/** Show a fixed, visible notice without starting a model turn. */
+export function sendNotice(
+  pi: ExtensionAPI,
+  customType: string,
+  text: string,
+  details: Record<string, unknown>,
+): void {
+  pi.sendMessage(
+    { customType, content: [{ type: "text", text }], display: true, details },
+    { triggerTurn: false },
+  );
 }

@@ -1,14 +1,5 @@
 export const ALERT_CONDITION_VERSION = 1;
 
-export type AlertCondition =
-  | ReturnType<typeof priceCrossesAbove>
-  | ReturnType<typeof priceCrossesBelow>
-  | ReturnType<typeof percentMove>
-  | ReturnType<typeof priceCrossesSma>
-  | ReturnType<typeof smaCross>
-  | ReturnType<typeof rsiThreshold>
-  | ReturnType<typeof volumeSpike>;
-
 export function priceCrossesAbove(threshold: number): {
   threshold: number;
   field: "last_price";
@@ -26,25 +17,23 @@ export function priceCrossesBelow(threshold: number): {
 export function percentMove(
   direction: "up" | "down",
   percent: number,
-  window = "1d",
 ): {
   direction: "up" | "down";
   percent: number;
-  window: string;
+  window: "1d";
 } {
-  return { direction, percent, window };
+  return { direction, percent, window: "1d" };
 }
 
 export function priceCrossesSma(
   period: number,
   direction: "above" | "below",
-  priceField: "close" | "last_price" = "close",
 ): {
   period: number;
   direction: "above" | "below";
-  price_field: "close" | "last_price";
+  price_field: "close";
 } {
-  return { period, direction, price_field: priceField };
+  return { period, direction, price_field: "close" };
 }
 
 export function smaCross(

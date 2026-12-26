@@ -17,7 +17,7 @@ export async function handleDoctorCommand(
   if (args[0] !== "doctor") return false;
 
   const json = args.includes("--json");
-  const enableFlag = args.findIndex((arg) => arg === "--enable" || arg === "--reenable");
+  const enableFlag = args.indexOf("--enable");
   if (enableFlag >= 0) {
     const providerId = args[enableFlag + 1] as ProviderId | undefined;
     if (!providerId) {

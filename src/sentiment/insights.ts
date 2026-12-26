@@ -7,12 +7,6 @@ import type {
 } from "../types/sentiment.js";
 import type { SentinelRecord } from "./types.js";
 
-const DEFAULT_MIN_SAMPLE = 10;
-const DEFAULT_DRIVER_CAP = 3;
-const DEFAULT_SOURCE_ITEM_CAP = 5;
-const DEFAULT_AGGREGATE_ITEM_CAP = 8;
-const DEFAULT_CLAIM_CAP = 5;
-
 interface TermBucket {
   term: string;
   count: number;
@@ -44,10 +38,7 @@ export function buildSentimentInsight(
     negativeDrivers,
     mixedDrivers: buildMixedDrivers(positiveDrivers, negativeDrivers, score),
     notableClaims: notableClaimsFor(records, config),
-    representativeItems: representativeItemsFor(
-      records,
-      config.maxAggregateRepresentativeItems ?? DEFAULT_AGGREGATE_ITEM_CAP,
-    ),
+    representativeItems: representativeItemsFor(records, config.maxAggregateRepresentativeItems),
     sourceCoverage: {
       sources: Object.keys(sourceCounts),
       counts: sourceCounts,
@@ -85,7 +76,7 @@ function driversFromTerms(
 
   return [...buckets.values()]
     .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term))
-    .slice(0, config.maxInsightDriversPerPolarity ?? DEFAULT_DRIVER_CAP)
+    .slice(0, config.maxInsightDriversPerPolarity)
     .map((bucket) => ({
       label: bucket.term,
       count: bucket.count,
@@ -143,12 +134,9 @@ function representativeItemsFor(
 }
 
 function notableClaimsFor(records: SentinelRecord[], config: SentimentConfig): string[] {
-  const cap = config.maxNotableClaims ?? DEFAULT_CLAIM_CAP;
+  const cap = config.maxNotableClaims;
   const claims = new Set<string>();
-  for (const record of representativeItemsFor(
-    records,
-    config.maxRepresentativeItemsPerSource ?? DEFAULT_SOURCE_ITEM_CAP,
-  )) {
+  for (const record of representativeItemsFor(records, config.maxRepresentativeItemsPerSource)) {
     const claim = record.title ?? record.excerpt;
     if (claim) claims.add(claim);
     if (claims.size >= cap) break;
@@ -163,7 +151,7 @@ function buildConfidence(
   caveats: string[],
   config: SentimentConfig,
 ): SentimentInsightConfidence {
-  const minSample = config.minUsefulSampleSize ?? DEFAULT_MIN_SAMPLE;
+  const minSample = config.minUsefulSampleSize;
   const sampleRatio = Math.min(records.length / minSample, 1);
   const scoredRatio = records.length === 0 ? 0 : scored.length / records.length;
   const coverageRatio = Math.min(Object.keys(sourceCounts).length / 3, 1);
@@ -197,7 +185,7 @@ function buildCaveats(
   sourceCounts: Record<string, number>,
   config: SentimentConfig,
 ): string[] {
-  const minSample = config.minUsefulSampleSize ?? DEFAULT_MIN_SAMPLE;
+  const minSample = config.minUsefulSampleSize;
   const caveats: string[] = [];
   if (records.length < minSample) caveats.push(`Low sample size: ${records.length} records.`);
   if (records.length > 0 && scored.length === 0)

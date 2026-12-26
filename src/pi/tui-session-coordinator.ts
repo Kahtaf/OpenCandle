@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import { readJsonBody, writeJson } from "../infra/http-json.js";
+import { asRecord } from "../infra/untyped-values.js";
 import { messageText } from "./message-text.js";
 import {
   clearPendingSessionAction,
@@ -25,18 +27,11 @@ export interface TuiSessionCoordinatorServer {
   close(): Promise<void>;
 }
 
-interface AcceptedAction {
-  expiresAt: number;
-}
-
-const DEDUPE_RETENTION_MS = 10 * 60 * 1000;
-
 export async function startTuiSessionCoordinatorServer(
   options: TuiSessionCoordinatorOptions,
 ): Promise<TuiSessionCoordinatorServer> {
   const now = options.now ?? Date.now;
   const secret = randomBytes(32).toString("base64url");
-  const acceptedActions = new Map<string, AcceptedAction>();
   const activeRunSessions = new Set<string>();
 
   const server = createServer((req, res) => {
@@ -107,9 +102,7 @@ export async function startTuiSessionCoordinatorServer(
       return;
     }
 
-    pruneExpiredActions();
-    const actionKey = `${sessionId}:${actionId}`;
-    if (acceptedActions.has(actionKey) || hasAcceptedSessionAction(sessionManager, actionId)) {
+    if (hasAcceptedSessionAction(sessionManager, actionId)) {
       writeJson(res, { ok: true, duplicate: true });
       return;
     }
@@ -153,7 +146,6 @@ export async function startTuiSessionCoordinatorServer(
         if (actionAccepted) return;
         recordAcceptedSessionAction(sessionManager, actionId);
         options.syncWriterLockScope?.();
-        acceptedActions.set(actionKey, { expiresAt: now() + DEDUPE_RETENTION_MS });
         actionAccepted = true;
       };
       let completed: boolean;
@@ -263,24 +255,13 @@ export async function startTuiSessionCoordinatorServer(
     }
   }
 
-  function pruneExpiredActions(): void {
-    const currentTime = now();
-    for (const [actionKey, accepted] of acceptedActions) {
-      if (accepted.expiresAt <= currentTime) acceptedActions.delete(actionKey);
-    }
-  }
-
   function subscribeToPromptAdmission(
     session: AgentSession,
     prompt: string,
     onPromptAdmitted: () => void,
   ): (() => void) | undefined {
     if (prompt.startsWith("/")) return undefined;
-    const maybeSession = session as AgentSession & {
-      subscribe?: (handler: (event: unknown) => void) => () => void;
-    };
-    if (typeof maybeSession.subscribe !== "function") return undefined;
-    return maybeSession.subscribe((event) => {
+    return session.subscribe((event) => {
       const record = asRecord(event);
       if (record.type !== "message_start") return;
       const message = asRecord(record.message);
@@ -339,30 +320,10 @@ function normalizeContent(content: unknown): Array<Record<string, unknown>> {
   return [];
 }
 
-function writeJson(res: ServerResponse, value: unknown, status = 200): void {
-  res.writeHead(status, { "content-type": "application/json" });
-  res.end(JSON.stringify(value));
-}
-
 function writeSse(res: ServerResponse, event: unknown): void {
   res.write(`data: ${JSON.stringify(event)}\n\n`);
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  if (chunks.length === 0) return {};
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
 function isLoopbackAddress(address: string | undefined): boolean {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

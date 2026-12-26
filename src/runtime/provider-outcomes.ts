@@ -1,9 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { redactSecretText } from "../infra/secret-redaction.js";
+import { asRecord } from "../infra/untyped-values.js";
 import { listAllProviders } from "../onboarding/providers.js";
 import { classifyToolOutcome } from "./evidence.js";
 import { EVIDENCE_GAP_NOTICE_TYPE } from "./evidence-gap-notice.js";
+import { latestUserMessageIndex } from "./session-entries.js";
 
 /**
  * One provider call's outcome inside a tool call. Only outages are failures:
@@ -66,11 +68,7 @@ export function providerOutcomeEntry(
   result: unknown,
 ): ProviderOutcomeEntry | undefined {
   if (!outcomes.some((outcome) => outcome.status !== "ok")) return undefined;
-  const kept = outcomes
-    .slice(0, MAX_OUTCOMES)
-    .map((outcome) =>
-      outcome.reason === undefined ? outcome : { ...outcome, reason: boundReason(outcome.reason) },
-    );
+  const kept = outcomes.slice(0, MAX_OUTCOMES);
   return {
     toolCallId,
     toolName,
@@ -142,23 +140,6 @@ function providerDisplayName(provider: string): string {
   );
 }
 
-function latestUserMessageIndex(entries: readonly SessionEntry[]): number {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i];
-    if (entry.type === "message" && entry.message.role === "user") return i;
-  }
-  return -1;
-}
-
 function isEvidenceGapNotice(entry: SessionEntry): boolean {
-  return (
-    entry.type === "custom_message" &&
-    (entry as { customType?: unknown }).customType === EVIDENCE_GAP_NOTICE_TYPE
-  );
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return entry.type === "custom_message" && entry.customType === EVIDENCE_GAP_NOTICE_TYPE;
 }

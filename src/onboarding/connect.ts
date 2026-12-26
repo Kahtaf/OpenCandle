@@ -3,15 +3,9 @@
 // provider's API, persists it to `~/.opencandle/config.json`, and refreshes
 // the cached Config so the next tool call sees the new credential.
 //
-// Called from two places:
-//   1. The Pi `tool_result` extension handler when the user picks "Connect now"
-//      in the just-in-time prompt (Task Group 10).
-//   2. The `/connect` Pi command (Task Group 13).
-//
-// Validation (Task Group 8 final pass): before persisting, the pasted key is
-// validated via `validateCredential`, which makes a single cheap request to
-// the provider's canonical API and classifies the response. A hard
-// auth failure (401/403 or a provider-specific error-in-200-body) is
+// Before persisting, the pasted key is validated via `validateCredential`,
+// which makes a single cheap request to the provider's canonical API and
+// classifies the response. A hard auth failure (401/403 or a provider-specific error-in-200-body) is
 // returned as `invalid_key` WITHOUT persisting the bad value. A transient
 // failure (timeout, 5xx, network error) also fails closed: credentials are
 // persisted only after the provider positively verifies them.

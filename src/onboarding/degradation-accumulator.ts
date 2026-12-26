@@ -12,8 +12,8 @@
 // caller-supplied state snapshot at `buildCombinedAnnotation` time. This keeps
 // the accumulator trivially testable without mocking the filesystem.
 
+import { buildRemediation } from "./credential-interceptor.js";
 import type { ProviderId } from "./providers.js";
-import { getProvider } from "./providers.js";
 import type { OnboardingState } from "./state.js";
 import { buildSkippedTag } from "./tool-tags.js";
 
@@ -53,11 +53,9 @@ export function createDegradationAccumulator(): DegradationAccumulator {
       if (recorded.size === 0) return null;
       const lines: string[] = [];
       for (const provider of recorded) {
-        const descriptor = getProvider(provider);
         const entry = state.providers[provider];
         const silenced = entry?.status === "never_ask";
-        const alias = descriptor.aliases[0] ?? descriptor.id;
-        const baseRemediation = `run /connect ${alias} to unlock`;
+        const baseRemediation = buildRemediation(provider);
         const remediation = silenced ? `${baseRemediation} (silenced)` : baseRemediation;
         lines.push(
           buildSkippedTag({

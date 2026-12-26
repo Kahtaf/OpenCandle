@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { asRecord } from "../infra/untyped-values.js";
 import type { WriterLock } from "./session-writer-lock.js";
 
 /** The terminal prompt the follower reads from. */
@@ -157,10 +158,6 @@ function followerEntryText(entry: unknown): string {
     const text = contentText(message.content);
     return text ? `${role}: ${text}` : "";
   }
-  if (record.type === "custom") {
-    const text = contentText(record.message ?? record.text ?? record.content);
-    return text ? `system: ${text}` : "";
-  }
   return "";
 }
 
@@ -233,7 +230,6 @@ function printSseBlock(
     type?: string;
     messageId?: string;
     role?: string;
-    text?: string;
     content?: Array<{ type?: string; text?: string }>;
     output?: { content?: unknown };
     error?: { message?: string };
@@ -246,7 +242,7 @@ function printSseBlock(
   if (event.type === "message.created" && event.messageId && event.role) {
     roles.set(event.messageId, event.role);
   }
-  const text = sseEventText(event);
+  const text = contentText(event.content);
   if (event.type === "message.completed" && text) {
     const role = event.role ?? roles.get(event.messageId ?? "");
     process.stdout.write(role ? `${role}: ${text}\n` : `${text}\n`);
@@ -258,14 +254,6 @@ function printSseBlock(
   }
 }
 
-function sseEventText(event: {
-  text?: string;
-  content?: Array<{ type?: string; text?: string }>;
-}): string {
-  if (event.text) return event.text;
-  return contentText(event.content);
-}
-
 function contentText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -273,10 +261,4 @@ function contentText(content: unknown): string {
     .filter((part) => part.type === "text" && part.text)
     .map((part) => part.text)
     .join("");
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }

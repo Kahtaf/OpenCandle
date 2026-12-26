@@ -1,12 +1,11 @@
 import { normalizeCurrencyUnit } from "../portfolio/currency-unit.js";
 import type { StateDatabase } from "../runtime/state-database.js";
 
-export type AssetType = "equity" | "etf" | "fund" | "crypto" | "index" | "option" | "unknown";
 export type AlertScopeType = "instrument" | "watchlist" | "portfolio";
 
 export interface InstrumentInput {
   symbol: string;
-  assetType: AssetType | string;
+  assetType: string;
   name?: string | null;
   exchange?: string | null;
   currency?: string | null;
@@ -459,11 +458,7 @@ export class MarketStateService {
     this.db
       .prepare("UPDATE watchlists SET name = ?, updated_at = ? WHERE id = ?")
       .run(normalizedNext, now, current.id);
-    const row = this.db.prepare("SELECT * FROM watchlists WHERE id = ? LIMIT 1").get(current.id) as
-      | WatchlistRow
-      | undefined;
-    if (row == null) throw new Error("renamed watchlist could not be loaded.");
-    return mapCollection(row);
+    return { ...current, name: normalizedNext, updatedAt: now };
   }
 
   deleteWatchlist(name: string): CollectionRecord {
@@ -483,12 +478,7 @@ export class MarketStateService {
       this.db.prepare("DELETE FROM watchlists WHERE id = ?").run(current.id);
     });
     selectAndDelete();
-
-    const row = this.db.prepare("SELECT * FROM watchlists WHERE id = ? LIMIT 1").get(selected.id) as
-      | WatchlistRow
-      | undefined;
-    if (row == null) throw new Error("replacement watchlist could not be loaded.");
-    return mapCollection(row);
+    return { ...selected, isDefault: current.isDefault || selected.isDefault };
   }
 
   getOrCreateWatchlist(name?: string | null): CollectionRecord {
@@ -580,11 +570,7 @@ export class MarketStateService {
     this.db
       .prepare("UPDATE portfolios SET name = ?, updated_at = ? WHERE id = ?")
       .run(normalizedNext, now, current.id);
-    const row = this.db.prepare("SELECT * FROM portfolios WHERE id = ? LIMIT 1").get(current.id) as
-      | PortfolioRow
-      | undefined;
-    if (row == null) throw new Error("renamed portfolio could not be loaded.");
-    return { ...mapCollection(row), baseCurrency: row.base_currency };
+    return { ...current, name: normalizedNext, updatedAt: now };
   }
 
   getOrCreatePortfolio(name?: string | null, baseCurrency?: string): CollectionRecord {
@@ -705,20 +691,6 @@ export class MarketStateService {
     return rows.map(mapWatchlistItem);
   }
 
-  removeWatchlistItemBySymbol(
-    symbol: string,
-    watchlistId = this.getDefaultWatchlist().id,
-  ): boolean {
-    const result = this.db
-      .prepare(
-        `DELETE FROM watchlist_items
-         WHERE watchlist_id = ?
-           AND instrument_id IN (SELECT id FROM instruments WHERE symbol = ?)`,
-      )
-      .run(watchlistId, symbol.trim().toUpperCase());
-    return result.changes > 0;
-  }
-
   removeWatchlistItem(itemId: number, watchlistId = this.getDefaultWatchlist().id): boolean {
     const result = this.db
       .prepare("DELETE FROM watchlist_items WHERE id = ? AND watchlist_id = ?")
@@ -732,7 +704,6 @@ export class MarketStateService {
     quantity: number;
     avgCost: number;
     currency: string;
-    openedAt?: string;
     notes?: string;
     source?: string;
     sourceAccountRef?: string;
@@ -765,7 +736,7 @@ export class MarketStateService {
           params.quantity,
           params.avgCost * costUnit.scale,
           costUnit.currency,
-          params.openedAt ?? now,
+          now,
           params.notes ?? null,
           normalizeNullable(params.source),
           normalizeNullable(params.sourceAccountRef),
@@ -794,20 +765,6 @@ export class MarketStateService {
     return rows.map(mapPortfolioLot);
   }
 
-  removePortfolioLotsBySymbol(
-    symbol: string,
-    portfolioId = this.getDefaultPortfolio().id,
-  ): boolean {
-    const result = this.db
-      .prepare(
-        `DELETE FROM portfolio_lots
-         WHERE portfolio_id = ?
-           AND instrument_id IN (SELECT id FROM instruments WHERE symbol = ?)`,
-      )
-      .run(portfolioId, symbol.trim().toUpperCase());
-    return result.changes > 0;
-  }
-
   removePortfolioLot(id: number): PortfolioLotRecord | null {
     const existing = this.getPortfolioLotOrNull(id);
     if (existing == null) return null;
@@ -821,7 +778,6 @@ export class MarketStateService {
       quantity?: number;
       avgCost?: number;
       currency?: string;
-      openedAt?: string;
       notes?: string;
     },
   ): PortfolioLotRecord | null {
@@ -851,46 +807,18 @@ export class MarketStateService {
     this.db
       .prepare(
         `UPDATE portfolio_lots
-         SET quantity = ?, avg_cost = ?, currency = ?, opened_at = ?, notes = ?, updated_at = ?
+         SET quantity = ?, avg_cost = ?, currency = ?, notes = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
         params.quantity ?? existing.quantity,
         avgCost,
         costUnit.currency,
-        params.openedAt ?? existing.opened_at,
         params.notes ?? existing.notes,
         now,
         id,
       );
     return this.getPortfolioLot(id);
-  }
-
-  updatePortfolioLotsBySymbol(
-    symbol: string,
-    params: {
-      portfolioId?: number;
-      quantity?: number;
-      avgCost?: number;
-      currency?: string;
-      openedAt?: string;
-      notes?: string;
-    },
-  ): PortfolioLotRecord[] {
-    const portfolioId = params.portfolioId ?? this.getDefaultPortfolio().id;
-    const rows = this.db
-      .prepare(
-        `SELECT pl.*
-         FROM portfolio_lots pl
-         JOIN instruments i ON i.id = pl.instrument_id
-         WHERE pl.portfolio_id = ? AND i.symbol = ?
-         ORDER BY pl.id`,
-      )
-      .all(portfolioId, symbol.trim().toUpperCase()) as PortfolioLotRow[];
-    return rows.flatMap((row) => {
-      const updated = this.updatePortfolioLot(row.id, params);
-      return updated == null ? [] : [updated];
-    });
   }
 
   createAlertRule(params: {
@@ -1334,126 +1262,6 @@ export class MarketStateService {
       .get(id) as NotificationDeliveryAttemptRow | undefined;
     if (row == null) throw new Error(`notification delivery attempt ${id} not found`);
     return mapNotificationDeliveryAttempt(row);
-  }
-
-  updateAlertObservation(params: {
-    ruleId: number;
-    observed: unknown;
-    checkedAt?: string;
-    triggeredAt?: string;
-  }): AlertRuleRecord {
-    const checkedAt = params.checkedAt ?? new Date().toISOString();
-    this.db
-      .prepare(
-        `UPDATE alert_rules
-         SET last_checked_at = ?,
-             last_observed_json = ?,
-             last_triggered_at = COALESCE(?, last_triggered_at),
-             updated_at = ?
-         WHERE id = ?`,
-      )
-      .run(
-        checkedAt,
-        JSON.stringify(params.observed),
-        params.triggeredAt ?? null,
-        checkedAt,
-        params.ruleId,
-      );
-    return this.getAlertRule(params.ruleId);
-  }
-
-  recordAlertEvent(params: {
-    alertRuleId: number;
-    instrumentId?: number | null;
-    observedValue: unknown;
-    status: string;
-    message: string;
-    triggeredAt?: string;
-  }): AlertEventRecord {
-    const triggeredAt = params.triggeredAt ?? new Date().toISOString();
-    const result = this.db
-      .prepare(
-        `INSERT INTO alert_events (
-           alert_rule_id, instrument_id, observed_value_json, triggered_at, status, message
-         )
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        params.alertRuleId,
-        params.instrumentId ?? null,
-        JSON.stringify(params.observedValue),
-        triggeredAt,
-        params.status,
-        params.message,
-      );
-    return this.getAlertEvent(Number(result.lastInsertRowid));
-  }
-
-  recordAlertCheckResult(params: {
-    ruleId: number;
-    observed: unknown;
-    checkedAt: string;
-    trigger?: {
-      expectedPreviousValue: number | null;
-      expectedLastTriggeredAt: string | null;
-      instrumentId: number | null;
-      message: string;
-      triggeredAt: string;
-    };
-  }): { triggered: boolean; rule: AlertRuleRecord } {
-    const tx = this.db.transaction(() => {
-      const row = this.db.prepare("SELECT * FROM alert_rules WHERE id = ?").get(params.ruleId) as
-        | AlertRuleRow
-        | undefined;
-      if (row == null) {
-        throw new Error(`alert rule ${params.ruleId} not found`);
-      }
-
-      const currentPrevious = lastObservedValueFromJson(row.last_observed_json);
-      const currentLastTriggeredAt = row.last_triggered_at ?? null;
-      const canTrigger =
-        params.trigger != null &&
-        currentPrevious === params.trigger.expectedPreviousValue &&
-        currentLastTriggeredAt === params.trigger.expectedLastTriggeredAt;
-
-      if (canTrigger && params.trigger) {
-        this.db
-          .prepare(
-            `INSERT INTO alert_events (
-               alert_rule_id, instrument_id, observed_value_json, triggered_at, status, message
-             )
-             VALUES (?, ?, ?, ?, 'triggered', ?)`,
-          )
-          .run(
-            params.ruleId,
-            params.trigger.instrumentId,
-            JSON.stringify(params.observed),
-            params.trigger.triggeredAt,
-            params.trigger.message,
-          );
-      }
-
-      this.db
-        .prepare(
-          `UPDATE alert_rules
-           SET last_checked_at = ?,
-               last_observed_json = ?,
-               last_triggered_at = COALESCE(?, last_triggered_at),
-               updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(
-          params.checkedAt,
-          JSON.stringify(params.observed),
-          canTrigger && params.trigger ? params.trigger.triggeredAt : null,
-          params.checkedAt,
-          params.ruleId,
-        );
-
-      return canTrigger;
-    });
-    const triggered = tx();
-    return { triggered, rule: this.getAlertRule(params.ruleId) };
   }
 
   recordAlertEvaluationResult(params: {
@@ -2220,12 +2028,6 @@ function assertPositiveFinitePortfolioLotNumber(
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`Portfolio lot ${label} must be a positive finite number.`);
   }
-}
-
-function lastObservedValueFromJson(value: string | null): number | null {
-  if (value == null) return null;
-  const parsed = JSON.parse(value) as { value?: unknown } | null;
-  return typeof parsed?.value === "number" ? parsed.value : null;
 }
 
 function normalizeSource(value: string): string {
