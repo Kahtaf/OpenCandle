@@ -209,6 +209,18 @@ describe("opencandle package commands", () => {
     expect(piMocks.ensureOpenCandleNativeDependencies).toHaveBeenCalled();
   });
 
+  it("reports a failed install in one line instead of a stack trace", async () => {
+    piMocks.install.mockRejectedValue(new Error("Path does not exist: /nowhere"));
+
+    await runCli(["install", "/nowhere"]);
+
+    expect(console.error).toHaveBeenCalledWith(
+      "Could not install /nowhere: Path does not exist: /nowhere",
+    );
+    expect(process.exitCode).toBe(1);
+    expect(piMocks.addSourceToSettings).not.toHaveBeenCalled();
+  });
+
   it("spawns the compiled foreground local automation monitor when built", async () => {
     piMocks.existsSync.mockImplementation((path) => String(path).endsWith("dist/monitor.js"));
 

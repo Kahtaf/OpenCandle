@@ -57,7 +57,15 @@ async function handlePackageCommand(
         process.exitCode = 1;
         return true;
       }
-      await packageManager.install(source, { local });
+      try {
+        await packageManager.install(source, { local });
+      } catch (error) {
+        console.error(
+          `Could not install ${source}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        process.exitCode = 1;
+        return true;
+      }
       packageManager.addSourceToSettings(source, { local });
       console.log(`Installed ${source}`);
       return true;
