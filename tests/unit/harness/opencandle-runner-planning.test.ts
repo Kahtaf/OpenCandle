@@ -303,9 +303,10 @@ describe("OpenCandle harness planning telemetry", () => {
     );
   });
 
-  it("adds portfolio exposure-map evidence for portfolio rebalance planning traces", () => {
+  it("adds exposure-map evidence from the prompt that planning is scored for", () => {
     const agentTrace: AgentTrace = {
-      prompt: "I have 45% tech, 25% S&P 500 index, 20% bonds, and 10% cash. Should I rebalance?",
+      prompt: "Tell me about NVDA",
+      prompts: ["Tell me about NVDA", "I have 45% tech, 45% bonds and 10% cash. Rebalance?"],
       turns: [{ text: "answer", toolCalls: [] }],
       interactions: [],
       finalText:
@@ -316,6 +317,7 @@ describe("OpenCandle harness planning telemetry", () => {
       customEntries: [
         {
           customType: "opencandle-route-context",
+          promptIndex: 1,
           timestamp: "2026-05-24T00:00:00.000Z",
           data: {
             routeKind: "agent_task",
@@ -354,10 +356,7 @@ describe("OpenCandle harness planning telemetry", () => {
       expect.arrayContaining([
         expect.objectContaining({
           evidenceType: "portfolio_exposure_map",
-          normalizedFacts: expect.objectContaining({
-            broadIndexOverlapCaveat: true,
-            targetBandGuidanceNeeded: true,
-          }),
+          gaps: [expect.objectContaining({ capabilityGapId: "etf_holdings_overlap" })],
         }),
       ]),
     );
