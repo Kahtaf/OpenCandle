@@ -93,6 +93,18 @@ describe("getYahooCompanyOverview currency", () => {
     });
   });
 
+  it("does not pass off a forward EPS estimate as reported EPS", async () => {
+    const summary = structuredClone(aaplSummary) as unknown as {
+      quoteSummary: { result: Array<{ defaultKeyStatistics: Record<string, unknown> }> };
+    };
+    const [result] = summary.quoteSummary.result;
+    delete result.defaultKeyStatistics.trailingEps;
+    result.defaultKeyStatistics.forwardEps = { raw: 9.9, fmt: "9.90" };
+    serve(summary);
+
+    expect((await getYahooCompanyOverview("AAPL")).eps).toBeNull();
+  });
+
   it("states no currency when Yahoo gives none", async () => {
     const summary = structuredClone(aaplSummary) as {
       quoteSummary: { result: Array<{ price: Record<string, unknown> }> };
