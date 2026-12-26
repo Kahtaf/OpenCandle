@@ -212,6 +212,7 @@ export function createWsHub({
           broadcast({ type: "catalog", catalog: buildCatalog() });
           break;
         case "provider.reenable":
+          assertSavedStateWritable();
           reenableProvider(String(data.providerId ?? ""));
           broadcast({ type: "catalog", catalog: buildCatalog() });
           break;
@@ -220,6 +221,7 @@ export function createWsHub({
           getProvider(providerId);
           const mode = data.mode === "session" ? "session" : "install";
           if (data.reenable === true) {
+            assertSavedStateWritable();
             reenableProvider(providerId);
             broadcast({ type: "catalog", catalog: buildCatalog() });
           }
@@ -233,10 +235,7 @@ export function createWsHub({
           client.send({ type: "preferences", ...getPreferencesSnapshot() });
           break;
         case "preferences.delete": {
-          if (role !== "writer") throw new Error("Read-only follower mode");
-          if (preferenceMutationLockBlocked(getSessionManager)) {
-            throw new Error("OpenCandle is reconnecting to this session.");
-          }
+          assertSavedStateWritable();
           const snapshot = deleteStoredPreference(
             String(data.namespace ?? ""),
             String(data.key ?? ""),
@@ -246,10 +245,7 @@ export function createWsHub({
           break;
         }
         case "tool_defaults.delete": {
-          if (role !== "writer") throw new Error("Read-only follower mode");
-          if (preferenceMutationLockBlocked(getSessionManager)) {
-            throw new Error("OpenCandle is reconnecting to this session.");
-          }
+          assertSavedStateWritable();
           const snapshot = deleteStoredToolDefault(
             String(data.toolName ?? ""),
             String(data.paramPath ?? ""),
@@ -283,6 +279,13 @@ export function createWsHub({
             ? "OpenCandle is reconnecting to this session."
             : errorMessage,
       });
+    }
+  }
+
+  function assertSavedStateWritable(): void {
+    if (role !== "writer") throw new Error("Read-only follower mode");
+    if (preferenceMutationLockBlocked(getSessionManager)) {
+      throw new Error("OpenCandle is reconnecting to this session.");
     }
   }
 

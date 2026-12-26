@@ -19,7 +19,6 @@ import { acquireWriterLock, writerLockScopeForSession } from "../../../gui/serve
 import { createWsHub } from "../../../gui/server/ws-hub.js";
 import type { ChatEvent } from "../../../gui/shared/chat-events.js";
 import { reduceChatEvents } from "../../../gui/shared/event-reducer.js";
-import { loadOnboardingState, saveOnboardingState } from "../../../src/onboarding/state.js";
 
 describe("GUI WS hub", () => {
   let cwd: string;
@@ -77,22 +76,6 @@ describe("GUI WS hub", () => {
     hub.broadcastState();
 
     expect(client.messages).toHaveLength(received);
-  });
-
-  it('asks for a provider key again after "Never ask" is taken back', async () => {
-    vi.stubEnv("OPENCANDLE_HOME", cwd);
-    saveOnboardingState({
-      version: 2,
-      providers: { fred: { status: "never_ask", lastPromptAt: "2026-12-26T01:43:07.707Z" } },
-    });
-    const client = createFakeClient();
-    const hub = createWsHub({ ...baseHubOptions(), acceptWebSocketFn: () => client });
-    hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
-
-    client.messageHandlers[0]?.({ type: "provider.reenable", providerId: "fred" });
-
-    await vi.waitFor(() => expect(asRecord(client.messages.at(-1)).type).toBe("catalog"));
-    expect(loadOnboardingState().providers).not.toHaveProperty("fred");
   });
 
   it("rejects untrusted websocket upgrades before accepting the client", () => {

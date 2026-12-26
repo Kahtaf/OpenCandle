@@ -309,6 +309,7 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
 
     if (url.pathname === "/api/provider-setup/reenable" && req.method === "POST") {
       if (!allowTrustedGuiRequest(req, res, "Provider setup API", options)) return;
+      if (refusedSavedStateChange(res, options)) return;
       await handleTrustedGuiMutation(req, res, options, async (body) => {
         reenableProvider(String(body.providerId ?? ""));
         options.wsHub.broadcast({ type: "catalog", catalog: buildCatalog() });
@@ -1491,6 +1492,19 @@ function requireSessionActionFields(
 }
 
 /**
+ * Only the writer may change saved state. A stale server role is not enough:
+ * the current session's live writer lock can belong to a TUI, and its data must
+ * not change out from under it. Answers 409 and returns true when refused.
+ */
+function refusedSavedStateChange(res: ServerResponse, options: GuiHttpRouteOptions): boolean {
+  if (options.role === "writer" && !preferenceMutationLockBlocked(options.getSessionManager)) {
+    return false;
+  }
+  writeJson(res, { error: "OpenCandle is reconnecting to this session.", code: "syncing" }, 409);
+  return true;
+}
+
+/**
  * Socket-unavailable fallback for the preference deletes. It mirrors the WS
  * commands: writer-only, and it answers with the refreshed list rather than a
  * bootstrap payload, so the caller renders the result of its own mutation.
@@ -1501,13 +1515,7 @@ async function handleTrustedPreferencesMutation(
   options: GuiHttpRouteOptions,
   mutate: (body: Record<string, unknown>) => PreferencesSnapshot,
 ): Promise<void> {
-  // A stale server role is not enough: the current session's live writer
-  // lock can belong to a TUI, and durable prompt-context data must not be
-  // deleted out from under it.
-  if (options.role !== "writer" || preferenceMutationLockBlocked(options.getSessionManager)) {
-    writeJson(res, { error: "OpenCandle is reconnecting to this session.", code: "syncing" }, 409);
-    return;
-  }
+  if (refusedSavedStateChange(res, options)) return;
   try {
     const snapshot = mutate(asRecord(await readJsonBody(req)));
     options.wsHub.broadcast({ type: "preferences", ...snapshot });
