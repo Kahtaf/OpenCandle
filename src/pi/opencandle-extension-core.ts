@@ -108,6 +108,8 @@ export interface OpenCandleExtensionOptions {
    * effects if the run is cancelled while the router await is in flight.
    */
   cancellation?: SessionCancellationState;
+  /** Why the user may not switch to this saved chat; undefined allows it. */
+  sessionSwitchRefusal?: (sessionFile: string) => string | undefined;
 }
 
 interface OriginalInputMarkerContext {
@@ -370,6 +372,14 @@ export default function openCandleExtension(
         "info",
       );
     }
+  });
+
+  pi.on("session_before_switch", (event, ctx) => {
+    if (!event.targetSessionFile) return;
+    const refusal = options?.sessionSwitchRefusal?.(event.targetSessionFile);
+    if (!refusal) return;
+    ctx.ui.notify(refusal, "warning");
+    return { cancel: true };
   });
 
   // Pi awaits this handler before it disposes the outgoing session, so it is

@@ -351,54 +351,6 @@ describe("opencandle package commands", () => {
     expect(runtime.dispose).toHaveBeenCalled();
   });
 
-  it("rebinds the TUI session writer lock when interactive mode switches sessions", async () => {
-    let rebindSession:
-      | ((nextSession: {
-          sessionManager: { getSessionFile: () => string; getSessionDir: () => string };
-        }) => Promise<void>)
-      | undefined;
-    const initialSessionManager = {
-      getSessionFile: vi.fn(() => "/tmp/session-a.jsonl"),
-      getSessionDir: vi.fn(() => "/tmp/sessions"),
-    };
-    const nextSessionManager = {
-      getSessionFile: vi.fn(() => "/tmp/session-b.jsonl"),
-      getSessionDir: vi.fn(() => "/tmp/sessions"),
-    };
-    const runtime = {
-      dispose: vi.fn().mockResolvedValue(undefined),
-      modelFallbackMessage: undefined,
-      setRebindSession: vi.fn((handler) => {
-        rebindSession = handler;
-      }),
-    };
-    const run = vi.fn(async () => {
-      await rebindSession?.({ sessionManager: nextSessionManager });
-    });
-    piMocks.continueRecent.mockReturnValue(initialSessionManager);
-    piMocks.writerLockScopeForSession.mockImplementation((manager) =>
-      manager === nextSessionManager ? "/tmp/session-b.jsonl" : "/tmp/session-a.jsonl",
-    );
-    piMocks.createAgentSessionRuntime.mockResolvedValue(runtime);
-    piMocks.InteractiveMode.mockImplementation(function InteractiveModeMock() {
-      return { run };
-    });
-
-    await runCli([]);
-
-    expect(runtime.setRebindSession).toHaveBeenCalledOnce();
-    expect(piMocks.acquireWriterLock).toHaveBeenNthCalledWith(1, "/tmp/session-a.jsonl", "tui", {
-      coordinatorEndpoint: "http://127.0.0.1:24000",
-      coordinatorSecret: "test-secret",
-    });
-    expect(piMocks.acquireWriterLock).toHaveBeenNthCalledWith(2, "/tmp/session-b.jsonl", "tui", {
-      coordinatorEndpoint: "http://127.0.0.1:24000",
-      coordinatorSecret: "test-secret",
-    });
-    expect(piMocks.releaseWriterLock).toHaveBeenNthCalledWith(1, "/tmp/session-a.jsonl");
-    expect(piMocks.releaseWriterLock).toHaveBeenNthCalledWith(2, "/tmp/session-b.jsonl");
-  });
-
   it("does not silently succeed for a non-interactive non-owner TUI", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const close = vi.fn().mockResolvedValue(undefined);

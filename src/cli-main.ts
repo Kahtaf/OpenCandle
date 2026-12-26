@@ -17,15 +17,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { loadEnv } from "./config.js";
 import { createOpenCandleSession } from "./pi/session.js";
-import {
-  acquireWriterLock,
-  migrateWriterLockScope,
-  refreshWriterLock,
-  releaseWriterLock,
-  writerLockScopeForSession,
-} from "./pi/session-writer-lock.js";
 import { runFollowerTuiProxy } from "./pi/tui-follower.js";
 import { startTuiSessionCoordinatorServer } from "./pi/tui-session-coordinator.js";
+import { TuiSessionLock } from "./pi/tui-session-lock.js";
 
 const require = createRequire(import.meta.url);
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -185,15 +179,15 @@ async function main(): Promise<void> {
   initTheme(settingsManager.getTheme(), true);
 
   const sessionManager = SessionManager.continueRecent(cwd);
-  let activeSessionManager = sessionManager;
-  const sessionWriterLockScope = writerLockScopeForSession(sessionManager);
   let runtime: Awaited<ReturnType<typeof createAgentSessionRuntime>> | undefined;
   const tuiCoordinator = await startTuiSessionCoordinatorServer({
     getSession: () => {
-      if (!runtime) throw new Error("OpenCandle is still starting this session.");
+      if (!runtime || sessionLock.switching) {
+        throw new Error("OpenCandle is still starting this session.");
+      }
       return runtime.session;
     },
-    getSessionManager: () => activeSessionManager,
+    getSessionManager: () => sessionLock.sessionManager,
     getModelUnavailableMessage: () => {
       if (!runtime) return "OpenCandle is still starting this session.";
       const session = runtime.session;
@@ -206,85 +200,66 @@ async function main(): Promise<void> {
       }
       return null;
     },
-    syncWriterLockScope: () => syncActiveSessionWriterLockScope(),
+    syncWriterLockScope: () => sessionLock.sync(),
   });
-  const sessionWriterLock = await acquireWriterLock(sessionWriterLockScope, "tui", {
-    coordinatorEndpoint: tuiCoordinator.endpoint,
-    coordinatorSecret: tuiCoordinator.secret,
-  });
-  if (sessionWriterLock.role !== "writer") {
+  const sessionLock = new TuiSessionLock(sessionManager, tuiCoordinator);
+  let acquired: Awaited<ReturnType<TuiSessionLock["acquire"]>>;
+  try {
+    acquired = await sessionLock.acquire();
+  } catch (error) {
     await tuiCoordinator.close();
-    if (await runFollowerTuiProxy(sessionWriterLock.lock, sessionManager, cwd)) return;
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+    return;
+  }
+  if (acquired.role !== "writer") {
+    await tuiCoordinator.close();
+    if (await runFollowerTuiProxy(acquired.lock, sessionManager, cwd)) return;
     console.error("OpenCandle is syncing this session in another window. Try again shortly.");
     process.exitCode = 1;
     return;
   }
-  let activeSessionWriterLockScope = sessionWriterLockScope;
-  let activeSessionWriterLockLost = false;
-  function syncActiveSessionWriterLockScope(): void {
-    if (activeSessionWriterLockLost) throw new Error("OpenCandle is reconnecting to this session.");
-    const nextScope = writerLockScopeForSession(activeSessionManager);
-    if (nextScope === activeSessionWriterLockScope) return;
-    if (migrateWriterLockScope(activeSessionWriterLockScope, nextScope)) {
-      activeSessionWriterLockScope = nextScope;
-    } else {
-      activeSessionWriterLockLost = true;
-      throw new Error("OpenCandle is reconnecting to this session.");
-    }
-  }
+  // Pi ends the terminal with process.exit() for a quit, a signal or a crash,
+  // so the `finally` below does not run then.
+  process.once("exit", () => sessionLock.release());
   const writerLockHeartbeat = setInterval(() => {
     try {
-      syncActiveSessionWriterLockScope();
-      refreshWriterLock(activeSessionWriterLockScope);
+      sessionLock.refresh();
     } catch {
-      clearInterval(writerLockHeartbeat);
+      // Retried on the next beat; other windows still see this process alive.
     }
   }, 5000);
 
   try {
     runtime = await createAgentSessionRuntime(
-      async (opts) => {
-        const services = await createAgentSessionServices({
-          cwd: opts.cwd,
-          agentDir: opts.agentDir,
-          settingsManager,
-          modelRuntime,
-        });
-        const result = await createOpenCandleSession({
-          cwd: opts.cwd,
-          agentDir: opts.agentDir,
-          settingsManager,
-          modelRuntime,
-          sessionManager: opts.sessionManager,
-          bindExtensions: false,
-        });
-        return {
-          ...result,
-          services,
-          diagnostics: services.diagnostics,
-        };
-      },
+      // Pi calls this for the first chat and for every later one: /new,
+      // /resume, /fork, /clone and /import.
+      (opts) =>
+        sessionLock.switchTo(opts.sessionManager, async () => {
+          const services = await createAgentSessionServices({
+            cwd: opts.cwd,
+            agentDir: opts.agentDir,
+            settingsManager,
+            modelRuntime,
+          });
+          const result = await createOpenCandleSession({
+            cwd: opts.cwd,
+            agentDir: opts.agentDir,
+            settingsManager,
+            modelRuntime,
+            sessionManager: opts.sessionManager,
+            bindExtensions: false,
+            sessionSwitchRefusal: (sessionFile) => sessionLock.refusalFor(sessionFile),
+          });
+          return {
+            ...result,
+            services,
+            diagnostics: services.diagnostics,
+          };
+        }),
       { cwd, agentDir, sessionManager },
     );
-    syncActiveSessionWriterLockScope();
-    runtime.setRebindSession(async (nextSession) => {
-      const nextSessionWriterLockScope = writerLockScopeForSession(nextSession.sessionManager);
-      if (nextSessionWriterLockScope === activeSessionWriterLockScope) {
-        activeSessionManager = nextSession.sessionManager;
-        syncActiveSessionWriterLockScope();
-        return;
-      }
-      const nextSessionWriterLock = await acquireWriterLock(nextSessionWriterLockScope, "tui", {
-        coordinatorEndpoint: tuiCoordinator.endpoint,
-        coordinatorSecret: tuiCoordinator.secret,
-      });
-      if (nextSessionWriterLock.role !== "writer") {
-        throw new Error("OpenCandle is syncing this session in another window. Try again shortly.");
-      }
-      releaseWriterLock(activeSessionWriterLockScope);
-      activeSessionWriterLockScope = nextSessionWriterLockScope;
-      activeSessionManager = nextSession.sessionManager;
-    });
+    sessionLock.sync();
     const interactiveMode = new InteractiveMode(runtime, {
       modelFallbackMessage: shouldSuppressFallbackMessage
         ? undefined
@@ -293,9 +268,9 @@ async function main(): Promise<void> {
     await interactiveMode.run();
   } finally {
     clearInterval(writerLockHeartbeat);
-    releaseWriterLock(activeSessionWriterLockScope);
-    await tuiCoordinator.close();
     await runtime?.dispose();
+    sessionLock.release();
+    await tuiCoordinator.close();
   }
 }
 

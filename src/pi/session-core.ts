@@ -45,6 +45,7 @@ export interface CreateOpenCandleSessionOptions {
   toolDefinitions?: OpenCandleExtensionOptions["toolDefinitions"];
   routerLlmClient?: OpenCandleExtensionOptions["routerLlmClient"];
   setupRunner?: OpenCandleExtensionOptions["setupRunner"];
+  sessionSwitchRefusal?: OpenCandleExtensionOptions["sessionSwitchRefusal"];
   onCoordinatorCreated?: OpenCandleExtensionOptions["onCoordinatorCreated"];
   titleCompletion?: OpenCandleExtensionOptions["titleCompletion"];
 }
@@ -109,6 +110,7 @@ export async function createOpenCandleSessionCore(
                     },
                     runtime,
                   )),
+              sessionSwitchRefusal: options.sessionSwitchRefusal,
               addonToolDescriptionsFactory: options.addonToolDescriptionsFactory,
               toolDefaultsFactory: options.toolDefaultsFactory,
               onCoordinatorCreated: (value) => {

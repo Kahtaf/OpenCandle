@@ -227,6 +227,11 @@ export async function startTuiSessionCoordinatorServer(
         } finally {
           unsubscribe?.();
         }
+        if (options.getSessionManager() !== sessionManager) {
+          throw new Error(
+            "The active OpenCandle window moved to a different chat before this message was finished.",
+          );
+        }
       }
       sendNewEntries();
       writeSse(res, {
