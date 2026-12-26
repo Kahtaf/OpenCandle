@@ -1,7 +1,12 @@
 import { Value } from "@sinclair/typebox/value";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cache } from "../../../src/infra/cache.js";
 import { getHostedOpenCandleToolDefinitions } from "../../../src/pi/hosted-tool-adapter.js";
 import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
+import exaMcpFixture from "../../fixtures/exa/mcp-json-response.json";
+import finnhubNewsFixture from "../../fixtures/finnhub/company-news.json";
+import braveNewsFixture from "../../fixtures/web-search/brave-news.json";
+import yahooQuoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
 
 const hasCredential = vi.hoisted(() => vi.fn(() => false));
 
@@ -10,27 +15,34 @@ vi.mock("../../../src/onboarding/providers.js", async (importOriginal) => {
   return { ...actual, hasCredential };
 });
 
-const { searchWeb, getCompanyNews, getQuote } = vi.hoisted(() => ({
-  searchWeb: vi.fn(),
-  getCompanyNews: vi.fn(),
-  getQuote: vi.fn(),
-}));
-
 vi.mock("../../../src/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/config.js")>();
-  return { ...actual, getConfig: () => ({ ...actual.getConfig(), finnhubApiKey: "test-key" }) };
+  return {
+    ...actual,
+    getConfig: () => ({
+      ...actual.getConfig(),
+      braveApiKey: "test-key",
+      exaApiKey: undefined,
+      finnhubApiKey: "test-key",
+    }),
+  };
 });
-vi.mock("../../../src/providers/web-search.js", () => ({ searchWeb }));
-vi.mock("../../../src/providers/finnhub.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/providers/finnhub.js")>()),
-  getCompanyNews,
-}));
-vi.mock("../../../src/providers/yahoo-finance.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/providers/yahoo-finance.js")>()),
-  getQuote,
-}));
+
+const HOST_FIXTURES: Record<string, unknown> = {
+  "api.search.brave.com": braveNewsFixture,
+  "finnhub.io": finnhubNewsFixture,
+  "mcp.exa.ai": exaMcpFixture,
+  "query1.finance.yahoo.com": yahooQuoteFixture,
+};
 
 describe("hosted tool adapter", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    cache.clear();
+  });
+
   beforeEach(() => {
     hasCredential.mockReset();
     hasCredential.mockReturnValue(false);
@@ -180,40 +192,41 @@ describe("hosted tool adapter", () => {
     );
   });
 
-  it("binds implicit hosted search execution to the negotiated providers", async () => {
-    hasCredential.mockImplementation((provider) => provider === "brave");
-    const run = async (relayProviders: string[], name: string) => {
-      vi.clearAllMocks();
-      searchWeb.mockResolvedValue({ status: "unavailable", reason: "test", provider: "brave" });
-      getCompanyNews.mockResolvedValue([]);
-      getQuote.mockRejectedValue(new Error("test"));
+  it("contacts only the negotiated providers when a hosted search tool runs", async () => {
+    const requestedHosts = async (relayProviders: string[], name: string) => {
+      cache.clear();
+      const hosts = new Set<string>();
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const { host } = new URL(input instanceof Request ? input.url : String(input));
+        hosts.add(host);
+        const fixture = HOST_FIXTURES[host];
+        return fixture === undefined
+          ? new Response("not found", { status: 404 })
+          : Response.json(fixture);
+      }) as typeof fetch;
       const tool = getHostedOpenCandleToolDefinitions({ relayProviders }).find(
         (candidate) => candidate.name === name,
       );
       await tool?.execute("call", { query: "AAPL" }, undefined, undefined, {} as never);
-      return {
-        search: searchWeb.mock.calls.map(([, options]) => options.allowedProviders),
-        quote: getQuote.mock.calls.length > 0,
-        news: getCompanyNews.mock.calls.length > 0,
-      };
+      return [...hosts].sort();
     };
 
-    expect((await run(["brave", "ddg"], "search_web")).search).toEqual([["brave", "ddg"]]);
-    expect(await run(["brave", "ddg"], "get_sentiment_summary")).toEqual({
-      search: [["brave", "ddg"]],
-      quote: false,
-      news: false,
-    });
-    expect(await run(["brave", "yahoo"], "get_sentiment_summary")).toMatchObject({
-      quote: true,
-      news: false,
-    });
+    hasCredential.mockImplementation((provider) => provider === "brave");
+    expect(await requestedHosts(["brave", "ddg"], "search_web")).toEqual(["api.search.brave.com"]);
+    expect(await requestedHosts(["brave", "ddg"], "get_sentiment_summary")).toEqual([
+      "api.search.brave.com",
+    ]);
+    expect(await requestedHosts(["brave", "yahoo"], "get_sentiment_summary")).toEqual([
+      "api.search.brave.com",
+      "finance.yahoo.com",
+      "query1.finance.yahoo.com",
+    ]);
 
     hasCredential.mockImplementation((provider) => provider === "finnhub");
-    expect(await run(["ddg", "finnhub"], "get_sentiment_summary")).toMatchObject({
-      quote: false,
-      news: true,
-    });
+    expect(await requestedHosts(["exa", "finnhub"], "get_sentiment_summary")).toEqual([
+      "finnhub.io",
+      "mcp.exa.ai",
+    ]);
   });
 
   it("does not change the native local tool composition", () => {
