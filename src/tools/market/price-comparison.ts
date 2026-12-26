@@ -151,11 +151,22 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
       cachedAt: staleSeries.map((item) => item.providerTimestamp).sort()[0],
       venue: sharedVenue(survivingAvailable.map((item) => item.venue)),
     });
-    const rows = series.map(({ symbol, bars, indexed }) => {
+    const totalReturns = series.map(({ bars }) => totalReturnPercent(bars));
+    const showsTotalReturn = totalReturns.some((percent) => percent !== undefined);
+    const header = [
+      "Symbol",
+      "First close",
+      "Last close",
+      "Price change (dividends not included)",
+      ...(showsTotalReturn ? ["Total return (dividends reinvested)"] : []),
+    ].join(" | ");
+    const rows = series.map(({ symbol, bars, indexed }, index) => {
       const first = bars[0]?.close ?? 0;
       const last = bars.at(-1)?.close ?? 0;
       const change = (indexed.at(-1) ?? 100) - 100;
-      return `${symbol} | ${first.toFixed(2)} | ${last.toFixed(2)} | ${change.toFixed(2)}%`;
+      const total = totalReturns[index];
+      const totalCell = total === undefined ? "unavailable" : `${total.toFixed(2)}%`;
+      return `${symbol} | ${first.toFixed(2)} | ${last.toFixed(2)} | ${change.toFixed(2)}%${showsTotalReturn ? ` | ${totalCell}` : ""}`;
     });
     const alignmentLosses = survivingAvailable.flatMap(({ symbol, bars }) => {
       const dropped = bars.length - commonKeys.size;
@@ -184,6 +195,7 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
         {
           type: "text",
           text: [
+            header,
             ...rows,
             ...alignmentLine,
             ...unavailableLine,
@@ -203,6 +215,15 @@ export const priceComparisonTool: AgentTool<typeof params, PriceComparisonDetail
     };
   },
 };
+
+/** Total return over the bars, when the first and last carry a dividend-adjusted close. */
+function totalReturnPercent(bars: OHLCV[]): number | undefined {
+  const first = bars[0]?.adjustedClose;
+  const last = bars.at(-1)?.adjustedClose;
+  return first !== undefined && first > 0 && last !== undefined
+    ? (last / first - 1) * 100
+    : undefined;
+}
 
 function intersectAlignmentKeys(
   series: Array<{ bars: OHLCV[] }>,

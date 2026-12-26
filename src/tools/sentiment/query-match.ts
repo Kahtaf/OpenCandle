@@ -41,7 +41,10 @@ export function sentimentQueryTerms(query: string): string[] {
 
   const symbols = hasSp500
     ? ["sp500"]
-    : extractEntities(query).symbols.map((symbol) => symbol.toLowerCase());
+    : // Records are matched on letters and digits alone, so "BRK.B" is "brkb" here.
+      extractEntities(query).symbols.map((symbol) =>
+        symbol.toLowerCase().replace(/[^a-z0-9]/g, ""),
+      );
   const punctuationTerms = [...query.toLowerCase().matchAll(/\b([a-z])\s*[&/]\s*([a-z])\b/g)].map(
     (match) => `${match[1]}${match[2]}`,
   );

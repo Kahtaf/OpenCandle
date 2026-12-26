@@ -269,8 +269,8 @@ export const backtestTool: AgentTool<typeof params> = {
     const lines = [
       `**${symbol} Backtest: ${strategyLabel(args.strategy)}** (${bars[0].date} to ${bars[bars.length - 1].date}, ${bars.length} days)`,
       ``,
-      `Strategy Return (net of costs): ${(result.totalReturn * 100).toFixed(2)}%`,
-      `Buy & Hold Return (gross): ${(result.buyAndHoldReturn * 100).toFixed(2)}%`,
+      `Strategy Return (net of costs, dividends excluded): ${(result.totalReturn * 100).toFixed(2)}%`,
+      `Buy & Hold Return (gross, dividends excluded): ${(result.buyAndHoldReturn * 100).toFixed(2)}%`,
       `Outperformance: ${outperformance >= 0 ? "+" : ""}${(outperformance * 100).toFixed(2)}%`,
       ``,
       `Signal Trades: ${result.trades} | Forced Closures: ${result.forcedClosures} | Wins: ${result.wins} | Win Rate: ${(result.winRate * 100).toFixed(0)}%`,

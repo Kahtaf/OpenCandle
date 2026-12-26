@@ -9,7 +9,9 @@ import {
   riskAnalysisTool,
 } from "../../../src/tools/portfolio/risk-analysis.js";
 import aaplHistory5y from "../../fixtures/yahoo/AAPL-history-5y.json";
+import bpHistory1y from "../../fixtures/yahoo/BP.L-history-1y.json";
 import btcHistory1y from "../../fixtures/yahoo/BTC-USD-history-1y.json";
+import sgovHistory1y from "../../fixtures/yahoo/SGOV-history-1y.json";
 
 describe("computeDailyReturns", () => {
   it("returns empty for single price", () => {
@@ -60,9 +62,13 @@ describe("computeVaR", () => {
 
 describe("computeRiskMetrics", () => {
   it("throws when no usable returns remain after zero-close filtering", () => {
-    expect(() => computeRiskMetrics("ZERO", [0, 0, 0], 252)).toThrow(
-      "insufficient usable price history",
-    );
+    expect(() =>
+      computeRiskMetrics(
+        "ZERO",
+        ["2026-01-01", "2026-01-02", "2026-01-05"].map((date) => ({ date, close: 0 })),
+        252,
+      ),
+    ).toThrow("insufficient usable price history");
   });
 });
 
@@ -164,9 +170,10 @@ describe("riskAnalysisTool annualization", () => {
     const result = await riskAnalysisTool.execute("risk-btc", { symbol: "BTC-USD" });
     const text = (result.content[0] as { text: string }).text;
 
-    // Hand-computed from the fixture closes: mean and population stddev of simple daily returns × 365.
+    // Hand-computed from the fixture closes: the compound yearly change of the first and last
+    // close, and the mean and population stddev of simple daily returns × 365.
     expect(result.details?.annualizedVolatility).toBeCloseTo(0.478643, 5);
-    expect(result.details?.annualizedReturn).toBeCloseTo(-0.55367, 5);
+    expect(result.details?.annualizedReturn).toBeCloseTo(-0.488701, 3);
     expect(result.details?.sharpeRatio).toBeCloseTo(-1.26121, 5);
     expect(result.details?.periodsPerYear).toBe(365);
     expect(result.details?.maxDrawdown).toBeCloseTo(0.556189, 5);
@@ -181,11 +188,75 @@ describe("riskAnalysisTool annualization", () => {
     const text = (result.content[0] as { text: string }).text;
 
     expect(result.details?.annualizedVolatility).toBeCloseTo(0.11892443676532792, 12);
-    expect(result.details?.annualizedReturn).toBeCloseTo(0.15602947310296827, 12);
+    expect(result.details?.annualizedReturn).toBeCloseTo(0.166851, 5);
     expect(result.details?.sharpeRatio).toBeCloseTo(0.8915701094485307, 12);
     expect(result.details?.periodsPerYear).toBe(252);
     expect(result.details?.maxDrawdown).toBeCloseTo(0.07222016992981155, 12);
     expect(result.details?.var95).toBeCloseTo(0.012073218226665024, 12);
     expect(text).toContain("Annualized with 252 periods/year");
+  });
+});
+
+// Expected figures come from a separate script over the same raw Yahoo closes and adjusted closes.
+describe("riskAnalysisTool return basis", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    cache.clear();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  async function analyze(symbol: string, history: unknown) {
+    globalThis.fetch = vi.fn(async () => Response.json(history)) as unknown as typeof fetch;
+    const result = await riskAnalysisTool.execute("risk", { symbol, period: "1y" });
+    return { text: (result.content[0] as { text: string }).text, details: result.details };
+  }
+
+  it("counts a Treasury bill fund's income in its return and risk figures", async () => {
+    const { text, details } = await analyze("SGOV", sgovHistory1y);
+
+    expect(details?.returnBasis).toBe("total");
+    expect(details?.periodReturn).toBeCloseTo(0.037485, 5);
+    expect(details?.annualizedReturn).toBeCloseTo(0.037721, 5);
+    // On price alone each monthly payout looks like a loss: volatility 1.01%, drawdown 0.44%.
+    expect(details?.annualizedVolatility).toBeCloseTo(0.001841, 5);
+    expect(details?.maxDrawdown).toBeCloseTo(0.0001, 5);
+    expect(text).toContain("total return, dividends reinvested");
+    expect(text).toMatch(/Annualized Return: 3\.77% \(compound\)/);
+    expect(text).not.toContain("losing money");
+  });
+
+  it("states a price-only basis where the adjusted closes cannot be used", async () => {
+    // Yahoo takes pence dividends off a London listing as if they were pounds, so
+    // its adjusted closes leave out nearly all of BP's dividends.
+    const { text, details } = await analyze("BP.L", bpHistory1y);
+
+    expect(details?.returnBasis).toBe("price");
+    expect(details?.periodReturn).toBeCloseTo(0.319009, 5);
+    expect(details?.maxDrawdown).toBeCloseTo(0.248557, 5);
+    expect(text).toContain("dividends are not included");
+    expect(details?.caveats.join(" ")).toContain("dividends are not included");
+  });
+
+  it("does not mix adjusted and unadjusted closes in one series", async () => {
+    const partial = structuredClone(sgovHistory1y);
+    partial.chart.result[0].indicators.adjclose[0].adjclose[100] = null as unknown as number;
+    const { details } = await analyze("SGOV", partial);
+
+    expect(details?.returnBasis).toBe("price");
+    expect(details?.annualizedReturn).toBeCloseTo(0.000301, 5);
+  });
+
+  it("gives no verdict on money lost from a price-only figure", async () => {
+    const noAdjusted = structuredClone(sgovHistory1y);
+    noAdjusted.chart.result[0].indicators.adjclose[0].adjclose = [];
+    const { text, details } = await analyze("SGOV", noAdjusted);
+
+    expect(details?.sharpeRatio).toBeLessThan(0);
+    expect(text).not.toMatch(/losing money|Flags:/);
   });
 });

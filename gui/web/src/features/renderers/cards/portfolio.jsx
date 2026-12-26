@@ -90,6 +90,12 @@ export function PortfolioCard({ message, text }) {
   );
 }
 
+// Cards stored before analyze_risk recorded its basis carry none.
+const ANNUALIZED_RETURN_LABELS = {
+  total: "Annualized total return",
+  price: "Annualized price return",
+};
+
 export function RiskCard({ message, text }) {
   const d = extractDetails(message);
   if (!d?.symbol && !Number.isFinite(d?.sharpeRatio) && !Number.isFinite(d?.annualizedVolatility)) {
@@ -111,7 +117,7 @@ export function RiskCard({ message, text }) {
       ) : null}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <MoneyTile
-          label="Annualized return"
+          label={ANNUALIZED_RETURN_LABELS[d.returnBasis] ?? "Annualized return"}
           value={
             Number.isFinite(d.annualizedReturn) ? formatPercent(d.annualizedReturn * 100) : "—"
           }

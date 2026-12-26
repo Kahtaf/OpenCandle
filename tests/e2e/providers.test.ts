@@ -193,11 +193,7 @@ for (const t of [...STOCKS.slice(0, 5), ...CRYPTO_YAHOO.slice(0, 5)]) {
   yahoo("risk_analysis", t, async () => {
     const bars = await getHistory(t, "1y", "1d");
     assertHistoryBars(bars, 200, Date.now(), barAge(t));
-    const metrics = computeRiskMetrics(
-      t,
-      bars.map((b) => b.close),
-      periodsPerYear(bars.map((b) => b.date)),
-    );
+    const metrics = computeRiskMetrics(t, bars, periodsPerYear(bars.map((b) => b.date)));
     assertRiskMetrics(metrics, t);
   });
 }

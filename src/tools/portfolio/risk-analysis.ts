@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "../../types/agent-tool.js";
+import type { OHLCV } from "../../types/market.js";
 import { RISK_LOOKBACK_PERIODS, type RiskMetrics } from "../../types/portfolio.js";
 import { describeHistorySource, fetchHistoryWithFallback } from "../market/stock-history.js";
 
@@ -59,7 +60,7 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
     const annualization = periodsPerYear(bars.map((b) => b.date));
     let metrics: RiskMetrics;
     try {
-      metrics = computeRiskMetrics(symbol, closes, annualization);
+      metrics = computeRiskMetrics(symbol, bars, annualization);
     } catch (error) {
       if (error instanceof Error && error.message === "insufficient usable price history") {
         return {
@@ -75,15 +76,30 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
       throw error;
     }
 
+    const totalReturn = metrics.returnBasis === "total";
+    const caveats = totalReturn
+      ? source.caveats
+      : [
+          ...source.caveats,
+          `Price change only: dividends are not included, because ${source.label} gave no usable dividend-adjusted closes for ${symbol}. A holding that pays income returned more than shown.`,
+        ];
+    const windowDays = daysBetween(bars[0].date, bars[bars.length - 1].date);
+    const compounding =
+      windowDays < FULL_YEAR_MIN_DAYS
+        ? `compound; projected from ${Math.round(windowDays)} days, not a full year`
+        : "compound";
+
     const text = [
       `**${symbol} Risk Analysis** (${period} lookback: ${bars[0].date} to ${bars[bars.length - 1].date}, ${closes.length} days)`,
       `Source: ${source.label}`,
-      ...source.caveats.map((caveat) => `Caveat: ${caveat}`),
+      ...caveats.map((caveat) => `Caveat: ${caveat}`),
       `Annualized with ${annualization} periods/year (${annualization === 365 ? "bars on every calendar day" : "trading-day calendar"})`,
+      `Basis for all figures: ${totalReturn ? "total return, dividends reinvested" : "price change, dividends not included"}`,
       ``,
-      `Annualized Return: ${(metrics.annualizedReturn * 100).toFixed(2)}%`,
+      `Return Over Window: ${(metrics.periodReturn * 100).toFixed(2)}%`,
+      `Annualized Return: ${(metrics.annualizedReturn * 100).toFixed(2)}% (${compounding})`,
       `Annualized Volatility: ${(metrics.annualizedVolatility * 100).toFixed(2)}%`,
-      `Sharpe Ratio: ${metrics.sharpeRatio.toFixed(2)} ${sharpeLabel(metrics.sharpeRatio)}`,
+      `Sharpe Ratio: ${metrics.sharpeRatio.toFixed(2)} ${sharpeLabel(metrics)}`,
       `Max Drawdown: ${(metrics.maxDrawdown * 100).toFixed(2)}%`,
       `Value at Risk (95%, daily): ${(metrics.var95 * 100).toFixed(2)}%`,
       ``,
@@ -96,7 +112,7 @@ export const riskAnalysisTool: AgentTool<typeof params, RiskAnalysisDetails | nu
         ...metrics,
         periodsPerYear: annualization,
         provider: source.provider,
-        caveats: source.caveats,
+        caveats,
       },
     };
   },
@@ -109,32 +125,58 @@ export type PeriodsPerYear = 252 | 365;
 // holidays or a few missing bars cannot flip the basis.
 const EVERY_DAY_MIN_BARS_PER_DAY = 0.85;
 const MS_PER_DAY = 86_400_000;
+/** A one-year lookback starts and ends on sessions, so it can run some days short. */
+const FULL_YEAR_MIN_DAYS = 350;
+const DAYS_PER_YEAR = 365.25;
+
+function daysBetween(first: string, last: string): number {
+  return (Date.parse(last) - Date.parse(first)) / MS_PER_DAY;
+}
 
 export function periodsPerYear(dates: string[]): PeriodsPerYear {
   const first = dates[0];
   const last = dates[dates.length - 1];
-  const spanDays = (Date.parse(last) - Date.parse(first)) / MS_PER_DAY;
+  const spanDays = daysBetween(first, last);
   if (!(spanDays > 0)) return 252;
   return (dates.length - 1) / spanDays >= EVERY_DAY_MIN_BARS_PER_DAY ? 365 : 252;
 }
 
+/** Assumed yearly risk-free rate for the Sharpe ratio. */
+const RISK_FREE_RATE = 0.05;
+const BELOW_RISK_FREE = `below the assumed ${RISK_FREE_RATE * 100}% risk-free rate`;
+
+type RiskBar = Pick<OHLCV, "date" | "close" | "adjustedClose">;
+
+/**
+ * Every figure comes from one series: the dividend-adjusted closes when each
+ * bar has one, else the closes. A payout then never counts as a loss in one
+ * figure and as income in another, and one series never mixes the two.
+ */
 export function computeRiskMetrics(
   symbol: string,
-  closes: number[],
+  bars: RiskBar[],
   periodsPerYear: PeriodsPerYear,
 ): RiskMetrics {
+  const adjusted = bars.flatMap(({ adjustedClose }) =>
+    adjustedClose !== undefined && adjustedClose > 0 ? [adjustedClose] : [],
+  );
+  const returnBasis = adjusted.length === bars.length ? "total" : "price";
+  const closes = returnBasis === "total" ? adjusted : bars.map((bar) => bar.close);
   const dailyReturns = computeDailyReturns(closes);
   if (dailyReturns.length === 0) {
     throw new Error("insufficient usable price history");
   }
+  const start = closes.findIndex((close) => close > 0);
+  const growth = closes[closes.length - 1] / closes[start];
+  const years = daysBetween(bars[start].date, bars[bars.length - 1].date) / DAYS_PER_YEAR;
   const avgDailyReturn = mean(dailyReturns);
   const dailyVol = stddev(dailyReturns);
 
-  const annualizedReturn = avgDailyReturn * periodsPerYear;
+  const annualizedReturn = growth ** (1 / years) - 1;
   const annualizedVolatility = dailyVol * Math.sqrt(periodsPerYear);
 
-  // Sharpe ratio (assuming 5% risk-free rate)
-  const riskFreeDaily = 0.05 / periodsPerYear;
+  // Sharpe ratio, by convention on the average daily return, not the compound one.
+  const riskFreeDaily = RISK_FREE_RATE / periodsPerYear;
   const sharpeRatio =
     dailyVol === 0 ? 0 : ((avgDailyReturn - riskFreeDaily) / dailyVol) * Math.sqrt(periodsPerYear);
 
@@ -143,6 +185,8 @@ export function computeRiskMetrics(
 
   return {
     symbol,
+    returnBasis,
+    periodReturn: growth - 1,
     annualizedReturn,
     annualizedVolatility,
     sharpeRatio,
@@ -192,18 +236,20 @@ function stddev(arr: number[]): number {
   return Math.sqrt(variance);
 }
 
-function sharpeLabel(s: number): string {
+function sharpeLabel({ sharpeRatio: s, returnBasis }: RiskMetrics): string {
   if (s >= 2) return "(Excellent)";
   if (s >= 1) return "(Good)";
   if (s >= 0) return "(Below average)";
-  return "(Negative — losing money)";
+  return returnBasis === "total"
+    ? `(Return ${BELOW_RISK_FREE})`
+    : `(Price change alone, without dividends, is ${BELOW_RISK_FREE})`;
 }
 
 function riskSummary(m: RiskMetrics): string {
   const signals: string[] = [];
   if (m.annualizedVolatility > 0.4) signals.push("High volatility stock");
   if (m.maxDrawdown > 0.3) signals.push("Large historical drawdown (>30%)");
-  if (m.sharpeRatio < 0) signals.push("Negative risk-adjusted returns");
+  if (m.sharpeRatio < 0 && m.returnBasis === "total") signals.push(`Return ${BELOW_RISK_FREE}`);
   if (m.sharpeRatio >= 1.5) signals.push("Strong risk-adjusted performance");
   if (m.var95 > 0.03) signals.push("High daily VaR (>3%)");
   return signals.length > 0 ? `Flags: ${signals.join(" | ")}` : "Risk profile appears moderate";
