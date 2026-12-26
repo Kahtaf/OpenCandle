@@ -262,3 +262,42 @@ function spanning(windows: string[]): string | undefined {
   const [low, high] = [Math.min(...lows), Math.max(...highs)];
   return Number.isFinite(high) ? `${low}-${high} days` : `${low}+ days`;
 }
+
+/** Weekly US option expiries are listed about this many Fridays ahead. */
+const LISTED_WEEKLIES = 5;
+const FRIDAY = 5;
+
+/**
+ * The calendar window for a DTE target, reaching at least one standard US
+ * expiry. Past the listed weeklies only the monthlies (third Fridays) exist,
+ * so a narrow window there can hold no expiry at all; it is then extended to
+ * the nearest monthly, and to the last weekly when that is nearer still.
+ */
+export function expirationWindow(
+  { minDays, maxDays }: { minDays: number; maxDays: number },
+  today: Date,
+): { start: Date; end: Date } {
+  const onDay = (day: number) =>
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() + day);
+  const dates = (from: number, to: number) => ({ start: onDay(from), end: onDay(to) });
+  const lastWeekly = ((FRIDAY - today.getDay() + 7) % 7) + 7 * (LISTED_WEEKLIES - 1);
+  if (minDays <= lastWeekly) return dates(minDays, maxDays);
+
+  const isMonthly = (day: number) => {
+    const date = onDay(day);
+    return date.getDay() === FRIDAY && date.getDate() >= 15 && date.getDate() <= 21;
+  };
+  // Monthlies are at most five weeks apart, so one lies within that of any day.
+  let before = minDays - 1;
+  while (!isMonthly(before)) before -= 1;
+  let after = minDays;
+  while (!isMonthly(after)) after += 1;
+  if (after <= maxDays) return dates(minDays, maxDays);
+
+  const nearest = after - maxDays <= minDays - before ? after : before;
+  const gap = nearest === after ? after - maxDays : minDays - before;
+  const reached = minDays - lastWeekly < gap ? [nearest, lastWeekly] : [nearest];
+  // A monthly whose Friday is a holiday expires the Thursday before it.
+  if (nearest === before) reached.push(before - 1);
+  return dates(Math.min(minDays, ...reached), Math.max(maxDays, ...reached));
+}

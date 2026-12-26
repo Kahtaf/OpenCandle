@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildCompareAssetsPrompt,
   buildDisclosureBlock,
   buildOptionsScreenerPrompt,
   buildPortfolioPrompt,
 } from "../../../src/prompts/workflow-prompts.js";
+import { OPTIONS_SCREENER_DEFAULTS } from "../../../src/routing/defaults.js";
 import type {
   CompareAssetsSlots,
   OptionsScreenerSlots,
@@ -361,6 +362,40 @@ describe("buildOptionsScreenerPrompt", () => {
     expect(prompt).not.toContain("premium received");
     expect(prompt).not.toContain("assignment sale price");
     expect(prompt).not.toContain("covered-call sale risks");
+  });
+});
+
+describe("target expiration window", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const windowFor = (dteTarget: string, today: string) => {
+    vi.useFakeTimers({ now: new Date(`${today}T12:00:00`) });
+    return /Target expiration window: (.*)/.exec(
+      buildOptionsScreenerPrompt({
+        resolved: { ...OPTIONS_SCREENER_DEFAULTS, symbol: "NVDA", direction: "bullish", dteTarget },
+        sources: { dteTarget: "user" },
+        defaultsUsed: [],
+        missingRequired: [],
+      }),
+    )?.[1];
+  };
+
+  // Listed on 2026-12-26: weeklies to 2027-01-29, then 2027-02-19, 03-19, 04-16.
+  it.each([
+    ["between the last weekly and the next monthly", "35_to_49_days", "2027-01-29 to 2027-02-19"],
+    ["between two monthlies", "88_to_102_days", "2027-03-18 to 2027-04-07"],
+  ])("reaches a listed expiry when the horizon falls %s", (_case, target, expected) => {
+    expect(windowFor(target, "2026-12-26")).toBe(expected);
+  });
+
+  it.each([
+    ["a weekly", "21_to_28_days", "2027-01-16 to 2027-01-23"],
+    ["a monthly", "49_to_63_days", "2027-02-13 to 2027-02-27"],
+    ["long-dated expiries", "180_plus_days", "2027-06-24 to 2029-12-25"],
+  ])("stays as stated when it already holds %s", (_case, target, expected) => {
+    expect(windowFor(target, "2026-12-26")).toBe(expected);
   });
 });
 
