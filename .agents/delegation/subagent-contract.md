@@ -27,6 +27,8 @@
 - Truthfully do not check off tasks you did not do; record truth with dated notes and declare deviations.
 - Never modify production code merely to make evals pass.
 - Always ensure you never print secret values.
+- Stop only processes you started, by recorded PID. Never `pkill` by name: other agents and the
+  maintainer run the same servers on this machine.
 - Touch only your Owned tasks and do not rewrite parallel work.
 - Add one `CHANGELOG` entry per atomic feature or fix as a `changelog.d/<issue-or-pr>-<slug>.md`
   fragment (see `changelog.d/README.md`); do not edit `CHANGELOG.md` directly.
