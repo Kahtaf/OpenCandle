@@ -61,7 +61,10 @@ describe("financial numbers keep the sign the text states", () => {
     ["Growth of 5%-10%", { low: 5, high: 10 }],
     ["Growth of 5-10%", "Guidance: 5-10%"],
   ])("grounds %s", (text, result) => {
-    expect(scoreDataFaithfulness(trace(text, result)).message).toContain("grounded");
+    expect(scoreDataFaithfulness(trace(text, result))).toMatchObject({
+      score: 1,
+      message: expect.stringMatching(/^All \d+ financial numbers grounded/),
+    });
   });
 
   it.each<[string, unknown]>([
