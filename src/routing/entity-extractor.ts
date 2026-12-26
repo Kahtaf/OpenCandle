@@ -280,19 +280,45 @@ function hasBudgetContext(input: string): boolean {
 const SHARE_PRICE_LEAD =
   /\b\d[\d,]*\s+(?:shares?(?:\s+of\s+\$?[a-z.]+)?|\$?[a-z.]+\s+shares?)\s+(?:at|@)\s*$/i;
 
+/** "on AAPL", "in the MSFT position": the holding named between a basis and its amount. */
+const NAMED_HOLDING = String.raw`(?:\s+(?:on|of|for|in)\s+(?:(?:my|the)\s+)?\$?[a-z][\w.-]*(?:\s+(?:shares?|stock|position))?)?`;
+const NON_BUDGET_LEAD = new RegExp(
+  String.raw`\b(?:(?:average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?)${NAMED_HOLDING}(?:\s+was)?|worth|valued?\s+at|pays?|dividends?\s+of|gained|lost|received|made|profit\s+of|up|down|trading\s+(?:at|around|near))\s*(?:is|at|of|:)?\s*$`,
+  "i",
+);
+
 function isNonBudgetDollarAmount(input: string, start: number, length: number): boolean {
-  const before = input.slice(Math.max(0, start - 32), start);
+  const before = input.slice(Math.max(0, start - 64), start);
   const after = input.slice(start + length, start + length + 24);
   return (
     SHARE_PRICE_LEAD.test(input.slice(0, start)) ||
-    /\b(?:average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|worth|valued?\s+at|pays?|dividends?\s+of|gained|lost|received|made|profit\s+of|up|down|trading\s+(?:at|around|near))\s*(?:is|at|of|:)?\s*$/i.test(
-      before,
-    ) ||
+    NON_BUDGET_LEAD.test(before) ||
+    (/\bpaid\s*$/i.test(before) && /^\s*(?:for|each|apiece|a\s+share)\b/i.test(after)) ||
     /^\s*(?:total\s+)?(?:premium|max\s+premium|average\s+cost|avg\s+cost|cost\s*basis|basis|entry(?:\s*price)?|per\s+share|in\s+dividends?|profit|gain|loss)\b/i.test(
       after,
     )
   );
 }
+
+/** A ticker as typed, with its share class or exchange suffix: "BRK.B", "BRK-B", "RY.TO". */
+const TICKER = String.raw`[A-Za-z]{1,5}(?:\.[A-Za-z]{1,2}|-[A-Za-z])?`;
+/** The same, uppercase; "U.S" and "J.P" are abbreviations, not tickers. */
+const TICKER_SHAPE =
+  /^(?:[A-Z]{1,5}|(?:[A-Z]{2,5}|\d{4,6})\.[A-Z]{1,2}|[A-Z]\.[A-Z]{2}|[A-Z]{2,5}-[A-Z])$/;
+
+const CASHTAG = new RegExp(String.raw`\$(${TICKER})\b`, "g");
+const COMPARE_PAIR = new RegExp(
+  String.raw`\bcompare\s+(${TICKER})\s+(?:and|vs\.?|versus)\s+(${TICKER})\b`,
+  "i",
+);
+const TICKER_CONTEXT = new RegExp(
+  String.raw`\b(?:analy[sz]e|quote|ticker)\s+\$?(${TICKER})\b|(?<![\w.-])\$?(${TICKER})\s+(?:ticker|stock|shares?|quote|options?|calls?|puts?)\b`,
+  "gi",
+);
+const HELD_LOT = new RegExp(
+  String.raw`\b(?:own|hold|holding|long|protect|hedge|have)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?(${TICKER})\b|\b\d+(?:,\d{3})*\s+shares?\s+of\s+\$?(${TICKER})\b`,
+  "gi",
+);
 
 function extractSymbols(input: string): string[] {
   const symbols: string[] = [];
@@ -314,9 +340,7 @@ function extractSymbols(input: string): string[] {
     }
     if (
       symbol &&
-      symbol.length >= 1 &&
-      symbol.length <= 5 &&
-      /^[A-Z]+$/.test(symbol) &&
+      TICKER_SHAPE.test(symbol) &&
       (!COMMON_WORDS.has(symbol) ||
         (options.explicitTicker && FINANCE_ACRONYM_DICTIONARY.has(symbol))) &&
       !isAmbiguousConceptUsage(input, symbol) &&
@@ -327,29 +351,23 @@ function extractSymbols(input: string): string[] {
   };
 
   // Match $TICKER patterns
-  const dollarTickers = input.matchAll(/\$([A-Za-z]{1,5})\b/g);
+  const dollarTickers = input.matchAll(CASHTAG);
   for (const match of dollarTickers) {
     addSymbol(match[1], { explicitTicker: true });
   }
 
   // Match explicit lowercase ticker contexts without treating arbitrary short
   // words as symbols.
-  const lowercaseCompare = input.match(
-    /\bcompare\s+([a-z]{1,5})\s+(?:and|vs\.?|versus)\s+([a-z]{1,5})\b/i,
-  );
+  const lowercaseCompare = input.match(COMPARE_PAIR);
   if (lowercaseCompare) {
     addSymbol(lowercaseCompare[1], { lowercaseContext: true });
     addSymbol(lowercaseCompare[2], { lowercaseContext: true });
   }
-  const lowercaseTickerContext = input.matchAll(
-    /\b(?:analy[sz]e|quote|ticker)\s+\$?([a-z]{1,5})\b|\b\$?([a-z]{1,5})\s+(?:ticker|stock|shares?|quote|options?|calls?|puts?)\b/gi,
-  );
+  const lowercaseTickerContext = input.matchAll(TICKER_CONTEXT);
   for (const match of lowercaseTickerContext) {
     addSymbol(match[1] ?? match[2], { lowercaseContext: true, explicitTicker: true });
   }
-  const lowercaseHeldPosition = input.matchAll(
-    /\b(?:own|hold|holding|long|protect|hedge|have)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?([a-z]{1,5})\b|\b\d+(?:,\d{3})*\s+shares?\s+of\s+\$?([a-z]{1,5})\b/gi,
-  );
+  const lowercaseHeldPosition = input.matchAll(HELD_LOT);
   for (const match of lowercaseHeldPosition) {
     const raw = match[1] ?? match[2];
     if (raw && raw !== raw.toUpperCase()) {
@@ -362,6 +380,13 @@ function extractSymbols(input: string): string[] {
   for (const word of words) {
     // The letters of "$1.5M" or "10K," scale a number.
     if (/^\W*\d[\d.,$–-]*(?:K|M|MM|B|BN)\W*$/.test(word)) continue;
+    const trimmed = word.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+    // A dot or dash inside a word belongs to the ticker ("BRK.B") or makes the
+    // word none ("J.P. Morgan"); dropping it would name another company.
+    if (/^\d+\.[A-Z]|[A-Z][.-][A-Z]/.test(trimmed)) {
+      if (trimmed === trimmed.toUpperCase()) addSymbol(trimmed);
+      continue;
+    }
     const cleaned = word.replace(/[^A-Za-z]/g, "");
     if (cleaned === cleaned.toUpperCase()) {
       addSymbol(cleaned);
@@ -432,15 +457,16 @@ function extractMaxPremium(input: string): number | undefined {
   return undefined;
 }
 
+const HELD_PATTERNS = [
+  String.raw`\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?(${TICKER})\b`,
+  String.raw`\b(?:my\s+)?\d+(?:,\d{3})*\s+\$?(${TICKER})\s+shares?\b`,
+  // "long AMD calls" is an option position, not held shares.
+  String.raw`\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\$?(${TICKER})\b(?!\s+(?:calls?|puts?|options?)\b)`,
+  String.raw`\bmy\s+\$?(${TICKER})\s+(?:position|shares?|stock)\b`,
+].map((pattern) => new RegExp(pattern, "i"));
+
 function extractHeldSymbol(input: string, symbols: string[]): string | undefined {
-  const patterns = [
-    /\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\d+(?:,\d{3})*\s+shares?\s+(?:of\s+)?\$?([A-Za-z]{1,5})\b/i,
-    /\b(?:my\s+)?\d+(?:,\d{3})*\s+\$?([A-Za-z]{1,5})\s+shares?\b/i,
-    // "long AMD calls" is an option position, not held shares.
-    /\b(?:i\s+)?(?:have|own|hold|holding|long)\s+\$?([A-Za-z]{1,5})\b(?!\s+(?:calls?|puts?|options?)\b)/i,
-    /\bmy\s+\$?([A-Za-z]{1,5})\s+(?:position|shares?|stock)\b/i,
-  ];
-  for (const pattern of patterns) {
+  for (const pattern of HELD_PATTERNS) {
     const match = input.match(pattern);
     const symbol = match?.[1]?.toUpperCase();
     if (symbol && symbols.includes(symbol)) return symbol;

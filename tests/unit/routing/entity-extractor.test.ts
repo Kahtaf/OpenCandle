@@ -344,6 +344,32 @@ describe("extractEntities", () => {
     });
   });
 
+  it.each([
+    ["my cost basis on AAPL is $150, covered calls", undefined],
+    ["my basis in the MSFT position is $90", undefined],
+    ["I paid $150 for AAPL", undefined],
+    ["my cost basis on AAPL is $150, invest $5,000 more", undefined],
+    ["I got paid $10,000, build me a portfolio", 10000],
+  ])("reads the budget in %j as %j", (text, budget) => {
+    expect(extractEntities(text).budget).toBe(budget);
+  });
+
+  it.each([
+    ["compare BRK.B and JPM", ["BRK.B", "JPM"]],
+    ["analyze $BRK.B", ["BRK.B"]],
+    ["BF-B or RY.TO?", ["BF-B", "RY.TO"]],
+    ["what about 7203.T", ["7203.T"]],
+    ["U.S. stocks and J.P. Morgan", []],
+    ["AAPL. Then MSFT.", ["AAPL", "MSFT"]],
+  ])("reads the symbols in %j as %j", (text, symbols) => {
+    expect(extractEntities(text).symbols).toEqual(symbols);
+  });
+
+  it("takes a share-class ticker as the held position", () => {
+    const result = extractEntities("I own 200 shares of BRK.B, covered calls?");
+    expect(result).toMatchObject({ symbols: ["BRK.B"], heldSymbol: "BRK.B" });
+  });
+
   describe("DTE hint extraction", () => {
     it("preserves a maximum horizon expressed in weeks", () => {
       const result = extractEntities("Sell an AAPL covered call max 2 weeks out.");

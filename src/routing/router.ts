@@ -1337,8 +1337,14 @@ function isSpecificOptionContractSelectionRequest(text: string): boolean {
   );
 }
 
+/** Both lists without repeats; `BRK.B` and `BRK-B` are one symbol, spelled as first seen. */
 function mergeSymbols(primary: string[], secondary: string[]): string[] {
-  return [...new Set([...primary, ...secondary])];
+  const merged = new Map<string, string>();
+  for (const symbol of [...primary, ...secondary]) {
+    const key = symbol.replace(/\./g, "-");
+    if (!merged.has(key)) merged.set(key, symbol);
+  }
+  return [...merged.values()];
 }
 
 function mergeStringArrays(primary: string[] = [], secondary: string[] = []): string[] | undefined {
@@ -1628,6 +1634,10 @@ function withCheckedCostBasis(
   });
   const settled: ExtractedEntities = {
     ...next.entities,
+    // The words that state the basis do not also state a budget.
+    ...(citesAmount(basis.citation, turns.length - 1, next.entities.budget)
+      ? { budget: undefined }
+      : {}),
     costBasis: basis.costBasis,
     costBasisSource: basis.from === undefined ? basis.citation?.source : undefined,
     costBasisFrom: basis.from,
@@ -1638,6 +1648,18 @@ function withCheckedCostBasis(
     entities: settled,
     slots: costBasisSlotAgreeing(next.slots, output.entities.costBasis, settled),
   };
+}
+
+/** Whether a basis the current turn states was read from the words that hold `amount`. */
+function citesAmount(
+  citation: CostBasisCitation | undefined,
+  currentTurn: number,
+  amount: number | undefined,
+): boolean {
+  if (citation?.source.turn !== currentTurn || amount === undefined) return false;
+  return [...citation.source.span.matchAll(/\d[\d,]*(?:\.\d+)?/g)].some(
+    ([figure]) => Number(figure.replace(/,/g, "")) === amount,
+  );
 }
 
 /**

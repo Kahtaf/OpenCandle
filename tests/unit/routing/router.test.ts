@@ -1315,6 +1315,63 @@ describe("route()", () => {
     expect(await screen({ dteHint })).toBe(target);
   });
 
+  it.each([
+    ["my cost basis on AAPL is $150, covered calls", "AAPL is $150"],
+    ["I got into AAPL for $150 a while back, covered calls?", "AAPL for $150"],
+  ])("does not read the cost basis in %j as a budget", async (text, span) => {
+    const output = await route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "options_screener",
+          entities: {
+            symbols: ["AAPL"],
+            optionStrategy: "covered_call",
+            heldSymbol: "AAPL",
+            costBasis: 150,
+            costBasisSource: { turn: 0, span, kind: "per_share" },
+          },
+          slots: { symbol: { value: "AAPL", source: "user", confidence: "high" } },
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: ["options"],
+          diagnostics: [],
+          reasoning: "",
+        }),
+      ),
+    );
+    const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
+    expect(resolved.costBasis).toBe(150);
+    expect(resolved.budget).toBeUndefined();
+    expect(sources.budget).toBeUndefined();
+  });
+
+  it.each([
+    ["compare BRK.B and JPM over 5 years", ["BRK.B", "JPM"], ["BRK.B", "JPM"]],
+    ["compare BRK.B and JPM over 5 years", ["BRK-B", "JPM"], ["BRK.B", "JPM"]],
+    ["compare BRK.B with Apple", ["BRK-B", "AAPL"], ["BRK-B", "AAPL"]],
+    ["compare RY.TO and JPM", ["JPM"], ["RY.TO", "JPM"]],
+  ])("compares only the symbols written in %j (router: %j)", async (text, symbols, expected) => {
+    const output = await route(
+      { ...BASE_INPUT, text },
+      fixedClient(
+        JSON.stringify({
+          routeKind: "workflow_dispatch",
+          workflow: "compare_assets",
+          entities: { symbols },
+          slots: { symbols: { value: symbols, source: "user", confidence: "high" } },
+          preference_updates: [],
+          missing_required: [],
+          tool_bundles: ["core_market"],
+          diagnostics: [],
+          reasoning: "",
+        }),
+      ),
+    );
+    expect(workflowEntities(output).symbols).toEqual(expected);
+  });
+
   // Gemini's reply to "NVDA calls 6 weeks out" (twice, live): the count sits in
   // timeHorizon and in a timeHorizon slot, with no dteHint.
   it.each([
