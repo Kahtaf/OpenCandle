@@ -12,6 +12,8 @@ export const MarketChart = lazy(() =>
   })),
 );
 
+// `grid-cols-1` caps the column at the card's width: an implicit column grows to
+// its widest table and pushes the card past a phone's edge.
 export function ToolCard({ children }) {
   return (
     <div className="grid max-w-[760px] grid-cols-1 gap-3 rounded-lg border border-border bg-card p-4">

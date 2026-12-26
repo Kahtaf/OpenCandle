@@ -1,8 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { MarketIndicesSnapshotStore } from "../../../gui/server/market-indices-snapshot-store.js";
@@ -12,6 +15,7 @@ import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-stor
 import type { SessionActionsController } from "../../../gui/server/session-actions.js";
 import type { WsClient } from "../../../gui/server/websocket.js";
 import { createWsHub, type WsHub } from "../../../gui/server/ws-hub.js";
+import { loadOnboardingState, saveOnboardingState } from "../../../src/onboarding/state.js";
 
 const { getPreferencesSnapshotMock, deleteStoredPreferenceMock, deleteStoredToolDefaultMock } =
   vi.hoisted(() => ({
@@ -58,13 +62,25 @@ const SNAPSHOT = {
 
 // The lock guard is module-mocked, so the manager only needs to be callable.
 let lockSessionManager: SessionManager | null = {} as SessionManager;
+let openCandleHome = "";
 
 beforeEach(() => {
+  openCandleHome = mkdtempSync(join(tmpdir(), "oc-preferences-transport-"));
+  vi.stubEnv("OPENCANDLE_HOME", openCandleHome);
+  saveOnboardingState({
+    version: 2,
+    providers: { fred: { status: "never_ask", lastPromptAt: "2026-12-26T01:43:07.707Z" } },
+  });
   lockSessionManager = {} as SessionManager;
   shouldBlockCoordinatorActionMock.mockReset().mockReturnValue(false);
   getPreferencesSnapshotMock.mockReset().mockReturnValue(SNAPSHOT);
   deleteStoredPreferenceMock.mockReset().mockReturnValue({ ...SNAPSHOT, preferences: [] });
   deleteStoredToolDefaultMock.mockReset().mockReturnValue({ ...SNAPSHOT, toolDefaults: [] });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(openCandleHome, { recursive: true, force: true });
 });
 
 describe("preferences WS commands", () => {
@@ -117,6 +133,39 @@ describe("preferences WS commands", () => {
     );
     expect(deleteStoredToolDefaultMock).not.toHaveBeenCalled();
   });
+
+  it('asks for a provider key again after "Never ask" is taken back', async () => {
+    const client = connect();
+
+    client.messageHandlers[0]?.({ type: "provider.reenable", providerId: "fred" });
+
+    await vi.waitFor(() =>
+      expect(client.messages).toContainEqual(expect.objectContaining({ type: "catalog" })),
+    );
+    expect(loadOnboardingState().providers).not.toHaveProperty("fred");
+  });
+
+  it.each([
+    ["a follower", "follower", false],
+    ["a writer whose session another live process owns", "writer", true],
+  ])(
+    'refuses to take back a provider\'s "Never ask" from %s',
+    async (_who, role, lockOwnedElsewhere) => {
+      shouldBlockCoordinatorActionMock.mockReturnValue(lockOwnedElsewhere);
+      const client = connect(role);
+
+      client.messageHandlers[0]?.({ type: "provider.reenable", providerId: "fred" });
+      client.messageHandlers[0]?.({
+        type: "provider.status.check",
+        providerId: "fred",
+        reenable: true,
+      });
+
+      const refusal = { type: "error", message: "OpenCandle is reconnecting to this session." };
+      await vi.waitFor(() => expect(client.messages).toEqual([refusal, refusal]));
+      expect(loadOnboardingState().providers).toHaveProperty("fred");
+    },
+  );
 
   function connect(role = "writer") {
     const client = createFakeClient();
@@ -271,6 +320,30 @@ describe("preferences HTTP fallback routes", () => {
     expect(await response.json()).toMatchObject({ code: "syncing" });
     expect(deleteStoredPreferenceMock).not.toHaveBeenCalled();
   });
+
+  const reenableFred = () =>
+    fetch(`${endpoint}/api/provider-setup/reenable`, {
+      method: "POST",
+      headers: { ...trustedHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ providerId: "fred" }),
+    });
+
+  it.each([
+    ["a follower window", "follower", false],
+    ["a writer whose session another live process owns", "writer", true],
+  ])(
+    'refuses to take back a provider\'s "Never ask" from %s',
+    async (_who, serverRole, lockOwnedElsewhere) => {
+      role = serverRole;
+      shouldBlockCoordinatorActionMock.mockReturnValue(lockOwnedElsewhere);
+
+      const response = await reenableFred();
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "syncing" });
+      expect(loadOnboardingState().providers).toHaveProperty("fred");
+    },
+  );
 });
 
 function createFakeClient(): WsClient & {

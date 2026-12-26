@@ -62,9 +62,12 @@ export interface TerminalHome {
   stop(): Promise<void>;
 }
 
-/** `connected` starts with a working model instead of the first-run setup. */
+/**
+ * `connected` starts with a working model instead of the first-run setup;
+ * `savedDefault` is the default model an earlier version saved.
+ */
 export async function startTerminalHome(
-  options: { connected?: boolean } = {},
+  options: { connected?: boolean; savedDefault?: { provider: string; modelId: string } } = {},
 ): Promise<TerminalHome> {
   const root = mkdtempSync(join(tmpdir(), "oc-terminal-"));
   const agentDir = join(root, "agent");
@@ -83,7 +86,16 @@ export async function startTerminalHome(
     return { kind: "text", text: `Reply(${messageText(question?.content)})` };
   });
   const keyProbe = await startKeyProbe();
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultProjectTrust: "never" }));
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProjectTrust: "never",
+      ...(options.savedDefault && {
+        defaultProvider: options.savedDefault.provider,
+        defaultModel: options.savedDefault.modelId,
+      }),
+    }),
+  );
   writeFileSync(
     join(agentDir, "models.json"),
     JSON.stringify({

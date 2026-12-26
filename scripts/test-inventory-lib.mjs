@@ -209,6 +209,7 @@ export const STATIC_ROUTES = [
       "tests/e2e/gui-session-journey-parallel-chats.test.ts",
       "tests/e2e/gui-session-journey-reconnect.test.ts",
       "tests/e2e/gui-session-journey-stop.test.ts",
+      "tests/e2e/gui-session-journey-upgrade.test.ts",
       "tests/e2e/terminal-session-journey.test.ts",
       // Modules imported by the runners, not runners themselves.
       "tests/e2e/live-canary-results.ts",

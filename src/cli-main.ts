@@ -10,7 +10,6 @@ import {
   getAgentDir,
   InteractiveMode,
   initTheme,
-  ModelRegistry,
   ModelRuntime,
   SessionManager,
   SettingsManager,
@@ -57,7 +56,15 @@ async function handlePackageCommand(
         process.exitCode = 1;
         return true;
       }
-      await packageManager.install(source, { local });
+      try {
+        await packageManager.install(source, { local });
+      } catch (error) {
+        console.error(
+          `Could not install ${source}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        process.exitCode = 1;
+        return true;
+      }
       packageManager.addSourceToSettings(source, { local });
       console.log(`Installed ${source}`);
       return true;
@@ -144,9 +151,16 @@ async function runPackagedScript(
     env: process.env,
     stdio: "inherit",
   });
+  // Ctrl-C reaches the child through the terminal; a signal sent to this
+  // process alone does not, and would leave the child running.
+  const forward = (signal: NodeJS.Signals) => void child.kill(signal);
+  process.on("SIGTERM", forward);
+  process.on("SIGHUP", forward);
   process.exitCode = await new Promise<number>((resolveExit) => {
     child.on("close", (code, signal) => resolveExit(signal ? 1 : (code ?? 0)));
   });
+  process.off("SIGTERM", forward);
+  process.off("SIGHUP", forward);
 }
 
 async function main(): Promise<void> {
@@ -175,8 +189,6 @@ async function main(): Promise<void> {
     authPath: resolve(agentDir, "auth.json"),
     modelsPath: resolve(agentDir, "models.json"),
   });
-  const modelRegistry = new ModelRegistry(modelRuntime);
-  const shouldSuppressFallbackMessage = modelRegistry.getAvailable().length === 0;
 
   initTheme(settingsManager.getTheme(), true);
 
@@ -262,11 +274,9 @@ async function main(): Promise<void> {
       { cwd, agentDir, sessionManager },
     );
     sessionLock.sync();
-    const interactiveMode = new InteractiveMode(runtime, {
-      modelFallbackMessage: shouldSuppressFallbackMessage
-        ? undefined
-        : runtime.modelFallbackMessage,
-    });
+    // A missing model is reported by the OpenCandle extension in every chat,
+    // so Pi's startup-only `modelFallbackMessage` is not passed on.
+    const interactiveMode = new InteractiveMode(runtime);
     await interactiveMode.run();
   } finally {
     clearInterval(writerLockHeartbeat);

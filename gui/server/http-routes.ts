@@ -85,7 +85,12 @@ import {
   startWriterLockHeartbeat,
   writerLockScopeForSession,
 } from "./writer-lock.js";
-import { broadcastModelSetupChange, preferenceMutationLockBlocked, type WsHub } from "./ws-hub.js";
+import {
+  broadcastModelSetupChange,
+  preferenceMutationLockBlocked,
+  reenableProvider,
+  type WsHub,
+} from "./ws-hub.js";
 
 interface GuiHttpRouteOptions {
   host: string;
@@ -100,6 +105,7 @@ interface GuiHttpRouteOptions {
   localCoordinatorSecret: string;
   allowRemotePrivateApi: boolean;
   syncCurrentWriterLockScope?: () => void;
+  getAddonProblems?: () => readonly string[];
   getSession: () => AgentSession;
   getSessionManager: () => SessionManager;
   createSessionForManager: (sessionManager: SessionManager) => Promise<{
@@ -268,8 +274,11 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
           String(body.provider ?? ""),
           String(body.modelId ?? ""),
           optionalSessionId(body),
+          ...(body.saveDefault === true ? [{ saveDefault: true }] : []),
         );
-        return broadcastModelSetupChange(options.wsHub, target);
+        if (body.saveDefault === true) options.wsHub.broadcastModelSetup();
+        const sessionManager = broadcastModelSetupChange(options.wsHub, target);
+        return { sessionManager, notice: target?.notice };
       });
       return;
     }
@@ -293,6 +302,16 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
           String(body.providerId ?? ""),
           String(body.apiKey ?? ""),
         );
+        options.wsHub.broadcast({ type: "catalog", catalog: buildCatalog() });
+      });
+      return;
+    }
+
+    if (url.pathname === "/api/provider-setup/reenable" && req.method === "POST") {
+      if (!allowTrustedGuiRequest(req, res, "Provider setup API", options)) return;
+      if (refusedSavedStateChange(res, options)) return;
+      await handleTrustedGuiMutation(req, res, options, async (body) => {
+        reenableProvider(String(body.providerId ?? ""));
         options.wsHub.broadcast({ type: "catalog", catalog: buildCatalog() });
       });
       return;
@@ -361,7 +380,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
 
     if (url.pathname === "/api/doctor" && req.method === "GET") {
       if (!allowTrustedGuiRequest(req, res, "Diagnostics API", options)) return;
-      const session = options.getSession();
       writeJson(
         res,
         await buildDoctorReport({
@@ -373,7 +391,8 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
             port: options.port,
             role: options.role,
           },
-          modelSetup: buildModelSetupState(new ModelRegistry(session.modelRuntime), session.model),
+          addonProblems: options.getAddonProblems?.(),
+          modelSetup: doctorModelSetup(options.modelSetupController),
         }),
       );
       return;
@@ -1473,6 +1492,19 @@ function requireSessionActionFields(
 }
 
 /**
+ * Only the writer may change saved state. A stale server role is not enough:
+ * the current session's live writer lock can belong to a TUI, and its data must
+ * not change out from under it. Answers 409 and returns true when refused.
+ */
+function refusedSavedStateChange(res: ServerResponse, options: GuiHttpRouteOptions): boolean {
+  if (options.role === "writer" && !preferenceMutationLockBlocked(options.getSessionManager)) {
+    return false;
+  }
+  writeJson(res, { error: "OpenCandle is reconnecting to this session.", code: "syncing" }, 409);
+  return true;
+}
+
+/**
  * Socket-unavailable fallback for the preference deletes. It mirrors the WS
  * commands: writer-only, and it answers with the refreshed list rather than a
  * bootstrap payload, so the caller renders the result of its own mutation.
@@ -1483,13 +1515,7 @@ async function handleTrustedPreferencesMutation(
   options: GuiHttpRouteOptions,
   mutate: (body: Record<string, unknown>) => PreferencesSnapshot,
 ): Promise<void> {
-  // A stale server role is not enough: the current session's live writer
-  // lock can belong to a TUI, and durable prompt-context data must not be
-  // deleted out from under it.
-  if (options.role !== "writer" || preferenceMutationLockBlocked(options.getSessionManager)) {
-    writeJson(res, { error: "OpenCandle is reconnecting to this session.", code: "syncing" }, 409);
-    return;
-  }
+  if (refusedSavedStateChange(res, options)) return;
   try {
     const snapshot = mutate(asRecord(await readJsonBody(req)));
     options.wsHub.broadcast({ type: "preferences", ...snapshot });
@@ -1519,6 +1545,16 @@ async function waitForModelChanges(
 function optionalSessionId(body: Record<string, unknown>): string | undefined {
   const sessionId = String(body.sessionId ?? "").trim();
   return sessionId || undefined;
+}
+
+/** Diagnostics report on the model new chats start on, as `opencandle doctor` does. */
+function doctorModelSetup(controller: ModelSetupController) {
+  const { defaultModel, defaultModelNotice, ...setup } = controller.buildCurrentModelSetupState();
+  return {
+    ...setup,
+    ...(defaultModel ? { requirement: "ready" as const, currentModel: defaultModel } : {}),
+    missingDefault: defaultModelNotice,
+  };
 }
 
 async function handleTrustedGuiMutation(

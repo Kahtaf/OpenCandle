@@ -241,6 +241,16 @@ export function EarningsCard({ message, text }) {
   );
 }
 
+const percentOfFraction = (value) => `${(value * 100).toFixed(1)}%`;
+
+const DCF_ASSUMPTIONS = {
+  fcf: { label: "Free cash flow" },
+  growthRate: { label: "Growth rate", format: percentOfFraction },
+  discountRate: { label: "Discount rate", format: percentOfFraction },
+  terminalGrowth: { label: "Terminal growth", format: percentOfFraction },
+  years: { label: "Projection years" },
+};
+
 export function DcfCard({ message, text }) {
   const d = extractDetails(message);
   const fairValue = d.intrinsicValue;
@@ -288,13 +298,17 @@ export function DcfCard({ message, text }) {
             Assumptions
           </div>
           <div className="mt-1.5 grid gap-1">
-            {Object.entries(d.assumptions || d.inputs || {}).map(([k, v]) => (
-              <StatRow
-                key={k}
-                label={k}
-                value={typeof v === "number" ? v.toLocaleString() : String(v)}
-              />
-            ))}
+            {Object.entries(d.assumptions || d.inputs || {}).map(([k, v]) => {
+              const { label = k, format = (value) => value.toLocaleString() } =
+                DCF_ASSUMPTIONS[k] ?? {};
+              return (
+                <StatRow
+                  key={k}
+                  label={label}
+                  value={typeof v === "number" ? format(v) : String(v)}
+                />
+              );
+            })}
           </div>
         </div>
       ) : null}

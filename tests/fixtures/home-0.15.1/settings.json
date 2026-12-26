@@ -1,0 +1,5 @@
+{
+  "defaultProvider": "openai",
+  "defaultModel": "o4-mini",
+  "defaultProjectTrust": "never"
+}

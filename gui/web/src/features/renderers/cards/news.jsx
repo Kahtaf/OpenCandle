@@ -261,7 +261,7 @@ function InsightPanel({ insight }) {
     ? insight.representativeItems.length
     : 0;
   return (
-    <div className="grid gap-2 rounded-md border border-border bg-secondary/35 p-3">
+    <div className="grid grid-cols-1 gap-2 rounded-md border border-border bg-secondary/35 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           Findings

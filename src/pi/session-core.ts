@@ -18,7 +18,12 @@ import type {
 } from "../runtime/session-coordinator.js";
 import type { AskUserHandler } from "../types/index.js";
 import { guardModelRuntimeAssistantResponses } from "./assistant-response-guard.js";
-import { chooseOpenCandleInitialModel, recordedSessionThinkingLevel } from "./default-model.js";
+import {
+  chooseOpenCandleInitialModel,
+  describeMissingModel,
+  findMissingModel,
+  recordedSessionThinkingLevel,
+} from "./default-model.js";
 import { guardModelRuntimeApiKeyLogins } from "./model-key-login-guard.js";
 import openCandleExtensionCore, {
   type OpenCandleExtensionOptions,
@@ -78,6 +83,7 @@ export async function createOpenCandleSessionCore(
   if (options.modelRuntime) guardModelRuntimeApiKeyLogins(options.modelRuntime);
   const { setupRunner } = options;
   let coordinator: SessionCoordinator | undefined;
+  let modelNotice: string | undefined;
   // One cancellation state per created session. It is passed to the extension
   // so input-hook routing can abandon a cancelled turn, then attached to the
   // session object so the owning GUI can reach the current run token.
@@ -111,6 +117,7 @@ export async function createOpenCandleSessionCore(
                     runtime,
                   )),
               sessionSwitchRefusal: options.sessionSwitchRefusal,
+              getModelNotice: () => modelNotice,
               addonToolDescriptionsFactory: options.addonToolDescriptionsFactory,
               toolDefaultsFactory: options.toolDefaultsFactory,
               onCoordinatorCreated: (value) => {
@@ -136,27 +143,31 @@ export async function createOpenCandleSessionCore(
       modelsPath: join(agentDir, "models.json"),
     }));
   guardModelRuntimeAssistantResponses(modelRuntime);
-  const { fallbackMessage, ...modelOptions } = chooseSessionModelOptions({
+  const modelInputs = {
     modelRuntime,
     settingsManager,
     sessionManager: options.sessionManager,
     model: options.model,
     thinkingLevel: options.thinkingLevel,
-  });
+  };
+  // Read before Pi records the model a new chat starts on.
+  const missingModel = options.model ? undefined : findMissingModel(modelInputs);
 
   const result = await createAgentSession({
     cwd,
     agentDir,
     modelRuntime,
-    ...modelOptions,
+    ...chooseSessionModelOptions(modelInputs),
     sessionManager: options.sessionManager,
     settingsManager,
     resourceLoader,
     noTools: "builtin",
   });
   guardModelRuntimeApiKeyLogins(result.session.modelRuntime);
-  if (fallbackMessage && !result.modelFallbackMessage) {
-    result.modelFallbackMessage = fallbackMessage;
+  const activeModel = result.session.model;
+  if (missingModel && activeModel && modelRuntime.hasConfiguredAuth(activeModel.provider)) {
+    modelNotice = describeMissingModel(missingModel, activeModel);
+    result.modelFallbackMessage = modelNotice;
   }
 
   attachSessionCancellationState(result.session, cancellation);
@@ -189,13 +200,11 @@ interface SessionModelInputs {
  * Pi chooses whatever is left undefined.
  */
 function chooseSessionModelOptions(options: SessionModelInputs) {
-  const initialModel = options.model ? undefined : chooseOpenCandleInitialModel(options);
   return {
-    model: options.model ?? initialModel?.model,
+    model: options.model ?? chooseOpenCandleInitialModel(options),
     // Pi restores a session's thinking level only once it has messages; a
     // level picked before the first message is the session's too.
     thinkingLevel: options.thinkingLevel ?? recordedSessionThinkingLevel(options.sessionManager),
-    fallbackMessage: initialModel?.fallbackMessage,
   };
 }
 

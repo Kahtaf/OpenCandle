@@ -18,6 +18,7 @@ const GLOBAL_GUI_COMMANDS = new Set([
   "model.setup.select_model",
   "model.setup.set_thinking",
   "provider.save_api_key",
+  "provider.reenable",
 ]);
 
 export const TOOL_INVOKE_TIMEOUT_MESSAGE =
@@ -109,6 +110,7 @@ export function buildHttpFallbackMessageRequest(type, payload = {}) {
         body: {
           provider: payload.provider,
           modelId: payload.modelId,
+          ...(payload.saveDefault ? { saveDefault: true } : {}),
           ...(payload.sessionId ? { sessionId: payload.sessionId } : {}),
         },
       };
@@ -125,6 +127,8 @@ export function buildHttpFallbackMessageRequest(type, payload = {}) {
         path: "/api/provider-setup/api-key",
         body: { providerId: payload.providerId, apiKey: payload.apiKey },
       };
+    case "provider.reenable":
+      return { path: "/api/provider-setup/reenable", body: { providerId: payload.providerId } };
     default:
       return null;
   }
@@ -379,6 +383,7 @@ export function useGuiConnection() {
   const [modelSetup, setModelSetup] = useState(transport.initialModelSetup || EMPTY_MODEL_SETUP);
   // Last seen set of models with keys; a change invalidates per-session models.
   const modelAvailabilityRef = useRef(null);
+  const shownAddonProblemsRef = useRef(new Set());
   const [supportsSessionActions, setSupportsSessionActions] = useState(false);
 
   const setToast = useCallback((message, options = {}) => {
@@ -534,6 +539,12 @@ export function useGuiConnection() {
               setCurrentSessionId(message.sessionId);
               setCurrentSessionPersisted(message.sessionPersisted === true);
               setAskUserPrompts(message.askUserPrompts || []);
+              // Boot repeats on every reconnect; an add-on problem is said once.
+              for (const problem of message.addonProblems || []) {
+                if (shownAddonProblemsRef.current.has(problem)) continue;
+                shownAddonProblemsRef.current.add(problem);
+                setToast(problem, { destructive: true });
+              }
               if (trackModelAvailability(modelAvailabilityRef, message.modelSetup)) {
                 setSessionSnapshots((current) => markSessionModelsStale(current));
               }

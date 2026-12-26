@@ -25,6 +25,8 @@ export function resolveVisibleModelSetup(modelSetup, sessionModel) {
     // A stored chat's queued pick (issue #386), from the server: it survives a
     // reload and shows in every window until the pick settles.
     pendingModel: sessionModel.pendingModel || undefined,
+    // Why the chat does not run on the model chosen for it, from the server.
+    modelNotice: sessionModel.modelNotice || undefined,
     requirement: sessionModel.currentModel
       ? "ready"
       : availableModels.length > 0

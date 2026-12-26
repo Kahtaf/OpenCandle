@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -260,13 +261,89 @@ export function resolveInstalledCli(packageDir, manifest, platform = process.pla
   return { command: process.execPath, args: [script] };
 }
 
+const SCRIPTED_ANSWER = "The installed package answered this chat.";
+const SCRIPTED_ROUTE = JSON.stringify({
+  routeKind: "agent_task",
+  workflow: "general_finance_qa",
+  entities: { symbols: [] },
+  slots: {},
+  preference_updates: [],
+  missing_required: [],
+  tool_bundles: [],
+  diagnostics: [],
+  reasoning: "Simple request.",
+});
+
+/**
+ * A local OpenAI-compatible model with one scripted answer, and a Pi agent
+ * folder that uses it, so the installed package can answer without a key.
+ */
+async function startScriptedModel(agentDir) {
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const content = body.includes("routing agent") ? SCRIPTED_ROUTE : SCRIPTED_ANSWER;
+    const chunk = (delta, finish_reason) =>
+      `data: ${JSON.stringify({ id: "smoke", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(`${chunk({ content }, null)}${chunk({}, "stop")}data: [DONE]\n\n`);
+  });
+  await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  mkdirSync(agentDir, { recursive: true });
+  writeFileSync(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        scripted: {
+          baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+          api: "openai-completions",
+          apiKey: "local-only",
+          compat: { supportsDeveloperRole: false, supportsReasoningEffort: false },
+          models: [{ id: "scripted-model", name: "Scripted model" }],
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ defaultProvider: "scripted", defaultModel: "scripted-model" }),
+  );
+  return server;
+}
+
+/** Ask one question the way the browser does and check that the answer arrives. */
+async function smokeOneChat(baseUrl) {
+  const page = await fetch(`${baseUrl}/`);
+  const headers = {
+    cookie: page.headers.get("set-cookie")?.split(";", 1)[0] ?? "",
+    "content-type": "application/json",
+  };
+  const { sessionId } = await (await fetch(`${baseUrl}/api/bootstrap`, { headers })).json();
+  const response = await fetch(`${baseUrl}/api/sessions/${sessionId}/runs`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ actionId: "packed-install-smoke", prompt: "Say hello." }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const events = await response.text();
+  if (!response.ok || !events.includes(SCRIPTED_ANSWER)) {
+    throw new Error(
+      `The installed GUI did not answer a chat (HTTP ${response.status}): ${events.slice(-600)}`,
+    );
+  }
+  console.log("chat ok");
+}
+
 async function smokeGui(packageDir, env, manifest, registerChild) {
   const port = String(19_000 + Math.floor(Math.random() * 20_000));
   const cli = resolveInstalledCli(packageDir, manifest);
+  const agentDir = join(env.HOME, "scripted-agent");
+  const model = await startScriptedModel(agentDir);
   const child = spawn(cli.command, [...cli.args, "gui"], {
     cwd: packageDir,
     env: {
       ...env,
+      PI_CODING_AGENT_DIR: agentDir,
       OPENCANDLE_GUI_HOST: "127.0.0.1",
       OPENCANDLE_GUI_PORT: port,
       OPENCANDLE_AUTOMATION_HEARTBEAT_MS: "60000",
@@ -292,9 +369,12 @@ async function smokeGui(packageDir, env, manifest, registerChild) {
         ? null
         : `HTTP ${response.status}, body=${body.slice(0, 80)}`;
     });
+    await smokeOneChat(`http://127.0.0.1:${port}`);
   } catch (error) {
     throw new Error(`${error.message}\nGUI output:\n${output}`);
   } finally {
+    model.close();
+    model.closeAllConnections();
     killProcessTree(child, "SIGTERM");
     await new Promise((resolveExit) => {
       const timeout = setTimeout(() => {

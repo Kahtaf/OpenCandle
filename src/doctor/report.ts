@@ -55,6 +55,8 @@ export interface DoctorSection {
 export interface DoctorModelSetupState {
   readonly requirement: "ready" | "select_model" | "connect_auth" | "unknown";
   readonly currentModel?: string;
+  /** Says that the saved default model cannot be used and what answers instead. */
+  readonly missingDefault?: string;
   readonly availableModels?: readonly { provider: string; id: string; label?: string }[];
 }
 
@@ -71,6 +73,8 @@ export interface BuildDoctorReportOptions {
   readonly includeSessions?: boolean;
   readonly includeGui?: boolean;
   readonly gui?: DoctorGuiStatusInput;
+  /** Problems Pi reported while loading add-ons; left out when they were not loaded. */
+  readonly addonProblems?: readonly string[];
   readonly modelSetup?: DoctorModelSetupState;
   readonly commandRunner?: CommandRunner;
   readonly fetchImpl?: typeof fetch;
@@ -116,7 +120,7 @@ export async function buildDoctorReport(
     ? [providerChecksSkippedForInvalidConfig()]
     : await buildProviderChecks(options);
   const sections: DoctorSection[] = [
-    section("runtime", "Runtime", runtimeChecks),
+    section("runtime", "Runtime", [...runtimeChecks, ...addonChecks(options.addonProblems)]),
     section("state", "Local state", stateChecks),
     section("model", "Model", [buildModelCheck(options.modelSetup)]),
     section("providers", "Providers", providerChecks),
@@ -213,6 +217,23 @@ function buildRuntimeChecks(cwd: string): DoctorCheck[] {
       capability: "core",
       summary: cwd,
       metadata: { cwd },
+    },
+  ];
+}
+
+function addonChecks(problems: readonly string[] | undefined): DoctorCheck[] {
+  if (!problems) return [];
+  return [
+    {
+      id: "runtime.addons",
+      label: "Add-ons",
+      status: problems.length > 0 ? "warn" : "pass",
+      capability: "optional",
+      summary: problems.length > 0 ? problems.join(" ") : "No load problems",
+      remediation:
+        problems.length > 0
+          ? "Update or remove the add-on with `opencandle install` or `opencandle remove`, then restart OpenCandle."
+          : undefined,
     },
   ];
 }
@@ -345,6 +366,18 @@ function stateDatabaseCheck(): DoctorCheck {
 
 function buildModelCheck(modelSetup: DoctorModelSetupState | undefined): DoctorCheck {
   const state = modelSetup ?? { requirement: "unknown" as const };
+  if (state.requirement === "ready" && state.missingDefault) {
+    return {
+      id: "model.readiness",
+      label: "Model readiness",
+      status: "warn",
+      capability: "core",
+      summary: state.missingDefault,
+      remediation:
+        "Choose a new default with `/setup` in the CLI or in the GUI's Settings > Model.",
+      metadata: { currentModel: state.currentModel ?? null },
+    };
+  }
   if (state.requirement === "ready") {
     return {
       id: "model.readiness",

@@ -116,7 +116,7 @@ function StepResultBody({ step }) {
   return (
     <div
       className={cn(
-        "grid gap-2",
+        "grid grid-cols-1 gap-2",
         message.isError && "rounded-md border border-destructive/30 bg-destructive/5 p-2",
       )}
     >

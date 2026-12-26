@@ -44,6 +44,29 @@ const PUBLIC_HTTP_PROVIDER = {
   fallbackDescription: null,
 };
 
+it("offers to ask for a key again after Never ask, and not otherwise", () => {
+  const send = vi.fn(() => true);
+  const render = (provider: Record<string, unknown>) =>
+    act(() =>
+      root.render(
+        React.createElement(
+          TooltipProvider,
+          null,
+          React.createElement(ApiKeyProviderBuilder, { provider, send, setToast: vi.fn() }),
+        ),
+      ),
+    );
+  const askAgain = () =>
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Ask again");
+
+  render({ ...API_KEY_PROVIDER, onboarding: { status: "never_ask" } });
+  act(() => askAgain()?.click());
+  expect(send).toHaveBeenCalledWith("provider.reenable", { providerId: "alpha_vantage" });
+
+  render({ ...API_KEY_PROVIDER, status: "file", onboarding: { status: "never_ask" } });
+  expect(askAgain()).toBeUndefined();
+});
+
 let container: HTMLDivElement;
 let root: Root;
 

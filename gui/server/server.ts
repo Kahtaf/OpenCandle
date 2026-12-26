@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createAgentSessionRuntime,
@@ -82,6 +82,7 @@ const askUserBridge = createAskUserBridge({
   broadcast: (message) => wsHub.broadcast(message),
   getSessionId: () => sessionManager.getSessionId(),
 });
+let addonProblems: string[] = [];
 const runtime = await createAgentSessionRuntime(
   async (opts) => {
     const services = await createAgentSessionServices({
@@ -98,11 +99,17 @@ const runtime = await createAgentSessionRuntime(
       sessionManager: opts.sessionManager,
       askUserHandler: askUserBridge.ask,
     });
+    addonProblems = result.extensionsResult.errors.map(({ path, error }) => {
+      const shortPath = path.startsWith(agentDir) ? relative(agentDir, path) : path;
+      const reason = error.split("\n", 1)[0].replace(/^Failed to load extension: /, "");
+      return `Add-on problem in ${shortPath}: ${reason}`;
+    });
     return { ...result, services, diagnostics: services.diagnostics };
   },
   { cwd, agentDir, sessionManager },
 );
 let session = runtime.session;
+for (const problem of addonProblems) console.warn(problem);
 function syncCurrentWriterLockScope(): void {
   if (currentWriterLockLost) throw new Error("OpenCandle is reconnecting to this session.");
   if (lockResult.role !== "writer") return;
@@ -205,6 +212,7 @@ wsHub = createWsHub({
   modelSetupController,
   toolInvokeController,
   sessionActionsController,
+  getAddonProblems: () => addonProblems,
   isTrustedRequest: (req) =>
     isTrustedPrivateApiRequest(req.headers, privateApiSessionToken, req.socket.remoteAddress, {
       allowRemote: allowRemotePrivateApi,
@@ -246,6 +254,7 @@ const httpRequestHandler = createHttpRequestHandler({
   syncCurrentWriterLockScope,
   getSession: () => session,
   getSessionManager: () => sessionManager,
+  getAddonProblems: () => addonProblems,
   createSessionForManager: async (targetSessionManager) =>
     createOpenCandleSession({
       cwd,

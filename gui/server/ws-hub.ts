@@ -71,6 +71,8 @@ export interface WsHubOptions {
   modelSetupController: ModelSetupController;
   toolInvokeController: ToolInvokeController;
   sessionActionsController: SessionActionsController;
+  /** Problems found while loading add-ons, for the browser to show once. */
+  getAddonProblems?: () => readonly string[];
   isTrustedRequest?: (req: IncomingMessage) => boolean;
   acceptWebSocketFn?: typeof acceptWebSocket;
 }
@@ -87,6 +89,7 @@ export function createWsHub({
   modelSetupController,
   toolInvokeController,
   sessionActionsController,
+  getAddonProblems = () => [],
   isTrustedRequest = () => true,
   acceptWebSocketFn = acceptWebSocket,
 }: WsHubOptions): WsHub {
@@ -169,15 +172,7 @@ export function createWsHub({
           if (target && !target.current && target.sessionManager) {
             broadcastSessionSnapshot(target.sessionManager);
           }
-          // Only the browser that saved the key learns why its chat kept its model.
-          if (target?.notice) {
-            const actionId = typeof data.actionId === "string" ? data.actionId : "";
-            client.send({
-              type: "model.setup.notice",
-              ...(actionId ? { actionId } : {}),
-              notice: target.notice,
-            });
-          }
+          sendModelSetupNotice(client, data, target);
           break;
         }
         case "model.setup.select_model": {
@@ -187,11 +182,15 @@ export function createWsHub({
             String(data.provider ?? ""),
             String(data.modelId ?? ""),
             optionalSessionId(data),
+            ...(data.saveDefault === true ? [{ saveDefault: true }] : []),
           );
+          // A new default concerns every chat, not only the addressed one.
+          if (data.saveDefault === true) broadcastModelSetup();
           broadcastModelSetupChange(
             { broadcastModelSetup, broadcastState, broadcastSessionSnapshot },
             target,
           );
+          sendModelSetupNotice(client, data, target);
           break;
         }
         case "model.setup.set_thinking": {
@@ -212,12 +211,18 @@ export function createWsHub({
           );
           broadcast({ type: "catalog", catalog: buildCatalog() });
           break;
+        case "provider.reenable":
+          assertSavedStateWritable();
+          reenableProvider(String(data.providerId ?? ""));
+          broadcast({ type: "catalog", catalog: buildCatalog() });
+          break;
         case "provider.status.check": {
           const providerId = String(data.providerId ?? "") as ProviderId;
           getProvider(providerId);
           const mode = data.mode === "session" ? "session" : "install";
           if (data.reenable === true) {
-            saveOnboardingState(clearProviderOnboardingEntry(loadOnboardingState(), providerId));
+            assertSavedStateWritable();
+            reenableProvider(providerId);
             broadcast({ type: "catalog", catalog: buildCatalog() });
           }
           const status = await probeProviderStatus(providerId, { mode, force: true });
@@ -230,10 +235,7 @@ export function createWsHub({
           client.send({ type: "preferences", ...getPreferencesSnapshot() });
           break;
         case "preferences.delete": {
-          if (role !== "writer") throw new Error("Read-only follower mode");
-          if (preferenceMutationLockBlocked(getSessionManager)) {
-            throw new Error("OpenCandle is reconnecting to this session.");
-          }
+          assertSavedStateWritable();
           const snapshot = deleteStoredPreference(
             String(data.namespace ?? ""),
             String(data.key ?? ""),
@@ -243,10 +245,7 @@ export function createWsHub({
           break;
         }
         case "tool_defaults.delete": {
-          if (role !== "writer") throw new Error("Read-only follower mode");
-          if (preferenceMutationLockBlocked(getSessionManager)) {
-            throw new Error("OpenCandle is reconnecting to this session.");
-          }
+          assertSavedStateWritable();
           const snapshot = deleteStoredToolDefault(
             String(data.toolName ?? ""),
             String(data.paramPath ?? ""),
@@ -283,6 +282,28 @@ export function createWsHub({
     }
   }
 
+  function assertSavedStateWritable(): void {
+    if (role !== "writer") throw new Error("Read-only follower mode");
+    if (preferenceMutationLockBlocked(getSessionManager)) {
+      throw new Error("OpenCandle is reconnecting to this session.");
+    }
+  }
+
+  /** Only the browser that made a setup change learns why its chat kept its model. */
+  function sendModelSetupNotice(
+    client: WsClient,
+    data: Record<string, unknown>,
+    target: ModelSetupTarget | undefined | void,
+  ): void {
+    if (!target?.notice) return;
+    const actionId = typeof data.actionId === "string" ? data.actionId : "";
+    client.send({
+      type: "model.setup.notice",
+      ...(actionId ? { actionId } : {}),
+      notice: target.notice,
+    });
+  }
+
   function closeClients(): void {
     for (const client of clients) client.close();
     clients.clear();
@@ -301,6 +322,7 @@ export function createWsHub({
       catalog: buildCatalog(),
       modelSetup: modelSetupController.buildCurrentModelSetupState(),
       askUserPrompts: askUserBridge.getPrompts(),
+      addonProblems: getAddonProblems(),
     });
     client.send({
       type: "state.snapshot",
@@ -534,4 +556,10 @@ export function broadcastModelSetupChange(
 function optionalSessionId(data: Record<string, unknown>): string | undefined {
   const sessionId = String(data.sessionId ?? "").trim();
   return sessionId || undefined;
+}
+
+/** Undoes a provider's "Never ask" or snooze, so OpenCandle may ask for it again. */
+export function reenableProvider(providerId: string): void {
+  const { id } = getProvider(providerId as ProviderId);
+  saveOnboardingState(clearProviderOnboardingEntry(loadOnboardingState(), id));
 }

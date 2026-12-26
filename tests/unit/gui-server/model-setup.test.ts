@@ -314,6 +314,51 @@ describe("GUI model setup", () => {
       expect(settingsManager.getDefaultModel()).toBe("gemini-2.5-flash");
     });
 
+    it("saves a setup pick as the default for new chats and switches the chat on screen", async () => {
+      const { controller, other, settingsManager } = await setup();
+
+      await controller.handleSelectModel("openai", "gpt-5.5", other.getSessionId(), {
+        saveDefault: true,
+      });
+
+      expect(settingsManager.getDefaultProvider()).toBe("openai");
+      expect(settingsManager.getDefaultModel()).toBe("gpt-5.5");
+      expect(other.buildSessionContext().model).toEqual({ provider: "openai", modelId: "gpt-5.5" });
+      expect(controller.buildCurrentModelSetupState().defaultModel).toBe("openai/gpt-5.5");
+    });
+
+    it("saves the default even while the chat on screen is replying, and says so", async () => {
+      const { controller, other, settingsManager } = await setup({ busy: true });
+
+      const target = await controller.handleSelectModel("openai", "gpt-5.5", other.getSessionId(), {
+        saveDefault: true,
+      });
+
+      expect(settingsManager.getDefaultModel()).toBe("gpt-5.5");
+      expect(other.buildSessionContext().model?.modelId).toBe("gemini-2.5-flash");
+      expect(target).toMatchObject({ notice: expect.stringContaining("keeps its model") });
+    });
+
+    it("tells a chat and Settings that a chosen model is gone", async () => {
+      const { controller, currentManager, other, settingsManager } = await setup();
+      settingsManager.setDefaultModelAndProvider("openai", "o4-mini");
+      other.appendModelChange("openai", "gpt-5");
+      other.appendMessage({ role: "user", content: "hello", timestamp: Date.now() });
+
+      expect(await controller.buildSessionModelState?.(other)).toMatchObject({
+        currentModel: "openai/gpt-6-luna",
+        modelNotice: expect.stringContaining("This chat's model openai/gpt-5 "),
+      });
+      expect(controller.buildCurrentModelSetupState()).toMatchObject({
+        defaultModel: "openai/gpt-6-luna",
+        defaultModelNotice: expect.stringContaining("openai/o4-mini"),
+      });
+      // A new, unused chat stands on the default.
+      expect(await controller.buildSessionModelState?.(currentManager)).toMatchObject({
+        modelNotice: expect.stringContaining("openai/o4-mini"),
+      });
+    });
+
     it("reports the addressed session's own model, not the current session's", async () => {
       const { controller, other } = await setup();
       other.appendModelChange("openai", "gpt-5.5");
