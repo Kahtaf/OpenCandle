@@ -65,7 +65,7 @@ describe("IpcChannel", () => {
     expect(ipc.readPromptRequest()).toBeNull();
   });
 
-  it("writeTrace leaves no partial tmp file behind", () => {
+  it("writeTrace is atomic and keeps a run with a waiting follow-up running", () => {
     const trace: AgentTrace = {
       prompt: "test",
       turns: [],
@@ -75,6 +75,12 @@ describe("IpcChannel", () => {
       durationMs: 100,
     };
     ipc.writeTrace(trace);
+    expect(IpcChannel.readStatus(dir)).toBe("done");
+    // A follow-up sent while the first prompt was finishing keeps the run
+    // running, so `wait` cannot return the first prompt's trace for it.
+    IpcChannel.writePromptRequest(dir, "And the risk?");
+    ipc.writeTrace(trace);
+    expect(IpcChannel.readStatus(dir)).toBe("running");
 
     // Atomic tmp+rename write: readers polling trace.json must never observe
     // a truncated file during a follow-up prompt's rewrite.
