@@ -57,8 +57,9 @@ type DefaultModelSettings = Pick<SettingsManager, "getDefaultProvider" | "getDef
  * 4. OpenCandle's provider default (see findOpenCandleDefaultModel)
  * 5. Pi's own fallback (returned as undefined here)
  *
- * The saved default is written only by an explicit default choice, such as
- * Pi's `/model` in the terminal. A GUI pick changes only its own session.
+ * The saved default is written only by an explicit default choice in the
+ * terminal: setup, or Ctrl+S in Pi's `/model`. Enter in `/model` and a GUI pick
+ * change only their own session.
  */
 export function chooseOpenCandleInitialModel(options: {
   modelRuntime: Pick<ModelRuntime, "getModel" | "hasConfiguredAuth">;

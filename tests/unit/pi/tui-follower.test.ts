@@ -257,6 +257,39 @@ describe("follower terminal", () => {
     ]);
   });
 
+  it("says so when the owner switches chats while the message is being answered", async () => {
+    const error = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const chat = savedSession();
+    let ownerChat = chat;
+    const server = await startTuiSessionCoordinatorServer({
+      getSession: () =>
+        ({
+          isStreaming: false,
+          pendingMessageCount: 0,
+          subscribe: () => () => {},
+          prompt: async () => {
+            ownerChat = savedSession();
+          },
+        }) as never,
+      getSessionManager: () => ownerChat,
+      getModelUnavailableMessage: () => null,
+    });
+    try {
+      await runFollowerLoop(
+        typed("price of gold?"),
+        lockFor(server.endpoint, server.secret),
+        chat,
+        dir,
+      );
+    } finally {
+      await server.close();
+    }
+
+    expect(error).toHaveBeenCalledWith(
+      "The active OpenCandle window moved to a different chat before this message was finished.\n",
+    );
+  });
+
   it("explains a connection lost in the middle of a run", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const owner = savedSession();

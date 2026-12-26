@@ -104,7 +104,11 @@ export interface SessionCoordinatorOptions {
 export type SessionSetupRunner = (
   pi: ExtensionAPI,
   ctx: ExtensionContext | ExtensionCommandContext,
-  options: { mode: "startup" | "manual" },
+  options: {
+    mode: "startup" | "manual";
+    /** Make the model the user set up the one that new chats start on. */
+    saveDefaultModel?: (model: { provider: string; id: string }) => void;
+  },
   modelRuntime?: ModelRuntime,
 ) => Promise<"ready" | "shutdown" | "cancelled">;
 

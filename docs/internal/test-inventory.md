@@ -66,7 +66,8 @@ Notes:
   gui-integration-lifecycle.test.ts) collects its real cases under
   `OPENCANDLE_GUI_INTEGRATION=1`; a stale flag name previously collected it as
   0 (a false zero), which the collector worker corrected. `gui-journey`
-  (tests/e2e/gui-session-journey*.test.ts) collects its deterministic cases and
+  (tests/e2e/gui-session-journey*.test.ts and terminal-session-journey.test.ts,
+  the latter on Linux only) collects its deterministic cases and
   passes in normal and shuffled order. Per-route case counts live in the
   generated JSON (`caseCount`), not in this doc, since both files keep gaining
   cases. Both are required by `gates:full` and

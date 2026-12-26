@@ -6,11 +6,13 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import {
   isFileScope,
@@ -30,6 +32,8 @@ export interface WriterLock {
   lastHeartbeat: string;
   protocolVersion?: number;
   scope?: string;
+  /** Where the owner's `pid` is meaningful; see currentHost(). */
+  host?: string;
   ownerId?: string;
   coordinatorEndpoint?: string;
   coordinatorSecret?: string;
@@ -59,6 +63,9 @@ export interface SessionLockScopeSource {
 
 const DEFAULT_STALE_GRACE_MS = 15_000;
 const WRITER_LOCK_PROTOCOL_VERSION = 1;
+const RECOVERY_POLL_MS = 100;
+const RIVAL_RECOVERY_MS = 2_000;
+const HOST = currentHost();
 const PROCESS_STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
 
 export async function acquireWriterLock(
@@ -83,40 +90,56 @@ export async function acquireWriterLock(
       lastHeartbeat: timestamp,
       protocolVersion: WRITER_LOCK_PROTOCOL_VERSION,
       scope: scopePath,
+      host: HOST,
       ...(ownerId ? { ownerId } : {}),
       ...(coordinatorEndpoint ? { coordinatorEndpoint } : {}),
       ...(coordinatorSecret ? { coordinatorSecret } : {}),
     };
   };
 
-  const created = buildLock();
-  if (createExclusive(path, created)) return { role: "writer", lock: created };
+  const startedAt = Date.now();
+  while (true) {
+    const created = buildLock();
+    if (createExclusive(path, created)) return { role: "writer", lock: created };
 
-  const existing = snapshotLock(path)?.lock;
-  if (existing) {
-    const status = classifyLock(existing, staleGraceMs, pidAlive);
-    if (status !== "recoverable")
-      return { role: "follower", lock: withRecoveryState(existing, status) };
-  }
-
-  await sleep(staleGraceMs);
-  const stale = snapshotLock(path);
-  if (stale?.lock) {
-    const status = classifyLock(stale.lock, staleGraceMs, pidAlive);
-    if (status !== "recoverable") {
-      return { role: "follower", lock: withRecoveryState(stale.lock, status) };
+    // Null when the lock was released since; the next pass then creates one.
+    const seen = snapshotLock(path);
+    if (seen?.lock) {
+      const status = classifyLock(seen.lock, staleGraceMs, pidAlive);
+      if (status !== "recoverable") {
+        return { role: "follower", lock: withRecoveryState(seen.lock, status) };
+      }
     }
+
+    // On this host a missing process is proof that the owner is gone. Anything
+    // else gets a grace period: the owner may run on another host that shares
+    // the folder, or may still be writing its lock.
+    const waited = Date.now() - startedAt;
+    if (seen && (seen.lock?.host === HOST || waited >= staleGraceMs)) {
+      const recovered = buildLock();
+      if (replaceStaleLock(path, seen, recovered, pidAlive)) {
+        return { role: "writer", lock: recovered };
+      }
+    }
+    if (waited >= staleGraceMs + RIVAL_RECOVERY_MS) {
+      throw new Error(
+        `Another OpenCandle process is still taking over the session lock ${path}. Try again shortly.`,
+      );
+    }
+    await sleep(Math.min(RECOVERY_POLL_MS, staleGraceMs));
   }
+}
 
-  const recovered = buildLock();
-  const acquired = stale
-    ? replaceStaleLock(path, stale, recovered, pidAlive)
-    : createExclusive(path, recovered);
-  if (acquired) return { role: "writer", lock: recovered };
-
-  const current = readWriterLock(scopePath) ?? stale?.lock ?? existing;
-  if (!current) throw new Error("Unable to determine active writer lock");
-  return { role: "follower", lock: current };
+/**
+ * Identifies the process table a lock's `pid` belongs to. Containers can share
+ * a home folder and even a hostname, but not process ids.
+ */
+function currentHost(): string {
+  try {
+    return `${hostname()} ${readlinkSync("/proc/self/ns/pid")}`;
+  } catch {
+    return hostname(); // No process namespaces outside Linux.
+  }
 }
 
 /** One observed lock file. `id` changes whenever the file is written or replaced. */
@@ -308,36 +331,44 @@ function migrateSessionActions(fromScopePath: string, toScopePath: string): void
 function createClaim(path: string, lock: WriterLock): boolean {
   const draft = `${path}.${randomUUID()}.tmp`;
   try {
-    if (!createExclusive(draft, lock)) return false;
-    linkSync(draft, path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-    // Some file systems have no hard links; there the claim is written in place.
-    return createExclusive(path, lock);
+    createExclusive(draft, lock);
+    try {
+      linkSync(draft, path);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+      // Some file systems have no hard links; there the claim is written in place.
+      return createExclusive(path, lock);
+    }
   } finally {
     rmSync(draft, { force: true });
   }
 }
 
-/** Create the file with this lock, or return false when it cannot be created. */
+/** Create the file with this lock, or return false when it already exists. */
 function createExclusive(path: string, lock: WriterLock): boolean {
   let fd: number;
   try {
     fd = openSync(path, "wx", 0o600);
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw cannotWriteLock(path, error);
   }
   try {
     writeFileSync(fd, JSON.stringify(lock, null, 2));
     return true;
-  } catch {
+  } catch (error) {
     // Do not leave a half-written file behind that nobody owns.
     rmSync(path, { force: true });
-    return false;
+    throw cannotWriteLock(path, error);
   } finally {
     closeSync(fd);
   }
+}
+
+function cannotWriteLock(path: string, cause: unknown): Error {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  return new Error(`OpenCandle cannot write the session lock ${path}: ${reason}`, { cause });
 }
 
 // EPERM counts as alive: the process exists but belongs to another user, so it

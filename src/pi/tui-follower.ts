@@ -47,7 +47,19 @@ export async function runFollowerLoop(
       // The owner streams this run's messages; polling them too would print them twice.
       follower.pause();
       try {
-        await forwardTuiPrompt(lock, sessionManager.getSessionId(), prompt, follower);
+        const outcome = await forwardTuiPrompt(
+          lock,
+          sessionManager.getSessionId(),
+          prompt,
+          follower,
+        );
+        if (outcome === "owner_moved") {
+          console.error(
+            "The active OpenCandle window moved to a different chat, so your message was not sent. Start OpenCandle again to continue.",
+          );
+          process.exitCode = 1;
+          break;
+        }
       } catch {
         console.error(
           "Lost the connection to the active OpenCandle window. Start OpenCandle again to continue this session.",
@@ -166,7 +178,7 @@ async function forwardTuiPrompt(
   sessionId: string,
   prompt: string,
   follower: FollowerTranscriptPrinter,
-): Promise<void> {
+): Promise<"owner_moved" | undefined> {
   if (!lock.coordinatorEndpoint || !lock.coordinatorSecret) return;
   const response = await fetch(
     new URL("/api/local-coordinator/chat-run", lock.coordinatorEndpoint),
@@ -184,7 +196,8 @@ async function forwardTuiPrompt(
     },
   );
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+    if (body.code === "session_changed") return "owner_moved";
     console.error(body.error || response.statusText);
     return;
   }

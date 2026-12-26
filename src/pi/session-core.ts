@@ -45,6 +45,7 @@ export interface CreateOpenCandleSessionOptions {
   toolDefinitions?: OpenCandleExtensionOptions["toolDefinitions"];
   routerLlmClient?: OpenCandleExtensionOptions["routerLlmClient"];
   setupRunner?: OpenCandleExtensionOptions["setupRunner"];
+  sessionSwitchRefusal?: OpenCandleExtensionOptions["sessionSwitchRefusal"];
   onCoordinatorCreated?: OpenCandleExtensionOptions["onCoordinatorCreated"];
   titleCompletion?: OpenCandleExtensionOptions["titleCompletion"];
 }
@@ -75,6 +76,7 @@ export async function createOpenCandleSessionCore(
   const agentDir = options.agentDir ?? getAgentDir();
   const useInlineExtension = options.useInlineExtension ?? true;
   if (options.modelRuntime) guardModelRuntimeApiKeyLogins(options.modelRuntime);
+  const { setupRunner } = options;
   let coordinator: SessionCoordinator | undefined;
   // One cancellation state per created session. It is passed to the extension
   // so input-hook routing can abandon a cancelled turn, then attached to the
@@ -95,7 +97,20 @@ export async function createOpenCandleSessionCore(
               stateDatabaseFactory: options.stateDatabaseFactory,
               toolDefinitions: options.toolDefinitions,
               routerLlmClient: options.routerLlmClient,
-              setupRunner: options.setupRunner,
+              setupRunner:
+                setupRunner &&
+                ((api, ctx, setup, runtime) =>
+                  setupRunner(
+                    api,
+                    ctx,
+                    {
+                      ...setup,
+                      saveDefaultModel: (model) =>
+                        settingsManager.setDefaultModelAndProvider(model.provider, model.id),
+                    },
+                    runtime,
+                  )),
+              sessionSwitchRefusal: options.sessionSwitchRefusal,
               addonToolDescriptionsFactory: options.addonToolDescriptionsFactory,
               toolDefaultsFactory: options.toolDefaultsFactory,
               onCoordinatorCreated: (value) => {

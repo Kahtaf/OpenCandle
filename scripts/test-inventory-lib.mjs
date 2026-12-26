@@ -141,7 +141,7 @@ export const VITEST_ROUTES = [
     manualCommands: [],
     liveCommands: [],
     description:
-      "Full-stack deterministic GUI journeys: a real Playwright browser drives the real gui/server child and session loop, with only external HTTP (model provider, Yahoo, Ticker Line, Google Fonts) replaced by local fixtures. It has no activation env gate; required by gates:full and release:check.",
+      "Full-stack deterministic journeys. GUI: a real Playwright browser drives the real gui/server child and session loop, with only external HTTP (model provider, Yahoo, Ticker Line, Google Fonts) replaced by local fixtures. Terminal (Linux only): the real TUI runs in a pseudo-terminal against a scripted local model. It has no activation env gate; required by gates:full and release:check.",
   },
   {
     id: "gui-release",
@@ -209,6 +209,7 @@ export const STATIC_ROUTES = [
       "tests/e2e/gui-session-journey-parallel-chats.test.ts",
       "tests/e2e/gui-session-journey-reconnect.test.ts",
       "tests/e2e/gui-session-journey-stop.test.ts",
+      "tests/e2e/terminal-session-journey.test.ts",
       // Modules imported by the runners, not runners themselves.
       "tests/e2e/live-canary-results.ts",
       "tests/e2e/provider-canary-checks.ts",
