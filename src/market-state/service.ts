@@ -134,6 +134,9 @@ export interface AlertEventRecord {
   message: string | null;
 }
 
+/** How long a runner may go without checking before another one may take its lease. */
+const LEASE_TAKEOVER_MS = 5 * 60_000;
+
 export interface ReportRunInput {
   templateId?: number | null;
   startedAt?: string;
@@ -988,6 +991,10 @@ export class MarketStateService {
     return mapInstrument(this.upsertInstrument(input));
   }
 
+  /**
+   * Takes the runner lease when it is free, expired, already ours, or held by a
+   * runner that has not checked for five minutes (killed, or on a long interval).
+   */
   acquireAutomationRunnerLease(params: {
     ownerId: string;
     ownerKind: string;
@@ -1007,7 +1014,8 @@ export class MarketStateService {
       if (
         current != null &&
         current.owner_id !== params.ownerId &&
-        new Date(current.expires_at).getTime() > nowMs
+        new Date(current.expires_at).getTime() > nowMs &&
+        nowMs - new Date(current.heartbeat_at).getTime() < LEASE_TAKEOVER_MS
       ) {
         return { acquired: false, ...mapAutomationRunnerLease(current) };
       }

@@ -40,7 +40,7 @@ export async function runLocalAutomationHeartbeat(
   let acquiredLease = false;
   try {
     service.markStaleAutomationRunsLost({ now, graceSeconds: 300 });
-    const hadActiveLease = service.getAutomationRunnerLease(now) != null;
+    const previousOwnerId = service.getAutomationRunnerLease(now)?.ownerId;
     const lease = service.acquireAutomationRunnerLease({
       ownerId: params.ownerId,
       ownerKind: params.ownerKind,
@@ -64,7 +64,7 @@ export async function runLocalAutomationHeartbeat(
     const alertCheck = alertsDue
       ? await runAlertChecks(service, {
           ownerId: params.ownerId,
-          triggerType: hadActiveLease ? "heartbeat" : "resume",
+          triggerType: previousOwnerId === params.ownerId ? "heartbeat" : "resume",
           now,
           providers: params.providers ?? defaultAlertRunnerProviders,
         })

@@ -1,16 +1,6 @@
 import { runLocalAutomationHeartbeat } from "../../src/market-state/local-automation-service.js";
+import { MarketStateService } from "../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../src/memory/sqlite.js";
-
-export const DEFAULT_AUTOMATION_HEARTBEAT_MS = 60_000;
-export const MIN_AUTOMATION_HEARTBEAT_MS = 5_000;
-
-export function normalizeAutomationHeartbeatMs(raw: string | undefined): number {
-  if (raw == null || raw.trim() === "") return DEFAULT_AUTOMATION_HEARTBEAT_MS;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < MIN_AUTOMATION_HEARTBEAT_MS)
-    return DEFAULT_AUTOMATION_HEARTBEAT_MS;
-  return Math.floor(parsed);
-}
 
 export function createAutomationHeartbeatRunner(run: () => Promise<void>): () => Promise<boolean> {
   let inFlight = false;
@@ -57,13 +47,16 @@ export function createLocalAutomationHeartbeat({
   warn = (message) => console.warn(message),
 }: LocalAutomationHeartbeatOptions): LocalAutomationHeartbeat {
   let automationHeartbeat: IntervalHandle | null = null;
+  // Fixed at the first run: the open chat changes, the process owning the lease does not.
+  let ownerId: string | null = null;
 
   async function executeGuiAutomationHeartbeat(): Promise<void> {
     let db: ReturnType<typeof initDefaultDatabase> | undefined;
     try {
+      ownerId ??= `gui:${getSessionId()}`;
       db = initDatabase();
       await runHeartbeat(db, {
-        ownerId: `gui:${getSessionId()}`,
+        ownerId,
         ownerKind: "writer",
         ttlSeconds: Math.max(90, Math.ceil((intervalMs * 2) / 1000)),
       });
@@ -88,6 +81,18 @@ export function createLocalAutomationHeartbeat({
     if (automationHeartbeat) {
       clearIntervalFn(automationHeartbeat);
       automationHeartbeat = null;
+    }
+    if (ownerId == null) return;
+    let db: ReturnType<typeof initDefaultDatabase> | undefined;
+    try {
+      db = initDatabase();
+      new MarketStateService(db).releaseAutomationRunnerLease(ownerId);
+    } catch (error) {
+      warn(
+        `Could not release the local automation lease: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      db?.close();
     }
   }
 

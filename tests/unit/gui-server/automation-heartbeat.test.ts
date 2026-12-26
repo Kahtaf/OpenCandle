@@ -1,21 +1,15 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   createAutomationHeartbeatRunner,
   createLocalAutomationHeartbeat,
-  DEFAULT_AUTOMATION_HEARTBEAT_MS,
-  normalizeAutomationHeartbeatMs,
 } from "../../../gui/server/automation-heartbeat.js";
+import { MarketStateService } from "../../../src/market-state/service.js";
+import { initDatabase as initStateDatabase } from "../../../src/memory/sqlite.js";
 
 describe("GUI automation heartbeat policy", () => {
-  it("falls back to the default interval for invalid or too-small values", () => {
-    expect(normalizeAutomationHeartbeatMs(undefined)).toBe(DEFAULT_AUTOMATION_HEARTBEAT_MS);
-    expect(normalizeAutomationHeartbeatMs("abc")).toBe(DEFAULT_AUTOMATION_HEARTBEAT_MS);
-    expect(normalizeAutomationHeartbeatMs("0")).toBe(DEFAULT_AUTOMATION_HEARTBEAT_MS);
-    expect(normalizeAutomationHeartbeatMs("-1000")).toBe(DEFAULT_AUTOMATION_HEARTBEAT_MS);
-    expect(normalizeAutomationHeartbeatMs("4999")).toBe(DEFAULT_AUTOMATION_HEARTBEAT_MS);
-    expect(normalizeAutomationHeartbeatMs("5000")).toBe(5000);
-  });
-
   it("skips overlapping heartbeat runs and allows the next run after completion", async () => {
     let releaseRun: (() => void) | null = null;
     const run = vi.fn(async () => {
@@ -51,6 +45,7 @@ describe("GUI automation heartbeat policy", () => {
     const db = { close: vi.fn() };
     const initDatabase = vi.fn(() => db);
     const runHeartbeat = vi.fn(async () => {});
+    const warn = vi.fn();
     const heartbeat = createLocalAutomationHeartbeat({
       role: "writer",
       getSessionId: () => "session-1",
@@ -59,6 +54,7 @@ describe("GUI automation heartbeat policy", () => {
       runHeartbeat,
       setIntervalFn,
       clearIntervalFn,
+      warn,
     });
 
     heartbeat.start();
@@ -73,11 +69,41 @@ describe("GUI automation heartbeat policy", () => {
       ttlSeconds: 120,
     });
     expect(setIntervalFn).toHaveBeenCalledWith(expect.any(Function), 60_000);
+    await vi.waitFor(() => expect(db.close).toHaveBeenCalledTimes(2));
 
     heartbeat.stop();
 
     expect(clearIntervalFn).toHaveBeenCalledWith(intervalHandle);
-    expect(db.close).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases the runner lease on stop, also after the user switched chats", async () => {
+    const home = mkdtempSync(join(tmpdir(), "opencandle-gui-heartbeat-"));
+    const initDatabase = () => initStateDatabase(join(home, "state.db"));
+    const leaseOwner = () => {
+      const db = initDatabase();
+      try {
+        return new MarketStateService(db).getAutomationRunnerLease()?.ownerId ?? null;
+      } finally {
+        db.close();
+      }
+    };
+    try {
+      let sessionId = "session-1";
+      const heartbeat = createLocalAutomationHeartbeat({
+        role: "writer",
+        getSessionId: () => sessionId,
+        intervalMs: 60_000,
+        initDatabase,
+      });
+      heartbeat.start();
+      await vi.waitFor(() => expect(leaseOwner()).toBe("gui:session-1"));
+
+      sessionId = "session-2";
+      heartbeat.stop();
+      expect(leaseOwner()).toBeNull();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("warns on heartbeat errors and closes the database handle", async () => {

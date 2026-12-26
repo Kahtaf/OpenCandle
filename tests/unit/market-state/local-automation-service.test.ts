@@ -115,6 +115,25 @@ describe("local automation service", () => {
     expect(next.lease).toMatchObject({ acquired: true, ownerId: "gui-1" });
   });
 
+  it("lets another process take over when the runner has not checked for five minutes", async () => {
+    const beat = (ownerId: string, now: string) =>
+      runLocalAutomationHeartbeat(db, {
+        ownerId,
+        ownerKind: "monitor",
+        now,
+        // What a monitor with a very long interval asks for.
+        ttlSeconds: 4_000_000,
+        checkAlerts: false,
+      });
+    await beat("monitor-1", "2026-06-01T12:00:00.000Z");
+
+    expect((await beat("gui-1", "2026-06-01T12:04:59.000Z")).lease.acquired).toBe(false);
+    // Nobody else wants the job, so the slow runner still counts as running.
+    expect(service.getAutomationRunnerLease("2026-06-01T12:05:00.000Z")).not.toBeNull();
+    expect((await beat("gui-1", "2026-06-01T12:05:00.000Z")).lease.acquired).toBe(true);
+    expect((await beat("monitor-1", "2026-06-01T12:05:01.000Z")).lease.acquired).toBe(false);
+  });
+
   it("runs due alerts through the shared alert runner when the lease holder owns the heartbeat", async () => {
     const instrument = service.upsertInstrumentRecord({
       symbol: "AAPL",
