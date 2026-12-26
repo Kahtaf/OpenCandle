@@ -138,11 +138,28 @@ describe.skipIf(process.platform !== "linux").concurrent("terminal app", () => {
     await writer?.ended();
     expect(home.locks()).toEqual([]);
   });
+
+  it("says in every new chat that the saved default model is gone", async (context) => {
+    const home = await openHome(context, {
+      connected: true,
+      savedDefault: { provider: "openai", modelId: "o4-mini" },
+    });
+    const app = home.start();
+    const notice =
+      "Your default model openai/o4-mini is no longer available. Using openai/gpt-6-luna instead.";
+    await app.sees(notice);
+    await app.sees("Welcome to OpenCandle. I'm your AI copilot");
+    app.mark();
+    await app.say("/new");
+    await app.sees(notice);
+    await app.say("/quit");
+    expect(await app.ended()).toBe(0);
+  });
 });
 
 async function openHome(
   { onTestFinished }: TestContext,
-  options?: { connected?: boolean },
+  options?: Parameters<typeof startTerminalHome>[0],
 ): Promise<TerminalHome> {
   const home = await startTerminalHome(options);
   onTestFinished(() => home.stop());

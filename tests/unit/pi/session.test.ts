@@ -338,8 +338,8 @@ describe("createOpenCandleSession", () => {
 
         expect(result.session.model?.provider).toBe("openai");
         expect(result.session.model?.id).toBe("gpt-6-luna");
-        expect(result.modelFallbackMessage).toBe(
-          "Could not restore model google/gemini-2.5-flash. Using openai/gpt-6-luna",
+        expect(result.modelFallbackMessage).toMatch(
+          /google\/gemini-2\.5-flash has no API key.*openai\/gpt-6-luna.*different provider/,
         );
         result.session.dispose();
       } finally {

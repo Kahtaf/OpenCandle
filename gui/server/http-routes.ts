@@ -274,8 +274,11 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
           String(body.provider ?? ""),
           String(body.modelId ?? ""),
           optionalSessionId(body),
+          ...(body.saveDefault === true ? [{ saveDefault: true }] : []),
         );
-        return broadcastModelSetupChange(options.wsHub, target);
+        if (body.saveDefault === true) options.wsHub.broadcastModelSetup();
+        const sessionManager = broadcastModelSetupChange(options.wsHub, target);
+        return { sessionManager, notice: target?.notice };
       });
       return;
     }
@@ -376,7 +379,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
 
     if (url.pathname === "/api/doctor" && req.method === "GET") {
       if (!allowTrustedGuiRequest(req, res, "Diagnostics API", options)) return;
-      const session = options.getSession();
       writeJson(
         res,
         await buildDoctorReport({
@@ -388,7 +390,8 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
             port: options.port,
             role: options.role,
           },
-          modelSetup: buildModelSetupState(new ModelRegistry(session.modelRuntime), session.model),
+          addonProblems: options.getAddonProblems?.(),
+          modelSetup: doctorModelSetup(options.modelSetupController),
         }),
       );
       return;
@@ -1534,6 +1537,16 @@ async function waitForModelChanges(
 function optionalSessionId(body: Record<string, unknown>): string | undefined {
   const sessionId = String(body.sessionId ?? "").trim();
   return sessionId || undefined;
+}
+
+/** Diagnostics report on the model new chats start on, as `opencandle doctor` does. */
+function doctorModelSetup(controller: ModelSetupController) {
+  const { defaultModel, defaultModelNotice, ...setup } = controller.buildCurrentModelSetupState();
+  return {
+    ...setup,
+    ...(defaultModel ? { requirement: "ready" as const, currentModel: defaultModel } : {}),
+    missingDefault: defaultModelNotice,
+  };
 }
 
 async function handleTrustedGuiMutation(

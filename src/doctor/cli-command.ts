@@ -5,7 +5,11 @@ import {
   loadOnboardingState,
   saveOnboardingState,
 } from "../onboarding/state.js";
-import { findOpenCandleDefaultModel } from "../pi/default-model.js";
+import {
+  describeMissingModel,
+  findOpenCandleDefaultModel,
+  savedDefaultModel,
+} from "../pi/default-model.js";
 import { renderDoctorReport } from "./render.js";
 import { buildDoctorReport, type DoctorModelSetupState } from "./report.js";
 
@@ -65,19 +69,37 @@ export function buildCliModelSetupState(
   settingsManager: SettingsManager,
 ): DoctorModelSetupState {
   void modelRegistry.refresh();
-  const provider = settingsManager.getDefaultProvider();
-  const modelId = settingsManager.getDefaultModel();
-  const authenticated = (candidateProvider: string, candidateId: string) => {
-    const model = modelRegistry.find(candidateProvider, candidateId);
-    return model && modelRegistry.hasConfiguredAuth(model) ? model : undefined;
+  const usable = {
+    find: (provider: string, modelId: string) => {
+      const model = modelRegistry.find(provider, modelId);
+      return model && modelRegistry.hasConfiguredAuth(model) ? model : undefined;
+    },
+    list: (provider: string) =>
+      modelRegistry
+        .getAvailable()
+        .filter((model) => model.provider === provider && modelRegistry.hasConfiguredAuth(model)),
   };
-  const savedModel = provider && modelId ? authenticated(provider, modelId) : undefined;
+  const saved = savedDefaultModel(settingsManager);
+  const savedModel = saved && usable.find(saved.provider, saved.modelId);
   // With no usable saved model, sessions start on OpenCandle's provider default.
-  const activeModel = savedModel ?? findOpenCandleDefaultModel(authenticated);
+  const activeModel = savedModel ?? findOpenCandleDefaultModel(usable, saved);
   if (activeModel) {
+    const missing = saved && !savedModel;
     return {
       requirement: "ready",
       currentModel: `${activeModel.provider}/${activeModel.id}`,
+      ...(missing
+        ? {
+            missingDefault: describeMissingModel(
+              {
+                ...saved,
+                source: "default",
+                listed: modelRegistry.find(saved.provider, saved.modelId) !== undefined,
+              },
+              activeModel,
+            ),
+          }
+        : {}),
     };
   }
 

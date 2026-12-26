@@ -18,6 +18,12 @@ import {
   validateModelKey,
 } from "../../src/onboarding/validate-model-key.js";
 import { validateCredential } from "../../src/onboarding/validation.js";
+import {
+  chooseOpenCandleInitialModel,
+  describeMissingModel,
+  findMissingModel,
+  savedDefaultModel,
+} from "../../src/pi/default-model.js";
 import { previouslyValidatedModelKeyInteraction } from "../../src/pi/model-key-login-guard.js";
 import {
   findPreferredModel,
@@ -33,6 +39,10 @@ export type ModelSetupRequirement = "ready" | "select_model" | "connect_auth";
 export interface ModelSetupState {
   requirement: ModelSetupRequirement;
   currentModel?: string;
+  /** The model new chats start on. */
+  defaultModel?: string;
+  /** Says that the saved default cannot be used and what new chats start on instead. */
+  defaultModelNotice?: string;
   providers: ModelSetupProvider[];
   availableModels: Array<{ provider: string; id: string; label: string }>;
   currentThinkingLevel?: ThinkingLevel;
@@ -76,6 +86,8 @@ export interface SessionModelState {
   currentModel?: string;
   /** The model a queued change is switching a stored chat to. */
   pendingModel?: string;
+  /** Says that the chat's chosen model cannot be used and which one answers instead. */
+  modelNotice?: string;
   currentThinkingLevel?: ThinkingLevel;
   availableThinkingLevels?: ThinkingLevel[];
 }
@@ -103,13 +115,15 @@ export interface ModelSetupController {
   ): Promise<ModelSetupTarget | undefined | void>;
   handleSaveProviderApiKey(providerId: string, apiKey: string): Promise<void>;
   /**
-   * Picks the model for one session. A pick is session-scoped: it never
-   * changes the saved default, which new sessions start on.
+   * Picks the model for one session. A pick in the composer is session-scoped;
+   * `saveDefault` (setup and Settings) also makes it the default that new
+   * sessions start on, as `/setup` does in the terminal.
    */
   handleSelectModel(
     provider: string,
     modelId: string,
     sessionId?: string,
+    options?: { saveDefault?: boolean },
   ): Promise<ModelSetupTarget | undefined | void>;
   handleSetThinkingLevel?(
     level: string,
@@ -256,6 +270,37 @@ export function createModelSetupController({
     return getSessionManager().getSessionId?.() === sessionId;
   }
 
+  /** The notice for a session whose chosen model is missing, if it is. */
+  function missingModelNotice(
+    model: Model<Api> | undefined,
+    sessionManager?: SessionManager,
+  ): string | undefined {
+    const { modelRuntime } = getSession();
+    if (!settingsManager || !model || !modelRuntime.hasConfiguredAuth(model.provider)) {
+      return undefined;
+    }
+    const missing = findMissingModel({ modelRuntime, settingsManager, sessionManager });
+    return missing && describeMissingModel(missing, model);
+  }
+
+  /** What new chats start on, for Settings. */
+  function defaultModelState(): Pick<ModelSetupState, "defaultModel" | "defaultModelNotice"> {
+    const { modelRuntime } = getSession();
+    if (!settingsManager) return {};
+    const model = chooseOpenCandleInitialModel({ modelRuntime, settingsManager });
+    if (!model) return {};
+    const defaultModelNotice = missingModelNotice(model);
+    return {
+      defaultModel: `${model.provider}/${model.id}`,
+      ...(defaultModelNotice ? { defaultModelNotice } : {}),
+    };
+  }
+
+  async function saveDefaultModel(model: Pick<Model<Api>, "provider" | "id">): Promise<void> {
+    settingsManager?.setDefaultModelAndProvider(model.provider, model.id);
+    await settingsManager?.flush();
+  }
+
   /** What Pi will run a stored session on when its next reply starts. */
   function storedSessionSelection(sessionManager: SessionManager) {
     if (!settingsManager) throw new Error("Session-addressed model changes are unavailable.");
@@ -269,11 +314,13 @@ export function createModelSetupController({
   function buildCurrentSessionModelState(): SessionModelState {
     const session = getSession();
     const model = session.model;
+    const modelNotice = missingModelNotice(model, getSessionManager() as SessionManager);
     return {
       currentModel:
         model && session.modelRuntime.hasConfiguredAuth(model.provider)
           ? `${model.provider}/${model.id}`
           : undefined,
+      ...(modelNotice ? { modelNotice } : {}),
       currentThinkingLevel: session.thinkingLevel,
       availableThinkingLevels: session.getAvailableThinkingLevels?.(),
     };
@@ -288,11 +335,13 @@ export function createModelSetupController({
     if (!settingsManager) return {};
     const selection = await storedSessionSelection(sessionManager);
     const pendingModel = storedChangeQueues.get(sessionManager.getSessionId())?.model;
+    const modelNotice = missingModelNotice(selection.model, sessionManager);
     return {
       currentModel: selection.model
         ? `${selection.model.provider}/${selection.model.id}`
         : undefined,
       ...(pendingModel ? { pendingModel } : {}),
+      ...(modelNotice ? { modelNotice } : {}),
       currentThinkingLevel: selection.thinkingLevel,
       availableThinkingLevels: selection.availableThinkingLevels,
     };
@@ -305,13 +354,16 @@ export function createModelSetupController({
       return buildCurrentModelSetupState();
     }
     const selection = await storedSessionSelection(sessionManager);
-    return buildModelSetupState(
-      new ModelRegistry(getSession().modelRuntime),
-      selection.model,
-      selection.model
-        ? { current: selection.thinkingLevel, available: selection.availableThinkingLevels }
-        : undefined,
-    );
+    return {
+      ...buildModelSetupState(
+        new ModelRegistry(getSession().modelRuntime),
+        selection.model,
+        selection.model
+          ? { current: selection.thinkingLevel, available: selection.availableThinkingLevels }
+          : undefined,
+      ),
+      ...defaultModelState(),
+    };
   }
 
   /**
@@ -433,16 +485,19 @@ export function createModelSetupController({
 
   function buildCurrentModelSetupState(): ModelSetupState {
     const session = getSession();
-    return buildModelSetupState(
-      new ModelRegistry(session.modelRuntime),
-      session.model,
-      session.thinkingLevel && session.getAvailableThinkingLevels
-        ? {
-            current: session.thinkingLevel,
-            available: session.getAvailableThinkingLevels(),
-          }
-        : undefined,
-    );
+    return {
+      ...buildModelSetupState(
+        new ModelRegistry(session.modelRuntime),
+        session.model,
+        session.thinkingLevel && session.getAvailableThinkingLevels
+          ? {
+              current: session.thinkingLevel,
+              available: session.getAvailableThinkingLevels(),
+            }
+          : undefined,
+      ),
+      ...defaultModelState(),
+    };
   }
 
   async function handleSaveModelApiKey(
@@ -488,6 +543,17 @@ export function createModelSetupController({
       );
     }
 
+    // New chats start on this model too, unless the user's default still works:
+    // a second provider's key must not move them to that provider.
+    const saved = settingsManager && savedDefaultModel(settingsManager);
+    if (
+      !saved ||
+      !session.modelRuntime.getModel(saved.provider, saved.modelId) ||
+      !session.modelRuntime.hasConfiguredAuth(saved.provider)
+    ) {
+      await saveDefaultModel(model);
+    }
+
     // The key is global; the model it selects belongs to the session on
     // screen. A session busy with a reply keeps its model; the key is saved.
     let target: ModelSetupTarget;
@@ -501,18 +567,9 @@ export function createModelSetupController({
         ),
       );
     } catch (error) {
-      if (error instanceof SessionBusyForModelChange) {
-        const chat = chatForNotice(error.sessionManager ?? getSessionManager());
-        const notice = `Saved the ${provider.label} key. ${KEY_SAVED_BUSY_NOTICES[error.reason](chat, `${model.provider}/${model.id}`)}`;
-        // Still name the addressed chat so responses bootstrap it, not the
-        // server's current session.
-        if (error.sessionManager) {
-          return { current: false, sessionManager: error.sessionManager, notice };
-        }
-        broadcastState();
-        return { current: true, notice };
-      }
-      throw error;
+      const kept = chatKeptItsModel(error, `Saved the ${provider.label} key.`, model);
+      if (kept.current) broadcastState();
+      return kept;
     }
     await session.settingsManager.flush();
     // A stored session reaches browsers as its own snapshot (see the hub);
@@ -520,6 +577,22 @@ export function createModelSetupController({
     // Settings context onto it.
     if (target.current) broadcastState();
     return target;
+  }
+
+  /** The outcome of a saved key or default whose chat was too busy to change model. */
+  function chatKeptItsModel(
+    error: unknown,
+    saved: string,
+    model: Pick<Model<Api>, "provider" | "id">,
+  ): ModelSetupTarget {
+    if (!(error instanceof SessionBusyForModelChange)) throw error;
+    const chat = chatForNotice(error.sessionManager ?? getSessionManager());
+    const notice = `${saved} ${KEY_SAVED_BUSY_NOTICES[error.reason](chat, `${model.provider}/${model.id}`)}`;
+    // Still name the addressed chat so responses bootstrap it, not the
+    // server's current session.
+    return error.sessionManager
+      ? { current: false, sessionManager: error.sessionManager, notice }
+      : { current: true, notice };
   }
 
   async function handleSaveProviderApiKey(providerId: string, apiKey: string): Promise<void> {
@@ -571,8 +644,10 @@ export function createModelSetupController({
     provider: string,
     modelId: string,
     sessionId?: string,
+    options: { saveDefault?: boolean } = {},
   ): Promise<ModelSetupTarget> {
     ensureWriter();
+    if (options.saveDefault) return selectDefaultModel(provider, modelId, sessionId);
     const session = getSession();
     const findModel = async () => {
       await session.modelRuntime.refresh();
@@ -588,6 +663,27 @@ export function createModelSetupController({
     const target = await applyModelToSession(await findModel(), sessionId);
     if (target.current) await session.settingsManager.flush();
     return target;
+  }
+
+  /** Setup's pick: the default for new chats, and the model of the chat on screen. */
+  async function selectDefaultModel(
+    provider: string,
+    modelId: string,
+    sessionId?: string,
+  ): Promise<ModelSetupTarget> {
+    const { modelRuntime } = getSession();
+    await modelRuntime.refresh();
+    const model = modelRuntime.getModel(provider, modelId);
+    if (!model) throw new Error(`Unknown model: ${provider}/${modelId}`);
+    if (!modelRuntime.hasConfiguredAuth(provider)) {
+      throw new Error(`No API key for ${provider}/${modelId}`);
+    }
+    await saveDefaultModel(model);
+    try {
+      return await applyModelToSession(model, sessionId);
+    } catch (error) {
+      return chatKeptItsModel(error, `New chats start on ${provider}/${modelId}.`, model);
+    }
   }
 
   /**

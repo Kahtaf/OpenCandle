@@ -172,15 +172,7 @@ export function createWsHub({
           if (target && !target.current && target.sessionManager) {
             broadcastSessionSnapshot(target.sessionManager);
           }
-          // Only the browser that saved the key learns why its chat kept its model.
-          if (target?.notice) {
-            const actionId = typeof data.actionId === "string" ? data.actionId : "";
-            client.send({
-              type: "model.setup.notice",
-              ...(actionId ? { actionId } : {}),
-              notice: target.notice,
-            });
-          }
+          sendModelSetupNotice(client, data, target);
           break;
         }
         case "model.setup.select_model": {
@@ -190,11 +182,15 @@ export function createWsHub({
             String(data.provider ?? ""),
             String(data.modelId ?? ""),
             optionalSessionId(data),
+            ...(data.saveDefault === true ? [{ saveDefault: true }] : []),
           );
+          // A new default concerns every chat, not only the addressed one.
+          if (data.saveDefault === true) broadcastModelSetup();
           broadcastModelSetupChange(
             { broadcastModelSetup, broadcastState, broadcastSessionSnapshot },
             target,
           );
+          sendModelSetupNotice(client, data, target);
           break;
         }
         case "model.setup.set_thinking": {
@@ -288,6 +284,21 @@ export function createWsHub({
             : errorMessage,
       });
     }
+  }
+
+  /** Only the browser that made a setup change learns why its chat kept its model. */
+  function sendModelSetupNotice(
+    client: WsClient,
+    data: Record<string, unknown>,
+    target: ModelSetupTarget | undefined | void,
+  ): void {
+    if (!target?.notice) return;
+    const actionId = typeof data.actionId === "string" ? data.actionId : "";
+    client.send({
+      type: "model.setup.notice",
+      ...(actionId ? { actionId } : {}),
+      notice: target.notice,
+    });
   }
 
   function closeClients(): void {

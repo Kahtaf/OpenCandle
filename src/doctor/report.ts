@@ -55,6 +55,8 @@ export interface DoctorSection {
 export interface DoctorModelSetupState {
   readonly requirement: "ready" | "select_model" | "connect_auth" | "unknown";
   readonly currentModel?: string;
+  /** Says that the saved default model cannot be used and what answers instead. */
+  readonly missingDefault?: string;
   readonly availableModels?: readonly { provider: string; id: string; label?: string }[];
 }
 
@@ -364,6 +366,18 @@ function stateDatabaseCheck(): DoctorCheck {
 
 function buildModelCheck(modelSetup: DoctorModelSetupState | undefined): DoctorCheck {
   const state = modelSetup ?? { requirement: "unknown" as const };
+  if (state.requirement === "ready" && state.missingDefault) {
+    return {
+      id: "model.readiness",
+      label: "Model readiness",
+      status: "warn",
+      capability: "core",
+      summary: state.missingDefault,
+      remediation:
+        "Choose a new default with `/setup` in the CLI or in the GUI's Settings > Model.",
+      metadata: { currentModel: state.currentModel ?? null },
+    };
+  }
   if (state.requirement === "ready") {
     return {
       id: "model.readiness",

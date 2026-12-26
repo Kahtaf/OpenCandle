@@ -24,6 +24,9 @@ export function ConnectModelPanel({
   // Hosted followers keep full setup access by design; only a local follower
   // window is read-only while it waits to reclaim the writer lock.
   const setupDisabled = role === "follower" && !hosted;
+  // Settings chooses the model new chats start on. First-run setup and the
+  // hosted app have one model, the current one.
+  const choosesDefault = variant === "manage" && !hosted;
 
   // The browser gets no per-request acknowledgement for a key save, but every
   // answer to one, a rejection included, replaces the model setup object. Its
@@ -77,12 +80,23 @@ export function ConnectModelPanel({
           {setupError}
         </div>
       ) : null}
+      {choosesDefault && modelSetup?.defaultModelNotice ? (
+        <div
+          data-slot="default-model-notice"
+          role="status"
+          className="rounded-md border border-border bg-secondary px-3 py-2 text-pretty text-sm leading-relaxed text-foreground"
+        >
+          {modelSetup.defaultModelNotice}
+        </div>
+      ) : null}
       {availableModels.length > 0 ? (
         <label htmlFor={modelSelectId} className="grid gap-1.5">
-          <span className="text-xs font-medium text-muted-foreground">Available model</span>
+          <span className="text-xs font-medium text-muted-foreground">
+            {choosesDefault ? "Default model" : "Available model"}
+          </span>
           <Select
             id={modelSelectId}
-            value={modelSetup?.currentModel || ""}
+            value={(choosesDefault ? modelSetup?.defaultModel : modelSetup?.currentModel) || ""}
             onChange={(event) => selectModel(send, event.target.value)}
             disabled={setupDisabled}
           >
@@ -93,6 +107,12 @@ export function ConnectModelPanel({
               </option>
             ))}
           </Select>
+          {choosesDefault ? (
+            <span className="text-pretty text-xs leading-relaxed text-muted-foreground">
+              New chats start on this model, and the open chat switches to it. The picker under the
+              message box changes one chat only.
+            </span>
+          ) : null}
         </label>
       ) : null}
       <ProviderKeyFlow
@@ -181,5 +201,7 @@ function selectModel(send, value) {
   if (!value) return;
   const [provider, ...modelParts] = value.split("/");
   const modelId = modelParts.join("/");
-  if (provider && modelId) send?.("model.setup.select_model", { provider, modelId });
+  if (provider && modelId) {
+    send?.("model.setup.select_model", { provider, modelId, saveDefault: true });
+  }
 }

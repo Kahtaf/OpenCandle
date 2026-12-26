@@ -110,6 +110,7 @@ export function buildHttpFallbackMessageRequest(type, payload = {}) {
         body: {
           provider: payload.provider,
           modelId: payload.modelId,
+          ...(payload.saveDefault ? { saveDefault: true } : {}),
           ...(payload.sessionId ? { sessionId: payload.sessionId } : {}),
         },
       };

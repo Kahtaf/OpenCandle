@@ -377,7 +377,11 @@ export function ChatPanel({
       placeholder={placeholder}
       canSend={Boolean(draft.trim()) && !chatDisabled}
       canStop={canStopRun}
-      notice={refusedSendSessionId === sessionId ? refusedSendNotice(modelSetup) : ""}
+      notice={
+        refusedSendSessionId === sessionId
+          ? refusedSendNotice(modelSetup)
+          : (modelSetup?.modelNotice ?? "")
+      }
       onSubmit={() => submit()}
       onStop={stop}
       onOpenCatalog={onOpenCommandPalette}

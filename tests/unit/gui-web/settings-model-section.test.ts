@@ -51,6 +51,7 @@ const READY_SETUP = {
   requirement: "ready",
   providers: PROVIDERS,
   currentModel: "openai/gpt-5-mini",
+  defaultModel: "openai/gpt-5-mini",
   availableModels: [
     { provider: "openai", id: "gpt-5-mini", label: "openai/gpt-5-mini" },
     { provider: "openai", id: "gpt-4.1-mini", label: "openai/gpt-4.1-mini" },
@@ -214,6 +215,7 @@ describe("Settings model section", () => {
     expect(send).toHaveBeenCalledWith("model.setup.select_model", {
       provider: "openai",
       modelId: "gpt-4.1-mini",
+      saveDefault: true,
     });
   });
 

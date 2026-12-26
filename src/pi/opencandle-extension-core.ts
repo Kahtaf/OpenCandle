@@ -110,6 +110,8 @@ export interface OpenCandleExtensionOptions {
   cancellation?: SessionCancellationState;
   /** Why the user may not switch to this saved chat; undefined allows it. */
   sessionSwitchRefusal?: (sessionFile: string) => string | undefined;
+  /** What to tell the user when this chat could not start on the model they chose. */
+  getModelNotice?: () => string | undefined;
 }
 
 interface OriginalInputMarkerContext {
@@ -341,6 +343,10 @@ export default function openCandleExtension(
     if (result === "shutdown") {
       return;
     }
+
+    // Pi shows its own fallback warning only at startup, not after /new or /resume.
+    const modelNotice = options?.getModelNotice?.();
+    if (modelNotice) ctx.ui.notify(`${modelNotice} Change it with /model.`, "warning");
 
     // One-shot welcome on the very first session (gated on welcomeShownAt).
     // Uses `pi.sendMessage` with `display: true` so the welcome lands in the

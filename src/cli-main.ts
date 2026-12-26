@@ -10,7 +10,6 @@ import {
   getAgentDir,
   InteractiveMode,
   initTheme,
-  ModelRegistry,
   ModelRuntime,
   SessionManager,
   SettingsManager,
@@ -190,8 +189,6 @@ async function main(): Promise<void> {
     authPath: resolve(agentDir, "auth.json"),
     modelsPath: resolve(agentDir, "models.json"),
   });
-  const modelRegistry = new ModelRegistry(modelRuntime);
-  const shouldSuppressFallbackMessage = modelRegistry.getAvailable().length === 0;
 
   initTheme(settingsManager.getTheme(), true);
 
@@ -277,11 +274,9 @@ async function main(): Promise<void> {
       { cwd, agentDir, sessionManager },
     );
     sessionLock.sync();
-    const interactiveMode = new InteractiveMode(runtime, {
-      modelFallbackMessage: shouldSuppressFallbackMessage
-        ? undefined
-        : runtime.modelFallbackMessage,
-    });
+    // A missing model is reported by the OpenCandle extension in every chat,
+    // so Pi's startup-only `modelFallbackMessage` is not passed on.
+    const interactiveMode = new InteractiveMode(runtime);
     await interactiveMode.run();
   } finally {
     clearInterval(writerLockHeartbeat);
