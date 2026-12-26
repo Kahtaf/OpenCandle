@@ -13,11 +13,11 @@ const API_KEY_AS_PHRASE =
 
 /**
  * `name=value` / `name: value` assignments whose name marks a credential
- * (`api_key`, `client_secret`, `password`, ...). `redactSensitiveOutput` covers
- * session/token/cookie names only.
+ * (`api_key`, `client_secret`, `password`, ...), bare or as a quoted key in a
+ * JSON error body. `redactSensitiveOutput` covers unquoted token names only.
  */
 const CREDENTIAL_ASSIGNMENT =
-  /\b([a-z0-9_-]*(?:api[_-]?key|secret|passw(?:or)?d)[a-z0-9_-]*)(\s*[:=]\s*)[^;\s,)]+/gi;
+  /\b([a-z0-9_-]*(?:api[_-]?key|secret|passw(?:or)?d|token\b)[a-z0-9_-]*)((?:\\*["'])?\s*[:=]\s*)(?:"[^"]*"|[^;\s,)]+)/gi;
 
 /** Redact one diagnostic string and cap it at `maxChars`. */
 export function redactDiagnosticString(value: string, maxChars: number): string {

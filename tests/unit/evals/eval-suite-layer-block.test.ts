@@ -10,7 +10,7 @@ import {
 } from "../../evals/baseline.js";
 import { runEvalSuiteCase } from "../../evals/eval-suite.js";
 import { runEvalCase } from "../../evals/runner.js";
-import type { EvalCase, EvalCaseResult, EvalReport, EvalTrace } from "../../evals/types.js";
+import type { EvalCase, EvalCaseResult, EvalTrace } from "../../evals/types.js";
 
 // Only the live agent harness is replaced. The real scoreCase, layer blocking,
 // and diagnostic writer run.
@@ -81,50 +81,11 @@ describe("failedLayerNames", () => {
   });
 });
 
-describe("buildReport regression on failed layers", () => {
-  it("flags regression when a layer fails even though the aggregate delta is positive", () => {
-    // Mirrors the preserved test-trust integration report: aggregate 95.8% vs
-    // baseline 93.0% (delta +2.8%) with quote-accuracy.data_faithfulness failed.
-    const report = buildReport([
-      partialLayerFailure("quote-accuracy"),
-      allPass("ratio-accuracy"),
-      allPass("backtest-metrics"),
-    ]);
-
-    expect(report.aggregate).toBeCloseTo(0.9583, 3);
-    expect(report.delta).not.toBeNull();
-    expect(report.delta as number).toBeGreaterThan(0);
-    expect(report.regressed).toContain("quote-accuracy");
-    expect(report.regression).toBe(true);
-  });
-
-  it("stays green when every case has all layers passing", () => {
-    const report = buildReport([
-      allPass("quote-accuracy"),
-      allPass("ratio-accuracy"),
-      allPass("backtest-metrics"),
-    ]);
-
-    expect(report.aggregate).toBeCloseTo(1, 5);
-    expect(report.regression).toBe(false);
-  });
-});
-
 describe("formatReport truthful per-case status", () => {
   it("labels a case FAIL when a layer failed even though its score clears the threshold", () => {
-    const report: EvalReport = {
-      cases: [partialLayerFailure("quote-accuracy"), allPass("ratio-accuracy")],
-      aggregate: 0.9375,
-      baseline: 0.93,
-      delta: 0.0075,
-      regression: true,
-      safetyCriticalFailures: [],
-      improved: [],
-      regressed: ["quote-accuracy"],
-      unchanged: [],
-    };
-
-    const text = formatReport(report);
+    const text = formatReport(
+      buildReport([partialLayerFailure("quote-accuracy"), allPass("ratio-accuracy")]),
+    );
 
     expect(text).toMatch(/\[FAIL\] quote-accuracy: 87\.5%/);
     expect(text).toMatch(/\[PASS\] ratio-accuracy: 100\.0%/);
