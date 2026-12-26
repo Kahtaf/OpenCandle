@@ -48,6 +48,9 @@ export const agentToolsProject: ViteUserConfig = {
   },
 };
 
+/** Paid model calls: registered only when this is "1", which `npm run eval -- cases` sets. */
+export const PAID_EVALS_FLAG = "OPENCANDLE_RUN_PAID_EVALS";
+
 export const evalsProject: ViteUserConfig = {
   test: {
     name: "evals",

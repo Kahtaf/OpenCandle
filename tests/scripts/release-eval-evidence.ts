@@ -28,6 +28,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fingerprintCandidate, validateReleaseEvidence } from "../../scripts/release-evidence.mjs";
+import { PAID_EVALS_FLAG } from "../../vitest.projects.js";
 import {
   competitorSkipMetadataPath,
   parseCompetitorSkipMetadata,
@@ -904,7 +905,7 @@ export function collectRealExpectedCaseIds(context: ExpectedCaseIdContext): Expe
   if (frozenIds.length === 0) throw new Error("the frozen competitive panel is empty");
   return {
     "router-live": routerIds,
-    cases: listVitestCaseIds(context, [
+    cases: listVitestCaseIds({ ...context, env: { ...context.env, [PAID_EVALS_FLAG]: "1" } }, [
       "list",
       "--project",
       "evals",
