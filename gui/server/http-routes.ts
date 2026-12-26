@@ -105,6 +105,7 @@ interface GuiHttpRouteOptions {
   localCoordinatorSecret: string;
   allowRemotePrivateApi: boolean;
   syncCurrentWriterLockScope?: () => void;
+  getAddonProblems?: () => readonly string[];
   getSession: () => AgentSession;
   getSessionManager: () => SessionManager;
   createSessionForManager: (sessionManager: SessionManager) => Promise<{

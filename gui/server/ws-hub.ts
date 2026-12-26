@@ -71,6 +71,8 @@ export interface WsHubOptions {
   modelSetupController: ModelSetupController;
   toolInvokeController: ToolInvokeController;
   sessionActionsController: SessionActionsController;
+  /** Problems found while loading add-ons, for the browser to show once. */
+  getAddonProblems?: () => readonly string[];
   isTrustedRequest?: (req: IncomingMessage) => boolean;
   acceptWebSocketFn?: typeof acceptWebSocket;
 }
@@ -87,6 +89,7 @@ export function createWsHub({
   modelSetupController,
   toolInvokeController,
   sessionActionsController,
+  getAddonProblems = () => [],
   isTrustedRequest = () => true,
   acceptWebSocketFn = acceptWebSocket,
 }: WsHubOptions): WsHub {
@@ -305,6 +308,7 @@ export function createWsHub({
       catalog: buildCatalog(),
       modelSetup: modelSetupController.buildCurrentModelSetupState(),
       askUserPrompts: askUserBridge.getPrompts(),
+      addonProblems: getAddonProblems(),
     });
     client.send({
       type: "state.snapshot",

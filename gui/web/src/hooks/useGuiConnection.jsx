@@ -382,6 +382,7 @@ export function useGuiConnection() {
   const [modelSetup, setModelSetup] = useState(transport.initialModelSetup || EMPTY_MODEL_SETUP);
   // Last seen set of models with keys; a change invalidates per-session models.
   const modelAvailabilityRef = useRef(null);
+  const shownAddonProblemsRef = useRef(new Set());
   const [supportsSessionActions, setSupportsSessionActions] = useState(false);
 
   const setToast = useCallback((message, options = {}) => {
@@ -537,6 +538,12 @@ export function useGuiConnection() {
               setCurrentSessionId(message.sessionId);
               setCurrentSessionPersisted(message.sessionPersisted === true);
               setAskUserPrompts(message.askUserPrompts || []);
+              // Boot repeats on every reconnect; an add-on problem is said once.
+              for (const problem of message.addonProblems || []) {
+                if (shownAddonProblemsRef.current.has(problem)) continue;
+                shownAddonProblemsRef.current.add(problem);
+                setToast(problem, { destructive: true });
+              }
               if (trackModelAvailability(modelAvailabilityRef, message.modelSetup)) {
                 setSessionSnapshots((current) => markSessionModelsStale(current));
               }
