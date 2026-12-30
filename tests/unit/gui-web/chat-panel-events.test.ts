@@ -242,25 +242,6 @@ describe("ChatPanel event transcript rendering", () => {
     expect(html).not.toContain('data-slot="home-dashboard"');
   });
 
-  it("does not read per-session research fields while composing home", () => {
-    const accessed = new Set<PropertyKey>();
-    const dashboard = new Proxy(
-      { knownSymbols: [] },
-      {
-        get(target, property, receiver) {
-          accessed.add(property);
-          return Reflect.get(target, property, receiver);
-        },
-      },
-    );
-
-    const html = renderChatPanelHtml({ dashboard });
-
-    expect(html).toContain('data-slot="home-dashboard"');
-    expect(accessed.has("activeAnalyses")).toBe(false);
-    expect(accessed.has("recentResearch")).toBe(false);
-  });
-
   it("renders scoped live thinking text for the active run", () => {
     const html = renderChatPanelHtml({
       runState: "streaming",

@@ -278,8 +278,6 @@ const SAMPLE_DASHBOARD = {
     { symbol: "AAPL", quote: { price: 218.04, changePercent: -0.31 } },
     { symbol: "MSFT", quote: { price: 422.18, changePercent: 0.87 } },
   ],
-  activeAnalyses: [],
-  recentResearch: [],
   dataQuality: { softGaps: [], hardSkips: [] },
 };
 

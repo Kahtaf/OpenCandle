@@ -25,7 +25,6 @@ export function fakeWsHub(overrides: Partial<WsHub> = {}): WsHub {
     broadcastSessionSnapshot: vi.fn(),
     broadcastSessions: vi.fn(),
     buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-    currentChatEvents: () => [],
     subscribeToSessionEvents: () => () => {},
     ...overrides,
   };

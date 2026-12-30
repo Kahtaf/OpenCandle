@@ -126,7 +126,7 @@ describe("GUI WS hub", () => {
 
     hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
     client.messageHandlers[0]?.({
-      type: "preferences.delete",
+      type: "provider.reenable",
       actionId: "model-setup-save-api-key-123",
     });
 

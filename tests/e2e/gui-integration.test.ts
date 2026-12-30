@@ -973,8 +973,6 @@ describe.skipIf(!runGuiIntegration)("GUI browser integration (mocked transports)
                   events: [],
                   state: {
                     watchlist: [],
-                    activeAnalyses: [],
-                    recentResearch: [],
                     dataQuality: { softGaps: [], hardSkips: [] },
                   },
                 },

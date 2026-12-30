@@ -61,42 +61,13 @@ function renderAt(pathname: string, search: Record<string, unknown> = {}) {
   });
 }
 
-function providerSettingsNavigations() {
-  return router.navigate.mock.calls.filter(
-    ([options]) => options?.to === "/settings/$section" && options?.params?.section === "providers",
-  );
-}
-
 function resolvedSearch(options: { search?: (current: Record<string, unknown>) => unknown }) {
   return typeof options.search === "function"
     ? options.search(router.location.search as Record<string, unknown>)
     : options.search;
 }
 
-describe("legacy provider deep links", () => {
-  it("sends ?drawer=providers to the Data providers section with the provider kept", () => {
-    renderAt("/", { drawer: "providers", provider: "alpha_vantage" });
-
-    const [options] = providerSettingsNavigations()[0] ?? [];
-    expect(options).toBeTruthy();
-    expect(options.replace).toBe(true);
-    expect(resolvedSearch(options)).toMatchObject({ drawer: undefined, provider: "alpha_vantage" });
-    // The catalog sheet must not also open on the way through.
-    expect(document.body.querySelector('[data-slot="sheet-content"]')).toBe(null);
-  });
-
-  it("sends a catalog link that names a provider to the same place", () => {
-    renderAt("/", { drawer: "catalog", provider: "alpha_vantage" });
-
-    expect(providerSettingsNavigations()).toHaveLength(1);
-  });
-
-  it("leaves a plain catalog link alone", () => {
-    renderAt("/", { drawer: "catalog" });
-
-    expect(providerSettingsNavigations()).toHaveLength(0);
-  });
-
+describe("provider deep links", () => {
   it("opens the catalog from Ctrl+K without the provider a settings link left behind", () => {
     renderAt("/settings/providers", { provider: "alpha_vantage" });
     act(() => {

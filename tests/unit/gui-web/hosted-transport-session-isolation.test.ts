@@ -56,8 +56,6 @@ function bootstrapFor(sessionId: string, answer: string) {
       ],
       state: {
         watchlist: [],
-        activeAnalyses: [],
-        recentResearch: [],
         dataQuality: { softGaps: [], hardSkips: [] },
       },
     },

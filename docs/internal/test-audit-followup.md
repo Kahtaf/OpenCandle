@@ -52,10 +52,10 @@ asserted. The file is labeled `GUI route authorization HTTP integration` and
 carries a header comment stating it is HTTP integration despite living under
 `tests/unit/`, per the test-trust boundary policy.
 
-The 13 routes covered by the matrix:
+The 12 routes covered by the matrix:
 
 `GET /api/bootstrap`, `POST /api/session/new`, `GET /api/sessions`,
-`GET /api/session/events`, `POST /api/model-setup/refresh`,
+`POST /api/model-setup/refresh`,
 `POST /api/model-setup/api-key`, `POST /api/model-setup/model`,
 `POST /api/provider-setup/api-key`, `GET /api/doctor`,
 `GET /api/market-state/indices`, `GET /api/market-state/sparkline`,

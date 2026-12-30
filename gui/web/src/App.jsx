@@ -33,8 +33,7 @@ const CatalogOverlay = lazy(() =>
   loadCatalogOverlay().then((module) => ({ default: module.CatalogOverlay })),
 );
 
-// The catalog is a run surface: workflows and tools. `providers` stays an
-// accepted drawer value so old links resolve, but it now redirects to Settings.
+// The catalog is a run surface: workflows and tools.
 const CATALOG_DRAWERS = new Set(["catalog", "tools", "workflows"]);
 
 export function AppShell() {
@@ -262,7 +261,7 @@ export function AppShell() {
   }, [navigate]);
 
   const openProviderSettings = useCallback(
-    (providerId, options = {}) => {
+    (providerId) => {
       void navigate({
         to: "/settings/$section",
         params: { section: "providers" },
@@ -271,7 +270,6 @@ export function AppShell() {
           drawer: undefined,
           provider: providerId || undefined,
         }),
-        ...options,
       });
     },
     [navigate],
@@ -283,8 +281,8 @@ export function AppShell() {
     });
   }, [navigate]);
 
-  // Clears a leftover provider too: the catalog drawer plus a provider is an
-  // old link form that redirects to Settings.
+  // Clears the provider a settings link left behind, so a tool or workflow
+  // picked here does not carry it into the next page's URL.
   const openCatalog = useCallback(() => {
     loadCatalogOverlay();
     void navigate({
@@ -317,17 +315,6 @@ export function AppShell() {
   useEffect(() => {
     if (staleSessionModelId) void gui.loadSession(staleSessionModelId);
   }, [gui.loadSession, staleSessionModelId]);
-
-  // Data providers left the catalog for Settings. Links written against the old
-  // drawer grammar, including the catalog links that named a provider, land on
-  // the provider row itself instead of a sheet that no longer has that tab.
-  useEffect(() => {
-    const providerId = search?.provider;
-    const wantsProviders =
-      activeDrawer === "providers" || (activeDrawer === "catalog" && Boolean(providerId));
-    if (!wantsProviders) return;
-    openProviderSettings(providerId, { replace: true });
-  }, [activeDrawer, search?.provider, openProviderSettings]);
 
   // Diagnostics now lives inside Settings. The old path keeps working and
   // rewrites itself to the canonical one, so a bookmark lands on the same

@@ -229,16 +229,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       return;
     }
 
-    if (url.pathname === "/api/session/events" && req.method === "GET") {
-      if (!allowTrustedGuiRequest(req, res, "Session API", options)) return;
-      writeJson(res, {
-        sessionId: options.getSessionManager().getSessionId(),
-        role: options.role,
-        events: options.wsHub.currentChatEvents(),
-      });
-      return;
-    }
-
     if (url.pathname === "/api/model-setup/refresh" && req.method === "POST") {
       if (!allowTrustedGuiRequest(req, res, "Model setup API", options)) return;
       await handleTrustedGuiMutation(req, res, options, async () => {
@@ -1520,9 +1510,9 @@ function refusedSavedStateChange(res: ServerResponse, options: GuiHttpRouteOptio
 }
 
 /**
- * Socket-unavailable fallback for the preference deletes. It mirrors the WS
- * commands: writer-only, and it answers with the refreshed list rather than a
- * bootstrap payload, so the caller renders the result of its own mutation.
+ * Preference deletes: writer-only. It answers with the refreshed list rather
+ * than a bootstrap payload, so the caller renders the result of its own
+ * mutation, and broadcasts it because another open window may show the list.
  */
 async function handleTrustedPreferencesMutation(
   req: IncomingMessage,

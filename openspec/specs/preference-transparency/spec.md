@@ -1,7 +1,7 @@
 # preference-transparency Specification
 
 ## Purpose
-Give users visibility into and control over what OpenCandle has quietly learned or saved about them, so every stored preference and tool default can be listed with its value, source, and timestamps, and deleted so it stops entering agent prompt context, with identical behavior on the WebSocket, HTTP, and hosted transports.
+Give users visibility into and control over what OpenCandle has quietly learned or saved about them, so every stored preference and tool default can be listed with its value, source, and timestamps, and deleted so it stops entering agent prompt context, with identical behavior on the local HTTP and hosted transports.
 ## Requirements
 ### Requirement: Persisted preferences are visible
 
@@ -45,12 +45,13 @@ Each listed preference row and tool-default row SHALL offer a delete action with
 
 ### Requirement: Preference commands exist on both transports
 
-The runtime SHALL expose list and delete commands for `user_preferences` and `tool_defaults` on the local GUI path (WS command with trusted-session HTTP fallback) and on the hosted runtime path (browser runtime host command), following the established command naming, writer/follower, and error-shape conventions. Follower tabs SHALL see the list read-only, with deletes forwarded or disabled per the surface's existing coordination rules.
+The runtime SHALL expose list and delete commands for `user_preferences` and `tool_defaults` on the local GUI path (trusted-session HTTP routes) and on the hosted runtime path (browser runtime host command), following the established command naming, writer/follower, and error-shape conventions. Follower tabs SHALL see the list read-only, with deletes forwarded or disabled per the surface's existing coordination rules.
 
 #### Scenario: Local transport round trip
 
 - **WHEN** the local GUI requests the preference list and then deletes a row
-- **THEN** both operations complete over the WS command path, and the HTTP fallback path serves the same operations when the socket is unavailable
+- **THEN** both operations complete over the trusted-session HTTP routes
+- **AND** a delete sends the refreshed list to every other open window
 
 #### Scenario: Hosted transport round trip
 
