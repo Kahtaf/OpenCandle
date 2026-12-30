@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: test-review-harness [--fixture malicious|benign|gui-route-unguarded|gui-route-guarded] [--engine codex|claude|droid|copilot]...
+Usage: test-review-harness [--fixture malicious|benign|gui-route-unguarded|gui-route-guarded] [--engine codex|claude]...
 
 Creates a temporary git repo with a calibration patch, then verifies each
 selected engine through autoreview:
