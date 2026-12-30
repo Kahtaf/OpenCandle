@@ -65,11 +65,12 @@ if (modelE2e && !apiKey) {
   process.exit(1);
 }
 
-// These are the model/data credential env names this repo's providers use. The
-// scrub below is defense-in-depth for the static preview server only: it is a
-// best-effort allowlist, not an exhaustive one, and the authoritative
-// guarantee that the default lane consumes no credential is the `live` gate on
-// every credential read above. Never print a value from this list.
+// These are the model/data credential env names this repo's providers use;
+// redact() removes their values from failure output. The env scrub below is
+// defense-in-depth for the static preview server only: it is a best-effort
+// allowlist, not an exhaustive one, and the authoritative guarantee that the
+// default lane consumes no credential is the `live` gate on every credential
+// read above. Never print a value from this list.
 const CREDENTIAL_ENV_NAMES = [
   "OPENAI_API_KEY",
   "GEMINI_API_KEY",
@@ -1244,20 +1245,9 @@ function assert(condition, label) {
 }
 
 function redact(value) {
-  const secrets = [
-    process.env.OPENAI_API_KEY,
-    process.env.GEMINI_API_KEY,
-    process.env.GOOGLE_API_KEY,
-    process.env.ANTHROPIC_API_KEY,
-    process.env.ALPHA_VANTAGE_API_KEY,
-    process.env.FRED_API_KEY,
-    process.env.FINNHUB_API_KEY,
-    process.env.BRAVE_API_KEY,
-    process.env.EXA_API_KEY,
-    process.env.LSE_API_KEY,
-  ]
-    .map((secret) => String(secret || "").trim())
-    .filter(Boolean);
+  const secrets = CREDENTIAL_ENV_NAMES.map((name) => String(process.env[name] || "").trim()).filter(
+    Boolean,
+  );
   return secrets.reduce(
     (redacted, secret) => redacted.split(secret).join("[redacted]"),
     String(value),
