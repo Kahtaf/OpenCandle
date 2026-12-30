@@ -189,13 +189,12 @@ The session sidebar SHALL carry one header row: the OpenCandle wordmark, which o
 
 ### Requirement: Catalog keeps run surfaces only
 
-The ⌘K catalog SHALL present Workflows and Tools tabs only. The Providers tab SHALL be removed, and existing provider deep links (`?drawer=providers`, `?drawer=catalog` with a `provider` param, and Diagnostics "Connect" actions) SHALL navigate to Settings → Data providers with the matching provider row focused or expanded.
+The ⌘K catalog SHALL present Workflows and Tools tabs only. The Providers tab SHALL be removed, and Diagnostics "Connect" actions SHALL navigate to Settings → Data providers with the matching provider row focused or expanded.
 
-#### Scenario: Provider deep link redirects
+#### Scenario: Catalog has no provider tab
 
-- **WHEN** the app receives a URL containing `?drawer=providers&provider=alpha_vantage`
-- **THEN** it navigates to `/settings/providers` with the Alpha Vantage row expanded or focused
-- **AND** no provider tab renders inside the catalog sheet
+- **WHEN** the user opens the ⌘K catalog
+- **THEN** it shows the Workflows and Tools tabs and no provider tab
 
 #### Scenario: Diagnostics remediation navigates to Settings
 
