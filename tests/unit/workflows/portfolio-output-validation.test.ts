@@ -15,8 +15,8 @@ function cryptoNote(share: number): string {
   return `Crypto risk: crypto is ${share}% of this portfolio, and its drawdown could not be measured from the fetched data.\n\n`;
 }
 
-/** Evidence captured from completed tool calls, as the workflow runtime sees it. */
-function fetchedEvidence(calls: Array<{ tool: string; args: unknown; details: unknown }>) {
+/** Synthesize-step context with evidence captured from completed tool calls, as the runtime sees it. */
+function synthesizeAfter(calls: Array<{ tool: string; args: unknown; details: unknown }>) {
   const entries = calls.flatMap((call, index) => [
     {
       type: "message",
@@ -41,43 +41,39 @@ function fetchedEvidence(calls: Array<{ tool: string; args: unknown; details: un
       },
     },
   ]);
-  return captureToolEvidence(entries as unknown as SessionEntry[]);
+  return {
+    stepType: "synthesize",
+    currentEvidence: [],
+    priorEvidence: captureToolEvidence(entries as unknown as SessionEntry[]),
+  };
+}
+
+function stockQuote(symbol: string, price: number) {
+  return { tool: "get_stock_quote", args: { symbol }, details: { symbol, price } };
 }
 
 /** Synthesize-step validation context after a mixed stocks and crypto run. */
 function mixedRun(extraCalls: Array<{ tool: string; args: unknown; details: unknown }> = []) {
-  return {
-    stepType: "synthesize",
-    currentEvidence: [],
-    priorEvidence: fetchedEvidence([
-      {
-        tool: "get_stock_quote",
-        args: { symbol: "AAPL" },
-        details: { symbol: "AAPL", price: 200 },
-      },
-      {
-        tool: "get_stock_quote",
-        args: { symbol: "MSFT" },
-        details: { symbol: "MSFT", price: 450 },
-      },
-      {
-        tool: "get_crypto_price",
-        args: { id: "bitcoin" },
-        details: { id: "bitcoin", symbol: "btc", name: "Bitcoin", price: 48_000 },
-      },
-      {
-        tool: "get_crypto_history",
-        args: { id: "bitcoin", days: 365 },
-        details: { bars: [{ date: "2026-12-05", close: 48_000 }], volumeAvailable: false },
-      },
-      {
-        tool: "get_crypto_history",
-        args: { id: "ethereum", days: 365 },
-        details: { bars: [{ date: "2026-12-05", close: 1450 }], volumeAvailable: false },
-      },
-      ...extraCalls,
-    ]),
-  };
+  return synthesizeAfter([
+    stockQuote("AAPL", 200),
+    stockQuote("MSFT", 450),
+    {
+      tool: "get_crypto_price",
+      args: { id: "bitcoin" },
+      details: { id: "bitcoin", symbol: "btc", name: "Bitcoin", price: 48_000 },
+    },
+    {
+      tool: "get_crypto_history",
+      args: { id: "bitcoin", days: 365 },
+      details: { bars: [{ date: "2026-12-05", close: 48_000 }], volumeAvailable: false },
+    },
+    {
+      tool: "get_crypto_history",
+      args: { id: "ethereum", days: 365 },
+      details: { bars: [{ date: "2026-12-05", close: 1450 }], volumeAvailable: false },
+    },
+    ...extraCalls,
+  ]);
 }
 
 describe("validatePortfolioOutput", () => {
@@ -269,25 +265,13 @@ describe("validatePortfolioOutput", () => {
 
   describe("price evidence per holding (#357)", () => {
     /** Stock quotes succeed while CoinGecko is rate limited for every coin call. */
-    const coinGeckoDown = {
-      stepType: "synthesize",
-      currentEvidence: [],
-      priorEvidence: fetchedEvidence([
-        {
-          tool: "get_stock_quote",
-          args: { symbol: "NVDA" },
-          details: { symbol: "NVDA", price: 181.2 },
-        },
-        {
-          tool: "get_stock_quote",
-          args: { symbol: "MSFT" },
-          details: { symbol: "MSFT", price: 452.1 },
-        },
-        { tool: "get_crypto_price", args: { id: "solana" }, details: null },
-        { tool: "get_crypto_history", args: { id: "solana", days: 365 }, details: null },
-        { tool: "search_web", args: { query: "solana price" }, details: { results: [1] } },
-      ]),
-    };
+    const coinGeckoDown = synthesizeAfter([
+      stockQuote("NVDA", 181.2),
+      stockQuote("MSFT", 452.1),
+      { tool: "get_crypto_price", args: { id: "solana" }, details: null },
+      { tool: "get_crypto_history", args: { id: "solana", days: 365 }, details: null },
+      { tool: "search_web", args: { query: "solana price" }, details: { results: [1] } },
+    ]);
     const threePositions = { positionCount: 3, maxSinglePositionPct: 40 };
 
     it("rejects a crypto price that no price tool returned", () => {
@@ -366,25 +350,21 @@ describe("validatePortfolioOutput", () => {
     });
 
     it("accepts a coin priced only by its history when the history names the coin's symbol", () => {
-      const priceDown = {
-        stepType: "synthesize",
-        currentEvidence: [],
-        priorEvidence: fetchedEvidence([
-          { tool: "get_stock_quote", args: { symbol: "AAPL" }, details: { symbol: "AAPL" } },
-          { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { symbol: "MSFT" } },
-          { tool: "get_crypto_price", args: { id: "bitcoin" }, details: null },
-          {
-            tool: "get_crypto_history",
-            args: { id: "bitcoin", symbol: "BTC", days: 365 },
-            details: {
-              id: "bitcoin",
-              symbol: "BTC",
-              bars: [{ date: "2026-12-05", close: 48_000 }],
-              volumeAvailable: false,
-            },
+      const priceDown = synthesizeAfter([
+        { tool: "get_stock_quote", args: { symbol: "AAPL" }, details: { symbol: "AAPL" } },
+        { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { symbol: "MSFT" } },
+        { tool: "get_crypto_price", args: { id: "bitcoin" }, details: null },
+        {
+          tool: "get_crypto_history",
+          args: { id: "bitcoin", symbol: "BTC", days: 365 },
+          details: {
+            id: "bitcoin",
+            symbol: "BTC",
+            bars: [{ date: "2026-12-05", close: 48_000 }],
+            volumeAvailable: false,
           },
-        ]),
-      };
+        },
+      ]);
       expect(
         validatePortfolioOutput(
           `${cryptoNote(30)}| Symbol | Allocation | Amount | Price | Est. shares |
@@ -399,15 +379,11 @@ describe("validatePortfolioOutput", () => {
     });
 
     it("matches a share class written with a dot to the quote fetched with a dash", () => {
-      const run = {
-        stepType: "synthesize",
-        currentEvidence: [],
-        priorEvidence: fetchedEvidence([
-          { tool: "get_stock_quote", args: { symbol: "AAPL" }, details: { symbol: "AAPL" } },
-          { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { symbol: "MSFT" } },
-          { tool: "get_stock_quote", args: { symbol: "BRK-B" }, details: { symbol: "BRK-B" } },
-        ]),
-      };
+      const run = synthesizeAfter([
+        { tool: "get_stock_quote", args: { symbol: "AAPL" }, details: { symbol: "AAPL" } },
+        { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { symbol: "MSFT" } },
+        { tool: "get_stock_quote", args: { symbol: "BRK-B" }, details: { symbol: "BRK-B" } },
+      ]);
       expect(
         validatePortfolioOutput(
           `| Symbol | Allocation | Price | Est. shares |
@@ -498,17 +474,13 @@ describe("validatePortfolioOutput", () => {
 
     /** Synthesize-step context after quotes that reported each holding's asset mix. */
     function quotedRun(mixes: Record<string, object | undefined>) {
-      return {
-        stepType: "synthesize",
-        currentEvidence: [],
-        priorEvidence: fetchedEvidence(
-          Object.entries(mixes).map(([symbol, assetMix]) => ({
-            tool: "get_stock_quote",
-            args: { symbol },
-            details: { symbol, price: 100, ...(assetMix ? { assetMix } : {}) },
-          })),
-        ),
-      };
+      return synthesizeAfter(
+        Object.entries(mixes).map(([symbol, assetMix]) => ({
+          tool: "get_stock_quote",
+          args: { symbol },
+          details: { symbol, price: 100, ...(assetMix ? { assetMix } : {}) },
+        })),
+      );
     }
 
     const issueRun = quotedRun({
@@ -795,32 +767,24 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
     },
   });
   function fundsAndCoinsRun() {
-    return {
-      stepType: "synthesize",
-      currentEvidence: [],
-      priorEvidence: fetchedEvidence([
-        {
-          tool: "get_stock_quote",
-          args: { symbol: "VOO" },
-          details: { symbol: "VOO", price: 600 },
-        },
-        { tool: "get_stock_quote", args: { symbol: "BND" }, details: { symbol: "BND", price: 70 } },
-        {
-          tool: "get_crypto_price",
-          args: { id: "bitcoin", symbol: "BTC" },
-          details: { id: "bitcoin", symbol: "btc", price: 48_000 },
-        },
-        {
-          tool: "get_crypto_price",
-          args: { id: "ethereum", symbol: "ETH" },
-          details: { id: "ethereum", symbol: "eth", price: 1_450 },
-        },
-        fundRisk("VOO", 0.182, 0.19),
-        fundRisk("BND", 0.061, 0.08),
-        coinHistory("bitcoin", "BTC", 31.4),
-        coinHistory("ethereum", "ETH", 52.75),
-      ]),
-    };
+    return synthesizeAfter([
+      stockQuote("VOO", 600),
+      stockQuote("BND", 70),
+      {
+        tool: "get_crypto_price",
+        args: { id: "bitcoin", symbol: "BTC" },
+        details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+      },
+      {
+        tool: "get_crypto_price",
+        args: { id: "ethereum", symbol: "ETH" },
+        details: { id: "ethereum", symbol: "eth", price: 1_450 },
+      },
+      fundRisk("VOO", 0.182, 0.19),
+      fundRisk("BND", 0.061, 0.08),
+      coinHistory("bitcoin", "BTC", 31.4),
+      coinHistory("ethereum", "ETH", 52.75),
+    ]);
   }
   const table = `| Symbol | Allocation % |
 | --- | ---: |
@@ -967,23 +931,15 @@ describe("crypto risk disclosure and portfolio risk figures (#375)", () => {
   });
 
   function oneCoinRun(riskSymbol: string) {
-    return {
-      stepType: "synthesize",
-      currentEvidence: [],
-      priorEvidence: fetchedEvidence([
-        {
-          tool: "get_stock_quote",
-          args: { symbol: "VOO" },
-          details: { symbol: "VOO", price: 600 },
-        },
-        {
-          tool: "get_crypto_price",
-          args: { id: "bitcoin", symbol: "BTC" },
-          details: { id: "bitcoin", symbol: "btc", price: 48_000 },
-        },
-        fundRisk(riskSymbol, 0.55, 0.6),
-      ]),
-    };
+    return synthesizeAfter([
+      stockQuote("VOO", 600),
+      {
+        tool: "get_crypto_price",
+        args: { id: "bitcoin", symbol: "BTC" },
+        details: { id: "bitcoin", symbol: "btc", price: 48_000 },
+      },
+      fundRisk(riskSymbol, 0.55, 0.6),
+    ]);
   }
   const oneCoinTable = `| Symbol | Allocation % |
 | --- | ---: |
@@ -1067,10 +1023,8 @@ describe("risk the final table leaves unchecked or misstates", () => {
     args: { symbol, period: "5y" },
     details: { symbol, annualizedVolatility: volatility, maxDrawdown: drawdown },
   });
-  const run = (extra: Array<{ tool: string; args: unknown; details: unknown }> = []) => ({
-    stepType: "synthesize",
-    currentEvidence: [],
-    priorEvidence: fetchedEvidence([
+  const run = (extra: Array<{ tool: string; args: unknown; details: unknown }> = []) =>
+    synthesizeAfter([
       ...["VOO", "VWO", "SGOV", "TIP", "GLD"].map((symbol) => ({
         tool: "get_stock_quote",
         args: { symbol },
@@ -1081,8 +1035,7 @@ describe("risk the final table leaves unchecked or misstates", () => {
       risk("SGOV", 0.0114, 0.0068),
       risk("TIP", 0.0631, 0.1433),
       ...extra,
-    ]),
-  });
+    ]);
   const gldRisk = risk("GLD", 0.1961, 0.3489);
   const answer = (summary: string) => `Bottom line: a balanced mix.
 

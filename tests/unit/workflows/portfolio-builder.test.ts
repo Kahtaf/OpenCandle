@@ -1,45 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { PortfolioSlots, SlotResolution } from "../../../src/routing/types.js";
 import { buildPortfolioWorkflowDefinition } from "../../../src/workflows/portfolio-builder.js";
+import { portfolioResolution } from "../../support/routing.js";
 
-function makeResolution(overrides: Partial<PortfolioSlots> = {}): SlotResolution<PortfolioSlots> {
-  const resolved: PortfolioSlots = {
-    budget: 10_000,
-    riskProfile: "balanced",
-    timeHorizon: "1y_plus",
-    assetScope: "diversified_etf_building_blocks",
-    positionCount: 6,
-    maxSinglePositionPct: 20,
-    ...overrides,
-  };
-  return {
-    resolved,
-    sources: {
-      budget: "user",
-      riskProfile: "default",
-      timeHorizon: "default",
-      assetScope: "default",
-      positionCount: "default",
-      maxSinglePositionPct: "default",
-    },
-    defaultsUsed: [
-      "riskProfile",
-      "timeHorizon",
-      "assetScope",
-      "positionCount",
-      "maxSinglePositionPct",
-    ],
-    missingRequired: [],
-  };
-}
-
-function promptAt(index: number, resolution = makeResolution()): string {
+function promptAt(index: number, resolution = portfolioResolution()): string {
   return buildPortfolioWorkflowDefinition(resolution).steps[index]?.prompt ?? "";
 }
 
 describe("buildPortfolioWorkflowDefinition", () => {
   it("carries a requested stock/bond split into every step as a constraint (#374)", () => {
-    const resolution = makeResolution({ stockBondSplit: { stocks: 60, bonds: 40 } });
+    const resolution = portfolioResolution({ stockBondSplit: { stocks: 60, bonds: 40 } });
     resolution.sources.stockBondSplit = "user";
     const [fetch, risk, synthesize] = buildPortfolioWorkflowDefinition(resolution).steps;
 
@@ -51,7 +20,7 @@ describe("buildPortfolioWorkflowDefinition", () => {
   });
 
   it("synthesis keeps the earlier source attribution for named parameters", () => {
-    const def = buildPortfolioWorkflowDefinition(makeResolution());
+    const def = buildPortfolioWorkflowDefinition(portfolioResolution());
     const synthesize = def.steps.find((s) => s.stepType === "synthesize");
     if (!synthesize) throw new Error("Expected synthesize step");
     // The final stage names parameters but must carry the earlier disclosure's
@@ -62,7 +31,11 @@ describe("buildPortfolioWorkflowDefinition", () => {
 
   it("preserves hard portfolio constraints through every workflow step", () => {
     const def = buildPortfolioWorkflowDefinition(
-      makeResolution({ assetScope: "stocks_only", positionCount: 8, maxSinglePositionPct: 15 }),
+      portfolioResolution({
+        assetScope: "stocks_only",
+        positionCount: 8,
+        maxSinglePositionPct: 15,
+      }),
     );
 
     expect(def.steps[0]?.prompt).toContain("exactly 8 individual listed common-stock candidates");
@@ -75,7 +48,7 @@ describe("buildPortfolioWorkflowDefinition", () => {
 
   it("allows an incompatibility explanation when the hard allocation constraints cannot sum to 100%", () => {
     const def = buildPortfolioWorkflowDefinition(
-      makeResolution({ positionCount: 8, maxSinglePositionPct: 10 }),
+      portfolioResolution({ positionCount: 8, maxSinglePositionPct: 10 }),
     );
 
     expect(def.steps[2]?.prompt).toContain("mathematically incompatible");
@@ -84,7 +57,7 @@ describe("buildPortfolioWorkflowDefinition", () => {
 
   it("keeps crypto positions out of stock-only risk and correlation tools", () => {
     const def = buildPortfolioWorkflowDefinition(
-      makeResolution({ assetScope: "stocks_and_crypto" }),
+      portfolioResolution({ assetScope: "stocks_and_crypto" }),
     );
     const riskReview = def.steps.find((step) => step.stepType === "risk_review");
 
@@ -94,7 +67,9 @@ describe("buildPortfolioWorkflowDefinition", () => {
   });
 
   it("reviews fund risk with analyze_risk and coin risk with crypto history (#375)", () => {
-    const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope: "etfs_and_crypto" }));
+    const def = buildPortfolioWorkflowDefinition(
+      portfolioResolution({ assetScope: "etfs_and_crypto" }),
+    );
     const riskReview = def.steps.find((step) => step.stepType === "risk_review");
 
     expect(riskReview?.prompt).toMatch(/fund candidate[^.]*analyze_risk/);
@@ -106,7 +81,7 @@ describe("buildPortfolioWorkflowDefinition", () => {
   it.each(["etfs_and_crypto", "stocks_and_crypto", "crypto_only"])(
     "asks the %s synthesis for a crypto risk disclosure above the table (#375)",
     (assetScope) => {
-      const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope }));
+      const def = buildPortfolioWorkflowDefinition(portfolioResolution({ assetScope }));
       const synthesize = def.steps.find((step) => step.stepType === "synthesize");
 
       expect(synthesize?.prompt).toMatch(
@@ -118,7 +93,7 @@ describe("buildPortfolioWorkflowDefinition", () => {
   it.each(["stocks_and_etfs", "diversified_etf_building_blocks", "stocks_only"])(
     "asks the %s synthesis for no crypto disclosure",
     (assetScope) => {
-      const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope }));
+      const def = buildPortfolioWorkflowDefinition(portfolioResolution({ assetScope }));
       const synthesize = def.steps.find((step) => step.stepType === "synthesize");
 
       expect(synthesize?.prompt).not.toMatch(/crypto share of the portfolio/);
@@ -126,7 +101,7 @@ describe("buildPortfolioWorkflowDefinition", () => {
   );
 
   it("asks the synthesis for risk figures the tools returned, not a portfolio-level estimate (#375)", () => {
-    const def = buildPortfolioWorkflowDefinition(makeResolution());
+    const def = buildPortfolioWorkflowDefinition(portfolioResolution());
     const synthesize = def.steps.find((step) => step.stepType === "synthesize");
 
     expect(synthesize?.prompt).toMatch(
@@ -135,7 +110,9 @@ describe("buildPortfolioWorkflowDefinition", () => {
   });
 
   it("keeps a crypto-only portfolio on crypto tools through candidate and risk steps", () => {
-    const def = buildPortfolioWorkflowDefinition(makeResolution({ assetScope: "crypto_only" }));
+    const def = buildPortfolioWorkflowDefinition(
+      portfolioResolution({ assetScope: "crypto_only" }),
+    );
     const fetchCandidates = def.steps.find((step) => step.stepType === "fetch_candidates");
     const riskReview = def.steps.find((step) => step.stepType === "risk_review");
 
@@ -148,7 +125,7 @@ describe("buildPortfolioWorkflowDefinition", () => {
 
   describe("risk review lookback window", () => {
     it("maps a long investment horizon to a supported lookback for the risk tools", () => {
-      const prompt = promptAt(1, makeResolution({ timeHorizon: "10y" }));
+      const prompt = promptAt(1, portfolioResolution({ timeHorizon: "10y" }));
       expect(prompt).toContain(
         "Use a 5y lookback window for analyze_risk and analyze_correlation (investment horizon: 10y).",
       );
@@ -162,7 +139,7 @@ describe("buildPortfolioWorkflowDefinition", () => {
     it("states the lookback in the stock and crypto risk review too", () => {
       const prompt = promptAt(
         1,
-        makeResolution({ assetScope: "stocks_and_crypto", timeHorizon: "18mo" }),
+        portfolioResolution({ assetScope: "stocks_and_crypto", timeHorizon: "18mo" }),
       );
       expect(prompt).toContain(
         "Use a 2y lookback window for analyze_risk and analyze_correlation (investment horizon: 18mo).",
@@ -170,13 +147,13 @@ describe("buildPortfolioWorkflowDefinition", () => {
     });
 
     it("keeps the investment horizon available for synthesis", () => {
-      const prompt = promptAt(2, makeResolution({ timeHorizon: "10y" }));
+      const prompt = promptAt(2, portfolioResolution({ timeHorizon: "10y" }));
       expect(prompt).toContain("time horizon (10y)");
       expect(prompt).toContain("for the 10y horizon");
     });
 
     it("falls back to naming the supported windows when the horizon is unmappable", () => {
-      const prompt = promptAt(1, makeResolution({ timeHorizon: "flexible" }));
+      const prompt = promptAt(1, portfolioResolution({ timeHorizon: "flexible" }));
       expect(prompt).toContain(
         "Use a supported lookback window (6mo, 1y, 2y, or 5y) for analyze_risk and analyze_correlation; do not pass the investment horizon as the period.",
       );

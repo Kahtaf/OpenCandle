@@ -8,6 +8,7 @@ import { truncateTobudget } from "../../../src/prompts/sections.js";
 import { buildPlanningEnvelope } from "../../../src/routing/planning.js";
 import type { RouterOutput } from "../../../src/routing/router-types.js";
 import type { ResolvedTurnContext } from "../../../src/routing/turn-context.js";
+import { planningEnvelope, turnContext } from "../../support/routing.js";
 
 describe("truncateTobudget", () => {
   it("returns content unchanged when within budget", () => {
@@ -29,6 +30,12 @@ describe("truncateTobudget", () => {
     expect(result).not.toMatch(/\bline\d[^\n]/);
   });
 });
+
+function promptFor(resolvedTurnContext: ResolvedTurnContext): string {
+  const builder = new PromptContextBuilder();
+  builder.populateFromOptions({ resolvedTurnContext });
+  return builder.build();
+}
 
 describe("PromptContextBuilder", () => {
   it("always carries the provider-tag data-gap guidance", () => {
@@ -103,76 +110,29 @@ describe("PromptContextBuilder", () => {
   });
 
   it("hides finance tool catalog when resolved route has no active tools", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        slots: {},
-        missingRequired: [],
-        toolBundles: [],
-        activeToolNames: [],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: [],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
+    const result = promptFor(
+      turnContext([], {
         diagnostics: [{ code: "conceptual_education_no_tools", message: "no tools needed" }],
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+      }),
+    );
     expect(result).toContain("No finance tools are needed for this turn");
     expect(result).not.toContain("compare_companies");
     expect(result).not.toContain("compute_dcf");
   });
 
   it("injects a replacement-active policy card without migrated legacy global clauses", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["ARMH"] },
-        slots: {},
-        missingRequired: [],
+    const result = promptFor(
+      turnContext(["ARMH"], {
         toolBundles: ["core_market"],
         activeToolNames: ["search_ticker"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["ARMH"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "ticker_disambiguation",
+        planning: planningEnvelope("ticker_disambiguation", {
           commitmentMode: "framework",
-          policyCardId: "ticker_disambiguation",
           evidencePlanId: "ticker_disambiguation",
-          answerContractId: "ticker_disambiguation",
           structuredCheckIds: ["required_evidence_present"],
           capabilityGapIds: ["earnings_event_risk"],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Ticker Disambiguation Policy");
     expect(result).toContain("distinguish the current primary ticker from a legacy ticker");
     expect(result).toContain("risk-first trim/hedge/hold framework that stays conditional");
@@ -181,45 +141,17 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the options strategy policy without deleting workflow dispatch context", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
+    const result = promptFor(
+      turnContext(["SPY"], {
         routeKind: "workflow_dispatch",
         workflow: "options_screener",
-        entities: { symbols: ["SPY"] },
-        slots: {},
-        missingRequired: [],
         toolBundles: ["core_market", "options", "sentiment"],
         activeToolNames: ["get_stock_quote", "get_option_chain"],
-        memoryQueryPlan: {
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["SPY"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "workflow_dispatch",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "options_strategy",
-          commitmentMode: "decision",
-          policyCardId: "options_strategy",
-          evidencePlanId: "placeholder_options_strategy",
-          answerContractId: "options_strategy",
+        planning: planningEnvelope("options_strategy", {
           structuredCheckIds: ["required_evidence_present", "freshness_disclosed"],
-          capabilityGapIds: [],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Workflow Dispatch Context");
     expect(result).toContain("Options Strategy Policy");
     expect(result).toContain("option-chain underlying");
@@ -253,33 +185,14 @@ describe("PromptContextBuilder", () => {
       fallbackOutput,
     );
 
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["AAPL"] },
-        slots: {},
-        missingRequired: [],
+    expect(planning.policyCardId).toBe("options_strategy");
+    const renderedPrompt = promptFor(
+      turnContext(["AAPL"], {
         toolBundles: ["core_market", "options"],
         activeToolNames: ["get_stock_quote", "get_option_chain"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["AAPL"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
         planning,
-      } satisfies ResolvedTurnContext,
-    });
-
-    expect(planning.policyCardId).toBe("options_strategy");
-    const renderedPrompt = builder.build();
+      }),
+    );
     expect(renderedPrompt).toContain("Options Strategy Policy");
     // The fallback path still injects the real floor contract for covered shares.
     expect(renderedPrompt).toContain("right to sell");
@@ -290,45 +203,17 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the stateful tracking policy without deleting agent-task context", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
+    const result = promptFor(
+      turnContext(["AAPL"], {
         workflow: "watchlist_or_tracking",
-        entities: { symbols: ["AAPL"] },
-        slots: {},
-        missingRequired: [],
         toolBundles: ["core_market", "clarification"],
         activeToolNames: ["manage_watchlist"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "watchlist_or_tracking",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["AAPL"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "stateful_tracking_update",
+        planning: planningEnvelope("stateful_tracking_update", {
           commitmentMode: "update_state",
-          policyCardId: "stateful_tracking_update",
-          evidencePlanId: "placeholder_stateful_tracking_update",
-          answerContractId: "stateful_tracking_update",
           structuredCheckIds: ["commitment_mode_respected"],
-          capabilityGapIds: [],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Route kind: agent_task");
     expect(result).toContain("Tool bundles: core_market, clarification");
     expect(result).toContain("Stateful Tracking Update Policy");
@@ -339,49 +224,20 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the single-asset decision policy", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
+    const result = promptFor(
+      turnContext(["NVDA"], {
         workflow: "single_asset_analysis",
-        entities: { symbols: ["NVDA"] },
-        slots: {},
-        missingRequired: [],
         toolBundles: ["core_market"],
         activeToolNames: ["get_stock_quote", "get_financials", "analyze_risk"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "single_asset_analysis",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["NVDA"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "single_asset_decision",
-          commitmentMode: "decision",
-          policyCardId: "single_asset_decision",
-          evidencePlanId: "placeholder_single_asset_decision",
-          answerContractId: "single_asset_decision",
+        planning: planningEnvelope("single_asset_decision", {
           structuredCheckIds: [
             "required_evidence_present",
             "freshness_disclosed",
             "data_gap_disclosed",
           ],
-          capabilityGapIds: [],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Single Asset Decision Policy");
     expect(result).toContain("quote or tool-output date");
     expect(result).toContain("market-closed");
@@ -393,49 +249,21 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the macro allocation policy", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        slots: {},
-        missingRequired: [],
+    const result = promptFor(
+      turnContext([], {
         toolBundles: ["core_market", "macro", "sentiment"],
         activeToolNames: ["get_economic_data", "get_fear_greed"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: [],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "macro_allocation_review",
-          commitmentMode: "decision",
-          policyCardId: "macro_allocation_review",
+        planning: planningEnvelope("macro_allocation_review", {
           evidencePlanId: "market_status",
-          answerContractId: "macro_allocation_review",
           structuredCheckIds: [
             "required_evidence_present",
             "freshness_disclosed",
             "data_gap_disclosed",
           ],
           capabilityGapIds: ["market_calendar", "forward_rate_probabilities"],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Macro Allocation Review Policy");
     expect(result).not.toContain(
       "For prompts that ask to critically evaluate an existing portfolio or allocation",
@@ -454,49 +282,19 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the portfolio-review policy alongside agent-task context", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        slots: {},
-        missingRequired: [],
+    const result = promptFor(
+      turnContext([], {
         toolBundles: ["core_market", "macro", "sentiment"],
         activeToolNames: ["get_economic_data", "analyze_risk"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: [],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "portfolio_review",
-          commitmentMode: "decision",
-          policyCardId: "portfolio_review",
-          evidencePlanId: "placeholder_portfolio_review",
-          answerContractId: "portfolio_review",
+        planning: planningEnvelope("portfolio_review", {
           structuredCheckIds: [
             "required_evidence_present",
             "data_gap_disclosed",
             "commitment_mode_respected",
           ],
-          capabilityGapIds: [],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Portfolio Review Policy");
     expect(result).toContain("Do not build a new portfolio");
     expect(result).toContain("rebalance");
@@ -507,49 +305,21 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the backtest policy alongside agent-task context", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
+    const result = promptFor(
+      turnContext(["SPY"], {
         workflow: "single_asset_analysis",
-        entities: { symbols: ["SPY"] },
-        slots: {},
-        missingRequired: [],
         toolBundles: ["core_market", "options", "sentiment", "sec", "clarification"],
         activeToolNames: ["backtest_strategy"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "single_asset_analysis",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["SPY"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "backtest_review",
+        planning: planningEnvelope("backtest_review", {
           commitmentMode: "framework",
-          policyCardId: "backtest_review",
-          evidencePlanId: "placeholder_backtest_review",
-          answerContractId: "backtest_review",
           structuredCheckIds: [
             "required_evidence_present",
             "data_gap_disclosed",
             "source_coverage_disclosed",
           ],
-          capabilityGapIds: [],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Route kind: agent_task");
     expect(result).toContain("Backtest Review Policy");
     expect(result).toContain("buy-and-hold return");
@@ -575,138 +345,54 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the current-event policy", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["BA"] },
-        slots: {},
-        missingRequired: [],
+    const result = promptFor(
+      turnContext(["BA"], {
         toolBundles: ["core_market"],
         activeToolNames: ["get_stock_quote", "search_web"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["BA"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "current_event_explanation",
+        planning: planningEnvelope("current_event_explanation", {
           commitmentMode: "framework",
-          policyCardId: "current_event_explanation",
           evidencePlanId: "market_status",
-          answerContractId: "current_event_explanation",
           structuredCheckIds: ["required_evidence_present", "freshness_disclosed"],
           capabilityGapIds: ["market_calendar"],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Current Event Explanation Policy");
     expect(result).toContain("market-status evidence");
   });
 
   it("uses the concept explainer policy", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        slots: {},
-        missingRequired: [],
-        toolBundles: [],
-        activeToolNames: [],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: [],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
+    const result = promptFor(
+      turnContext([], {
         diagnostics: [{ code: "conceptual_education_no_tools", message: "no tools needed" }],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "concept_explainer",
+        planning: planningEnvelope("concept_explainer", {
           commitmentMode: "framework",
-          policyCardId: "concept_explainer",
-          evidencePlanId: "placeholder_concept_explainer",
-          answerContractId: "concept_explainer",
           structuredCheckIds: ["commitment_mode_respected"],
-          capabilityGapIds: [],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Concept Explainer Policy");
     expect(result).toContain("Bottom line");
     expect(result).toContain("Core mental model");
   });
 
   it("uses the sentiment policy without copying it into the fallback playbook", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["GME"] },
-        slots: {},
-        missingRequired: [],
+    const result = promptFor(
+      turnContext(["GME"], {
         toolBundles: ["core_market", "sentiment"],
         activeToolNames: ["get_stock_quote", "get_sentiment_summary"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["GME"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "sentiment_snapshot",
+        planning: planningEnvelope("sentiment_snapshot", {
           commitmentMode: "framework",
-          policyCardId: "sentiment_snapshot",
-          evidencePlanId: "placeholder_sentiment_snapshot",
-          answerContractId: "sentiment_snapshot",
           structuredCheckIds: [
             "required_evidence_present",
             "source_coverage_disclosed",
             "data_gap_disclosed",
           ],
           capabilityGapIds: ["sentiment_sample_depth"],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
           artifactPlaceholderIds: ["artifact_source_coverage_placeholder"],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Sentiment Snapshot Policy");
     expect(result).toContain("source-coverage risk");
     expect(result).toContain("diverges from price action");
@@ -723,45 +409,18 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the filing thesis review policy", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
+    const result = promptFor(
+      turnContext(["COIN"], {
         workflow: "single_asset_analysis",
-        entities: { symbols: ["COIN"] },
-        slots: {},
-        missingRequired: [],
         toolBundles: ["core_market", "sec"],
         activeToolNames: ["get_sec_filings", "search_web"],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "single_asset_analysis",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: ["COIN"],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "filing_thesis_review",
+        planning: planningEnvelope("filing_thesis_review", {
           commitmentMode: "framework",
-          policyCardId: "filing_thesis_review",
-          evidencePlanId: "placeholder_filing_thesis_review",
-          answerContractId: "filing_thesis_review",
           structuredCheckIds: ["required_evidence_present", "data_gap_disclosed"],
-          capabilityGapIds: [],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
           artifactPlaceholderIds: ["artifact_filing_change_placeholder"],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Filing Thesis Review Policy");
     expect(result).toContain("filing metadata");
     expect(result).toContain("filing-section summaries");
@@ -770,45 +429,17 @@ describe("PromptContextBuilder", () => {
   });
 
   it("uses the retail finance tradeoff policy", () => {
-    const builder = new PromptContextBuilder();
-    builder.populateFromOptions({
-      resolvedTurnContext: {
-        priorTurns: [],
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        slots: {},
-        missingRequired: [],
-        toolBundles: [],
-        activeToolNames: [],
-        memoryQueryPlan: {
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          categories: ["investor_profile", "workflow_history"],
-          symbols: [],
-          slotKeys: [],
-        },
-        memoryProvenance: [],
-        promptPlaybook: "agent_task",
-        diagnostics: [],
-        planning: {
-          version: "planning-v1",
-          taskFamily: "retail_finance_tradeoff",
+    const result = promptFor(
+      turnContext([], {
+        planning: planningEnvelope("retail_finance_tradeoff", {
           commitmentMode: "compare_tradeoffs",
-          policyCardId: "retail_finance_tradeoff",
-          evidencePlanId: "placeholder_retail_finance_tradeoff",
           answerContractId: "retail_tradeoff_framework",
           structuredCheckIds: ["data_gap_disclosed", "capability_gap_disclosure"],
           capabilityGapIds: ["brokerage_comparison", "cash_yield_products", "fund_tax_efficiency"],
-          behaviorMode: "replacement_active",
-          workspacePlaceholderIds: [],
           artifactPlaceholderIds: ["artifact_comparison_table_placeholder"],
-          diagnostics: [],
-        },
-      } satisfies ResolvedTurnContext,
-    });
-
-    const result = builder.build();
+        }),
+      }),
+    );
     expect(result).toContain("Retail Finance Tradeoff Policy");
     expect(result).toContain("current yield facts");
     expect(result).toContain("FDIC/SIPC/Treasury");
@@ -819,26 +450,15 @@ describe("PromptContextBuilder", () => {
   });
 
   it("renders clarification playbook from resolved route context", () => {
-    const result = buildRoutePlaybook({
-      priorTurns: [],
-      routeKind: "clarification",
-      workflow: "options_screener",
-      entities: { symbols: [] },
-      slots: {},
-      missingRequired: ["symbol"],
-      toolBundles: ["clarification"],
-      activeToolNames: ["ask_user"],
-      memoryQueryPlan: {
+    const result = buildRoutePlaybook(
+      turnContext([], {
         routeKind: "clarification",
         workflow: "options_screener",
-        categories: ["investor_profile", "workflow_history"],
-        symbols: [],
-        slotKeys: [],
-      },
-      memoryProvenance: [],
-      promptPlaybook: "clarification",
-      diagnostics: [],
-    } satisfies ResolvedTurnContext);
+        missingRequired: ["symbol"],
+        toolBundles: ["clarification"],
+        activeToolNames: ["ask_user"],
+      }),
+    );
 
     expect(result).toContain("Clarification Playbook");
     expect(result).toContain("symbol");
@@ -846,24 +466,18 @@ describe("PromptContextBuilder", () => {
   });
 
   it("renders pass-through playbook without finance tool instructions", () => {
-    const result = buildRoutePlaybook({
-      priorTurns: [],
-      routeKind: "pass_through",
-      entities: { symbols: [] },
-      slots: {},
-      missingRequired: [],
-      toolBundles: [],
-      activeToolNames: [],
-      memoryQueryPlan: {
+    const result = buildRoutePlaybook(
+      turnContext([], {
+        workflow: undefined,
         routeKind: "pass_through",
-        categories: [],
-        symbols: [],
-        slotKeys: [],
-      },
-      memoryProvenance: [],
-      promptPlaybook: "pass_through",
-      diagnostics: [],
-    } satisfies ResolvedTurnContext);
+        memoryQueryPlan: {
+          routeKind: "pass_through",
+          categories: [],
+          symbols: [],
+          slotKeys: [],
+        },
+      }),
+    );
 
     expect(result).toContain("Pass-Through Playbook");
     expect(result).toContain("without invoking finance tools");

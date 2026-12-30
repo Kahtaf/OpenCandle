@@ -33,12 +33,14 @@ function context(
   return { stepType: "fetch_candidates", currentEvidence, priorEvidence };
 }
 
+const candidates = (assetScope: string) =>
+  createPortfolioEvidenceValidation({ step: "fetch_candidates", assetScope });
+const riskReview = (assetScope: string) =>
+  createPortfolioEvidenceValidation({ step: "risk_review", assetScope });
+
 describe("createPortfolioEvidenceValidation", () => {
   it("rejects fetch_candidates when no pricing tool evidence was captured", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "fetch_candidates",
-      assetScope: "diversified_etf_building_blocks",
-    });
+    const validation = candidates("diversified_etf_building_blocks");
 
     const errors = validation.validate("| VOO | 18% | $474.96 |", context([]));
 
@@ -47,10 +49,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("accepts fetch_candidates after a completed stock quote", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "fetch_candidates",
-      assetScope: "diversified_etf_building_blocks",
-    });
+    const validation = candidates("diversified_etf_building_blocks");
 
     const errors = validation.validate(
       "| VOO | 18% | $474.96 |",
@@ -61,10 +60,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("does not treat errored or unavailable tool results as usable market evidence", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "fetch_candidates",
-      assetScope: "diversified_etf_building_blocks",
-    });
+    const validation = candidates("diversified_etf_building_blocks");
 
     const errors = validation.validate(
       "| VOO | 18% | $474.96 |",
@@ -79,10 +75,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("accepts pricing evidence carried over from a prior step", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "fetch_candidates",
-      assetScope: "stocks_only",
-    });
+    const validation = candidates("stocks_only");
 
     const errors = validation.validate(
       "| AAPL | 40% |",
@@ -93,10 +86,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("requires risk or correlation evidence before risk_review can advance", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "diversified_etf_building_blocks",
-    });
+    const validation = riskReview("diversified_etf_building_blocks");
 
     const errors = validation.validate(
       "Volatility is moderate; average correlation is 0.35.",
@@ -108,10 +98,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("accepts completed risk or correlation evidence for risk_review", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "diversified_etf_building_blocks",
-    });
+    const validation = riskReview("diversified_etf_building_blocks");
 
     expect(
       validation.validate("Risk reviewed.", context([toolEvidence("analyze_risk", "ok")])),
@@ -122,10 +109,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("accepts dated crypto history as risk evidence for crypto scopes without requiring correlation", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_and_crypto",
-    });
+    const validation = riskReview("stocks_and_crypto");
 
     const errors = validation.validate(
       "Crypto drawdown reviewed from dated history.",
@@ -136,10 +120,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("requires ETF and coin risk evidence for an ETFs-plus-crypto portfolio (#375)", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "etfs_and_crypto",
-    });
+    const validation = riskReview("etfs_and_crypto");
 
     expect(
       validation.validate(
@@ -156,10 +137,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("does not let crypto history fetched in an earlier step satisfy risk_review for a mixed scope", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_and_crypto",
-    });
+    const validation = riskReview("stocks_and_crypto");
 
     const errors = validation.validate(
       "Crypto drawdown reviewed.",
@@ -173,10 +151,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("accepts a crypto portfolio whose risk_review makes its own history call", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "crypto_only",
-    });
+    const validation = riskReview("crypto_only");
 
     const errors = validation.validate(
       "Crypto drawdown reviewed.",
@@ -190,10 +165,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("does not accept stock risk tools as risk evidence for a crypto-only scope", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "crypto_only",
-    });
+    const validation = riskReview("crypto_only");
 
     const errors = validation.validate(
       "Risk reviewed.",
@@ -205,10 +177,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("accepts crypto history as risk evidence for an unrecognized scope that mentions crypto", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "crypto_heavy_growth",
-    });
+    const validation = riskReview("crypto_heavy_growth");
 
     const errors = validation.validate(
       "Risk reviewed.",
@@ -219,10 +188,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("does not count crypto history as risk evidence for a stock-only scope", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_only",
-    });
+    const validation = riskReview("stocks_only");
 
     const errors = validation.validate(
       "Risk reviewed.",
@@ -233,10 +199,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   describe("risk evidence per asset class in a mixed stock and crypto portfolio", () => {
-    const mixedRisk = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_and_crypto",
-    });
+    const mixedRisk = riskReview("stocks_and_crypto");
     const fetched = [
       toolEvidence("get_stock_quote", "ok", { args: '{"symbol":"NVDA"}' }),
       toolEvidence("get_stock_quote", "ok", { args: '{"symbol":"MSFT"}' }),
@@ -295,10 +258,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   describe("a holding the draft adds after the risk calls", () => {
-    const riskReview = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "diversified_etf_building_blocks",
-    });
+    const review = riskReview("diversified_etf_building_blocks");
     const risk = (symbol: string, outcome: ToolEvidenceOutcome = "ok") =>
       toolEvidence("analyze_risk", outcome, { args: JSON.stringify({ symbol, period: "5y" }) });
     const quote = (symbol: string) =>
@@ -317,14 +277,11 @@ describe("createPortfolioEvidenceValidation", () => {
     it("asks for the risk figures of the replacement and accepts them", () => {
       const step = context([risk("VOO"), risk("GLD"), risk("VNQ"), quote("DBC")], quotes);
 
-      const errors = riskReview.validate(draft, step);
+      const errors = review.validate(draft, step);
       expect(errors).toEqual([expect.stringMatching(/no risk figures for DBC\b/)]);
-      expect(riskReview.repairPrompt(errors, step)).toContain("Call analyze_risk");
+      expect(review.repairPrompt(errors, step)).toContain("Call analyze_risk");
       expect(
-        riskReview.validate(
-          draft,
-          context([...step.currentEvidence, risk("DBC")], step.priorEvidence),
-        ),
+        review.validate(draft, context([...step.currentEvidence, risk("DBC")], step.priorEvidence)),
       ).toEqual([]);
     });
 
@@ -334,23 +291,20 @@ describe("createPortfolioEvidenceValidation", () => {
     ])("discloses the holding when its risk still %s", (_case, extra) => {
       const step = context([risk("VOO"), risk("GLD"), quote("DBC"), ...extra], quotes);
 
-      const gap = riskReview.evidenceGap?.(step, draft);
+      const gap = review.evidenceGap?.(step, draft);
       expect(gap).toMatch(/^Risk check incomplete for DBC:/);
       expect(gap).not.toMatch(/VOO|GLD|VNQ/);
     });
 
     it("counts a correlation as a check of no single holding", () => {
       expect(
-        riskReview.validate(draft, context([toolEvidence("analyze_correlation", "ok")], quotes)),
+        review.validate(draft, context([toolEvidence("analyze_correlation", "ok")], quotes)),
       ).toEqual([expect.stringMatching(/no risk figures for VOO, GLD, DBC\b/)]);
     });
   });
 
   it("fails closed when the validation context is missing", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "fetch_candidates",
-      assetScope: "stocks_only",
-    });
+    const validation = candidates("stocks_only");
 
     expect(validation.validate("| AAPL | 40% |")).toEqual([
       expect.stringMatching(/no usable market price evidence/i),
@@ -358,10 +312,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("fails closed when the risk_review validation context is missing", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_only",
-    });
+    const validation = riskReview("stocks_only");
 
     expect(validation.validate("")).toEqual([
       "risk_review produced no usable risk or correlation evidence from completed tool calls",
@@ -369,10 +320,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("does not let malformed evidence or an unrelated tool authorize advancement", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "fetch_candidates",
-      assetScope: "stocks_only",
-    });
+    const validation = candidates("stocks_only");
 
     const malformed: EvidenceRecord = {
       label: "tool:get_stock_quote",
@@ -387,10 +335,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("builds a corrective tool-fetch repair prompt for a missing pricing evidence failure", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "fetch_candidates",
-      assetScope: "stocks_only",
-    });
+    const validation = candidates("stocks_only");
 
     const prompt = validation.repairPrompt(validation.validate("draft", context([])));
 
@@ -400,10 +345,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("builds a corrective tool-fetch repair prompt for a missing risk evidence failure", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "stocks_and_crypto",
-    });
+    const validation = riskReview("stocks_and_crypto");
 
     const prompt = validation.repairPrompt(validation.validate("draft", context([])));
 
@@ -413,10 +355,7 @@ describe("createPortfolioEvidenceValidation", () => {
   });
 
   it("asks a crypto-only risk repair for crypto history instead of stock risk tools", () => {
-    const validation = createPortfolioEvidenceValidation({
-      step: "risk_review",
-      assetScope: "crypto_only",
-    });
+    const validation = riskReview("crypto_only");
 
     const prompt = validation.repairPrompt(validation.validate("draft", context([])));
 
