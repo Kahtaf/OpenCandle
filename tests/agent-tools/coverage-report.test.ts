@@ -1,9 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   baselineFromSummary,
@@ -15,22 +14,9 @@ import {
   summarizeCoverage,
   surfaceForPath,
 } from "../../scripts/coverage-report.mjs";
+import { tempDir } from "../support/temp-dir.js";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
-
-const tempRoots: string[] = [];
-
-function makeTempRoot(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  tempRoots.push(root);
-  return root;
-}
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
 
 type Counts = { covered: number; total: number; skipped: number; pct: number };
 
@@ -388,7 +374,7 @@ describe("coverage report baseline handling", () => {
   });
 
   it("writes and checks a baseline through the real command line", () => {
-    const root = makeTempRoot("opencandle-coverage-");
+    const root = tempDir("opencandle-coverage-");
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "src", "a.ts"), "export const a = 1;\n");
     writeFileSync(join(root, "src", "b.ts"), "export const b = 2;\n");
@@ -452,7 +438,7 @@ describe("coverage report baseline handling", () => {
   });
 
   it("never evaluates an informational merged report against the node baseline", () => {
-    const root = makeTempRoot("opencandle-coverage-info-");
+    const root = tempDir("opencandle-coverage-info-");
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "src", "a.ts"), "export const a = 1;\n");
     const summaryPath = join(root, "merged-summary.json");

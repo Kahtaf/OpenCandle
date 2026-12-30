@@ -1,25 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { formatFlakeSummary, parseFlakeLaneArgs, runFlakeLane } from "../../scripts/flake-lane.mjs";
+import { tempDir } from "../support/temp-dir.js";
 
 // User contract: the advisory flake lane repeats one gate-policy step N times,
 // sequentially and without retry, and reports an honest pass count plus the
 // first failure's log. A lane that retried, stopped early, or hid failures
 // would let a flake keep forcing reruns on unrelated PRs (#209).
-
-const tempRoots: string[] = [];
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-function tempRoot() {
-  const root = mkdtempSync(join(tmpdir(), "flake-lane-test-"));
-  tempRoots.push(root);
-  return root;
-}
 
 const policy = {
   core: ["test"],
@@ -51,7 +39,7 @@ function readLedger(ledger: string) {
 }
 
 async function lane(mode: string, runs: number) {
-  const root = tempRoot();
+  const root = tempDir();
   const ledger = join(root, "ledger.jsonl");
   const result = await runFlakeLane({
     suite: "test:gui:hosted",

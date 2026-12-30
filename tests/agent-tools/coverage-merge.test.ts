@@ -1,10 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCoverageMap } from "@vitest/istanbul-lib-coverage";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   loadCoverageMap,
@@ -15,21 +14,9 @@ import {
   writeMergedReports,
 } from "../../scripts/coverage-merge.mjs";
 import { summarizeCoverage } from "../../scripts/coverage-report.mjs";
+import { tempDir } from "../support/temp-dir.js";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
-const tempRoots: string[] = [];
-
-function makeRepo(): string {
-  const root = mkdtempSync(join(tmpdir(), "opencandle-merge-"));
-  tempRoots.push(root);
-  return root;
-}
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
 
 function writeSource(root: string, relPath: string, lineCount: number): string {
   const abs = join(root, relPath);
@@ -72,7 +59,7 @@ function lanePaths(root: string) {
 
 // A repo fixture with the two real relay sources plus one root-only source.
 function relayRepo() {
-  const root = makeRepo();
+  const root = tempDir();
   const rootSource = writeSource(root, "src/core.ts", 10);
   const relaySource = writeSource(root, RELAY_SOURCE_FILES[0], 10);
   const workerSource = writeSource(root, RELAY_SOURCE_FILES[1], 10);
@@ -88,7 +75,7 @@ function rootPlaceholders(relaySource: string, workerSource: string) {
 
 describe("coverage-merge inputs", () => {
   it("rejects a missing, corrupt, or empty lane file", () => {
-    const root = makeRepo();
+    const root = tempDir();
     const missing = join(root, "nope.json");
     expect(() => loadCoverageMap(missing)).toThrow(/missing/i);
 
@@ -260,7 +247,7 @@ describe("writeMergedReports", () => {
 });
 
 function webRepo() {
-  const root = makeRepo();
+  const root = tempDir();
   return {
     root,
     core: writeSource(root, "src/core.ts", 10),
@@ -379,7 +366,7 @@ describe("optional browser lane merge", () => {
 
 describe("node hit retention across a browser merge", () => {
   it("flags a positive node statement location that the merged map dropped", () => {
-    const root = makeRepo();
+    const root = tempDir();
     const source = writeSource(root, "src/core.ts", 10);
     const node = createCoverageMap({ [source]: rawCoverage(source, { 1: 3, 2: 0 }) });
     // Tampered merge: the node's line-1 statement location is gone.
@@ -422,7 +409,7 @@ describe("node hit retention across a browser merge", () => {
   });
 
   it("still flags a node hit with an unknown end column that the merge dropped", () => {
-    const root = makeRepo();
+    const root = tempDir();
     const source = writeSource(root, "src/core.ts", 10);
     const nodeCoverage = rawCoverage(source, { 1: 3 });
     (

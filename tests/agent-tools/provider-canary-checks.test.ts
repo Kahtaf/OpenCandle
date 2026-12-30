@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../src/infra/cache.js";
@@ -39,6 +38,7 @@ import {
   runProviderChecks,
   writeStepSummary,
 } from "../e2e/provider-canary-checks.js";
+import { tempDir } from "../support/temp-dir.js";
 
 const NOW = Date.parse("2026-12-10T15:00:00.000Z");
 
@@ -790,16 +790,12 @@ describe("provider canary summary", () => {
   });
 
   it("appends the summary to GITHUB_STEP_SUMMARY only when it is set", () => {
-    const dir = mkdtempSync(join(tmpdir(), "canary-summary-"));
-    try {
-      const path = join(dir, "summary.md");
-      writeFileSync(path, "## earlier step\n");
-      expect(writeStepSummary("| table |", { GITHUB_STEP_SUMMARY: path })).toBe(true);
-      expect(readFileSync(path, "utf-8")).toBe("## earlier step\n| table |\n");
-      expect(writeStepSummary("| table |", {})).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDir("canary-summary-");
+    const path = join(dir, "summary.md");
+    writeFileSync(path, "## earlier step\n");
+    expect(writeStepSummary("| table |", { GITHUB_STEP_SUMMARY: path })).toBe(true);
+    expect(readFileSync(path, "utf-8")).toBe("## earlier step\n| table |\n");
+    expect(writeStepSummary("| table |", {})).toBe(false);
   });
 });
 
