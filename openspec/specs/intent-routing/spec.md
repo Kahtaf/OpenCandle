@@ -224,12 +224,12 @@ The v2 → v3 schema migration SHALL be additive (`ALTER TABLE workflow_runs ADD
 
 ### Requirement: Resolved Turn Context Carries Planning Identifiers
 
-The resolved turn context SHALL carry planning identifiers for planning version, task family, commitment mode, policy card, evidence plan, answer contract, structured checks, workspace placeholders, and capability gaps while preserving the existing route kind, workflow, entity, slot, tool-bundle, memory, and diagnostics fields.
+The resolved turn context SHALL carry planning identifiers for planning version, task family, commitment mode, policy card, evidence plan, answer contract, structured checks, and capability gaps while preserving the existing route kind, workflow, entity, slot, tool-bundle, memory, and diagnostics fields.
 
 #### Scenario: Planning identifiers available to prompt assembly
 
 - **WHEN** a routed finance turn reaches prompt assembly
-- **THEN** prompt assembly receives the task family, commitment mode, policy card identifier, evidence plan identifier, answer contract identifier, structured-check identifiers, optional workspace/artifact placeholder identifiers, and capability-gap identifiers through resolved turn context
+- **THEN** prompt assembly receives the task family, commitment mode, policy card identifier, evidence plan identifier, answer contract identifier, structured-check identifiers, and capability-gap identifiers through resolved turn context
 
 #### Scenario: Existing routing behavior is preserved
 
@@ -345,20 +345,10 @@ The system SHALL invoke a single LLM-based router call on every user turn before
 - **WHEN** the user submits a turn through `pi.on("input")`
 - **THEN** exactly one router LLM call is made before the main-agent prompt is assembled
 
-#### Scenario: Unset router mode uses the LLM router
+#### Scenario: A leftover router-mode setting is ignored
 
-- **WHEN** `OPENCANDLE_ROUTER_MODE` is unset
-- **THEN** OpenCandle routes input through the LLM router
-
-#### Scenario: Explicit llm mode uses the LLM router
-
-- **WHEN** `OPENCANDLE_ROUTER_MODE=llm` is set
-- **THEN** OpenCandle routes input through the LLM router
-
-#### Scenario: Rules mode is rejected with migration guidance
-
-- **WHEN** `OPENCANDLE_ROUTER_MODE=rules` is set
-- **THEN** config loading fails fast with an error explaining that the rules router was removed and the variable should be unset
+- **WHEN** `OPENCANDLE_ROUTER_MODE` is set to any value, including the removed `rules`
+- **THEN** config loading succeeds and OpenCandle routes input through the LLM router
 
 #### Scenario: Router output is structured and validated
 

@@ -85,7 +85,6 @@ describe("opencandle extension", () => {
     // Every test gets a fresh, empty OpenCandle home so the suite never reads
     // or writes the developer's real ~/.opencandle state.
     tempHome();
-    vi.stubEnv("OPENCANDLE_ROUTER_MODE", "");
     resetConfigCache();
     vi.useFakeTimers();
   });
@@ -887,17 +886,12 @@ describe("opencandle extension", () => {
     expect(calls).toContain(comprehensiveAnalysisPrompts("AAPL")[1]);
   });
 
-  describe("llm router mode dispatch signal", () => {
-    // Regression guard: in llm mode, when the router dispatches a workflow,
+  describe("router dispatch signal", () => {
+    // Regression guard: when the router dispatches a workflow,
     // the input handler MUST transform the current prompt into the first
     // workflow prompt so Pi does not also forward the original user turn.
     // Fallback turns, by contrast, MUST return undefined so the main agent
     // runs on the user turn under the router-supplied fallback context.
-
-    beforeEach(() => {
-      vi.stubEnv("OPENCANDLE_ROUTER_MODE", "llm");
-      resetConfigCache();
-    });
 
     const fallbackOutput: RouterOutput = {
       routeKind: "agent_task",

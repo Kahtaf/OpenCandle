@@ -29,7 +29,6 @@ const CONFIG_ENV_KEYS = [
   "FINNHUB_API_KEY",
   "LSE_API_KEY",
   "OPENCANDLE_HOME",
-  "OPENCANDLE_ROUTER_MODE",
   "OPENCANDLE_DEBATE",
 ] as const;
 
@@ -206,23 +205,6 @@ describe("loadConfig", () => {
     });
 
     expect(() => loadConfig()).toThrowError(`Invalid OpenCandle config at ${configPath}`);
-  });
-
-  it("loads without complaint when OPENCANDLE_ROUTER_MODE is blank", () => {
-    process.env.OPENCANDLE_ROUTER_MODE = "";
-    expect(() => loadConfig()).not.toThrow();
-  });
-
-  it("fails fast with migration guidance when OPENCANDLE_ROUTER_MODE is set to rules", () => {
-    process.env.OPENCANDLE_ROUTER_MODE = "rules";
-    expect(() => loadConfig()).toThrowError(/OPENCANDLE_ROUTER_MODE="rules" was removed/);
-  });
-
-  it("rejects invalid OPENCANDLE_ROUTER_MODE values", () => {
-    process.env.OPENCANDLE_ROUTER_MODE = "regex";
-    expect(() => loadConfig()).toThrowError(
-      'Invalid OPENCANDLE_ROUTER_MODE="regex". Allowed value: "llm" (default).',
-    );
   });
 
   describe("sentiment config", () => {

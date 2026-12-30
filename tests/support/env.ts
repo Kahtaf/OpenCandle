@@ -67,7 +67,6 @@ export const CREDENTIAL_ENV_NAME =
  * Host settings stripped before an in-process test file runs: `EVAL_TIER` and
  * every `OPENCANDLE_*` variable. That covers the flags that register live or
  * browser cases and the runtime settings that change behavior under test (a
- * stale `OPENCANDLE_ROUTER_MODE` makes `loadConfig` throw; a notification
- * webhook URL could turn a delivery test into a real POST).
+ * notification webhook URL could turn a delivery test into a real POST).
  */
 export const HOST_SETTING_ENV_NAME = /^(EVAL_TIER|OPENCANDLE_.+)$/;

@@ -77,7 +77,6 @@ describe("unit test env isolation", () => {
       "EVAL_TIER",
       "OPENCANDLE_GUI_BROWSER",
       "OPENCANDLE_GUI_RELEASE_SMOKE",
-      "OPENCANDLE_ROUTER_MODE",
       "OPENCANDLE_NOTIFICATION_WEBHOOK_URL",
     ]) {
       expect(name in process.env, name).toBe(false);

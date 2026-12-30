@@ -46,9 +46,8 @@ const DUMMY_KEYS = {
   GOOGLE_APPLICATION_CREDENTIALS: "/dev/null",
   GOOGLE_CLOUD_PROJECT: "dummy",
   GOOGLE_CLOUD_LOCATION: "dummy",
-  // Host OpenCandle behavior settings: a stale router mode makes loadConfig
-  // throw, and a webhook URL could turn a notification test into a real POST.
-  OPENCANDLE_ROUTER_MODE: "rules",
+  // Host OpenCandle behavior setting: a webhook URL could turn a notification
+  // test into a real POST.
   OPENCANDLE_NOTIFICATION_WEBHOOK_URL: "http://127.0.0.1:9/dummy",
 };
 
