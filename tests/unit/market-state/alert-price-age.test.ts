@@ -94,11 +94,16 @@ describe("alert messages state the age of the triggering price", () => {
     cache.clear();
   });
 
+  /** The scanner lists nothing, so the runner falls back to this Yahoo chart. */
   function serveYahoo(chart: ServedChart): void {
-    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(chartAt(chart))));
+    globalThis.fetch = vi.fn(async (input) =>
+      Response.json(
+        String(input).includes("scanner.tradingview.com") ? { symbols: [] } : chartAt(chart),
+      ),
+    );
   }
 
-  function addPriceRule(symbol: string, currency: string, threshold: number, allowDelayed = false) {
+  function addPriceRule(symbol: string, currency: string, threshold: number) {
     addAlert(
       service,
       {
@@ -110,7 +115,7 @@ describe("alert messages state the age of the triggering price", () => {
         provider: "yahoo",
       },
       "price_crosses_above",
-      { ...priceCrossesAbove(threshold), allow_delayed: allowDelayed },
+      priceCrossesAbove(threshold),
     );
   }
 
@@ -187,7 +192,7 @@ describe("alert messages state the age of the triggering price", () => {
   });
 
   it("says a delayed TradingView price has an unknown market time", async () => {
-    addPriceRule("AAPL", "USD", 170, true);
+    addPriceRule("AAPL", "USD", 170);
     const serveTradingView = (close: number) => {
       const response = structuredClone(tradingViewFixture);
       response.symbols[0].f[1] = close;

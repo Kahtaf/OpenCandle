@@ -300,63 +300,26 @@ describe("alert runner", () => {
     });
   });
 
-  it("routes latency-sensitive price rules away from delayed TradingView observations", async () => {
-    addAlert(service, AAPL, "price_crosses_above", {
-      ...priceCrossesAbove(250),
-      allow_delayed: false,
-    });
-
-    const providers = alertProviders({
-      getYahooQuote: vi.fn(async (symbol) => ({
-        symbol,
-        value: 240,
-        sourceProvider: "yahoo",
-        observedAt: "2026-06-01T12:00:00.000Z",
-        providerDataAt: "2026-06-01T12:00:00.000Z",
-        cacheStatus: "live",
-      })),
-    });
-
-    await check("2026-06-01T12:00:00.000Z", providers, {
-      providerBudget: new AlertProviderBudget(),
-    });
-
-    expect(providers.getTradingViewQuotes).not.toHaveBeenCalled();
-    expect(providers.getYahooQuote).toHaveBeenCalledWith("AAPL");
-    expect(service.getAlertRule(1).lastObservedJson).toMatchObject({
-      sourceProvider: "yahoo",
-    });
-  });
-
-  it("does not reuse delayed TradingView observations for same-symbol latency-sensitive rules when Yahoo fails", async () => {
+  it("keeps the TradingView reason when both quote providers are paused", async () => {
     addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
-    addAlert(service, AAPL, "price_crosses_above", {
-      ...priceCrossesAbove(250),
-      allow_delayed: false,
-    });
+    const providerBudget = new AlertProviderBudget({ failureThreshold: 1 });
+    const now = "2026-06-01T12:00:00.000Z";
+    providerBudget.recordFailure("tradingview", "scanner down", now);
+    providerBudget.recordFailure("yahoo", "HTTP 429", now);
+    const providers = alertProviders();
 
-    const providers = alertProviders({
-      getTradingViewQuotes: tradingViewQuotes(() => 260, { dataDelayMs: 15 * 60_000 }),
-      getYahooQuote: vi.fn(async () => {
-        throw new Error("Yahoo unavailable");
-      }),
-    });
+    const result = await check(now, providers, { providerBudget });
 
-    const result = await check("2026-06-01T12:00:00.000Z", providers, {
-      providerBudget: new AlertProviderBudget(),
+    expect(result.unavailable).toBe(1);
+    expect(providers.getTradingViewQuotes).not.toHaveBeenCalled();
+    expect(providers.getYahooQuote).not.toHaveBeenCalled();
+    expect(service.listAlertEvents()[0].message).toMatch(/tradingview.*\(scanner down\)$/);
+    expect(service.listAlertCheckRuns()[0].providerStatusJson).toMatchObject({
+      providerBudget: {
+        tradingview: { state: "open", reason: "scanner down" },
+        yahoo: { state: "open", reason: "HTTP 429" },
+      },
     });
-
-    expect(result).toMatchObject({ checked: 2, triggered: 0, unavailable: 1 });
-    const [delayedRule, freshOnlyRule] = service.listAlertRules();
-    expect(delayedRule.lastObservedJson).toMatchObject({ sourceProvider: "tradingview" });
-    expect(freshOnlyRule.lastObservedJson).toBeNull();
-    expect(service.listAlertEvents()).toEqual([
-      expect.objectContaining({
-        alertRuleId: freshOnlyRule.id,
-        status: "unavailable",
-        message: expect.stringContaining("Yahoo unavailable"),
-      }),
-    ]);
   });
 
   it("records TradingView stale cache as unavailable instead of firing alerts from expired quotes", async () => {
