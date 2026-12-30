@@ -1,5 +1,6 @@
 import type { Locator, Page, Response as PlaywrightResponse } from "playwright-core";
 import { expect } from "vitest";
+import { isRecord } from "../is-record.js";
 import type { GuiJourneyHarness } from "./journey-harness.js";
 
 /** Page actions and session assertions shared by the GUI session journey files. */
@@ -434,8 +435,4 @@ export async function waitForRunCancelReason(
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return false;
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

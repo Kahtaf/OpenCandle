@@ -8,7 +8,7 @@ type OptionChainToolResult = Awaited<ReturnType<typeof optionChainTool.execute>>
 /**
  * Serve a Yahoo options fixture (plus the cookie/crumb handshake) without
  * touching the network. Anything else is rejected so a test cannot silently
- * depend on a live endpoint.
+ * depend on a live endpoint. Pass a function to answer the options request itself.
  */
 export function yahooOptionsFetch(fixture: unknown, fallback?: typeof fetch): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -20,10 +20,7 @@ export function yahooOptionsFetch(fixture: unknown, fallback?: typeof fetch): ty
       return new Response("testCrumb", { status: 200 });
     }
     if (url.startsWith("https://query1.finance.yahoo.com/v7/finance/options/")) {
-      return new Response(JSON.stringify(fixture), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return typeof fixture === "function" ? fixture() : Response.json(fixture);
     }
     if (fallback) return fallback(input, init);
     throw new Error(`Unexpected external URL in option-chain fixture test: ${url}`);
