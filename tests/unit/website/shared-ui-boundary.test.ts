@@ -11,7 +11,7 @@ const forbiddenImportPatterns = [
   "gui/web/src/components/ui/toast",
   "gui/web/src/components/ui/toaster",
   "/api/bootstrap",
-  "/api/session/events",
+  "/api/sessions",
 ];
 
 function walk(dir: string): string[] {

@@ -229,16 +229,6 @@ export function createHttpRequestHandler(options: GuiHttpRouteOptions) {
       return;
     }
 
-    if (url.pathname === "/api/session/events" && req.method === "GET") {
-      if (!allowTrustedGuiRequest(req, res, "Session API", options)) return;
-      writeJson(res, {
-        sessionId: options.getSessionManager().getSessionId(),
-        role: options.role,
-        events: options.wsHub.currentChatEvents(),
-      });
-      return;
-    }
-
     if (url.pathname === "/api/model-setup/refresh" && req.method === "POST") {
       if (!allowTrustedGuiRequest(req, res, "Model setup API", options)) return;
       await handleTrustedGuiMutation(req, res, options, async () => {

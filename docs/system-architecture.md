@@ -114,7 +114,6 @@ Useful local GUI endpoints:
 - `GET /health` returns whether the process is alive plus diagnostic coordination metadata.
 - `GET /api/bootstrap` returns the initial catalog, setup state, sessions, prompts, and current snapshot.
 - `GET /api/sessions` lists saved sessions.
-- `GET /api/session/events` returns the current projected chat events.
 - `POST /api/local-coordinator/chat-run` submits one session-addressed chat run through the local coordinator.
 - `GET /api/instruments/overview` returns cached company profile and key stats for one symbol (backs the symbol pages).
 - `GET /api/instruments/history` returns history bars for a validated range with request coalescing (backs the interactive charts).

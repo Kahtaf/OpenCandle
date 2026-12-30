@@ -54,7 +54,7 @@ describe("GUI HTTP server with failing requests", () => {
   let cwd: string;
   let sessionDir: string;
   const sessionIds = new Map<string, string>();
-  const currentChatEvents = vi.fn();
+  const buildBootstrapPayload = vi.fn(async () => ({ askUserPrompts: [] }));
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
   beforeAll(async () => {
@@ -85,8 +85,7 @@ describe("GUI HTTP server with failing requests", () => {
         throw new Error("not used");
       },
       wsHub: {
-        buildBootstrapPayload: async () => ({ askUserPrompts: [] }),
-        currentChatEvents,
+        buildBootstrapPayload,
       } as unknown as WsHub,
       modelSetupController: {
         buildCurrentModelSetupState: () => ({
@@ -129,11 +128,11 @@ describe("GUI HTTP server with failing requests", () => {
   );
 
   it("answers 500 when a route throws and keeps serving other requests", async () => {
-    currentChatEvents.mockImplementationOnce(() => {
+    buildBootstrapPayload.mockImplementationOnce(() => {
       throw new TypeError("route exploded");
     });
 
-    const failed = await fetch(`${endpoint}/api/session/events`, {
+    const failed = await fetch(`${endpoint}/api/bootstrap`, {
       headers: trustedHeaders,
       signal: AbortSignal.timeout(3_000),
     });

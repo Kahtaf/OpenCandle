@@ -55,7 +55,6 @@ export interface WsHub {
     entries: SessionEntry[];
     events: ChatEvent[];
   };
-  currentChatEvents(entries?: SessionEntry[]): ChatEvent[];
   subscribeToSessionEvents(): () => void;
 }
 
@@ -432,7 +431,7 @@ export function createWsHub({
     return actionId ? { actionId } : null;
   }
 
-  function currentChatEvents(entries = getSessionManager().getEntries()): ChatEvent[] {
+  function currentChatEvents(entries: SessionEntry[]): ChatEvent[] {
     const sessionManager = getSessionManager();
     const session = getSession();
     const sessionId = sessionManager.getSessionId();
@@ -471,7 +470,6 @@ export function createWsHub({
     broadcastSessionSnapshot,
     broadcastSessions,
     buildStateSnapshot,
-    currentChatEvents,
     subscribeToSessionEvents,
   };
 }

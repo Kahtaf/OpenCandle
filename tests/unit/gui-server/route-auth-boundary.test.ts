@@ -30,7 +30,6 @@ const mocks = vi.hoisted(() => ({
   broadcastSessions: vi.fn(),
   handleNewSession: vi.fn(),
   getSessionManager: vi.fn(),
-  currentChatEvents: vi.fn(),
   getSession: vi.fn(),
   refresh: vi.fn(),
   handleSaveModelApiKey: vi.fn(),
@@ -109,12 +108,6 @@ const routeBoundaryCases: RouteBoundaryCase[] = [
     sentinel: mocks.getSessionManager,
   },
   {
-    name: "GET /api/session/events",
-    method: "GET",
-    path: "/api/session/events",
-    sentinel: mocks.currentChatEvents,
-  },
-  {
     name: "POST /api/model-setup/refresh",
     method: "POST",
     path: "/api/model-setup/refresh",
@@ -178,7 +171,6 @@ describe("GUI route authorization HTTP integration", () => {
     mocks.buildBootstrapPayload.mockResolvedValue({});
     mocks.handleNewSession.mockResolvedValue(undefined);
     mocks.getSessionManager.mockReturnValue({ getSessionId: () => "session-1" });
-    mocks.currentChatEvents.mockReturnValue([]);
     mocks.getSession.mockReturnValue({ modelRuntime: { refresh: mocks.refresh }, model: {} });
     mocks.refresh.mockResolvedValue(undefined);
     mocks.handleSaveModelApiKey.mockResolvedValue(undefined);
@@ -316,7 +308,6 @@ function routes(): Parameters<typeof startRouteServer>[0] {
       broadcastModelSetup: mocks.broadcastModelSetup,
       broadcastState: mocks.broadcastState,
       broadcastSessions: mocks.broadcastSessions,
-      currentChatEvents: mocks.currentChatEvents,
     }),
     modelSetupController: fakeModelSetupController({
       handleSaveModelApiKey: mocks.handleSaveModelApiKey,
