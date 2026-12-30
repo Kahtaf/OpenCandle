@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { httpGet } from "../../../src/infra/http-client.js";
@@ -11,7 +8,10 @@ import { InvalidSymbolError } from "../../../src/providers/errors.js";
 import { getQuotes } from "../../../src/providers/tradingview.js";
 import { getHistorySeries, getQuote } from "../../../src/providers/yahoo-finance.js";
 import { alertsTool } from "../../../src/tools/portfolio/alerts.js";
-import type { HistorySeries, OHLCV, StockQuote } from "../../../src/types/market.js";
+import type { HistorySeries, OHLCV } from "../../../src/types/market.js";
+import { AAPL } from "../../support/market-state.js";
+import { stockQuote } from "../../support/stock-quote.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
@@ -30,16 +30,12 @@ vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {
 });
 
 describe("alertsTool", () => {
-  const originalEnv = process.env.OPENCANDLE_HOME;
-  let openCandleHome: string;
-
   beforeEach(() => {
     vi.clearAllMocks();
     defaultAlertProviderBudget.reset();
     cache.clear();
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-alerts-test-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
-    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 180));
+    tempHome();
+    vi.mocked(getQuote).mockResolvedValue(stockQuote("AAPL", 180));
     vi.mocked(getQuotes).mockRejectedValue(new Error("TradingView unavailable in unit test"));
     vi.mocked(getHistorySeries).mockResolvedValue(
       history([100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]),
@@ -48,12 +44,6 @@ describe("alertsTool", () => {
   });
 
   afterEach(() => {
-    if (originalEnv == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalEnv;
-    }
-    rmSync(openCandleHome, { recursive: true, force: true });
     cache.clear();
     vi.clearAllMocks();
   });
@@ -345,7 +335,7 @@ describe("alertsTool", () => {
     expect(seeded.content[0].text).toContain("seeded");
     expect(seeded.details).toMatchObject({ checked: 1, triggered: 0 });
 
-    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 260));
+    vi.mocked(getQuote).mockResolvedValue(stockQuote("AAPL", 260));
     const triggered = await alertsTool.execute("test", { action: "check" });
     const duplicate = await alertsTool.execute("test", { action: "check" });
 
@@ -411,7 +401,7 @@ describe("alertsTool", () => {
     });
 
     await alertsTool.execute("test", { action: "check" });
-    vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 260));
+    vi.mocked(getQuote).mockResolvedValue(stockQuote("AAPL", 260));
     await alertsTool.execute("test", { action: "check" });
 
     const db = initDefaultDatabase();
@@ -668,10 +658,10 @@ describe("alertsTool", () => {
       symbol: "AAPL",
       threshold: 250,
     });
-    cache.set("test-stale-alert-quote", quote("AAPL", 260), -1);
+    cache.set("test-stale-alert-quote", stockQuote("AAPL", 260), -1);
     vi.mocked(getQuote).mockImplementation(async () => {
       cache.getStale("test-stale-alert-quote", 60_000);
-      return quote("AAPL", 260);
+      return stockQuote("AAPL", 260);
     });
 
     const checked = await alertsTool.execute("test", { action: "check" });
@@ -698,14 +688,7 @@ describe("alertsTool", () => {
     const db = initDefaultDatabase();
     const service = new MarketStateService(db);
     const item = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     service.createAlertRule({
       scopeType: "instrument",
@@ -725,26 +708,6 @@ describe("alertsTool", () => {
     expect(checked.details).toMatchObject({ checked: 1, triggered: 0 });
   });
 });
-
-function quote(symbol: string, price: number, overrides: Partial<StockQuote> = {}): StockQuote {
-  return {
-    symbol,
-    price,
-    change: 0,
-    changePercent: 0,
-    open: price,
-    high: price,
-    low: price,
-    previousClose: price,
-    volume: 1_000,
-    marketCap: 0,
-    pe: null,
-    week52High: price + 10,
-    week52Low: price - 10,
-    timestamp: Date.now(),
-    ...overrides,
-  };
-}
 
 function history(closes: number[]): HistorySeries {
   return historyWithVolumes(

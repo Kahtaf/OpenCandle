@@ -9,6 +9,7 @@ import {
 } from "../../../src/market-state/alert-conditions.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
+import { AAPL } from "../../support/market-state.js";
 
 describe("market-state alerts and reports", () => {
   let db: Database.Database;
@@ -25,14 +26,7 @@ describe("market-state alerts and reports", () => {
 
   it("stores versioned canonical alert condition JSON", () => {
     const item = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
 
     const rule = service.createAlertRule({

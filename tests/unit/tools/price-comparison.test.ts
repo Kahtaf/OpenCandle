@@ -9,6 +9,7 @@ import { priceComparisonTool } from "../../../src/tools/market/price-comparison.
 import aaplHistoryFixture from "../../fixtures/yahoo/AAPL-history.json";
 import msftHistoryFixture from "../../fixtures/yahoo/MSFT-history.json";
 import sgovHistory1y from "../../fixtures/yahoo/SGOV-history-1y.json";
+import { firstText } from "../../support/tool-text.js";
 
 const configMock = vi.hoisted(() => ({
   alphaVantageApiKey: undefined as string | undefined,
@@ -17,6 +18,9 @@ const configMock = vi.hoisted(() => ({
 vi.mock("../../../src/config.js", () => ({
   getConfig: () => ({ alphaVantageApiKey: configMock.alphaVantageApiKey }),
 }));
+
+const serveHistory = async (input: unknown) =>
+  Response.json(String(input).includes("MSFT") ? msftHistoryFixture : aaplHistoryFixture);
 
 describe("get_price_comparison tool", () => {
   const originalFetch = globalThis.fetch;
@@ -34,13 +38,7 @@ describe("get_price_comparison tool", () => {
   });
 
   it("aligns two symbols to common dates and indexes each series to 100", async () => {
-    globalThis.fetch = vi.fn(async (input) => {
-      const url = String(input);
-      return {
-        ok: true,
-        json: () => Promise.resolve(url.includes("MSFT") ? msftHistoryFixture : aaplHistoryFixture),
-      } as Response;
-    });
+    globalThis.fetch = vi.fn(serveHistory);
 
     const result = await priceComparisonTool.execute("call-1", {
       symbols: ["AAPL", "MSFT"],
@@ -105,7 +103,7 @@ describe("get_price_comparison tool", () => {
 
     expect(result.details.series).toEqual([]);
     expect(result.details.unavailableSymbols).toEqual(["OLD", "NEW"]);
-    expect(textContent(result.content[0])).toMatch(/comparison unavailable/i);
+    expect(firstText(result)).toMatch(/comparison unavailable/i);
   });
 
   it("rejects a series whose first aligned close is zero", async () => {
@@ -170,23 +168,19 @@ describe("get_price_comparison tool", () => {
       if (url.includes("MISSING")) {
         return new Response("missing", { status: 404, statusText: "Not Found" });
       }
-      return new Response(
-        JSON.stringify(url.includes("MSFT") ? msftHistoryFixture : aaplHistoryFixture),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
+      return serveHistory(input);
     });
 
     const result = await priceComparisonTool.execute("call-partial", {
       symbols: ["AAPL", "MISSING", "MSFT"],
       range: "1y",
     });
-    const text = result.content[0];
-    if (text.type !== "text") throw new Error("expected text content");
+    const text = firstText(result);
 
     expect(result.details.series.map((series) => series.symbol)).toEqual(["AAPL", "MSFT"]);
     expect(result.details.unavailableSymbols).toEqual(["MISSING"]);
-    expect(text.text).toContain("MISSING");
-    expect(text.text).toMatch(/unavailable/i);
+    expect(text).toContain("MISSING");
+    expect(text).toMatch(/unavailable/i);
   });
 
   it("returns explicit unavailability text and no series when fewer than two survive", async () => {
@@ -195,23 +189,19 @@ describe("get_price_comparison tool", () => {
       if (!url.includes("AAPL")) {
         return new Response("missing", { status: 404, statusText: "Not Found" });
       }
-      return new Response(JSON.stringify(aaplHistoryFixture), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return Response.json(aaplHistoryFixture);
     });
 
     const result = await priceComparisonTool.execute("call-insufficient", {
       symbols: ["AAPL", "MISSING", "ABSENT"],
       range: "1y",
     });
-    const text = result.content[0];
-    if (text.type !== "text") throw new Error("expected text content");
+    const text = firstText(result);
 
     expect(result.details.series).toEqual([]);
     expect(result.details.unavailableSymbols).toEqual(["MISSING", "ABSENT"]);
-    expect(text.text).toMatch(/price comparison unavailable/i);
-    expect(text.text).toContain("MISSING, ABSENT");
+    expect(text).toMatch(/price comparison unavailable/i);
+    expect(text).toContain("MISSING, ABSENT");
   });
 
   it("notes only intersection losses above 30 percent and names the affected symbol", async () => {
@@ -226,17 +216,14 @@ describe("get_price_comparison tool", () => {
         : url.includes("MSFT")
           ? msftHistoryFixture
           : aaplHistoryFixture;
-      return new Response(JSON.stringify(fixture), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return Response.json(fixture);
     });
 
     const heavyResult = await priceComparisonTool.execute("call-heavy-loss", {
       symbols: ["AAPL", "HEAVY"],
       range: "1y",
     });
-    const heavyText = textContent(heavyResult.content[0]);
+    const heavyText = firstText(heavyResult);
     expect(heavyText).toMatch(/reduced aligned window/i);
     expect(heavyText).toContain("HEAVY");
 
@@ -244,23 +231,17 @@ describe("get_price_comparison tool", () => {
       symbols: ["AAPL", "MSFT"],
       range: "1y",
     });
-    expect(textContent(belowResult.content[0])).not.toMatch(/reduced aligned window/i);
+    expect(firstText(belowResult)).not.toMatch(/reduced aligned window/i);
   });
 
   it("formats one numeric table row per series and ends with aligned-date freshness", async () => {
-    globalThis.fetch = vi.fn(async (input) => {
-      const fixture = String(input).includes("MSFT") ? msftHistoryFixture : aaplHistoryFixture;
-      return new Response(JSON.stringify(fixture), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    });
+    globalThis.fetch = vi.fn(serveHistory);
 
     const result = await priceComparisonTool.execute("call-content", {
       symbols: ["AAPL", "MSFT"],
       range: "1y",
     });
-    const lines = textContent(result.content[0]).split("\n");
+    const lines = firstText(result).split("\n");
     const tableRows = lines.filter((line) => line.includes(" | "));
 
     expect(tableRows).toEqual([
@@ -279,7 +260,7 @@ describe("get_price_comparison tool", () => {
       symbols: ["SGOV", "BIL"],
       range: "1y",
     });
-    const lines = textContent(result.content[0]).split("\n");
+    const lines = firstText(result).split("\n");
 
     expect(lines[0]).toBe(
       "Symbol | First close | Last close | Price change (dividends not included) | Total return (dividends reinvested)",
@@ -323,7 +304,7 @@ describe("get_price_comparison tool", () => {
         stale: true,
       }),
     ]);
-    expect(textContent(result.content[0])).toContain("Stale series: AAPL (yahoo), MSFT (yahoo)");
+    expect(firstText(result)).toContain("Stale series: AAPL (yahoo), MSFT (yahoo)");
     expect(result.details.freshness.cacheStatus).toBe("stale");
   });
 
@@ -364,9 +345,7 @@ describe("get_price_comparison tool", () => {
       });
 
       expect(result.details.freshness.marketSession).toBe("closed_after_hours");
-      expect(textContent(result.content[0]).split("\n").at(-1)).toBe(
-        "As of 2026-12-08 (market closed).",
-      );
+      expect(firstText(result).split("\n").at(-1)).toBe("As of 2026-12-08 (market closed).");
     });
 
     it("says the session is unknown when the listings trade on different exchanges", async () => {
@@ -384,7 +363,7 @@ describe("get_price_comparison tool", () => {
       });
 
       expect(result.details.freshness.marketSession).toBe("unknown");
-      expect(textContent(result.content[0])).not.toContain("market open");
+      expect(firstText(result)).not.toContain("market open");
     });
 
     it("keeps New York hours for two New York listings", async () => {
@@ -404,9 +383,7 @@ describe("get_price_comparison tool", () => {
       });
 
       expect(result.details.freshness.marketSession).toBe("open");
-      expect(textContent(result.content[0]).split("\n").at(-1)).toBe(
-        "As of 2026-12-08 ET (market open).",
-      );
+      expect(firstText(result).split("\n").at(-1)).toBe("As of 2026-12-08 ET (market open).");
     });
   });
 
@@ -415,13 +392,6 @@ describe("get_price_comparison tool", () => {
     expect(TOOL_BUNDLE_TOOLS.core_market).toContain("get_price_comparison");
   });
 });
-
-function textContent(content: { type: string; text?: string }): string {
-  if (content.type !== "text" || content.text === undefined) {
-    throw new Error("expected text content");
-  }
-  return content.text;
-}
 
 function yahooHistoryFixture(
   symbol: string,

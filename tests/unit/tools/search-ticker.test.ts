@@ -3,6 +3,19 @@ import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { searchTickerTool } from "../../../src/tools/market/search-ticker.js";
 
+function httpFailure(status: number, statusText: string, retryAfter?: string) {
+  const headers = retryAfter ? { "retry-after": retryAfter } : undefined;
+  return new Response("provider refused", { status, statusText, headers });
+}
+
+/** A TradingView scan that matched one NASDAQ listing. */
+function scanOf(row: [ticker: string, ...unknown[]]) {
+  return {
+    fields: ["name", "description", "exchange", "type", "typespecs"],
+    symbols: [{ s: `NASDAQ:${row[0]}`, f: row }],
+  };
+}
+
 describe("search_ticker tool", () => {
   const originalFetch = globalThis.fetch;
 
@@ -56,40 +69,12 @@ describe("search_ticker tool", () => {
     vi.useFakeTimers();
     globalThis.fetch = vi
       .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: { get: (name: string) => (name.toLowerCase() === "retry-after" ? "60" : null) },
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: { get: (name: string) => (name.toLowerCase() === "retry-after" ? "60" : null) },
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: { get: (name: string) => (name.toLowerCase() === "retry-after" ? "60" : null) },
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            fields: ["name", "description", "exchange", "type", "typespecs"],
-            symbols: [
-              {
-                s: "NASDAQ:AAPL",
-                f: ["AAPL", "Apple Inc.", "NASDAQ", "stock", ["common"]],
-              },
-            ],
-          }),
-      });
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests", "60"))
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests", "60"))
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests", "60"))
+      .mockResolvedValueOnce(
+        Response.json(scanOf(["AAPL", "Apple Inc.", "NASDAQ", "stock", ["common"]])),
+      );
 
     const resultPromise = searchTickerTool.execute("call-fallback", { query: "AAPL" });
 
@@ -122,23 +107,10 @@ describe("search_ticker tool", () => {
   it("falls back to TradingView when Yahoo returns no matches", async () => {
     globalThis.fetch = vi
       .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ quotes: [] }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            fields: ["name", "description", "exchange", "type", "typespecs"],
-            symbols: [
-              {
-                s: "NASDAQ:MSFT",
-                f: ["MSFT", "Microsoft Corporation", "NASDAQ", "stock", ["common"]],
-              },
-            ],
-          }),
-      });
+      .mockResolvedValueOnce(Response.json({ quotes: [] }))
+      .mockResolvedValueOnce(
+        Response.json(scanOf(["MSFT", "Microsoft Corporation", "NASDAQ", "stock", ["common"]])),
+      );
 
     const result = await searchTickerTool.execute("call-empty", { query: "MSFT" });
 
@@ -177,41 +149,13 @@ describe("search_ticker tool", () => {
     vi.useFakeTimers();
     globalThis.fetch = vi
       .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ fields: ["name", "description"], symbols: [] }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            fields: ["name", "description", "exchange", "type", "typespecs"],
-            symbols: [
-              {
-                s: "NASDAQ:AAPL",
-                f: ["AAPL", "Apple Inc.", "NASDAQ", "stock", ["common"]],
-              },
-            ],
-          }),
-      });
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests"))
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests"))
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests"))
+      .mockResolvedValueOnce(Response.json({ fields: ["name", "description"], symbols: [] }))
+      .mockResolvedValueOnce(
+        Response.json(scanOf(["AAPL", "Apple Inc.", "NASDAQ", "stock", ["common"]])),
+      );
 
     const resultPromise = searchTickerTool.execute("call-company-fallback", { query: "apple" });
     await vi.runAllTimersAsync();
@@ -242,42 +186,12 @@ describe("search_ticker tool", () => {
     vi.useFakeTimers();
     globalThis.fetch = vi
       .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        text: () => Promise.resolve("rate limited"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-        statusText: "Server Error",
-        text: () => Promise.resolve("tradingview down"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-        statusText: "Server Error",
-        text: () => Promise.resolve("tradingview down"),
-      })
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-        statusText: "Server Error",
-        text: () => Promise.resolve("tradingview down"),
-      });
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests"))
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests"))
+      .mockResolvedValueOnce(httpFailure(429, "Too Many Requests"))
+      .mockResolvedValueOnce(httpFailure(500, "Server Error"))
+      .mockResolvedValueOnce(httpFailure(500, "Server Error"))
+      .mockResolvedValueOnce(httpFailure(500, "Server Error"));
 
     const resultPromise = searchTickerTool.execute("call-double-failure", { query: "AAPL" });
     await vi.runAllTimersAsync();

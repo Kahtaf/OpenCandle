@@ -8,27 +8,10 @@ import optionsFixture from "../../fixtures/yahoo/options-AAPL.json";
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
 import holidayClosedFixture from "../../fixtures/yahoo/options-AAPL-holiday-closed.json";
 import regularFixture from "../../fixtures/yahoo/options-AAPL-regular.json";
+import { yahooOptionsFetch } from "../../helpers/option-chain-results.js";
 
-function mockCrumbAndOptions(fixture: typeof optionsFixture = optionsFixture) {
-  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-    if (typeof url === "string" && url.includes("fc.yahoo.com")) {
-      return Promise.resolve({
-        ok: true,
-        headers: new Headers({ "set-cookie": "A3=d=testcookie; Path=/" }),
-        text: () => Promise.resolve(""),
-      });
-    }
-    if (typeof url === "string" && url.includes("getcrumb")) {
-      return Promise.resolve({
-        ok: true,
-        text: () => Promise.resolve("testCrumb"),
-      });
-    }
-    return Promise.resolve({
-      ok: true,
-      json: () => Promise.resolve(fixture),
-    });
-  });
+function mockCrumbAndOptions(options: unknown = optionsFixture) {
+  globalThis.fetch = vi.fn(yahooOptionsFetch(options));
 }
 
 // Stable Wednesday 11:00 AM ET — a weekday inside the NY regular options
@@ -36,28 +19,28 @@ function mockCrumbAndOptions(fixture: typeof optionsFixture = optionsFixture) {
 // wall clock. Tests that need a different session override the time explicitly.
 const REGULAR_SESSION = new Date("2026-05-20T15:00:00.000Z");
 
+const originalFetch = globalThis.fetch;
+
+beforeEach(() => {
+  cache.clear();
+  clearCrumbCache();
+  // Fake only the clock; keep timers real so the rate limiter and fetch
+  // scheduling behave like production.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(REGULAR_SESSION);
+  // Re-anchor the shared bucket to the frozen clock; otherwise its
+  // module-load "last refill" stays on the real wall clock and a negative
+  // elapsed time makes acquire() wait for an absurd duration.
+  rateLimiter.configure("yahoo", 5, 5);
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
 describe("get_option_chain tool", () => {
-  const originalFetch = globalThis.fetch;
-
-  beforeEach(() => {
-    cache.clear();
-    clearCrumbCache();
-    // Fake only the clock; keep timers real so the rate limiter and fetch
-    // scheduling behave like production.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(REGULAR_SESSION);
-    // Re-anchor the shared bucket to the frozen clock; otherwise its
-    // module-load "last refill" stays on the real wall clock and a negative
-    // elapsed time makes acquire() wait for an absurd duration.
-    rateLimiter.configure("yahoo", 5, 5);
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
-
   it("returns formatted text with the put/call summary and as-of line", async () => {
     rateLimiter.configure("yahoo", 1000, 1000);
     mockCrumbAndOptions();
@@ -335,22 +318,6 @@ describe("get_option_chain tool", () => {
 });
 
 describe("get_option_chain protective-put position cost", () => {
-  const originalFetch = globalThis.fetch;
-
-  beforeEach(() => {
-    cache.clear();
-    clearCrumbCache();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(REGULAR_SESSION);
-    rateLimiter.configure("yahoo", 5, 5);
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
-
   /** A chain whose stock mark and put quotes make hand-rounded percentages easy to get wrong. */
   function hedgeFixture() {
     const fixture = structuredClone(optionsFixture) as any;
@@ -524,22 +491,6 @@ describe("get_option_chain protective-put position cost", () => {
 });
 
 describe("get_option_chain currency labels", () => {
-  const originalFetch = globalThis.fetch;
-
-  beforeEach(() => {
-    cache.clear();
-    clearCrumbCache();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(REGULAR_SESSION);
-    rateLimiter.configure("yahoo", 5, 5);
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
-
   function withUnit(quoteCurrency: string | null, contractCurrency: string | null) {
     const fixture = structuredClone(optionsFixture) as any;
     const result = fixture.optionChain.result[0];

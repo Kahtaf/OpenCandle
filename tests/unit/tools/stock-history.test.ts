@@ -9,6 +9,7 @@ import {
   stockHistoryTool,
 } from "../../../src/tools/market/stock-history.js";
 import candlesFixture from "../../fixtures/lse/candles-AAPL-1d.json";
+import { firstText } from "../../support/tool-text.js";
 
 const configMock = vi.hoisted(() => ({
   alphaVantageApiKey: undefined as string | undefined,
@@ -64,9 +65,7 @@ describe("get_stock_history tool", () => {
       close: candlesFixture[0].close,
       volume: candlesFixture[0].volume,
     });
-    expect(result.content[0]).toMatchObject({ type: "text" });
-    if (result.content[0].type !== "text") throw new Error("expected text content");
-    expect(result.content[0].text).not.toContain("Stock history unavailable");
+    expect(firstText(result)).not.toContain("Stock history unavailable");
   });
 
   it("renames the weekly interval when the chain reaches LSE", async () => {
@@ -95,9 +94,7 @@ describe("get_stock_history tool", () => {
       interval: "5m",
     });
 
-    expect(result.content[0]).toMatchObject({ type: "text" });
-    if (result.content[0].type !== "text") throw new Error("expected text content");
-    expect(result.content[0].text).toContain("No alternate source for 5m data.");
+    expect(firstText(result)).toContain("No alternate source for 5m data.");
     expect(getLseCandles).not.toHaveBeenCalled();
   });
 
@@ -134,9 +131,7 @@ describe("get_stock_history tool", () => {
       interval: "5m",
     });
 
-    expect(result.content[0]).toMatchObject({ type: "text" });
-    if (result.content[0].type !== "text") throw new Error("expected text content");
-    expect(result.content[0].text).toContain("No alternate source for 5m data.");
+    expect(firstText(result)).toContain("No alternate source for 5m data.");
     expect(getLseCandles).not.toHaveBeenCalled();
   });
 
@@ -194,9 +189,7 @@ describe("get_stock_history tool", () => {
       providerTimestamp: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       freshness: { cacheStatus: "stale" },
     });
-    expect(result.content[0]).toMatchObject({ type: "text" });
-    if (result.content[0].type !== "text") throw new Error("expected text content");
-    expect(result.content[0].text).toMatch(/stale cache/i);
+    expect(firstText(result)).toMatch(/stale cache/i);
   });
 });
 
@@ -238,8 +231,7 @@ describe("get_stock_history freshness on a non-US listing", () => {
     expect(result.details).toMatchObject({
       freshness: { marketSession: "open", isStaleForSession: true },
     });
-    if (result.content[0].type !== "text") throw new Error("expected text content");
-    expect(result.content[0].text).toContain(
+    expect(firstText(result)).toContain(
       "Last available price as of 2026-11-25. This is not a live quote.",
     );
   });

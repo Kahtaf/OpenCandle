@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetConfigCache } from "../../../src/config.js";
 import { runWithAbortSignal } from "../../../src/infra/abort-context.js";
@@ -23,6 +20,8 @@ import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import vodV7QuoteFixture from "../../fixtures/yahoo/VOD.L-v7-quote.json";
 import yahooFundamentals from "../../fixtures/yahoo-finance2/fundamentals-timeseries-AAPL.json";
 import { lseCsvResponse, lseUsageFixture } from "../../support/lse.js";
+import { tempDir } from "../../support/temp-dir.js";
+import { firstText } from "../../support/tool-text.js";
 
 const yahooQuote = vi.hoisted(() => vi.fn());
 
@@ -317,12 +316,6 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
   return Promise.resolve(jsonResponse({ error: `unexpected fetch: ${url}` }, 404));
 }
 
-function textContent(result: { content: Array<{ type: string; text?: string }> }): string {
-  const first = result.content[0];
-  if (first?.type !== "text" || first.text === undefined) throw new Error("expected text content");
-  return first.text;
-}
-
 function toolDetails(result: { details?: any }): any {
   return result.details;
 }
@@ -333,7 +326,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     rateLimiter.configure("yahoo", 1000, 1000);
     rateLimiter.configure("alphavantage", 1000, 1000);
     rateLimiter.configure("lse", 1000, 1000);
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-dcf-"));
+    openCandleHome = tempDir("opencandle-dcf-");
     vi.stubEnv("OPENCANDLE_HOME", openCandleHome);
     vi.stubEnv("ALPHA_VANTAGE_API_KEY", "av-test-key");
     vi.stubEnv("LSE_API_KEY", "lse-test-key");
@@ -363,7 +356,6 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     vi.unstubAllEnvs();
     resetConfigCache();
     cache.clear();
-    rmSync(openCandleHome, { recursive: true, force: true });
   });
 
   function alphavantageCalled(): boolean {
@@ -387,7 +379,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
   it("uses the fresh LSE statement set without calling Alpha Vantage or Yahoo statements", async () => {
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("Financial statements source: London Strategic Edge");
+    expect(firstText(result)).toContain("Financial statements source: London Strategic Edge");
     expect(toolDetails(result)).not.toBeNull();
     expect(alphavantageCalled()).toBe(false);
     expect(yahooFinancialsCalled()).toBe(false);
@@ -399,9 +391,9 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("free cash flow is unavailable");
-    expect(textContent(result)).toContain("Alpha Vantage");
-    expect(textContent(result)).not.toContain("negative or zero");
+    expect(firstText(result)).toContain("free cash flow is unavailable");
+    expect(firstText(result)).toContain("Alpha Vantage");
+    expect(firstText(result)).not.toContain("negative or zero");
     expect(toolDetails(result)).toBeNull();
   });
 
@@ -410,7 +402,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("Financial statements source: London Strategic Edge");
+    expect(firstText(result)).toContain("Financial statements source: London Strategic Edge");
     expect(toolDetails(result)?.currentPrice).toBe(178.72);
     expect(Number.isFinite(toolDetails(result)?.intrinsicValue)).toBe(true);
     expect(overviewCalled()).toBe(false);
@@ -422,7 +414,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
     expect(toolDetails(result)).not.toBeNull();
-    expect(textContent(result)).toContain("Financial statements source: London Strategic Edge");
+    expect(firstText(result)).toContain("Financial statements source: London Strategic Edge");
     expect(overviewCalled()).toBe(false);
   });
 
@@ -432,7 +424,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("Financial statements source: Yahoo Finance");
+    expect(firstText(result)).toContain("Financial statements source: Yahoo Finance");
     expect(toolDetails(result)).not.toBeNull();
     expect(callIndex("download.londonstrategicedge.com")).toBeGreaterThanOrEqual(0);
     expect(callIndex("www.alphavantage.co")).toBeGreaterThan(
@@ -446,7 +438,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("Financial statements source: Alpha Vantage");
+    expect(firstText(result)).toContain("Financial statements source: Alpha Vantage");
     expect(toolDetails(result)).not.toBeNull();
   });
 
@@ -457,7 +449,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("Financial statements source: Yahoo Finance");
+    expect(firstText(result)).toContain("Financial statements source: Yahoo Finance");
     expect(alphavantageCalled()).toBe(false);
   });
 
@@ -468,7 +460,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("Financial statements source: Yahoo Finance");
+    expect(firstText(result)).toContain("Financial statements source: Yahoo Finance");
     expect(toolDetails(result)).not.toBeNull();
   });
 
@@ -480,9 +472,9 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("Alpha Vantage: stale cached financial statements");
-    expect(textContent(result)).toMatch(/from \d{4}-\d{2}-\d{2}T/);
-    expect(textContent(result)).not.toContain("Intrinsic Value:");
+    expect(firstText(result)).toContain("Alpha Vantage: stale cached financial statements");
+    expect(firstText(result)).toMatch(/from \d{4}-\d{2}-\d{2}T/);
+    expect(firstText(result)).not.toContain("Intrinsic Value:");
     expect(toolDetails(result)).toBeNull();
   });
 
@@ -504,11 +496,9 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain(
-      "Yahoo Finance returned stale cached financial statements",
-    );
-    expect(textContent(result)).toMatch(/from \d{4}-\d{2}-\d{2}T/);
-    expect(textContent(result)).not.toContain("Intrinsic Value:");
+    expect(firstText(result)).toContain("Yahoo Finance returned stale cached financial statements");
+    expect(firstText(result)).toMatch(/from \d{4}-\d{2}-\d{2}T/);
+    expect(firstText(result)).not.toContain("Intrinsic Value:");
     expect(toolDetails(result)).toBeNull();
   });
 
@@ -517,9 +507,9 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toContain("DCF valuation unavailable");
-    expect(textContent(result)).toContain("stock quote");
-    expect(textContent(result)).not.toContain("Current Price: $0.00");
+    expect(firstText(result)).toContain("DCF valuation unavailable");
+    expect(firstText(result)).toContain("stock quote");
+    expect(firstText(result)).not.toContain("Current Price: $0.00");
     expect(toolDetails(result)).toBeNull();
   });
 
@@ -530,8 +520,8 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     const result = await dcfTool.execute("t", { symbol: "AAPL" });
 
-    expect(textContent(result)).toMatch(/cannot compute|shares outstanding/i);
-    expect(textContent(result)).not.toContain("Intrinsic Value:");
+    expect(firstText(result)).toMatch(/cannot compute|shares outstanding/i);
+    expect(firstText(result)).not.toContain("Intrinsic Value:");
     expect(toolDetails(result)).toBeNull();
   });
 
@@ -541,8 +531,8 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     const result = await dcfTool.execute("t", { symbol: "VOD.L" });
 
     expect(toolDetails(result)?.currentPrice).toBe(1.08);
-    expect(textContent(result)).toContain("Current Price: GBP 1.08");
-    expect(textContent(result)).not.toContain("Current Price: $");
+    expect(firstText(result)).toContain("Current Price: GBP 1.08");
+    expect(firstText(result)).not.toContain("Current Price: $");
   });
 
   describe("statement and quote currencies", () => {
@@ -554,7 +544,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       state.quote = "london";
 
       const result = await dcfTool.execute("t", { symbol: "VOD.L" });
-      const text = textContent(result);
+      const text = firstText(result);
 
       expect(text).toContain("Current Price: GBP 1.08");
       expect(text).toMatch(/Intrinsic Value: EUR \d/);
@@ -591,7 +581,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       state.fx = { "EURUSD=X": eurUsdFixture, "GBPUSD=X": gbpUsdFixture };
 
       const result = await dcfTool.execute("t", { symbol: "VOD.L" });
-      const text = textContent(result);
+      const text = firstText(result);
       const details = toolDetails(result);
       // EURUSD 1.25 and GBPUSD 2 make 1 EUR = 0.625 GBP.
       const converted = details.intrinsicValue * 0.625;
@@ -625,7 +615,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
         state.fxObservedAt = Date.UTC(2026, 11, 4, 21, 58) / 1000;
 
         const result = await dcfTool.execute("t", { symbol: "VOD.L" });
-        const text = textContent(result);
+        const text = firstText(result);
 
         expect(text).toContain(", last close 2026-12-04T21:58:00.000Z)");
         expect(text).toMatch(/Upside\/Downside: [+-]\d+\.\d%/);
@@ -642,7 +632,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       yahooQuote.mockResolvedValue(vodV7QuoteFixture.quoteResponse.result[0]);
 
       const result = await dcfTool.execute("t", { symbol: "VOD.L" });
-      const text = textContent(result);
+      const text = firstText(result);
 
       expect(text).toContain("Financial statements source: Yahoo Finance");
       expect(text).toMatch(/Intrinsic Value: EUR \d/);
@@ -656,7 +646,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       state.avReportedCurrency = null;
 
       const result = await dcfTool.execute("t", { symbol: "AAPL" });
-      const text = textContent(result);
+      const text = firstText(result);
 
       expect(text).toContain("Current Price: $178.72");
       expect(text).not.toMatch(anyUpside);
@@ -678,7 +668,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       state.quote = "no-currency";
 
       const result = await dcfTool.execute("t", { symbol: "AAPL" });
-      const text = textContent(result);
+      const text = firstText(result);
 
       expect(text).toMatch(/Intrinsic Value: \$\d/);
       expect(text).not.toMatch(anyUpside);
@@ -695,7 +685,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       state.av = av;
 
       const result = await dcfTool.execute("t", { symbol: "AAPL" });
-      const text = textContent(result);
+      const text = firstText(result);
       const details = toolDetails(result);
 
       expect(text).toContain(`Financial statements source: ${source}`);
@@ -714,7 +704,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       state.quote = "london";
 
       const result = await dcfTool.execute("t", { symbol: "VOD.L" });
-      const text = textContent(result);
+      const text = firstText(result);
       const details = toolDetails(result);
 
       expect(text).toMatch(/Intrinsic Value: GBP \d/);
@@ -753,18 +743,18 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(toolDetails(result)?.warnings).toContain(
       "Net debt adjustment omitted because total debt and cash equivalents were unavailable.",
     );
-    expect(textContent(result)).toMatch(/Net debt adjustment omitted/i);
+    expect(firstText(result)).toMatch(/Net debt adjustment omitted/i);
   });
 
   it("honours an explicit zero growth rate instead of estimating one", async () => {
     const result = await dcfTool.execute("t", { symbol: "AAPL", growth_rate: 0 });
 
-    expect(textContent(result)).toContain("Growth Rate: 0.0%");
+    expect(firstText(result)).toContain("Growth Rate: 0.0%");
     const details = toolDetails(result);
     expect(details.assumptions.growthRate).toBe(0);
     for (const year of details.projectedCashFlows) expect(year.fcf).toBe(details.assumptions.fcf);
     expect(details.growthBasis.source).toBe("supplied");
-    expect(textContent(result)).toContain("Growth basis: the growth_rate given in the request");
+    expect(firstText(result)).toContain("Growth basis: the growth_rate given in the request");
   });
 
   it("estimates growth over every annual statement and says so", async () => {
@@ -785,10 +775,10 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       Math.min(0.25, Math.max(0.02, measured)),
       10,
     );
-    expect(textContent(result)).toContain(
+    expect(firstText(result)).toContain(
       `Growth basis: compound annual rate of free cash flow over ${byDate.length - 1} years`,
     );
-    expect(textContent(result)).toContain(oldest.date);
+    expect(firstText(result)).toContain(oldest.date);
   });
 
   it("flags the default growth rate when there is no earlier year", async () => {
@@ -799,7 +789,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     expect(toolDetails(result).assumptions.growthRate).toBe(0.1);
     expect(toolDetails(result).growthBasis.source).toBe("default");
-    expect(textContent(result)).toMatch(/\*\*Warnings\*\*[\s\S]*default 10% growth rate/);
+    expect(firstText(result)).toMatch(/\*\*Warnings\*\*[\s\S]*default 10% growth rate/);
   });
 
   it("rejects an invalid terminal spread before computing", async () => {
@@ -809,8 +799,8 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       terminal_growth: 0.05,
     });
 
-    expect(textContent(result)).toMatch(/terminal growth.*discount rate|Gordon Growth/i);
-    expect(textContent(result)).not.toContain("Intrinsic Value:");
+    expect(firstText(result)).toMatch(/terminal growth.*discount rate|Gordon Growth/i);
+    expect(firstText(result)).not.toContain("Intrinsic Value:");
     expect(toolDetails(result)).toBeNull();
   });
 

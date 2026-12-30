@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
@@ -10,6 +9,9 @@ import { InvalidSymbolError } from "../../../src/providers/errors.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { portfolioTrackerTool } from "../../../src/tools/portfolio/tracker.js";
 import type { StockQuote } from "../../../src/types/market.js";
+import { VTI } from "../../support/market-state.js";
+import { stockQuote } from "../../support/stock-quote.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
@@ -20,14 +22,12 @@ vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {
 });
 
 describe("portfolioTrackerTool", () => {
-  const originalEnv = process.env.OPENCANDLE_HOME;
   let openCandleHome: string;
 
   beforeEach(() => {
     vi.clearAllMocks();
     cache.clear();
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-portfolio-test-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
+    openCandleHome = tempHome();
     vi.mocked(getQuote).mockImplementation(async (symbol: string) =>
       quote(symbol.toUpperCase(), 300),
     );
@@ -35,12 +35,6 @@ describe("portfolioTrackerTool", () => {
   });
 
   afterEach(() => {
-    if (originalEnv == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalEnv;
-    }
-    rmSync(openCandleHome, { recursive: true, force: true });
     cache.clear();
     vi.clearAllMocks();
   });
@@ -381,14 +375,7 @@ describe("portfolioTrackerTool", () => {
     const db = initDefaultDatabase();
     const service = new MarketStateService(db);
     const portfolio = service.getDefaultPortfolio();
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "VTI",
-      assetType: "etf",
-      name: "Vanguard Total Stock Market ETF",
-      exchange: "PCX",
-      currency: "USD",
-      provider: "yahoo",
-    });
+    const instrument = service.upsertInstrumentRecord(VTI);
     const now = new Date().toISOString();
     db.prepare(
       `INSERT INTO portfolio_lots (
@@ -531,14 +518,7 @@ describe("portfolioTrackerTool", () => {
     const db = initDefaultDatabase();
     const service = new MarketStateService(db);
     service.addPortfolioLot({
-      instrument: {
-        symbol: "VTI",
-        assetType: "etf",
-        name: "Vanguard Total Stock Market ETF",
-        exchange: "PCX",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: VTI,
       quantity: 2,
       avgCost: 250,
       currency: "USD",
@@ -909,23 +889,6 @@ describe("portfolioTrackerTool", () => {
 });
 
 function quote(symbol: string, price: number, overrides: Partial<StockQuote> = {}): StockQuote {
-  return {
-    symbol,
-    price,
-    change: 0,
-    changePercent: 0,
-    open: price,
-    high: price,
-    low: price,
-    previousClose: price,
-    volume: 1_000,
-    marketCap: 0,
-    pe: null,
-    week52High: price + 10,
-    week52Low: price - 10,
-    timestamp: Date.now(),
-    asOf: new Date().toISOString(),
-    currency: "USD",
-    ...overrides,
-  };
+  const asOf = new Date().toISOString();
+  return stockQuote(symbol, price, { asOf, currency: "USD", ...overrides });
 }

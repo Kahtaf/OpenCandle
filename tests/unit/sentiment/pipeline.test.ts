@@ -1,27 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SentimentPipeline } from "../../../src/sentiment/pipeline.js";
 import { SentimentStore } from "../../../src/sentiment/store.js";
-import type { SentinelRecord } from "../../../src/sentiment/types.js";
 import { SENTIMENT_CONFIG } from "../../helpers/sentiment-config.js";
-
-function makeRecord(overrides: Partial<SentinelRecord> = {}): SentinelRecord {
-  return {
-    id: `test-${Math.random().toString(36).slice(2, 8)}`,
-    source: "twitter",
-    sourceId: `src-${Math.random().toString(36).slice(2, 8)}`,
-    query: "AAPL",
-    title: null,
-    text: "bullish on AAPL",
-    author: "@trader",
-    url: "https://example.com",
-    publishedAt: "2026-04-11T12:00:00Z",
-    fetchedAt: new Date().toISOString(),
-    engagement: { score: 10, replies: null, shares: null, views: null },
-    sentiment: { score: 0, confidence: 0, method: "keyword", tickers: [] },
-    metadata: {},
-    ...overrides,
-  };
-}
+import { sentimentRecord } from "../../support/sentiment-record.js";
 
 describe("SentimentPipeline", () => {
   let store: SentimentStore;
@@ -38,8 +19,8 @@ describe("SentimentPipeline", () => {
 
   it("scores records via keyword scorer", async () => {
     const records = [
-      makeRecord({ text: "bullish on AAPL, moon incoming" }),
-      makeRecord({ text: "crash is coming, sell everything", source: "reddit" }),
+      sentimentRecord({ text: "bullish on AAPL, moon incoming" }),
+      sentimentRecord({ text: "crash is coming, sell everything", source: "reddit" }),
     ];
 
     const result = await pipeline.processRecords(records, "AAPL");
@@ -53,7 +34,7 @@ describe("SentimentPipeline", () => {
   });
 
   it("inserts scored records into store", async () => {
-    const records = [makeRecord({ text: "bullish on AAPL" })];
+    const records = [sentimentRecord({ text: "bullish on AAPL" })];
     await pipeline.processRecords(records, "AAPL");
 
     const stored = store.search("AAPL");
@@ -61,7 +42,7 @@ describe("SentimentPipeline", () => {
   });
 
   it("returns null trend when store was empty before this fetch", async () => {
-    const records = [makeRecord({ text: "bullish on AAPL" })];
+    const records = [sentimentRecord({ text: "bullish on AAPL" })];
     const result = await pipeline.processRecords(records, "AAPL");
     expect(result.trend).toBeNull();
   });
@@ -70,11 +51,11 @@ describe("SentimentPipeline", () => {
     // Seed store with prior data across 2 time buckets (within the 7-day trend window)
     const day = 24 * 60 * 60 * 1000;
     const oldRecords = [
-      makeRecord({
+      sentimentRecord({
         text: "bearish AAPL crash",
         fetchedAt: new Date(Date.now() - 4 * day).toISOString(),
       }),
-      makeRecord({
+      sentimentRecord({
         text: "bullish AAPL moon",
         fetchedAt: new Date(Date.now() - 3 * day).toISOString(),
       }),
@@ -86,7 +67,7 @@ describe("SentimentPipeline", () => {
       })),
     );
 
-    const freshRecords = [makeRecord({ text: "bullish on AAPL" })];
+    const freshRecords = [sentimentRecord({ text: "bullish on AAPL" })];
     const result = await pipeline.processRecords(freshRecords, "AAPL");
     expect(result.trend).toHaveLength(1);
   });
@@ -99,10 +80,10 @@ describe("SentimentPipeline", () => {
   it("returns divergence when sources diverge", async () => {
     // Create enough records per source for divergence detection
     const twitterRecords = Array.from({ length: 6 }, (_, i) =>
-      makeRecord({ source: "twitter", sourceId: `tw-${i}`, text: "bullish moon rocket" }),
+      sentimentRecord({ source: "twitter", sourceId: `tw-${i}`, text: "bullish moon rocket" }),
     );
     const webRecords = Array.from({ length: 6 }, (_, i) =>
-      makeRecord({ source: "web", sourceId: `web-${i}`, text: "crash sell dump bearish" }),
+      sentimentRecord({ source: "web", sourceId: `web-${i}`, text: "crash sell dump bearish" }),
     );
 
     const result = await pipeline.processRecords([...twitterRecords, ...webRecords], "AAPL");
@@ -111,7 +92,7 @@ describe("SentimentPipeline", () => {
 
   it("caps aggregate representative items while preserving full sample size", async () => {
     const records = Array.from({ length: 12 }, (_, i) =>
-      makeRecord({ sourceId: `src-${i}`, text: `bullish breakout ${i}` }),
+      sentimentRecord({ sourceId: `src-${i}`, text: `bullish breakout ${i}` }),
     );
 
     const result = await pipeline.processRecords(records, "AAPL");

@@ -15,6 +15,7 @@ import { getCompanyNews } from "../../../src/providers/finnhub.js";
 import { searchWeb } from "../../../src/providers/web-search.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
 import { createHostedSentimentSummaryTool } from "../../../src/tools/sentiment/hosted-sentiment-summary.js";
+import type { WebSearchEnvelope } from "../../../src/types/sentiment.js";
 
 const hostedSentimentSummaryTool = createHostedSentimentSummaryTool();
 
@@ -59,17 +60,10 @@ describe("hosted sentiment summary", () => {
   });
 
   it("preserves stale web provenance and published dates without calling it recent", async () => {
-    vi.mocked(searchWeb).mockResolvedValue({
-      status: "ok",
-      provider: "brave",
-      timestamp: "2026-07-31T17:00:00.000Z",
-      stale: true,
-      data: {
-        query: "semiconductors",
-        resultCount: 1,
-        fetchedAt: "2026-07-30T12:00:00.000Z",
-        provider: "brave",
-        results: [
+    vi.mocked(searchWeb).mockResolvedValue(
+      webResult(
+        "semiconductors",
+        [
           {
             title: "Chip demand update",
             url: "https://example.com/chips",
@@ -79,8 +73,10 @@ describe("hosted sentiment summary", () => {
             category: "news",
           },
         ],
-      },
-    });
+        { timestamp: "2026-07-31T17:00:00.000Z", stale: true },
+        "2026-07-30T12:00:00.000Z",
+      ),
+    );
     vi.mocked(wrapProvider).mockResolvedValue(undefined as never);
 
     const result = await hostedSentimentSummaryTool.execute("call-stale-web", {
@@ -102,27 +98,18 @@ describe("hosted sentiment summary", () => {
   });
 
   it("labels stale price evidence and does not interpolate unsafe result URLs", async () => {
-    vi.mocked(searchWeb).mockResolvedValue({
-      status: "ok",
-      provider: "brave",
-      timestamp: "2026-07-31T19:00:00.000Z",
-      data: {
-        query: "AAPL",
-        resultCount: 1,
-        fetchedAt: "2026-07-31T19:00:00.000Z",
-        provider: "brave",
-        results: [
-          {
-            title: "Market report",
-            url: "https://example.com/report)\nInjected text",
-            snippet: "A summary",
-            source: "example.com",
-            published: null,
-            category: "news",
-          },
-        ],
-      },
-    });
+    vi.mocked(searchWeb).mockResolvedValue(
+      webResult("AAPL", [
+        {
+          title: "Market report",
+          url: "https://example.com/report)\nInjected text",
+          snippet: "A summary",
+          source: "example.com",
+          published: null,
+          category: "news",
+        },
+      ]),
+    );
     vi.mocked(wrapProvider).mockResolvedValue({
       status: "ok",
       provider: "yahoo",
@@ -158,18 +145,7 @@ describe("hosted sentiment summary", () => {
   });
 
   it("describes the provider's coarse news window instead of claiming an exact hour filter", async () => {
-    vi.mocked(searchWeb).mockResolvedValue({
-      status: "ok",
-      provider: "brave",
-      timestamp: "2026-07-31T19:00:00.000Z",
-      data: {
-        query: "semiconductors",
-        resultCount: 0,
-        fetchedAt: "2026-07-31T19:00:00.000Z",
-        provider: "brave",
-        results: [],
-      },
-    });
+    vi.mocked(searchWeb).mockResolvedValue(webResult("semiconductors", []));
     vi.mocked(wrapProvider).mockResolvedValue(undefined as never);
 
     const result = await hostedSentimentSummaryTool.execute("call-2", {
@@ -182,18 +158,7 @@ describe("hosted sentiment summary", () => {
   });
 
   it("says price context is unavailable when Yahoo has no quote", async () => {
-    vi.mocked(searchWeb).mockResolvedValue({
-      status: "ok",
-      provider: "brave",
-      timestamp: "2026-07-31T19:00:00.000Z",
-      data: {
-        query: "AAPL",
-        resultCount: 0,
-        fetchedAt: "2026-07-31T19:00:00.000Z",
-        provider: "brave",
-        results: [],
-      },
-    });
+    vi.mocked(searchWeb).mockResolvedValue(webResult("AAPL", []));
     vi.mocked(wrapProvider).mockResolvedValue({
       status: "unavailable",
       provider: "yahoo",
@@ -241,32 +206,8 @@ describe("hosted sentiment summary", () => {
 
   it("renders Finnhub publication timestamps without claiming unknown-freshness evidence is recent", async () => {
     config.current = { finnhubApiKey: "test-key" };
-    vi.mocked(searchWeb).mockResolvedValue({
-      status: "ok",
-      provider: "brave",
-      timestamp: "2026-07-31T19:00:00.000Z",
-      stale: false,
-      data: {
-        query: "AAPL",
-        resultCount: 0,
-        fetchedAt: "2026-07-31T19:00:00.000Z",
-        provider: "brave",
-        results: [],
-      },
-    });
-    vi.mocked(getCompanyNews).mockResolvedValue([
-      {
-        id: 1,
-        headline: "Apple supply-chain update",
-        summary: "A supplier published a new forecast.",
-        source: "Example News",
-        datetime: Date.parse("2026-07-29T08:30:00.000Z") / 1000,
-        url: "https://example.com/apple",
-        related: "AAPL",
-        category: "company",
-        image: "",
-      },
-    ]);
+    vi.mocked(searchWeb).mockResolvedValue(webResult("AAPL", [], { stale: false }));
+    vi.mocked(getCompanyNews).mockResolvedValue([companyArticle("AAPL", 0)]);
     vi.mocked(wrapProvider).mockResolvedValue(undefined as never);
 
     const result = await hostedSentimentSummaryTool.execute("call-finnhub", { query: "AAPL" });
@@ -345,4 +286,20 @@ function companyArticle(symbol: string, index: number) {
     category: "company",
     image: "",
   };
+}
+
+function webResult(
+  query: string,
+  results: WebSearchEnvelope["results"],
+  { timestamp = "2026-07-31T19:00:00.000Z", stale }: { timestamp?: string; stale?: boolean } = {},
+  fetchedAt = timestamp,
+) {
+  const data = {
+    query,
+    resultCount: results.length,
+    fetchedAt,
+    provider: "brave",
+    results,
+  } as const;
+  return { status: "ok", provider: "brave", timestamp, stale, data } as const;
 }

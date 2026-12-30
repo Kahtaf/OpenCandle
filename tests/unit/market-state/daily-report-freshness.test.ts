@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +8,8 @@ import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import { dailyReportTool } from "../../../src/tools/portfolio/daily-report.js";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import { AAPL } from "../../support/market-state.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 const yahooFinanceMock = vi.hoisted(() => ({ quote: vi.fn() }));
 
@@ -27,29 +26,19 @@ const FRIDAY_CLOSE_SECONDS = Date.parse("2026-12-04T21:00:00.000Z") / 1000;
 
 describe("daily watchlist report quote freshness", () => {
   const originalFetch = globalThis.fetch;
-  const originalHome = process.env.OPENCANDLE_HOME;
-  let openCandleHome: string;
 
   beforeEach(() => {
     cache.clear();
     yahooFinanceMock.quote.mockReset();
     yahooFinanceMock.quote.mockResolvedValue(null);
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-report-freshness-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
+    tempHome();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(SATURDAY_NOW);
     rateLimiter.configure("yahoo", 1000, 1000);
 
     const db = initDefaultDatabase();
     new MarketStateService(db).addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     db.close();
   });
@@ -58,9 +47,6 @@ describe("daily watchlist report quote freshness", () => {
     globalThis.fetch = originalFetch;
     vi.useRealTimers();
     vi.restoreAllMocks();
-    if (originalHome == null) delete process.env.OPENCANDLE_HOME;
-    else process.env.OPENCANDLE_HOME = originalHome;
-    rmSync(openCandleHome, { recursive: true, force: true });
     cache.clear();
   });
 

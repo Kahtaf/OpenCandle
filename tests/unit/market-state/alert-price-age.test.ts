@@ -2,11 +2,7 @@ import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
-import {
-  ALERT_CONDITION_VERSION,
-  priceCrossesAbove,
-  smaCross,
-} from "../../../src/market-state/alert-conditions.js";
+import { priceCrossesAbove, smaCross } from "../../../src/market-state/alert-conditions.js";
 import {
   AlertProviderBudget,
   defaultAlertRunnerProviders,
@@ -18,6 +14,7 @@ import tradingViewFixture from "../../fixtures/tradingview/qualified-quotes.json
 import aaplChart from "../../fixtures/yahoo/AAPL-quote.json";
 import bhpHistory from "../../fixtures/yahoo/BHP.AX-history.json";
 import vodChart from "../../fixtures/yahoo/VOD.L-quote.json";
+import { addAlert, alertProviders } from "../../support/market-state.js";
 
 const yahooFinanceMock = vi.hoisted(() => ({ quote: vi.fn() }));
 
@@ -102,23 +99,19 @@ describe("alert messages state the age of the triggering price", () => {
   }
 
   function addPriceRule(symbol: string, currency: string, threshold: number, allowDelayed = false) {
-    const instrument = service.upsertInstrumentRecord({
-      symbol,
-      assetType: "equity",
-      name: symbol,
-      exchange: null,
-      currency,
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: { ...priceCrossesAbove(threshold), allow_delayed: allowDelayed },
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    addAlert(
+      service,
+      {
+        symbol,
+        assetType: "equity",
+        name: symbol,
+        exchange: null,
+        currency,
+        provider: "yahoo",
+      },
+      "price_crosses_above",
+      { ...priceCrossesAbove(threshold), allow_delayed: allowDelayed },
+    );
   }
 
   async function runAt(now: string) {
@@ -240,15 +233,7 @@ describe("alert messages state the age of the triggering price", () => {
       currency: "GBp",
       provider: "yahoo",
     });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "sma_cross",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: smaCross(1, 2, "above"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, instrument, "sma_cross", smaCross(1, 2, "above"));
     let closes = [1.1, 1.0];
     const bars = () =>
       closes.map((close, index) => ({
@@ -259,15 +244,13 @@ describe("alert messages state the age of the triggering price", () => {
         close,
         volume: 1_000,
       }));
-    const providers = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
+    const providers = alertProviders({
       getHistory: vi.fn(async () => ({
         bars: bars(),
         venue: { exchangeTimezone: "Europe/London" },
         currency: "GBP",
       })),
-    };
+    });
     await runAlertChecks(service, {
       triggerType: "heartbeat",
       now: SEED_AT,
@@ -291,23 +274,19 @@ describe("alert messages state the age of the triggering price", () => {
   });
 
   it("dates a Sydney bar by Sydney's session date, though Yahoo stamps it the UTC day before", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "BHP.AX",
-      assetType: "equity",
-      name: "BHP Group",
-      exchange: "ASX",
-      currency: "AUD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "sma_cross",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: smaCross(1, 2, "above"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(
+      service,
+      {
+        symbol: "BHP.AX",
+        assetType: "equity",
+        name: "BHP Group",
+        exchange: "ASX",
+        currency: "AUD",
+        provider: "yahoo",
+      },
+      "sma_cross",
+      smaCross(1, 2, "above"),
+    );
     const seeded = structuredClone(bhpHistory);
     // Seed with the last close below the one before it, so the check crosses.
     seeded.chart.result[0].indicators.quote[0].close[4] = 57;
@@ -326,23 +305,19 @@ describe("alert messages state the age of the triggering price", () => {
   });
 
   it("gives no date for a history bar whose exchange timezone is unknown", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "BHP.AX",
-      assetType: "equity",
-      name: "BHP Group",
-      exchange: "ASX",
-      currency: "AUD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "sma_cross",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: smaCross(1, 2, "above"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(
+      service,
+      {
+        symbol: "BHP.AX",
+        assetType: "equity",
+        name: "BHP Group",
+        exchange: "ASX",
+        currency: "AUD",
+        provider: "yahoo",
+      },
+      "sma_cross",
+      smaCross(1, 2, "above"),
+    );
     const withoutTimezone = (lastClose: number) => {
       const chart = structuredClone(bhpHistory) as { chart: { result: any[] } };
       delete chart.chart.result[0].meta.exchangeTimezoneName;
@@ -370,19 +345,9 @@ describe("alert messages state the age of the triggering price", () => {
       currency: null,
       provider: "yahoo",
     });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "sma_cross",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: smaCross(1, 2, "above"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, instrument, "sma_cross", smaCross(1, 2, "above"));
     let closes = [101, 100];
-    const providers = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
+    const providers = alertProviders({
       getHistory: vi.fn(async () => ({
         bars: closes.map((close, index) => ({
           date: `2026-12-0${index + 7}`,
@@ -395,7 +360,7 @@ describe("alert messages state the age of the triggering price", () => {
         venue: { exchangeTimezone: "America/New_York" },
         currency: "USD",
       })),
-    };
+    });
     await runAlertChecks(service, {
       triggerType: "heartbeat",
       now: SEED_AT,

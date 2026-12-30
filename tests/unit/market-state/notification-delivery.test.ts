@@ -4,6 +4,8 @@ import { deliverPendingNotifications } from "../../../src/market-state/notificat
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
 
+const WEBHOOK_URL = "https://example.test/opencandle";
+
 describe("notification delivery", () => {
   let db: Database.Database;
   let service: MarketStateService;
@@ -18,6 +20,14 @@ describe("notification delivery", () => {
     db.close();
   });
 
+  const addNotification = () =>
+    service.recordNotificationEvent({
+      sourceType: "alert_event",
+      severity: "warning",
+      title: "AAPL alert triggered",
+      body: "AAPL crossed 250.",
+    });
+
   it("posts pending notifications to a configured webhook and records delivery attempts", async () => {
     const notification = service.recordNotificationEvent({
       sourceType: "alert_event",
@@ -29,7 +39,7 @@ describe("notification delivery", () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
 
     const result = await deliverPendingNotifications(service, {
-      webhookUrl: "https://example.test/opencandle",
+      webhookUrl: WEBHOOK_URL,
       fetchImpl,
       now: "2026-06-01T12:01:00.000Z",
     });
@@ -70,7 +80,7 @@ describe("notification delivery", () => {
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
 
     const result = await deliverPendingNotifications(service, {
-      webhookUrl: "https://example.test/opencandle",
+      webhookUrl: WEBHOOK_URL,
       fetchImpl,
     });
 
@@ -80,17 +90,12 @@ describe("notification delivery", () => {
   });
 
   it("sends one webhook when a second pass overlaps a slow receiver", async () => {
-    const notification = service.recordNotificationEvent({
-      sourceType: "alert_event",
-      severity: "warning",
-      title: "AAPL alert triggered",
-      body: "AAPL crossed 250.",
-    });
+    const notification = addNotification();
     let answer!: (response: Response) => void;
     const fetchImpl = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
     const deliver = () =>
       deliverPendingNotifications(service, {
-        webhookUrl: "https://example.test/opencandle",
+        webhookUrl: WEBHOOK_URL,
         fetchImpl,
       });
 
@@ -107,21 +112,16 @@ describe("notification delivery", () => {
   });
 
   it("retries a delivery whose process died while sending", async () => {
-    service.recordNotificationEvent({
-      sourceType: "alert_event",
-      severity: "warning",
-      title: "AAPL alert triggered",
-      body: "AAPL crossed 250.",
-    });
+    addNotification();
     void deliverPendingNotifications(service, {
-      webhookUrl: "https://example.test/opencandle",
+      webhookUrl: WEBHOOK_URL,
       fetchImpl: () => new Promise<Response>(() => {}),
       now: "2026-06-01T12:00:00.000Z",
     });
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const deliverAt = (now: string) =>
       deliverPendingNotifications(service, {
-        webhookUrl: "https://example.test/opencandle",
+        webhookUrl: WEBHOOK_URL,
         fetchImpl,
         now,
       });
@@ -131,16 +131,11 @@ describe("notification delivery", () => {
   });
 
   it("records failed webhook attempts without changing notification state", async () => {
-    const notification = service.recordNotificationEvent({
-      sourceType: "alert_event",
-      severity: "warning",
-      title: "AAPL alert triggered",
-      body: "AAPL crossed 250.",
-    });
+    const notification = addNotification();
     const fetchImpl = vi.fn(async () => new Response("bad gateway", { status: 502 }));
 
     const result = await deliverPendingNotifications(service, {
-      webhookUrl: "https://example.test/opencandle",
+      webhookUrl: WEBHOOK_URL,
       fetchImpl,
       now: "2026-06-01T12:01:00.000Z",
     });
@@ -161,12 +156,7 @@ describe("notification delivery", () => {
     ["non-http", "ftp://example.com/hook", "example.com"],
     ["link-local metadata", "http://169.254.169.254/hook", "169.254.169.254"],
   ])("rejects %s webhook URLs before fetching", async (_kind, webhookUrl, host) => {
-    const notification = service.recordNotificationEvent({
-      sourceType: "alert_event",
-      severity: "warning",
-      title: "AAPL alert triggered",
-      body: "AAPL crossed 250.",
-    });
+    const notification = addNotification();
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -228,12 +218,7 @@ describe("notification delivery", () => {
   });
 
   it("allows localhost webhook receivers", async () => {
-    service.recordNotificationEvent({
-      sourceType: "alert_event",
-      severity: "warning",
-      title: "AAPL alert triggered",
-      body: "AAPL crossed 250.",
-    });
+    addNotification();
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
 
     const result = await deliverPendingNotifications(service, {
@@ -251,12 +236,7 @@ describe("notification delivery", () => {
   });
 
   it("times out hanging webhook deliveries and records a failed attempt", async () => {
-    const notification = service.recordNotificationEvent({
-      sourceType: "alert_event",
-      severity: "warning",
-      title: "AAPL alert triggered",
-      body: "AAPL crossed 250.",
-    });
+    const notification = addNotification();
     const fetchImpl = vi.fn(
       (_url: string | URL | Request, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
@@ -265,7 +245,7 @@ describe("notification delivery", () => {
     );
 
     const result = await deliverPendingNotifications(service, {
-      webhookUrl: "https://example.test/opencandle",
+      webhookUrl: WEBHOOK_URL,
       fetchImpl,
       now: "2026-06-01T12:01:00.000Z",
       timeoutMs: 1,
@@ -301,7 +281,7 @@ describe("notification delivery", () => {
     const fetchImpl = vi.fn(async () => new Response("bad gateway", { status: 502 }));
 
     const result = await deliverPendingNotifications(service, {
-      webhookUrl: "https://example.test/opencandle",
+      webhookUrl: WEBHOOK_URL,
       fetchImpl,
       now: "2026-06-01T12:01:00.000Z",
     });
@@ -337,7 +317,7 @@ describe("notification delivery", () => {
     const fetchImpl = vi.fn(async () => new Response("bad gateway", { status: 502 }));
 
     await deliverPendingNotifications(service, {
-      webhookUrl: "https://example.test/opencandle",
+      webhookUrl: WEBHOOK_URL,
       fetchImpl,
       now: "2026-06-01T12:11:00.000Z",
     });
