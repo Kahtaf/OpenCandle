@@ -25,6 +25,18 @@ The `compute_dcf` tool SHALL only report a per-share intrinsic value when every 
 - **THEN** the tool returns a validation error explaining the Gordon Growth constraint
 - **AND** no terminal value or intrinsic value is computed from the invalid spread
 
+#### Scenario: Growth is estimated from the annual history
+
+- **WHEN** no growth rate is supplied and at least two annual statements have positive free cash flow, including the latest
+- **THEN** the growth rate is the compound annual rate from the oldest such year, at most five years back, to the latest, held between a 2% floor and a 25% cap
+- **AND** the output states the two years, their free cash flow, the number of years, and the measured rate when the floor or cap replaced it
+- **AND** years with zero, negative, or missing free cash flow in that history are named in a warning
+
+#### Scenario: No usable growth history
+
+- **WHEN** no growth rate is supplied and there is no earlier annual statement with positive free cash flow in the same currency
+- **THEN** the tool uses a 10% default and warns that it is a default rather than an estimate for the company
+
 #### Scenario: DCF is reachable end to end from a natural prompt
 
 - **WHEN** a TUI harness session submits a prompt asking to run a DCF on a listed ticker

@@ -763,6 +763,43 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     const details = toolDetails(result);
     expect(details.assumptions.growthRate).toBe(0);
     for (const year of details.projectedCashFlows) expect(year.fcf).toBe(details.assumptions.fcf);
+    expect(details.growthBasis.source).toBe("supplied");
+    expect(textContent(result)).toContain("Growth basis: the growth_rate given in the request");
+  });
+
+  it("estimates growth over every annual statement and says so", async () => {
+    const byDate = lseCashflow
+      .filter((row) => row.period === "FY")
+      .map((row) => ({ date: row.date, fcf: Number(JSON.parse(row.data).freeCashFlow) }))
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 4);
+    const latest = byDate[0]!;
+    const oldest = byDate.at(-1)!;
+    expect(byDate.length).toBeGreaterThan(2);
+
+    const result = await dcfTool.execute("t", { symbol: "AAPL" });
+
+    const measured = (latest.fcf / oldest.fcf) ** (1 / (byDate.length - 1)) - 1;
+    const details = toolDetails(result);
+    expect(details.assumptions.growthRate).toBeCloseTo(
+      Math.min(0.25, Math.max(0.02, measured)),
+      10,
+    );
+    expect(textContent(result)).toContain(
+      `Growth basis: compound annual rate of free cash flow over ${byDate.length - 1} years`,
+    );
+    expect(textContent(result)).toContain(oldest.date);
+  });
+
+  it("flags the default growth rate when there is no earlier year", async () => {
+    const [latestDate] = lseIncome.map((row) => row.date).sort((a, b) => b.localeCompare(a));
+    state.lseIncome = lseIncome.filter((row) => row.date === latestDate) as typeof lseIncome;
+
+    const result = await dcfTool.execute("t", { symbol: "AAPL" });
+
+    expect(toolDetails(result).assumptions.growthRate).toBe(0.1);
+    expect(toolDetails(result).growthBasis.source).toBe("default");
+    expect(textContent(result)).toMatch(/\*\*Warnings\*\*[\s\S]*default 10% growth rate/);
   });
 
   it("rejects an invalid terminal spread before computing", async () => {
