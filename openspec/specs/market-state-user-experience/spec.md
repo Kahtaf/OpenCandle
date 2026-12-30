@@ -181,7 +181,7 @@ OpenCandle SHALL make chat-originated and page-originated market-state actions c
 
 ### Requirement: Import UX Is Deferred
 
-OpenCandle SHALL preserve import-ready data modeling while deferring end-user import workflows.
+OpenCandle SHALL defer end-user import workflows.
 
 #### Scenario: No V1 import workflow is promised
 

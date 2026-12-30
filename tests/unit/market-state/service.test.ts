@@ -333,89 +333,73 @@ describe("MarketStateService", () => {
     expect(service.updatePortfolioLot(lot.id, { notes: "kept" })?.notes).toBe("kept");
   });
 
-  it("represents import provenance on saved market-state rows", () => {
-    const watchlistItem = service.addWatchlistItem({
+  it("leaves the unused alias and import-source data of an existing database alone", () => {
+    const path = join(tempDir("market-state-import-data-"), "state.db");
+    const old = initDatabase(path);
+    const oldService = new MarketStateService(old);
+    const item = oldService.addWatchlistItem({ instrument: AAPL });
+    const lot = oldService.addPortfolioLot({
       instrument: AAPL,
-      source: "tradingview",
-      sourceRowId: "tv-row-1",
-      sourceMetadata: { importRowId: 1 },
-    });
-    const portfolioLot = service.addPortfolioLot({
-      instrument: {
-        symbol: "IBKR",
-        assetType: "equity",
-        name: "Interactive Brokers Group, Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
       quantity: 4,
       avgCost: 100,
       currency: "USD",
-      source: "interactive_brokers",
-      sourceAccountRef: "account-ending-1234",
-      sourceLotId: "lot-9",
-      sourceRowId: "ib-row-9",
-      sourceMetadata: { importRowId: 9 },
     });
+    old.exec(`
+      UPDATE watchlist_items SET source = 'tradingview', source_row_id = 'tv-1',
+        source_metadata_json = '{"row":1}';
+      UPDATE portfolio_lots SET source = 'broker', source_account_ref = 'acct', source_lot_id = 'lot-9',
+        source_row_id = 'row-9', source_metadata_json = '{"row":9}';
+      INSERT INTO instrument_aliases (instrument_id, source, source_symbol, created_at, updated_at)
+        VALUES (${item.instrumentId}, 'tradingview', 'NASDAQ:AAPL', '2026-01-01', '2026-01-01');
+    `);
+    old.close();
 
-    expect(watchlistItem).toMatchObject({
-      source: "tradingview",
-      sourceRowId: "tv-row-1",
-      sourceMetadata: { importRowId: 1 },
-    });
-    expect(portfolioLot).toMatchObject({
-      source: "interactive_brokers",
-      sourceAccountRef: "account-ending-1234",
-      sourceLotId: "lot-9",
-      sourceRowId: "ib-row-9",
-      sourceMetadata: { importRowId: 9 },
-    });
-  });
-
-  it("stores source-native aliases for future import reconciliation", () => {
-    const item = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
+    const reopened = initDatabase(path);
+    try {
+      const reopenedService = new MarketStateService(reopened);
+      expect(reopenedService.addWatchlistItem({ instrument: AAPL }).id).toBe(item.id);
+      reopenedService.updatePortfolioLot(lot.id, { quantity: 5 });
+      reopenedService.addPortfolioLot({
+        instrument: TSLA,
+        quantity: 1,
+        avgCost: 200,
         currency: "USD",
-        provider: "yahoo",
-        aliases: [
-          {
-            source: "tradingview",
-            sourceSymbol: "NASDAQ:AAPL",
-            sourceExchange: "NASDAQ",
-            sourceAssetType: "stock",
-            sourceId: "tv-symbol-apple",
-            raw: { Symbol: "NASDAQ:AAPL" },
-          },
-          {
-            source: "interactive_brokers",
-            sourceSymbol: "AAPL",
-            sourceExchange: "NASDAQ",
-            sourceAssetType: "stock",
-            raw: { conid: "265598" },
-          },
-        ],
-      },
-    });
+      });
 
-    expect(
-      service.findInstrumentByAlias({
-        source: "tradingview",
-        sourceSymbol: "NASDAQ:AAPL",
-        sourceId: "tv-symbol-apple",
-      })?.id,
-    ).toBe(item.instrumentId);
-    expect(
-      service.findInstrumentByAlias({
-        source: "interactive_brokers",
-        sourceSymbol: "AAPL",
-        sourceExchange: "NASDAQ",
-        sourceAssetType: "stock",
-      })?.id,
-    ).toBe(item.instrumentId);
+      expect(reopenedService.listWatchlistItems().map((row) => row.symbol)).toEqual(["AAPL"]);
+      expect(reopenedService.listPortfolioLots().map((row) => [row.symbol, row.quantity])).toEqual([
+        ["AAPL", 5],
+        ["TSLA", 1],
+      ]);
+      expect(
+        reopened
+          .prepare("SELECT source, source_row_id, source_metadata_json FROM watchlist_items")
+          .all(),
+      ).toEqual([
+        { source: "tradingview", source_row_id: "tv-1", source_metadata_json: '{"row":1}' },
+      ]);
+      expect(
+        reopened
+          .prepare(
+            `SELECT source, source_account_ref, source_lot_id, source_row_id, source_metadata_json
+             FROM portfolio_lots WHERE id = ?`,
+          )
+          .get(lot.id),
+      ).toEqual({
+        source: "broker",
+        source_account_ref: "acct",
+        source_lot_id: "lot-9",
+        source_row_id: "row-9",
+        source_metadata_json: '{"row":9}',
+      });
+      expect(
+        reopened.prepare("SELECT instrument_id, source_symbol FROM instrument_aliases").all(),
+      ).toEqual([{ instrument_id: item.instrumentId, source_symbol: "NASDAQ:AAPL" }]);
+
+      expect(reopenedService.removePortfolioLot(lot.id)?.id).toBe(lot.id);
+      expect(reopenedService.removeWatchlistItem(item.id)).toBe(true);
+    } finally {
+      reopened.close();
+    }
   });
 });

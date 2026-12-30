@@ -67,7 +67,6 @@ export function seedOpenCandleHomeMarketState(fixture: SeededMarketStateFixture)
         quantity: lot.quantity,
         avgCost: lot.avgCost,
         currency: "USD",
-        source: "eval-fixture",
       });
     }
     for (const item of fixture.watchlist) {
@@ -79,7 +78,6 @@ export function seedOpenCandleHomeMarketState(fixture: SeededMarketStateFixture)
           currency: "USD",
           provider: "eval-fixture",
         },
-        source: "eval-fixture",
       });
     }
   } finally {

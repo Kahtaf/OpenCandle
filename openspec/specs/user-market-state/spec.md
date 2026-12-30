@@ -1,11 +1,11 @@
 # user-market-state Specification
 
 ## Purpose
-Defines durable SQLite-backed user market state for instruments, watchlists, portfolios, alerts, reports, aliases, and provenance.
+Defines durable SQLite-backed user market state for instruments, watchlists, portfolios, alerts, and reports.
 ## Requirements
 ### Requirement: User Market State Uses SQLite
 
-OpenCandle SHALL persist user watchlists, portfolios, portfolio lots, instruments, and instrument aliases in `~/.opencandle/state.db`.
+OpenCandle SHALL persist user watchlists, portfolios, portfolio lots, and instruments in `~/.opencandle/state.db`.
 
 #### Scenario: Watchlist state is read from SQLite
 
@@ -60,9 +60,9 @@ OpenCandle SHALL provide one default watchlist and one default portfolio while p
 - **THEN** SQLite constraints and transactions preserve at most one default row
 - **AND** both callers observe the same default collection after the transaction completes
 
-### Requirement: Instruments and Aliases Normalize Symbols
+### Requirement: Instruments Normalize Symbols
 
-OpenCandle SHALL store normalized instruments separately from source-specific symbol aliases.
+OpenCandle SHALL store normalized instruments separately from the watchlist items and portfolio lots that refer to them.
 
 #### Scenario: Provider search creates an instrument
 
@@ -76,17 +76,11 @@ OpenCandle SHALL store normalized instruments separately from source-specific sy
 - **THEN** OpenCandle can use Yahoo Finance search results as instrument candidates
 - **AND** each candidate includes at least symbol, display name when available, quote type, exchange, and provider score when available
 
-#### Scenario: Source-specific symbols are preserved
+#### Scenario: Unused import data is left alone
 
-- **WHEN** an imported row uses a source-specific symbol such as an exchange-prefixed ticker or broker identifier
-- **THEN** OpenCandle stores that source symbol in an instrument alias row
-- **AND** the alias points at the normalized instrument row
-
-#### Scenario: Alias identity includes disambiguators
-
-- **WHEN** two source aliases have the same bare symbol but differ by source-native id, exchange, or asset type
-- **THEN** OpenCandle can store both aliases without collision
-- **AND** it does not rely on source plus bare symbol alone as the unique alias identity
+- **WHEN** an existing database holds `instrument_aliases` rows or import-source values on watchlist items or portfolio lots
+- **THEN** OpenCandle neither reads nor changes them
+- **AND** the database still opens, reads, and writes normally
 
 ### Requirement: JSON Market State Is Not Supported
 
@@ -189,12 +183,6 @@ OpenCandle SHALL provide a shared search/resolve path for adding instruments to 
 - **WHEN** GUI autocomplete search cannot reach the provider
 - **THEN** OpenCandle returns a controlled empty-candidate result with error context
 - **AND** the HTTP request does not hang or create saved state
-
-#### Scenario: Alias hit avoids re-resolution
-
-- **WHEN** the user adds a source-specific symbol that already exists in `instrument_aliases`
-- **THEN** OpenCandle uses the mapped normalized instrument
-- **AND** it does not create a duplicate instrument for the same security
 
 ### Requirement: Market State Relationships Have Explicit Delete Semantics
 
