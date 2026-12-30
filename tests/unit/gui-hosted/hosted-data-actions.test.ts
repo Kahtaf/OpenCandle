@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHostedDataActions } from "../../../gui/hosted/src/hosted-data-actions.js";
 import { createBrowserRuntimeHost } from "../../../gui/hosted/src/runtime/browser-runtime-host.js";
+import { memoryStorage } from "../../support/memory-storage.js";
 
 type Command = { type: string; archive?: string };
 
@@ -194,21 +195,3 @@ describe("hosted clear all runtime lifecycle", () => {
     expect(env.reload).not.toHaveBeenCalled();
   });
 });
-
-function memoryStorage(): Storage {
-  const values = new Map<string, string>();
-  return {
-    get length() {
-      return values.size;
-    },
-    clear: () => values.clear(),
-    getItem: (key: string) => values.get(key) ?? null,
-    key: (index: number) => [...values.keys()][index] ?? null,
-    removeItem: (key: string) => {
-      values.delete(key);
-    },
-    setItem: (key: string, value: string) => {
-      values.set(key, String(value));
-    },
-  } as Storage;
-}

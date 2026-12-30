@@ -21,8 +21,9 @@ describe("hosted canonical stateful tools", () => {
     vi.unstubAllGlobals();
   });
 
-  it("executes watchlist and portfolio commands against injected browser SQLite", async () => {
-    const tools = getBrowserHostedToolDefinitions({
+  /** Every symbol resolves to a USD stock at $200, and no FX rate is available. */
+  const resolvedTools = () =>
+    getBrowserHostedToolDefinitions({
       stateDatabase: database,
       marketStateDependencies: {
         resolveInstrument: async (symbol) => ({
@@ -44,6 +45,9 @@ describe("hosted canonical stateful tools", () => {
         }),
       },
     });
+
+  it("executes watchlist and portfolio commands against injected browser SQLite", async () => {
+    const tools = resolvedTools();
 
     await execute(tools, "manage_watchlist", { action: "add", symbol: "AAPL" });
     await execute(tools, "track_portfolio", {
@@ -62,28 +66,7 @@ describe("hosted canonical stateful tools", () => {
   });
 
   it("uses reporting currency without converting lots in browser SQLite", async () => {
-    const tools = getBrowserHostedToolDefinitions({
-      stateDatabase: database,
-      marketStateDependencies: {
-        resolveInstrument: async (symbol) => ({
-          status: "resolved",
-          instrument: { symbol, assetType: "equity", currency: "USD", provider: "test" },
-        }),
-        getCurrentPrice: async () => ({
-          status: "ok",
-          price: 200,
-          currency: "USD",
-          asOf: new Date().toISOString(),
-          fetchedAt: new Date().toISOString(),
-        }),
-        resolveFx: (source, target) => ({
-          status: "unavailable",
-          source,
-          target,
-          reason: "missing_fx",
-        }),
-      },
-    });
+    const tools = resolvedTools();
     await execute(tools, "track_portfolio", {
       action: "add",
       portfolio_name: "Europe",

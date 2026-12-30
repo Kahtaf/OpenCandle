@@ -67,6 +67,23 @@ describe("HostedStatusPill", () => {
     Reflect.deleteProperty(navigator, "serviceWorker");
   });
 
+  async function renderWithWaitingUpdate(installUpdate: () => Promise<unknown>) {
+    const waiting = { state: "installed", postMessage: vi.fn() };
+    await render(
+      createHost(
+        { phase: "ready", message: "Running on this device" },
+        Promise.resolve({ type: "runtime-progress", phase: "ready" }),
+      ),
+      { actions: { installUpdate } },
+    );
+    await act(async () => {
+      dispatchEvent(
+        new CustomEvent("opencandle:update-ready", { detail: { registration: { waiting } } }),
+      );
+    });
+    return waiting;
+  }
+
   function createHost(progress: { phase: string; message: string }, ready?: Promise<unknown>) {
     return {
       getRole: () => "writer",
@@ -127,20 +144,7 @@ describe("HostedStatusPill", () => {
 
   it("installs a waiting update from the pill and returns to nothing", async () => {
     const installUpdate = vi.fn(async () => true);
-    const waiting = { state: "installed", postMessage: vi.fn() };
-    await render(
-      createHost(
-        { phase: "ready", message: "Running on this device" },
-        Promise.resolve({ type: "runtime-progress", phase: "ready" }),
-      ),
-      { actions: { installUpdate } },
-    );
-
-    await act(async () => {
-      dispatchEvent(
-        new CustomEvent("opencandle:update-ready", { detail: { registration: { waiting } } }),
-      );
-    });
+    const waiting = await renderWithWaitingUpdate(installUpdate);
 
     const button = container.querySelector("button");
     expect(button?.textContent).toContain("Install update?");
@@ -153,20 +157,7 @@ describe("HostedStatusPill", () => {
     const installUpdate = vi.fn(async () => {
       throw new Error("Update failed");
     });
-    const waiting = { state: "installed", postMessage: vi.fn() };
-    await render(
-      createHost(
-        { phase: "ready", message: "Running on this device" },
-        Promise.resolve({ type: "runtime-progress", phase: "ready" }),
-      ),
-      { actions: { installUpdate } },
-    );
-
-    await act(async () => {
-      dispatchEvent(
-        new CustomEvent("opencandle:update-ready", { detail: { registration: { waiting } } }),
-      );
-    });
+    await renderWithWaitingUpdate(installUpdate);
     await act(async () => container.querySelector("button")?.click());
 
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Update failed");

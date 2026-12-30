@@ -11,6 +11,7 @@ import { initializeStateDatabase } from "../../../src/memory/sqlite.js";
 import { MemoryStorage } from "../../../src/memory/storage.js";
 import { setDefault } from "../../../src/memory/tool-defaults.js";
 import { createSqlJsStateDatabase } from "../../../src/runtime/sqljs-state-database-node.js";
+import { memoryStorage } from "../../support/memory-storage.js";
 
 describe("hosted preferences request contract", () => {
   it("accepts the three preference actions", () => {
@@ -204,13 +205,4 @@ async function withCheckpointedDatabase(
   } finally {
     restored.close();
   }
-}
-
-function memoryStorage() {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => void values.set(key, String(value)),
-    removeItem: (key: string) => void values.delete(key),
-  };
 }

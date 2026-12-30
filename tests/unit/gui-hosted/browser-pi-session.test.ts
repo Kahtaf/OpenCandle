@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import {
 } from "../../../gui/hosted/runtime/browser-pi-session.js";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
 import { createSqlJsStateDatabase } from "../../../src/runtime/sqljs-state-database-node.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("BrowserPiSession model history", () => {
   const roots: string[] = [];
@@ -20,7 +20,7 @@ describe("BrowserPiSession model history", () => {
   it.each([false, true])(
     "reopens a user-stopped provider error with a retry prompt (manual tool history: %s)",
     (manualToolHistory) => {
-      const root = mkdtempSync(join(tmpdir(), "opencandle-browser-pi-stop-"));
+      const root = tempDir("opencandle-browser-pi-stop-");
       roots.push(root);
       const sessionDir = join(root, "sessions");
       const manager = SessionManager.create(root, sessionDir);
@@ -80,7 +80,7 @@ describe("BrowserPiSession model history", () => {
   );
 
   it("records a Pi model change when an existing hosted session switches providers", async () => {
-    const root = mkdtempSync(join(tmpdir(), "opencandle-browser-pi-"));
+    const root = tempDir("opencandle-browser-pi-");
     roots.push(root);
     const sessionDir = join(root, "sessions");
     const stateFile = join(root, "state.sqlite3");
@@ -133,7 +133,7 @@ describe("BrowserPiSession model history", () => {
   });
 
   it("preserves thinking selected before the first message across session restarts", async () => {
-    const root = mkdtempSync(join(tmpdir(), "opencandle-browser-pi-thinking-"));
+    const root = tempDir("opencandle-browser-pi-thinking-");
     roots.push(root);
     const sessionDir = join(root, "sessions");
     const stateFile = join(root, "state.sqlite3");
@@ -244,7 +244,7 @@ describe("BrowserPiSession terminal outcomes", () => {
   });
 
   it("checkpoints market state when the terminal assistant result fails", async () => {
-    const root = mkdtempSync(join(tmpdir(), "opencandle-browser-pi-failure-"));
+    const root = tempDir("opencandle-browser-pi-failure-");
     const stateFile = join(root, "state.sqlite3");
     const stateBytes = Uint8Array.from([1, 2, 3, 4]);
     const session = {
@@ -268,14 +268,10 @@ describe("BrowserPiSession terminal outcomes", () => {
       stateFile,
     };
 
-    try {
-      await expect(BrowserPiSession.prototype.prompt.call(session, "question")).rejects.toThrow(
-        "provider failed after mutation",
-      );
-      expect(readFileSync(stateFile)).toEqual(Buffer.from(stateBytes));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    await expect(BrowserPiSession.prototype.prompt.call(session, "question")).rejects.toThrow(
+      "provider failed after mutation",
+    );
+    expect(readFileSync(stateFile)).toEqual(Buffer.from(stateBytes));
   });
 });
 
