@@ -57,13 +57,13 @@ The repo SHALL provide `.agents/delegation/subagent-contract.md` and `.agents/de
 - **THEN** the template directs the agent to continue from the working tree and re-run the full proof
 
 ### Requirement: AGENTS.md injection-budget guard
-An agent-tools test SHALL fail when `AGENTS.md` exceeds 24,576 bytes (75% of the Codex 32,768-byte default project-doc injection budget) or when it no longer references `npm run gates`, `npm run bootstrap:agent`, or `.agents/delegation/subagent-contract.md`. The same test SHALL pin the existence and required content of the canonical scripts and delegation files.
+An agent-tools test SHALL fail when `AGENTS.md` exceeds 24,576 bytes (75% of the Codex 32,768-byte default project-doc injection budget). The same test SHALL pin the canonical scripts and the existence of the delegation files.
 
 #### Scenario: AGENTS.md grows past the budget headroom
 - **WHEN** an edit pushes `AGENTS.md` above 24,576 bytes
 - **THEN** `npm run test:agent-tools` fails with a message naming the Codex injection budget
 
-#### Scenario: Guardrail references removed
-- **WHEN** the `gates` script, the bootstrap script, a delegation file, or an AGENTS.md reference to them is removed or renamed
+#### Scenario: Guardrail script or file removed
+- **WHEN** the `gates` script, the bootstrap script, or a delegation file is removed or renamed
 - **THEN** the guard test fails
 

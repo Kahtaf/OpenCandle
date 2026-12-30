@@ -49,6 +49,13 @@ describe("agent developer guardrails", () => {
     ).toBeLessThanOrEqual(24_576);
   });
 
+  it.each(["subagent-contract.md", "resume-template.md"])(
+    "keeps the %s delegation file",
+    (name) => {
+      expect(existsSync(repoPath(`.agents/delegation/${name}`))).toBe(true);
+    },
+  );
+
   it("pins the canonical package scripts", () => {
     const packageJson = JSON.parse(readFileSync(repoPath("package.json"), "utf8")) as {
       scripts: Record<string, string>;
