@@ -12,6 +12,7 @@ import type { ProviderResult } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { FinancialStatement } from "../../types/fundamentals.js";
 import { currencyPrefix, formatMoney } from "../formatting.js";
+import { estimateFcfGrowth, type GrowthBasis } from "./fcf-growth.js";
 
 export interface DCFResult {
   intrinsicValue: number;
@@ -201,7 +202,7 @@ const params = Type.Object({
   growth_rate: Type.Optional(
     Type.Number({
       description:
-        "Annual FCF growth rate as decimal (e.g. 0.10 for 10%). If omitted, estimated from historical data.",
+        "Annual FCF growth rate as decimal (e.g. 0.10 for 10%). If omitted, the compound annual rate over the reported annual statements, held between 2% and 25%, or a flagged 10% default when there is no usable history.",
     }),
   ),
   discount_rate: Type.Optional(
@@ -307,6 +308,8 @@ export const dcfTool: AgentTool<typeof params> = {
       financialsSource = "Yahoo Finance";
     }
 
+    financials = [...financials].sort((a, b) => b.fiscalDate.localeCompare(a.fiscalDate));
+
     // Every statement-derived value stays in the statements' reporting currency.
     const statementCurrency = financials[0]?.currency ?? null;
     const unit = currencyPrefix(statementCurrency);
@@ -334,14 +337,16 @@ export const dcfTool: AgentTool<typeof params> = {
       };
     }
 
-    // Estimate growth from historical FCF if not provided
-    let growthRate = args.growth_rate ?? 0.1;
-    if (args.growth_rate === undefined && financials.length >= 2) {
-      const olderFCF = financials[1]?.freeCashFlow;
-      if (olderFCF && olderFCF > 0) {
-        growthRate = Math.max(0.02, Math.min(0.25, (latestFCF - olderFCF) / olderFCF));
-      }
-    }
+    const growth: GrowthBasis =
+      args.growth_rate === undefined
+        ? estimateFcfGrowth(financials)
+        : {
+            rate: args.growth_rate,
+            source: "supplied",
+            note: "the growth_rate given in the request, not estimated from history",
+            warnings: [],
+          };
+    const growthRate = growth.rate;
 
     const discountRate = args.discount_rate ?? 0.1;
     const terminalGrowth = args.terminal_growth ?? 0.03;
@@ -399,6 +404,7 @@ export const dcfTool: AgentTool<typeof params> = {
       netDebt,
       sharesOutstanding,
     });
+    result.warnings.unshift(...growth.warnings);
     if (computedNetDebt == null) {
       result.warnings.push(
         "Net debt adjustment omitted because total debt and cash equivalents were unavailable.",
@@ -437,6 +443,7 @@ export const dcfTool: AgentTool<typeof params> = {
       `Financial statements source: ${financialsSource}`,
       `Free Cash Flow: ${unit}${(latestFCF / 1e9).toFixed(2)}B`,
       `Growth Rate: ${(growthRate * 100).toFixed(1)}%`,
+      `Growth basis: ${growth.note}`,
       `Discount Rate (WACC): ${(discountRate * 100).toFixed(1)}%`,
       `Terminal Growth: ${(terminalGrowth * 100).toFixed(1)}%`,
       `Projection: ${years} years`,
@@ -460,6 +467,7 @@ export const dcfTool: AgentTool<typeof params> = {
       content: [{ type: "text", text: lines.join("\n") }],
       details: {
         ...result,
+        growthBasis: { source: growth.source, note: growth.note },
         currency: statementCurrency,
         currentPrice: quote.price,
         priceCurrency,
