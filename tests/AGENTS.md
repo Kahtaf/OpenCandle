@@ -38,6 +38,8 @@ tests/
 ├── evals/        # Agent/session eval cases, scoring, and report helpers
 ├── scripts/      # Eval front door and long-running opt-in eval runners
 ├── e2e/          # End-to-end workflow, CLI, and GUI browser tests
+├── support/      # Shared fakes and setup; look here before writing a local helper (temp-dir, gui-server, dom, routing, …)
+├── helpers/      # Scripted sessions, model servers, and network guards
 ├── screenshots/  # GUI screenshot capture harness (npx tsx tests/screenshots/capture.ts)
 └── fixtures/     # Mock JSON responses, one directory per provider (yahoo/, alphavantage/, lse/, polymarket/, …)
 ```

@@ -6,74 +6,15 @@ import {
   buildPortfolioPrompt,
 } from "../../../src/prompts/workflow-prompts.js";
 import { OPTIONS_SCREENER_DEFAULTS } from "../../../src/routing/defaults.js";
-import type {
-  CompareAssetsSlots,
-  OptionsScreenerSlots,
-  PortfolioSlots,
-  SlotResolution,
-} from "../../../src/routing/types.js";
-
-function makePortfolioResolution(
-  overrides: Partial<PortfolioSlots> = {},
-  sourceOverrides: Partial<Record<keyof PortfolioSlots, "user" | "preference" | "default">> = {},
-): SlotResolution<PortfolioSlots> {
-  const resolved: PortfolioSlots = {
-    budget: 10_000,
-    riskProfile: "balanced",
-    timeHorizon: "1y_plus",
-    assetScope: "diversified_etf_building_blocks",
-    positionCount: 6,
-    maxSinglePositionPct: 20,
-    ...overrides,
-  };
-  const sources: Record<keyof PortfolioSlots, "user" | "preference" | "default"> = {
-    budget: "user",
-    riskProfile: "default",
-    timeHorizon: "default",
-    assetScope: "default",
-    positionCount: "default",
-    maxSinglePositionPct: "default",
-    ...sourceOverrides,
-  };
-  const defaultsUsed = (Object.keys(sources) as (keyof PortfolioSlots)[]).filter(
-    (k) => sources[k] === "default",
-  );
-  return { resolved, sources, defaultsUsed, missingRequired: [] };
-}
-
-function makeOptionsResolution(
-  overrides: Partial<OptionsScreenerSlots> = {},
-  sourceOverrides: Partial<
-    Record<keyof OptionsScreenerSlots, "user" | "preference" | "default">
-  > = {},
-): SlotResolution<OptionsScreenerSlots> {
-  const resolved: OptionsScreenerSlots = {
-    symbol: "MSFT",
-    direction: "bullish",
-    dteTarget: "25_to_45_days",
-    objective: "balanced_leverage_and_probability",
-    moneynessPreference: "atm_to_slightly_otm",
-    liquidityMinimum: "high_open_interest_and_tight_spread",
-    ...overrides,
-  };
-  const sources: Record<keyof OptionsScreenerSlots, "user" | "preference" | "default"> = {
-    symbol: "user",
-    direction: "user",
-    dteTarget: "default",
-    objective: "default",
-    moneynessPreference: "default",
-    liquidityMinimum: "default",
-    ...sourceOverrides,
-  };
-  const defaultsUsed = (Object.keys(sources) as (keyof OptionsScreenerSlots)[]).filter(
-    (k) => sources[k] === "default",
-  );
-  return { resolved, sources, defaultsUsed, missingRequired: [] };
-}
+import {
+  compareResolution,
+  optionsResolution,
+  portfolioResolution,
+} from "../../support/routing.js";
 
 describe("buildPortfolioPrompt", () => {
   it("does not mark user-provided values with [DEFAULT]", () => {
-    const resolution = makePortfolioResolution(
+    const resolution = portfolioResolution(
       { riskProfile: "conservative" },
       { riskProfile: "user" },
     );
@@ -84,7 +25,7 @@ describe("buildPortfolioPrompt", () => {
   });
 
   it("includes pricing tool instructions for default fund-building-block scope", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
+    const prompt = buildPortfolioPrompt(portfolioResolution());
     expect(prompt).toContain("get_stock_quote");
     expect(prompt).not.toContain("get_company_overview");
     // Risk tools belong to the later risk_review stage, not candidate acquisition.
@@ -93,7 +34,7 @@ describe("buildPortfolioPrompt", () => {
   });
 
   it("requests dated candidate evidence without the final portfolio format", () => {
-    const prompt = buildPortfolioPrompt(makePortfolioResolution());
+    const prompt = buildPortfolioPrompt(portfolioResolution());
     expect(prompt).toContain("current price returned by the quote tool and its as-of date");
     expect(prompt).toContain("data gap");
     expect(prompt).not.toContain('"Bottom line:"');
@@ -104,7 +45,7 @@ describe("buildPortfolioPrompt", () => {
 
   // Fix 4: Source attribution
   it("marks preference-sourced values with [SAVED PREFERENCE]", () => {
-    const resolution = makePortfolioResolution(
+    const resolution = portfolioResolution(
       { riskProfile: "conservative" },
       { riskProfile: "preference" },
     );
@@ -114,7 +55,7 @@ describe("buildPortfolioPrompt", () => {
 
   // Fix 5: ETF tool path
   it("does not include get_company_overview for ETF-scoped portfolio", () => {
-    const resolution = makePortfolioResolution(
+    const resolution = portfolioResolution(
       { assetScope: "etf_focused" },
       { assetScope: "preference" },
     );
@@ -126,7 +67,7 @@ describe("buildPortfolioPrompt", () => {
   });
 
   it("includes get_company_overview for stock-scoped portfolio", () => {
-    const resolution = makePortfolioResolution(
+    const resolution = portfolioResolution(
       { assetScope: "large_cap_equities" },
       { assetScope: "user" },
     );
@@ -136,7 +77,7 @@ describe("buildPortfolioPrompt", () => {
 
   it("uses crypto-capable tools for a stocks-and-crypto portfolio", () => {
     const prompt = buildPortfolioPrompt(
-      makePortfolioResolution({ assetScope: "stocks_and_crypto" }, { assetScope: "user" }),
+      portfolioResolution({ assetScope: "stocks_and_crypto" }, { assetScope: "user" }),
     );
 
     expect(prompt).toContain("get_crypto_price");
@@ -146,7 +87,7 @@ describe("buildPortfolioPrompt", () => {
 
   it("draws a funds-plus-crypto portfolio from funds and coins only, each with its own price tool (#375)", () => {
     const prompt = buildPortfolioPrompt(
-      makePortfolioResolution({ assetScope: "etfs_and_crypto" }, { assetScope: "user" }),
+      portfolioResolution({ assetScope: "etfs_and_crypto" }, { assetScope: "user" }),
     );
 
     expect(prompt).toContain(
@@ -161,7 +102,7 @@ describe("buildPortfolioPrompt", () => {
 
   it("limits a stocks-only portfolio to individual stocks with fundamentals", () => {
     const prompt = buildPortfolioPrompt(
-      makePortfolioResolution({ assetScope: "stocks_only" }, { assetScope: "user" }),
+      portfolioResolution({ assetScope: "stocks_only" }, { assetScope: "user" }),
     );
 
     expect(prompt).toContain("individual listed common-stock candidates");
@@ -171,7 +112,7 @@ describe("buildPortfolioPrompt", () => {
 
   it("asks a stocks-and-ETFs portfolio for fundamentals only on its stock candidates", () => {
     const prompt = buildPortfolioPrompt(
-      makePortfolioResolution({ assetScope: "stocks_and_etfs" }, { assetScope: "user" }),
+      portfolioResolution({ assetScope: "stocks_and_etfs" }, { assetScope: "user" }),
     );
 
     expect(prompt).toContain("individual listed stocks and exchange-traded funds");
@@ -182,10 +123,7 @@ describe("buildPortfolioPrompt", () => {
 
   it("prices a crypto-only portfolio with crypto tools and no stock or company tools", () => {
     const prompt = buildPortfolioPrompt(
-      makePortfolioResolution(
-        { assetScope: "crypto_only", positionCount: 4 },
-        { assetScope: "user" },
-      ),
+      portfolioResolution({ assetScope: "crypto_only", positionCount: 4 }, { assetScope: "user" }),
     );
 
     expect(prompt).toContain("Identify exactly 4 cryptocurrency candidates");
@@ -199,7 +137,7 @@ describe("buildPortfolioPrompt", () => {
 describe("buildOptionsScreenerPrompt", () => {
   it("requires the final answer to restate the requested DTE window", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution({ dteTarget: "7_to_14_days" }, { dteTarget: "user" }),
+      optionsResolution({ dteTarget: "7_to_14_days" }, { dteTarget: "user" }),
     );
 
     expect(prompt).toContain("State the requested DTE target (7_to_14_days)");
@@ -208,7 +146,7 @@ describe("buildOptionsScreenerPrompt", () => {
 
   it("tells LEAPS workflows to fetch explicit long-dated expirations", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution({ dteTarget: "180_plus_days" }, { dteTarget: "user" }),
+      optionsResolution({ dteTarget: "180_plus_days" }, { dteTarget: "user" }),
     );
     expect(prompt).toContain("For LEAPS / long-dated options");
     expect(prompt).toContain("call get_option_chain again with explicit `expiration`");
@@ -216,7 +154,7 @@ describe("buildOptionsScreenerPrompt", () => {
 
   it("preserves user max premium caps in options ranking instructions", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution({ maxPremium: 500 }, { maxPremium: "user" }),
+      optionsResolution({ maxPremium: 500 }, { maxPremium: "user" }),
     );
 
     expect(prompt).toContain("Max premium: $500");
@@ -225,7 +163,7 @@ describe("buildOptionsScreenerPrompt", () => {
 
   it("treats covered-call catalyst tickers as context, not the option-chain underlying", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution(
+      optionsResolution(
         {
           symbol: "DRAM",
           dteTarget: "0_to_7_days",
@@ -257,7 +195,7 @@ describe("buildOptionsScreenerPrompt", () => {
 
   it("discloses a missing covered-call cost basis instead of implying one", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution(
+      optionsResolution(
         { symbol: "AAPL", optionStrategy: "covered_call", shareQuantity: 300 },
         { symbol: "user", optionStrategy: "user", shareQuantity: "user" },
       ),
@@ -274,7 +212,7 @@ describe("buildOptionsScreenerPrompt", () => {
 
   it("keeps an in-the-money covered-call preference when the basis is missing", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution(
+      optionsResolution(
         { symbol: "AAPL", optionStrategy: "covered_call", moneynessPreference: "itm" },
         { symbol: "user", optionStrategy: "user", moneynessPreference: "user" },
       ),
@@ -286,7 +224,7 @@ describe("buildOptionsScreenerPrompt", () => {
 
   it("does not disclose a missing basis when the covered-call basis is stated", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution(
+      optionsResolution(
         { symbol: "DRAM", optionStrategy: "covered_call", costBasis: 51 },
         { symbol: "user", optionStrategy: "user", costBasis: "user" },
       ),
@@ -298,7 +236,7 @@ describe("buildOptionsScreenerPrompt", () => {
 
   it("frames protective puts as hedges on existing shares", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution(
+      optionsResolution(
         {
           symbol: "NVDA",
           direction: "bearish",
@@ -328,7 +266,7 @@ describe("buildOptionsScreenerPrompt", () => {
 
   it("keeps catalyst-driven protective puts out of covered-call framing", () => {
     const prompt = buildOptionsScreenerPrompt(
-      makeOptionsResolution(
+      optionsResolution(
         {
           symbol: "AMD",
           direction: "bearish",
@@ -401,12 +339,7 @@ describe("target expiration window", () => {
 
 describe("buildCompareAssetsPrompt", () => {
   it("includes all symbols", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["AAPL", "MSFT", "GOOGL"] },
-      sources: { symbols: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution({ symbols: ["AAPL", "MSFT", "GOOGL"] });
     const prompt = buildCompareAssetsPrompt(resolution);
     expect(prompt).toContain("AAPL");
     expect(prompt).toContain("MSFT");
@@ -414,12 +347,7 @@ describe("buildCompareAssetsPrompt", () => {
   });
 
   it("includes comparison tool instructions", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["SPY", "QQQ"] },
-      sources: { symbols: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution({ symbols: ["SPY", "QQQ"] });
     const prompt = buildCompareAssetsPrompt(resolution);
     expect(prompt).toContain("compare_companies");
     expect(prompt).toContain("Use get_price_comparison with symbols [SPY, QQQ]");
@@ -428,12 +356,10 @@ describe("buildCompareAssetsPrompt", () => {
   });
 
   it("tells ETF overlap comparisons to use the holdings overlap tool before correlation fallback", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["VOO", "QQQ", "SCHD"], metrics: ["overlap"] },
-      sources: { symbols: "user", metrics: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution(
+      { symbols: ["VOO", "QQQ", "SCHD"], metrics: ["overlap"] },
+      { metrics: "user" },
+    );
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toContain("Use analyze_holdings_overlap with symbols [VOO, QQQ, SCHD]");
@@ -443,12 +369,10 @@ describe("buildCompareAssetsPrompt", () => {
   });
 
   it("adapts comparison guidance to a user-specified six-month horizon", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["AAPL", "MSFT"], timeHorizon: "6mo" },
-      sources: { symbols: "user", timeHorizon: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution(
+      { symbols: ["AAPL", "MSFT"], timeHorizon: "6mo" },
+      { timeHorizon: "user" },
+    );
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toContain("Time horizon: 6mo");
@@ -460,12 +384,10 @@ describe("buildCompareAssetsPrompt", () => {
   });
 
   it("specializes comparison guidance for macro hedge decisions", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["BTC", "GLD"], timeHorizon: "6mo", metrics: ["macro_hedge"] },
-      sources: { symbols: "user", timeHorizon: "user", metrics: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution(
+      { symbols: ["BTC", "GLD"], timeHorizon: "6mo", metrics: ["macro_hedge"] },
+      { timeHorizon: "user", metrics: "user" },
+    );
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toMatch(/macro hedge/i);
@@ -476,12 +398,10 @@ describe("buildCompareAssetsPrompt", () => {
   });
 
   it("specializes comparison guidance for interest-rate-sensitive allocation decisions", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["SPY", "QQQ"], timeHorizon: "12mo", metrics: ["interest_rates"] },
-      sources: { symbols: "user", timeHorizon: "user", metrics: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution(
+      { symbols: ["SPY", "QQQ"], timeHorizon: "12mo", metrics: ["interest_rates"] },
+      { timeHorizon: "user", metrics: "user" },
+    );
     const prompt = buildCompareAssetsPrompt(resolution);
 
     expect(prompt).toContain("get_economic_data");
@@ -489,12 +409,10 @@ describe("buildCompareAssetsPrompt", () => {
     expect(prompt).toContain("rate-futures evidence is unavailable");
   });
   it("maps the comparison horizon to a supported lookback for the risk tools", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["AAPL", "MSFT"], timeHorizon: "10y" },
-      sources: { symbols: "user", timeHorizon: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution(
+      { symbols: ["AAPL", "MSFT"], timeHorizon: "10y" },
+      { timeHorizon: "user" },
+    );
     const prompt = buildCompareAssetsPrompt(resolution);
     expect(prompt).toContain(
       "Use a 5y lookback window for analyze_risk and analyze_correlation (investment horizon: 10y).",
@@ -503,12 +421,10 @@ describe("buildCompareAssetsPrompt", () => {
   });
 
   it("names only the correlation tool in the lookback line for overlap comparisons", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["VOO", "QQQ"], metrics: ["overlap"], timeHorizon: "10y" },
-      sources: { symbols: "user", metrics: "user", timeHorizon: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution(
+      { symbols: ["VOO", "QQQ"], metrics: ["overlap"], timeHorizon: "10y" },
+      { metrics: "user", timeHorizon: "user" },
+    );
     const prompt = buildCompareAssetsPrompt(resolution);
     expect(prompt).toContain(
       "Use a 5y lookback window for analyze_correlation (investment horizon: 10y).",
@@ -517,12 +433,7 @@ describe("buildCompareAssetsPrompt", () => {
   });
 
   it("omits the lookback instruction when no comparison horizon is resolved", () => {
-    const resolution: SlotResolution<CompareAssetsSlots> = {
-      resolved: { symbols: ["AAPL", "MSFT"] },
-      sources: { symbols: "user" },
-      defaultsUsed: [],
-      missingRequired: [],
-    };
+    const resolution = compareResolution({ symbols: ["AAPL", "MSFT"] });
     expect(buildCompareAssetsPrompt(resolution)).not.toContain("lookback window");
   });
 });
@@ -588,10 +499,7 @@ describe("buildDisclosureBlock", () => {
   });
 
   it("portfolio prompt contains disclosure block", () => {
-    const resolution = makePortfolioResolution(
-      { riskProfile: "aggressive" },
-      { riskProfile: "user" },
-    );
+    const resolution = portfolioResolution({ riskProfile: "aggressive" }, { riskProfile: "user" });
     const prompt = buildPortfolioPrompt(resolution);
     expect(prompt).toContain("User-specified");
   });
@@ -600,14 +508,9 @@ describe("buildDisclosureBlock", () => {
 describe("workflow prompts — no disclaimer / refusal directives", () => {
   it("keeps every workflow prompt builder free of them", () => {
     const prompts = [
-      buildPortfolioPrompt(makePortfolioResolution()),
-      buildOptionsScreenerPrompt(makeOptionsResolution()),
-      buildCompareAssetsPrompt({
-        resolved: { symbols: ["AAPL", "MSFT"] },
-        sources: { symbols: "user" },
-        defaultsUsed: [],
-        missingRequired: [],
-      }),
+      buildPortfolioPrompt(portfolioResolution()),
+      buildOptionsScreenerPrompt(optionsResolution()),
+      buildCompareAssetsPrompt(compareResolution({ symbols: ["AAPL", "MSFT"] })),
     ];
     for (const prompt of prompts) {
       expect(prompt).not.toMatch(

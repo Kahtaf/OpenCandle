@@ -256,13 +256,7 @@ describe("search_web tool", () => {
     // accumulator (in the extension) can surface a Data gaps note in the
     // final answer.
     mockedHasCredential.mockImplementation((id) => id !== "brave");
-    const ddgEnvelope: WebSearchEnvelope = { ...successEnvelope, provider: "ddg" };
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: ddgEnvelope,
-      timestamp: ddgEnvelope.fetchedAt,
-      provider: "ddg",
-    });
+    mockedSearchWeb.mockResolvedValue(okResult({ ...successEnvelope, provider: "ddg" }));
 
     const result = await webSearchTool.execute("call-1", { query: "AAPL" });
     const text = result.content[0].text;
@@ -277,13 +271,7 @@ describe("search_web tool", () => {
     // state from `hasCredential("exa") === false` — the Exa provider used the
     // keyless MCP fallback.
     mockedHasCredential.mockImplementation((id) => id !== "exa");
-    const exaEnvelope: WebSearchEnvelope = { ...successEnvelope, provider: "exa" };
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: exaEnvelope,
-      timestamp: exaEnvelope.fetchedAt,
-      provider: "exa",
-    });
+    mockedSearchWeb.mockResolvedValue(okResult({ ...successEnvelope, provider: "exa" }));
 
     const result = await webSearchTool.execute("call-1", { query: "AAPL" });
     const text = result.content[0].text;
@@ -297,17 +285,7 @@ describe("search_web tool", () => {
     // — no degradation to report. The envelope's `provider` field is the
     // short name "brave" (the cascade entry is called "brave_search" but the
     // envelope itself uses the canonical id).
-    mockedHasCredential.mockImplementation(() => true);
-    const braveEnvelope: WebSearchEnvelope = {
-      ...successEnvelope,
-      provider: "brave",
-    };
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: braveEnvelope,
-      timestamp: braveEnvelope.fetchedAt,
-      provider: "brave_search",
-    });
+    mockedSearchWeb.mockResolvedValue(okResult({ ...successEnvelope, provider: "brave" }));
 
     const result = await webSearchTool.execute("call-1", { query: "AAPL" });
     expect(result.content[0].text).not.toContain("OPENCANDLE_SOFT_DEGRADED");
@@ -315,13 +293,7 @@ describe("search_web tool", () => {
 
   it("emits tags for BOTH brave and exa when both credentials are missing", async () => {
     mockedHasCredential.mockImplementation(() => false);
-    const exaEnvelope: WebSearchEnvelope = { ...successEnvelope, provider: "exa" };
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: exaEnvelope,
-      timestamp: exaEnvelope.fetchedAt,
-      provider: "exa",
-    });
+    mockedSearchWeb.mockResolvedValue(okResult({ ...successEnvelope, provider: "exa" }));
 
     const result = await webSearchTool.execute("call-1", { query: "AAPL" });
     const text = result.content[0].text;

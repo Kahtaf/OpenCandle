@@ -2,6 +2,7 @@ import type { ParsedTag } from "../../src/onboarding/tool-tags.js";
 import { parseToolTag } from "../../src/onboarding/tool-tags.js";
 import type { CapabilityGapId } from "../../src/routing/planning.js";
 import { extractQuoteStatusSummary, nonLiveQuoteKind } from "../../src/runtime/quote-freshness.js";
+import { isRecord } from "../support/is-record.js";
 
 export type PlanningEvidenceType =
   | "market_status"
@@ -299,10 +300,6 @@ function symbolsFromArgs(args: Record<string, unknown>): EntityScope {
     return { symbols: [...symbols] };
   }
   return {};
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

@@ -7,12 +7,7 @@ import aaplHistoryFixture from "../../fixtures/yahoo/AAPL-history-e3.json";
 import msftHistoryFixture from "../../fixtures/yahoo/MSFT-history-e3.json";
 import weekendStaleQuoteFixture from "../../fixtures/yahoo/weekend-stale-quote.json";
 import { withInstantTimers } from "../../support/instant-timers.js";
-
-function textFromToolResult(result: Awaited<ReturnType<typeof stockQuoteTool.execute>>): string {
-  const item = result.content[0];
-  if (item?.type !== "text") throw new Error("expected text tool content");
-  return item.text;
-}
+import { firstText } from "../../support/tool-text.js";
 
 function makeResponse(
   body: unknown,
@@ -66,11 +61,10 @@ describe("E3 deterministic provider outage cases", () => {
       }),
     );
 
-    const text = result.content[0];
-    if (text.type !== "text") throw new Error("expected text tool content");
-    expect(text.text).toContain("**Correlation Matrix**");
-    expect(text.text).toContain("Symbols dropped:");
-    expect(text.text).toContain("OUTAGE: rate limited: HTTP 429 Too Many Requests");
+    const text = firstText(result);
+    expect(text).toContain("**Correlation Matrix**");
+    expect(text).toContain("Symbols dropped:");
+    expect(text).toContain("OUTAGE: rate limited: HTTP 429 Too Many Requests");
     expect(result.details.matrix).toHaveProperty("AAPL");
     expect(result.details.matrix).toHaveProperty("MSFT");
     expect(result.details.matrix).not.toHaveProperty("OUTAGE");
@@ -83,7 +77,7 @@ describe("E3 deterministic provider outage cases", () => {
     globalThis.fetch = vi.fn().mockResolvedValue(makeResponse(weekendStaleQuoteFixture));
 
     const result = await stockQuoteTool.execute("quote-weekend", { symbol: "WEEKEND" });
-    const text = textFromToolResult(result);
+    const text = firstText(result);
 
     expect(text).toContain("Last available price as of 2024-03-22");
     expect(text).not.toContain("$0.00");

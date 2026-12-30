@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { isRecord } from "../support/is-record.js";
 import type { FinalAnswerAssertionResult } from "./prompt-policy-assertions.js";
 import type { EvalTrace } from "./types.js";
 
@@ -1543,10 +1544,6 @@ function trimAfterFirstCompleteJson(payload: string): string {
 
 function closeDelimiter(open: "{" | "[" | undefined): string {
   return open === "[" ? "]" : "}";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function stringValue(value: unknown): string {

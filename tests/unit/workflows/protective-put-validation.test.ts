@@ -227,7 +227,7 @@ const costs450 = `| Option | Put contracts | Premium per share | Total premium |
 // The payoff scenarios table header the dollar P/L error must name.
 const SCENARIO_COLUMNS =
   "| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |";
-const scenarioHeader = `| Option | Strike | Put contracts | Premium per share | Stock mark | Price at expiry | Stock P/L | Put payoff | Premium paid | Net P/L |
+const scenarioHeader = `${SCENARIO_COLUMNS}
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |`;
 const flatRow =
   "| Put A | $270.00 | 4 puts | $3.67 | $302.00 | $300.00 | -$900.00 | $0.00 | $1,468.00 | -$2,368.00 |";

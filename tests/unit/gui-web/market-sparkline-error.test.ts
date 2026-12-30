@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarketSparkline } from "../../../gui/web/src/components/market-sparkline.jsx";
 import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
+import { container, root, usePageRoot } from "../../support/dom.js";
 
 afterEach(() => {
-  document.body.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+usePageRoot();
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
 // Ticker Line colours each run against its own reference: this window ends
@@ -21,11 +22,9 @@ const GREEN_WINDOW_SVG =
   '<path d="M 4 24 L 156 24" fill="none" stroke="#9ca3af" stroke-width="1" stroke-dasharray="2 3"/>' +
   '<path d="M 4 40 L 156 10" fill="none" stroke="#17854b" stroke-width="2"/></svg>';
 
+const AAPL = { symbol: "AAPL", assetType: "equity" };
+
 async function renderSparkline(transport, props) {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
   const sparkline = React.createElement(MarketSparkline, props);
   await act(async () => {
     root.render(
@@ -34,7 +33,6 @@ async function renderSparkline(transport, props) {
         : sparkline,
     );
   });
-  return { container, root };
 }
 
 function renderedSvg(container) {
@@ -55,7 +53,7 @@ describe("MarketSparkline stale data and colour", () => {
     );
     vi.stubGlobal("fetch", chartFetch);
 
-    const { container, root } = await renderSparkline(transport, {
+    await renderSparkline(transport, {
       symbol: "^GSPC",
       assetType: "index",
       change: 0.54,
@@ -69,7 +67,6 @@ describe("MarketSparkline stale data and colour", () => {
     expect(container.querySelector("img")?.alt).toMatch(/may be out of date/);
     expect(container.textContent).not.toContain("Unavailable");
     expect(chartFetch).toHaveBeenCalledOnce();
-    await act(async () => root.unmount());
   });
 
   it("does not mark a fresh chart stale", async () => {
@@ -82,7 +79,7 @@ describe("MarketSparkline stale data and colour", () => {
       ),
     );
 
-    const { container, root } = await renderSparkline(
+    await renderSparkline(
       { kind: "hosted" },
       { symbol: "AAPL", assetType: "equity", change: 0.54 },
     );
@@ -91,7 +88,6 @@ describe("MarketSparkline stale data and colour", () => {
     expect(chart?.getAttribute("data-state")).toBe("ready");
     expect(chart?.getAttribute("data-freshness")).toBe("current");
     expect(chart?.getAttribute("title")).not.toMatch(/out of date/);
-    await act(async () => root.unmount());
   });
 
   it.each([
@@ -109,7 +105,7 @@ describe("MarketSparkline stale data and colour", () => {
         ),
     );
 
-    const { container, root } = await renderSparkline(transport, {
+    await renderSparkline(transport, {
       symbol: "^GSPC",
       assetType: "index",
       change: -1.02,
@@ -120,7 +116,6 @@ describe("MarketSparkline stale data and colour", () => {
     expect(svg).toContain('stroke="#ef4343" stroke-width="2"');
     expect(svg).toContain('fill="#ef4343" fill-opacity="0.16"');
     expect(svg).not.toContain("#17854b");
-    await act(async () => root.unmount());
   });
 });
 
@@ -137,20 +132,7 @@ describe("MarketSparkline failures", () => {
       ),
     );
     vi.stubGlobal("fetch", metadataFetch);
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportProvider,
-          { transport: { kind: "hosted" } },
-          React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }),
-        ),
-      );
-    });
+    await renderSparkline({ kind: "hosted" }, AAPL);
 
     expect(metadataFetch).toHaveBeenCalledWith(
       expect.stringMatching(
@@ -175,45 +157,28 @@ describe("MarketSparkline failures", () => {
     const retriedSource = container.querySelector("img")?.getAttribute("src") ?? "";
     expect(retriedSource).toMatch(/#retry=1$/);
     expect(decodeURIComponent(retriedSource.split(",")[1].split("#")[0])).toMatch(/<\/svg>$/);
-    await act(async () => root.unmount());
   });
 
-  it.each([[{ "x-error-code": "INSUFFICIENT_DATA", "x-error-status": "422" }]])(
-    "rejects hosted Ticker Line semantic fallbacks",
-    async (headers) => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              dataAsOf: "2026-07-31T19:45:00.000Z",
-              svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-            }),
-            { headers },
-          ),
+  it("rejects hosted Ticker Line semantic fallbacks", async () => {
+    const headers = { "x-error-code": "INSUFFICIENT_DATA", "x-error-status": "422" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            dataAsOf: "2026-07-31T19:45:00.000Z",
+            svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+          }),
+          { headers },
         ),
-      );
-      Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-      const container = document.createElement("div");
-      document.body.append(container);
-      const root = createRoot(container);
+      ),
+    );
+    await renderSparkline({ kind: "hosted" }, AAPL);
 
-      await act(async () => {
-        root.render(
-          React.createElement(
-            RuntimeTransportProvider,
-            { transport: { kind: "hosted" } },
-            React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }),
-          ),
-        );
-      });
-
-      expect(container.querySelector("img")).toBeNull();
-      expect(container.textContent).toContain("Unavailable");
-      expect(container.innerHTML).not.toMatch(/ticker\s*line/i);
-      await act(async () => root.unmount());
-    },
-  );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("Unavailable");
+    expect(container.innerHTML).not.toMatch(/ticker\s*line/i);
+  });
 
   it("cancels an oversized hosted metadata stream at the shared response limit", async () => {
     const cancelStream = vi.fn();
@@ -225,25 +190,11 @@ describe("MarketSparkline failures", () => {
       cancel: cancelStream,
     });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(oversizedBody)));
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportProvider,
-          { transport: { kind: "hosted" } },
-          React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }),
-        ),
-      );
-    });
+    await renderSparkline({ kind: "hosted" }, AAPL);
 
     expect(cancelStream).toHaveBeenCalled();
     expect(container.textContent).toContain("Unavailable");
     expect(container.innerHTML).not.toMatch(/ticker\s*line/i);
-    await act(async () => root.unmount());
   });
 
   it("times out a stalled hosted Ticker Line request", async () => {
@@ -257,25 +208,11 @@ describe("MarketSparkline failures", () => {
           }),
       ),
     );
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportProvider,
-          { transport: { kind: "hosted" } },
-          React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }),
-        ),
-      );
-    });
+    await renderSparkline({ kind: "hosted" }, AAPL);
     await act(async () => vi.advanceTimersByTimeAsync(20_001));
 
     expect(container.textContent).toContain("Unavailable");
     expect(container.innerHTML).not.toMatch(/ticker\s*line/i);
-    await act(async () => root.unmount());
   });
 
   it("retries a transient proxy failure once before showing a provider failure", async () => {
@@ -289,14 +226,7 @@ describe("MarketSparkline failures", () => {
           }),
       ),
     );
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-
-    await act(async () => {
-      root.render(React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }));
-    });
+    await renderSparkline(undefined, AAPL);
     const image = container.querySelector("img");
     expect(image?.src).toMatch(/^data:image\/svg\+xml/);
 
@@ -317,7 +247,6 @@ describe("MarketSparkline failures", () => {
     await act(async () => vi.advanceTimersByTimeAsync(5 * 60_000));
 
     expect(container.querySelector("img")).not.toBeNull();
-    await act(async () => root.unmount());
   });
 
   it("keeps the as-of date in accessible chart context without naming the provider", async () => {
@@ -327,14 +256,7 @@ describe("MarketSparkline failures", () => {
       }),
     );
     vi.stubGlobal("fetch", metadataFetch);
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-
-    await act(async () => {
-      root.render(React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }));
-    });
+    await renderSparkline(undefined, AAPL);
 
     expect(metadataFetch).toHaveBeenCalledWith(
       "/api/market-state/sparkline?symbol=AAPL&assetType=equity",
@@ -347,7 +269,6 @@ describe("MarketSparkline failures", () => {
     );
     expect(metadataFetch).toHaveBeenCalledOnce();
     expect(container.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
-    await act(async () => root.unmount());
   });
 
   it("starts the refresh cadence after the prior metadata request settles", async () => {
@@ -365,14 +286,7 @@ describe("MarketSparkline failures", () => {
       .mockImplementationOnce(async () => firstFetch)
       .mockImplementation(async () => response());
     vi.stubGlobal("fetch", metadataFetch);
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-
-    await act(async () => {
-      root.render(React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }));
-    });
+    await renderSparkline(undefined, AAPL);
     expect(metadataFetch).toHaveBeenCalledOnce();
 
     await act(async () => vi.advanceTimersByTimeAsync(5 * 60_000));
@@ -382,7 +296,6 @@ describe("MarketSparkline failures", () => {
     await act(async () => vi.advanceTimersByTimeAsync(5 * 60_000));
 
     expect(metadataFetch).toHaveBeenCalledTimes(2);
-    await act(async () => root.unmount());
   });
 
   it("keeps metadata polling lazy until the sparkline approaches the viewport", async () => {
@@ -403,14 +316,7 @@ describe("MarketSparkline failures", () => {
         }),
     );
     vi.stubGlobal("fetch", metadataFetch);
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-
-    await act(async () => {
-      root.render(React.createElement(MarketSparkline, { symbol: "AAPL", assetType: "equity" }));
-    });
+    await renderSparkline(undefined, AAPL);
     expect(observe).toHaveBeenCalledOnce();
     expect(metadataFetch).not.toHaveBeenCalled();
 

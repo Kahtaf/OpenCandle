@@ -1,5 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MarketStateService } from "../../../src/market-state/service.js";
@@ -9,20 +7,15 @@ import {
   formatWatchlistSummary,
 } from "../../../src/market-state/summaries.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
+import { ASTS } from "../../support/market-state.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("market-state summaries", () => {
   it("formats saved objects as data-only lines for prompt attachments", () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-summaries-"));
+    const dir = tempDir("opencandle-summaries-");
     const db = initDatabase(join(dir, "state.db"));
     const service = new MarketStateService(db);
-    const asts = {
-      symbol: "ASTS",
-      assetType: "equity",
-      name: "AST SpaceMobile, Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    };
+    const asts = ASTS;
     service.addPortfolioLot({
       instrument: asts,
       quantity: 40,
@@ -63,7 +56,6 @@ describe("market-state summaries", () => {
     });
     expect(compactReport).toEqual(["Latest report run: completed at 2026-07-05T14:30:00.000Z"]);
     db.close();
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it("lists every saved lot and watchlist symbol", () => {

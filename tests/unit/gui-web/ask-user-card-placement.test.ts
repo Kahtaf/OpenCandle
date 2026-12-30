@@ -2,13 +2,10 @@
 
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
-import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
-import { ChatPanel } from "../../../gui/web/src/features/chat/ChatPanel.jsx";
-import { ToolDrawerProvider } from "../../../gui/web/src/features/chat/tool-drawer-context.jsx";
+import { renderChatPanel } from "../../support/chat-panel.js";
+import { useChatPage } from "../../support/dom.js";
 
 // User contract: a question card belongs to the turn that asked it. Stop a run
 // while its question is open, ask something else, and the cancelled card must
@@ -16,35 +13,7 @@ import { ToolDrawerProvider } from "../../../gui/web/src/features/chat/tool-draw
 // transcript is built from real session entries, shaped like a stopped
 // `ask_user` turn followed by a completed one.
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({}), { headers: { "content-type": "application/json" } }),
-      ),
-  );
-  Element.prototype.scrollIntoView = vi.fn();
-  Element.prototype.scrollTo = vi.fn() as unknown as Element["scrollTo"];
-  localStorage.clear();
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+useChatPage();
 
 const QUESTION = "What is your investment budget for this portfolio?";
 
@@ -61,31 +30,9 @@ function cancelledPrompt(id = "ask-user-1", question = QUESTION, toolCallId = "a
   };
 }
 
-function stoppedQuestionTurn(
-  turn: number,
-  question = QUESTION,
-  callId = `ask-${turn}`,
-): SessionEntry[] {
+function stoppedQuestionTurn(turn: number, callId = `ask-${turn}`): SessionEntry[] {
   return [
-    entry(`u${turn}`, {
-      role: "user",
-      content: [{ type: "text", text: "Build me a portfolio" }],
-      timestamp: 1,
-    }),
-    entry(
-      `a${turn}`,
-      assistant(
-        [
-          {
-            type: "toolCall",
-            id: callId,
-            name: "ask_user",
-            arguments: { question, questionType: "select" },
-          },
-        ],
-        "toolUse",
-      ),
-    ),
+    ...openQuestionTurn(turn, callId, "Build me a portfolio"),
     entry(`r${turn}`, {
       role: "toolResult",
       toolCallId: callId,
@@ -122,32 +69,7 @@ function answeredQuoteTurn(): SessionEntry[] {
 
 function renderTranscript(entries: SessionEntry[], askUserPrompts: unknown[]) {
   const events = sessionEntriesToChatEvents(entries, { sessionId: "s1" });
-  act(() => {
-    root.render(
-      React.createElement(
-        TooltipProvider,
-        null,
-        React.createElement(
-          ToolDrawerProvider,
-          null,
-          React.createElement(ChatPanel, {
-            events,
-            liveEvents: [],
-            askUserPrompts,
-            modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-            role: "writer",
-            runState: "ready",
-            catalog: { tools: [], workflows: [], providers: [] },
-            send: vi.fn(),
-            startChatRun: vi.fn(),
-            setToast: vi.fn(),
-            onOpenCommandPalette: vi.fn(),
-            sessionId: "s1",
-          }),
-        ),
-      ),
-    );
-  });
+  renderChatPanel({ events, askUserPrompts });
 }
 
 function transcriptText(): string {
@@ -231,7 +153,7 @@ describe("ask_user question cards when the model reuses one tool-call id", () =>
       [
         ...answeredQuestionTurn(1, REUSED),
         ...answeredQuestionTurn(2, REUSED),
-        ...openQuestionTurn(3, QUESTION, REUSED),
+        ...openQuestionTurn(3, REUSED),
       ],
       [{ ...cancelledPrompt("ask-user-1", QUESTION, REUSED), status: "pending" }],
     );
@@ -244,9 +166,9 @@ describe("ask_user question cards when the model reuses one tool-call id", () =>
   it("gives each turn's card to that turn when every call has the same id", () => {
     renderTranscript(
       [
-        ...stoppedQuestionTurn(1, QUESTION, REUSED),
+        ...stoppedQuestionTurn(1, REUSED),
         ...answeredQuoteTurn(),
-        ...stoppedQuestionTurn(2, QUESTION, REUSED),
+        ...stoppedQuestionTurn(2, REUSED),
       ],
       [
         cancelledPrompt("ask-user-1", QUESTION, REUSED),
@@ -265,8 +187,8 @@ describe("ask_user question cards when the model reuses one tool-call id", () =>
     // Restarted after turn 1: only turn 2's (cancelled) question has a card.
     renderTranscript(
       [
-        ...stoppedQuestionTurn(1, QUESTION, REUSED),
-        ...stoppedQuestionTurn(2, QUESTION, REUSED),
+        ...stoppedQuestionTurn(1, REUSED),
+        ...stoppedQuestionTurn(2, REUSED),
         ...answeredQuoteTurn(),
       ],
       [cancelledPrompt("ask-user-2", QUESTION, REUSED)],
@@ -338,25 +260,7 @@ describe("ask_user question cards when the model reuses one tool-call id", () =>
 
 function answeredQuestionTurn(turn: number, callId: string): SessionEntry[] {
   return [
-    entry(`u${turn}`, {
-      role: "user",
-      content: [{ type: "text", text: `Plan request ${turn}` }],
-      timestamp: 1,
-    }),
-    entry(
-      `a${turn}`,
-      assistant(
-        [
-          {
-            type: "toolCall",
-            id: callId,
-            name: "ask_user",
-            arguments: { question: QUESTION, questionType: "select" },
-          },
-        ],
-        "toolUse",
-      ),
-    ),
+    ...openQuestionTurn(turn, callId, `Plan request ${turn}`),
     entry(`r${turn}`, {
       role: "toolResult",
       toolCallId: callId,
@@ -371,13 +275,13 @@ function answeredQuestionTurn(turn: number, callId: string): SessionEntry[] {
 
 function openQuestionTurn(
   turn: number,
-  question = QUESTION,
   callId = `ask-${turn}`,
+  userText = "Rebalance my portfolio",
 ): SessionEntry[] {
   return [
     entry(`u${turn}`, {
       role: "user",
-      content: [{ type: "text", text: "Rebalance my portfolio" }],
+      content: [{ type: "text", text: userText }],
       timestamp: 1,
     }),
     entry(
@@ -388,7 +292,7 @@ function openQuestionTurn(
             type: "toolCall",
             id: callId,
             name: "ask_user",
-            arguments: { question, questionType: "select" },
+            arguments: { question: QUESTION, questionType: "select" },
           },
         ],
         "toolUse",

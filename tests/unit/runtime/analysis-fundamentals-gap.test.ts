@@ -2,13 +2,13 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildComprehensiveAnalysisDefinition } from "../../../src/analysts/orchestrator.js";
 import { EVIDENCE_GAP_NOTICE_TYPE } from "../../../src/runtime/evidence-gap-notice.js";
-import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
+import { assistantEntry, sessionEntry } from "../../support/session-entries.js";
+import { startWorkflow, type TurnScript } from "../../support/workflow-session.js";
 
 // User contract: an analysis that got no company fundamentals says so next to
 // its verdict and never carries a confidence above the cap, whatever the model
 // writes. The gap comes from the recorded tool results.
 
-type Handler = (event: never) => void;
 interface ToolCall {
   tool: string;
   symbol?: string;
@@ -24,17 +24,8 @@ const NO_STATEMENTS: ToolCall = { tool: "get_financials", details: [] };
 const synthesis = (confidence: string, gaps = "NONE") =>
   `DATA GAPS: ${gaps}\nVERDICT: BUY\n${confidence}\nDEBATE WINNER: BULL\nREVERSAL CONDITION: Close below 100.`;
 
-let idCounter = 0;
-function entry(message: Record<string, unknown>): SessionEntry {
-  idCounter += 1;
-  return {
-    type: "message",
-    id: `gap-${idCounter}`,
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: { timestamp: Date.now(), ...message },
-  } as unknown as SessionEntry;
-}
+const scripted = (calls: ToolCall[] = []) =>
+  calls.map(({ symbol = "NVDA", ...call }) => ({ ...call, args: { symbol } }));
 
 /**
  * Runs "analyze NVDA" against a scripted model. `calls` are made in the
@@ -47,31 +38,30 @@ async function analyze(options: {
   verdicts: string[];
   earlier?: ToolCall[];
 }) {
-  vi.useFakeTimers();
   const entries: SessionEntry[] = [];
-  const handlers = new Map<string, Handler[]>();
-  const emit = (name: string, event: unknown) => {
-    for (const handler of handlers.get(name) ?? []) handler(event as never);
-  };
   for (const [index, call] of (options.earlier ?? []).entries()) {
     const id = `earlier-${index}`;
     const args = { symbol: call.symbol ?? "NVDA" };
     entries.push(
-      entry({
-        role: "assistant",
-        content: [{ type: "toolCall", id, name: call.tool, arguments: args }],
+      assistantEntry([{ type: "toolCall", id, name: call.tool, arguments: args }], "toolUse"),
+      sessionEntry("message", {
+        message: {
+          role: "toolResult",
+          toolCallId: id,
+          toolName: call.tool,
+          details: call.details,
+          timestamp: Date.now(),
+        },
       }),
-      entry({ role: "toolResult", toolCallId: id, toolName: call.tool, details: call.details }),
     );
   }
   const verdicts = [...options.verdicts];
-  const prompts: string[] = [];
-  const reply = (prompt: string): { calls?: ToolCall[]; text: string } => {
+  const reply = (prompt: string): TurnScript => {
     if (prompt.includes("**[Synthesis]**")) {
-      return { calls: options.synthesisCalls, text: verdicts.shift() ?? "" };
+      return { tools: scripted(options.synthesisCalls), text: verdicts.shift() ?? "" };
     }
     if (prompt.includes("**[Valuation Analyst]**")) {
-      return { calls: options.calls, text: "SIGNAL: BUY\nCONVICTION: 7\nTHESIS: Cheap." };
+      return { tools: scripted(options.calls), text: "SIGNAL: BUY\nCONVICTION: 7\nTHESIS: Cheap." };
     }
     if (prompt.includes("Analyst]**") || prompt.includes("**[Risk Manager]**")) {
       return { text: "SIGNAL: BUY\nCONVICTION: 7\nTHESIS: Strong." };
@@ -86,49 +76,9 @@ async function analyze(options: {
     if (prompt.includes("Begin comprehensive analysis")) return { text: "Quote fetched." };
     return { text: verdicts.shift() ?? "" };
   };
-  const pi = {
-    on: vi.fn((name: string, handler: Handler) => {
-      handlers.set(name, [...(handlers.get(name) ?? []), handler]);
-    }),
-    sendUserMessage: vi.fn((prompt: string) => {
-      prompts.push(prompt);
-      entries.push(entry({ role: "user", content: [{ type: "text", text: prompt }] }));
-      setTimeout(() => {
-        const { calls = [], text } = reply(prompt);
-        for (const [index, call] of calls.entries()) {
-          const toolCallId = `${prompts.length}-${index}`;
-          const args = { symbol: call.symbol ?? "NVDA" };
-          emit("tool_execution_start", { toolCallId, toolName: call.tool, args });
-          emit("tool_execution_end", {
-            toolCallId,
-            toolName: call.tool,
-            result: { content: [{ type: "text", text: "result" }], details: call.details },
-            isError: false,
-          });
-        }
-        emit("message_update", { assistantMessageEvent: { type: "text_delta", delta: text } });
-        entries.push(
-          entry({ role: "assistant", stopReason: "stop", content: [{ type: "text", text }] }),
-        );
-      }, 10);
-    }),
-    appendEntry: vi.fn(),
-    sendMessage: vi.fn(),
-  };
-  const ctx = {
-    isIdle: () => true,
-    hasPendingMessages: () => false,
-    ui: { notify: vi.fn() },
-    sessionManager: { getEntries: () => entries, getBranch: () => entries },
-  };
-  const coordinator = new SessionCoordinator();
-  coordinator.executeWorkflow(
-    pi as never,
-    buildComprehensiveAnalysisDefinition("NVDA"),
-    ctx as never,
-  );
-  await vi.advanceTimersByTimeAsync(10_000);
-  await coordinator.waitForActiveWorkflow();
+  const workflow = startWorkflow(buildComprehensiveAnalysisDefinition("NVDA"), reply, entries);
+  await workflow.finish(10_000);
+  const { pi, sentPrompts: prompts } = workflow;
 
   const notices = pi.sendMessage.mock.calls
     .map(([message]) => message as { customType: string; content: Array<{ text: string }> })

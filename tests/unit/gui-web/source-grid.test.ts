@@ -1,26 +1,11 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { SourceGrid } from "../../../gui/web/src/components/ui/source-grid.jsx";
+import { container, root, usePageRoot } from "../../support/dom.js";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 const sources = Array.from({ length: 6 }, (_, index) => ({
   url: `https://example.com/${index + 1}`,

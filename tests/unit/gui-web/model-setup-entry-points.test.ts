@@ -1,103 +1,40 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const routerMocks = vi.hoisted(() => ({
-  location: { pathname: "/", search: {} as Record<string, unknown> },
-  navigate: vi.fn(),
-}));
-
-vi.mock("@tanstack/react-router", async () => {
-  const ReactModule = await import("react");
-  return {
-    useNavigate: () => routerMocks.navigate,
-    useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
-      select({ location: routerMocks.location }),
-    Link: ({ to, params, children, ...props }) =>
-      ReactModule.createElement(
-        "a",
-        { href: String(to).replace("$section", String(params?.section ?? "")), ...props },
-        children,
-      ),
-  };
-});
+vi.mock(
+  "@tanstack/react-router",
+  async () => (await import("../../support/app-shell.js")).routerModule,
+);
 
 const guiMocks = vi.hoisted(() => ({ events: [] as unknown[] }));
 
-vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", () => ({
-  useGuiConnection: () => ({
-    role: "writer",
-    supportsSessionActions: true,
-    currentSessionId: "",
-    currentSessionPersisted: false,
-    sessions: [],
-    sessionSnapshots: {},
-    events: guiMocks.events,
-    dashboard: null,
-    askUserPrompts: [],
-    modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-    catalog: null,
-    coordination: null,
-    setToast: vi.fn(),
-    send: vi.fn(),
-    invokeTool: vi.fn(),
-    newSession: vi.fn(),
-    loadSession: vi.fn(),
-    adoptSessionId: vi.fn(),
-  }),
-}));
+vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", async () => {
+  const { idleConnection } = await import("../../support/app-shell.js");
+  return { useGuiConnection: () => idleConnection({ events: guiMocks.events }) };
+});
 
-vi.mock("../../../gui/web/src/hooks/useChatRun.jsx", () => ({
-  useChatRun: () => ({
-    runState: "idle",
-    lastPrompt: "",
-    startChatRun: vi.fn(),
-    stopRun: vi.fn(),
-  }),
-}));
+vi.mock(
+  "../../../gui/web/src/hooks/useChatRun.jsx",
+  async () => (await import("../../support/app-shell.js")).idleChatRunModule,
+);
 
 import { AppShell } from "../../../gui/web/src/App.jsx";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
-import { ChatPanel } from "../../../gui/web/src/features/chat/ChatPanel.jsx";
 import { ModelSelector } from "../../../gui/web/src/features/chat/model-selector.jsx";
-import { ToolDrawerProvider } from "../../../gui/web/src/features/chat/tool-drawer-context.jsx";
 import { notifySessionActionError } from "../../../gui/web/src/lib/session-action-errors.js";
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
+import { router } from "../../support/app-shell.js";
+import { renderChatPanel } from "../../support/chat-panel.js";
+import { buttonNamed, click, queryAll, root, useChatPage } from "../../support/dom.js";
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({}), { headers: { "content-type": "application/json" } }),
-      ),
-  );
-  // jsdom has no layout, so the transcript scroller's positioning calls need a
-  // stub before the panel can mount with content.
-  Element.prototype.scrollIntoView = vi.fn();
-  localStorage.clear();
-  routerMocks.navigate.mockClear();
-  routerMocks.location = { pathname: "/", search: {} };
+  router.navigate.mockClear();
+  router.location = { pathname: "/", search: {} };
   guiMocks.events = [];
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+useChatPage();
 
 const READY_SETUP = {
   requirement: "ready",
@@ -132,59 +69,14 @@ const MODEL_FAILURE_EVENTS = [
   },
 ];
 
-function queryAll<T extends Element>(selector: string): T[] {
-  return [...document.body.querySelectorAll<T>(selector)];
-}
-
-function buttonNamed(text: string) {
-  return queryAll<HTMLButtonElement>("button").find(
-    (button) => button.textContent?.trim() === text,
-  );
-}
-
-function click(element: Element | null | undefined) {
-  act(() => {
-    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-}
-
 function dialog() {
   return document.body.querySelector('[data-slot="dialog-content"]');
 }
 
 function modelSettingsNavigations() {
-  return routerMocks.navigate.mock.calls.filter(
+  return router.navigate.mock.calls.filter(
     ([options]) => options?.to === "/settings/$section" && options?.params?.section === "model",
   );
-}
-
-function renderChatPanel(props: Record<string, unknown> = {}) {
-  act(() => {
-    root.render(
-      React.createElement(
-        TooltipProvider,
-        null,
-        React.createElement(
-          ToolDrawerProvider,
-          null,
-          React.createElement(ChatPanel, {
-            events: [],
-            liveEvents: [],
-            askUserPrompts: [],
-            modelSetup: READY_SETUP,
-            role: "writer",
-            runState: "ready",
-            catalog: { tools: [], workflows: [], providers: [] },
-            send: vi.fn(),
-            startChatRun: vi.fn(),
-            setToast: vi.fn(),
-            onOpenCommandPalette: vi.fn(),
-            ...props,
-          }),
-        ),
-      ),
-    );
-  });
 }
 
 // main.jsx mounts the shell inside the tooltip provider; the shell itself has
@@ -407,12 +299,12 @@ describe("first-run onboarding never navigates to settings", () => {
       );
     });
     expect(dialog()).toBe(null);
-    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
     expect(onOpenModelSetup).not.toHaveBeenCalled();
 
     // Completing setup is likewise not a reason to move the user to Settings.
     renderChatPanel({ modelSetup: READY_SETUP, onOpenModelSetup });
-    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
     expect(onOpenModelSetup).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/");
   });

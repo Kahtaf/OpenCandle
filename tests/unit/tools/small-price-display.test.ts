@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
@@ -15,20 +12,18 @@ import eurChart from "../../fixtures/yahoo/EURUSD-X-quote.json";
 import jpyChart from "../../fixtures/yahoo/JPY-X-quote.json";
 import shibChart from "../../fixtures/yahoo/SHIB-USD-history-1y.json";
 import { serveMarketFixtures } from "../../support/market-fetch.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 // Recorded 2026-12-26: SHIB at $0.00000321, USD/JPY at 161.80, EUR/USD at 1.0704.
 describe("prices too fine for two decimals", () => {
   const originalFetch = globalThis.fetch;
-  const originalHome = process.env.OPENCANDLE_HOME;
-  let home: string;
 
   beforeEach(() => {
     cache.clear();
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(marketTime(shibChart) * 1000 + 60_000) });
     rateLimiter.configure("yahoo", 1000, 1000);
     rateLimiter.configure("tradingview", 1000, 1000);
-    home = mkdtempSync(join(tmpdir(), "opencandle-small-price-"));
-    process.env.OPENCANDLE_HOME = home;
+    tempHome();
     serveMarketFixtures({
       yahooCharts: {
         "SHIB-USD": shibChart,
@@ -42,9 +37,6 @@ describe("prices too fine for two decimals", () => {
   afterEach(() => {
     vi.useRealTimers();
     globalThis.fetch = originalFetch;
-    if (originalHome == null) delete process.env.OPENCANDLE_HOME;
-    else process.env.OPENCANDLE_HOME = originalHome;
-    rmSync(home, { recursive: true, force: true });
     cache.clear();
   });
 

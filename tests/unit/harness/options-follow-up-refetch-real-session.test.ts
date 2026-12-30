@@ -1,19 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
-import { createOpenCandleSessionCore } from "../../../src/pi/session-core.js";
 import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
 import { clearCrumbCache } from "../../../src/providers/yahoo-finance.js";
 import { OPTION_RECOMMENDATION_ENTRY } from "../../../src/workflows/option-recommendation.js";
 import regularFixture from "../../fixtures/yahoo/options-AAPL-regular.json";
-import { installDeterministicFetchGuard } from "../../helpers/deterministic-fetch-guard.js";
-import { startDeterministicModelServer } from "../../helpers/deterministic-model-server.js";
 import { yahooOptionsFetch } from "../../helpers/option-chain-results.js";
-import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
+import { openScriptedSession, startScriptedModel } from "../../helpers/scripted-session.js";
 
 // Wednesday 11:00 ET, inside the regular session the fixture was captured in.
 const REGULAR_NOW = new Date("2026-05-20T15:00:00.000Z");
@@ -24,7 +18,7 @@ const ANSWER = `Sell the 200 call for premium income.
 | --- | --- | --- | --- | --- |
 | Primary | AAPL | call | 200 | 2026-06-19 |`;
 
-const ROUTE = JSON.stringify({
+const ROUTE = {
   routeKind: "workflow_dispatch",
   workflow: "options_screener",
   entities: {
@@ -40,18 +34,12 @@ const ROUTE = JSON.stringify({
   tool_bundles: ["core_market", "options"],
   diagnostics: [],
   reasoning: "Sell calls against an owned position.",
-});
+};
 
 type Entries = ReturnType<ReturnType<typeof SessionManager.inMemory>["getEntries"]>;
 
-let home: string | undefined;
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.useRealTimers();
-  cache.clear();
-  clearCrumbCache();
-  if (home) rmSync(home, { recursive: true, force: true });
-  home = undefined;
 });
 
 /**
@@ -109,69 +97,26 @@ async function runTurns(
   tools: (name: string) => boolean = () => true,
 ): Promise<Entries[]> {
   vi.useFakeTimers({ toFake: ["Date"], now: REGULAR_NOW });
-  home = mkdtempSync(join(tmpdir(), "oc-options-follow-up-"));
-  vi.stubEnv("OPENCANDLE_HOME", home);
   cache.clear();
   clearCrumbCache();
   rateLimiter.configure("yahoo", 5, 5);
-  const server = await startDeterministicModelServer((request) => {
+  const { guard, modelRuntime } = await startScriptedModel((request) => {
     const last = request.messages.at(-1);
     if (last?.role === "tool") return { kind: "text", text: "Fetched the chain." };
     return reply(JSON.stringify(last?.content));
   });
-  const guard = installDeterministicFetchGuard([{ prefix: server.baseUrl, passthrough: true }]);
-  const guardedFetch = globalThis.fetch;
-  globalThis.fetch = yahooOptionsFetch(regularFixture, guardedFetch);
-  let created: Awaited<ReturnType<typeof createOpenCandleSessionCore>> | undefined;
-  try {
-    const { modelRuntime } = await createTestModelRuntime();
-    modelRuntime.registerProvider("follow-up", {
-      api: "openai-completions",
-      baseUrl: server.baseUrl,
-      apiKey: "test-only",
-      models: [
-        {
-          id: "local",
-          name: "Local follow-up",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 16384,
-          maxTokens: 2048,
-        },
-      ],
-    });
-    await modelRuntime.refresh({ allowNetwork: false });
-    const manager = SessionManager.inMemory();
-    created = await createOpenCandleSessionCore({
-      cwd: process.cwd(),
-      agentDir: join(home, "agent"),
-      modelRuntime,
-      sessionManager: manager,
-      settingsManager: SettingsManager.inMemory({
-        defaultProvider: "follow-up",
-        defaultModel: "local",
-      }),
-      askUserHandler: async () => ({ answer: null, cancelled: true }),
-      toolDefinitions: getOpenCandleToolDefinitions().filter((tool) => tools(tool.name)),
-      titleCompletion: async () => "Covered call",
-      routerLlmClient: { complete: async () => ROUTE },
-    });
-    const turns: Entries[] = [];
-    for (const prompt of prompts) {
-      const start = manager.getEntries().length;
-      await created.session.prompt(prompt);
-      await created.waitForSettled();
-      turns.push(manager.getEntries().slice(start));
-    }
-    expect(guard.unrecognizedUrls).toEqual([]);
-    return turns;
-  } finally {
-    created?.session.dispose();
-    globalThis.fetch = guardedFetch;
-    guard.restore();
-    await server.stop();
+  globalThis.fetch = yahooOptionsFetch(regularFixture, globalThis.fetch);
+  const session = await openScriptedSession(modelRuntime, () => ROUTE, {
+    toolDefinitions: getOpenCandleToolDefinitions().filter((tool) => tools(tool.name)),
+  });
+  const turns: Entries[] = [];
+  for (const prompt of prompts) {
+    const start = session.manager.getEntries().length;
+    await session.prompt(prompt);
+    turns.push(session.manager.getEntries().slice(start));
   }
+  expect(guard.unrecognizedUrls).toEqual([]);
+  return turns;
 }
 
 function custom(entries: Entries, customType: string) {

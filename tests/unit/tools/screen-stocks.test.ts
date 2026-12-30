@@ -16,14 +16,14 @@ import { screenStocksTool } from "../../../src/tools/market/screen-stocks.js";
 describe("screen_stocks tool", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it("returns formatted rows ending with the delayed-data notice", async () => {
     vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
       status: "ok",
       data: await fn(),
       timestamp: "2026-06-01T00:00:00.000Z",
     }));
+  });
+
+  it("returns formatted rows ending with the delayed-data notice", async () => {
     vi.mocked(screenStocks).mockResolvedValue([
       {
         tvSymbol: "NASDAQ:AAPL",
@@ -93,11 +93,6 @@ describe("screen_stocks tool", () => {
   });
 
   it("accepts natural comparison and field aliases in any letter case", async () => {
-    vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
-      status: "ok",
-      data: await fn(),
-      timestamp: "2026-06-01T00:00:00.000Z",
-    }));
     vi.mocked(screenStocks).mockResolvedValue([]);
     const args = {
       market: "america",
@@ -126,11 +121,6 @@ describe("screen_stocks tool", () => {
   });
 
   it("converts shorthand range bounds to numbers and leaves text values alone", async () => {
-    vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
-      status: "ok",
-      data: await fn(),
-      timestamp: "2026-06-01T00:00:00.000Z",
-    }));
     vi.mocked(screenStocks).mockResolvedValue([]);
     const sectors = ["Electronic Technology", "Technology Services"];
 
@@ -155,11 +145,6 @@ describe("screen_stocks tool", () => {
   });
 
   it("normalizes percent-change aliases for mover screens", async () => {
-    vi.mocked(wrapProvider).mockImplementation(async (_provider, fn) => ({
-      status: "ok",
-      data: await fn(),
-      timestamp: "2026-06-01T00:00:00.000Z",
-    }));
     vi.mocked(screenStocks).mockResolvedValue([]);
 
     await screenStocksTool.execute("call-movers", {

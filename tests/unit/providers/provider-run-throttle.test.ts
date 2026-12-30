@@ -10,30 +10,14 @@ import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
 import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
 import priceFixture from "../../fixtures/coingecko/bitcoin.json";
 import ohlcFixture from "../../fixtures/coingecko/bitcoin-ohlc.json";
-import rateLimitedFixture from "../../fixtures/coingecko/rate-limited.json";
 import quoteFixture from "../../fixtures/yahoo/AAPL-quote.json";
+import { okResponse, rateLimited } from "../../support/coingecko.js";
 
 vi.mock("yahoo-finance2", () => ({
   default: vi.fn(function YahooFinance() {
     return { quote: vi.fn().mockResolvedValue(null) };
   }),
 }));
-
-function okResponse(body: unknown) {
-  return { ok: true, status: 200, json: async () => body };
-}
-
-function rateLimited(retryAfter?: string) {
-  return {
-    ok: false,
-    status: 429,
-    statusText: "Too Many Requests",
-    headers: {
-      get: (name: string) => (name.toLowerCase() === "retry-after" ? (retryAfter ?? null) : null),
-    },
-    text: async () => JSON.stringify(rateLimitedFixture),
-  };
-}
 
 /** One run's provider call, the way a tool makes it. */
 function inRun<T>(run: { tracker: ProviderTracker; throttle: RunThrottle }, fn: () => Promise<T>) {
@@ -48,23 +32,23 @@ function newRun(budgetMs?: number) {
 // after the last one so they are full again.
 let clock = Date.now();
 
+const originalFetch = globalThis.fetch;
+
+beforeEach(() => {
+  clock += 3_600_000;
+  vi.useFakeTimers({ now: clock });
+  cache.clear();
+  resetConfigCache();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  globalThis.fetch = originalFetch;
+  vi.restoreAllMocks();
+  resetConfigCache();
+});
+
 describe("provider throttling within one run (#373)", () => {
-  const originalFetch = globalThis.fetch;
-
-  beforeEach(() => {
-    clock += 3_600_000;
-    vi.useFakeTimers({ now: clock });
-    cache.clear();
-    resetConfigCache();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    globalThis.fetch = originalFetch;
-    vi.restoreAllMocks();
-    resetConfigCache();
-  });
-
   it("tells the waiting tool why a rate-limited call is taking long", async () => {
     globalThis.fetch = vi
       .fn()
@@ -303,22 +287,6 @@ describe("provider throttling within one run (#373)", () => {
 });
 
 describe("CoinGecko demo key (#373)", () => {
-  const originalFetch = globalThis.fetch;
-
-  beforeEach(() => {
-    clock += 3_600_000;
-    vi.useFakeTimers({ now: clock });
-    cache.clear();
-    resetConfigCache();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    globalThis.fetch = originalFetch;
-    vi.restoreAllMocks();
-    resetConfigCache();
-  });
-
   function sentHeaders(): Record<string, string>[] {
     return vi
       .mocked(fetch)

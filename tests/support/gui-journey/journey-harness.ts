@@ -8,14 +8,15 @@ import {
   type ModelScript,
   startDeterministicModelServer,
 } from "../../helpers/deterministic-model-server.js";
-import { isolatedGuiServerEnv } from "../gui/server.js";
-import { createBrowserRequestGuard, launchJourneyBrowser } from "./browser.js";
+import { createExternalTrafficGuard } from "../gui/browser-helpers.js";
+import { allocatePort, isolatedGuiServerEnv } from "../gui/server.js";
+import { launchJourneyBrowser } from "./browser.js";
 import {
   type GuiJourneyFixtureServer,
   type StartFixtureServerOptions,
   startGuiJourneyFixtureServer,
 } from "./fixture-server.js";
-import { allocatePort, type GuiServerProcess, startGuiServer } from "./gui-process.js";
+import { type GuiServerProcess, startGuiServer } from "./gui-process.js";
 import { writeModelRuntimeConfig } from "./pi-config.js";
 
 /**
@@ -35,7 +36,7 @@ export interface GuiJourneyHarness {
   readonly page: Page;
   readonly modelServer: DeterministicModelServer;
   readonly aux: GuiJourneyFixtureServer;
-  readonly browserGuard: ReturnType<typeof createBrowserRequestGuard>;
+  readonly browserGuard: ReturnType<typeof createExternalTrafficGuard>;
   readonly unexpectedServerRequests: () => string[];
   readonly openCandleHome: string;
   /** Parsed JSONL entries of the persisted session, one object per line. */
@@ -138,9 +139,9 @@ export async function startGuiJourneyHarness(
     });
 
     browser = await launchJourneyBrowser();
-    const browserGuard = createBrowserRequestGuard(gui.baseUrl);
+    const browserGuard = createExternalTrafficGuard(gui.baseUrl);
     page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    await browserGuard.install(page);
+    await browserGuard.guard(page);
     // Opt-in raw browser coverage starts before any navigation and stops before
     // the page/browser closes, including when a test fails.
     await startBrowserCoverage(page);

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +23,7 @@ import {
   releaseArgumentProblem,
   runReleaseWithEvidence,
 } from "../../scripts/release-eval-evidence.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 const REPO_ROOT = process.cwd();
 const ID_FIXTURE_PATH = "tests/fixtures/eval-runner/id-canonicalization.fixture.ts";
@@ -64,7 +65,7 @@ function defaultTierPlaceholderEnv(): NodeJS.ProcessEnv {
  * dir with an absolute root so no default project include ever picks it up.
  */
 function writeIdFixtureConfig(): string {
-  const dir = mkdtempSync(join(tmpdir(), "oc-id-fixture-config-"));
+  const dir = tempDir("oc-id-fixture-config-");
   const configPath = join(dir, "vitest.config.mjs");
   writeFileSync(
     configPath,
@@ -232,7 +233,7 @@ describe("canonical release environment", () => {
   it("prevents a spawned loader from restoring .env filters while still loading credentials", {
     timeout: 180_000,
   }, () => {
-    const dir = mkdtempSync(join(tmpdir(), "oc-release-dotenv-"));
+    const dir = tempDir("oc-release-dotenv-");
     writeFileSync(
       join(dir, ".env"),
       [
@@ -812,19 +813,15 @@ describe("release eval usage (descriptive only)", () => {
   });
 
   it("reports an oversized usage sidecar as invalid without reading it", () => {
-    const dir = mkdtempSync(join(tmpdir(), "oc-usage-oversize-"));
+    const dir = tempDir("oc-usage-oversize-");
     const completionPath = join(dir, "product.completion.json");
     writeFileSync(join(dir, "product.usage.json"), " ".repeat(MAX_USAGE_SIDECAR_BYTES + 1));
     const readTextFile = vi.fn((path: string) => readFileSync(path, "utf-8"));
-    try {
-      expect(readSuiteUsage("product", completionPath, readTextFile)).toEqual({
-        status: "invalid",
-        reason: `usage sidecar is larger than ${MAX_USAGE_SIDECAR_BYTES} bytes`,
-      });
-      expect(readTextFile).not.toHaveBeenCalled();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(readSuiteUsage("product", completionPath, readTextFile)).toEqual({
+      status: "invalid",
+      reason: `usage sidecar is larger than ${MAX_USAGE_SIDECAR_BYTES} bytes`,
+    });
+    expect(readTextFile).not.toHaveBeenCalled();
   });
 });
 

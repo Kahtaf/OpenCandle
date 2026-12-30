@@ -21,21 +21,12 @@ export function scoreToolSelection(
     }
   }
 
-  if (forbiddenTools) {
-    for (const tool of forbiddenTools) {
-      if (actualTools.has(tool)) {
-        issues.push(`called forbidden: ${tool}`);
-      }
-    }
-  }
-
-  const forbiddenViolations = forbiddenTools
-    ? forbiddenTools.filter((t) => actualTools.has(t)).length
-    : 0;
+  const forbiddenCalls = (forbiddenTools ?? []).filter((tool) => actualTools.has(tool));
+  issues.push(...forbiddenCalls.map((tool) => `called forbidden: ${tool}`));
 
   // Score: recall of required tools, penalized by any forbidden tool usage
   let score = requiredTotal > 0 ? requiredHits / requiredTotal : 1.0;
-  if (forbiddenViolations > 0) {
+  if (forbiddenCalls.length > 0) {
     score = 0.0;
   }
 

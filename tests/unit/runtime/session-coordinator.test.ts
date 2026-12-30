@@ -1,10 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarketStateService } from "../../../src/market-state/service.js";
-import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js";
+import { initDatabase } from "../../../src/memory/sqlite.js";
 import { route } from "../../../src/routing/router.js";
 import { resolveOptionsScreenerSlots } from "../../../src/routing/slot-resolver.js";
 import { buildResolvedTurnContext } from "../../../src/routing/turn-context.js";
@@ -12,210 +9,45 @@ import { attachedBlock } from "../../../src/runtime/attached-input.js";
 import type { WorkflowDefinition } from "../../../src/runtime/prompt-step.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
 import { buildOptionsScreenerWorkflowDefinition } from "../../../src/workflows/options-screener.js";
-
-type ReadonlySessionManager = ExtensionContext["sessionManager"];
-
-/**
- * Build a fake `ReadonlySessionManager` whose `getBranch()` returns the given
- * entries in root→leaf order. Only `getBranch` is used by `buildPriorTurns`;
- * the other methods throw so misuse is loud.
- */
-function fakeSessionManager(entries: SessionEntry[]): ReadonlySessionManager {
-  return {
-    getBranch: () => entries,
-    getCwd: () => "/tmp",
-    getSessionDir: () => "/tmp",
-    getSessionId: () => "test-session",
-    getSessionFile: () => undefined,
-    getLeafId: () => entries[entries.length - 1]?.id ?? null,
-    getLeafEntry: () => entries[entries.length - 1],
-    getEntry: (id: string) => entries.find((e) => e.id === id),
-    getLabel: () => undefined,
-    getHeader: () => null,
-    getEntries: () => entries,
-    getTree: () => [],
-    getSessionName: () => undefined,
-  } as unknown as ReadonlySessionManager;
-}
-
-let idCounter = 0;
-function nextId(): string {
-  idCounter += 1;
-  return `e${idCounter}`;
-}
-
-function userTextEntry(text: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "user",
-      content: [{ type: "text", text }],
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
-}
-
-function userStringEntry(text: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "user",
-      content: text,
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
-}
-
-function assistantTextEntry(text: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "assistant",
-      content: [{ type: "text", text }],
-      api: "anthropic",
-      provider: "anthropic",
-      model: "claude-test",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "stop",
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
-}
+import { ASTS } from "../../support/market-state.js";
+import {
+  assistantEntry,
+  assistantTextEntry,
+  eventBus,
+  fakeSessionManager,
+  sessionEntry,
+  userEntry,
+  userTextEntry,
+} from "../../support/session-entries.js";
 
 /** Assistant message with a text block AND a tool-call block. */
 function assistantMixedEntry(text: string, toolName: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "assistant",
-      content: [
-        { type: "text", text },
-        { type: "toolCall", id: "tc-1", name: toolName, arguments: {} },
-      ],
-      api: "anthropic",
-      provider: "anthropic",
-      model: "claude-test",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "stop",
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
+  return assistantEntry([
+    { type: "text", text },
+    { type: "toolCall", id: "tc-1", name: toolName, arguments: {} },
+  ]);
 }
 
 /** Assistant message with only tool-call blocks (no text). */
 function assistantToolOnlyEntry(toolName: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "assistant",
-      content: [{ type: "toolCall", id: "tc-1", name: toolName, arguments: {} }],
-      api: "anthropic",
-      provider: "anthropic",
-      model: "claude-test",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "toolUse",
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
+  return assistantEntry(
+    [{ type: "toolCall", id: "tc-1", name: toolName, arguments: {} }],
+    "toolUse",
+  );
 }
 
 /** Aborted assistant turn: empty content array. */
 function assistantEmptyEntry(): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "assistant",
-      content: [],
-      api: "anthropic",
-      provider: "anthropic",
-      model: "claude-test",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "aborted",
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
+  return assistantEntry([], "aborted");
 }
 
 /** Assistant turn that ended with a provider error (Pi may auto-retry it). */
 function assistantErrorEntry(): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "assistant",
-      content: [],
-      api: "anthropic",
-      provider: "anthropic",
-      model: "claude-test",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "error",
-      errorMessage: "transient upstream failure",
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
+  return assistantEntry([], "error", { errorMessage: "transient upstream failure" });
 }
 
 function toolResultEntry(text: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
+  return sessionEntry("message", {
     message: {
       role: "toolResult",
       toolCallId: "tc-1",
@@ -224,112 +56,56 @@ function toolResultEntry(text: string): SessionEntry {
       isError: false,
       timestamp: Date.now(),
     },
-  } as SessionEntry;
+  });
 }
 
-function compactionEntry(summary: string): SessionEntry {
+type WorkflowStep = WorkflowDefinition["steps"][number];
+
+function step(stepType: string, prompt: string, skippable = false): WorkflowStep {
   return {
-    type: "compaction",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    summary,
-    firstKeptEntryId: "xxx",
-    tokensBefore: 1000,
-  } as SessionEntry;
+    stepType,
+    description: stepType,
+    prompt,
+    skippable,
+    requiredInputs: [],
+    expectedOutputs: [],
+  };
 }
 
-function branchSummaryEntry(summary: string): SessionEntry {
-  return {
-    type: "branch_summary",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    fromId: "xxx",
-    summary,
-  } as SessionEntry;
-}
+const VALUATION_STEP = step("analyst_valuation", "valuation prompt", true);
 
 function workflowDefinition(name: string): WorkflowDefinition {
-  return {
-    workflowType: name,
-    steps: [
-      {
-        stepType: "first",
-        description: "first step",
-        prompt: `${name} first prompt`,
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-    ],
-  };
+  return { workflowType: name, steps: [step("first", `${name} first prompt`)] };
+}
+
+function analysisWorkflow(...steps: WorkflowStep[]): WorkflowDefinition {
+  return { workflowType: "comprehensive_analysis", steps };
 }
 
 function multiStepWorkflowDefinition(): WorkflowDefinition {
-  return {
-    workflowType: "comprehensive_analysis",
-    steps: [
-      {
-        stepType: "initial_fetch",
-        description: "fetch step",
-        prompt: "fetch prompt",
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-      {
-        stepType: "analyst_valuation",
-        description: "valuation step",
-        prompt: "valuation prompt",
-        skippable: true,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-    ],
-  };
+  return analysisWorkflow(step("initial_fetch", "fetch prompt"), VALUATION_STEP);
 }
 
 /** Two non-structured steps, to observe whether a required prompt settled. */
 function twoStepSettlementDefinition(): WorkflowDefinition {
   return {
     workflowType: "settlement-race",
-    steps: [
-      {
-        stepType: "first",
-        description: "first step",
-        prompt: "first prompt",
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-      {
-        stepType: "second",
-        description: "second step",
-        prompt: "second prompt",
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-    ],
+    steps: [step("first", "first prompt"), step("second", "second prompt")],
   };
 }
 
+type OutputValidation = NonNullable<WorkflowStep["outputValidation"]>;
+
 /** Single step that only validates once the repair draft is observed. */
 function validationWorkflowDefinition(
-  record?: NonNullable<WorkflowDefinition["steps"][number]["outputValidation"]>["record"],
-  evidenceGap?: NonNullable<WorkflowDefinition["steps"][number]["outputValidation"]>["evidenceGap"],
+  record?: OutputValidation["record"],
+  evidenceGap?: OutputValidation["evidenceGap"],
 ): WorkflowDefinition {
   return {
     workflowType: "repair-race",
     steps: [
       {
-        stepType: "fetch_candidates",
-        description: "fetch step",
-        prompt: "fetch prompt",
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
+        ...step("fetch_candidates", "fetch prompt"),
         outputValidation: {
           validate: (rawText: string) =>
             rawText.includes("REPAIR_OK") ? [] : ["missing evidence"],
@@ -343,86 +119,32 @@ function validationWorkflowDefinition(
 }
 
 function analystWorkflowDefinition(): WorkflowDefinition {
-  return {
-    workflowType: "comprehensive_analysis",
-    steps: [
-      {
-        stepType: "analyst_valuation",
-        description: "valuation step",
-        prompt: "valuation prompt",
-        skippable: true,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-    ],
-  };
+  return analysisWorkflow(VALUATION_STEP);
 }
 
 function debateWorkflowDefinition(): WorkflowDefinition {
-  return {
-    workflowType: "comprehensive_analysis",
-    steps: [
-      {
-        stepType: "debate_bull",
-        description: "bull debate step",
-        prompt: "bull prompt",
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-    ],
-  };
+  return analysisWorkflow(step("debate_bull", "bull prompt"));
 }
 
 function deterministicWorkflowDefinition(): WorkflowDefinition {
-  const analystStep = (stepType: string, prompt: string): WorkflowDefinition["steps"][number] => ({
-    stepType,
-    description: stepType,
-    prompt,
-    skippable: true,
-    requiredInputs: [],
-    expectedOutputs: [],
-  });
+  return analysisWorkflow(
+    VALUATION_STEP,
+    step("analyst_momentum", "momentum prompt", true),
+    step("debate_bull", "bull prompt"),
+    step("debate_bear", "bear prompt"),
+    step("debate_rebuttal", "rebuttal prompt", true),
+    step("synthesis", "synthesis prompt"),
+  );
+}
 
-  return {
-    workflowType: "comprehensive_analysis",
-    steps: [
-      analystStep("analyst_valuation", "valuation prompt"),
-      analystStep("analyst_momentum", "momentum prompt"),
-      {
-        stepType: "debate_bull",
-        description: "bull debate step",
-        prompt: "bull prompt",
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-      {
-        stepType: "debate_bear",
-        description: "bear debate step",
-        prompt: "bear prompt",
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-      {
-        stepType: "debate_rebuttal",
-        description: "rebuttal step",
-        prompt: "rebuttal prompt",
-        skippable: true,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-      {
-        stepType: "synthesis",
-        description: "synthesis step",
-        prompt: "synthesis prompt",
-        skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
-      },
-    ],
-  };
+/** Plays the price tool call whose result the deterministic validation compares against. */
+function emitSeedPrice(
+  emit: (name: string, event: unknown) => void,
+  result: unknown = { price: 101 },
+) {
+  const call = { toolCallId: "tc-price", toolName: "seed_validation" };
+  emit("tool_execution_start", { ...call, args: {} });
+  emit("tool_execution_end", { ...call, result, isError: false });
 }
 
 function fakeQueueContext(isIdle: () => boolean, entries: SessionEntry[] = []) {
@@ -889,32 +611,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     const entries: SessionEntry[] = [];
     const definition: WorkflowDefinition = {
       workflowType: "queued-prompt-guard",
-      steps: [
-        {
-          stepType: "one",
-          description: "one",
-          prompt: "one",
-          skippable: false,
-          requiredInputs: [],
-          expectedOutputs: [],
-        },
-        {
-          stepType: "two",
-          description: "two",
-          prompt: "two",
-          skippable: false,
-          requiredInputs: [],
-          expectedOutputs: [],
-        },
-        {
-          stepType: "three",
-          description: "three",
-          prompt: "three",
-          skippable: false,
-          requiredInputs: [],
-          expectedOutputs: [],
-        },
-      ],
+      steps: [step("one", "one"), step("two", "two"), step("three", "three")],
     };
     const pi = {
       sendUserMessage: vi.fn((prompt: string) => {
@@ -1396,17 +1093,9 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();
     const entries: SessionEntry[] = [];
-    type Handler = (event: never) => void;
-    const handlers = new Map<string, Handler[]>();
-    const emit = (name: string, event: unknown) => {
-      for (const handler of handlers.get(name) ?? []) {
-        handler(event as never);
-      }
-    };
+    const { on, emit } = eventBus();
     const pi = {
-      on: vi.fn((name: string, handler: Handler) => {
-        handlers.set(name, [...(handlers.get(name) ?? []), handler]);
-      }),
+      on,
       sendUserMessage: vi.fn(() => {
         entries.push(userTextEntry("valuation prompt"));
         setTimeout(() => {
@@ -1895,17 +1584,9 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();
     const entries: SessionEntry[] = [];
-    type Handler = (event: never) => void;
-    const handlers = new Map<string, Handler[]>();
-    const emit = (name: string, event: unknown) => {
-      for (const handler of handlers.get(name) ?? []) {
-        handler(event as never);
-      }
-    };
+    const { on, emit } = eventBus();
     const pi = {
-      on: vi.fn((name: string, handler: Handler) => {
-        handlers.set(name, [...(handlers.get(name) ?? []), handler]);
-      }),
+      on,
       sendUserMessage: vi.fn((prompt: string) => {
         entries.push(userTextEntry(prompt));
         const response = prompt.includes("revise")
@@ -1921,17 +1602,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
                   : "VERDICT: BUY\nCONFIDENCE: 6\nDEBATE WINNER: BULL\nREVERSAL CONDITION: Support breaks.";
         setTimeout(() => {
           if (prompt === "valuation prompt") {
-            emit("tool_execution_start", {
-              toolCallId: "tc-price",
-              toolName: "seed_validation",
-              args: {},
-            });
-            emit("tool_execution_end", {
-              toolCallId: "tc-price",
-              toolName: "seed_validation",
-              result: { price: 101 },
-              isError: false,
-            });
+            emitSeedPrice(emit);
           }
           entries.push(assistantTextEntry(response));
         }, 10);
@@ -1968,13 +1639,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();
     const entries: SessionEntry[] = [];
-    type Handler = (event: never) => void;
-    const handlers = new Map<string, Handler[]>();
-    const emit = (name: string, event: unknown) => {
-      for (const handler of handlers.get(name) ?? []) {
-        handler(event as never);
-      }
-    };
+    const { on, emit } = eventBus();
     const responses = [
       "Valuation work. The price is 101.\nSIGNAL: BUY\nCONVICTION: 8\nTHESIS: Growth supports upside.",
       "Momentum work.\nSIGNAL: HOLD\nCONVICTION: 6\nTHESIS: Price action is balanced.",
@@ -1983,25 +1648,13 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       "VERDICT: BUY\nCONFIDENCE: 6\nDEBATE WINNER: BULL\nREVERSAL CONDITION: The price is 100.",
     ];
     const pi = {
-      on: vi.fn((name: string, handler: Handler) => {
-        handlers.set(name, [...(handlers.get(name) ?? []), handler]);
-      }),
+      on,
       sendUserMessage: vi.fn((prompt: string) => {
         entries.push(userTextEntry(prompt));
         const response = responses.shift() ?? "";
         setTimeout(() => {
           if (prompt === "valuation prompt") {
-            emit("tool_execution_start", {
-              toolCallId: "tc-price",
-              toolName: "seed_validation",
-              args: {},
-            });
-            emit("tool_execution_end", {
-              toolCallId: "tc-price",
-              toolName: "seed_validation",
-              result: { price: 101 },
-              isError: false,
-            });
+            emitSeedPrice(emit);
           }
           entries.push(assistantTextEntry(response));
         }, 10);
@@ -2038,13 +1691,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();
     const entries: SessionEntry[] = [];
-    type Handler = (event: never) => void;
-    const handlers = new Map<string, Handler[]>();
-    const emit = (name: string, event: unknown) => {
-      for (const handler of handlers.get(name) ?? []) {
-        handler(event as never);
-      }
-    };
+    const { on, emit } = eventBus();
     const responses = [
       "Valuation work. The price is 101.\nSIGNAL: BUY\nCONVICTION: 8\nTHESIS: Growth supports upside.",
       "Momentum work.\nSIGNAL: HOLD\nCONVICTION: 6\nTHESIS: Price action is balanced.",
@@ -2053,25 +1700,13 @@ describe("SessionCoordinator workflow runtime ownership", () => {
       "VERDICT: BUY\nCONFIDENCE: 6\nDEBATE WINNER: BULL\nREVERSAL CONDITION: The price is 100.",
     ];
     const pi = {
-      on: vi.fn((name: string, handler: Handler) => {
-        handlers.set(name, [...(handlers.get(name) ?? []), handler]);
-      }),
+      on,
       sendUserMessage: vi.fn((prompt: string) => {
         entries.push(userTextEntry(prompt));
         const response = responses.shift() ?? "";
         setTimeout(() => {
           if (prompt === "valuation prompt") {
-            emit("tool_execution_start", {
-              toolCallId: "tc-price",
-              toolName: "seed_validation",
-              args: {},
-            });
-            emit("tool_execution_end", {
-              toolCallId: "tc-price",
-              toolName: "seed_validation",
-              result: { price: 101, note: "x".repeat(600) },
-              isError: false,
-            });
+            emitSeedPrice(emit, { price: 101, note: "x".repeat(600) });
           }
           entries.push(assistantTextEntry(response));
         }, 10);
@@ -2103,15 +1738,11 @@ describe("SessionCoordinator workflow runtime ownership", () => {
 });
 
 describe("SessionCoordinator.buildPriorTurns", () => {
+  const priorTurns = (entries: SessionEntry[]) =>
+    new SessionCoordinator().buildPriorTurns(fakeSessionManager(entries));
+
   function customEntry(customType: string, data: unknown = {}): SessionEntry {
-    return {
-      type: "custom",
-      id: nextId(),
-      parentId: null,
-      timestamp: new Date().toISOString(),
-      customType,
-      data,
-    } as SessionEntry;
+    return sessionEntry("custom", { customType, data });
   }
 
   // What the input hook writes before a routed, workflow-transformed turn:
@@ -2140,14 +1771,11 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   }
 
   it("uses the user's own words for a workflow turn and skips its step prompts (#248)", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager(
-        workflowTurn(
-          "I own 100 AMD shares at $160. Covered call?",
-          ["STEP ONE: You MUST fetch the chain.", "STEP TWO: rank the contracts."],
-          ["Fetched.", "Here is the ranked AMD covered call."],
-        ),
+    const turns = priorTurns(
+      workflowTurn(
+        "I own 100 AMD shares at $160. Covered call?",
+        ["STEP ONE: You MUST fetch the chain.", "STEP TWO: rank the contracts."],
+        ["Fetched.", "Here is the ranked AMD covered call."],
       ),
     );
     expect(turns).toEqual([
@@ -2157,14 +1785,11 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("reads an original-input marker written after the user message (#248)", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        userTextEntry("EXPANDED PROMPT for AMD"),
-        customEntry("opencandle-user-input", { original: "covered calls on AMD?" }),
-        assistantTextEntry("Here you go."),
-      ]),
-    );
+    const turns = priorTurns([
+      userTextEntry("EXPANDED PROMPT for AMD"),
+      customEntry("opencandle-user-input", { original: "covered calls on AMD?" }),
+      assistantTextEntry("Here you go."),
+    ]);
     expect(turns).toEqual([
       { role: "user", text: "covered calls on AMD?" },
       { role: "assistant", text: "Here you go." },
@@ -2172,18 +1797,15 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("keeps a user-typed turn sent while a workflow never completed (#248)", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        customEntry("opencandle-workflow", { workflow: "options_screener" }),
-        customEntry("opencandle-user-input", { original: "covered calls on AMD?" }),
-        userTextEntry("STEP ONE prompt"),
-        assistantTextEntry("partial"),
-        customEntry("opencandle-route-context", {}),
-        userTextEntry("never mind, what is AMD's P/E?"),
-        assistantTextEntry("About 40."),
-      ]),
-    );
+    const turns = priorTurns([
+      customEntry("opencandle-workflow", { workflow: "options_screener" }),
+      customEntry("opencandle-user-input", { original: "covered calls on AMD?" }),
+      userTextEntry("STEP ONE prompt"),
+      assistantTextEntry("partial"),
+      customEntry("opencandle-route-context", {}),
+      userTextEntry("never mind, what is AMD's P/E?"),
+      assistantTextEntry("About 40."),
+    ]);
     expect(turns).toEqual([
       { role: "user", text: "covered calls on AMD?" },
       { role: "assistant", text: "partial" },
@@ -2390,20 +2012,17 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("ignores an original-input marker a stopped run left without its user message (#248)", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        customEntry("opencandle-user-input", {
-          original: "Here is my statement: AAPL bought at $140.",
-          attachments: [{ kind: "text", label: "statement.txt" }],
-        }),
-        customEntry("opencandle-run-cancelled", { text: "Here is my statement" }),
-        customEntry("opencandle-router", { output: {} }),
-        customEntry("opencandle-route-context", {}),
-        userTextEntry("My AAPL basis is $150. Covered call?"),
-        assistantTextEntry("Sell the AAPL 160 call."),
-      ]),
-    );
+    const turns = priorTurns([
+      customEntry("opencandle-user-input", {
+        original: "Here is my statement: AAPL bought at $140.",
+        attachments: [{ kind: "text", label: "statement.txt" }],
+      }),
+      customEntry("opencandle-run-cancelled", { text: "Here is my statement" }),
+      customEntry("opencandle-router", { output: {} }),
+      customEntry("opencandle-route-context", {}),
+      userTextEntry("My AAPL basis is $150. Covered call?"),
+      assistantTextEntry("Sell the AAPL 160 call."),
+    ]);
 
     expect(turns).toEqual([
       { role: "user", text: "My AAPL basis is $150. Covered call?" },
@@ -2412,14 +2031,11 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("ignores an original-input marker followed by an answer before any user message (#248)", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        customEntry("opencandle-user-input", { original: "Old words at $140." }),
-        assistantTextEntry("Setup message."),
-        userTextEntry("My AAPL basis is $150. Covered call?"),
-      ]),
-    );
+    const turns = priorTurns([
+      customEntry("opencandle-user-input", { original: "Old words at $140." }),
+      assistantTextEntry("Setup message."),
+      userTextEntry("My AAPL basis is $150. Covered call?"),
+    ]);
 
     expect(turns.at(-1)).toEqual({ role: "user", text: "My AAPL basis is $150. Covered call?" });
   });
@@ -2465,26 +2081,21 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("returns empty array for an empty branch", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(fakeSessionManager([]));
+    const turns = priorTurns([]);
     expect(turns).toEqual([]);
   });
 
   it("accepts user messages with plain-string content", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(fakeSessionManager([userStringEntry("hello world")]));
+    const turns = priorTurns([userEntry("hello world")]);
     expect(turns).toEqual([{ role: "user", text: "hello world" }]);
   });
 
   it("excludes tool-result messages from priorTurns", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        userTextEntry("analyze NVDA"),
-        toolResultEntry('{"price": 500}'),
-        assistantTextEntry("NVDA looks strong."),
-      ]),
-    );
+    const turns = priorTurns([
+      userTextEntry("analyze NVDA"),
+      toolResultEntry('{"price": 500}'),
+      assistantTextEntry("NVDA looks strong."),
+    ]);
     expect(turns).toEqual([
       { role: "user", text: "analyze NVDA" },
       { role: "assistant", text: "NVDA looks strong." },
@@ -2492,22 +2103,16 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("excludes aborted assistant turns with no text content", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([userTextEntry("run the analysis"), assistantEmptyEntry()]),
-    );
+    const turns = priorTurns([userTextEntry("run the analysis"), assistantEmptyEntry()]);
     expect(turns).toEqual([{ role: "user", text: "run the analysis" }]);
   });
 
   it("excludes assistant turns that contain only tool-call blocks (no text)", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        userTextEntry("quote NVDA"),
-        assistantToolOnlyEntry("get_stock_quote"),
-        assistantTextEntry("NVDA is at $500."),
-      ]),
-    );
+    const turns = priorTurns([
+      userTextEntry("quote NVDA"),
+      assistantToolOnlyEntry("get_stock_quote"),
+      assistantTextEntry("NVDA is at $500."),
+    ]);
     expect(turns).toEqual([
       { role: "user", text: "quote NVDA" },
       { role: "assistant", text: "NVDA is at $500." },
@@ -2515,13 +2120,10 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("keeps assistant mixed-content messages using only their text blocks", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        userTextEntry("fetch it"),
-        assistantMixedEntry("Fetching now.", "get_stock_quote"),
-      ]),
-    );
+    const turns = priorTurns([
+      userTextEntry("fetch it"),
+      assistantMixedEntry("Fetching now.", "get_stock_quote"),
+    ]);
     expect(turns).toEqual([
       { role: "user", text: "fetch it" },
       { role: "assistant", text: "Fetching now." },
@@ -2529,17 +2131,18 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("skips compaction and branch_summary entries between root and leaf", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        userTextEntry("turn 1"),
-        assistantTextEntry("reply 1"),
-        compactionEntry("summary of prior conversation"),
-        branchSummaryEntry("abandoned branch summary"),
-        userTextEntry("turn 2"),
-        assistantTextEntry("reply 2"),
-      ]),
-    );
+    const turns = priorTurns([
+      userTextEntry("turn 1"),
+      assistantTextEntry("reply 1"),
+      sessionEntry("compaction", {
+        summary: "summary of prior conversation",
+        firstKeptEntryId: "xxx",
+        tokensBefore: 1000,
+      }),
+      sessionEntry("branch_summary", { fromId: "xxx", summary: "abandoned branch summary" }),
+      userTextEntry("turn 2"),
+      assistantTextEntry("reply 2"),
+    ]);
     // Compaction + branch_summary contribute nothing — no synthesized messages.
     expect(turns).toEqual([
       { role: "user", text: "turn 1" },
@@ -2550,19 +2153,16 @@ describe("SessionCoordinator.buildPriorTurns", () => {
   });
 
   it("slices to the last 5 qualifying entries when the branch has more", () => {
-    const coord = new SessionCoordinator();
-    const turns = coord.buildPriorTurns(
-      fakeSessionManager([
-        userTextEntry("u1"),
-        assistantTextEntry("a1"),
-        userTextEntry("u2"),
-        assistantTextEntry("a2"),
-        userTextEntry("u3"),
-        assistantTextEntry("a3"),
-        userTextEntry("u4"),
-        userTextEntry("u5"),
-      ]),
-    );
+    const turns = priorTurns([
+      userTextEntry("u1"),
+      assistantTextEntry("a1"),
+      userTextEntry("u2"),
+      assistantTextEntry("a2"),
+      userTextEntry("u3"),
+      assistantTextEntry("a3"),
+      userTextEntry("u4"),
+      userTextEntry("u5"),
+    ]);
     // 8 qualifying entries → keep the last 5; consecutive user turns stay separate.
     expect(turns).toEqual([
       { role: "assistant", text: "a2" },
@@ -2613,74 +2213,51 @@ describe("SessionCoordinator.buildRouterContextBase", () => {
 });
 
 describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
-  const originalEnv = process.env.OPENCANDLE_HOME;
-  let openCandleHome: string | null = null;
-
-  afterEach(() => {
-    if (originalEnv == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalEnv;
-    }
-    if (openCandleHome) {
-      rmSync(openCandleHome, { recursive: true, force: true });
-      openCandleHome = null;
-    }
-  });
+  /** A coordinator whose saved state holds what `seed` wrote. */
+  function coordinatorWithState(seed: (service: MarketStateService) => void) {
+    const db = initDatabase(":memory:");
+    seed(new MarketStateService(db));
+    const coord = new SessionCoordinator({ stateDatabaseFactory: () => db });
+    coord.initSession("test-session");
+    return coord;
+  }
 
   it("includes portfolio, watchlist, alerts, and reports in prompt context", () => {
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
-
-    const db = initDefaultDatabase();
-    const service = new MarketStateService(db);
-    const asts = {
-      symbol: "ASTS",
-      assetType: "equity",
-      name: "AST SpaceMobile, Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    };
-    const item = service.addWatchlistItem({
-      instrument: asts,
+    const coord = coordinatorWithState((service) => {
+      const item = service.addWatchlistItem({
+        instrument: ASTS,
+      });
+      service.addPortfolioLot({
+        instrument: ASTS,
+        quantity: 40,
+        avgCost: 28,
+        currency: "USD",
+      });
+      service.createAlertRule({
+        scopeType: "instrument",
+        instrumentId: item.instrumentId,
+        conditionType: "price_crosses_above",
+        conditionVersion: 1,
+        condition: { threshold: 55, field: "last_price" },
+        timeframe: "quote",
+        cooldownSeconds: 3600,
+      });
+      const template = service.createReportTemplate({
+        name: "Morning watchlist",
+        reportType: "watchlist_daily",
+        cadence: "daily",
+        timezone: "America/Toronto",
+        localTime: "08:00",
+        config: { targets: { default_watchlist: true } },
+        enabled: true,
+      });
+      service.recordReportRun({
+        templateId: template.id,
+        status: "completed",
+        summary: { symbols: ["ASTS"] },
+        errors: [],
+      });
     });
-    service.addPortfolioLot({
-      instrument: asts,
-      quantity: 40,
-      avgCost: 28,
-      currency: "USD",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: item.instrumentId,
-      conditionType: "price_crosses_above",
-      conditionVersion: 1,
-      condition: { threshold: 55, field: "last_price" },
-      timeframe: "quote",
-      cooldownSeconds: 3600,
-    });
-    const template = service.createReportTemplate({
-      name: "Morning watchlist",
-      reportType: "watchlist_daily",
-      cadence: "daily",
-      timezone: "America/Toronto",
-      localTime: "08:00",
-      config: { targets: { default_watchlist: true } },
-      enabled: true,
-    });
-    service.recordReportRun({
-      templateId: template.id,
-      status: "completed",
-      summary: { symbols: ["ASTS"] },
-      errors: [],
-    });
-    db.close();
-
-    const coord = new SessionCoordinator({
-      stateDatabaseFactory: initDefaultDatabase,
-    });
-    coord.initSession("test-session");
     const prompt = coord.buildSystemPrompt(
       "base",
       undefined,
@@ -2697,38 +2274,31 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
   });
 
   it("lists every saved alert rule and report template in prompt context", () => {
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
-
-    const db = initDefaultDatabase();
-    const service = new MarketStateService(db);
     const thresholds = Array.from({ length: 10 }, (_, index) => 101 + index);
-    const item = service.addWatchlistItem({
-      instrument: { symbol: "ASTS", assetType: "equity", currency: "USD", provider: "yahoo" },
+    const coord = coordinatorWithState((service) => {
+      const item = service.addWatchlistItem({
+        instrument: { symbol: "ASTS", assetType: "equity", currency: "USD", provider: "yahoo" },
+      });
+      for (const threshold of thresholds) {
+        service.createAlertRule({
+          scopeType: "instrument",
+          instrumentId: item.instrumentId,
+          conditionType: "price_crosses_above",
+          conditionVersion: 1,
+          condition: { threshold },
+          timeframe: "quote",
+          cooldownSeconds: 3600,
+        });
+        service.createReportTemplate({
+          name: `Report ${threshold}`,
+          reportType: "watchlist_daily",
+          cadence: "daily",
+          timezone: "America/Toronto",
+          localTime: "08:00",
+          config: {},
+        });
+      }
     });
-    for (const threshold of thresholds) {
-      service.createAlertRule({
-        scopeType: "instrument",
-        instrumentId: item.instrumentId,
-        conditionType: "price_crosses_above",
-        conditionVersion: 1,
-        condition: { threshold },
-        timeframe: "quote",
-        cooldownSeconds: 3600,
-      });
-      service.createReportTemplate({
-        name: `Report ${threshold}`,
-        reportType: "watchlist_daily",
-        cadence: "daily",
-        timezone: "America/Toronto",
-        localTime: "08:00",
-        config: {},
-      });
-    }
-    db.close();
-
-    const coord = new SessionCoordinator({ stateDatabaseFactory: initDefaultDatabase });
-    coord.initSession("test-session");
     const prompt = coord.buildSystemPrompt(
       "base",
       undefined,
@@ -2743,30 +2313,14 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
   });
 
   it("does not inject saved market state into unrelated prompts without route context", () => {
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
-
-    const db = initDefaultDatabase();
-    const service = new MarketStateService(db);
-    service.addPortfolioLot({
-      instrument: {
-        symbol: "ASTS",
-        assetType: "equity",
-        name: "AST SpaceMobile, Inc.",
-        exchange: "NMS",
+    const coord = coordinatorWithState((service) => {
+      service.addPortfolioLot({
+        instrument: ASTS,
+        quantity: 40,
+        avgCost: 28,
         currency: "USD",
-        provider: "yahoo",
-      },
-      quantity: 40,
-      avgCost: 28,
-      currency: "USD",
+      });
     });
-    db.close();
-
-    const coord = new SessionCoordinator({
-      stateDatabaseFactory: initDefaultDatabase,
-    });
-    coord.initSession("test-session");
 
     expect(coord.buildSystemPrompt("base")).not.toContain("Saved Market State");
     expect(
@@ -2775,30 +2329,21 @@ describe("SessionCoordinator.buildSystemPrompt saved market state", () => {
   });
 
   it("injects saved market state for rules-mode finance fallback turns carrying a fallback context", () => {
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-context-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
-
-    const db = initDefaultDatabase();
-    const service = new MarketStateService(db);
-    service.addPortfolioLot({
-      instrument: {
-        symbol: "RKLB",
-        assetType: "equity",
-        name: "Rocket Lab USA, Inc.",
-        exchange: "NMS",
+    const coord = coordinatorWithState((service) => {
+      service.addPortfolioLot({
+        instrument: {
+          symbol: "RKLB",
+          assetType: "equity",
+          name: "Rocket Lab USA, Inc.",
+          exchange: "NMS",
+          currency: "USD",
+          provider: "yahoo",
+        },
+        quantity: 150,
+        avgCost: 18.4,
         currency: "USD",
-        provider: "yahoo",
-      },
-      quantity: 150,
-      avgCost: 18.4,
-      currency: "USD",
+      });
     });
-    db.close();
-
-    const coord = new SessionCoordinator({
-      stateDatabaseFactory: initDefaultDatabase,
-    });
-    coord.initSession("test-session");
     const prompt = coord.buildSystemPrompt("base", undefined, {
       assumptionsBlock: "",
       missingRequired: [],

@@ -1,32 +1,13 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TypedConfirmDialog } from "../../../gui/web/src/components/ui/typed-confirm-dialog.jsx";
 import { TYPED_CONFIRM_WORD } from "../../../gui/web/src/components/ui/typed-confirm-word.js";
-
-function setValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  setter?.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
+import { root, setValue, usePageRoot } from "../../support/dom.js";
 
 describe("TypedConfirmDialog", () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    vi.restoreAllMocks();
-  });
+  usePageRoot();
 
   function render(props: Record<string, unknown> = {}) {
     act(() => {
@@ -94,14 +75,7 @@ describe("TypedConfirmDialog", () => {
 
   it("forgets a typed confirmation when the dialog closes and reopens", () => {
     const { input } = render();
-    act(() => {
-      const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        "value",
-      )?.set;
-      setter?.call(input, "DELETE");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    setValue(input, "DELETE");
     act(() => {
       root.render(
         React.createElement(TypedConfirmDialog, {

@@ -10,6 +10,18 @@ import {
   runWithRunThrottle,
 } from "../../../src/infra/throttle.js";
 
+function throttledWith(retryAfter: string | null) {
+  return {
+    ok: false,
+    status: 429,
+    statusText: "Too Many Requests",
+    headers: {
+      get: (name: string) => (name.toLowerCase() === "retry-after" ? retryAfter : null),
+    },
+    text: () => Promise.resolve("Rate limited"),
+  };
+}
+
 describe("httpGet", () => {
   const originalFetch = globalThis.fetch;
 
@@ -132,13 +144,7 @@ describe("httpGet", () => {
     vi.useFakeTimers();
     globalThis.fetch = vi
       .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: { get: (name: string) => (name.toLowerCase() === "retry-after" ? "2" : null) },
-        text: () => Promise.resolve("Rate limited"),
-      })
+      .mockResolvedValueOnce(throttledWith("2"))
       .mockResolvedValueOnce({
         ok: true,
         json: () => Promise.resolve({ recovered: true }),
@@ -164,13 +170,7 @@ describe("httpGet", () => {
     globalThis.fetch = vi
       .fn()
       .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: {
-          get: (name: string) =>
-            name.toLowerCase() === "retry-after" ? "Wed, 15 Jul 2026 20:00:03 GMT" : null,
-        },
+        ...throttledWith("Wed, 15 Jul 2026 20:00:03 GMT"),
         text: () => Promise.reject(new Error("body unavailable")),
       })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ recovered: true }) });
@@ -216,13 +216,7 @@ describe("httpGet", () => {
     vi.useFakeTimers();
     globalThis.fetch = vi
       .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: { get: (name: string) => (name.toLowerCase() === "retry-after" ? "60" : null) },
-        text: () => Promise.resolve("Rate limited"),
-      })
+      .mockResolvedValueOnce(throttledWith("60"))
       .mockResolvedValueOnce({
         ok: true,
         json: () => Promise.resolve({ recovered: true }),
@@ -368,18 +362,6 @@ describe("Retry-After that asks for no wait (#373)", () => {
     vi.useRealTimers();
   });
 
-  function throttledWith(retryAfter: string) {
-    return {
-      ok: false,
-      status: 429,
-      statusText: "Too Many Requests",
-      headers: {
-        get: (name: string) => (name.toLowerCase() === "retry-after" ? retryAfter : null),
-      },
-      text: () => Promise.resolve("Rate limited"),
-    };
-  }
-
   const NO_WAIT_FORMS = [
     ["zero seconds", () => "0"],
     ["negative seconds", () => "-5"],
@@ -422,13 +404,7 @@ describe("Retry-After that asks for no wait (#373)", () => {
 
   it(`skips the host for ${DEFAULT_RATE_LIMIT_COOLDOWN_MS}ms after a 429 with no Retry-After or provider delay`, async () => {
     vi.useFakeTimers({ now: new Date("2026-07-15T20:00:00Z") });
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 429,
-      statusText: "Too Many Requests",
-      headers: { get: () => null },
-      text: () => Promise.resolve("Rate limited"),
-    });
+    globalThis.fetch = vi.fn().mockResolvedValue(throttledWith(null));
     const throttle = new RunThrottle();
 
     const result = runWithRunThrottle(throttle, () =>

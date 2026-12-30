@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import {
   getExternalToolCommandCandidates,
   runExternalToolCommand,
 } from "../../../src/providers/external-tool-command.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("external tool command runner", () => {
   afterEach(() => {
@@ -34,7 +35,7 @@ describe("external tool command runner", () => {
   });
 
   it("falls back to a uv tool bin directory when the command is not on PATH", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-external-tool-"));
+    const dir = tempDir("opencandle-external-tool-");
     const bin = join(dir, "twitter");
     writeFileSync(bin, "#!/bin/sh\nprintf 'uv shim ok\\n'\n");
     chmodSync(bin, 0o755);
@@ -44,12 +45,10 @@ describe("external tool command runner", () => {
     const result = await runExternalToolCommand("twitter", ["--version"], { timeoutMs: 1000 });
 
     expect(result).toMatchObject({ code: 0, stdout: "uv shim ok\n", stderr: "" });
-
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it("discovers uv's configured tool bin directory when the shim is outside default paths", async () => {
-    const root = mkdtempSync(join(tmpdir(), "opencandle-uv-tool-dir-"));
+    const root = tempDir("opencandle-uv-tool-dir-");
     const uvBin = join(root, "uv-bin");
     const toolBin = join(root, "tool-bin");
     mkdirSync(uvBin);
@@ -67,8 +66,6 @@ describe("external tool command runner", () => {
     const result = await runExternalToolCommand("rdt", ["--version"], { timeoutMs: 1000 });
 
     expect(result).toMatchObject({ code: 0, stdout: "rdt shim ok\n", stderr: "" });
-
-    rmSync(root, { recursive: true, force: true });
   });
 
   it("still reports ENOENT when neither PATH nor uv shim candidates contain the command", async () => {

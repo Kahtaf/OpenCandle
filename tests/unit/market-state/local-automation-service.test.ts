@@ -1,9 +1,6 @@
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  ALERT_CONDITION_VERSION,
-  priceCrossesAbove,
-} from "../../../src/market-state/alert-conditions.js";
+import { priceCrossesAbove } from "../../../src/market-state/alert-conditions.js";
 import {
   type AlertRunnerProviders,
   defaultAlertProviderBudget,
@@ -13,6 +10,8 @@ import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import type { StockQuote } from "../../../src/types/market.js";
+import { AAPL, addAlert, alertProviders, tradingViewQuotes } from "../../support/market-state.js";
+import { stockQuote } from "../../support/stock-quote.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
@@ -35,12 +34,34 @@ describe("local automation service", () => {
     vi.clearAllMocks();
   });
 
-  it("renews runner ownership without creating noisy check runs when alerts are not due", async () => {
-    const result = await runLocalAutomationHeartbeat(db, {
+  /** One heartbeat of the GUI writer, which by default leaves alerts alone. */
+  const guiHeartbeat = (
+    now: string,
+    overrides: Partial<Parameters<typeof runLocalAutomationHeartbeat>[1]> = {},
+  ) =>
+    runLocalAutomationHeartbeat(db, {
       ownerId: "gui-1",
       ownerKind: "writer",
-      now: "2026-06-01T12:00:00.000Z",
+      now,
       ttlSeconds: 60,
+      checkAlerts: false,
+      ...overrides,
+    });
+
+  const addDailyReport = () =>
+    service.createReportTemplate({
+      name: "Morning watchlist",
+      reportType: "watchlist_daily",
+      cadence: "daily",
+      timezone: "America/Toronto",
+      localTime: "08:00",
+      config: { targets: { default_watchlist: true } },
+      enabled: true,
+      nextRunAt: "2026-03-08T12:00:00.000Z",
+    });
+
+  it("renews runner ownership without creating noisy check runs when alerts are not due", async () => {
+    const result = await guiHeartbeat("2026-06-01T12:00:00.000Z", {
       checkAlerts: true,
       providers: unusedProviders(),
     });
@@ -51,31 +72,9 @@ describe("local automation service", () => {
   });
 
   it("prevents a second local process from evaluating checks while the runner lease is current", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
 
-    await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-06-01T12:00:00.000Z",
-      ttlSeconds: 60,
-      checkAlerts: false,
-    });
+    await guiHeartbeat("2026-06-01T12:00:00.000Z");
 
     const blocked = await runLocalAutomationHeartbeat(db, {
       ownerId: "monitor-1",
@@ -103,12 +102,8 @@ describe("local automation service", () => {
     });
 
     expect(service.getAutomationRunnerLease("2026-06-01T12:00:01.000Z")).toBeNull();
-    const next = await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-06-01T12:00:01.000Z",
+    const next = await guiHeartbeat("2026-06-01T12:00:01.000Z", {
       ttlSeconds: 90,
-      checkAlerts: false,
       providers: unusedProviders(),
     });
 
@@ -135,54 +130,16 @@ describe("local automation service", () => {
   });
 
   it("runs due alerts through the shared alert runner when the lease holder owns the heartbeat", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
 
     let price = 240;
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(async (symbols) =>
-        symbols.map((symbol) => ({
-          symbol,
-          value: price,
-          sourceProvider: "tradingview",
-          observedAt: "2026-06-01T12:00:00.000Z",
-          providerDataAt: "2026-06-01T11:45:00.000Z",
-          cacheStatus: "live",
-        })),
-      ),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(),
-    };
-
-    const seed = await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-06-01T12:00:00.000Z",
-      ttlSeconds: 60,
-      checkAlerts: true,
-      providers,
+    const providers = alertProviders({
+      getTradingViewQuotes: tradingViewQuotes(() => price),
     });
+
+    const seed = await guiHeartbeat("2026-06-01T12:00:00.000Z", { checkAlerts: true, providers });
     price = 260;
-    const triggered = await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-06-01T12:01:00.000Z",
-      ttlSeconds: 60,
+    const triggered = await guiHeartbeat("2026-06-01T12:01:00.000Z", {
       checkAlerts: true,
       providers,
     });
@@ -196,57 +153,16 @@ describe("local automation service", () => {
   });
 
   it("labels checks as resume work when a local runner starts after no active lease", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
 
     let price = 240;
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(async (symbols) =>
-        symbols.map((symbol) => ({
-          symbol,
-          value: price,
-          sourceProvider: "tradingview",
-          observedAt: "2026-06-01T12:00:00.000Z",
-          providerDataAt: "2026-06-01T11:45:00.000Z",
-          cacheStatus: "live",
-        })),
-      ),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(),
-    };
+    const providers = alertProviders({
+      getTradingViewQuotes: tradingViewQuotes(() => price),
+    });
 
-    await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-06-01T12:00:00.000Z",
-      ttlSeconds: 60,
-      checkAlerts: true,
-      providers,
-    });
+    await guiHeartbeat("2026-06-01T12:00:00.000Z", { checkAlerts: true, providers });
     price = 260;
-    await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-06-01T12:10:00.000Z",
-      ttlSeconds: 60,
-      checkAlerts: true,
-      providers,
-    });
+    await guiHeartbeat("2026-06-01T12:10:00.000Z", { checkAlerts: true, providers });
 
     expect(service.listAlertEvents()).toEqual([
       expect.objectContaining({
@@ -258,31 +174,11 @@ describe("local automation service", () => {
 
   it("runs due scheduled daily reports and creates report notifications", async () => {
     service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
-    const template = service.createReportTemplate({
-      name: "Morning watchlist",
-      reportType: "watchlist_daily",
-      cadence: "daily",
-      timezone: "America/Toronto",
-      localTime: "08:00",
-      config: { targets: { default_watchlist: true } },
-      enabled: true,
-      nextRunAt: "2026-03-08T12:00:00.000Z",
-    });
+    const template = addDailyReport();
 
-    const result = await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-03-08T12:00:30.000Z",
-      ttlSeconds: 60,
+    const result = await guiHeartbeat("2026-03-08T12:00:30.000Z", {
       checkAlerts: true,
       providers: unusedProviders(),
     });
@@ -308,45 +204,17 @@ describe("local automation service", () => {
 
   it("claims a scheduled daily report once when heartbeats overlap", async () => {
     service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
-    service.createReportTemplate({
-      name: "Morning watchlist",
-      reportType: "watchlist_daily",
-      cadence: "daily",
-      timezone: "America/Toronto",
-      localTime: "08:00",
-      config: { targets: { default_watchlist: true } },
-      enabled: true,
-      nextRunAt: "2026-03-08T12:00:00.000Z",
-    });
+    addDailyReport();
     vi.mocked(getQuote).mockImplementation(async (symbol: string) => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       return quote(symbol, 180);
     });
 
     const [first, second] = await Promise.all([
-      runLocalAutomationHeartbeat(db, {
-        ownerId: "gui-1",
-        ownerKind: "writer",
-        now: "2026-03-08T12:00:30.000Z",
-        ttlSeconds: 60,
-        checkAlerts: false,
-      }),
-      runLocalAutomationHeartbeat(db, {
-        ownerId: "gui-1",
-        ownerKind: "writer",
-        now: "2026-03-08T12:00:30.000Z",
-        ttlSeconds: 60,
-        checkAlerts: false,
-      }),
+      guiHeartbeat("2026-03-08T12:00:30.000Z"),
+      guiHeartbeat("2026-03-08T12:00:30.000Z"),
     ]);
 
     expect(first.reportRuns.length + second.reportRuns.length).toBe(1);
@@ -355,16 +223,7 @@ describe("local automation service", () => {
   });
 
   it("keeps a scheduled report due when the runner dies while making it, and makes it once", async () => {
-    const template = service.createReportTemplate({
-      name: "Morning watchlist",
-      reportType: "watchlist_daily",
-      cadence: "daily",
-      timezone: "America/Toronto",
-      localTime: "08:00",
-      config: { targets: { default_watchlist: true } },
-      enabled: true,
-      nextRunAt: "2026-03-08T12:00:00.000Z",
-    });
+    const template = addDailyReport();
     service.addWatchlistItem({
       instrument: { symbol: "AAPL", assetType: "equity", provider: "yahoo" },
     });
@@ -384,12 +243,7 @@ describe("local automation service", () => {
     expect(service.getReportTemplate(template.id).nextRunAt).toBe("2026-03-08T12:00:00.000Z");
 
     service.releaseAutomationRunnerLease("monitor-1");
-    const next = await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-03-08T12:01:00.000Z",
-      checkAlerts: false,
-    });
+    const next = await guiHeartbeat("2026-03-08T12:01:00.000Z");
     expect(next.reportRuns).toEqual([
       expect.objectContaining({ status: "completed", ownerId: "gui-1" }),
     ]);
@@ -403,23 +257,9 @@ describe("local automation service", () => {
   });
 
   it("records failed scheduled reports and restores the due time for retry", async () => {
-    const template = service.createReportTemplate({
-      name: "Morning watchlist",
-      reportType: "watchlist_daily",
-      cadence: "daily",
-      timezone: "America/Toronto",
-      localTime: "08:00",
-      config: { targets: { default_watchlist: true } },
-      enabled: true,
-      nextRunAt: "2026-03-08T12:00:00.000Z",
-    });
+    const template = addDailyReport();
 
-    const result = await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-03-08T12:00:30.000Z",
-      ttlSeconds: 60,
-      checkAlerts: false,
+    const result = await guiHeartbeat("2026-03-08T12:00:30.000Z", {
       recordDailyReportRun: async () => {
         throw new Error("report generator crashed");
       },
@@ -446,33 +286,11 @@ describe("local automation service", () => {
 
   it("advances overdue daily reports past the current heartbeat instead of replaying one stale day at a time", async () => {
     service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
-    const template = service.createReportTemplate({
-      name: "Morning watchlist",
-      reportType: "watchlist_daily",
-      cadence: "daily",
-      timezone: "America/Toronto",
-      localTime: "08:00",
-      config: { targets: { default_watchlist: true } },
-      enabled: true,
-      nextRunAt: "2026-03-08T12:00:00.000Z",
-    });
+    const template = addDailyReport();
 
-    const result = await runLocalAutomationHeartbeat(db, {
-      ownerId: "gui-1",
-      ownerKind: "writer",
-      now: "2026-03-10T15:00:00.000Z",
-      ttlSeconds: 60,
-      checkAlerts: false,
-    });
+    const result = await guiHeartbeat("2026-03-10T15:00:00.000Z");
 
     expect(result.reportRuns).toEqual([
       expect.objectContaining({
@@ -499,20 +317,6 @@ function unusedProviders(): AlertRunnerProviders {
 }
 
 function quote(symbol: string, price: number): StockQuote {
-  return {
-    symbol,
-    price,
-    change: 1,
-    changePercent: 0.5,
-    open: price,
-    high: price,
-    low: price,
-    previousClose: price,
-    volume: 1_000,
-    marketCap: 0,
-    pe: null,
-    week52High: price + 10,
-    week52Low: price - 10,
-    timestamp: Date.parse("2026-06-01T12:00:00.000Z"),
-  };
+  const timestamp = Date.parse("2026-06-01T12:00:00.000Z");
+  return stockQuote(symbol, price, { change: 1, changePercent: 0.5, timestamp });
 }

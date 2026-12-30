@@ -17,12 +17,12 @@ function makeUptrend(days: number): OHLCV[] {
 }
 
 // Generate bars that oscillate for mean-reversion testing
-function makeOscillating(days: number): OHLCV[] {
-  return Array.from({ length: days }, (_, i) => {
-    // Swing between 90 and 110 over ~30 day cycles
-    const price = 100 + 10 * Math.sin((i / 15) * Math.PI);
+/** Bars that open and close at the same price, one point inside the day's range. */
+function priceBars(datePrefix: string, count: number, priceAt: (index: number) => number): OHLCV[] {
+  return Array.from({ length: count }, (_, i) => {
+    const price = priceAt(i);
     return {
-      date: `2024-01-${String(i + 1).padStart(2, "0")}`,
+      date: `${datePrefix}${i}`,
       open: price,
       high: price + 1,
       low: price - 1,
@@ -30,6 +30,11 @@ function makeOscillating(days: number): OHLCV[] {
       volume: 1_000_000,
     };
   });
+}
+
+/** Swings between 90 and 110 over ~30 day cycles. */
+function makeOscillating(days: number): OHLCV[] {
+  return priceBars("o", days, (i) => 100 + 10 * Math.sin((i / 15) * Math.PI));
 }
 
 function expectFiniteBacktestResult(result: BacktestResult): void {
@@ -124,29 +129,10 @@ describe("runBacktest", () => {
   it("reports a final-bar entry signal as pending instead of a phantom trade", () => {
     // Downtrend then rally, sliced so the SMA20>SMA50 cross lands exactly on
     // the last bar — there is no next open to fill at.
-    const raw: OHLCV[] = [];
-    for (let i = 0; i < 60; i++) {
-      const price = 200 - i * 1.5;
-      raw.push({
-        date: `d${i}`,
-        open: price,
-        high: price + 1,
-        low: price - 1,
-        close: price,
-        volume: 1_000_000,
-      });
-    }
-    for (let i = 0; i < 60; i++) {
-      const price = 110 + i * 2;
-      raw.push({
-        date: `u${i}`,
-        open: price,
-        high: price + 1,
-        low: price - 1,
-        close: price,
-        volume: 1_000_000,
-      });
-    }
+    const raw = [
+      ...priceBars("d", 60, (i) => 200 - i * 1.5),
+      ...priceBars("u", 60, (i) => 110 + i * 2),
+    ];
     const closes = raw.map((bar) => bar.close);
     const sma20 = computeSMA(closes, 20);
     const sma50 = computeSMA(closes, 50);
@@ -170,40 +156,11 @@ describe("runBacktest", () => {
   });
 
   it("does not count a final-bar exit signal as a filled trade", () => {
-    const raw: OHLCV[] = [];
-    for (let i = 0; i < 60; i++) {
-      const price = 200 - i * 1.5;
-      raw.push({
-        date: `d${i}`,
-        open: price,
-        high: price + 1,
-        low: price - 1,
-        close: price,
-        volume: 1_000_000,
-      });
-    }
-    for (let i = 0; i < 80; i++) {
-      const price = 110 + i * 2;
-      raw.push({
-        date: `u${i}`,
-        open: price,
-        high: price + 1,
-        low: price - 1,
-        close: price,
-        volume: 1_000_000,
-      });
-    }
-    for (let i = 0; i < 80; i++) {
-      const price = 270 - i * 2;
-      raw.push({
-        date: `r${i}`,
-        open: price,
-        high: price + 1,
-        low: price - 1,
-        close: price,
-        volume: 1_000_000,
-      });
-    }
+    const raw = [
+      ...priceBars("d", 60, (i) => 200 - i * 1.5),
+      ...priceBars("u", 80, (i) => 110 + i * 2),
+      ...priceBars("r", 80, (i) => 270 - i * 2),
+    ];
 
     const closes = raw.map((bar) => bar.close);
     const sma20 = computeSMA(closes, 20);

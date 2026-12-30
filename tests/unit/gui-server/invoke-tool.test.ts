@@ -1,11 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createToolInvokeController, invokeToolFromUi } from "../../../gui/server/invoke-tool.js";
 import { createLocalSessionCoordinator } from "../../../gui/server/local-session-coordinator.js";
 import {
@@ -13,53 +11,23 @@ import {
   readWriterLock,
   writerLockScopeForSession,
 } from "../../../gui/server/writer-lock.js";
+import { recordPendingSessionAction } from "../../../src/pi/session-action-dedupe.js";
+import { tempDir, tempHome } from "../../support/temp-dir.js";
 
 describe("invokeToolFromUi", () => {
-  const originalEnv = process.env.OPENCANDLE_HOME;
   let openCandleHome: string;
 
   beforeEach(() => {
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-gui-invoke-tool-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
-  });
-
-  afterEach(() => {
-    if (originalEnv == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalEnv;
-    }
-    rmSync(openCandleHome, { recursive: true, force: true });
+    openCandleHome = tempHome();
   });
 
   it("appends normalized market-state mutation metadata for UI tool results", async () => {
-    const messages: Message[] = [];
-    const sessionManager = {
-      getSessionId: () => "session-1",
-      appendMessage(message: Message) {
-        messages.push(message);
-      },
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      action: Type.String(),
-      symbol: Type.String(),
+    const { sessionManager, messages } = recordingSession();
+    const tool = fakeTool("manage_watchlist", "Added AAPL", {
+      id: 7,
+      instrumentId: 3,
+      symbol: "AAPL",
     });
-    const tool: AgentTool<typeof params> = {
-      name: "manage_watchlist",
-      label: "Watchlist",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "Added AAPL" }],
-          details: {
-            id: 7,
-            instrumentId: 3,
-            symbol: "AAPL",
-          },
-        };
-      },
-    };
 
     await invokeToolFromUi(sessionManager, tool, { action: "add", symbol: "AAPL" });
 
@@ -85,33 +53,13 @@ describe("invokeToolFromUi", () => {
   });
 
   it("includes target ids for market-state removals that affect multiple rows", async () => {
-    const messages: Message[] = [];
-    const sessionManager = {
-      appendMessage(message: Message) {
-        messages.push(message);
-      },
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      action: Type.String(),
-      symbol: Type.String(),
+    const { sessionManager, messages } = recordingSession();
+    const tool = fakeTool("track_portfolio", "Removed VTI", {
+      symbol: "VTI",
+      removedCount: 2,
+      removedLotIds: [4, 5],
+      instrumentIds: [9],
     });
-    const tool: AgentTool<typeof params> = {
-      name: "track_portfolio",
-      label: "Portfolio",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "Removed VTI" }],
-          details: {
-            symbol: "VTI",
-            removedCount: 2,
-            removedLotIds: [4, 5],
-            instrumentIds: [9],
-          },
-        };
-      },
-    };
 
     await invokeToolFromUi(sessionManager, tool, { action: "remove", symbol: "VTI" });
 
@@ -133,28 +81,8 @@ describe("invokeToolFromUi", () => {
   });
 
   it("records the transcript for tool invocation messages by default", async () => {
-    const messages: Message[] = [];
-    const sessionManager = {
-      getSessionId: () => "session-1",
-      appendMessage(message: Message) {
-        messages.push(message);
-      },
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      symbol: Type.String(),
-    });
-    const tool: AgentTool<typeof params> = {
-      name: "get_stock_quote",
-      label: "Quote",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "AAPL quote" }],
-          details: { symbol: "AAPL", price: 190 },
-        };
-      },
-    };
+    const { sessionManager, messages } = recordingSession();
+    const tool = fakeTool("get_stock_quote", "AAPL quote", { symbol: "AAPL", price: 190 });
     const controller = createToolInvokeController({
       role: "writer",
       getSessionManager: () => sessionManager,
@@ -177,32 +105,14 @@ describe("invokeToolFromUi", () => {
   });
 
   it("can invoke direct UI tools without recording synthetic chat transcript messages", async () => {
-    const messages: Message[] = [];
     const sentMessages: unknown[] = [];
     const broadcastState = vi.fn();
-    const sessionManager = {
-      getSessionId: () => "session-1",
-      getSessionFile: () => join(openCandleHome, "session-1.jsonl"),
-      appendMessage(message: Message) {
-        messages.push(message);
-      },
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      action: Type.String(),
-      symbol: Type.String(),
+    const { sessionManager, messages } = recordingSession(join(openCandleHome, "session-1.jsonl"));
+    const tool = fakeTool("manage_watchlist", "Added AAPL", {
+      id: 7,
+      instrumentId: 3,
+      symbol: "AAPL",
     });
-    const tool: AgentTool<typeof params> = {
-      name: "manage_watchlist",
-      label: "Watchlist",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "Added AAPL" }],
-          details: { id: 7, instrumentId: 3, symbol: "AAPL" },
-        };
-      },
-    };
     const controller = createToolInvokeController({
       role: "writer",
       getSessionManager: () => sessionManager,
@@ -297,27 +207,8 @@ describe("invokeToolFromUi", () => {
   });
 
   it("aborts writer-path tool invocations when the writer lock scope is lost", async () => {
-    const messages: Message[] = [];
-    const sessionManager = {
-      appendMessage(message: Message) {
-        messages.push(message);
-      },
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      symbol: Type.String(),
-    });
-    const tool: AgentTool<typeof params> = {
-      name: "manage_watchlist",
-      label: "Watchlist",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "Added AAPL" }],
-          details: { symbol: "AAPL" },
-        };
-      },
-    };
+    const { sessionManager, messages } = recordingSession();
+    const tool = fakeTool("manage_watchlist", "Added AAPL", { symbol: "AAPL" });
     const controller = createToolInvokeController({
       role: "writer",
       getSessionManager: () => sessionManager,
@@ -337,25 +228,8 @@ describe("invokeToolFromUi", () => {
   it("dedupes retried tool invocation messages by action id", async () => {
     const sentMessages: unknown[] = [];
     const broadcastState = vi.fn();
-    const sessionManager = {
-      getSessionId: () => "session-1",
-      appendMessage: vi.fn(),
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      symbol: Type.String(),
-    });
-    const tool: AgentTool<typeof params> = {
-      name: "get_stock_quote",
-      label: "Quote",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "AAPL quote" }],
-          details: { symbol: "AAPL", price: 190 },
-        };
-      },
-    };
+    const sessionManager = recordingSession().sessionManager;
+    const tool = fakeTool("get_stock_quote", "AAPL quote", { symbol: "AAPL", price: 190 });
     const invokeTool = vi.fn(invokeToolFromUi);
     const controller = createToolInvokeController({
       role: "writer",
@@ -389,19 +263,11 @@ describe("invokeToolFromUi", () => {
   });
 
   it("proxies tool invocations to the target session coordinator", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-gui-tool-proxy-"));
+    const dir = tempDir("opencandle-gui-tool-proxy-");
     const originalFetch = globalThis.fetch;
     try {
-      const currentSessionManager = {
-        getSessionId: () => "current-session",
-        getSessionFile: () => join(dir, "current.jsonl"),
-        appendMessage: vi.fn(),
-      } as unknown as SessionManager;
-      const targetSessionManager = {
-        getSessionId: () => "target-session",
-        getSessionFile: () => join(dir, "target.jsonl"),
-        appendMessage: vi.fn(),
-      } as unknown as SessionManager;
+      const currentSessionManager = fakeSession("current-session", join(dir, "current.jsonl"));
+      const targetSessionManager = fakeSession("target-session", join(dir, "target.jsonl"));
       await acquireWriterLock(writerLockScopeForSession(currentSessionManager), "gui", {
         pid: process.pid,
       });
@@ -433,17 +299,9 @@ describe("invokeToolFromUi", () => {
           ),
       );
       globalThis.fetch = fetchMock as typeof fetch;
-      const params = Type.Object({
-        symbol: Type.String(),
-      });
-      const tool: AgentTool<typeof params> = {
-        name: "get_stock_quote",
-        label: "Quote",
-        description: "test",
-        parameters: params,
-        async execute() {
-          throw new Error("should proxy before local execution");
-        },
+      const tool = fakeTool("get_stock_quote", "", {});
+      tool.execute = async () => {
+        throw new Error("should proxy before local execution");
       };
       const controller = createToolInvokeController({
         role: "writer",
@@ -475,12 +333,11 @@ describe("invokeToolFromUi", () => {
       );
     } finally {
       globalThis.fetch = originalFetch;
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("recovers a dead coordinator lock after tool delivery fails", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-gui-tool-proxy-failed-"));
+    const dir = tempDir("opencandle-gui-tool-proxy-failed-");
     const originalFetch = globalThis.fetch;
     // acquireWriterLock waits out the full stale-lock grace period (15s,
     // DEFAULT_STALE_GRACE_MS in src/pi/session-writer-lock.ts) before
@@ -488,16 +345,8 @@ describe("invokeToolFromUi", () => {
     // this test observe that recovery without a real 15s sleep.
     vi.useFakeTimers();
     try {
-      const currentSessionManager = {
-        getSessionId: () => "current-session",
-        getSessionFile: () => join(dir, "current.jsonl"),
-        appendMessage: vi.fn(),
-      } as unknown as SessionManager;
-      const targetSessionManager = {
-        getSessionId: () => "target-session",
-        getSessionFile: () => join(dir, "target.jsonl"),
-        appendMessage: vi.fn(),
-      } as unknown as SessionManager;
+      const currentSessionManager = fakeSession("current-session", join(dir, "current.jsonl"));
+      const targetSessionManager = fakeSession("target-session", join(dir, "target.jsonl"));
       await acquireWriterLock(writerLockScopeForSession(targetSessionManager), "gui", {
         pid: 999_999,
         coordinatorEndpoint: "http://127.0.0.1:25432",
@@ -506,21 +355,7 @@ describe("invokeToolFromUi", () => {
       globalThis.fetch = vi.fn(async () => {
         throw new Error("owner is gone");
       }) as typeof fetch;
-      const params = Type.Object({
-        symbol: Type.String(),
-      });
-      const tool: AgentTool<typeof params> = {
-        name: "get_stock_quote",
-        label: "Quote",
-        description: "test",
-        parameters: params,
-        async execute() {
-          return {
-            content: [{ type: "text", text: "AAPL quote" }],
-            details: { symbol: "AAPL", price: 190 },
-          };
-        },
-      };
+      const tool = fakeTool("get_stock_quote", "AAPL quote", { symbol: "AAPL", price: 190 });
       const invokeTool = vi.fn(invokeToolFromUi);
       const controller = createToolInvokeController({
         role: "follower",
@@ -547,124 +382,126 @@ describe("invokeToolFromUi", () => {
     } finally {
       vi.useRealTimers();
       globalThis.fetch = originalFetch;
-      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("surfaces a retryable syncing error instead of auto-resubmitting an unknown owner action", async () => {
+    const currentSessionManager = fakeSession(
+      "current-session",
+      join(openCandleHome, "current.jsonl"),
+    );
+    const targetSessionManager = fakeSession(
+      "target-session",
+      join(openCandleHome, "target.jsonl"),
+    );
+    const actionId = "tool-action-owner-recovery";
+    await acquireWriterLock(writerLockScopeForSession(targetSessionManager), "gui", {
+      pid: 999_999,
+      coordinatorEndpoint: "http://127.0.0.1:25432",
+      coordinatorSecret: "secret",
+    });
+    recordPendingSessionAction(targetSessionManager, actionId);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("owner process exited before acknowledgement");
+      }),
+    );
+
+    const tool = fakeTool("get_stock_quote", "AAPL quote", { symbol: "AAPL", price: 190 });
+    const invokeTool = vi.fn(invokeToolFromUi);
+    const controller = createToolInvokeController({
+      role: "follower",
+      getSessionManager: () => currentSessionManager,
+      broadcastState: vi.fn(),
+      getTools: () => [tool],
+      resolveSessionManager: async () => targetSessionManager,
+      invokeTool,
+    });
+
+    try {
+      await expect(
+        controller.handleToolInvoke("get_stock_quote", { symbol: "AAPL" }, "target-session", {
+          actionId,
+        }),
+      ).rejects.toThrow("OpenCandle is reconnecting to this session.");
+      expect(invokeTool).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
   it("does not advertise direct tool proxying for TUI coordinators until they support it", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-gui-tool-proxy-"));
-    try {
-      const targetSessionManager = {
-        getSessionId: () => "target-session",
-        getSessionFile: () => join(dir, "target.jsonl"),
-        appendMessage: vi.fn(),
-      } as unknown as SessionManager;
-      await acquireWriterLock(writerLockScopeForSession(targetSessionManager), "tui", {
-        pid: 999_999,
-        coordinatorEndpoint: "http://127.0.0.1:25432",
-        coordinatorSecret: "secret",
-      });
+    const dir = tempDir("opencandle-gui-tool-proxy-");
+    const targetSessionManager = fakeSession("target-session", join(dir, "target.jsonl"));
+    await acquireWriterLock(writerLockScopeForSession(targetSessionManager), "tui", {
+      pid: 999_999,
+      coordinatorEndpoint: "http://127.0.0.1:25432",
+      coordinatorSecret: "secret",
+    });
 
-      const { canProxyToolInvokeToCoordinator } = await import(
-        "../../../gui/server/invoke-tool.js"
-      );
-      expect(canProxyToolInvokeToCoordinator(targetSessionManager)).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const { canProxyToolInvokeToCoordinator } = await import("../../../gui/server/invoke-tool.js");
+    expect(canProxyToolInvokeToCoordinator(targetSessionManager)).toBe(false);
   });
 
   it("routes request-scoped tool invocations to the requested session", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-gui-tool-route-"));
+    const dir = tempDir("opencandle-gui-tool-route-");
     const sentMessages: unknown[] = [];
     const broadcastState = vi.fn();
     const targetSessionSnapshot = vi.fn();
-    const currentSessionManager = {
-      getSessionId: () => "current-session",
-      getSessionFile: () => join(dir, "current-session.jsonl"),
-      appendMessage: vi.fn(),
-    } as unknown as SessionManager;
-    const targetSessionManager = {
-      getSessionId: () => "target-session",
-      getSessionFile: () => join(dir, "current-session.jsonl"),
-      appendMessage: vi.fn(),
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      symbol: Type.String(),
+    const currentSessionManager = fakeSession(
+      "current-session",
+      join(dir, "current-session.jsonl"),
+    );
+    const targetSessionManager = fakeSession("target-session", join(dir, "current-session.jsonl"));
+    const tool = fakeTool("get_stock_quote", "NVDA quote", { symbol: "NVDA", price: 200 });
+    const invokeTool = vi.fn(invokeToolFromUi);
+    const controller = createToolInvokeController({
+      role: "writer",
+      getSessionManager: () => currentSessionManager,
+      resolveSessionManager: vi.fn(async () => targetSessionManager),
+      broadcastState,
+      broadcastSessionSnapshot: targetSessionSnapshot,
+      getTools: () => [tool],
+      invokeTool,
     });
-    const tool: AgentTool<typeof params> = {
-      name: "get_stock_quote",
-      label: "Quote",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "NVDA quote" }],
-          details: { symbol: "NVDA", price: 200 },
-        };
+
+    await controller.handleToolInvokeMessage(
+      { send: (message: unknown) => sentMessages.push(message) },
+      {
+        requestId: "req-target",
+        sessionId: "target-session",
+        actionId: "tool-action-target",
+        toolName: "get_stock_quote",
+        args: { symbol: "NVDA" },
       },
-    };
-    try {
-      const invokeTool = vi.fn(invokeToolFromUi);
-      const controller = createToolInvokeController({
-        role: "writer",
-        getSessionManager: () => currentSessionManager,
-        resolveSessionManager: vi.fn(async () => targetSessionManager),
-        broadcastState,
-        broadcastSessionSnapshot: targetSessionSnapshot,
-        getTools: () => [tool],
-        invokeTool,
-      });
+    );
 
-      await controller.handleToolInvokeMessage(
-        { send: (message: unknown) => sentMessages.push(message) },
-        {
-          requestId: "req-target",
-          sessionId: "target-session",
-          actionId: "tool-action-target",
-          toolName: "get_stock_quote",
-          args: { symbol: "NVDA" },
-        },
-      );
-
-      expect(invokeTool).toHaveBeenCalledWith(
-        targetSessionManager,
-        tool,
-        { symbol: "NVDA" },
-        expect.any(Object),
-      );
-      expect(broadcastState).toHaveBeenCalledOnce();
-      expect(sentMessages[0]).toMatchObject({ ok: true, requestId: "req-target" });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(invokeTool).toHaveBeenCalledWith(
+      targetSessionManager,
+      tool,
+      { symbol: "NVDA" },
+      expect.any(Object),
+    );
+    expect(broadcastState).toHaveBeenCalledOnce();
+    expect(sentMessages[0]).toMatchObject({ ok: true, requestId: "req-target" });
   });
 
   it("refreshes and releases non-current session locks during direct tool invocation", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-25T12:00:00.000Z"));
     try {
-      const currentSessionManager = {
-        getSessionId: () => "current-session",
-        getSessionFile: () => join(openCandleHome, "current-session.jsonl"),
-        appendMessage: vi.fn(),
-      } as unknown as SessionManager;
-      const targetSessionManager = {
-        getSessionId: () => "target-session",
-        getSessionFile: () => join(openCandleHome, "target-session.jsonl"),
-        appendMessage: vi.fn(),
-      } as unknown as SessionManager;
-      const params = Type.Object({
-        symbol: Type.String(),
-      });
-      const tool: AgentTool<typeof params> = {
-        name: "get_stock_quote",
-        label: "Quote",
-        description: "test",
-        parameters: params,
-        async execute() {
-          throw new Error("invokeTool mock handles execution");
-        },
+      const currentSessionManager = fakeSession(
+        "current-session",
+        join(openCandleHome, "current-session.jsonl"),
+      );
+      const targetSessionManager = fakeSession(
+        "target-session",
+        join(openCandleHome, "target-session.jsonl"),
+      );
+      const tool = fakeTool("get_stock_quote", "", {});
+      tool.execute = async () => {
+        throw new Error("invokeTool mock handles execution");
       };
       let finishInvoke: (() => void) | undefined;
       const invokeTool = vi.fn(
@@ -717,31 +554,15 @@ describe("invokeToolFromUi", () => {
   });
 
   it("lets a follower process invoke tools on an unowned target session", async () => {
-    const currentSessionManager = {
-      getSessionId: () => "current-session",
-      getSessionFile: () => join(openCandleHome, "current-session.jsonl"),
-      appendMessage: vi.fn(),
-    } as unknown as SessionManager;
-    const targetSessionManager = {
-      getSessionId: () => "target-session",
-      getSessionFile: () => join(openCandleHome, "target-session.jsonl"),
-      appendMessage: vi.fn(),
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      symbol: Type.String(),
-    });
-    const tool: AgentTool<typeof params> = {
-      name: "get_stock_quote",
-      label: "Quote",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "MSFT quote" }],
-          details: { symbol: "MSFT", price: 420 },
-        };
-      },
-    };
+    const currentSessionManager = fakeSession(
+      "current-session",
+      join(openCandleHome, "current-session.jsonl"),
+    );
+    const targetSessionManager = fakeSession(
+      "target-session",
+      join(openCandleHome, "target-session.jsonl"),
+    );
+    const tool = fakeTool("get_stock_quote", "MSFT quote", { symbol: "MSFT", price: 420 });
     const invokeTool = vi.fn(invokeToolFromUi);
     const broadcastSessionSnapshot = vi.fn();
     const controller = createToolInvokeController({
@@ -833,32 +654,15 @@ describe("invokeToolFromUi", () => {
   });
 
   it("notifies callers after successful market-state mutations", async () => {
-    const messages: Message[] = [];
     const sentMessages: unknown[] = [];
     const broadcastState = vi.fn();
     const onMarketStateChanged = vi.fn();
-    const sessionManager = {
-      getSessionId: () => "session-1",
-      appendMessage(message: Message) {
-        messages.push(message);
-      },
-    } as unknown as SessionManager;
-    const params = Type.Object({
-      action: Type.String(),
-      symbol: Type.String(),
+    const { sessionManager } = recordingSession();
+    const tool = fakeTool("manage_watchlist", "Added AAPL", {
+      id: 7,
+      instrumentId: 3,
+      symbol: "AAPL",
     });
-    const tool: AgentTool<typeof params> = {
-      name: "manage_watchlist",
-      label: "Watchlist",
-      description: "test",
-      parameters: params,
-      async execute() {
-        return {
-          content: [{ type: "text", text: "Added AAPL" }],
-          details: { id: 7, instrumentId: 3, symbol: "AAPL" },
-        };
-      },
-    };
     const controller = createToolInvokeController({
       role: "writer",
       getSessionManager: () => sessionManager,
@@ -917,3 +721,32 @@ describe("invokeToolFromUi", () => {
     ]);
   });
 });
+
+function fakeTool(name: string, text: string, details: unknown): AgentTool {
+  return {
+    name,
+    label: name,
+    description: "test",
+    parameters: Type.Object({ symbol: Type.String() }),
+    execute: async () => ({ content: [{ type: "text", text }], details }),
+  };
+}
+
+function fakeSession(sessionId: string, sessionFile: string): SessionManager {
+  return {
+    getSessionId: () => sessionId,
+    getSessionFile: () => sessionFile,
+    appendMessage: vi.fn(),
+  } as unknown as SessionManager;
+}
+
+/** A session that keeps what is written to it. */
+function recordingSession(sessionFile?: string) {
+  const messages: Message[] = [];
+  const sessionManager = {
+    getSessionId: () => "session-1",
+    ...(sessionFile && { getSessionFile: () => sessionFile }),
+    appendMessage: (message: Message) => messages.push(message),
+  } as unknown as SessionManager;
+  return { sessionManager, messages };
+}

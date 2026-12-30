@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { stockHistoryTool } from "../../../src/tools/market/stock-history.js";
+import { firstText } from "../../support/tool-text.js";
 
 vi.mock("../../../src/config.js", () => ({
   getConfig: () => ({ alphaVantageApiKey: "av-test-key", lseApiKey: "lse-test-key" }),
@@ -56,9 +57,8 @@ describe("stock history provider failures", () => {
     });
 
     expect(result.details).toEqual([]);
-    expect(result.content[0]).toMatchObject({ type: "text" });
-    if (result.content[0].type !== "text") throw new Error("expected text content");
-    expect(result.content[0].text).toContain("⚠ Stock history unavailable for AAPL");
-    expect(result.content[0].text).toContain("lse:");
+    const text = firstText(result);
+    expect(text).toContain("⚠ Stock history unavailable for AAPL");
+    expect(text).toContain("lse:");
   });
 });

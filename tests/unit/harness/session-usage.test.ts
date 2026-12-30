@@ -1,19 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { resetConfigCache } from "../../../src/config.js";
-import { listApiKeyProviders } from "../../../src/onboarding/providers.js";
+import { describe, expect, it } from "vitest";
 import quoteFixture from "../../fixtures/yahoo/AAPL-journey-quote.json";
 import { runOpenCandleSession } from "../../harness/opencandle-runner.js";
-import { installDeterministicFetchGuard } from "../../helpers/deterministic-fetch-guard.js";
-import {
-  type ModelChatRequest,
-  type ModelScriptedReply,
-  startDeterministicModelServer,
+import type {
+  ModelChatRequest,
+  ModelScriptedReply,
 } from "../../helpers/deterministic-model-server.js";
+import { SCRIPTED_MODEL, startScriptedModel, yahooRoutes } from "../../helpers/scripted-session.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 /**
  * Contract: an eval run reports what its model calls cost, including the
@@ -23,8 +16,6 @@ import {
  * are computed independently of the code under test.
  */
 
-const PROVIDER_ID = "oc-usage";
-const MODEL_ID = "oc-usage-model";
 // Dollars per million tokens.
 const INPUT_PRICE = 2;
 const OUTPUT_PRICE = 10;
@@ -72,64 +63,23 @@ function reply(request: ModelChatRequest): ModelScriptedReply {
   };
 }
 
-const cleanups: Array<() => void | Promise<void>> = [];
-
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-  vi.unstubAllEnvs();
-  resetConfigCache();
-});
-
 describe("runOpenCandleSession usage", () => {
   it("reports the session's token usage and cost, with the router call broken out", {
     timeout: 30_000,
   }, async () => {
-    const root = mkdtempSync(join(tmpdir(), "oc-usage-"));
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-    for (const provider of listApiKeyProviders()) vi.stubEnv(provider.envVar, "");
-    vi.stubEnv("PI_CODING_AGENT_DIR", join(root, "pi-agent"));
-    resetConfigCache();
-
-    const server = await startDeterministicModelServer(reply);
-    cleanups.push(() => server.stop());
-    const guard = installDeterministicFetchGuard([
-      { prefix: server.baseUrl, passthrough: true },
-      { prefix: "https://query1.finance.yahoo.com/v8/finance/chart/AAPL", json: quoteFixture },
-      { prefix: "https://finance.yahoo.com/", status: 404 },
-      { prefix: "https://query1.finance.yahoo.com/", status: 404 },
-      { prefix: "https://query2.finance.yahoo.com/", status: 404 },
-    ]);
-    cleanups.push(() => guard.restore());
-
-    const modelRuntime = await ModelRuntime.create({
-      credentials: new InMemoryCredentialStore(),
-      modelsPath: null,
-      allowModelNetwork: false,
-    });
-    modelRuntime.registerProvider(PROVIDER_ID, {
-      api: "openai-completions",
-      baseUrl: server.baseUrl,
-      apiKey: "test-usage-key",
-      models: [
-        {
-          id: MODEL_ID,
-          name: "OpenCandle Usage Test Model",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: INPUT_PRICE, output: OUTPUT_PRICE, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 8192,
-          maxTokens: 1024,
-        },
+    const { modelRuntime } = await startScriptedModel(reply, {
+      routes: [
+        { prefix: "https://query1.finance.yahoo.com/v8/finance/chart/AAPL", json: quoteFixture },
+        ...yahooRoutes(404),
       ],
+      model: { cost: { input: INPUT_PRICE, output: OUTPUT_PRICE, cacheRead: 0, cacheWrite: 0 } },
     });
-    await modelRuntime.refresh({ allowNetwork: false });
 
     const result = await runOpenCandleSession({
       prompt: "What is AAPL trading at?",
-      openCandleHome: join(root, "home"),
+      openCandleHome: tempHome(),
       modelRuntime,
-      defaultProvider: PROVIDER_ID,
-      defaultModel: MODEL_ID,
+      ...SCRIPTED_MODEL,
       settleGraceMs: 1000,
       timeoutMs: 30_000,
     });

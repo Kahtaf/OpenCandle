@@ -1,5 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -22,6 +20,8 @@ import { initDatabase, initDefaultDatabase } from "../../../src/memory/sqlite.js
 import { getQuote, getYahooCompanyOverview } from "../../../src/providers/yahoo-finance.js";
 import type { CompanyOverview } from "../../../src/types/fundamentals.js";
 import type { StockQuote } from "../../../src/types/market.js";
+import { AAPL, MSFT, TSLA, VTI } from "../../support/market-state.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 vi.mock("../../../src/market-state/resolve.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/market-state/resolve.js")>();
@@ -52,24 +52,10 @@ describe("market-state API helpers", () => {
     const db = initDatabase(":memory:");
     const service = new MarketStateService(db);
     service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     service.addPortfolioLot({
-      instrument: {
-        symbol: "VTI",
-        assetType: "etf",
-        name: "Vanguard Total Stock Market ETF",
-        exchange: "PCX",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: VTI,
       quantity: 2,
       avgCost: 250,
       currency: "USD",
@@ -154,9 +140,7 @@ describe("market-state API helpers", () => {
   });
 
   it("seeds the dashboard quote scope from an isolated default database", () => {
-    const home = mkdtempSync(join(tmpdir(), "opencandle-market-state-"));
-    const previousHome = process.env.OPENCANDLE_HOME;
-    process.env.OPENCANDLE_HOME = home;
+    const home = tempHome();
     const db = initDefaultDatabase();
     try {
       // The loader must resolve the temporary home, never the developer's real
@@ -193,13 +177,7 @@ describe("market-state API helpers", () => {
       // The dashboard's known-symbol scope is what later quote requests are built from.
       expect(projectDashboard([], savedSymbols).knownSymbols).toEqual(["AAPL", "MSFT"]);
     } finally {
-      try {
-        db.close();
-      } finally {
-        if (previousHome === undefined) delete process.env.OPENCANDLE_HOME;
-        else process.env.OPENCANDLE_HOME = previousHome;
-        rmSync(home, { recursive: true, force: true });
-      }
+      db.close();
     }
   });
 
@@ -291,14 +269,7 @@ describe("market-state API helpers", () => {
     const db = initDatabase(":memory:");
     const service = new MarketStateService(db);
     const item = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     vi.mocked(getQuote).mockResolvedValue(quote("AAPL", 200, { asOf: undefined }));
 
@@ -501,37 +472,16 @@ describe("market-state API helpers", () => {
     const db = initDatabase(":memory:");
     const service = new MarketStateService(db);
     const watchlist = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     const lot = service.addPortfolioLot({
-      instrument: {
-        symbol: "VTI",
-        assetType: "etf",
-        name: "Vanguard Total Stock Market ETF",
-        exchange: "PCX",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: VTI,
       quantity: 2,
       avgCost: 250,
       currency: "USD",
     });
     const secondLot = service.addPortfolioLot({
-      instrument: {
-        symbol: "MSFT",
-        assetType: "equity",
-        name: "Microsoft Corporation",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: MSFT,
       quantity: 1,
       avgCost: 350,
       currency: "USD",
@@ -614,28 +564,14 @@ describe("market-state API helpers", () => {
     const service = new MarketStateService(db);
     const trading = service.createPortfolio("Trading");
     const defaultLot = service.addPortfolioLot({
-      instrument: {
-        symbol: "VTI",
-        assetType: "etf",
-        name: "Vanguard Total Stock Market ETF",
-        exchange: "PCX",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: VTI,
       quantity: 2,
       avgCost: 250,
       currency: "USD",
     });
     const tradingLot = service.addPortfolioLot({
       portfolioId: trading.id,
-      instrument: {
-        symbol: "TSLA",
-        assetType: "equity",
-        name: "Tesla, Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: TSLA,
       quantity: 1,
       avgCost: 200,
       currency: "USD",
@@ -672,24 +608,10 @@ describe("market-state API helpers", () => {
     const db = initDatabase(":memory:");
     const service = new MarketStateService(db);
     const watchlist = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     const lot = service.addPortfolioLot({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
       quantity: 2,
       avgCost: 150,
       currency: "USD",
@@ -736,24 +658,10 @@ describe("market-state API helpers", () => {
     const db = initDatabase(":memory:");
     const service = new MarketStateService(db);
     const watchlist = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     const lot = service.addPortfolioLot({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
       quantity: 2,
       avgCost: 150,
       currency: "USD",
@@ -791,24 +699,10 @@ describe("market-state API helpers", () => {
     const db = initDatabase(":memory:");
     const service = new MarketStateService(db);
     service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     const lot = service.addPortfolioLot({
-      instrument: {
-        symbol: "MSFT",
-        assetType: "equity",
-        name: "Microsoft Corporation",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: MSFT,
       quantity: 1,
       avgCost: 350,
       currency: "USD",

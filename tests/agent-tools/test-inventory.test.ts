@@ -1,9 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ALL_ROUTES,
   assertNoSecretLikeValues,
@@ -20,6 +19,7 @@ import {
   validateInventory,
   validateOutputTarget,
 } from "../../scripts/test-inventory-lib.mjs";
+import { tempDir } from "../support/temp-dir.js";
 import sample from "./fixtures/test-inventory-sample.json";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -38,18 +38,6 @@ function scriptEnvAssignments(script: string): Record<string, string> {
   }
   return assignments;
 }
-
-const tempRoots: string[] = [];
-
-function makeTempRoot(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  tempRoots.push(root);
-  return root;
-}
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
 
 /** Build the collections input the CLI would assemble, from the independent fixture sample. */
 function sampleCollections() {
@@ -427,7 +415,7 @@ describe("safe output validation", () => {
 
 describe("CLI read-only behaviour", () => {
   it("validates an existing inventory with --check without writing", () => {
-    const dir = makeTempRoot("oc-test-inventory-check-");
+    const dir = tempDir("oc-test-inventory-check-");
     const inventoryPath = join(dir, "test-inventory.json");
     const inventory = buildSampleInventory();
     writeFileSync(inventoryPath, `${JSON.stringify(inventory, null, 2)}\n`);
@@ -453,7 +441,7 @@ describe("CLI read-only behaviour", () => {
   });
 
   it("lists routes with --routes in a read-only cwd without creating files", () => {
-    const dir = makeTempRoot("oc-test-inventory-routes-");
+    const dir = tempDir("oc-test-inventory-routes-");
     const result = spawnSync(process.execPath, [cliPath, "--routes"], {
       cwd: dir,
       encoding: "utf8",
@@ -467,7 +455,7 @@ describe("CLI read-only behaviour", () => {
   });
 
   it("exits non-zero when --from captures are incomplete", () => {
-    const emptyFrom = makeTempRoot("oc-test-inventory-from-");
+    const emptyFrom = tempDir("oc-test-inventory-from-");
     const result = spawnSync(process.execPath, [cliPath, "--from", emptyFrom, "--stdout"], {
       cwd: repoRoot,
       encoding: "utf8",

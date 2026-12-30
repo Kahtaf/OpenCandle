@@ -1,37 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { keywordScore } from "../../../src/sentiment/scorer.js";
-import type { SentinelRecord } from "../../../src/sentiment/types.js";
-
-function makeRecord(overrides: Partial<SentinelRecord> = {}): SentinelRecord {
-  return {
-    id: `test-${Math.random().toString(36).slice(2, 8)}`,
-    source: "twitter",
-    sourceId: "tweet-123",
-    query: "AAPL",
-    title: null,
-    text: "some text",
-    author: "@trader",
-    url: "https://twitter.com/trader/status/123",
-    publishedAt: "2026-04-11T12:00:00Z",
-    fetchedAt: "2026-04-11T12:01:00Z",
-    engagement: { score: 0, replies: null, shares: null, views: null },
-    sentiment: { score: 0, confidence: 0, method: "keyword", tickers: [] },
-    metadata: {},
-    ...overrides,
-  };
-}
+import { sentimentRecord } from "../../support/sentiment-record.js";
 
 describe("keywordScore", () => {
   it("scores neutral text at 0 with 0 confidence", () => {
-    const rec = makeRecord({ text: "AAPL reported earnings today" });
+    const rec = sentimentRecord({ text: "AAPL reported earnings today" });
     const result = keywordScore(rec);
     expect(result.score).toBe(0);
     expect(result.confidence).toBe(0);
   });
 
   it("confidence higher for longer text with multiple keywords", () => {
-    const short = makeRecord({ text: "bullish" });
-    const long = makeRecord({
+    const short = sentimentRecord({ text: "bullish" });
+    const long = sentimentRecord({
       text: "Very bullish on AAPL, undervalued and a great breakout candidate. I'm going long, accumulate on dips.",
     });
     const shortResult = keywordScore(short);
@@ -40,8 +21,8 @@ describe("keywordScore", () => {
   });
 
   it("twitter source gets confidence penalty", () => {
-    const tweet = makeRecord({ source: "twitter", text: "bullish on this moon shot" });
-    const reddit = makeRecord({ source: "reddit", text: "bullish on this moon shot" });
+    const tweet = sentimentRecord({ source: "twitter", text: "bullish on this moon shot" });
+    const reddit = sentimentRecord({ source: "reddit", text: "bullish on this moon shot" });
     const tweetResult = keywordScore(tweet);
     const redditResult = keywordScore(reddit);
     expect(tweetResult.confidence).toBeLessThan(redditResult.confidence);
@@ -54,7 +35,7 @@ describe("keywordScore", () => {
     "The company belongs to an index and will report shortly",
     "Existing holders of the stripe business",
   ])("does not read a sentiment term inside an ordinary word: %s", (text) => {
-    expect(keywordScore(makeRecord({ text }))).toMatchObject({
+    expect(keywordScore(sentimentRecord({ text }))).toMatchObject({
       score: 0,
       confidence: 0,
       bullishTerms: [],
@@ -72,7 +53,7 @@ describe("keywordScore", () => {
     ["ripping", "rip"],
     ["longs", "long"],
   ])("matches the bullish term in %s", (word, term) => {
-    const result = keywordScore(makeRecord({ text: `everyone is ${word} today` }));
+    const result = keywordScore(sentimentRecord({ text: `everyone is ${word} today` }));
     expect(result).toMatchObject({ score: 1, bullishTerms: [term], bearishTerms: [] });
   });
 
@@ -89,18 +70,18 @@ describe("keywordScore", () => {
     ["rugpull", "rugpull"],
     ["sellers", "sell"],
   ])("matches the bearish term in %s", (word, term) => {
-    const result = keywordScore(makeRecord({ text: `everyone is ${word} today` }));
+    const result = keywordScore(sentimentRecord({ text: `everyone is ${word} today` }));
     expect(result).toMatchObject({ score: -1, bullishTerms: [], bearishTerms: [term] });
   });
 
   it.each([-2, -1, 0, 5])("scores the same text alike at engagement %i", (score) => {
     const engagement = { score, replies: null, shares: null, views: null };
     const text = "this will crash, sell";
-    expect(keywordScore(makeRecord({ source: "reddit", text, engagement })).score).toBe(-1);
+    expect(keywordScore(sentimentRecord({ source: "reddit", text, engagement })).score).toBe(-1);
   });
 
   it("extracts tickers from text", () => {
-    const rec = makeRecord({ text: "$AAPL is mooning, also watching $TSLA" });
+    const rec = sentimentRecord({ text: "$AAPL is mooning, also watching $TSLA" });
     const result = keywordScore(rec);
     expect(result.tickers).toContain("AAPL");
     expect(result.tickers).toContain("TSLA");

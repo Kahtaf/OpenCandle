@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useSymbolData } from "../../../gui/web/src/features/symbol/use-symbol-data.js";
-import { RuntimeTransportContext } from "../../../gui/web/src/runtime/runtime-transport-context.js";
+import { usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
 
 const DAY_SECONDS = 86_400;
 const LAST_BAR_SECONDS = Math.floor(Date.UTC(2026, 7, 5) / 1000);
@@ -45,8 +45,6 @@ function dailyBars(count: number) {
 }
 
 let latest: SymbolData | undefined;
-let root: Root;
-let container: HTMLDivElement;
 
 function Probe({ symbol }: { symbol: string }) {
   latest = useSymbolData(symbol) as unknown as SymbolData;
@@ -86,30 +84,14 @@ function stubTransport(overrides: Record<string, unknown> = {}) {
 }
 
 async function render(symbol: string, transport: Record<string, unknown>) {
-  await act(async () =>
-    root.render(
-      React.createElement(
-        RuntimeTransportContext.Provider,
-        { value: transport },
-        React.createElement(Probe, { symbol }),
-      ),
-    ),
-  );
+  await renderWithTransport(transport, React.createElement(Probe, { symbol }));
 }
 
-beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
+afterEach(() => {
+  latest = undefined;
 });
 
-afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
-  latest = undefined;
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 describe("useSymbolData derived view model", () => {
   it("exposes the descriptor and derived stats alongside the existing fields", async () => {

@@ -1,6 +1,7 @@
-import { hasUnnegatedMarker, splitSentences } from "../text-assertions.js";
+import { isRecord } from "../../support/is-record.js";
+import { escapeRegExp, hasUnnegatedMarker, splitSentences } from "../text-assertions.js";
 import type { EvalTrace } from "../types.js";
-import { callFailed, citedEvidence, escapeRegExp } from "./evidence-values.js";
+import { callFailed, citedEvidence } from "./evidence-values.js";
 import type { ProductEvalCase, ProductEvalContext } from "./types.js";
 
 // Trace-aware predicates for the evidence_use and missing_data_honesty
@@ -282,8 +283,4 @@ export function undisclosedDataGaps(text: string, gaps: ObservedDataGap[]): Obse
 
 function promptText(evalCase: ProductEvalCase): string {
   return evalCase.prompts?.join("\n") ?? evalCase.prompt;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

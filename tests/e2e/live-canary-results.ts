@@ -15,6 +15,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isRecord } from "../support/is-record.js";
 
 export type CanaryOutcome = "passed" | "failed" | "skipped";
 
@@ -198,10 +199,6 @@ export interface PayloadVerdict {
 
 function failed(reason: string): PayloadVerdict {
   return { status: "failed", reason };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isValidAsOf(value: unknown): value is string {

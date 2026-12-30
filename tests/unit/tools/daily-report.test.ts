@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
@@ -10,20 +7,19 @@ import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { dailyReportTool } from "../../../src/tools/portfolio/daily-report.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
 import type { StockQuote } from "../../../src/types/market.js";
+import { AAPL } from "../../support/market-state.js";
+import { stockQuote } from "../../support/stock-quote.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
 }));
 
 describe("dailyReportTool", () => {
-  const originalEnv = process.env.OPENCANDLE_HOME;
-  let openCandleHome: string;
-
   beforeEach(() => {
     vi.clearAllMocks();
     cache.clear();
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-report-test-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
+    tempHome();
     vi.mocked(getQuote).mockImplementation(async (symbol: string) =>
       quote(symbol.toUpperCase(), symbol.toUpperCase() === "MSFT" ? 420 : 180),
     );
@@ -31,12 +27,6 @@ describe("dailyReportTool", () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    if (originalEnv == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalEnv;
-    }
-    rmSync(openCandleHome, { recursive: true, force: true });
     cache.clear();
     vi.clearAllMocks();
   });
@@ -91,14 +81,7 @@ describe("dailyReportTool", () => {
     const db = initDefaultDatabase();
     const service = new MarketStateService(db);
     service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
     db.close();
     vi.mocked(getQuote).mockReset();
@@ -214,21 +197,7 @@ describe("dailyReportTool", () => {
 });
 
 function quote(symbol: string, price: number, overrides: Partial<StockQuote> = {}): StockQuote {
-  return {
-    symbol,
-    price,
-    change: price === 420 ? 5 : -1,
-    changePercent: price === 420 ? 1.2 : -0.5,
-    open: price,
-    high: price,
-    low: price,
-    previousClose: price,
-    volume: 1_000,
-    marketCap: 0,
-    pe: null,
-    week52High: price + 10,
-    week52Low: price - 10,
-    timestamp: Date.now(),
-    ...overrides,
-  };
+  const day =
+    price === 420 ? { change: 5, changePercent: 1.2 } : { change: -1, changePercent: -0.5 };
+  return stockQuote(symbol, price, { ...day, ...overrides });
 }

@@ -1,28 +1,12 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PreferencesSection } from "../../../gui/web/src/features/settings/sections/PreferencesSection.jsx";
 import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
+import { buttonNamed, click, query, queryAll, root, usePageRoot } from "../../support/dom.js";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 const SNAPSHOT = {
   preferences: [
@@ -84,26 +68,6 @@ async function settle() {
     await Promise.resolve();
     await Promise.resolve();
   });
-}
-
-function query<T extends Element>(selector: string): T | null {
-  return document.body.querySelector<T>(selector);
-}
-
-function queryAll<T extends Element>(selector: string): T[] {
-  return [...document.body.querySelectorAll<T>(selector)];
-}
-
-function click(element: Element | null | undefined) {
-  act(() => {
-    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-}
-
-function buttonNamed(text: string) {
-  return queryAll<HTMLButtonElement>("button").find(
-    (button) => button.textContent?.trim() === text,
-  );
 }
 
 describe("Settings preferences section", () => {

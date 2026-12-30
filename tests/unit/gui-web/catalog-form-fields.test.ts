@@ -1,14 +1,10 @@
 // @vitest-environment jsdom
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FieldRenderer } from "../../../gui/web/src/features/catalog/field-renderer.jsx";
 import { schemaForWorkflow } from "../../../gui/web/src/features/catalog/workflow-schemas.js";
+import { container, root, usePageRoot } from "../../support/dom.js";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement;
-let root: Root;
 let current: unknown;
 
 function renderField(workflow: string, name: string, initial: unknown) {
@@ -55,16 +51,7 @@ function clickButton(text: string) {
   act(() => target?.click());
 }
 
-beforeEach(() => {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+usePageRoot();
 
 describe("number field with presets", () => {
   it.each(["50", "80", "85", "120", "37"])("keeps a typed %s whose prefix is a preset", (text) => {

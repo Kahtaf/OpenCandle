@@ -11,17 +11,16 @@
  * This replaces the source-string `it.each` route rows that previously only
  * grepped `http-routes.ts` for the guard call text.
  */
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { MarketIndicesSnapshotStore } from "../../../gui/server/market-indices-snapshot-store.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+import {
+  fakeModelSetupController,
+  fakeSessionActionsController,
+  fakeToolInvokeController,
+  fakeWsHub,
+  startRouteServer,
+} from "../../support/gui-server.js";
 
 const mocks = vi.hoisted(() => ({
   buildBootstrapPayload: vi.fn(),
@@ -172,8 +171,8 @@ const routeBoundaryCases: RouteBoundaryCase[] = [
 ];
 
 describe("GUI route authorization HTTP integration", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
 
   beforeAll(async () => {
     mocks.buildBootstrapPayload.mockResolvedValue({});
@@ -196,45 +195,11 @@ describe("GUI route authorization HTTP integration", () => {
     mocks.getInstrumentHistorySnapshot.mockResolvedValue({ status: "ok", bars: [] });
     mocks.getInstrumentOverviewSnapshot.mockResolvedValue({ status: "ok", symbol: "AAPL" });
 
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
-      role: "writer",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
-      privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: mocks.getSession as unknown as () => never,
-      getSessionManager: mocks.getSessionManager as unknown as () => never,
-      createSessionForManager: async () => {
-        throw new Error("not used by route auth boundary tests");
-      },
-      wsHub: fakeWsHub(),
-      modelSetupController: fakeModelSetupController(),
-      sessionActionsController: fakeSessionActionsController(),
-      toolInvokeController: fakeToolInvokeController(),
-      quoteSnapshotStore: {} as QuoteSnapshotStore,
-      indicesSnapshotStore: { get: mocks.indicesGet } as unknown as MarketIndicesSnapshotStore,
-    });
-    server = createServer((req, res) => void handler(req, res));
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ endpoint, close: closeServer } = await startRouteServer(routes()));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await closeServer();
   });
 
   beforeEach(() => {
@@ -265,44 +230,16 @@ describe("GUI route authorization HTTP integration", () => {
 });
 
 describe("direct HTTP responses", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
 
   beforeAll(async () => {
     mocks.buildBootstrapPayload.mockResolvedValue({ sessionId: "session-1" });
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
-      role: "writer",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
-      privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: mocks.getSession as unknown as () => never,
-      getSessionManager: mocks.getSessionManager as unknown as () => never,
-      createSessionForManager: async () => {
-        throw new Error("not used by model setup response tests");
-      },
-      wsHub: fakeWsHub(),
-      modelSetupController: fakeModelSetupController(),
-      sessionActionsController: fakeSessionActionsController(),
-      toolInvokeController: fakeToolInvokeController(),
-      quoteSnapshotStore: {} as QuoteSnapshotStore,
-      indicesSnapshotStore: { get: mocks.indicesGet } as unknown as MarketIndicesSnapshotStore,
-    });
-    server = createServer((req, res) => void handler(req, res));
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ endpoint, close: closeServer } = await startRouteServer(routes()));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await closeServer();
   });
 
   // Issue #386: the HTTP fallback shows the same notice the socket sends.
@@ -368,51 +305,30 @@ describe("direct HTTP responses", () => {
   });
 });
 
-function fakeWsHub(): WsHub {
+function routes(): Parameters<typeof startRouteServer>[0] {
   return {
-    handleUpgrade: vi.fn(),
-    closeClients: vi.fn(),
-    sendBoot: vi.fn(),
-    buildBootstrapPayload: mocks.buildBootstrapPayload,
-    broadcast: mocks.broadcast,
-    broadcastModelSetup: mocks.broadcastModelSetup,
-    broadcastState: mocks.broadcastState,
-    broadcastSessionSnapshot: vi.fn(),
-    broadcastSessions: mocks.broadcastSessions,
-    buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-    currentChatEvents: mocks.currentChatEvents,
-    subscribeToSessionEvents: () => () => {},
-  };
-}
-
-function fakeModelSetupController(): ModelSetupController {
-  return {
-    buildCurrentModelSetupState: () => ({
-      requirement: "ready",
-      providers: [],
-      availableModels: [],
+    privateApiSessionToken,
+    getSession: mocks.getSession as unknown as () => never,
+    getSessionManager: mocks.getSessionManager as unknown as () => never,
+    wsHub: fakeWsHub({
+      buildBootstrapPayload: mocks.buildBootstrapPayload,
+      broadcast: mocks.broadcast,
+      broadcastModelSetup: mocks.broadcastModelSetup,
+      broadcastState: mocks.broadcastState,
+      broadcastSessions: mocks.broadcastSessions,
+      currentChatEvents: mocks.currentChatEvents,
     }),
-    handleSaveModelApiKey: mocks.handleSaveModelApiKey,
-    handleSaveProviderApiKey: mocks.handleSaveProviderApiKey,
-    handleSelectModel: mocks.handleSelectModel,
-  };
-}
-
-function fakeSessionActionsController(): SessionActionsController {
-  return {
-    handleAskUserAnswer: async () => {},
-    handleAskUserCancel: async () => {},
-    handleNewSession: mocks.handleNewSession,
-    handleRenameSession: async () => {},
-    handleDeleteSession: async () => {},
-  };
-}
-
-function fakeToolInvokeController(): ToolInvokeController {
-  return {
-    handleToolInvoke: async () => {
-      throw new Error("not used by route auth boundary tests");
-    },
-    handleToolInvokeMessage: mocks.handleToolInvokeMessage,
+    modelSetupController: fakeModelSetupController({
+      handleSaveModelApiKey: mocks.handleSaveModelApiKey,
+      handleSaveProviderApiKey: mocks.handleSaveProviderApiKey,
+      handleSelectModel: mocks.handleSelectModel,
+    }),
+    sessionActionsController: fakeSessionActionsController({
+      handleNewSession: mocks.handleNewSession,
+    }),
+    toolInvokeController: fakeToolInvokeController({
+      handleToolInvokeMessage: mocks.handleToolInvokeMessage,
+    }),
+    indicesSnapshotStore: { get: mocks.indicesGet } as unknown as MarketIndicesSnapshotStore,
   };
 }

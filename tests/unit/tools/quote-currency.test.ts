@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
@@ -13,29 +10,21 @@ import tradingViewScanFixture from "../../fixtures/tradingview/bare-quotes.json"
 import aaplChartFixture from "../../fixtures/yahoo/AAPL-quote.json";
 import vodChartFixture from "../../fixtures/yahoo/VOD.L-quote.json";
 import { serveMarketFixtures } from "../../support/market-fetch.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 // Every quote here comes from the real Yahoo and TradingView providers decoding fixture HTTP
 // responses, so the currency each tool prints is the one the provider actually reported.
 describe("quote prices print in the quote's own currency", () => {
-  const originalEnv = process.env.OPENCANDLE_HOME;
   const originalFetch = globalThis.fetch;
-  let openCandleHome: string;
 
   beforeEach(() => {
     cache.clear();
     rateLimiter.configure("tradingview", 1000, 1000);
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-quote-currency-test-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
+    tempHome();
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    if (originalEnv == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalEnv;
-    }
-    rmSync(openCandleHome, { recursive: true, force: true });
     cache.clear();
   });
 

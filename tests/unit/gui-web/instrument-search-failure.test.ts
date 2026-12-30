@@ -1,15 +1,10 @@
 // @vitest-environment jsdom
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSymbolResolution } from "../../../gui/web/src/features/chat/use-symbol-resolution.js";
 import { SymbolActionPanel } from "../../../gui/web/src/features/market-state/MarketStatePage.jsx";
 import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement;
-let root: Root;
+import { container, root, usePageRoot } from "../../support/dom.js";
 
 async function render(element: React.ReactElement, response: unknown) {
   const transport = { kind: "loopback", searchInstruments: vi.fn(async () => response) };
@@ -37,16 +32,13 @@ const OUTAGE = { query: "AAPL", candidates: [], error: "Yahoo search is down" };
 
 beforeEach(() => {
   vi.useFakeTimers();
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.useRealTimers();
 });
+
+usePageRoot();
 
 describe("instrument search failures", () => {
   it("reports a provider outage instead of an unresolved symbol", async () => {

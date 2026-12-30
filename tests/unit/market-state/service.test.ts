@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
+import { AAPL, TSLA, VTI } from "../../support/market-state.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("MarketStateService", () => {
   let db: Database.Database;
@@ -117,7 +117,7 @@ describe("MarketStateService", () => {
   });
 
   it("keeps lazy default rows singular across multiple sqlite connections", () => {
-    const base = mkdtempSync(join(tmpdir(), "opencandle-market-state-defaults-"));
+    const base = tempDir("opencandle-market-state-defaults-");
     const dbPath = join(base, "state.db");
     const firstDb = initDatabase(dbPath);
     const secondDb = initDatabase(dbPath);
@@ -145,7 +145,6 @@ describe("MarketStateService", () => {
     } finally {
       firstDb.close();
       secondDb.close();
-      rmSync(base, { recursive: true, force: true });
     }
   });
 
@@ -162,14 +161,7 @@ describe("MarketStateService", () => {
     });
 
     const second = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
     });
 
     expect(second.id).toBe(first.id);
@@ -186,14 +178,7 @@ describe("MarketStateService", () => {
     const etfs = service.createWatchlist("ETFs");
 
     const aapl = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
       watchlistId: mag7.id,
     });
     service.addWatchlistItem({
@@ -282,28 +267,14 @@ describe("MarketStateService", () => {
 
     service.addPortfolioLot({
       portfolioId: retirement.id,
-      instrument: {
-        symbol: "VTI",
-        assetType: "etf",
-        name: "Vanguard Total Stock Market ETF",
-        exchange: "PCX",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: VTI,
       quantity: 2,
       avgCost: 250,
       currency: "USD",
     });
     service.addPortfolioLot({
       portfolioId: trading.id,
-      instrument: {
-        symbol: "TSLA",
-        assetType: "equity",
-        name: "Tesla, Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: TSLA,
       quantity: 1,
       avgCost: 200,
       currency: "USD",
@@ -323,14 +294,7 @@ describe("MarketStateService", () => {
   });
 
   it("rejects non-positive or non-finite portfolio lot quantities and costs", () => {
-    const instrument = {
-      symbol: "VTI",
-      assetType: "etf" as const,
-      name: "Vanguard Total Stock Market ETF",
-      exchange: "PCX",
-      currency: "USD",
-      provider: "yahoo",
-    };
+    const instrument = VTI;
 
     expect(() =>
       service.addPortfolioLot({
@@ -371,14 +335,7 @@ describe("MarketStateService", () => {
 
   it("represents import provenance on saved market-state rows", () => {
     const watchlistItem = service.addWatchlistItem({
-      instrument: {
-        symbol: "AAPL",
-        assetType: "equity",
-        name: "Apple Inc.",
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      },
+      instrument: AAPL,
       source: "tradingview",
       sourceRowId: "tv-row-1",
       sourceMetadata: { importRowId: 1 },

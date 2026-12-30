@@ -8,13 +8,12 @@ import {
   buildPortfolioPrompt,
 } from "../../../src/prompts/workflow-prompts.js";
 import type { PlanningEnvelope } from "../../../src/routing/planning.js";
-import type { ResolvedTurnContext } from "../../../src/routing/turn-context.js";
-import type {
-  CompareAssetsSlots,
-  OptionsScreenerSlots,
-  PortfolioSlots,
-  SlotResolution,
-} from "../../../src/routing/types.js";
+import {
+  compareResolution,
+  optionsResolution,
+  portfolioResolution,
+  turnContext,
+} from "../../support/routing.js";
 
 beforeAll(() => {
   vi.useFakeTimers();
@@ -24,81 +23,6 @@ beforeAll(() => {
 afterAll(() => {
   vi.useRealTimers();
 });
-
-function portfolioResolution(
-  overrides: Partial<PortfolioSlots> = {},
-  sourceOverrides: Partial<Record<keyof PortfolioSlots, "user" | "preference" | "default">> = {},
-): SlotResolution<PortfolioSlots> {
-  const resolved: PortfolioSlots = {
-    budget: 10_000,
-    riskProfile: "balanced",
-    timeHorizon: "1y_plus",
-    assetScope: "diversified_etf_building_blocks",
-    positionCount: 6,
-    maxSinglePositionPct: 20,
-    ...overrides,
-  };
-  const sources: Record<keyof PortfolioSlots, "user" | "preference" | "default"> = {
-    budget: "user",
-    riskProfile: "default",
-    timeHorizon: "default",
-    assetScope: "default",
-    positionCount: "default",
-    maxSinglePositionPct: "default",
-    ...sourceOverrides,
-  };
-  const defaultsUsed = (Object.keys(sources) as (keyof PortfolioSlots)[]).filter(
-    (key) => sources[key] === "default",
-  );
-  return { resolved, sources, defaultsUsed, missingRequired: [] };
-}
-
-function optionsResolution(
-  overrides: Partial<OptionsScreenerSlots> = {},
-  sourceOverrides: Partial<
-    Record<keyof OptionsScreenerSlots, "user" | "preference" | "default">
-  > = {},
-): SlotResolution<OptionsScreenerSlots> {
-  const resolved: OptionsScreenerSlots = {
-    symbol: "MSFT",
-    direction: "bullish",
-    dteTarget: "25_to_45_days",
-    objective: "balanced_leverage_and_probability",
-    moneynessPreference: "atm_to_slightly_otm",
-    liquidityMinimum: "high_open_interest_and_tight_spread",
-    ...overrides,
-  };
-  const sources: Record<keyof OptionsScreenerSlots, "user" | "preference" | "default"> = {
-    symbol: "user",
-    direction: "user",
-    dteTarget: "default",
-    objective: "default",
-    moneynessPreference: "default",
-    liquidityMinimum: "default",
-    ...sourceOverrides,
-  };
-  const defaultsUsed = (Object.keys(sources) as (keyof OptionsScreenerSlots)[]).filter(
-    (key) => sources[key] === "default",
-  );
-  return { resolved, sources, defaultsUsed, missingRequired: [] };
-}
-
-function compareResolution(
-  overrides: Partial<CompareAssetsSlots> = {},
-  sourceOverrides: Partial<
-    Record<keyof CompareAssetsSlots, "user" | "preference" | "default">
-  > = {},
-): SlotResolution<CompareAssetsSlots> {
-  const resolved: CompareAssetsSlots = {
-    symbols: ["VOO", "QQQ"],
-    ...overrides,
-  };
-  const sources: Partial<Record<keyof CompareAssetsSlots, "user" | "preference" | "default">> = {
-    symbols: "user",
-    ...sourceOverrides,
-  };
-  return { resolved, sources, defaultsUsed: [], missingRequired: [] };
-}
 
 const ASSET_COMPARE_PLANNING: PlanningEnvelope = {
   version: "planning-v1",
@@ -114,30 +38,6 @@ const ASSET_COMPARE_PLANNING: PlanningEnvelope = {
   artifactPlaceholderIds: [],
   diagnostics: [],
 };
-
-function turnContext(overrides: Partial<ResolvedTurnContext>): ResolvedTurnContext {
-  return {
-    priorTurns: [],
-    routeKind: "agent_task",
-    workflow: "general_finance_qa",
-    entities: { symbols: ["AAPL"] },
-    slots: {},
-    missingRequired: [],
-    toolBundles: ["core_market"],
-    activeToolNames: ["get_stock_quote", "search_ticker"],
-    memoryQueryPlan: {
-      routeKind: "agent_task",
-      workflow: "general_finance_qa",
-      categories: ["investor_profile", "workflow_history"],
-      symbols: ["AAPL"],
-      slotKeys: [],
-    },
-    memoryProvenance: [],
-    promptPlaybook: "agent_task",
-    diagnostics: [],
-    ...overrides,
-  };
-}
 
 describe("prompt output snapshots", () => {
   it("pins workflow prompt builders with representative inputs", () => {
@@ -176,7 +76,7 @@ describe("prompt output snapshots", () => {
           },
         ),
       ),
-      compareBasic: buildCompareAssetsPrompt(compareResolution()),
+      compareBasic: buildCompareAssetsPrompt(compareResolution({ symbols: ["VOO", "QQQ"] })),
       compareOverlap: buildCompareAssetsPrompt(
         compareResolution(
           { symbols: ["VOO", "QQQ", "SCHD"], metrics: ["overlap"], timeHorizon: "5y" },
@@ -190,7 +90,7 @@ describe("prompt output snapshots", () => {
     const contexts = {
       workflowDispatch: new PromptContextBuilder()
         .populateFromOptions({
-          resolvedTurnContext: turnContext({
+          resolvedTurnContext: turnContext(["VOO", "SCHD"], {
             routeKind: "workflow_dispatch",
             workflow: "compare_assets",
             entities: { symbols: ["VOO", "SCHD"], compareMetrics: ["overlap"] },
@@ -203,7 +103,7 @@ describe("prompt output snapshots", () => {
         .build(),
       clarification: new PromptContextBuilder()
         .populateFromOptions({
-          resolvedTurnContext: turnContext({
+          resolvedTurnContext: turnContext(["AAPL"], {
             routeKind: "clarification",
             missingRequired: ["symbol"],
             toolBundles: ["clarification"],
@@ -213,12 +113,9 @@ describe("prompt output snapshots", () => {
         .build(),
       passThrough: new PromptContextBuilder()
         .populateFromOptions({
-          resolvedTurnContext: turnContext({
+          resolvedTurnContext: turnContext([], {
             routeKind: "pass_through",
             workflow: undefined,
-            entities: { symbols: [] },
-            toolBundles: [],
-            activeToolNames: [],
           }),
         })
         .build(),

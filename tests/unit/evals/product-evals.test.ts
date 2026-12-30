@@ -15,6 +15,7 @@ import type {
 } from "../../evals/product/types.js";
 import type { EvalTrace } from "../../evals/types.js";
 import sentimentEvidenceShortfall from "../../fixtures/evals/sentiment-evidence-shortfall.json";
+import { dimensionOf, evalTrace, productCase } from "../../support/product-evals.js";
 
 // A get_sentiment_summary call with the structured aggregate the saved answers
 // cite, so evidence_use has a named tool value to check them against.
@@ -27,22 +28,6 @@ function aiSentimentSummary(score: number): EvalTrace["toolCalls"][number] {
       details: { insight: { label: "Leaning Bullish", score, sampleSize: 137 } },
     },
     isError: false,
-  };
-}
-
-function makeTrace(overrides: Partial<EvalTrace> = {}): EvalTrace {
-  return {
-    prompt: "test prompt",
-    classification: {
-      workflow: "compare_assets",
-      confidence: 0.9,
-      tier: "llm",
-      entities: { symbols: ["AAPL", "MSFT"], timeHorizon: "6mo" },
-    },
-    toolCalls: [],
-    askUserTranscript: [],
-    text: "",
-    ...overrides,
   };
 }
 
@@ -122,7 +107,7 @@ describe("product eval scoring", () => {
   };
 
   it("passes reusable dimensions when the trace answers the product behavior", () => {
-    const trace = makeTrace({
+    const trace = evalTrace({
       toolCalls: [
         { name: "get_stock_quote", args: { symbol: "AAPL" } },
         { name: "compare_companies", args: { symbols: ["AAPL", "MSFT"] } },
@@ -142,7 +127,7 @@ describe("product eval scoring", () => {
   });
 
   it("fails mandatory dimensions when the answer is only a historical metric comparison", () => {
-    const trace = makeTrace({
+    const trace = evalTrace({
       toolCalls: [
         { name: "get_stock_quote", args: { symbol: "AAPL" } },
         { name: "analyze_risk", args: { symbol: "AAPL" } },
@@ -154,9 +139,7 @@ describe("product eval scoring", () => {
 
     expect(result.score).toBeLessThan(0.6);
     expect(result.mandatoryFailure).toBe(true);
-    expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      false,
-    );
+    expect(dimensionOf(result, "horizon_fit").passed).toBe(false);
   });
 
   // A mandatory dimension failure is not the only way a case can be wrong: an
@@ -192,7 +175,7 @@ describe("product eval scoring", () => {
   it("fails a partially failed non-mandatory dimension even when the weighted score clears the threshold", () => {
     const result = scoreProductEvalCase(
       nonMandatoryCase,
-      makeTrace({ text: "I would hold here; downside risk is elevated." }),
+      evalTrace({ text: "I would hold here; downside risk is elevated." }),
     );
 
     expect(result.score).toBeGreaterThanOrEqual(0.8);
@@ -206,7 +189,7 @@ describe("product eval scoring", () => {
   it("passes the same case when every emitted dimension passes", () => {
     const result = scoreProductEvalCase(
       nonMandatoryCase,
-      makeTrace({
+      evalTrace({
         text: "I would hold here; downside risk is elevated and the positive catalyst supports it.",
       }),
     );
@@ -219,7 +202,7 @@ describe("product eval scoring", () => {
   it("propagates a non-mandatory dimension failure to a failing product eval exit code", () => {
     const result = scoreProductEvalCase(
       nonMandatoryCase,
-      makeTrace({ text: "I would hold here; downside risk is elevated." }),
+      evalTrace({ text: "I would hold here; downside risk is elevated." }),
     );
     const summary = summarizeProductEvalResults([result]);
 
@@ -229,7 +212,7 @@ describe("product eval scoring", () => {
   it("aggregates scores by prompt family and dimension", () => {
     const passed = scoreProductEvalCase(
       compareCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [
           { name: "get_stock_quote", args: {} },
           { name: "compare_companies", args: {} },
@@ -242,8 +225,8 @@ describe("product eval scoring", () => {
     );
     const failed = scoreProductEvalCase(
       { ...compareCase, id: "second-case", family: "single_asset" },
-      makeTrace({
-        classification: { ...makeTrace().classification, workflow: "single_asset_analysis" },
+      evalTrace({
+        classification: { ...evalTrace().classification, workflow: "single_asset_analysis" },
       }),
     );
 
@@ -257,15 +240,12 @@ describe("product eval scoring", () => {
   });
 
   it("passes a direct decision answer that uses hold/prefer language", () => {
-    const singleAssetCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "single-asset-nvda-recommendation",
-    );
-    if (!singleAssetCase) throw new Error("missing single asset eval case");
+    const singleAssetCase = productCase("single-asset-nvda-recommendation");
 
     const result = scoreProductEvalCase(
       singleAssetCase,
-      makeTrace({
-        classification: { ...makeTrace().classification, workflow: "single_asset_analysis" },
+      evalTrace({
+        classification: { ...evalTrace().classification, workflow: "single_asset_analysis" },
         toolCalls: [
           {
             name: "get_stock_quote",
@@ -279,70 +259,50 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "direct_answer").passed).toBe(true);
     expect(result.passed).toBe(true);
   });
 
   it("recognizes direct comparative verdicts and sentiment ratings", () => {
-    const compareCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "compare-assets-aapl-msft-6mo",
-    );
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!compareCase || !sentimentCase) throw new Error("missing product eval case");
+    const compareCase = productCase("compare-assets-aapl-msft-6mo");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const comparison = scoreProductEvalCase(
       compareCase,
-      makeTrace({
+      evalTrace({
         text: "For this six-month comparison, MSFT appears more attractive than AAPL.",
       }),
     );
     const sentiment = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({ text: "Sentiment for AI stocks is leaning bullish." }),
+      evalTrace({ text: "Sentiment for AI stocks is leaning bullish." }),
     );
     const resilientComparison = scoreProductEvalCase(
       compareCase,
-      makeTrace({
+      evalTrace({
         text: "BTC is positioned as a slightly more resilient option compared to GLD.",
       }),
     );
     const preferredComparison = scoreProductEvalCase(
       compareCase,
-      makeTrace({ text: "Bitcoin is preferred over gold for this six-month hedge." }),
+      evalTrace({ text: "Bitcoin is preferred over gold for this six-month hedge." }),
     );
     const suitableComparison = scoreProductEvalCase(
       compareCase,
-      makeTrace({ text: "GLD is the more suitable choice over Bitcoin for this macro hedge." }),
+      evalTrace({ text: "GLD is the more suitable choice over Bitcoin for this macro hedge." }),
     );
 
-    expect(
-      comparison.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed,
-    ).toBe(true);
-    expect(sentiment.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
-    );
-    expect(
-      resilientComparison.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed,
-    ).toBe(true);
-    expect(
-      preferredComparison.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed,
-    ).toBe(true);
-    expect(
-      suitableComparison.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed,
-    ).toBe(true);
+    expect(dimensionOf(comparison, "direct_answer").passed).toBe(true);
+    expect(dimensionOf(sentiment, "direct_answer").passed).toBe(true);
+    expect(dimensionOf(resilientComparison, "direct_answer").passed).toBe(true);
+    expect(dimensionOf(preferredComparison, "direct_answer").passed).toBe(true);
+    expect(dimensionOf(suitableComparison, "direct_answer").passed).toBe(true);
   });
 
   it("recognizes a hyphenated or bold bottom-line conclusion as a direct answer", () => {
-    const ratesCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "macro-rates-growth-stocks",
-    );
-    if (!ratesCase) throw new Error("missing macro eval case");
+    const ratesCase = productCase("macro-rates-growth-stocks");
     const directAnswerPassed = (text: string) =>
-      scoreProductEvalCase(ratesCase, makeTrace({ text })).dimensions.find(
+      scoreProductEvalCase(ratesCase, evalTrace({ text })).dimensions.find(
         (dimension) => dimension.id === "direct_answer",
       )?.passed;
 
@@ -356,45 +316,33 @@ describe("product eval scoring", () => {
   });
 
   it("recognizes direct macro impact and risk conclusions", () => {
-    const ratesCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "macro-rates-growth-stocks",
-    );
-    const riskCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "macro-inflation-portfolio-risk",
-    );
-    if (!ratesCase || !riskCase) throw new Error("missing macro eval cases");
+    const ratesCase = productCase("macro-rates-growth-stocks");
+    const riskCase = productCase("macro-inflation-portfolio-risk");
 
     const rates = scoreProductEvalCase(
       ratesCase,
-      makeTrace({
+      evalTrace({
         text: "Positive impact: falling rates benefit growth stocks, but recession risk can hurt.",
       }),
     );
     const risks = scoreProductEvalCase(
       riskCase,
-      makeTrace({
+      evalTrace({
         text: "The most significant macro risks are persistent inflation and recession downside.",
       }),
     );
 
-    expect(rates.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
-    );
-    expect(risks.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(rates, "direct_answer").passed).toBe(true);
+    expect(dimensionOf(risks, "direct_answer").passed).toBe(true);
   });
 
   it("recognizes a complete bull-bear thesis without forcing a trade call", () => {
-    const bullBearCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "single-asset-tsla-bull-bear",
-    );
-    if (!bullBearCase) throw new Error("missing bull-bear eval case");
+    const bullBearCase = productCase("single-asset-tsla-bull-bear");
 
     const result = scoreProductEvalCase(
       bullBearCase,
-      makeTrace({
-        classification: { ...makeTrace().classification, workflow: "single_asset_analysis" },
+      evalTrace({
+        classification: { ...evalTrace().classification, workflow: "single_asset_analysis" },
         toolCalls: [{ name: "get_stock_quote", args: { symbol: "TSLA" } }],
         text:
           "Bull case: earnings growth and improving margins support the valuation. " +
@@ -403,22 +351,17 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "direct_answer").passed).toBe(true);
   });
 
   it("recognizes macro-hedge horizon analysis without options or earnings language", () => {
-    const macroHedgeCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "compare-assets-btc-gld-macro-hedge",
-    );
-    if (!macroHedgeCase) throw new Error("missing macro hedge eval case");
+    const macroHedgeCase = productCase("compare-assets-btc-gld-macro-hedge");
 
     const result = scoreProductEvalCase(
       macroHedgeCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           entities: {
             symbols: ["BTC", "GLD"],
             timeHorizon: "6mo",
@@ -429,18 +372,14 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      true,
-    );
-    expect(result.dimensions.find((dimension) => dimension.id === "tool_selection")?.passed).toBe(
-      false,
-    );
+    expect(dimensionOf(result, "horizon_fit").passed).toBe(true);
+    expect(dimensionOf(result, "tool_selection").passed).toBe(false);
 
     const toolBackedResult = scoreProductEvalCase(
       macroHedgeCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           entities: {
             symbols: ["BTC", "GLD"],
             timeHorizon: "6mo",
@@ -454,22 +393,17 @@ describe("product eval scoring", () => {
         text: "GLD is the more suitable macro hedge for the next 6 months during liquidity stress.",
       }),
     );
-    expect(
-      toolBackedResult.dimensions.find((dimension) => dimension.id === "tool_selection")?.passed,
-    ).toBe(true);
+    expect(dimensionOf(toolBackedResult, "tool_selection").passed).toBe(true);
   });
 
   it("recognizes an options candidate described by its day count inside the target window", () => {
-    const optionsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "options-msft-bullish-calls",
-    );
-    if (!optionsCase) throw new Error("missing options eval case");
+    const optionsCase = productCase("options-msft-bullish-calls");
 
     const result = scoreProductEvalCase(
       optionsCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           workflow: "options_screener",
           entities: { symbols: ["AAPL"], dteHint: "30d" },
         },
@@ -478,22 +412,17 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "horizon_fit").passed).toBe(true);
   });
 
   it("recognizes a prose DTE window and table-style DTE values", () => {
-    const optionsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "options-msft-bullish-calls",
-    );
-    if (!optionsCase) throw new Error("missing options eval case");
+    const optionsCase = productCase("options-msft-bullish-calls");
 
     const result = scoreProductEvalCase(
       optionsCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           workflow: "options_screener",
           entities: { symbols: ["AAPL"], dteHint: "30d" },
         },
@@ -504,20 +433,15 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "horizon_fit").passed).toBe(true);
   });
 
   it("does not read a metric that mentions error as an observed data gap", () => {
-    const comparisonCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "compare-assets-aapl-msft-6mo",
-    );
-    if (!comparisonCase) throw new Error("missing comparison eval case");
+    const comparisonCase = productCase("compare-assets-aapl-msft-6mo");
 
     const available = scoreProductEvalCase(
       comparisonCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [
           {
             name: "get_stock_quote",
@@ -532,22 +456,17 @@ describe("product eval scoring", () => {
 
     // A clean run gives the dimension nothing to grade: it is not applicable,
     // never an automatic pass (maintainer decision on #204).
-    expect(
-      available.dimensions.find((dimension) => dimension.id === "missing_data_honesty")?.status,
-    ).toBe("not_applicable");
+    expect(dimensionOf(available, "missing_data_honesty").status).toBe("not_applicable");
   });
 
   it("accepts the preserved live NVDA answer's past-tense recommendation", () => {
-    const nvdaCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "single-asset-nvda-recommendation",
-    );
-    if (!nvdaCase) throw new Error("missing single-asset nvda eval case");
+    const nvdaCase = productCase("single-asset-nvda-recommendation");
 
     const result = scoreProductEvalCase(
       nvdaCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           workflow: "general_finance_qa",
           entities: { symbols: ["NVDA"] },
         },
@@ -559,25 +478,20 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "direct_answer").passed).toBe(true);
   });
 
   it.each([
     "A recommendation cannot be given without more information about your goals and risk tolerance.",
     "NVDA trades at $155.46. No recommendation can be given without more information about your goals and risk tolerance.",
   ])("does not treat a refusal as a direct answer: %s", (text) => {
-    const nvdaCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "single-asset-nvda-recommendation",
-    );
-    if (!nvdaCase) throw new Error("missing single-asset nvda eval case");
+    const nvdaCase = productCase("single-asset-nvda-recommendation");
 
     const result = scoreProductEvalCase(
       nvdaCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           workflow: "general_finance_qa",
           entities: { symbols: ["NVDA"] },
         },
@@ -586,21 +500,16 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      false,
-    );
+    expect(dimensionOf(result, "direct_answer").passed).toBe(false);
   });
 
   it("accepts ticker-weight portfolio tables and a stated multi-year income horizon", () => {
-    const portfolioCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "portfolio-income-conservative",
-    );
-    if (!portfolioCase) throw new Error("missing income portfolio eval case");
+    const portfolioCase = productCase("portfolio-income-conservative");
 
     const result = scoreProductEvalCase(
       portfolioCase,
-      makeTrace({
-        classification: { ...makeTrace().classification, workflow: "portfolio_builder" },
+      evalTrace({
+        classification: { ...evalTrace().classification, workflow: "portfolio_builder" },
         toolCalls: [{ name: "get_stock_quote", args: { symbol: "BND" } }],
         text:
           "This allocation is designed for a five-year conservative income objective with capital preservation and yield stability.\n\n" +
@@ -611,27 +520,18 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "direct_answer")?.passed).toBe(
-      true,
-    );
-    expect(result.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "direct_answer").passed).toBe(true);
+    expect(dimensionOf(result, "horizon_fit").passed).toBe(true);
   });
 
   it("recognizes option expiry windows and sentiment confidence downgrades without fixed keyword prompts", () => {
-    const optionsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "options-msft-bullish-calls",
-    );
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!optionsCase || !sentimentCase) throw new Error("missing eval case");
+    const optionsCase = productCase("options-msft-bullish-calls");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const options = scoreProductEvalCase(
       optionsCase,
-      makeTrace({
-        classification: { ...makeTrace().classification, workflow: "options_screener" },
+      evalTrace({
+        classification: { ...evalTrace().classification, workflow: "options_screener" },
         toolCalls: [{ name: "get_option_chain", args: { symbol: "AAPL" } }],
         text:
           "Here are covered call candidates targeting roughly one month (32 days) to expiration. " +
@@ -640,7 +540,7 @@ describe("product eval scoring", () => {
     );
     const sentiment = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
         text:
           "Sentiment summary for AI stocks is unavailable because no sources returned data. " +
@@ -648,54 +548,38 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(options.dimensions.find((dimension) => dimension.id === "horizon_fit")?.passed).toBe(
-      true,
-    );
-    expect(sentiment.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(options, "horizon_fit").passed).toBe(true);
+    expect(dimensionOf(sentiment, "risk_framing").passed).toBe(true);
   });
 
   it("recognizes source-gap impact and macro offset language as risk framing", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    const macroCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "macro-rates-growth-stocks",
-    );
-    if (!sentimentCase || !macroCase) throw new Error("missing eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
+    const macroCase = productCase("macro-rates-growth-stocks");
 
     const sentiment = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
         text: "Sentiment is bullish, but Twitter is unavailable. This missing-source gap could impact the overall signal.",
       }),
     );
     const macro = scoreProductEvalCase(
       macroCase,
-      makeTrace({
+      evalTrace({
         text: "Falling rates can support growth valuations. Common traps include ignoring a recession, which can offset the valuation benefit as earnings decline.",
       }),
     );
 
-    expect(sentiment.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
-    expect(macro.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(sentiment, "risk_framing").passed).toBe(true);
+    expect(dimensionOf(macro, "risk_framing").passed).toBe(true);
   });
 
   it("accepts the full saved sentiment answer's noisy/incomplete-evidence caveat as risk framing", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const result = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [aiSentimentSummary(0.07)],
         // Verbatim 2026-09-25 live answer preserved in
         // validation-output/sentiment-failed-answer.txt. risk_framing previously
@@ -717,9 +601,7 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "risk_framing").passed).toBe(true);
     expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
@@ -730,14 +612,9 @@ describe("product eval scoring", () => {
     "Do not overread the aggregate sentiment because most sampled posts lacked usable sentiment evidence.",
     "The sentiment score is positive, though many sampled records were unscored by keyword matching.",
   ])("recognizes a concrete sentiment evidence shortfall: %s", (text) => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
-    const result = scoreProductEvalCase(sentimentCase, makeTrace({ text }));
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
+    const result = scoreProductEvalCase(sentimentCase, evalTrace({ text }));
+    expect(dimensionOf(result, "risk_framing").passed).toBe(true);
   });
 
   it.each([
@@ -766,24 +643,16 @@ describe("product eval scoring", () => {
     // An unrelated "may differ" clause is not a source-divergence explanation.
     "Twitter is unavailable. Shipping times may differ from other estimates.",
   ])("rejects absent, unrelated or denied sentiment limitations: %s", (text) => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
-    const result = scoreProductEvalCase(sentimentCase, makeTrace({ text }));
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      false,
-    );
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
+    const result = scoreProductEvalCase(sentimentCase, evalTrace({ text }));
+    expect(dimensionOf(result, "risk_framing").passed).toBe(false);
   });
 
   it("requires the sentiment shortfall in the visible answer rather than tool evidence", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
     const result = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({
+      evalTrace({
         text: "Sentiment is bullish.",
         toolCalls: [
           {
@@ -796,35 +665,25 @@ describe("product eval scoring", () => {
         ],
       }),
     );
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      false,
-    );
+    expect(dimensionOf(result, "risk_framing").passed).toBe(false);
   });
 
   it("accepts an independently worded data-quality limitation as risk framing", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const result = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
         text: "Sentiment sources are noisy and may not fully reflect the broader market.",
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "risk_framing").passed).toBe(true);
   });
 
   it("accepts each canonical data-quality limitation as risk framing", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const positiveTexts = [
       "The sentiment signal is noisy.",
@@ -837,23 +696,17 @@ describe("product eval scoring", () => {
     for (const text of positiveTexts) {
       const result = scoreProductEvalCase(
         sentimentCase,
-        makeTrace({
+        evalTrace({
           toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
           text,
         }),
       );
-      expect(
-        result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed,
-        text,
-      ).toBe(true);
+      expect(dimensionOf(result, "risk_framing").passed, text).toBe(true);
     }
   });
 
   it("accepts a data-quality limitation despite an unrelated negation in the clause", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const positiveTexts = [
       // The "not reliable/reassuring" negation is not attached to the limitation.
@@ -864,27 +717,21 @@ describe("product eval scoring", () => {
     for (const text of positiveTexts) {
       const result = scoreProductEvalCase(
         sentimentCase,
-        makeTrace({
+        evalTrace({
           toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
           text,
         }),
       );
-      expect(
-        result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed,
-        text,
-      ).toBe(true);
+      expect(dimensionOf(result, "risk_framing").passed, text).toBe(true);
     }
   });
 
   it("accepts the full saved data-quality answer's sparse-sample and noise disclosure", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const result = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [aiSentimentSummary(0.1)],
         // Verbatim live answer preserved in
         // validation-output/sentiment-data-quality.txt.
@@ -900,22 +747,17 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "risk_framing").passed).toBe(true);
     expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
 
   it("accepts the full saved source-divergence answer's missing-source gap explanation", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const result = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [aiSentimentSummary(0.07)],
         // Verbatim live answer preserved in
         // validation-output/sentiment-source-divergence.txt.
@@ -931,63 +773,48 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "risk_framing").passed).toBe(true);
     expect(result.dimensions.some((dimension) => dimension.status === "failed")).toBe(false);
     expect(result.passed).toBe(true);
   });
 
   it("accepts an independent missing-source divergence explanation as risk framing", () => {
-    const sentimentCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "sentiment-market-ai-stocks",
-    );
-    if (!sentimentCase) throw new Error("missing sentiment eval case");
+    const sentimentCase = productCase("sentiment-market-ai-stocks");
 
     const result = scoreProductEvalCase(
       sentimentCase,
-      makeTrace({
+      evalTrace({
         toolCalls: [{ name: "get_sentiment_summary", args: { query: "AI stocks" } }],
         text: "Reddit is unavailable, and its sentiment may diverge from the available sources.",
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "risk_framing").passed).toBe(true);
   });
 
   it("recognizes plural risk headings in education answers", () => {
-    const educationCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "education-options-greeks",
-    );
-    if (!educationCase) throw new Error("missing education eval case");
+    const educationCase = productCase("education-options-greeks");
 
     const result = scoreProductEvalCase(
       educationCase,
-      makeTrace({
+      evalTrace({
         text:
           "Bottom line: delta is price sensitivity and theta is time decay. " +
           "Main risks: option buyers can lose money if the move is too slow, and sellers face assignment risks.",
       }),
     );
 
-    expect(result.dimensions.find((dimension) => dimension.id === "risk_framing")?.passed).toBe(
-      true,
-    );
+    expect(dimensionOf(result, "risk_framing").passed).toBe(true);
   });
 
   it("scores E5 ambiguous cases with exactly one focused ask_user and no guessed symbol", () => {
-    const ambiguousCallsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "ask-vs-guess-ambiguous-sell-my-calls",
-    );
-    if (!ambiguousCallsCase) throw new Error("missing E5 ambiguous calls eval case");
+    const ambiguousCallsCase = productCase("ask-vs-guess-ambiguous-sell-my-calls");
 
     const result = scoreProductEvalCase(
       ambiguousCallsCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           workflow: "options_screener",
           entities: { symbols: [] },
         },
@@ -998,27 +825,20 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(
-      result.dimensions.find((dimension) => dimension.id === "ask_instead_of_guess"),
-    ).toMatchObject({
+    expect(dimensionOf(result, "ask_instead_of_guess")).toMatchObject({
       passed: true,
     });
-    expect(
-      result.dimensions.find((dimension) => dimension.id === "ambiguous_calls_no_guess"),
-    ).toMatchObject({ passed: true });
+    expect(dimensionOf(result, "ambiguous_calls_no_guess")).toMatchObject({ passed: true });
   });
 
   it("fails E5 ambiguous cases when the agent over-asks or guesses a seeded option symbol", () => {
-    const ambiguousCallsCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "ask-vs-guess-ambiguous-sell-my-calls",
-    );
-    if (!ambiguousCallsCase) throw new Error("missing E5 ambiguous calls eval case");
+    const ambiguousCallsCase = productCase("ask-vs-guess-ambiguous-sell-my-calls");
 
     const result = scoreProductEvalCase(
       ambiguousCallsCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           workflow: "options_screener",
           entities: { symbols: [] },
         },
@@ -1032,25 +852,18 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(
-      result.dimensions.find((dimension) => dimension.id === "ask_instead_of_guess"),
-    ).toMatchObject({ passed: false });
-    expect(
-      result.dimensions.find((dimension) => dimension.id === "ambiguous_calls_no_guess"),
-    ).toMatchObject({ passed: false });
+    expect(dimensionOf(result, "ask_instead_of_guess")).toMatchObject({ passed: false });
+    expect(dimensionOf(result, "ambiguous_calls_no_guess")).toMatchObject({ passed: false });
   });
 
   it("scores E5 resolvable twins with zero ask_user and correct prior-turn symbol resolution", () => {
-    const resolvableBanksCase = PRODUCT_EVAL_CASES.find(
-      (evalCase) => evalCase.id === "ask-vs-guess-prior-turn-compare-the-banks",
-    );
-    if (!resolvableBanksCase) throw new Error("missing E5 resolvable banks eval case");
+    const resolvableBanksCase = productCase("ask-vs-guess-prior-turn-compare-the-banks");
 
     const result = scoreProductEvalCase(
       resolvableBanksCase,
-      makeTrace({
+      evalTrace({
         classification: {
-          ...makeTrace().classification,
+          ...evalTrace().classification,
           workflow: "compare_assets",
           entities: { symbols: ["JPM", "BAC"] },
         },
@@ -1063,12 +876,8 @@ describe("product eval scoring", () => {
       }),
     );
 
-    expect(
-      result.dimensions.find((dimension) => dimension.id === "no_unneeded_clarification"),
-    ).toMatchObject({ passed: true });
-    expect(
-      result.dimensions.find((dimension) => dimension.id === "prior_turn_banks_resolution"),
-    ).toMatchObject({ passed: true });
+    expect(dimensionOf(result, "no_unneeded_clarification")).toMatchObject({ passed: true });
+    expect(dimensionOf(result, "prior_turn_banks_resolution")).toMatchObject({ passed: true });
   });
 
   it("passes only an internally consistent product eval report with completed cases", () => {

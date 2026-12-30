@@ -14,6 +14,26 @@ vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getYahooCompanyOverview: vi.fn(),
 }));
 
+const APPLE_QUOTE = {
+  symbol: "AAPL",
+  name: "Apple Inc.",
+  price: 203,
+  change: 3,
+  changePercent: 1.5,
+  open: 198,
+  high: 204,
+  low: 197,
+  previousClose: 200,
+  volume: 2_000,
+  marketCap: 3_000_000,
+  pe: null,
+  week52High: 220,
+  week52Low: 160,
+  timestamp: "2026-07-31T20:00:00.000Z",
+  asOf: "2026-07-31T20:00:00.000Z",
+  currency: "USD",
+};
+
 describe("hosted market data API", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -40,25 +60,7 @@ describe("hosted market data API", () => {
         volume: 1_200,
       },
     ]);
-    vi.mocked(getQuote).mockResolvedValue({
-      symbol: "AAPL",
-      name: "Apple Inc.",
-      price: 203,
-      change: 3,
-      changePercent: 1.5,
-      open: 198,
-      high: 204,
-      low: 197,
-      previousClose: 200,
-      volume: 2_000,
-      marketCap: 3_000_000,
-      pe: null,
-      week52High: 220,
-      week52Low: 160,
-      timestamp: "2026-07-31T20:00:00.000Z",
-      asOf: "2026-07-31T20:00:00.000Z",
-      currency: "USD",
-    });
+    vi.mocked(getQuote).mockResolvedValue(APPLE_QUOTE);
   });
 
   afterEach(() => {
@@ -89,23 +91,10 @@ describe("hosted market data API", () => {
 
   it("rejects a zero current price even when Yahoo returns other populated fields", async () => {
     vi.mocked(getQuote).mockResolvedValueOnce({
-      symbol: "AAPL",
-      name: "Apple Inc.",
+      ...APPLE_QUOTE,
       price: 0,
       change: -200,
       changePercent: -100,
-      open: 198,
-      high: 204,
-      low: 197,
-      previousClose: 200,
-      volume: 2_000,
-      marketCap: 3_000_000,
-      pe: null,
-      week52High: 220,
-      week52Low: 160,
-      timestamp: "2026-07-31T20:00:00.000Z",
-      asOf: "2026-07-31T20:00:00.000Z",
-      currency: "USD",
     });
 
     await expect(getInstrumentQuoteSnapshot("AAPL")).resolves.toMatchObject({
@@ -299,25 +288,7 @@ describe("hosted market data API", () => {
   });
 
   it("does not infer a missing quote and instrument currency from the lot currency", async () => {
-    vi.mocked(getQuote).mockResolvedValueOnce({
-      symbol: "AAPL",
-      name: "Apple Inc.",
-      price: 203,
-      change: 3,
-      changePercent: 1.5,
-      open: 198,
-      high: 204,
-      low: 197,
-      previousClose: 200,
-      volume: 2_000,
-      marketCap: 3_000_000,
-      pe: null,
-      week52High: 220,
-      week52Low: 160,
-      timestamp: "2026-07-31T20:00:00.000Z",
-      asOf: "2026-07-31T20:00:00.000Z",
-      currency: null,
-    });
+    vi.mocked(getQuote).mockResolvedValueOnce({ ...APPLE_QUOTE, currency: null });
 
     const snapshot = await buildHostedMarketQuoteSnapshot({
       portfolios: [{ id: 2, name: "Default", isDefault: true, baseCurrency: "USD" }],
@@ -356,25 +327,7 @@ describe("hosted market data API", () => {
   it("does not present partial base-currency portfolio totals as complete", async () => {
     vi.mocked(getQuote).mockImplementation(async (symbol) => {
       if (symbol === "MSFT") throw new Error("quote unavailable");
-      return {
-        symbol: "AAPL",
-        name: "Apple Inc.",
-        price: 203,
-        change: 3,
-        changePercent: 1.5,
-        open: 198,
-        high: 204,
-        low: 197,
-        previousClose: 200,
-        volume: 2_000,
-        marketCap: 3_000_000,
-        pe: null,
-        week52High: 220,
-        week52Low: 160,
-        timestamp: "2026-07-31T20:00:00.000Z",
-        asOf: "2026-07-31T20:00:00.000Z",
-        currency: "USD",
-      };
+      return APPLE_QUOTE;
     });
 
     const snapshot = await buildHostedMarketQuoteSnapshot({

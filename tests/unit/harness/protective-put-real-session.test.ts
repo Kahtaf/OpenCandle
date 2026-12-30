@@ -1,18 +1,14 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it, vi } from "vitest";
-import { createOpenCandleSessionCore } from "../../../src/pi/session-core.js";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
 import { drainOpenCandleCustomEntries } from "../../harness/opencandle-runner.js";
 import { assertSessionCompleted } from "../../harness/session-completion.js";
 import { createTraceCollector } from "../../harness/trace-collector.js";
-import { installDeterministicFetchGuard } from "../../helpers/deterministic-fetch-guard.js";
 import {
-  type ModelChatRequest,
-  startDeterministicModelServer,
-} from "../../helpers/deterministic-model-server.js";
-import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
+  lastUserText,
+  openScriptedSession,
+  startScriptedModel,
+  yahooRoutes,
+} from "../../helpers/scripted-session.js";
 
 const CORRECTED = `Standard-contract illustration: assuming 100 shares per put contract; verify the actual multiplier before trading.
 Owned position: 375 shares.
@@ -24,108 +20,51 @@ The uncovered shares remain exposed. Rounding up adds surplus put exposure.
 Premium percentage unavailable: quotes were unavailable. Verify executable prices with a broker. Premium can be lost; protection begins at the strike for covered shares.
 No contract recommended: the option chain was unavailable, so no fetched contract can be named.`;
 
-const YAHOO_DOWN = [
-  "https://fc.yahoo.com/",
-  "https://query1.finance.yahoo.com/",
-  "https://query2.finance.yahoo.com/",
-];
-
-function lastUserText(request: ModelChatRequest): string {
-  const lastUser = [...request.messages].reverse().find((message) => message.role === "user");
-  return typeof lastUser?.content === "string"
-    ? lastUser.content
-    : JSON.stringify(lastUser?.content);
-}
-
 /** Runs one real protective-put workflow turn for 375 MSFT shares against a scripted model. */
 async function runProtectivePutTurn(prompt: string, script: (lastUser: string) => string) {
-  const home = mkdtempSync(join(tmpdir(), "oc-put-repair-"));
-  vi.stubEnv("OPENCANDLE_HOME", home);
-  const server = await startDeterministicModelServer((request) =>
-    // The fetch step calls the chain tool; the provider is down, so the tool
-    // reports the chain unavailable and the script answers from that.
-    request.messages.at(-1)?.role === "user" &&
-    lastUserText(request).includes("Screen and rank options contracts")
-      ? {
-          kind: "tool_call",
-          id: "chain-1",
-          name: "get_option_chain",
-          arguments: { symbol: "MSFT" },
-        }
-      : { kind: "text", text: script(lastUserText(request)) },
+  const { guard, modelRuntime } = await startScriptedModel(
+    (request) =>
+      // The fetch step calls the chain tool; the provider is down, so the tool
+      // reports the chain unavailable and the script answers from that.
+      request.messages.at(-1)?.role === "user" &&
+      lastUserText(request).includes("Screen and rank options contracts")
+        ? {
+            kind: "tool_call",
+            id: "chain-1",
+            name: "get_option_chain",
+            arguments: { symbol: "MSFT" },
+          }
+        : { kind: "text", text: script(lastUserText(request)) },
+    { routes: [{ prefix: "https://fc.yahoo.com/", status: 503 }, ...yahooRoutes(503)] },
   );
-  const guard = installDeterministicFetchGuard([
-    { prefix: server.baseUrl, passthrough: true },
-    ...YAHOO_DOWN.map((prefix) => ({ prefix, status: 503 })),
-  ]);
-  let created: Awaited<ReturnType<typeof createOpenCandleSessionCore>> | undefined;
-  try {
-    const { modelRuntime } = await createTestModelRuntime();
-    modelRuntime.registerProvider("put-proof", {
-      api: "openai-completions",
-      baseUrl: server.baseUrl,
-      apiKey: "test-only",
-      models: [
-        {
-          id: "local",
-          name: "Local put workflow",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 16384,
-          maxTokens: 2048,
-        },
-      ],
-    });
-    await modelRuntime.refresh({ allowNetwork: false });
-    const manager = SessionManager.inMemory();
-    created = await createOpenCandleSessionCore({
-      cwd: process.cwd(),
-      agentDir: join(home, "agent"),
-      modelRuntime,
-      sessionManager: manager,
-      settingsManager: SettingsManager.inMemory({
-        defaultProvider: "put-proof",
-        defaultModel: "local",
-      }),
-      askUserHandler: async () => ({ answer: null, cancelled: true }),
-      titleCompletion: async () => "Protective put sizing",
-      routerLlmClient: {
-        complete: async () =>
-          JSON.stringify({
-            routeKind: "workflow_dispatch",
-            workflow: "options_screener",
-            entities: {
-              symbols: ["MSFT"],
-              optionStrategy: "protective_put",
-              shareQuantity: 375,
-              direction: "bearish",
-              dteTarget: "25_to_45_days",
-            },
-            slots: {},
-            preference_updates: [],
-            missing_required: [],
-            tool_bundles: ["core_market", "options"],
-            diagnostics: [],
-            reasoning: "Hedge an owned stock position.",
-          }),
-      },
-    });
-    const collector = createTraceCollector(created.session, "protective-put proof");
-    await created.session.prompt(prompt);
-    await created.waitForSettled();
-    const entries = manager.getEntries().filter((entry) => entry.type === "custom");
-    const trace = { ...collector.getTrace(), customEntries: drainOpenCandleCustomEntries(manager) };
-    collector.dispose();
-    expect(guard.unrecognizedUrls).toEqual([]);
-    return { entries, trace };
-  } finally {
-    created?.session.dispose();
-    guard.restore();
-    await server.stop();
-    vi.unstubAllEnvs();
-    rmSync(home, { recursive: true, force: true });
-  }
+  const {
+    manager,
+    prompt: send,
+    session,
+  } = await openScriptedSession(modelRuntime, () => ({
+    routeKind: "workflow_dispatch",
+    workflow: "options_screener",
+    entities: {
+      symbols: ["MSFT"],
+      optionStrategy: "protective_put",
+      shareQuantity: 375,
+      direction: "bearish",
+      dteTarget: "25_to_45_days",
+    },
+    slots: {},
+    preference_updates: [],
+    missing_required: [],
+    tool_bundles: ["core_market", "options"],
+    diagnostics: [],
+    reasoning: "Hedge an owned stock position.",
+  }));
+  const collector = createTraceCollector(session, "protective-put proof");
+  await send(prompt);
+  const entries = manager.getEntries().filter((entry) => entry.type === "custom");
+  const trace = { ...collector.getTrace(), customEntries: drainOpenCandleCustomEntries(manager) };
+  collector.dispose();
+  expect(guard.unrecognizedUrls).toEqual([]);
+  return { entries, trace };
 }
 
 describe("real protective-put workflow validation", () => {

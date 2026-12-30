@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createBrowserRuntimeCoordinator } from "../../../gui/hosted/src/runtime/browser-runtime-coordinator.js";
 import { createBrowserRuntimeHost } from "../../../gui/hosted/src/runtime/browser-runtime-host.js";
+import { memoryStorage } from "../../support/memory-storage.js";
 
 class FakeBroadcastChannel {
   static channels = new Map<string, Set<FakeBroadcastChannel>>();
@@ -61,15 +62,6 @@ class FakeLockManager {
   }
 }
 
-function createStorage(entries: Record<string, string> = {}) {
-  const values = new Map<string, string>(Object.entries(entries));
-  return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-    removeItem: (key: string) => values.delete(key),
-  };
-}
-
 const CREDENTIAL_KEY = "opencandle.hosted.credentials.v1";
 
 function sessionCredential(apiKey: string) {
@@ -80,10 +72,7 @@ function sessionCredential(apiKey: string) {
 }
 
 /** The real host, which reads credentials itself, without booting a WebContainer. */
-function credentialHost(
-  storage: ReturnType<typeof createStorage>,
-  sessionStorage: ReturnType<typeof createStorage>,
-) {
+function credentialHost(storage: Storage, sessionStorage: Storage) {
   return Object.assign(createBrowserRuntimeHost({ storage, sessionStorage, dataStore: {} }), {
     prewarm: vi.fn(),
     request: vi.fn(async () => ({})),
@@ -92,13 +81,10 @@ function credentialHost(
 }
 
 /** Two tabs share localStorage and the writer lock but not sessionStorage. */
-async function openCredentialTabs(
-  writerSessionStorage: ReturnType<typeof createStorage>,
-  followerSessionStorage: ReturnType<typeof createStorage>,
-) {
+async function openCredentialTabs(writerSessionStorage: Storage, followerSessionStorage: Storage) {
   const locks = new FakeLockManager();
-  const storage = createStorage();
-  const open = async (sessionStorage: ReturnType<typeof createStorage>) => {
+  const storage = memoryStorage();
+  const open = async (sessionStorage: Storage) => {
     const tab = createBrowserRuntimeCoordinator({
       createHost: () => credentialHost(storage, sessionStorage),
       lockManager: locks,
@@ -121,9 +107,49 @@ async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 10));
 }
 
+/** What a page passes to its coordinator; tabs opened from one object share the lock and storage. */
+function tabOptions(createHost: () => object, overrides: Record<string, unknown> = {}) {
+  return {
+    createHost,
+    lockManager: new FakeLockManager(),
+    channelFactory: (name: string) => new FakeBroadcastChannel(name),
+    storage: memoryStorage(),
+    ...overrides,
+  };
+}
+
+async function openTwoTabs(options: ReturnType<typeof tabOptions>) {
+  const first = createBrowserRuntimeCoordinator(options);
+  const second = createBrowserRuntimeCoordinator(options);
+  await Promise.all([first.ready(), second.ready()]);
+  const [writer, follower] = first.getRole() === "writer" ? [first, second] : [second, first];
+  return { first, second, writer, follower };
+}
+
+/** Records what a page listens for, and lets a test send those events. */
+function fakeEventTarget<E = void>() {
+  const listeners = new Map<string, Set<(event: E) => void>>();
+  return {
+    listeners,
+    addEventListener(type: string, listener: (event: E) => void) {
+      listeners.set(type, (listeners.get(type) ?? new Set()).add(listener));
+    },
+    removeEventListener(type: string, listener: (event: E) => void) {
+      listeners.get(type)?.delete(listener);
+    },
+    dispatch(type: string, event: E) {
+      for (const listener of listeners.get(type) ?? []) listener(event);
+    },
+  };
+}
+
+beforeEach(() => {
+  FakeBroadcastChannel.channels.clear();
+  FakeBroadcastChannel.messages = [];
+});
+
 describe("browser runtime coordinator", () => {
   it("delivers live clarification events from its writer and unsubscribes when disposed", async () => {
-    FakeBroadcastChannel.channels.clear();
     const listeners = new Set<(event: unknown) => void>();
     const coordinator = createBrowserRuntimeCoordinator({
       createHost: () => ({
@@ -135,7 +161,7 @@ describe("browser runtime coordinator", () => {
       }),
       lockManager: new FakeLockManager(),
       channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage: createStorage(),
+      storage: memoryStorage(),
     });
     const received: unknown[] = [];
     coordinator.subscribe((event: unknown) => received.push(event));
@@ -159,9 +185,6 @@ describe("browser runtime coordinator", () => {
   });
 
   it("elects one writer and gives a follower mutation to its initiating tab", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     const calls: unknown[] = [];
     const prewarm = vi.fn();
     const createHost = vi.fn(() => ({
@@ -174,35 +197,23 @@ describe("browser runtime coordinator", () => {
       handleCommand: vi.fn(),
       dispose: vi.fn(),
     }));
-    const options = {
-      createHost,
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
+    const options = tabOptions(createHost, { requestTimeoutMs: 1_000 });
+    const { first, second, writer, follower } = await openTwoTabs(options);
 
     expect([first.getRole(), second.getRole()].sort()).toEqual(["follower", "writer"]);
     expect(createHost).toHaveBeenCalledTimes(1);
     expect(prewarm).toHaveBeenCalledOnce();
-    const follower = first.getRole() === "follower" ? first : second;
     await follower.request("gui", { action: "new_session" });
     await settle();
     expect(calls).toEqual([{ action: "bootstrap" }, { action: "new_session" }]);
     expect(follower.getRole()).toBe("writer");
 
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 
   it("does not clone the durable checkpoint into a follower bootstrap response", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const options = {
-      createHost: () => ({
+    const options = tabOptions(
+      () => ({
         request: vi.fn(async () => ({
           sessionId: "session-1",
           sessions: [],
@@ -212,15 +223,9 @@ describe("browser runtime coordinator", () => {
         handleCommand: vi.fn(),
         dispose: vi.fn(),
       }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
+      { requestTimeoutMs: 1_000 },
+    );
+    const { writer, follower } = await openTwoTabs(options);
 
     await expect(follower.request("gui", { action: "bootstrap" })).resolves.toMatchObject({
       sessionId: "session-1",
@@ -231,24 +236,18 @@ describe("browser runtime coordinator", () => {
       "checkpoint",
     );
 
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 
   it("uses the durable writer hint when a new follower misses the status handshake", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const options = {
-      createHost: () => ({
+    const options = tabOptions(
+      () => ({
         request: vi.fn(async () => ({ sessionId: "session-1", sessions: [], snapshot: {} })),
         handleCommand: vi.fn(),
         dispose: vi.fn(),
       }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
+      { requestTimeoutMs: 1_000 },
+    );
     const writer = createBrowserRuntimeCoordinator(options);
     await writer.ready();
 
@@ -288,26 +287,16 @@ describe("browser runtime coordinator", () => {
   });
 
   it("promotes the follower with a newer epoch and ignores stale responses", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     let hostNumber = 0;
-    const options = {
-      createHost: () => ({
+    const options = tabOptions(
+      () => ({
         request: vi.fn(async () => ({ hostNumber: ++hostNumber })),
         handleCommand: vi.fn(),
         dispose: vi.fn(),
       }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const writer = first.getRole() === "writer" ? first : second;
-    const follower = writer === first ? second : first;
+      { requestTimeoutMs: 1_000 },
+    );
+    const { writer, follower } = await openTwoTabs(options);
     const initialEpoch = writer.getEpoch();
 
     await writer.dispose();
@@ -319,10 +308,9 @@ describe("browser runtime coordinator", () => {
   });
 
   it("does not hand a session-only credential to an independently opened follower", async () => {
-    FakeBroadcastChannel.channels.clear();
     const { writer, follower } = await openCredentialTabs(
-      createStorage({ [CREDENTIAL_KEY]: sessionCredential("session-only-key") }),
-      createStorage(),
+      memoryStorage({ [CREDENTIAL_KEY]: sessionCredential("session-only-key") }),
+      memoryStorage(),
     );
     expect(writer.getModelSetup().requirement).toBe("ready");
 
@@ -336,20 +324,16 @@ describe("browser runtime coordinator", () => {
   });
 
   it("never sends credentials in response to an unauthenticated hello", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const options = {
-      createHost: () => ({
+    const options = tabOptions(
+      () => ({
         request: vi.fn(),
         handleCommand: vi.fn(),
         dispose: vi.fn(),
       }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      sessionStorage: createStorage({ [CREDENTIAL_KEY]: sessionCredential("session-only-key") }),
-    };
+      {
+        sessionStorage: memoryStorage({ [CREDENTIAL_KEY]: sessionCredential("session-only-key") }),
+      },
+    );
     const writer = createBrowserRuntimeCoordinator(options);
     await writer.ready();
     FakeBroadcastChannel.messages = [];
@@ -369,11 +353,8 @@ describe("browser runtime coordinator", () => {
   });
 
   it("purges session credentials from every open tab", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const firstSession = createStorage();
-    const secondSession = createStorage();
+    const firstSession = memoryStorage();
+    const secondSession = memoryStorage();
     firstSession.setItem(
       "opencandle.hosted.credentials.v1",
       JSON.stringify({
@@ -388,17 +369,12 @@ describe("browser runtime coordinator", () => {
         credentials: { openai: { apiKey: "second", storageMode: "session" } },
       }),
     );
-    const base = {
-      createHost: () => ({
-        request: vi.fn(),
-        streamRequest: vi.fn(),
-        handleCommand: vi.fn(async () => ({ cleared: true })),
-        dispose: vi.fn(),
-      }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-    };
+    const base = tabOptions(() => ({
+      request: vi.fn(),
+      streamRequest: vi.fn(),
+      handleCommand: vi.fn(async () => ({ cleared: true })),
+      dispose: vi.fn(),
+    }));
     const first = createBrowserRuntimeCoordinator({ ...base, sessionStorage: firstSession });
     const second = createBrowserRuntimeCoordinator({ ...base, sessionStorage: secondSession });
     await Promise.all([first.ready(), second.ready()]);
@@ -413,26 +389,14 @@ describe("browser runtime coordinator", () => {
   });
 
   it("forwards a follower model refresh without changing writer ownership", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     const handleCommand = vi.fn(async () => ({ modelSetup: { requirement: "ready" } }));
-    const options = {
-      createHost: () => ({
-        request: vi.fn(),
-        handleCommand,
-        getModelSetup: vi.fn(() => ({ requirement: "ready", hosted: true })),
-        dispose: vi.fn(),
-      }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const writer = first.getRole() === "writer" ? first : second;
-    const follower = writer === first ? second : first;
+    const options = tabOptions(() => ({
+      request: vi.fn(),
+      handleCommand,
+      getModelSetup: vi.fn(() => ({ requirement: "ready", hosted: true })),
+      dispose: vi.fn(),
+    }));
+    const { writer, follower } = await openTwoTabs(options);
 
     await expect(follower.handleCommand({ type: "model.setup.refresh" })).resolves.toEqual({
       modelSetup: { requirement: "ready" },
@@ -441,17 +405,13 @@ describe("browser runtime coordinator", () => {
     expect(writer.getRole()).toBe("writer");
     expect(handleCommand).toHaveBeenCalledWith({ type: "model.setup.refresh" });
 
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 
   it("promotes the requesting follower through an older waiter before saving locally", async () => {
-    FakeBroadcastChannel.channels.clear();
-    FakeBroadcastChannel.messages = [];
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     const hostCommands: Array<ReturnType<typeof vi.fn>> = [];
-    const options = {
-      createHost: () => {
+    const options = tabOptions(
+      () => {
         const handleCommand = vi.fn(async () => ({ configured: true }));
         hostCommands.push(handleCommand);
         return {
@@ -461,11 +421,8 @@ describe("browser runtime coordinator", () => {
           dispose: vi.fn(),
         };
       },
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
+      { requestTimeoutMs: 1_000 },
+    );
     const first = createBrowserRuntimeCoordinator(options);
     const second = createBrowserRuntimeCoordinator(options);
     const requester = createBrowserRuntimeCoordinator(options);
@@ -500,10 +457,9 @@ describe("browser runtime coordinator", () => {
   });
 
   it("uses only the promoted tab's own session credential", async () => {
-    FakeBroadcastChannel.channels.clear();
     const { writer, follower } = await openCredentialTabs(
-      createStorage(),
-      createStorage({ [CREDENTIAL_KEY]: sessionCredential("own-session-key") }),
+      memoryStorage(),
+      memoryStorage({ [CREDENTIAL_KEY]: sessionCredential("own-session-key") }),
     );
     expect(writer.getModelSetup().requirement).toBe("api_key");
 
@@ -516,9 +472,8 @@ describe("browser runtime coordinator", () => {
   });
 
   it("uses a session key replaced since page load when a tab retakes the writer role", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const storage = createStorage();
-    const sessionStorage = createStorage({ [CREDENTIAL_KEY]: sessionCredential("first-key") });
+    const storage = memoryStorage();
+    const sessionStorage = memoryStorage({ [CREDENTIAL_KEY]: sessionCredential("first-key") });
     const createHost = vi.fn(() => credentialHost(storage, sessionStorage));
     const coordinator = createBrowserRuntimeCoordinator({
       createHost,
@@ -545,12 +500,9 @@ describe("browser runtime coordinator", () => {
   });
 
   it("retries an in-flight market read with the promoted writer instead of failing it", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     let hostNumber = 0;
-    const options = {
-      createHost: () => {
+    const options = tabOptions(
+      () => {
         const ownHostNumber = ++hostNumber;
         return {
           request: vi.fn(async (_operation: string, payload: { action?: string }) => {
@@ -564,16 +516,9 @@ describe("browser runtime coordinator", () => {
           dispose: vi.fn(),
         };
       },
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 10_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const writer = first.getRole() === "writer" ? first : second;
-    const follower = writer === first ? second : first;
+      { requestTimeoutMs: 10_000 },
+    );
+    const { writer, follower } = await openTwoTabs(options);
 
     const forwarded = follower.request("gui", { action: "market_indices" });
     await settle();
@@ -589,12 +534,9 @@ describe("browser runtime coordinator", () => {
   });
 
   it("retries a forwarded read that the yielding writer's host rejects during teardown", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     let hostNumber = 0;
-    const options = {
-      createHost: () => {
+    const options = tabOptions(
+      () => {
         const ownHostNumber = ++hostNumber;
         let rejectPending: (error: Error) => void = () => {};
         return {
@@ -617,15 +559,9 @@ describe("browser runtime coordinator", () => {
           }),
         };
       },
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 10_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "writer" ? second : first;
+      { requestTimeoutMs: 10_000 },
+    );
+    const { first, second, follower } = await openTwoTabs(options);
 
     const read = follower.request("gui", { action: "market_state" });
     void read.catch(() => {});
@@ -638,8 +574,7 @@ describe("browser runtime coordinator", () => {
   });
 
   it("recovers first reads forwarded to a stale writer hint when this tab takes the lock", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const storage = createStorage();
+    const storage = memoryStorage();
     // A previous page unloaded without clearing its hint, so the new page
     // starts as a follower of a writer that no longer exists.
     storage.setItem("opencandle.hosted.runtime-epoch.v1", "1");
@@ -686,8 +621,7 @@ describe("browser runtime coordinator", () => {
   });
 
   it("clears its own writer hint synchronously when disposal starts", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const storage = createStorage();
+    const storage = memoryStorage();
     const coordinator = createBrowserRuntimeCoordinator({
       createHost: () => ({
         request: vi.fn(),
@@ -709,22 +643,8 @@ describe("browser runtime coordinator", () => {
   });
 
   it("drops its writer hint when the page is hidden into the back/forward cache", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const storage = createStorage();
-    const listeners = new Map<string, Set<(event: { persisted?: boolean }) => void>>();
-    const eventTarget = {
-      addEventListener(type: string, listener: (event: { persisted?: boolean }) => void) {
-        const entries = listeners.get(type) ?? new Set();
-        entries.add(listener);
-        listeners.set(type, entries);
-      },
-      removeEventListener(type: string, listener: (event: { persisted?: boolean }) => void) {
-        listeners.get(type)?.delete(listener);
-      },
-      dispatch(type: string, event: { persisted?: boolean }) {
-        for (const listener of listeners.get(type) ?? []) listener(event);
-      },
-    };
+    const storage = memoryStorage();
+    const eventTarget = fakeEventTarget<{ persisted?: boolean }>();
     const coordinator = createBrowserRuntimeCoordinator({
       createHost: () => ({ request: vi.fn(), handleCommand: vi.fn(), dispose: vi.fn() }),
       lockManager: new FakeLockManager(),
@@ -748,27 +668,13 @@ describe("browser runtime coordinator", () => {
     expect(storage.getItem(hintKey)).toBe(ownHint);
 
     await coordinator.dispose();
-    expect(listeners.get("pagehide")?.size ?? 0).toBe(0);
-    expect(listeners.get("pageshow")?.size ?? 0).toBe(0);
+    expect(eventTarget.listeners.get("pagehide")?.size ?? 0).toBe(0);
+    expect(eventTarget.listeners.get("pageshow")?.size ?? 0).toBe(0);
   });
 
   it("yields instead of re-advertising a stale writer restored from the back/forward cache", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const storage = createStorage();
-    const listeners = new Map<string, Set<(event: { persisted?: boolean }) => void>>();
-    const eventTarget = {
-      addEventListener(type: string, listener: (event: { persisted?: boolean }) => void) {
-        const entries = listeners.get(type) ?? new Set();
-        entries.add(listener);
-        listeners.set(type, entries);
-      },
-      removeEventListener(type: string, listener: (event: { persisted?: boolean }) => void) {
-        listeners.get(type)?.delete(listener);
-      },
-      dispatch(type: string, event: { persisted?: boolean }) {
-        for (const listener of listeners.get(type) ?? []) listener(event);
-      },
-    };
+    const storage = memoryStorage();
+    const eventTarget = fakeEventTarget<{ persisted?: boolean }>();
     const coordinator = createBrowserRuntimeCoordinator({
       createHost: () => ({ request: vi.fn(), handleCommand: vi.fn(), dispose: vi.fn() }),
       // The first grant is ours; once released, the other tab holds the lock.
@@ -806,12 +712,9 @@ describe("browser runtime coordinator", () => {
   });
 
   it("moves a timed-out market read to the visible follower", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     let hostNumber = 0;
-    const options = {
-      createHost: () => {
+    const options = tabOptions(
+      () => {
         const ownHostNumber = ++hostNumber;
         return {
           request: vi.fn(async () => {
@@ -822,33 +725,23 @@ describe("browser runtime coordinator", () => {
           dispose: vi.fn(),
         };
       },
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 25,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const writer = first.getRole() === "writer" ? first : second;
-    const follower = writer === first ? second : first;
+      { requestTimeoutMs: 25 },
+    );
+    const { writer, follower } = await openTwoTabs(options);
 
     await expect(follower.request("gui", { action: "market_state" })).resolves.toEqual({
       watchlist: [{ symbol: "AAPL" }],
     });
     expect(follower.getRole()).toBe("writer");
 
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 
   it("moves a timed-out read-only command to the visible follower", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     let hostNumber = 0;
     const commands: Array<ReturnType<typeof vi.fn>> = [];
-    const options = {
-      createHost: () => {
+    const options = tabOptions(
+      () => {
         const ownHostNumber = ++hostNumber;
         const handleCommand = vi.fn(async () => {
           if (ownHostNumber === 1) return new Promise(() => {});
@@ -861,15 +754,9 @@ describe("browser runtime coordinator", () => {
           dispose: vi.fn(),
         };
       },
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 25,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
+      { requestTimeoutMs: 25 },
+    );
+    const { writer, follower } = await openTwoTabs(options);
 
     await expect(follower.handleCommand({ type: "model.setup.refresh" })).resolves.toEqual({
       modelSetup: { requirement: "ready" },
@@ -877,13 +764,12 @@ describe("browser runtime coordinator", () => {
     expect(follower.getRole()).toBe("writer");
     expect(commands).toHaveLength(2);
 
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 
   it("replaces a failed writer takeover status instead of leaving switching progress", async () => {
-    FakeBroadcastChannel.channels.clear();
     const locks = new FakeLockManager();
-    const storage = createStorage();
+    const storage = memoryStorage();
     const options = {
       createHost: () => ({
         request: vi.fn(() => new Promise(() => {})),
@@ -895,10 +781,7 @@ describe("browser runtime coordinator", () => {
       storage,
       requestTimeoutMs: 25,
     };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
+    const { writer, follower } = await openTwoTabs(options);
     const progress: unknown[] = [];
     const unsubscribe = follower.subscribe((message) => {
       if (message?.type === "runtime-progress") progress.push(message);
@@ -915,11 +798,10 @@ describe("browser runtime coordinator", () => {
     );
 
     unsubscribe();
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 
   it("tears down the writer host before dispose resolves", async () => {
-    FakeBroadcastChannel.channels.clear();
     let finishHostDispose!: () => void;
     const hostDisposed = new Promise<void>((resolve) => {
       finishHostDispose = resolve;
@@ -933,7 +815,7 @@ describe("browser runtime coordinator", () => {
       }),
       lockManager: new FakeLockManager(),
       channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage: createStorage(),
+      storage: memoryStorage(),
       requestTimeoutMs: 1_000,
     });
     await coordinator.ready();
@@ -951,9 +833,6 @@ describe("browser runtime coordinator", () => {
   });
 
   it("holds the writer lock until asynchronous host teardown completes", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     let finishFirstHostDispose!: () => void;
     const firstHostDisposed = new Promise<void>((resolve) => {
       finishFirstHostDispose = resolve;
@@ -970,13 +849,7 @@ describe("browser runtime coordinator", () => {
         handleCommand: vi.fn(),
         dispose: vi.fn(),
       }));
-    const options = {
-      createHost,
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
+    const options = tabOptions(createHost, { requestTimeoutMs: 1_000 });
     const first = createBrowserRuntimeCoordinator(options);
     await first.ready();
     const second = createBrowserRuntimeCoordinator(options);
@@ -998,28 +871,12 @@ describe("browser runtime coordinator", () => {
   });
 
   it("invalidates hosted subscribers when browser connectivity changes", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const listeners = new Map<string, Set<() => void>>();
-    const eventTarget = {
-      addEventListener(type: string, listener: () => void) {
-        const entries = listeners.get(type) ?? new Set();
-        entries.add(listener);
-        listeners.set(type, entries);
-      },
-      removeEventListener(type: string, listener: () => void) {
-        listeners.get(type)?.delete(listener);
-      },
-      dispatch(type: string) {
-        for (const listener of listeners.get(type) ?? []) listener();
-      },
-    };
-    const coordinator = createBrowserRuntimeCoordinator({
-      createHost: () => ({ request: vi.fn(), handleCommand: vi.fn(), dispose: vi.fn() }),
-      lockManager: new FakeLockManager(),
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage: createStorage(),
-      eventTarget,
-    });
+    const eventTarget = fakeEventTarget();
+    const coordinator = createBrowserRuntimeCoordinator(
+      tabOptions(() => ({ request: vi.fn(), handleCommand: vi.fn(), dispose: vi.fn() }), {
+        eventTarget,
+      }),
+    );
     await coordinator.ready();
     const subscriber = vi.fn();
     coordinator.subscribe(subscriber);
@@ -1033,9 +890,8 @@ describe("browser runtime coordinator", () => {
   });
 
   it("preserves the offline read-only role returned by the browser host", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const coordinator = createBrowserRuntimeCoordinator({
-      createHost: () => ({
+    const coordinator = createBrowserRuntimeCoordinator(
+      tabOptions(() => ({
         request: vi.fn(async () => ({
           role: "offline",
           sessionId: "session-1",
@@ -1045,11 +901,8 @@ describe("browser runtime coordinator", () => {
         })),
         handleCommand: vi.fn(),
         dispose: vi.fn(),
-      }),
-      lockManager: new FakeLockManager(),
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage: createStorage(),
-    });
+      })),
+    );
     await coordinator.ready();
 
     await expect(coordinator.request("gui", { action: "bootstrap" })).resolves.toMatchObject({
@@ -1060,7 +913,6 @@ describe("browser runtime coordinator", () => {
   });
 
   it("opens another saved chat offline without moving the runtime between tabs", async () => {
-    FakeBroadcastChannel.channels.clear();
     vi.stubGlobal("navigator", { onLine: false });
     const createHost = vi.fn(() => ({
       request: vi.fn(async (_operation: string, payload: { sessionId: string }) => ({
@@ -1075,7 +927,7 @@ describe("browser runtime coordinator", () => {
       createHost,
       lockManager: new FakeLockManager(),
       channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage: createStorage(),
+      storage: memoryStorage(),
       requestTimeoutMs: 1_000,
     };
     const writer = createBrowserRuntimeCoordinator(options);
@@ -1096,9 +948,6 @@ describe("browser runtime coordinator", () => {
   });
 
   it("streams chunks to the promoted tab before the run ends", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     let finishStream!: () => void;
     const streamRequest = vi.fn(
       async () =>
@@ -1115,22 +964,16 @@ describe("browser runtime coordinator", () => {
           { headers: { "content-type": "text/event-stream" } },
         ),
     );
-    const options = {
-      createHost: () => ({
+    const options = tabOptions(
+      () => ({
         request: vi.fn(),
         streamRequest,
         handleCommand: vi.fn(),
         dispose: vi.fn(),
       }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
+      { requestTimeoutMs: 1_000 },
+    );
+    const { writer, follower } = await openTwoTabs(options);
     const response = await follower.streamRequest("gui", { action: "chat_run" });
     const reader = response.body!.getReader();
 
@@ -1141,13 +984,10 @@ describe("browser runtime coordinator", () => {
     expect(new TextDecoder().decode(secondChunk.value)).toBe("second");
     await expect(reader.read()).resolves.toMatchObject({ done: true });
 
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 
   it("promotes the initiating follower before it starts a chat stream", async () => {
-    FakeBroadcastChannel.channels.clear();
-    const locks = new FakeLockManager();
-    const storage = createStorage();
     const streamRequest = vi.fn(
       async () =>
         new Response(
@@ -1160,37 +1000,27 @@ describe("browser runtime coordinator", () => {
           { headers: { "content-type": "text/event-stream" } },
         ),
     );
-    const options = {
-      createHost: () => ({
+    const options = tabOptions(
+      () => ({
         request: vi.fn(),
         streamRequest,
         handleCommand: vi.fn(),
         dispose: vi.fn(),
       }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 20,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
+      { requestTimeoutMs: 20 },
+    );
+    const { writer, follower } = await openTwoTabs(options);
     const response = await follower.streamRequest("gui", { action: "chat_run" });
     expect(await response.text()).toBe("first");
     await vi.waitFor(() => expect(follower.getRole()).toBe("writer"));
     expect(streamRequest).toHaveBeenCalledTimes(1);
 
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 
   it("does not invalidate followers after a read-only forwarded bootstrap", async () => {
-    FakeBroadcastChannel.channels.clear();
-    FakeBroadcastChannel.messages = [];
-    const locks = new FakeLockManager();
-    const storage = createStorage();
-    const options = {
-      createHost: () => ({
+    const options = tabOptions(
+      () => ({
         request: vi.fn(async () => ({
           sessionId: "session-1",
           sessions: [],
@@ -1201,15 +1031,9 @@ describe("browser runtime coordinator", () => {
         handleCommand: vi.fn(),
         dispose: vi.fn(),
       }),
-      lockManager: locks,
-      channelFactory: (name: string) => new FakeBroadcastChannel(name),
-      storage,
-      requestTimeoutMs: 1_000,
-    };
-    const first = createBrowserRuntimeCoordinator(options);
-    const second = createBrowserRuntimeCoordinator(options);
-    await Promise.all([first.ready(), second.ready()]);
-    const follower = first.getRole() === "follower" ? first : second;
+      { requestTimeoutMs: 1_000 },
+    );
+    const { writer, follower } = await openTwoTabs(options);
     FakeBroadcastChannel.messages = [];
 
     await follower.request("gui", { action: "bootstrap" });
@@ -1219,6 +1043,6 @@ describe("browser runtime coordinator", () => {
     expect(
       FakeBroadcastChannel.messages.filter((message: any) => message.type === "invalidate"),
     ).toHaveLength(0);
-    await Promise.all([first.dispose(), second.dispose()]);
+    await Promise.all([writer.dispose(), follower.dispose()]);
   });
 });

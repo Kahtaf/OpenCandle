@@ -57,6 +57,11 @@ function stubLseFetch(fetch: typeof globalThis.fetch): void {
   vi.stubGlobal("fetch", vi.fn(withLseUsage(fetch)));
 }
 
+const expectedCandles = candlesFixture.map((row) => ({
+  ...row,
+  ts: new Date(`${row.ts.replace(" ", "T")}Z`).toISOString().replace(".000Z", "Z"),
+}));
+
 describe("LSE provider", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -79,12 +84,7 @@ describe("LSE provider", () => {
     const first = await getLseCandles("AAPL", "1d");
     const second = await getLseCandles("AAPL", "1d");
 
-    expect(first).toEqual(
-      candlesFixture.map((row) => ({
-        ...row,
-        ts: new Date(`${row.ts.replace(" ", "T")}Z`).toISOString().replace(".000Z", "Z"),
-      })),
-    );
+    expect(first).toEqual(expectedCandles);
     expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(acquireSpy).toHaveBeenCalledWith("lse");
@@ -180,12 +180,7 @@ describe("LSE provider", () => {
     const request = getLseCandles("AAPL", "1d");
     await vi.runAllTimersAsync();
 
-    await expect(request).resolves.toEqual(
-      candlesFixture.map((row) => ({
-        ...row,
-        ts: new Date(`${row.ts.replace(" ", "T")}Z`).toISOString().replace(".000Z", "Z"),
-      })),
-    );
+    await expect(request).resolves.toEqual(expectedCandles);
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
@@ -264,12 +259,7 @@ describe("LSE provider", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1);
 
-    await expect(request).resolves.toEqual(
-      candlesFixture.map((row) => ({
-        ...row,
-        ts: new Date(`${row.ts.replace(" ", "T")}Z`).toISOString().replace(".000Z", "Z"),
-      })),
-    );
+    await expect(request).resolves.toEqual(expectedCandles);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

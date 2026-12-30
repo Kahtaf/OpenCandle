@@ -1,6 +1,6 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PortfolioSlots, SlotResolution } from "../../../src/routing/types.js";
+import type { PortfolioSlots } from "../../../src/routing/types.js";
 import type { EvidenceRecord } from "../../../src/runtime/evidence.js";
 import {
   EVIDENCE_GAP_NOTICE_TYPE,
@@ -13,94 +13,14 @@ import type {
 } from "../../../src/runtime/prompt-step.js";
 import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
 import { buildPortfolioWorkflowDefinition } from "../../../src/workflows/portfolio-builder.js";
-
-type Handler = (event: never) => void;
-
-let idCounter = 0;
-function nextId(): string {
-  idCounter += 1;
-  return `peg-e${idCounter}`;
-}
-
-function userTextEntry(text: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: { role: "user", content: [{ type: "text", text }], timestamp: Date.now() },
-  } as SessionEntry;
-}
-
-function assistantTextEntry(text: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "assistant",
-      content: [{ type: "text", text }],
-      api: "anthropic",
-      provider: "anthropic",
-      model: "claude-test",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "stop",
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
-}
-
-function makeResolution(overrides: Partial<PortfolioSlots> = {}): SlotResolution<PortfolioSlots> {
-  const resolved: PortfolioSlots = {
-    budget: 10_000,
-    riskProfile: "balanced",
-    timeHorizon: "1y_plus",
-    assetScope: "diversified_etf_building_blocks",
-    positionCount: 6,
-    maxSinglePositionPct: 20,
-    ...overrides,
-  };
-  return {
-    resolved,
-    sources: {
-      budget: "user",
-      riskProfile: "default",
-      timeHorizon: "default",
-      assetScope: "default",
-      positionCount: "default",
-      maxSinglePositionPct: "default",
-    },
-    defaultsUsed: [
-      "riskProfile",
-      "timeHorizon",
-      "assetScope",
-      "positionCount",
-      "maxSinglePositionPct",
-    ],
-    missingRequired: [],
-  };
-}
-
-interface ToolScript {
-  tool: string;
-  args?: Record<string, unknown>;
-  /** Undefined models an unavailable result (`details: null`). */
-  details?: unknown;
-  isError?: boolean;
-}
-
-interface TurnScript {
-  tools?: ToolScript[];
-  text: string;
-}
+import { portfolioResolution } from "../../support/routing.js";
+import {
+  assistantEntry,
+  assistantTextEntry,
+  sessionEntry,
+  userTextEntry,
+} from "../../support/session-entries.js";
+import { startWorkflow, type ToolScript, type TurnScript } from "../../support/workflow-session.js";
 
 const VALID_TABLE = `| Symbol | Allocation % | Dollar Amount | Current Price | Estimated Shares | Role | Analyst Rationale |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -134,6 +54,11 @@ const QUOTED_CANDIDATES: ToolScript[] = [
   details: { symbol, price },
 }));
 
+const QUOTED_FETCH: TurnScript = {
+  tools: QUOTED_CANDIDATES,
+  text: "Quoted candidates with real prices.",
+};
+
 /** Stage markers taken from the live portfolio workflow prompts. */
 function stageOf(
   prompt: string,
@@ -152,74 +77,7 @@ function startHarness(
   respond: (prompt: string) => TurnScript,
   slots: Partial<PortfolioSlots> = {},
 ) {
-  vi.useFakeTimers();
-  const coord = new SessionCoordinator();
-  const entries: SessionEntry[] = [];
-  const handlers = new Map<string, Handler[]>();
-  const emit = (name: string, event: unknown) => {
-    for (const handler of handlers.get(name) ?? []) handler(event as never);
-  };
-  const sentPrompts: string[] = [];
-  let toolSeq = 0;
-
-  const pi = {
-    on: vi.fn((name: string, handler: Handler) => {
-      handlers.set(name, [...(handlers.get(name) ?? []), handler]);
-    }),
-    sendUserMessage: vi.fn((prompt: string) => {
-      sentPrompts.push(prompt);
-      entries.push(userTextEntry(prompt));
-      const script = respond(prompt);
-      setTimeout(() => {
-        for (const call of script.tools ?? []) {
-          toolSeq += 1;
-          const id = `tc-${toolSeq}`;
-          emit("tool_execution_start", {
-            toolCallId: id,
-            toolName: call.tool,
-            args: call.args ?? {},
-          });
-          emit("tool_execution_end", {
-            toolCallId: id,
-            toolName: call.tool,
-            result: {
-              content: [{ type: "text", text: `${call.tool} result` }],
-              details: call.details === undefined ? null : call.details,
-            },
-            isError: call.isError === true,
-          });
-        }
-        emit("message_update", {
-          assistantMessageEvent: { type: "text_delta", delta: script.text },
-        });
-        entries.push(assistantTextEntry(script.text));
-      }, 10);
-    }),
-    appendEntry: vi.fn(),
-    sendMessage: vi.fn(),
-  };
-
-  const ctx = {
-    isIdle: () => true,
-    hasPendingMessages: () => false,
-    ui: { notify: vi.fn() },
-    sessionManager: { getEntries: () => entries, getBranch: () => entries },
-  };
-
-  coord.executeWorkflow(
-    pi as never,
-    buildPortfolioWorkflowDefinition(makeResolution(slots)),
-    ctx as never,
-  );
-
-  return {
-    coord,
-    pi,
-    sentPrompts,
-    advance: async (ms = 4000) => {
-      await vi.advanceTimersByTimeAsync(ms);
-    },
-  };
+  return startWorkflow(buildPortfolioWorkflowDefinition(portfolioResolution(slots)), respond);
 }
 
 function promptsMatching(prompts: string[], marker: string): string[] {
@@ -236,8 +94,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       text: "| VOO | 18% | $474.96 |\n| VXUS | 18% | $60.50 |\nCorrelations are low and volatility is moderate.",
     }));
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("failed");
@@ -265,10 +122,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     const harness = startHarness((prompt) => {
       switch (stageOf(prompt)) {
         case "fetch":
-          return {
-            tools: QUOTED_CANDIDATES,
-            text: "Candidates: VOO, VXUS, BND, SHY, TIP, BNDX with quoted prices.",
-          };
+          return QUOTED_FETCH;
         case "risk":
           return {
             tools: [
@@ -281,8 +135,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       }
     });
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("completed");
@@ -301,10 +154,7 @@ describe("portfolio workflow absent-evidence guard", () => {
         return { text: "| VOO | 18% | $474.96 | (no tool call)" };
       }
       if (stage === "fetch_repair") {
-        return {
-          tools: QUOTED_CANDIDATES,
-          text: "Quoted candidates with real prices.",
-        };
+        return QUOTED_FETCH;
       }
       if (stage === "risk") {
         return {
@@ -315,8 +165,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       return { text: VALID_TABLE };
     });
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("completed");
@@ -330,10 +179,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     const harness = startHarness((prompt) => {
       switch (stageOf(prompt)) {
         case "fetch":
-          return {
-            tools: QUOTED_CANDIDATES,
-            text: "Quoted candidates with real prices.",
-          };
+          return QUOTED_FETCH;
         case "risk":
           return {
             tools: [
@@ -348,8 +194,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       }
     });
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("completed");
@@ -373,7 +218,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       const harness = startHarness((prompt) => {
         switch (stageOf(prompt)) {
           case "fetch":
-            return { tools: QUOTED_CANDIDATES, text: "Quoted candidates with real prices." };
+            return QUOTED_FETCH;
           case "risk":
             return {
               tools: ["VOO", "VXUS", "BND", "SHY", "TIP"].map(riskCall),
@@ -386,8 +231,7 @@ describe("portfolio workflow absent-evidence guard", () => {
         }
       });
 
-      await harness.advance();
-      await harness.coord.waitForActiveWorkflow();
+      await harness.finish();
 
       expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
       expect(promptsMatching(harness.sentPrompts, "no risk figures for BNDX")).toHaveLength(1);
@@ -401,10 +245,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     const harness = startHarness((prompt) => {
       switch (stageOf(prompt)) {
         case "fetch":
-          return {
-            tools: QUOTED_CANDIDATES,
-            text: "Quoted candidates with real prices.",
-          };
+          return QUOTED_FETCH;
         case "risk":
           // Fabricated risk prose with zero risk/correlation tool evidence.
           return { text: "Volatility is moderate and average correlation is 0.35." };
@@ -415,8 +256,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       }
     });
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("failed");
@@ -437,10 +277,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     const harness = startHarness((prompt) => {
       switch (stageOf(prompt)) {
         case "fetch":
-          return {
-            tools: QUOTED_CANDIDATES,
-            text: "Quoted candidates with real prices.",
-          };
+          return QUOTED_FETCH;
         case "risk":
         case "risk_repair":
           // Provider outage: every risk tool returns `details: null`.
@@ -453,8 +290,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       }
     });
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("completed");
@@ -502,10 +338,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     const harness = startHarness((prompt) => {
       switch (stageOf(prompt)) {
         case "fetch":
-          return {
-            tools: QUOTED_CANDIDATES,
-            text: "Quoted candidates with real prices.",
-          };
+          return QUOTED_FETCH;
         case "risk":
         case "risk_repair":
           return {
@@ -517,8 +350,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       }
     });
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("failed");
@@ -535,8 +367,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       text: "| VOO | 18% | $474.96 |",
     }));
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("failed");
@@ -590,20 +421,21 @@ describe("portfolio workflow absent-evidence guard", () => {
       { assetScope: "stocks_and_crypto", positionCount: 4, maxSinglePositionPct: 30 },
     );
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(0);
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
   });
 
-  it("repairs an ETFs-and-crypto answer that omits the crypto risk disclosure and the tool drawdown (#375)", async () => {
-    const table = `| Symbol | Allocation % | Role |
+  const ETFS_AND_CRYPTO_TABLE = `| Symbol | Allocation % | Role |
 | --- | --- | --- |
 | VOO | 40% | Core |
 | BND | 30% | Ballast |
 | BTC | 30% | Crypto |`;
-    const harness = startHarness(
+
+  /** Funds plus bitcoin, with a 31.4% BTC drawdown in the fetched history. */
+  function startEtfsAndCrypto(bondCheck: ToolScript, draft: string, repaired: string) {
+    return startHarness(
       (prompt) => {
         switch (stageOf(prompt)) {
           case "fetch":
@@ -623,7 +455,7 @@ describe("portfolio workflow absent-evidence guard", () => {
             return {
               tools: [
                 { tool: "analyze_risk", args: { symbol: "VOO" }, details: { volatility: 0.2 } },
-                { tool: "analyze_correlation", args: { symbols: ["VOO", "BND"] }, details: {} },
+                bondCheck,
                 {
                   tool: "get_crypto_history",
                   args: { id: "bitcoin", symbol: "BTC" },
@@ -642,20 +474,23 @@ describe("portfolio workflow absent-evidence guard", () => {
               text: "Risk reviewed.",
             };
           case "synthesize":
-            return {
-              text: `Bottom line: funds plus bitcoin.\n\n${table}\n\nPortfolio volatility: ~12%.`,
-            };
+            return { text: draft };
           default:
-            return {
-              text: `Bottom line: funds plus bitcoin.\nCrypto risk: crypto is 30% of this portfolio, and BTC fell 31.4% from its high in the fetched history.\n\n${table}`,
-            };
+            return { text: repaired };
         }
       },
       { assetScope: "etfs_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
     );
+  }
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+  it("repairs an ETFs-and-crypto answer that omits the crypto risk disclosure and the tool drawdown (#375)", async () => {
+    const harness = startEtfsAndCrypto(
+      { tool: "analyze_correlation", args: { symbols: ["VOO", "BND"] }, details: {} },
+      `Bottom line: funds plus bitcoin.\n\n${ETFS_AND_CRYPTO_TABLE}\n\nPortfolio volatility: ~12%.`,
+      `Bottom line: funds plus bitcoin.\nCrypto risk: crypto is 30% of this portfolio, and BTC fell 31.4% from its high in the fetched history.\n\n${ETFS_AND_CRYPTO_TABLE}`,
+    );
+
+    await harness.finish();
 
     const repairs = promptsMatching(harness.sentPrompts, "failed deterministic validation");
     expect(repairs).toHaveLength(1);
@@ -666,58 +501,14 @@ describe("portfolio workflow absent-evidence guard", () => {
   });
 
   it("completes with one crypto risk notice when the repair still omits the disclosure (#375)", async () => {
-    const table = `| Symbol | Allocation % | Role |
-| --- | --- | --- |
-| VOO | 40% | Core |
-| BND | 30% | Ballast |
-| BTC | 30% | Crypto |`;
-    const harness = startHarness(
-      (prompt) => {
-        switch (stageOf(prompt)) {
-          case "fetch":
-            return {
-              tools: [
-                { tool: "get_stock_quote", args: { symbol: "VOO" }, details: { price: 600 } },
-                { tool: "get_stock_quote", args: { symbol: "BND" }, details: { price: 70 } },
-                {
-                  tool: "get_crypto_price",
-                  args: { id: "bitcoin", symbol: "BTC" },
-                  details: { id: "bitcoin", symbol: "btc", price: 48_000 },
-                },
-              ],
-              text: "Quoted candidates with real prices.",
-            };
-          case "risk":
-            return {
-              tools: [
-                { tool: "analyze_risk", args: { symbol: "VOO" }, details: { volatility: 0.2 } },
-                { tool: "analyze_risk", args: { symbol: "BND" }, details: { volatility: 0.06 } },
-                {
-                  tool: "get_crypto_history",
-                  args: { id: "bitcoin", symbol: "BTC" },
-                  details: {
-                    id: "bitcoin",
-                    symbol: "BTC",
-                    bars: [{ date: "2026-12-05", close: 48_000 }],
-                    maxDrawdown: {
-                      percent: 31.4,
-                      peak: { date: "2026-03-01", price: 70_000 },
-                      trough: { date: "2026-08-01", price: 48_000 },
-                    },
-                  },
-                },
-              ],
-              text: "Risk reviewed.",
-            };
-          default:
-            return { text: `Bottom line: funds plus bitcoin.\n\n${table}` };
-        }
-      },
-      { assetScope: "etfs_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
+    const undisclosed = `Bottom line: funds plus bitcoin.\n\n${ETFS_AND_CRYPTO_TABLE}`;
+    const harness = startEtfsAndCrypto(
+      { tool: "analyze_risk", args: { symbol: "BND" }, details: { volatility: 0.06 } },
+      undisclosed,
+      undisclosed,
     );
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(1);
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
@@ -746,19 +537,21 @@ describe("portfolio workflow absent-evidence guard", () => {
 | MSFT | 40% | $8,000 | $452.10 | 17 | Core |
 | SOL | 20% | $4,000 | ${solPrice} | ${solUnits} | Crypto |`;
 
+    const FETCH_WITHOUT_SOL: TurnScript = {
+      tools: [
+        { tool: "get_stock_quote", args: { symbol: "NVDA" }, details: { price: 181.2 } },
+        { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { price: 452.1 } },
+        { tool: "get_crypto_price", args: { id: "solana" } },
+      ],
+      text: "NVDA and MSFT quoted; the SOL price was unavailable.",
+    };
+
     function startCoinGeckoOutage(synthesisRepair: string) {
       return startHarness(
         (prompt) => {
           switch (stageOf(prompt)) {
             case "fetch":
-              return {
-                tools: [
-                  { tool: "get_stock_quote", args: { symbol: "NVDA" }, details: { price: 181.2 } },
-                  { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { price: 452.1 } },
-                  { tool: "get_crypto_price", args: { id: "solana" } },
-                ],
-                text: "NVDA and MSFT quoted; the SOL price was unavailable.",
-              };
+              return FETCH_WITHOUT_SOL;
             case "risk":
               return {
                 tools: [
@@ -781,8 +574,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     it("sends the unsourced crypto price back for repair and accepts a disclosed gap", async () => {
       const harness = startCoinGeckoOutage(tableWithSolPrice("unavailable", "n/a"));
 
-      await harness.advance();
-      await harness.coord.waitForActiveWorkflow();
+      await harness.finish();
 
       const [repairPrompt] = promptsMatching(
         harness.sentPrompts,
@@ -797,14 +589,7 @@ describe("portfolio workflow absent-evidence guard", () => {
         (prompt) => {
           switch (stageOf(prompt)) {
             case "fetch":
-              return {
-                tools: [
-                  { tool: "get_stock_quote", args: { symbol: "NVDA" }, details: { price: 181.2 } },
-                  { tool: "get_stock_quote", args: { symbol: "MSFT" }, details: { price: 452.1 } },
-                  { tool: "get_crypto_price", args: { id: "solana" } },
-                ],
-                text: "NVDA and MSFT quoted; the SOL price was unavailable.",
-              };
+              return FETCH_WITHOUT_SOL;
             case "risk":
             case "risk_repair":
               return {
@@ -824,8 +609,7 @@ describe("portfolio workflow absent-evidence guard", () => {
         { assetScope: "stocks_and_crypto", positionCount: 3, maxSinglePositionPct: 40 },
       );
 
-      await harness.advance();
-      await harness.coord.waitForActiveWorkflow();
+      await harness.finish();
 
       expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
       expect(harness.pi.appendEntry).toHaveBeenCalledWith("opencandle-workflow-event", {
@@ -853,8 +637,7 @@ describe("portfolio workflow absent-evidence guard", () => {
     it("fails the run when the repair still shows the unsourced price", async () => {
       const harness = startCoinGeckoOutage(tableWithSolPrice("$180.00", "22.2"));
 
-      await harness.advance();
-      await harness.coord.waitForActiveWorkflow();
+      await harness.finish();
 
       expect(promptsMatching(harness.sentPrompts, "failed deterministic validation")).toHaveLength(
         1,
@@ -866,8 +649,7 @@ describe("portfolio workflow absent-evidence guard", () => {
   it("preserves initial-attempt evidence across a repair when only session entries are available", async () => {
     const harness = startSessionEntryHarness();
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("completed");
@@ -906,8 +688,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       }
     });
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("completed");
@@ -922,8 +703,7 @@ describe("portfolio workflow absent-evidence guard", () => {
       text: "| VOO | 18% | $474.96 |\nPrices are current and correlations are low.",
     }));
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     const run = harness.coord.getRunner().getActiveRun();
     expect(run?.status).toBe("failed");
@@ -1013,8 +793,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
       { positionCount: 4, maxSinglePositionPct: 40 },
     );
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
     const repairs = promptsMatching(harness.sentPrompts, "failed deterministic validation");
@@ -1035,8 +814,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
       { positionCount: 4, maxSinglePositionPct: 40 },
     );
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
     expect(harness.pi.sendMessage).toHaveBeenCalledWith(
@@ -1071,8 +849,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
       { positionCount: 4, maxSinglePositionPct: 40 },
     );
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("failed");
     expect(harness.pi.sendMessage).not.toHaveBeenCalledWith(
@@ -1091,8 +868,7 @@ describe("portfolio workflow with a requested stock/bond split (#374)", () => {
       { positionCount: 2, maxSinglePositionPct: 50 },
     );
 
-    await harness.advance();
-    await harness.coord.waitForActiveWorkflow();
+    await harness.finish();
 
     expect(harness.coord.getRunner().getActiveRun()?.status).toBe("completed");
     expect(harness.pi.sendMessage).toHaveBeenCalledWith(
@@ -1183,26 +959,14 @@ function twoToolEvidenceValidator(): PromptOutputValidation {
 }
 
 function assistantToolCallEntry(toolCallId: string, toolName: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role: "assistant",
-      content: [{ type: "toolCall", id: toolCallId, name: toolName, arguments: {} }],
-      stopReason: "toolUse",
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
+  return assistantEntry(
+    [{ type: "toolCall", id: toolCallId, name: toolName, arguments: {} }],
+    "toolUse",
+  );
 }
 
 function toolResultEntry(toolCallId: string, toolName: string): SessionEntry {
-  return {
-    type: "message",
-    id: nextId(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
+  return sessionEntry("message", {
     message: {
       role: "toolResult",
       toolCallId,
@@ -1212,7 +976,7 @@ function toolResultEntry(toolCallId: string, toolName: string): SessionEntry {
       isError: false,
       timestamp: Date.now(),
     },
-  } as SessionEntry;
+  });
 }
 
 /**
@@ -1275,8 +1039,9 @@ function startSessionEntryHarness() {
   return {
     coord,
     sentPrompts,
-    advance: async (ms = 2000) => {
-      await vi.advanceTimersByTimeAsync(ms);
+    finish: async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+      await coord.waitForActiveWorkflow();
     },
   };
 }

@@ -9,6 +9,7 @@ import type {
   RouterInputContext,
   RouterLlmClient,
 } from "../../../src/routing/router-types.js";
+import { routerReply } from "../../support/routing.js";
 
 // User contract (#248): a cost basis the router returns reaches the answer only
 // when the router cites the user's own words for it, and those words state that
@@ -23,20 +24,8 @@ const BASE_INPUT: RouterInputContext = {
 };
 
 function outputFor(entities: Record<string, unknown>, workflow?: string): RouterLlmClient {
-  const body = JSON.stringify({
-    routeKind: workflow ? "workflow_dispatch" : "agent_task",
-    ...(workflow ? { workflow } : {}),
-    entities,
-    slots: {},
-    preference_updates: [],
-    missing_required: [],
-    reasoning: "test",
-  });
-  return {
-    async complete() {
-      return body;
-    },
-  };
+  const dispatch = workflow ? { routeKind: "workflow_dispatch", workflow } : {};
+  return routerReply({ ...dispatch, entities });
 }
 
 type Turns = RouterInputContext["priorTurns"];

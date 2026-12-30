@@ -1,41 +1,11 @@
 // @vitest-environment jsdom
 
-import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
-import { ChatPanel } from "../../../gui/web/src/features/chat/ChatPanel.jsx";
-import { ToolDrawerProvider } from "../../../gui/web/src/features/chat/tool-drawer-context.jsx";
+import { act } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { renderChatPanel } from "../../support/chat-panel.js";
+import { useChatPage } from "../../support/dom.js";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({}), { headers: { "content-type": "application/json" } }),
-      ),
-  );
-  // jsdom has no layout; the transcript scroller needs this before mounting.
-  Element.prototype.scrollIntoView = vi.fn();
-  localStorage.clear();
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+useChatPage();
 
 function stoppedEvents(prompt?: string) {
   return [
@@ -49,36 +19,6 @@ function stoppedEvents(prompt?: string) {
       seq: 1,
     },
   ];
-}
-
-function renderChatPanel(props: Record<string, unknown>) {
-  act(() => {
-    root.render(
-      React.createElement(
-        TooltipProvider,
-        null,
-        React.createElement(
-          ToolDrawerProvider,
-          null,
-          React.createElement(ChatPanel, {
-            events: [],
-            liveEvents: [],
-            askUserPrompts: [],
-            modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-            role: "writer",
-            runState: "ready",
-            catalog: { tools: [], workflows: [], providers: [] },
-            send: vi.fn(),
-            startChatRun: vi.fn(),
-            setToast: vi.fn(),
-            onOpenCommandPalette: vi.fn(),
-            sessionId: "s1",
-            ...props,
-          }),
-        ),
-      ),
-    );
-  });
 }
 
 function clickRetry() {

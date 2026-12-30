@@ -25,6 +25,21 @@ const compareOutput: RouterOutput = {
   reasoning: "compare ETFs",
 };
 
+/** The plan for a general finance question about `symbols`, as the router classified it. */
+function plan(text: string, symbols: string[], overrides: Partial<RouterOutput> = {}) {
+  return buildPlanningEnvelope(
+    { ...input, text },
+    {
+      ...compareOutput,
+      routeKind: "agent_task",
+      workflow: "general_finance_qa",
+      entities: { symbols },
+      tool_bundles: [],
+      ...overrides,
+    },
+  );
+}
+
 // Mirrors the router's minimalFallback output after persistent model validation failure.
 function minimalFallbackOutput(symbols: string[]): RouterOutput {
   return {
@@ -97,19 +112,7 @@ describe("planning layer", () => {
   });
 
   it("runs the selected ticker-disambiguation migration slice in replacement-active mode", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Is ARMH still the right ticker for Arm?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["ARMH"] },
-        tool_bundles: ["core_market"],
-      },
-    );
+    const planning = plan("Is ARMH still the right ticker for Arm?", ["ARMH"]);
 
     expect(planning.taskFamily).toBe("ticker_disambiguation");
     expect(planning.policyCardId).toBe("ticker_disambiguation");
@@ -119,18 +122,9 @@ describe("planning layer", () => {
   });
 
   it("keeps unknown ticker earnings-risk prompts out of options strategy routing", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "I hold 300 shares of ZZZZ and earnings are tonight. Should I trim, hedge, or hold through it?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["ZZZZ"] },
-        tool_bundles: ["core_market", "options"],
-      },
+    const planning = plan(
+      "I hold 300 shares of ZZZZ and earnings are tonight. Should I trim, hedge, or hold through it?",
+      ["ZZZZ"],
     );
 
     expect(planning.taskFamily).toBe("ticker_disambiguation");
@@ -140,37 +134,16 @@ describe("planning layer", () => {
   });
 
   it("runs the current-event migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Why did Boeing move today? I want the actual catalyst.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["BA"] },
-        tool_bundles: ["core_market"],
-      },
-    );
+    const planning = plan("Why did Boeing move today? I want the actual catalyst.", ["BA"]);
 
     expect(planning.taskFamily).toBe("current_event_explanation");
     expect(planning.behaviorMode).toBe("replacement_active");
   });
 
   it("routes add-to-existing-holdings decisions to portfolio review instead of current event", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "I'm thinking about buying NVDA because of AI. I already own AAPL and TSLA. My goal is 5+ year growth. Does adding NVDA make sense right now?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["NVDA", "AAPL", "TSLA"] },
-        tool_bundles: ["core_market", "macro", "sentiment"],
-      },
+    const planning = plan(
+      "I'm thinking about buying NVDA because of AI. I already own AAPL and TSLA. My goal is 5+ year growth. Does adding NVDA make sense right now?",
+      ["NVDA", "AAPL", "TSLA"],
     );
 
     expect(planning.taskFamily).toBe("portfolio_review");
@@ -178,18 +151,9 @@ describe("planning layer", () => {
   });
 
   it("routes crash-protection questions about an existing portfolio to portfolio review", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "I've got about $50,000 invested, mostly in SPY and a little MSFT. I'm 40 and planning for retirement in 25 years. I'm worried about a big market crash. Does this portfolio look too risky and what's a simple way to protect myself without missing growth?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["SPY", "MSFT"] },
-        tool_bundles: ["core_market"],
-      },
+    const planning = plan(
+      "I've got about $50,000 invested, mostly in SPY and a little MSFT. I'm 40 and planning for retirement in 25 years. I'm worried about a big market crash. Does this portfolio look too risky and what's a simple way to protect myself without missing growth?",
+      ["SPY", "MSFT"],
     );
 
     expect(planning.taskFamily).toBe("portfolio_review");
@@ -197,20 +161,9 @@ describe("planning layer", () => {
   });
 
   it("selects valuation-metric education policy for valuation concept prompts", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Explain how to use P/E ratios without over relying on them.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: [],
-        diagnostics: [{ code: "conceptual_education_no_tools", message: "no tools needed" }],
-      },
-    );
+    const planning = plan("Explain how to use P/E ratios without over relying on them.", [], {
+      diagnostics: [{ code: "conceptual_education_no_tools", message: "no tools needed" }],
+    });
 
     expect(planning.taskFamily).toBe("concept_explainer");
     expect(planning.policyCardId).toBe("concept_valuation_metric_education");
@@ -220,19 +173,7 @@ describe("planning layer", () => {
   });
 
   it("selects options education policy for no-symbol options concept prompts", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Explain covered calls and assignment risk for a beginner.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: [],
-      },
-    );
+    const planning = plan("Explain covered calls and assignment risk for a beginner.", []);
 
     expect(planning.taskFamily).toBe("concept_explainer");
     expect(planning.policyCardId).toBe("concept_options_education");
@@ -244,19 +185,7 @@ describe("planning layer", () => {
   });
 
   it("selects inflation education policy without converting cash education into macro allocation", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "How does inflation affect cash savings and purchasing power?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: [],
-      },
-    );
+    const planning = plan("How does inflation affect cash savings and purchasing power?", []);
 
     expect(planning.taskFamily).toBe("concept_explainer");
     expect(planning.policyCardId).toBe("concept_inflation_cash_education");
@@ -299,18 +228,9 @@ describe("planning layer", () => {
   });
 
   it("runs the sentiment snapshot migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "What’s the retail mood around GME right now across Reddit, X/Twitter, and recent news, and is it diverging from price action?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["GME"] },
-        tool_bundles: ["core_market", "sentiment"],
-      },
+    const planning = plan(
+      "What’s the retail mood around GME right now across Reddit, X/Twitter, and recent news, and is it diverging from price action?",
+      ["GME"],
     );
 
     expect(planning.taskFamily).toBe("sentiment_snapshot");
@@ -322,18 +242,10 @@ describe("planning layer", () => {
   });
 
   it("runs the filing thesis migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Look at COIN's latest 10-Q. Separate SEC filing evidence from news.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "single_asset_analysis",
-        entities: { symbols: ["COIN"] },
-        tool_bundles: ["core_market", "sec"],
-      },
+    const planning = plan(
+      "Look at COIN's latest 10-Q. Separate SEC filing evidence from news.",
+      ["COIN"],
+      { workflow: "single_asset_analysis" },
     );
 
     expect(planning.taskFamily).toBe("filing_thesis_review");
@@ -344,18 +256,9 @@ describe("planning layer", () => {
   });
 
   it("runs the retail finance migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Where should I keep cash I might need in 6-12 months: HYSA, money-market fund, T-bills, CDs, or a bond ETF?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: [],
-      },
+    const planning = plan(
+      "Where should I keep cash I might need in 6-12 months: HYSA, money-market fund, T-bills, CDs, or a bond ETF?",
+      [],
     );
 
     expect(planning.taskFamily).toBe("retail_finance_tradeoff");
@@ -374,18 +277,10 @@ describe("planning layer", () => {
   });
 
   it("runs the single-asset decision migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Analyze NVDA and tell me whether to buy, wait, or avoid. Include the key risks and entry strategy.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "single_asset_analysis",
-        entities: { symbols: ["NVDA"] },
-        tool_bundles: ["core_market"],
-      },
+    const planning = plan(
+      "Analyze NVDA and tell me whether to buy, wait, or avoid. Include the key risks and entry strategy.",
+      ["NVDA"],
+      { workflow: "single_asset_analysis" },
     );
 
     expect(planning.taskFamily).toBe("single_asset_decision");
@@ -397,18 +292,9 @@ describe("planning layer", () => {
   });
 
   it("routes owned-share covered-call prompts to the options strategy slice", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "I own 200 shares of Microsoft (MSFT) and it's been flat. How does selling covered calls work, and is it a good idea?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["MSFT"] },
-        tool_bundles: ["core_market", "options"],
-      },
+    const planning = plan(
+      "I own 200 shares of Microsoft (MSFT) and it's been flat. How does selling covered calls work, and is it a good idea?",
+      ["MSFT"],
     );
 
     expect(planning.taskFamily).toBe("options_strategy");
@@ -424,18 +310,9 @@ describe("planning layer", () => {
   });
 
   it("keeps covered-call prompts in options strategy even when earnings timing is mentioned", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "NVDA earnings are today. If I have DRAM at a $51 cost basis, what is the best covered call to sell right now?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["NVDA", "DRAM"] },
-        tool_bundles: ["core_market", "options"],
-      },
+    const planning = plan(
+      "NVDA earnings are today. If I have DRAM at a $51 cost basis, what is the best covered call to sell right now?",
+      ["NVDA", "DRAM"],
     );
 
     expect(planning.taskFamily).toBe("options_strategy");
@@ -443,32 +320,8 @@ describe("planning layer", () => {
   });
 
   it("keeps explicit options hedge prompts in options strategy when the hedge object is named", () => {
-    const portfolioOptions = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "How should I hedge my portfolio with options?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "options"],
-      },
-    );
-    const stockPuts = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Should I use puts to hedge my NVDA position?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["NVDA"] },
-        tool_bundles: ["core_market", "options"],
-      },
-    );
+    const portfolioOptions = plan("How should I hedge my portfolio with options?", []);
+    const stockPuts = plan("Should I use puts to hedge my NVDA position?", ["NVDA"]);
 
     expect(portfolioOptions.taskFamily).toBe("options_strategy");
     expect(stockPuts.taskFamily).toBe("options_strategy");
@@ -556,56 +409,26 @@ describe("planning layer", () => {
   });
 
   it("does not route generic macro hedge prompts to options strategy", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "For the next 6 months, should I use BTC or GLD as a macro hedge?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["BTC", "GLD"] },
-        tool_bundles: ["core_market", "macro"],
-      },
-    );
+    const planning = plan("For the next 6 months, should I use BTC or GLD as a macro hedge?", [
+      "BTC",
+      "GLD",
+    ]);
 
     expect(planning.taskFamily).toBe("macro_allocation_review");
     expect(planning.policyCardId).toBe("macro_allocation_review");
   });
 
   it("routes generic portfolio hedge prompts to portfolio review", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "How should I hedge my portfolio without giving up all the upside?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "macro"],
-      },
-    );
+    const planning = plan("How should I hedge my portfolio without giving up all the upside?", []);
 
     expect(planning.taskFamily).toBe("portfolio_review");
     expect(planning.policyCardId).toBe("portfolio_rebalance_review");
   });
 
   it("runs the macro allocation migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Use current inflation, Fed funds, and market sentiment data to explain what matters most for a balanced U.S. portfolio right now.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "macro", "sentiment"],
-      },
+    const planning = plan(
+      "Use current inflation, Fed funds, and market sentiment data to explain what matters most for a balanced U.S. portfolio right now.",
+      [],
     );
 
     expect(planning.taskFamily).toBe("macro_allocation_review");
@@ -648,18 +471,9 @@ describe("planning layer", () => {
   });
 
   it("runs the portfolio review migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Critically evaluate a 60/40 portfolio for the next year. Do not build a new portfolio; just review the existing allocation.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "macro", "sentiment", "sec", "clarification"],
-      },
+    const planning = plan(
+      "Critically evaluate a 60/40 portfolio for the next year. Do not build a new portfolio; just review the existing allocation.",
+      [],
     );
 
     expect(planning.taskFamily).toBe("portfolio_review");
@@ -672,20 +486,10 @@ describe("planning layer", () => {
   });
 
   it("selects portfolio rebalance review policy for existing allocation rebalance prompts", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text:
-          "I have a portfolio that is 55% S&P 500 index, 25% QQQ, 10% bonds, and 10% cash. " +
-          "How should I rebalance to reduce concentration and set target bands?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "macro"],
-      },
+    const planning = plan(
+      "I have a portfolio that is 55% S&P 500 index, 25% QQQ, 10% bonds, and 10% cash. " +
+        "How should I rebalance to reduce concentration and set target bands?",
+      [],
     );
 
     expect(planning.taskFamily).toBe("portfolio_review");
@@ -699,20 +503,10 @@ describe("planning layer", () => {
   });
 
   it("keeps portfolio rebalance ahead of incidental right-now wording", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text:
-          "My portfolio is heavy on tech right now, about 45% tech, 25% S&P 500 ETFs, and 30% bonds. " +
-          "Should I rebalance it?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "macro"],
-      },
+    const planning = plan(
+      "My portfolio is heavy on tech right now, about 45% tech, 25% S&P 500 ETFs, and 30% bonds. " +
+        "Should I rebalance it?",
+      [],
     );
 
     expect(planning.taskFamily).toBe("portfolio_review");
@@ -720,20 +514,10 @@ describe("planning layer", () => {
   });
 
   it("selects portfolio rebalance review for saved portfolio rate-exposure prompts", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text:
-          "Does my current portfolio look too exposed if rates stay high for another year, " +
-          "and what would you change first?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["core_market", "macro"],
-      },
+    const planning = plan(
+      "Does my current portfolio look too exposed if rates stay high for another year, " +
+        "and what would you change first?",
+      [],
     );
 
     expect(planning.taskFamily).toBe("portfolio_review");
@@ -742,39 +526,17 @@ describe("planning layer", () => {
   });
 
   it("keeps broad bond-rate mechanics in macro review instead of portfolio rebalance", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "How would falling rates change bond prices over the next year?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: [] },
-        tool_bundles: ["macro"],
-      },
-    );
+    const planning = plan("How would falling rates change bond prices over the next year?", []);
 
     expect(planning.taskFamily).toBe("macro_allocation_review");
     expect(planning.policyCardId).toBe("macro_allocation_review");
   });
 
   it("selects portfolio rebalance review for existing allocation growth-adjustment prompts", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text:
-          "I have $50,000 in my Roth IRA. Currently, it's 70% VOO and 30% BND. " +
-          "I'm 35 and want to be a bit more aggressive. What are good ways to adjust this for higher growth without going crazy on risk?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "general_finance_qa",
-        entities: { symbols: ["VOO", "BND"] },
-        tool_bundles: ["core_market", "macro"],
-      },
+    const planning = plan(
+      "I have $50,000 in my Roth IRA. Currently, it's 70% VOO and 30% BND. " +
+        "I'm 35 and want to be a bit more aggressive. What are good ways to adjust this for higher growth without going crazy on risk?",
+      ["VOO", "BND"],
     );
 
     expect(planning.taskFamily).toBe("portfolio_review");
@@ -783,20 +545,14 @@ describe("planning layer", () => {
   });
 
   it("reviews existing retirement target-date fund allocations before proposing replacements", () => {
-    const planning = buildPlanningEnvelope(
+    const planning = plan(
+      "I'm 40 and have about $150,000 in my 401k, mostly in a target-date fund. " +
+        "I'm worried about inflation eating away at it. Should I look at other options to diversify or boost returns without taking crazy risks?",
+      [],
       {
-        ...input,
-        text:
-          "I'm 40 and have about $150,000 in my 401k, mostly in a target-date fund. " +
-          "I'm worried about inflation eating away at it. Should I look at other options to diversify or boost returns without taking crazy risks?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        route: "portfolio",
         workflow: "portfolio_builder",
         entities: { budget: 150000, riskProfile: "balanced", symbols: [] },
-        tool_bundles: ["core_market", "macro"],
+        route: "portfolio",
       },
     );
 
@@ -850,18 +606,10 @@ describe("planning layer", () => {
   });
 
   it("runs the backtest review migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Backtest a simple moving average crossover on SPY over 1 year. What was the total return, max drawdown, and is the edge practical after costs?",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "single_asset_analysis",
-        entities: { symbols: ["SPY"] },
-        tool_bundles: ["core_market", "options", "sentiment", "sec", "clarification"],
-      },
+    const planning = plan(
+      "Backtest a simple moving average crossover on SPY over 1 year. What was the total return, max drawdown, and is the edge practical after costs?",
+      ["SPY"],
+      { workflow: "single_asset_analysis" },
     );
 
     expect(planning.taskFamily).toBe("backtest_review");
@@ -874,19 +622,9 @@ describe("planning layer", () => {
   });
 
   it("runs the stateful tracking migration slice in replacement-active mode by default", () => {
-    const planning = buildPlanningEnvelope(
-      {
-        ...input,
-        text: "Add AAPL to my watchlist with a $248 target.",
-      },
-      {
-        ...compareOutput,
-        routeKind: "agent_task",
-        workflow: "watchlist_or_tracking",
-        entities: { symbols: ["AAPL"] },
-        tool_bundles: ["core_market", "clarification"],
-      },
-    );
+    const planning = plan("Add AAPL to my watchlist with a $248 target.", ["AAPL"], {
+      workflow: "watchlist_or_tracking",
+    });
 
     expect(planning.taskFamily).toBe("stateful_tracking_update");
     expect(planning.policyCardId).toBe("stateful_tracking_update");

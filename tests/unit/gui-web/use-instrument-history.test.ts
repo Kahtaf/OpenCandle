@@ -1,28 +1,15 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useInstrumentHistory } from "../../../gui/web/src/hooks/useInstrumentHistory.jsx";
+import { root, usePageRoot } from "../../support/dom.js";
 
 type HookResult = {
   snapshot: unknown;
   loading: boolean;
   error: unknown;
 };
-
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-};
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
 
 function response(body: unknown, init: { ok?: boolean; statusText?: string } = {}) {
   return {
@@ -33,8 +20,6 @@ function response(body: unknown, init: { ok?: boolean; statusText?: string } = {
 }
 
 let latestResult: HookResult | undefined;
-let root: Root | undefined;
-let container: HTMLDivElement | undefined;
 const originalFetch = globalThis.fetch;
 
 function Probe({ symbol, range }: { symbol: string; range: string }) {
@@ -43,31 +28,22 @@ function Probe({ symbol, range }: { symbol: string; range: string }) {
 }
 
 async function renderProbe(symbol: string, range: string) {
-  if (!root) {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  }
-  await act(async () => root?.render(React.createElement(Probe, { symbol, range })));
+  await act(async () => root.render(React.createElement(Probe, { symbol, range })));
 }
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   latestResult = undefined;
-  root = undefined;
-  container = undefined;
 });
 
-afterEach(async () => {
-  if (root) await act(async () => root?.unmount());
-  container?.remove();
+afterEach(() => {
   globalThis.fetch = originalFetch;
-  vi.restoreAllMocks();
 });
+
+usePageRoot();
 
 describe("useInstrumentHistory", () => {
   it("fetches the requested instrument history and exposes pending and resolved state", async () => {
-    const request = deferred<Response>();
+    const request = Promise.withResolvers<Response>();
     const body = { symbol: "AAPL", range: "1D", bars: [] };
     globalThis.fetch = vi.fn().mockReturnValue(request.promise);
 
@@ -83,8 +59,8 @@ describe("useInstrumentHistory", () => {
   });
 
   it("clears same-symbol history while a new range loads", async () => {
-    const oneDay = deferred<Response>();
-    const oneYear = deferred<Response>();
+    const oneDay = Promise.withResolvers<Response>();
+    const oneYear = Promise.withResolvers<Response>();
     globalThis.fetch = vi
       .fn()
       .mockReturnValueOnce(oneDay.promise)
@@ -124,8 +100,8 @@ describe("useInstrumentHistory", () => {
   });
 
   it("discards a superseded response that resolves out of order", async () => {
-    const slowOneDay = deferred<Response>();
-    const fastOneYear = deferred<Response>();
+    const slowOneDay = Promise.withResolvers<Response>();
+    const fastOneYear = Promise.withResolvers<Response>();
     globalThis.fetch = vi
       .fn()
       .mockReturnValueOnce(slowOneDay.promise)

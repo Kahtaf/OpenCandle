@@ -6,7 +6,11 @@ import {
   redactToolExecute,
   redactToolResult,
 } from "../../../src/infra/secret-redaction.js";
-import { leaksKey, thrownSecretForms } from "../../helpers/thrown-secret-forms.js";
+import {
+  leaksKey,
+  reachableStrings,
+  thrownSecretForms,
+} from "../../helpers/thrown-secret-forms.js";
 
 // Fake key only.
 const KEY = "TESTKEY1234567890ABCD";
@@ -68,21 +72,6 @@ describe("redactSecretValues (tool output data)", () => {
 });
 
 describe("redactToolResult (tool output objects)", () => {
-  // Every string reachable from a value, including Error messages and stacks,
-  // Map keys and values, Set members and non-enumerable own properties.
-  function reachableStrings(value: unknown, seen = new Set<unknown>()): string[] {
-    if (typeof value === "string") return [value];
-    if (value === null || typeof value !== "object" || seen.has(value)) return [];
-    seen.add(value);
-    const nested: unknown[] = [];
-    if (value instanceof Map) for (const [k, v] of value) nested.push(k, v);
-    if (value instanceof Set) for (const v of value) nested.push(v);
-    for (const key of Reflect.ownKeys(value)) {
-      nested.push(Object.getOwnPropertyDescriptor(value, key)?.value);
-    }
-    return nested.flatMap((item) => reachableStrings(item, seen));
-  }
-
   const leaks = (value: unknown) => reachableStrings(value).some((text) => text.includes(KEY));
 
   class ProviderReply {

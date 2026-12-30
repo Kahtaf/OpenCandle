@@ -1,18 +1,10 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { AUTOREVIEW_BASE_ARGS } from "../../scripts/review-pr.mjs";
+import { tempDir } from "../support/temp-dir.js";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -20,15 +12,12 @@ function repoPath(path: string): string {
   return resolve(repoRoot, path);
 }
 
-const tempRoots: string[] = [];
-
 function makeFixtureRoots(): { from: string; to: string } {
-  const root = mkdtempSync(join(tmpdir(), "opencandle-agent-bootstrap-"));
+  const root = tempDir("opencandle-agent-bootstrap-");
   const from = join(root, "from");
   const to = join(root, "to");
   mkdirSync(from);
   mkdirSync(to);
-  tempRoots.push(root);
   return { from, to };
 }
 
@@ -42,20 +31,13 @@ function runBootstrap(args: string[], env: NodeJS.ProcessEnv = process.env) {
 
 /** Put a fake `codex` that prints the given version first on PATH. */
 function envWithFakeCodex(version: string): NodeJS.ProcessEnv {
-  const root = mkdtempSync(join(tmpdir(), "opencandle-fake-codex-"));
-  tempRoots.push(root);
+  const root = tempDir("opencandle-fake-codex-");
   const codexPath = join(root, "codex");
   writeFileSync(codexPath, `#!/bin/sh\necho "codex-cli ${version}"\n`, { mode: 0o755 });
   const env = { ...process.env, PATH: `${root}${delimiter}${process.env.PATH ?? ""}` };
   delete env.CODEX_BIN;
   return env;
 }
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
 
 describe("agent developer guardrails", () => {
   it("keeps AGENTS.md below the project-doc injection budget headroom", () => {

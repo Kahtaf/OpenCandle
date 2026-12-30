@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PanelContent } from "../../../gui/web/src/features/market-state/MarketStatePage.jsx";
 import { ReportScheduleForm } from "../../../gui/web/src/features/market-state/report-schedule-form.jsx";
 import { AutomationSection } from "../../../gui/web/src/features/settings/sections/AutomationSection.jsx";
 import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
+import { container, root, usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
 
 type Invocation = { toolName: string; args: Record<string, unknown> };
 
@@ -39,22 +40,9 @@ const SAVED_TEMPLATE = {
   enabled: true,
 };
 
+usePageRoot();
+
 describe("ReportScheduleForm", () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    vi.restoreAllMocks();
-  });
-
   it("dispatches the daily report configure action with the chosen local time", async () => {
     const calls: Invocation[] = [];
     const onSaved = vi.fn();
@@ -109,15 +97,10 @@ describe("ReportScheduleForm", () => {
     expect(panelHtml).toContain('data-slot="report-schedule-form"');
 
     const invocations: Invocation[] = [];
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportProvider,
-          { transport: stubTransport(invocations) },
-          React.createElement(AutomationSection, { role: "writer" }),
-        ),
-      );
-    });
+    await renderWithTransport(
+      stubTransport(invocations),
+      React.createElement(AutomationSection, { role: "writer" }),
+    );
 
     expect(container.querySelector('[data-slot="report-schedule-form"]')).not.toBeNull();
 
@@ -168,31 +151,11 @@ describe("ReportScheduleForm", () => {
 });
 
 describe("AutomationSection", () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    vi.restoreAllMocks();
-  });
-
   async function renderSection(transport: Record<string, unknown>, props = {}) {
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportProvider,
-          { transport },
-          React.createElement(AutomationSection, { role: "writer", ...props }),
-        ),
-      );
-    });
+    await renderWithTransport(
+      transport,
+      React.createElement(AutomationSection, { role: "writer", ...props }),
+    );
     return container.textContent ?? "";
   }
 

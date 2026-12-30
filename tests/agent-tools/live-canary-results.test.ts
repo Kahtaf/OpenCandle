@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -16,6 +15,7 @@ import {
   writeSummaryFile,
 } from "../e2e/live-canary-results.js";
 import { buildReleaseSmokeCases, resolveCandidateCommit } from "../e2e/provider-release-smoke.js";
+import { tempDir } from "../support/temp-dir.js";
 
 function caseResult(
   name: string,
@@ -143,20 +143,16 @@ describe("live canary results reporter", () => {
   });
 
   it("writes summary JSON with parent directories and redacts credentials", () => {
-    const dir = mkdtempSync(join(tmpdir(), "canary-results-test-"));
-    try {
-      const path = resolveSummaryPath(dir, "run-1");
-      writeSummaryFile(path, { status: "passed" });
-      expect(JSON.parse(readFileSync(path, "utf-8"))).toEqual({ status: "passed" });
+    const dir = tempDir("canary-results-test-");
+    const path = resolveSummaryPath(dir, "run-1");
+    writeSummaryFile(path, { status: "passed" });
+    expect(JSON.parse(readFileSync(path, "utf-8"))).toEqual({ status: "passed" });
 
-      const redacted = redactReason(
-        "https://www.alphavantage.co/query?function=X&apikey=SECRET123&y=2",
-      );
-      expect(redacted).toContain("apikey=[redacted]");
-      expect(redacted).not.toContain("SECRET123");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const redacted = redactReason(
+      "https://www.alphavantage.co/query?function=X&apikey=SECRET123&y=2",
+    );
+    expect(redacted).toContain("apikey=[redacted]");
+    expect(redacted).not.toContain("SECRET123");
   });
 });
 
@@ -194,21 +190,22 @@ describe("provider release smoke verifiers", () => {
     }
   });
 
+  const day1 = Date.parse("2026-09-22T00:00:00.000Z");
+  const day2 = day1 + 86_400_000;
+  const bar = (overrides: Record<string, unknown>) => ({
+    date: "2026-09-22",
+    timestamp: day1,
+    open: 100,
+    high: 105,
+    low: 95,
+    close: 102,
+    volume: 1000,
+    ...overrides,
+  });
+
   it("accepts ordered finite history across date-only, timestamp, and mixed domains", () => {
     expect(verifyHistoryPayload(validHistory).status).toBe("passed");
 
-    const day1 = Date.parse("2026-09-22T00:00:00.000Z");
-    const day2 = day1 + 86_400_000;
-    const bar = (overrides: Record<string, unknown>) => ({
-      date: "2026-09-22",
-      timestamp: day1,
-      open: 100,
-      high: 105,
-      low: 95,
-      close: 102,
-      volume: 1000,
-      ...overrides,
-    });
     const dateOnly = (date: string, overrides: Record<string, unknown> = {}) => {
       const { timestamp: _timestamp, ...rest } = bar({ ...overrides, date });
       return rest;
@@ -226,19 +223,6 @@ describe("provider release smoke verifiers", () => {
   });
 
   it("rejects empty, stale, malformed-date, duplicate-day, unordered, and bad-OHLC history", () => {
-    const day1 = Date.parse("2026-09-22T00:00:00.000Z");
-    const day2 = day1 + 86_400_000;
-    const bar = (overrides: Record<string, unknown>) => ({
-      date: "2026-09-22",
-      timestamp: day1,
-      open: 100,
-      high: 105,
-      low: 95,
-      close: 102,
-      volume: 1000,
-      ...overrides,
-    });
-
     const invalidPayloads: unknown[] = [
       [],
       null,
@@ -282,12 +266,8 @@ describe("provider release smoke commit evidence", () => {
   it("resolves the candidate commit in a git worktree and null outside one", () => {
     expect(resolveCandidateCommit(process.cwd())).toMatch(/^[0-9a-f]{40}$/);
 
-    const dir = mkdtempSync(join(tmpdir(), "canary-no-git-"));
-    try {
-      expect(resolveCandidateCommit(dir)).toBeNull();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    const dir = tempDir("canary-no-git-");
+    expect(resolveCandidateCommit(dir)).toBeNull();
   });
 });
 

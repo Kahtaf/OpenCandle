@@ -9,6 +9,7 @@ import type {
 import { resolveOptionsScreenerSlots } from "../../../src/routing/slot-resolver.js";
 import { optionUnderlying, workflowEntities } from "../../../src/routing/workflow-entities.js";
 import { attachedBlock } from "../../../src/runtime/attached-input.js";
+import { routeText } from "../../support/routing.js";
 
 // #248, the principle: the router decides meaning, the check decides
 // provenance. These tests pin what the check proves (the user's words, a
@@ -17,36 +18,14 @@ import { attachedBlock } from "../../../src/runtime/attached-input.js";
 
 type Turns = RouterInputContext["priorTurns"];
 
-function client(
-  entities: Record<string, unknown>,
-  options: { workflow?: string; slots?: Record<string, unknown> } = {},
-): RouterLlmClient {
-  const body = JSON.stringify({
-    routeKind: options.workflow ? "workflow_dispatch" : "agent_task",
-    ...(options.workflow ? { workflow: options.workflow } : {}),
-    entities,
-    slots: options.slots ?? {},
-    preference_updates: [],
-    missing_required: [],
-    reasoning: "test",
-  });
-  return {
-    async complete() {
-      return body;
-    },
-  };
-}
-
 function routeWith(
   text: string,
   entities: Record<string, unknown>,
   context: Partial<RouterInputContext> = {},
-  options: { workflow?: string; slots?: Record<string, unknown> } = {},
+  { workflow, slots }: { workflow?: string; slots?: Record<string, unknown> } = {},
 ) {
-  return route(
-    { text, priorTurns: [], profileSnapshot: {}, recentWorkflowRuns: [], ...context },
-    client(entities, options),
-  );
+  const dispatch = workflow ? { routeKind: "workflow_dispatch", workflow } : {};
+  return routeText(text, { ...dispatch, entities, ...(slots ? { slots } : {}) }, context);
 }
 
 const current = (span: string) => ({ turn: 0, span, kind: "per_share" });

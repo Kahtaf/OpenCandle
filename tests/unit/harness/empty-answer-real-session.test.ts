@@ -1,89 +1,42 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it, vi } from "vitest";
+import { readFileSync, statSync } from "node:fs";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it } from "vitest";
 import { runOpenCandleSession } from "../../harness/opencandle-runner.js";
-import { installDeterministicFetchGuard } from "../../helpers/deterministic-fetch-guard.js";
-import {
-  type ModelScript,
-  startDeterministicModelServer,
-} from "../../helpers/deterministic-model-server.js";
+import type { ModelScript } from "../../helpers/deterministic-model-server.js";
+import { SCRIPTED_MODEL, startScriptedModel, withRouter } from "../../helpers/scripted-session.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 // Long enough to outlast the settle grace below, so a run that stops waiting at
 // the first idle moment still fails the backoff case.
 const RETRY_BASE_DELAY_MS = 200;
 
-async function runSession(script: ModelScript, settleGraceMs = 20, timeoutMs = 20_000) {
-  const home = mkdtempSync(join(tmpdir(), "oc-empty-answer-"));
-  vi.stubEnv("OPENCANDLE_HOME", home);
-  const server = await startDeterministicModelServer((request) => {
-    const messages = JSON.stringify(request.messages);
-    if (messages.includes("routing agent"))
-      return {
-        kind: "text",
-        text: JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["clarification"],
-          diagnostics: [],
-          reasoning: "General educational question.",
-        }),
-      };
-    if (messages.includes("Write a 4-8 word title"))
-      return { kind: "text", text: "Investment uncertainty" };
-    return script(request);
-  });
-  const guard = installDeterministicFetchGuard([{ prefix: server.baseUrl, passthrough: true }]);
+const ROUTE = {
+  routeKind: "agent_task",
+  entities: { symbols: [] },
+  slots: {},
+  preference_updates: [],
+  missing_required: [],
+  tool_bundles: ["clarification"],
+  diagnostics: [],
+  reasoning: "General educational question.",
+};
 
-  try {
-    const runtime = await ModelRuntime.create({
-      credentials: new InMemoryCredentialStore(),
-      modelsPath: null,
-      allowModelNetwork: false,
-    });
-    runtime.registerProvider("empty-proof", {
-      api: "openai-completions",
-      baseUrl: server.baseUrl,
-      apiKey: "test-only",
-      models: [
-        {
-          id: "test-model",
-          name: "Local transport",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 8192,
-          maxTokens: 1024,
-        },
-      ],
-    });
-    await runtime.refresh({ allowNetwork: false });
-    const manager = SessionManager.inMemory();
-    const result = await runOpenCandleSession({
-      prompt: "Explain investment uncertainty.",
-      cwd: process.cwd(),
-      openCandleHome: home,
-      modelRuntime: runtime,
-      sessionManager: manager,
-      defaultProvider: "empty-proof",
-      defaultModel: "test-model",
-      settleGraceMs,
-      timeoutMs,
-      retryBaseDelayMs: RETRY_BASE_DELAY_MS,
-    });
-    expect(guard.unrecognizedUrls).toEqual([]);
-    return { ...result, entries: manager.getEntries(), requests: server.requests };
-  } finally {
-    guard.restore();
-    await server.stop();
-    vi.unstubAllEnvs();
-    rmSync(home, { recursive: true, force: true });
-  }
+async function runSession(script: ModelScript, settleGraceMs = 20, timeoutMs = 20_000) {
+  const { guard, modelRuntime, server } = await startScriptedModel(withRouter(ROUTE, script));
+  const manager = SessionManager.inMemory();
+  const result = await runOpenCandleSession({
+    prompt: "Explain investment uncertainty.",
+    cwd: process.cwd(),
+    openCandleHome: tempHome(),
+    modelRuntime,
+    sessionManager: manager,
+    ...SCRIPTED_MODEL,
+    settleGraceMs,
+    timeoutMs,
+    retryBaseDelayMs: RETRY_BASE_DELAY_MS,
+  });
+  expect(guard.unrecognizedUrls).toEqual([]);
+  return { ...result, entries: manager.getEntries(), requests: server.requests };
 }
 
 const clarification = {

@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
@@ -58,17 +55,8 @@ vi.mock("../../../src/config.js", () => ({
 
 // Mock the sentiment singleton to use :memory:
 vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/sentiment/index.js")>();
-  const { SentimentStore } = await import("../../../src/sentiment/store.js");
-  const { SentimentPipeline } = await import("../../../src/sentiment/pipeline.js");
-  const { SENTIMENT_CONFIG } = await import("../../helpers/sentiment-config.js");
-  const memStore = new SentimentStore(":memory:");
-  const pipeline = new SentimentPipeline(memStore, SENTIMENT_CONFIG);
-  return {
-    ...actual,
-    getSentimentPipeline: () => pipeline,
-    getSentimentStore: () => memStore,
-  };
+  const { inMemorySentiment } = await import("../../support/sentiment-store.js");
+  return { ...(await importOriginal<object>()), ...inMemorySentiment() };
 });
 
 import { getConfig } from "../../../src/config.js";
@@ -82,6 +70,7 @@ import {
   sentimentSummaryTool,
 } from "../../../src/tools/sentiment/sentiment-summary.js";
 import { SENTIMENT_CONFIG } from "../../helpers/sentiment-config.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 const mockedGetPostComments = vi.mocked(getPostComments);
 const mockedWrapProvider = vi.mocked(wrapProvider);
@@ -372,29 +361,18 @@ describe("get_sentiment_summary tool", () => {
   });
 
   it("honors saved external-tool skip preferences before fetching aggregate sources", async () => {
-    const home = mkdtempSync(join(tmpdir(), "opencandle-summary-skip-"));
+    const home = tempDir("opencandle-summary-skip-");
     vi.stubEnv("OPENCANDLE_HOME", home);
     const skippedTwitter = markProviderNeverAsk(getDefaultOnboardingState(), "twitter");
     saveOnboardingState(markProviderNeverAsk(skippedTwitter, "reddit"));
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: {
-        query: "AAPL",
-        results: [
-          {
-            title: "AAPL bullish",
-            url: "https://example.com/aapl",
-            snippet: "AAPL sentiment is bullish after demand improved.",
-            source: "example.com",
-            published: null,
-            category: "news",
-          },
-        ],
-        resultCount: 1,
-        fetchedAt: "2026-05-21T12:00:00Z",
-        provider: "exa",
-      },
-    } as any);
+    mockedSearchWeb.mockResolvedValue(
+      webEnvelope(
+        "AAPL",
+        "2026-05-21T12:00:00Z",
+        "https://example.com/aapl",
+        "AAPL sentiment is bullish after demand improved.",
+      ),
+    );
 
     const result = await sentimentSummaryTool.execute("call-skip", { query: "AAPL" });
     const text = result.content[0].text;
@@ -403,8 +381,6 @@ describe("get_sentiment_summary tool", () => {
     expect(text).toContain("Sentiment summary");
     expect(result.details.insight.caveats.join(" ")).toContain("Twitter");
     expect(result.details.insight.caveats.join(" ")).toContain("Reddit");
-
-    rmSync(home, { recursive: true, force: true });
   });
 
   it("uses source-specific setup prompts when external tools are unavailable", async () => {
@@ -417,25 +393,14 @@ describe("get_sentiment_summary tool", () => {
       }
       return { status: "unavailable", reason: "No Reddit session found" } as any;
     });
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: {
-        query: "AAPL",
-        results: [
-          {
-            title: "AAPL bullish demand",
-            url: "https://example.com/aapl",
-            snippet: "AAPL sentiment is bullish after demand improved.",
-            source: "example.com",
-            published: null,
-            category: "news",
-          },
-        ],
-        resultCount: 1,
-        fetchedAt: "2026-05-21T12:00:00Z",
-        provider: "exa",
-      },
-    } as any);
+    mockedSearchWeb.mockResolvedValue(
+      webEnvelope(
+        "AAPL",
+        "2026-05-21T12:00:00Z",
+        "https://example.com/aapl",
+        "AAPL sentiment is bullish after demand improved.",
+      ),
+    );
     const askUserHandler: AskUserHandler = vi.fn(async (prompt) => ({
       answer: prompt.options?.find((option) => option.includes("Skip")) ?? "Skip X/Twitter once",
       cancelled: false,
@@ -549,25 +514,14 @@ describe("get_sentiment_summary tool", () => {
 
   it("adds price context for ticker-specific sentiment summaries", async () => {
     mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: {
-        query: "XYZ",
-        results: [
-          {
-            title: "XYZ bullish",
-            url: "https://example.com/xyz",
-            snippet: "XYZ stock bullish after strong demand.",
-            source: "example.com",
-            published: null,
-            category: "news",
-          },
-        ],
-        resultCount: 1,
-        fetchedAt: "2026-05-21T12:00:00Z",
-        provider: "exa",
-      },
-    } as any);
+    mockedSearchWeb.mockResolvedValue(
+      webEnvelope(
+        "XYZ",
+        "2026-05-21T12:00:00Z",
+        "https://example.com/xyz",
+        "XYZ stock bullish after strong demand.",
+      ),
+    );
     // The ticker extractor takes XYZ from the query; it serves a US chart that closed lower.
     await quoteFromYahooCharts({ XYZ: nvdaChartFixture });
 
@@ -582,25 +536,14 @@ describe("get_sentiment_summary tool", () => {
 
   it("labels price context in the quote's currency, not dollars", async () => {
     mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: {
-        query: "XYZ",
-        results: [
-          {
-            title: "XYZ bullish",
-            url: "https://example.com/xyz",
-            snippet: "XYZ stock bullish after strong demand.",
-            source: "example.com",
-            published: null,
-            category: "news",
-          },
-        ],
-        resultCount: 1,
-        fetchedAt: "2026-05-21T12:00:00Z",
-        provider: "exa",
-      },
-    } as any);
+    mockedSearchWeb.mockResolvedValue(
+      webEnvelope(
+        "XYZ",
+        "2026-05-21T12:00:00Z",
+        "https://example.com/xyz",
+        "XYZ stock bullish after strong demand.",
+      ),
+    );
     await quoteFromYahooCharts({ "VOD.L": vodChartFixture });
 
     const result = await sentimentSummaryTool.execute("call-price-gbp", { query: "VOD.L" });
@@ -693,25 +636,14 @@ describe("get_sentiment_summary tool", () => {
 
   it("does not add ticker price context for broad topic sentiment summaries", async () => {
     mockedWrapProvider.mockResolvedValue({ status: "unavailable", reason: "disabled" } as any);
-    mockedSearchWeb.mockResolvedValue({
-      status: "ok",
-      data: {
-        query: "semiconductor sector sentiment",
-        results: [
-          {
-            title: "Semiconductor demand improves",
-            url: "https://example.com/semis",
-            snippet: "Semiconductor sector sentiment is improving after stronger orders.",
-            source: "example.com",
-            published: null,
-            category: "news",
-          },
-        ],
-        resultCount: 1,
-        fetchedAt: "2026-05-21T12:00:00Z",
-        provider: "exa",
-      },
-    } as any);
+    mockedSearchWeb.mockResolvedValue(
+      webEnvelope(
+        "semiconductor sector sentiment",
+        "2026-05-21T12:00:00Z",
+        "https://example.com/semis",
+        "Semiconductor sector sentiment is improving after stronger orders.",
+      ),
+    );
 
     const result = await sentimentSummaryTool.execute("call-topic", {
       query: "semiconductor sector sentiment",

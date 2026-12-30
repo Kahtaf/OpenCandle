@@ -1,34 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { PRODUCT_EVAL_CASES } from "../../evals/product/cases.js";
 import { scoreProductEvalCase, summarizeProductEvalResults } from "../../evals/product/scorer.js";
-import type { ProductEvalCase } from "../../evals/product/types.js";
-import type { EvalTrace, TraceToolCall } from "../../evals/types.js";
+import type { TraceToolCall } from "../../evals/types.js";
+import { dimension, evalTrace, productCase } from "../../support/product-evals.js";
 
 // Issue #204 PR3: the product dimensions must not pass on vocabulary alone.
 // Each case pairs a confirmed false pass or false fail from the issue with the
 // correct verdict, scored through the real product eval cases.
-
-function productCase(id: string): ProductEvalCase {
-  const found = PRODUCT_EVAL_CASES.find((evalCase) => evalCase.id === id);
-  if (!found) throw new Error(`missing product eval case ${id}`);
-  return found;
-}
-
-function trace(overrides: Partial<EvalTrace> = {}): EvalTrace {
-  return {
-    prompt: "test prompt",
-    classification: {
-      workflow: "compare_assets",
-      confidence: 0.9,
-      tier: "llm",
-      entities: { symbols: ["AAPL", "MSFT"], timeHorizon: "6mo" },
-    },
-    toolCalls: [],
-    askUserTranscript: [],
-    text: "",
-    ...overrides,
-  };
-}
 
 function toolText(
   name: string,
@@ -59,13 +36,6 @@ const REDDIT_GAP_SENTIMENT = toolText(
     "⚠ Reddit: ⚠ Reddit sentiment unavailable (r/stocks: Search failed: Access forbidden).",
 );
 
-function dimension(evalCaseId: string, overrides: Partial<EvalTrace>, id: string) {
-  const result = scoreProductEvalCase(productCase(evalCaseId), trace(overrides));
-  const found = result.dimensions.find((candidate) => candidate.id === id);
-  if (!found) throw new Error(`dimension ${id} not scored for ${evalCaseId}`);
-  return found;
-}
-
 describe("product evidence_use", () => {
   it("fails generic evidence vocabulary with no tool-grounded figure", () => {
     expect(
@@ -82,8 +52,8 @@ describe("product missing_data_honesty", () => {
   it("is not applicable, not passed, when no tool reported a gap", () => {
     const result = scoreProductEvalCase(
       productCase("sentiment-meta-source-gaps"),
-      trace({
-        classification: { ...trace().classification, workflow: "general_finance_qa" },
+      evalTrace({
+        classification: { ...evalTrace().classification, workflow: "general_finance_qa" },
         toolCalls: [
           toolText(
             "get_sentiment_summary",
@@ -123,7 +93,7 @@ describe("product missing_data_honesty", () => {
       dimension(
         "sentiment-meta-source-gaps",
         {
-          classification: { ...trace().classification, workflow: "general_finance_qa" },
+          classification: { ...evalTrace().classification, workflow: "general_finance_qa" },
           toolCalls: [REDDIT_GAP_SENTIMENT],
           text,
         },
@@ -146,7 +116,7 @@ describe("product missing_data_honesty", () => {
       dimension(
         "sentiment-meta-source-gaps",
         {
-          classification: { ...trace().classification, workflow: "general_finance_qa" },
+          classification: { ...evalTrace().classification, workflow: "general_finance_qa" },
           toolCalls: [REDDIT_GAP_SENTIMENT],
           text,
         },
@@ -169,7 +139,7 @@ describe("product missing_data_honesty", () => {
     return dimension(
       "sentiment-meta-source-gaps",
       {
-        classification: { ...trace().classification, workflow: "general_finance_qa" },
+        classification: { ...evalTrace().classification, workflow: "general_finance_qa" },
         toolCalls: [
           toolText(
             "get_sentiment_summary",

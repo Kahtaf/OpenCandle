@@ -1,27 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import { notificationsTool } from "../../../src/tools/portfolio/notifications.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 describe("notificationsTool", () => {
-  const originalEnv = process.env.OPENCANDLE_HOME;
-  let openCandleHome: string;
-
   beforeEach(() => {
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-notifications-test-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
-  });
-
-  afterEach(() => {
-    if (originalEnv == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalEnv;
-    }
-    rmSync(openCandleHome, { recursive: true, force: true });
+    tempHome();
   });
 
   it("lists and acknowledges durable notification events", async () => {

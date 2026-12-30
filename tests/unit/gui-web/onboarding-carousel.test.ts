@@ -1,28 +1,20 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ModelSetupDialog } from "../../../gui/web/src/features/onboarding/ModelSetupCard.jsx";
 import { ProviderKeyFlow } from "../../../gui/web/src/features/onboarding/ProviderKeyFlow.jsx";
+import {
+  buttonNamed,
+  click,
+  query,
+  queryAll,
+  root,
+  setValue,
+  usePageRoot,
+} from "../../support/dom.js";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 const LOCAL_PROVIDERS = [
   {
@@ -92,20 +84,6 @@ function renderDialog(props: SetupProps = {}) {
   return { send };
 }
 
-function query<T extends Element>(selector: string): T | null {
-  return document.body.querySelector<T>(selector);
-}
-
-function queryAll<T extends Element>(selector: string): T[] {
-  return [...document.body.querySelectorAll<T>(selector)];
-}
-
-function click(element: Element | null | undefined) {
-  act(() => {
-    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-}
-
 function byLabel(label: string) {
   return queryAll<HTMLElement>("[aria-label]").find(
     (element) => element.getAttribute("aria-label") === label,
@@ -137,20 +115,6 @@ function chooseProvider(label: string) {
 
 function keyInput() {
   return query<HTMLInputElement>('[data-slot="provider-key-input"]');
-}
-
-function setValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  act(() => {
-    setter?.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-function buttonNamed(text: string) {
-  return queryAll<HTMLButtonElement>("button").find(
-    (button) => button.textContent?.trim() === text,
-  );
 }
 
 function saveButton() {

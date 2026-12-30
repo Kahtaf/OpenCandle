@@ -1,7 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
 import { type AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -25,6 +22,8 @@ import {
   createSessionCancellationState,
   startSessionRun,
 } from "../../../src/pi/session-cancellation.js";
+import { assistantMessage } from "../../support/gui-server.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("GUI session actions", () => {
   it("threads image prompt options into the Pi session prompt", async () => {
@@ -49,45 +48,29 @@ describe("GUI session actions", () => {
   });
 
   it("renames a Pi session by appending session_info so the TUI session list sees it", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    try {
-      const manager = SessionManager.create(cwd, sessionDir);
-      manager.appendMessage({ role: "user", content: "Original title source" });
-      manager.appendMessage(assistantMessage("Original response"));
-      const sessionFile = manager.getSessionFile();
-      if (!sessionFile) throw new Error("Expected session file");
+    const cwd = tempDir();
+    const sessionDir = tempDir();
+    const manager = SessionManager.create(cwd, sessionDir);
+    const sessionFile = storeChat(manager, "Original title source", "Original response");
 
-      await renameSessionFile(cwd, sessionDir, sessionFile, "Macro watchlist");
+    await renameSessionFile(cwd, sessionDir, sessionFile, "Macro watchlist");
 
-      const listed = await SessionManager.list(cwd, sessionDir);
-      expect(listed.find((session) => session.path === sessionFile)?.name).toBe("Macro watchlist");
-      expect(SessionManager.open(sessionFile).getSessionName()).toBe("Macro watchlist");
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    const listed = await SessionManager.list(cwd, sessionDir);
+    expect(listed.find((session) => session.path === sessionFile)?.name).toBe("Macro watchlist");
+    expect(SessionManager.open(sessionFile).getSessionName()).toBe("Macro watchlist");
   });
 
   it("deletes a Pi session file so it is no longer resumable", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    try {
-      const manager = SessionManager.create(cwd, sessionDir);
-      manager.appendMessage({ role: "user", content: "Delete me" });
-      manager.appendMessage(assistantMessage("Deleted response"));
-      const sessionFile = manager.getSessionFile();
-      if (!sessionFile) throw new Error("Expected session file");
+    const cwd = tempDir();
+    const sessionDir = tempDir();
+    const manager = SessionManager.create(cwd, sessionDir);
+    const sessionFile = storeChat(manager, "Delete me", "Deleted response");
 
-      await deleteSessionFile(cwd, sessionDir, sessionFile);
+    await deleteSessionFile(cwd, sessionDir, sessionFile);
 
-      expect(existsSync(sessionFile)).toBe(false);
-      const listed = await SessionManager.list(cwd, sessionDir);
-      expect(listed.some((session) => session.path === sessionFile)).toBe(false);
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    expect(existsSync(sessionFile)).toBe(false);
+    const listed = await SessionManager.list(cwd, sessionDir);
+    expect(listed.some((session) => session.path === sessionFile)).toBe(false);
   });
 
   it("renames the live current session through the current session manager", async () => {
@@ -121,20 +104,11 @@ describe("GUI session actions", () => {
     const sessionManager = {
       getSessionId: () => "session-1",
     } as unknown as SessionManager;
-    const controller = createSessionActionsController({
-      role: "writer",
+    const controller = makeAskController({
       cwd: "/tmp",
       sessionDir: "/tmp/sessions",
-      getSession: () => ({}) as AgentSession,
-      getSessionManager: () => sessionManager,
+      currentManager: sessionManager,
       askUserBridge: { answer, cancel: () => true },
-      runtime: {
-        newSession: async () => ({ cancelled: false }),
-      },
-      sendBoot: vi.fn(),
-      broadcastState: vi.fn(),
-      broadcastSessions: vi.fn(),
-      localSessionCoordinator: createLocalSessionCoordinator(),
     });
 
     await controller.handleAskUserAnswer("ask-1", "Yes", {
@@ -154,20 +128,11 @@ describe("GUI session actions", () => {
     const sessionManager = {
       getSessionId: () => "session-1",
     } as unknown as SessionManager;
-    const controller = createSessionActionsController({
-      role: "writer",
+    const controller = makeAskController({
       cwd: "/tmp",
       sessionDir: "/tmp/sessions",
-      getSession: () => ({}) as AgentSession,
-      getSessionManager: () => sessionManager,
+      currentManager: sessionManager,
       askUserBridge: { answer, cancel: () => true },
-      runtime: {
-        newSession: async () => ({ cancelled: false }),
-      },
-      sendBoot: vi.fn(),
-      broadcastState: vi.fn(),
-      broadcastSessions: vi.fn(),
-      localSessionCoordinator: createLocalSessionCoordinator(),
     });
 
     await expect(
@@ -179,81 +144,39 @@ describe("GUI session actions", () => {
   });
 
   it("rejects ask_user actions for unknown non-current sessions instead of falling back", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    try {
-      const currentManager = SessionManager.create(cwd, sessionDir);
-      const answer = vi.fn();
-      const controller = createSessionActionsController({
-        role: "writer",
-        cwd,
-        sessionDir,
-        getSession: () => ({}) as AgentSession,
-        getSessionManager: () => currentManager,
-        askUserBridge: { answer, cancel: vi.fn() },
-        runtime: {
-          newSession: async () => ({ cancelled: false }),
-        },
-        sendBoot: vi.fn(),
-        broadcastState: vi.fn(),
-        broadcastSessions: vi.fn(),
-        localSessionCoordinator: createLocalSessionCoordinator(),
-      });
+    const cwd = tempDir();
+    const sessionDir = tempDir();
+    const currentManager = SessionManager.create(cwd, sessionDir);
+    const answer = vi.fn();
+    const controller = makeAskController({
+      cwd,
+      sessionDir,
+      currentManager,
+      askUserBridge: { answer, cancel: vi.fn() },
+    });
 
-      await expect(
-        controller.handleAskUserAnswer("ask-1", "Yes", {
-          actionId: "ask-action-1",
-          sessionId: "missing-session",
-        }),
-      ).rejects.toThrow("Unknown saved session");
-      expect(answer).not.toHaveBeenCalled();
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    await expect(
+      controller.handleAskUserAnswer("ask-1", "Yes", {
+        actionId: "ask-action-1",
+        sessionId: "missing-session",
+      }),
+    ).rejects.toThrow("Unknown saved session");
+    expect(answer).not.toHaveBeenCalled();
   });
 
   it("proxies ask_user answers from non-owner GUI windows", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    const originalFetch = globalThis.fetch;
-    try {
-      const currentManager = SessionManager.create(cwd, sessionDir);
-      const targetManager = SessionManager.create(cwd, sessionDir);
-      mkdirSync(sessionDir, { recursive: true });
-      writeFileSync(
-        targetManager.getSessionFile() ?? "",
-        `${JSON.stringify({
-          type: "session",
-          version: 1,
-          id: targetManager.getSessionId(),
-          timestamp: new Date().toISOString(),
-          cwd,
-        })}\n`,
-      );
-      await acquireWriterLock(writerLockScopeForSession(targetManager), "gui", {
-        pid: 999_999,
-        coordinatorEndpoint: "http://127.0.0.1:25432",
-        coordinatorSecret: "secret",
-      });
+    await withNonCurrentSession(async ({ cwd, sessionDir, currentManager, targetManager }) => {
+      await lockChat(targetManager, "gui");
       const fetchMock = vi.fn(
         async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
       );
       globalThis.fetch = fetchMock as typeof fetch;
-      const controller = createSessionActionsController({
+      const controller = makeAskController({
         role: "follower",
         cwd,
         sessionDir,
-        getSession: () => ({}) as AgentSession,
-        getSessionManager: () => currentManager,
+        currentManager,
         askUserBridge: { answer: vi.fn(), cancel: vi.fn() },
-        runtime: {
-          newSession: async () => ({ cancelled: false }),
-        },
-        sendBoot: vi.fn(),
-        broadcastState: vi.fn(),
-        broadcastSessions: vi.fn(),
-        localSessionCoordinator: createLocalSessionCoordinator(),
       });
 
       await controller.handleAskUserAnswer("ask-1", "Yes", {
@@ -276,54 +199,22 @@ describe("GUI session actions", () => {
           }),
         }),
       );
-    } finally {
-      globalThis.fetch = originalFetch;
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    });
   });
 
   it("does not proxy ask_user answers to TUI-owned sessions", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    const originalFetch = globalThis.fetch;
-    try {
-      const currentManager = SessionManager.create(cwd, sessionDir);
-      const targetManager = SessionManager.create(cwd, sessionDir);
-      mkdirSync(sessionDir, { recursive: true });
-      writeFileSync(
-        targetManager.getSessionFile() ?? "",
-        `${JSON.stringify({
-          type: "session",
-          version: 1,
-          id: targetManager.getSessionId(),
-          timestamp: new Date().toISOString(),
-          cwd,
-        })}\n`,
-      );
-      await acquireWriterLock(writerLockScopeForSession(targetManager), "tui", {
-        pid: 999_999,
-        coordinatorEndpoint: "http://127.0.0.1:25432",
-        coordinatorSecret: "secret",
-      });
+    await withNonCurrentSession(async ({ cwd, sessionDir, currentManager, targetManager }) => {
+      await lockChat(targetManager, "tui");
       const fetchMock = vi.fn(
         async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
       );
       globalThis.fetch = fetchMock as typeof fetch;
-      const controller = createSessionActionsController({
+      const controller = makeAskController({
         role: "follower",
         cwd,
         sessionDir,
-        getSession: () => ({}) as AgentSession,
-        getSessionManager: () => currentManager,
+        currentManager,
         askUserBridge: { answer: vi.fn(), cancel: vi.fn() },
-        runtime: {
-          newSession: async () => ({ cancelled: false }),
-        },
-        sendBoot: vi.fn(),
-        broadcastState: vi.fn(),
-        broadcastSessions: vi.fn(),
-        localSessionCoordinator: createLocalSessionCoordinator(),
       });
 
       await expect(
@@ -333,55 +224,22 @@ describe("GUI session actions", () => {
         }),
       ).rejects.toThrow("OpenCandle is reconnecting to this session.");
       expect(fetchMock).not.toHaveBeenCalled();
-    } finally {
-      globalThis.fetch = originalFetch;
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    });
   });
 
   it("proxies ask_user answers for non-current sessions from writer windows", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    const originalFetch = globalThis.fetch;
-    try {
-      const currentManager = SessionManager.create(cwd, sessionDir);
-      const targetManager = SessionManager.create(cwd, sessionDir);
-      mkdirSync(sessionDir, { recursive: true });
-      writeFileSync(
-        targetManager.getSessionFile() ?? "",
-        `${JSON.stringify({
-          type: "session",
-          version: 1,
-          id: targetManager.getSessionId(),
-          timestamp: new Date().toISOString(),
-          cwd,
-        })}\n`,
-      );
-      await acquireWriterLock(writerLockScopeForSession(targetManager), "gui", {
-        pid: 999_999,
-        coordinatorEndpoint: "http://127.0.0.1:25432",
-        coordinatorSecret: "secret",
-      });
+    await withNonCurrentSession(async ({ cwd, sessionDir, currentManager, targetManager }) => {
+      await lockChat(targetManager, "gui");
       const fetchMock = vi.fn(
         async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
       );
       globalThis.fetch = fetchMock as typeof fetch;
       const answer = vi.fn();
-      const controller = createSessionActionsController({
-        role: "writer",
+      const controller = makeAskController({
         cwd,
         sessionDir,
-        getSession: () => ({}) as AgentSession,
-        getSessionManager: () => currentManager,
+        currentManager,
         askUserBridge: { answer, cancel: vi.fn() },
-        runtime: {
-          newSession: async () => ({ cancelled: false }),
-        },
-        sendBoot: vi.fn(),
-        broadcastState: vi.fn(),
-        broadcastSessions: vi.fn(),
-        localSessionCoordinator: createLocalSessionCoordinator(),
       });
 
       await controller.handleAskUserAnswer("ask-1", "Yes", {
@@ -391,25 +249,17 @@ describe("GUI session actions", () => {
 
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(answer).not.toHaveBeenCalled();
-    } finally {
-      globalThis.fetch = originalFetch;
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    });
   });
 
   it("answers ask_user locally for a reopened session whose run this process owns", async () => {
     await withNonCurrentSession(async ({ cwd, sessionDir, currentManager, targetManager }) => {
-      await acquireWriterLock(writerLockScopeForSession(targetManager), "gui", {
-        pid: process.pid,
-        coordinatorEndpoint: "http://127.0.0.1:25432",
-        coordinatorSecret: "secret",
-      });
+      await lockChat(targetManager, "gui", process.pid);
       const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
       globalThis.fetch = fetchMock as typeof fetch;
       const answer = vi.fn(() => true);
       const cancel = vi.fn(() => true);
-      const controller = makeWriterController({
+      const controller = makeAskController({
         cwd,
         sessionDir,
         currentManager,
@@ -436,7 +286,7 @@ describe("GUI session actions", () => {
         (id: string, sessionId?: string) =>
           id === "ask-1" && sessionId === targetManager.getSessionId(),
       );
-      const controller = makeWriterController({
+      const controller = makeAskController({
         cwd,
         sessionDir,
         currentManager,
@@ -459,7 +309,7 @@ describe("GUI session actions", () => {
       globalThis.fetch = fetchMock as typeof fetch;
       const answer = vi.fn(() => true);
       const cancel = vi.fn(() => true);
-      const controller = makeWriterController({
+      const controller = makeAskController({
         cwd,
         sessionDir,
         currentManager,
@@ -481,10 +331,7 @@ describe("GUI session actions", () => {
   });
 
   it("rejects starting a new session while the current session has an active run token", async () => {
-    const session = {} as AgentSession;
-    const state = createSessionCancellationState();
-    startSessionRun(state);
-    attachSessionCancellationState(session, state);
+    const session = runningSession();
     const { controller, newSession } = makeController({ session });
 
     await expect(controller.handleNewSession()).rejects.toThrow(
@@ -507,68 +354,49 @@ describe("GUI session actions", () => {
   });
 
   it("rejects deleting the current session while it has an active run without deleting the file", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    try {
-      const manager = SessionManager.create(cwd, sessionDir);
-      manager.appendMessage({ role: "user", content: "Still running" });
-      manager.appendMessage(assistantMessage("Still running response"));
-      const sessionFile = manager.getSessionFile();
-      if (!sessionFile) throw new Error("Expected session file");
+    const cwd = tempDir();
+    const sessionDir = tempDir();
+    const manager = SessionManager.create(cwd, sessionDir);
+    const sessionFile = storeChat(manager, "Still running", "Still running response");
 
-      const session = {} as AgentSession;
-      const state = createSessionCancellationState();
-      startSessionRun(state);
-      attachSessionCancellationState(session, state);
-      const { controller, newSession } = makeController({
-        session,
-        sessionManager: manager,
-        cwd,
-        sessionDir,
-      });
+    const session = runningSession();
+    const { controller, newSession } = makeController({
+      session,
+      sessionManager: manager,
+      cwd,
+      sessionDir,
+    });
 
-      await expect(controller.handleDeleteSession({ send: vi.fn() }, sessionFile)).rejects.toThrow(
-        "Session already has an active run",
-      );
-      expect(existsSync(sessionFile)).toBe(true);
-      expect(newSession).not.toHaveBeenCalled();
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    await expect(controller.handleDeleteSession({ send: vi.fn() }, sessionFile)).rejects.toThrow(
+      "Session already has an active run",
+    );
+    expect(existsSync(sessionFile)).toBe(true);
+    expect(newSession).not.toHaveBeenCalled();
   });
 
   it("starts a separate fresh session while the current session has an active run", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    try {
-      const current = SessionManager.create(cwd, sessionDir);
-      const session = {} as AgentSession;
-      const state = createSessionCancellationState();
-      startSessionRun(state);
-      attachSessionCancellationState(session, state);
-      const detachedSessions = createDetachedSessionRegistry();
-      const { controller, newSession } = makeController({
-        session,
-        sessionManager: current,
-        cwd,
-        sessionDir,
-        detachedSessions,
-      });
+    const cwd = tempDir();
+    const sessionDir = tempDir();
+    const current = SessionManager.create(cwd, sessionDir);
+    const session = runningSession();
+    const detachedSessions = createDetachedSessionRegistry();
+    const { controller, newSession } = makeController({
+      session,
+      sessionManager: current,
+      cwd,
+      sessionDir,
+      detachedSessions,
+    });
 
-      const result = await controller.handleNewSession({ allowDetached: true });
+    const result = await controller.handleNewSession({ allowDetached: true });
 
-      // The running session is never torn down: the Pi runtime keeps it.
-      expect(newSession).not.toHaveBeenCalled();
-      const detached = result?.detachedSessionManager;
-      expect(detached).toBeDefined();
-      expect(detached?.getSessionId()).not.toBe(current.getSessionId());
-      expect(detached?.getSessionDir()).toBe(current.getSessionDir());
-      expect(detachedSessions.get(detached?.getSessionId() ?? "")).toBe(detached);
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    // The running session is never torn down: the Pi runtime keeps it.
+    expect(newSession).not.toHaveBeenCalled();
+    const detached = result?.detachedSessionManager;
+    expect(detached).toBeDefined();
+    expect(detached?.getSessionId()).not.toBe(current.getSessionId());
+    expect(detached?.getSessionDir()).toBe(current.getSessionDir());
+    expect(detachedSessions.get(detached?.getSessionId() ?? "")).toBe(detached);
   });
 
   it("keeps the runtime session when a run was admitted but has not reached the model yet", async () => {
@@ -597,52 +425,45 @@ describe("GUI session actions", () => {
   it.each(["delete first", "new chat first"])(
     "leaves every chat it handed out usable when a delete and a new chat overlap: %s",
     async (order) => {
-      const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-      const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-      try {
-        let current = SessionManager.create(cwd, sessionDir);
-        current.appendMessage({ role: "user", content: "Delete me", timestamp: Date.now() });
-        current.appendMessage(assistantMessage("Deleted response"));
-        const deletedId = current.getSessionId();
-        const deletedFile = current.getSessionFile() ?? "";
-        const handedOut: string[] = [];
-        let replacing = 0;
-        const detachedSessions = createDetachedSessionRegistry();
-        const { controller, newSession } = makeController({
-          session: { isStreaming: false, pendingMessageCount: 0 } as unknown as AgentSession,
-          getSessionManager: () => current,
-          cwd,
-          sessionDir,
-          detachedSessions,
-          newSession: async () => {
-            replacing += 1;
-            expect(replacing).toBe(1);
-            await new Promise((resolve) => setTimeout(resolve, 5));
-            current = SessionManager.create(cwd, sessionDir);
-            handedOut.push(current.getSessionId());
-            replacing -= 1;
-            return { cancelled: false };
-          },
-        });
+      const cwd = tempDir();
+      const sessionDir = tempDir();
+      let current = SessionManager.create(cwd, sessionDir);
+      current.appendMessage({ role: "user", content: "Delete me", timestamp: Date.now() });
+      current.appendMessage(assistantMessage("Deleted response"));
+      const deletedId = current.getSessionId();
+      const deletedFile = current.getSessionFile() ?? "";
+      const handedOut: string[] = [];
+      let replacing = 0;
+      const detachedSessions = createDetachedSessionRegistry();
+      const { controller, newSession } = makeController({
+        session: { isStreaming: false, pendingMessageCount: 0 } as unknown as AgentSession,
+        getSessionManager: () => current,
+        cwd,
+        sessionDir,
+        detachedSessions,
+        newSession: async () => {
+          replacing += 1;
+          expect(replacing).toBe(1);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          current = SessionManager.create(cwd, sessionDir);
+          handedOut.push(current.getSessionId());
+          replacing -= 1;
+          return { cancelled: false };
+        },
+      });
 
-        const remove = () => controller.handleDeleteSession({ send: vi.fn() }, deletedFile);
-        const create = () => controller.handleNewSession({ allowDetached: true });
-        await Promise.all(
-          order === "delete first"
-            ? [remove(), create(), create()]
-            : [create(), remove(), create()],
-        );
+      const remove = () => controller.handleDeleteSession({ send: vi.fn() }, deletedFile);
+      const create = () => controller.handleNewSession({ allowDetached: true });
+      await Promise.all(
+        order === "delete first" ? [remove(), create(), create()] : [create(), remove(), create()],
+      );
 
-        expect(existsSync(deletedFile)).toBe(false);
-        expect(newSession.mock.calls.length).toBe(handedOut.length);
-        const resolves = (id: string) =>
-          id === current.getSessionId() || detachedSessions.get(id) !== undefined;
-        expect(handedOut.map(resolves)).toEqual(handedOut.map(() => true));
-        expect(resolves(deletedId)).toBe(false);
-      } finally {
-        await rm(cwd, { recursive: true, force: true });
-        await rm(sessionDir, { recursive: true, force: true });
-      }
+      expect(existsSync(deletedFile)).toBe(false);
+      expect(newSession.mock.calls.length).toBe(handedOut.length);
+      const resolves = (id: string) =>
+        id === current.getSessionId() || detachedSessions.get(id) !== undefined;
+      expect(handedOut.map(resolves)).toEqual(handedOut.map(() => true));
+      expect(resolves(deletedId)).toBe(false);
     },
   );
 
@@ -660,75 +481,82 @@ describe("GUI session actions", () => {
   });
 
   it("still deletes a non-current saved session while the current session has an active run", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    try {
-      const currentManager = SessionManager.create(cwd, sessionDir);
-      const targetManager = SessionManager.create(cwd, sessionDir);
-      targetManager.appendMessage({ role: "user", content: "Delete me" });
-      targetManager.appendMessage(assistantMessage("Deleted response"));
-      const targetFile = targetManager.getSessionFile();
-      if (!targetFile) throw new Error("Expected target session file");
+    const cwd = tempDir();
+    const sessionDir = tempDir();
+    const currentManager = SessionManager.create(cwd, sessionDir);
+    const targetManager = SessionManager.create(cwd, sessionDir);
+    const targetFile = storeChat(targetManager, "Delete me", "Deleted response");
 
-      const session = {} as AgentSession;
-      const state = createSessionCancellationState();
-      startSessionRun(state);
-      attachSessionCancellationState(session, state);
-      const { controller, newSession } = makeController({
-        session,
-        sessionManager: currentManager,
-        cwd,
-        sessionDir,
-      });
+    const session = runningSession();
+    const { controller, newSession } = makeController({
+      session,
+      sessionManager: currentManager,
+      cwd,
+      sessionDir,
+    });
 
-      await controller.handleDeleteSession({ send: vi.fn() }, targetFile);
+    await controller.handleDeleteSession({ send: vi.fn() }, targetFile);
 
-      expect(existsSync(targetFile)).toBe(false);
-      expect(newSession).not.toHaveBeenCalled();
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    expect(existsSync(targetFile)).toBe(false);
+    expect(newSession).not.toHaveBeenCalled();
   });
 
   it.each([
     ["an admitted run", "Session already has an active run"],
     ["a live writer lock", "This chat is open in another OpenCandle window"],
   ])("refuses to delete a non-current session that has %s", async (holder, message) => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
-    try {
-      const currentManager = SessionManager.create(cwd, sessionDir);
-      const targetManager = SessionManager.create(cwd, sessionDir);
-      targetManager.appendMessage({ role: "user", content: "Still running" });
-      targetManager.appendMessage(assistantMessage("First step"));
-      const targetFile = targetManager.getSessionFile();
-      if (!targetFile) throw new Error("Expected target session file");
-      const targetId = targetManager.getSessionId();
-      let admitted = holder === "an admitted run";
-      if (!admitted) await acquireWriterLock(targetFile, "tui", { pid: process.ppid });
-      const { controller } = makeController({
-        sessionManager: currentManager,
-        cwd,
-        sessionDir,
-        hasActiveRun: (sessionId) => admitted && sessionId === targetId,
-      });
+    const cwd = tempDir();
+    const sessionDir = tempDir();
+    const currentManager = SessionManager.create(cwd, sessionDir);
+    const targetManager = SessionManager.create(cwd, sessionDir);
+    const targetFile = storeChat(targetManager, "Still running", "First step");
+    const targetId = targetManager.getSessionId();
+    let admitted = holder === "an admitted run";
+    if (!admitted) await acquireWriterLock(targetFile, "tui", { pid: process.ppid });
+    const { controller } = makeController({
+      sessionManager: currentManager,
+      cwd,
+      sessionDir,
+      hasActiveRun: (sessionId) => admitted && sessionId === targetId,
+    });
 
-      await expect(controller.handleDeleteSession({ send: vi.fn() }, targetFile)).rejects.toThrow(
-        message,
-      );
-      expect(existsSync(targetFile)).toBe(true);
+    await expect(controller.handleDeleteSession({ send: vi.fn() }, targetFile)).rejects.toThrow(
+      message,
+    );
+    expect(existsSync(targetFile)).toBe(true);
 
-      admitted = false;
-      releaseWriterLock(targetFile, { pid: process.ppid });
-      await controller.handleDeleteSession({ send: vi.fn() }, targetFile);
-      expect(existsSync(targetFile)).toBe(false);
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    admitted = false;
+    releaseWriterLock(targetFile, { pid: process.ppid });
+    await controller.handleDeleteSession({ send: vi.fn() }, targetFile);
+    expect(existsSync(targetFile)).toBe(false);
   });
 });
+
+/** A Pi session with a run in flight. */
+function runningSession(): AgentSession {
+  const session = {} as AgentSession;
+  const state = createSessionCancellationState();
+  startSessionRun(state);
+  attachSessionCancellationState(session, state);
+  return session;
+}
+
+/** Saves one exchange in the chat and returns its file. */
+function storeChat(manager: SessionManager, prompt: string, reply: string): string {
+  manager.appendMessage({ role: "user", content: prompt });
+  manager.appendMessage(assistantMessage(reply));
+  const file = manager.getSessionFile();
+  if (!file) throw new Error("Expected session file");
+  return file;
+}
+
+function lockChat(manager: SessionManager, owner: "gui" | "tui", pid = 999_999) {
+  return acquireWriterLock(writerLockScopeForSession(manager), owner, {
+    pid,
+    coordinatorEndpoint: "http://127.0.0.1:25432",
+    coordinatorSecret: "secret",
+  });
+}
 
 async function withNonCurrentSession(
   run: (context: {
@@ -738,8 +566,8 @@ async function withNonCurrentSession(
     targetManager: SessionManager;
   }) => Promise<void>,
 ): Promise<void> {
-  const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-actions-cwd-"));
-  const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-actions-sessions-"));
+  const cwd = tempDir();
+  const sessionDir = tempDir();
   const originalFetch = globalThis.fetch;
   try {
     const currentManager = SessionManager.create(cwd, sessionDir);
@@ -757,12 +585,11 @@ async function withNonCurrentSession(
     await run({ cwd, sessionDir, currentManager, targetManager });
   } finally {
     globalThis.fetch = originalFetch;
-    await rm(cwd, { recursive: true, force: true });
-    await rm(sessionDir, { recursive: true, force: true });
   }
 }
 
-function makeWriterController(options: {
+function makeAskController(options: {
+  role?: "writer" | "follower";
   cwd: string;
   sessionDir: string;
   currentManager: SessionManager;
@@ -773,7 +600,7 @@ function makeWriterController(options: {
   };
 }) {
   return createSessionActionsController({
-    role: "writer",
+    role: options.role ?? "writer",
     cwd: options.cwd,
     sessionDir: options.sessionDir,
     getSession: () => ({}) as AgentSession,
@@ -825,24 +652,4 @@ function makeController(
     hasActiveRun: options.hasActiveRun,
   });
   return { controller, newSession };
-}
-
-function assistantMessage(text: string) {
-  return {
-    role: "assistant" as const,
-    content: [{ type: "text" as const, text }],
-    api: "openai-responses",
-    provider: "test",
-    model: "test",
-    usage: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    },
-    stopReason: "stop" as const,
-    timestamp: Date.now(),
-  };
 }

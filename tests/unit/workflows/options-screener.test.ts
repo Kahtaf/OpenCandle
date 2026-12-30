@@ -1,41 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { OptionsScreenerSlots, SlotResolution } from "../../../src/routing/types.js";
+import type { OptionsScreenerSlots } from "../../../src/routing/types.js";
 import { buildOptionsScreenerWorkflowDefinition } from "../../../src/workflows/options-screener.js";
+import { optionsResolution } from "../../support/routing.js";
 
 const REQUEST = "Find me some options on MSFT.";
 
-function makeResolution(
-  overrides: Partial<OptionsScreenerSlots> = {},
-): SlotResolution<OptionsScreenerSlots> {
-  const resolved: OptionsScreenerSlots = {
-    symbol: "MSFT",
-    direction: "bullish",
-    dteTarget: "25_to_45_days",
-    objective: "balanced_leverage_and_probability",
-    moneynessPreference: "atm_to_slightly_otm",
-    liquidityMinimum: "high_open_interest_and_tight_spread",
-    ...overrides,
-  };
-  return {
-    resolved,
-    sources: {
-      symbol: "user",
-      direction: "user",
-      dteTarget: "default",
-      objective: "default",
-      moneynessPreference: "default",
-      liquidityMinimum: "default",
-    },
-    defaultsUsed: ["dteTarget", "objective", "moneynessPreference", "liquidityMinimum"],
-    missingRequired: [],
-  };
-}
-
-function initialPrompt(resolution = makeResolution()): string {
+function initialPrompt(resolution = optionsResolution()): string {
   return buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[0].prompt;
 }
 
-function followUpPrompt(resolution = makeResolution()): string {
+function followUpPrompt(resolution = optionsResolution()): string {
   return buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[1].prompt;
 }
 
@@ -49,11 +23,11 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
   });
 
   it("handles bearish direction", () => {
-    expect(initialPrompt(makeResolution({ direction: "bearish" }))).toContain("bearish");
+    expect(initialPrompt(optionsResolution({ direction: "bearish" }))).toContain("bearish");
   });
 
   it("follow-up prompt preserves max premium caps", () => {
-    const followUp = followUpPrompt(makeResolution({ maxPremium: 500 }));
+    const followUp = followUpPrompt(optionsResolution({ maxPremium: 500 }));
     expect(followUp).toContain("Do not rank contracts above the user's max premium of $500");
   });
 
@@ -77,7 +51,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
   it("follow-up prompt prevents long-option max-loss framing for covered calls", () => {
     const followUp = followUpPrompt(
-      makeResolution({ optionStrategy: "covered_call", costBasis: 123.45 }),
+      optionsResolution({ optionStrategy: "covered_call", costBasis: 123.45 }),
     );
 
     expect(followUp.toLowerCase()).toContain("do not say max loss = premium");
@@ -89,7 +63,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
   it("follow-up prompt does not imply a covered-call cost basis the user never stated", () => {
     const followUp = followUpPrompt(
-      makeResolution({ symbol: "AAPL", optionStrategy: "covered_call", shareQuantity: 300 }),
+      optionsResolution({ symbol: "AAPL", optionStrategy: "covered_call", shareQuantity: 300 }),
     );
 
     expect(followUp).toContain("Do not assume or invent a cost basis");
@@ -101,7 +75,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
   it("follow-up prompt gives a covered-call fallback when quotes are unusable", () => {
     const followUp = followUpPrompt(
-      makeResolution({
+      optionsResolution({
         symbol: "DRAM",
         costBasis: 51,
         catalystSymbols: ["NVDA"],
@@ -120,7 +94,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
   it("follow-up prompt ranks protective puts as hedges instead of calls", () => {
     const followUp = followUpPrompt(
-      makeResolution({
+      optionsResolution({
         symbol: "NVDA",
         direction: "bearish",
         optionStrategy: "protective_put",
@@ -136,7 +110,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
   it("asks for missing owned quantity before personalizing protective-put sizing", () => {
     const definition = buildOptionsScreenerWorkflowDefinition(
-      makeResolution({ optionStrategy: "protective_put", direction: "bearish" }),
+      optionsResolution({ optionStrategy: "protective_put", direction: "bearish" }),
       REQUEST,
     );
 
@@ -155,7 +129,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
   it("follow-up prompt does not mix covered-call fallback into catalyst-driven protective puts", () => {
     const followUp = followUpPrompt(
-      makeResolution({
+      optionsResolution({
         symbol: "AMD",
         direction: "bearish",
         optionStrategy: "protective_put",
@@ -184,7 +158,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
       ].join("\n");
     const build = (overrides: Partial<OptionsScreenerSlots>) => {
       const [fetchStep, rankStep] = buildOptionsScreenerWorkflowDefinition(
-        makeResolution(overrides),
+        optionsResolution(overrides),
         REQUEST,
       ).steps;
       return { fetchStep, rankStep };
@@ -248,17 +222,17 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     it.each([
       [
         "protective put",
-        makeResolution({ optionStrategy: "protective_put", direction: "bearish" }),
+        optionsResolution({ optionStrategy: "protective_put", direction: "bearish" }),
       ],
       [
         "protective put with a share count",
-        makeResolution({
+        optionsResolution({
           optionStrategy: "protective_put",
           direction: "bearish",
           shareQuantity: 200,
         }),
       ],
-      ["covered call", makeResolution({ optionStrategy: "covered_call" })],
+      ["covered call", optionsResolution({ optionStrategy: "covered_call" })],
     ])("asks the %s answer for a validated contract record", (_name, resolution) => {
       const step = buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[1];
       expect(step.prompt).toContain(RECORD_HEADER);
@@ -272,7 +246,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
     it("keeps the share-count sizing check alongside the contract record", () => {
       const step = buildOptionsScreenerWorkflowDefinition(
-        makeResolution({
+        optionsResolution({
           optionStrategy: "protective_put",
           direction: "bearish",
           shareQuantity: 200,
@@ -286,11 +260,11 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     it.each([
       [
         "a cost basis",
-        makeResolution({ symbol: "DRAM", costBasis: 51, catalystSymbols: ["NVDA"] }),
+        optionsResolution({ symbol: "DRAM", costBasis: 51, catalystSymbols: ["NVDA"] }),
       ],
       [
         "a share count",
-        makeResolution({ symbol: "DRAM", shareQuantity: 300, catalystSymbols: ["NVDA"] }),
+        optionsResolution({ symbol: "DRAM", shareQuantity: 300, catalystSymbols: ["NVDA"] }),
       ],
     ])("asks a covered call on shares held with %s for the record", (_name, resolution) => {
       const step = buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[1];
@@ -300,7 +274,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
     it("leaves a catalyst-only call screen with no owned shares without the record", () => {
       const step = buildOptionsScreenerWorkflowDefinition(
-        makeResolution({ symbol: "DRAM", catalystSymbols: ["NVDA"] }),
+        optionsResolution({ symbol: "DRAM", catalystSymbols: ["NVDA"] }),
         REQUEST,
       ).steps[1];
       expect(step.prompt).not.toContain(RECORD_HEADER);
@@ -311,10 +285,10 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     // The record is checked against chains fetched in this run, so a
     // follow-up turn must fetch again instead of answering from an earlier chain.
     it.each([
-      ["covered call", makeResolution({ optionStrategy: "covered_call" })],
+      ["covered call", optionsResolution({ optionStrategy: "covered_call" })],
       [
         "protective put",
-        makeResolution({ optionStrategy: "protective_put", direction: "bearish" }),
+        optionsResolution({ optionStrategy: "protective_put", direction: "bearish" }),
       ],
     ])("requires the %s fetch step to call the option-chain tool", (_name, resolution) => {
       const fetchStep = buildOptionsScreenerWorkflowDefinition(resolution, REQUEST).steps[0];
@@ -330,7 +304,7 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
 
     it("leaves the fetch step unchecked when the session has no option-chain tool", () => {
       const definition = buildOptionsScreenerWorkflowDefinition(
-        makeResolution({ optionStrategy: "covered_call" }),
+        optionsResolution({ optionStrategy: "covered_call" }),
         REQUEST,
         { optionChainToolAvailable: false },
       );
@@ -340,7 +314,8 @@ describe("buildOptionsScreenerWorkflowDefinition", () => {
     });
 
     it("leaves a plain call screen's fetch step unchecked", () => {
-      const fetchStep = buildOptionsScreenerWorkflowDefinition(makeResolution(), REQUEST).steps[0];
+      const fetchStep = buildOptionsScreenerWorkflowDefinition(optionsResolution(), REQUEST)
+        .steps[0];
       expect(fetchStep.outputValidation).toBeUndefined();
     });
   });

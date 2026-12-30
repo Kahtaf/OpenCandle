@@ -10,17 +10,8 @@ vi.mock("../../../src/providers/web-search.js", () => ({
 
 // Mock the sentiment singleton to use :memory:
 vi.mock("../../../src/sentiment/index.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/sentiment/index.js")>();
-  const { SentimentStore } = await import("../../../src/sentiment/store.js");
-  const { SentimentPipeline } = await import("../../../src/sentiment/pipeline.js");
-  const { SENTIMENT_CONFIG } = await import("../../helpers/sentiment-config.js");
-  const memStore = new SentimentStore(":memory:");
-  const pipeline = new SentimentPipeline(memStore, SENTIMENT_CONFIG);
-  return {
-    ...actual,
-    getSentimentPipeline: () => pipeline,
-    getSentimentStore: () => memStore,
-  };
+  const { inMemorySentiment } = await import("../../support/sentiment-store.js");
+  return { ...(await importOriginal<object>()), ...inMemorySentiment() };
 });
 
 import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";

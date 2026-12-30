@@ -1,68 +1,33 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
 import { createGuiRunRegistry } from "../../../gui/server/run-cancellation.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+import { startRouteServer } from "../../support/gui-server.js";
 
 const privateApiSessionToken = "run-cancel-route-token";
 const coordinatorSecret = "run-cancel-coordinator-secret";
 const trustedHeaders = { cookie: privateApiCookieHeader(privateApiSessionToken) };
 
 describe("run cancellation HTTP route", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
   const runRegistry = createGuiRunRegistry();
   let currentSessionId = "session-0";
   let sessionCounter = 0;
 
   beforeAll(async () => {
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
-      role: "writer",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
+    ({ endpoint, close: closeServer } = await startRouteServer({
       privateApiSessionToken,
-      localCoordinatorEndpoint: "",
       localCoordinatorSecret: coordinatorSecret,
-      allowRemotePrivateApi: false,
       getSession: () => ({}) as AgentSession,
       getSessionManager: () => sessionManager(currentSessionId),
       createSessionForManager: async () => ({ session: {} as AgentSession }),
-      wsHub: fakeWsHub(),
-      modelSetupController: fakeModelSetupController(),
-      sessionActionsController: fakeSessionActionsController(),
-      toolInvokeController: fakeToolInvokeController(),
-      quoteSnapshotStore: fakeQuoteSnapshotStore(),
-      indicesSnapshotStore: fakeIndicesStore(),
       runRegistry,
-    });
-    server = createServer((req, res) => {
-      void handler(req, res);
-    });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    }));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await closeServer();
   });
 
   beforeEach(() => {
@@ -164,67 +129,4 @@ function sessionManager(sessionId = "session-1"): SessionManager {
     getSessionFile: () => `/missing/${sessionId}.jsonl`,
     getSessionDir: () => "/missing-session-dir",
   } as unknown as SessionManager;
-}
-
-function fakeWsHub(): WsHub {
-  return {
-    handleUpgrade: vi.fn(),
-    closeClients: vi.fn(),
-    sendBoot: vi.fn(),
-    buildBootstrapPayload: async () => ({}),
-    broadcast: vi.fn(),
-    broadcastModelSetup: vi.fn(),
-    broadcastState: vi.fn(),
-    broadcastSessionSnapshot: vi.fn(),
-    broadcastSessions: vi.fn(),
-    buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-    currentChatEvents: () => [],
-    subscribeToSessionEvents: () => () => {},
-  };
-}
-
-function fakeModelSetupController(): ModelSetupController {
-  return {
-    buildCurrentModelSetupState: () => ({
-      requirement: "ready",
-      providers: [],
-      availableModels: [],
-    }),
-    handleSaveModelApiKey: async () => {},
-    handleSaveProviderApiKey: async () => {},
-    handleSelectModel: async () => {},
-  };
-}
-
-function fakeSessionActionsController(): SessionActionsController {
-  return {
-    handleAskUserAnswer: async () => {},
-    handleAskUserCancel: async () => {},
-    handleNewSession: async () => {},
-    handleRenameSession: async () => {},
-    handleDeleteSession: async () => {},
-  };
-}
-
-function fakeToolInvokeController(): ToolInvokeController {
-  return {
-    handleToolInvoke: async () => {
-      throw new Error("not used by run cancellation route tests");
-    },
-    handleToolInvokeMessage: async () => {},
-  };
-}
-
-function fakeQuoteSnapshotStore(): QuoteSnapshotStore {
-  return {
-    get: async () => ({ updatedAt: new Date().toISOString(), quotes: [] }),
-    invalidate: vi.fn(),
-  } as unknown as QuoteSnapshotStore;
-}
-
-function fakeIndicesStore() {
-  return {
-    get: async () => ({ updatedAt: new Date().toISOString(), indices: [] }),
-    invalidate: vi.fn(),
-  } as never;
 }

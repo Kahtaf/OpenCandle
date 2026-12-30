@@ -14,8 +14,7 @@
  * configured default when supplied together.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Usage } from "@earendil-works/pi-ai";
 import { type Api, getModel, type Model } from "@earendil-works/pi-ai/compat";
@@ -23,7 +22,7 @@ import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { loadEnv } from "../../src/config.js";
 import { route } from "../../src/routing/router.js";
 import { createPiAiRouterClient } from "../../src/routing/router-llm-client.js";
-import type { RouterInputContext, RouterOutput } from "../../src/routing/router-types.js";
+import type { RouterOutput } from "../../src/routing/router-types.js";
 import { selectDefaultCompetitiveModel } from "../evals/competitive-finance.js";
 import {
   buildCompletionReport,
@@ -37,34 +36,15 @@ import {
   type UsageSidecarEntry,
   writeUsageSidecar,
 } from "../evals/usage.js";
-
-interface RouterFixture {
-  input: string;
-  priorTurns: RouterInputContext["priorTurns"];
-  profileSnapshot: RouterInputContext["profileSnapshot"];
-  portfolioPositions?: RouterInputContext["portfolioPositions"];
-  expectedRouterOutput: RouterOutput;
-  tags: string[];
-}
+import { loadRouterFixtures } from "../support/router-fixtures.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const FIXTURE_DIR = join(__dirname, "..", "fixtures", "router");
 
 loadEnv();
 
 const REQUESTED_PROVIDER = process.env.OPENCANDLE_ROUTER_PROVIDER;
 const REQUESTED_MODEL_ID = process.env.OPENCANDLE_ROUTER_MODEL;
-
-function loadFixtures(): Array<{ name: string; data: RouterFixture }> {
-  return readdirSync(FIXTURE_DIR)
-    .filter((f) => f.endsWith(".json") && f !== "BASELINE.json")
-    .sort()
-    .map((name) => ({
-      name,
-      data: JSON.parse(readFileSync(join(FIXTURE_DIR, name), "utf-8")) as RouterFixture,
-    }));
-}
 
 function shallowDiff(expected: unknown, actual: unknown): string[] {
   const diffs: string[] = [];
@@ -108,7 +88,7 @@ async function main(): Promise<void> {
   );
   const usageEntries: UsageSidecarEntry[] = [];
 
-  const fixtures = loadFixtures();
+  const fixtures = loadRouterFixtures();
   const latencies: number[] = [];
   let pass = 0;
   const failures: Array<{ name: string; diffs: string[] }> = [];

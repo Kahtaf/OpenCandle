@@ -4,39 +4,19 @@
  * Uses synthetic session events (no LLM needed).
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { IpcChannel } from "../../harness/ipc.js";
 import { createIpcAskHandler } from "../../harness/ipc-ask-handler.js";
 import { createTraceCollector } from "../../harness/trace-collector.js";
-
-function createMockSession() {
-  let listener: ((event: AgentSessionEvent) => void) | null = null;
-  return {
-    subscribe(cb: (event: AgentSessionEvent) => void) {
-      listener = cb;
-      return () => {
-        listener = null;
-      };
-    },
-    emit(event: AgentSessionEvent) {
-      listener?.(event);
-    },
-  };
-}
+import { createMockSession } from "../../helpers/event-session.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("harness integration", () => {
   let ipcDir: string;
 
   beforeEach(() => {
-    ipcDir = mkdtempSync(join(tmpdir(), "harness-int-"));
-  });
-
-  afterEach(() => {
-    rmSync(ipcDir, { recursive: true, force: true });
+    ipcDir = tempDir("harness-int-");
   });
 
   it("simple prompt: runs to completion with tool calls and text in trace", () => {

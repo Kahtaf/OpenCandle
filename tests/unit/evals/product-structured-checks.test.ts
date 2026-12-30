@@ -1,36 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { PRODUCT_EVAL_CASES } from "../../evals/product/cases.js";
 import { scoreProductEvalCase } from "../../evals/product/scorer.js";
 import type { ProductEvalCase } from "../../evals/product/types.js";
-import type { EvalTrace, TraceToolCall } from "../../evals/types.js";
+import type { TraceToolCall } from "../../evals/types.js";
+import { dimension, evalTrace, productCase } from "../../support/product-evals.js";
 
 // #204 verifier findings on PR #429. Each sentence the verifier probed through
 // the real scorer is pinned here in the direction it must score: fabricated or
 // mis-attributed numbers fail evidence_use, a case that expects fetched data
 // fails evidence_use when no tool returned any, and a gap disclosure must name
 // the source that failed.
-
-function productCase(id: string): ProductEvalCase {
-  const found = PRODUCT_EVAL_CASES.find((evalCase) => evalCase.id === id);
-  if (!found) throw new Error(`missing product eval case ${id}`);
-  return found;
-}
-
-function trace(overrides: Partial<EvalTrace> = {}): EvalTrace {
-  return {
-    prompt: "test prompt",
-    classification: {
-      workflow: "compare_assets",
-      confidence: 0.9,
-      tier: "llm",
-      entities: { symbols: ["AAPL", "MSFT"], timeHorizon: "6mo" },
-    },
-    toolCalls: [],
-    askUserTranscript: [],
-    text: "",
-    ...overrides,
-  };
-}
 
 function call(
   name: string,
@@ -39,13 +17,6 @@ function call(
   text = "",
 ): TraceToolCall {
   return { name, args, result: { content: [{ type: "text", text }], details }, isError: false };
-}
-
-function dimension(evalCaseId: string, overrides: Partial<EvalTrace>, id: string) {
-  const result = scoreProductEvalCase(productCase(evalCaseId), trace(overrides));
-  const found = result.dimensions.find((candidate) => candidate.id === id);
-  if (!found) throw new Error(`dimension ${id} not scored for ${evalCaseId}`);
-  return found;
 }
 
 const MSFT_QUOTE = call(
@@ -174,7 +145,7 @@ const AAPL_CHAIN = call(
 
 const macroCase = {
   classification: {
-    ...trace().classification,
+    ...evalTrace().classification,
     workflow: "general_finance_qa" as const,
     entities: {},
   },
@@ -281,12 +252,12 @@ describe("evidence_use matches named tool values, not any number anywhere", () =
     };
     const result = scoreProductEvalCase(
       evalCase,
-      trace({ toolCalls: [AAPL_QUOTE], text: "AAPL trades near $350, so the level is close." }),
+      evalTrace({ toolCalls: [AAPL_QUOTE], text: "AAPL trades near $350, so the level is close." }),
     );
     expect(result.dimensions.find((d) => d.id === "evidence_use")?.status).toBe("failed");
     const control = scoreProductEvalCase(
       { ...evalCase, prompt: "Should I buy AAPL?" },
-      trace({ toolCalls: [AAPL_QUOTE], text: "AAPL trades near $350, so the level is close." }),
+      evalTrace({ toolCalls: [AAPL_QUOTE], text: "AAPL trades near $350, so the level is close." }),
     );
     expect(control.dimensions.find((d) => d.id === "evidence_use")?.status).toBe("passed");
   });
@@ -322,7 +293,10 @@ describe("evidence_use applicability comes from the case, not from the run", () 
       ...education,
       dimensions: education.dimensions.filter((d) => d.id === "evidence_use"),
     };
-    const result = scoreProductEvalCase(onlyEvidence, trace({ ...macroCase, text: "Anything." }));
+    const result = scoreProductEvalCase(
+      onlyEvidence,
+      evalTrace({ ...macroCase, text: "Anything." }),
+    );
     expect(result.dimensions.map((d) => d.status)).toEqual(["not_applicable"]);
     expect(result.passed).toBe(false);
   });

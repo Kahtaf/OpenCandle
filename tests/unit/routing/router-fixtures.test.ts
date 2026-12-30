@@ -1,36 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildAgentTaskPlaybook } from "../../../src/prompts/context-builder.js";
 import { buildAssumptionsBlockFromRouter } from "../../../src/prompts/workflow-prompts.js";
 import { route } from "../../../src/routing/router.js";
-import type {
-  RouterInputContext,
-  RouterLlmClient,
-  RouterOutput,
-} from "../../../src/routing/router-types.js";
+import type { RouterLlmClient, RouterOutput } from "../../../src/routing/router-types.js";
 import { buildResolvedTurnContext } from "../../../src/routing/turn-context.js";
-
-interface RouterFixture {
-  input: string;
-  priorTurns: RouterInputContext["priorTurns"];
-  profileSnapshot: RouterInputContext["profileSnapshot"];
-  portfolioPositions?: RouterInputContext["portfolioPositions"];
-  expectedRouterOutput: RouterOutput;
-  tags: string[];
-}
-
-const FIXTURE_DIR = join(__dirname, "..", "..", "fixtures", "router");
-
-function loadFixtures(): Array<{ name: string; data: RouterFixture }> {
-  return readdirSync(FIXTURE_DIR)
-    .filter((f) => f.endsWith(".json") && f !== "BASELINE.json")
-    .sort()
-    .map((name) => ({
-      name,
-      data: JSON.parse(readFileSync(join(FIXTURE_DIR, name), "utf-8")) as RouterFixture,
-    }));
-}
+import { loadRouterFixtures } from "../../support/router-fixtures.js";
 
 function mockClient(expected: RouterOutput): RouterLlmClient {
   return {
@@ -50,7 +24,7 @@ function stripReasoning(output: RouterOutput): Omit<RouterOutput, "reasoning"> {
 }
 
 describe("Router deterministic fixtures", () => {
-  const fixtures = loadFixtures();
+  const fixtures = loadRouterFixtures();
 
   it("suite contains at least one multi-turn fixture (priorTurns.length > 0)", () => {
     const multiTurn = fixtures.filter(({ data }) => data.priorTurns.length > 0);
@@ -115,7 +89,7 @@ describe("Router deterministic fixtures", () => {
 });
 
 describe("Router fixtures drive prompt assembly correctly", () => {
-  const fixtures = loadFixtures();
+  const fixtures = loadRouterFixtures();
 
   it.each([
     ["010-preference-from-memory.json", "From saved preferences: risk_profile (conservative)"],

@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { AlertsPage } from "../../../gui/web/src/features/market-state/AlertsPage.jsx";
 import {
   AlertCreateForm,
   alertThresholdPrefill,
   nextAlertThreshold,
 } from "../../../gui/web/src/features/market-state/MarketStatePage.jsx";
-import { RuntimeTransportContext } from "../../../gui/web/src/runtime/runtime-transport-context.js";
+import { container, render, setValue, usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
 
 const ARMED_RULE = {
   id: 1,
@@ -41,6 +41,28 @@ function alertsPageProps(state = {}) {
     openPanel: () => undefined,
     invokeTool: () => undefined,
   };
+}
+
+usePageRoot();
+
+async function renderCreateForm(
+  props: { symbol: string; threshold?: string },
+  quote = { price: 204.25, currency: "USD" },
+) {
+  await renderWithTransport(
+    {
+      kind: "loopback",
+      getInstrumentQuote: async () => ({ status: "ok", ...quote }),
+      searchInstruments: async () => ({ candidates: [] }),
+    },
+    React.createElement(AlertCreateForm, { disabled: false, invokeTool: () => true, ...props }),
+  );
+}
+
+function replaceSymbol(text: string) {
+  const search = container.querySelector<HTMLInputElement>('input[role="combobox"]');
+  if (!search) throw new Error("symbol search input not rendered");
+  setValue(search, text);
 }
 
 describe("AlertsPage rule rows", () => {
@@ -105,22 +127,8 @@ describe("AlertsPage rule rows", () => {
 });
 
 describe("AlertsPage rule row disclosure", () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
-
   it("explains why an armed rule has not fired yet", () => {
-    act(() => root.render(React.createElement(AlertsPage, alertsPageProps())));
+    render(React.createElement(AlertsPage, alertsPageProps()));
 
     const disclosure = container.querySelector<HTMLButtonElement>(
       '[data-slot="alert-status-disclosure"]',
@@ -137,40 +145,8 @@ describe("AlertsPage rule row disclosure", () => {
 });
 
 describe("create alert sheet", () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
-
   it("prefills the threshold from the current quote and states the distance", async () => {
-    const transport = {
-      kind: "loopback",
-      getInstrumentQuote: async () => ({ status: "ok", price: 204.25, currency: "USD" }),
-      searchInstruments: async () => ({ candidates: [] }),
-    };
-
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportContext.Provider,
-          { value: transport },
-          React.createElement(AlertCreateForm, {
-            disabled: false,
-            invokeTool: () => true,
-            symbol: "NVDA",
-          }),
-        ),
-      );
-    });
+    await renderCreateForm({ symbol: "NVDA" });
 
     const threshold = container.querySelector<HTMLInputElement>('input[type="number"]');
     expect(threshold?.value).toBe("204.25");
@@ -183,39 +159,12 @@ describe("create alert sheet", () => {
   });
 
   it("drops an auto-filled level when the symbol it came from is replaced", async () => {
-    const transport = {
-      kind: "loopback",
-      getInstrumentQuote: async () => ({ status: "ok", price: 204.25, currency: "USD" }),
-      searchInstruments: async () => ({ candidates: [] }),
-    };
-
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportContext.Provider,
-          { value: transport },
-          React.createElement(AlertCreateForm, {
-            disabled: false,
-            invokeTool: () => true,
-            symbol: "NVDA",
-          }),
-        ),
-      );
-    });
+    await renderCreateForm({ symbol: "NVDA" });
 
     const threshold = container.querySelector<HTMLInputElement>('input[type="number"]');
     expect(threshold?.value).toBe("204.25");
 
-    const search = container.querySelector<HTMLInputElement>('input[role="combobox"]');
-    if (!search) throw new Error("symbol search input not rendered");
-    const setValue = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    )?.set;
-    await act(async () => {
-      setValue?.call(search, "MS");
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    replaceSymbol("MS");
 
     // NVDA's price must not stay in the field once NVDA is no longer the symbol,
     // or a level nobody chose can be saved against whatever is picked next.
@@ -224,62 +173,15 @@ describe("create alert sheet", () => {
   });
 
   it("keeps a level handed over by a link through its own symbol's quote", async () => {
-    const transport = {
-      kind: "loopback",
-      getInstrumentQuote: async () => ({ status: "ok", price: 204.25, currency: "USD" }),
-      searchInstruments: async () => ({ candidates: [] }),
-    };
-
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportContext.Provider,
-          { value: transport },
-          React.createElement(AlertCreateForm, {
-            disabled: false,
-            invokeTool: () => true,
-            symbol: "NVDA",
-            threshold: "401.15",
-          }),
-        ),
-      );
-    });
+    await renderCreateForm({ symbol: "NVDA", threshold: "401.15" });
 
     expect(container.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe("401.15");
   });
 
   it("drops a level handed over by a link once its symbol is replaced", async () => {
-    const transport = {
-      kind: "loopback",
-      getInstrumentQuote: async () => ({ status: "ok", price: 204.25, currency: "USD" }),
-      searchInstruments: async () => ({ candidates: [] }),
-    };
+    await renderCreateForm({ symbol: "NVDA", threshold: "401.15" });
 
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportContext.Provider,
-          { value: transport },
-          React.createElement(AlertCreateForm, {
-            disabled: false,
-            invokeTool: () => true,
-            symbol: "NVDA",
-            threshold: "401.15",
-          }),
-        ),
-      );
-    });
-
-    const search = container.querySelector<HTMLInputElement>('input[role="combobox"]');
-    if (!search) throw new Error("symbol search input not rendered");
-    const setValue = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    )?.set;
-    await act(async () => {
-      setValue?.call(search, "MS");
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    replaceSymbol("MS");
 
     // NVDA's 50-day average must not become a level saved against whatever is
     // picked next.
@@ -298,25 +200,7 @@ describe("create alert sheet", () => {
   });
 
   it("names the currency the price threshold is entered in", async () => {
-    const transport = {
-      kind: "loopback",
-      getInstrumentQuote: async () => ({ status: "ok", price: 168.64, currency: "EUR" }),
-      searchInstruments: async () => ({ candidates: [] }),
-    };
-
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportContext.Provider,
-          { value: transport },
-          React.createElement(AlertCreateForm, {
-            disabled: false,
-            invokeTool: () => true,
-            symbol: "SAP.DE",
-          }),
-        ),
-      );
-    });
+    await renderCreateForm({ symbol: "SAP.DE" }, { price: 168.64, currency: "EUR" });
 
     expect(container.textContent).toContain("Price threshold (EUR)");
     expect(container.textContent).not.toContain("Price threshold ($)");

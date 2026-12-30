@@ -2,57 +2,20 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const routerMocks = vi.hoisted(() => ({
-  location: { pathname: "/", search: {} as Record<string, unknown> },
-  navigate: vi.fn(),
-}));
+vi.mock(
+  "@tanstack/react-router",
+  async () => (await import("../../support/app-shell.js")).routerModule,
+);
 
-vi.mock("@tanstack/react-router", async () => {
-  const ReactModule = await import("react");
-  return {
-    useNavigate: () => routerMocks.navigate,
-    useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
-      select({ location: routerMocks.location }),
-    Link: ({ to, params, children, ...props }) =>
-      ReactModule.createElement(
-        "a",
-        { href: String(to).replace("$section", String(params?.section ?? "")), ...props },
-        children,
-      ),
-  };
+vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", async () => {
+  const { idleConnection } = await import("../../support/app-shell.js");
+  return { useGuiConnection: () => idleConnection({ modelSetup: { requirement: "ready" } }) };
 });
 
-vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", () => ({
-  useGuiConnection: () => ({
-    role: "writer",
-    supportsSessionActions: true,
-    currentSessionId: "",
-    currentSessionPersisted: false,
-    sessions: [],
-    sessionSnapshots: {},
-    events: [],
-    dashboard: null,
-    askUserPrompts: [],
-    modelSetup: { requirement: "ready" },
-    catalog: null,
-    coordination: null,
-    setToast: vi.fn(),
-    send: vi.fn(),
-    invokeTool: vi.fn(),
-    newSession: vi.fn(),
-    loadSession: vi.fn(),
-    adoptSessionId: vi.fn(),
-  }),
-}));
-
-vi.mock("../../../gui/web/src/hooks/useChatRun.jsx", () => ({
-  useChatRun: () => ({
-    runState: "idle",
-    lastPrompt: "",
-    startChatRun: vi.fn(),
-    stopRun: vi.fn(),
-  }),
-}));
+vi.mock(
+  "../../../gui/web/src/hooks/useChatRun.jsx",
+  async () => (await import("../../support/app-shell.js")).idleChatRunModule,
+);
 
 vi.mock("../../../gui/web/src/features/chat/ChatPanel.jsx", async () => {
   const ReactModule = await import("react");
@@ -84,15 +47,16 @@ vi.mock("../../../gui/web/src/features/symbol/SymbolPage.jsx", async () => {
 });
 
 import { AppShell } from "../../../gui/web/src/App.jsx";
+import { router } from "../../support/app-shell.js";
 
 function renderAt(pathname: string) {
-  routerMocks.location = { pathname, search: {} };
+  router.location = { pathname, search: {} };
   return renderToStaticMarkup(React.createElement(AppShell));
 }
 
 describe("AppShell page dispatch", () => {
   beforeEach(() => {
-    routerMocks.navigate.mockClear();
+    router.navigate.mockClear();
   });
 
   it.each([

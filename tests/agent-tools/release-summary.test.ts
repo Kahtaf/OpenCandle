@@ -1,18 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { fingerprintCandidate } from "../../scripts/release-evidence.mjs";
 import {
   buildReleaseSummary,
@@ -21,8 +12,8 @@ import {
   writeReleaseSummary,
 } from "../../scripts/release-summary.mjs";
 import realProviderSummary from "../fixtures/provider-release/core-AAPL-summary.json";
+import { tempDir } from "../support/temp-dir.js";
 
-const tempRoots: string[] = [];
 const NOW = Date.parse("2026-09-24T12:00:00.000Z");
 const RECENT = "2026-09-24T11:30:00.000Z";
 const EARLIER = "2026-09-24T10:00:00.000Z";
@@ -39,10 +30,6 @@ const POLICY = {
 };
 const POLICY_CONTENT = `${JSON.stringify(POLICY, null, 2)}\n`;
 const POLICY_DIGEST = `sha256:${createHash("sha256").update(POLICY_CONTENT).digest("hex")}`;
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
 
 function git(cwd: string, args: string[]): string {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -68,8 +55,7 @@ interface CandidateRepo {
 }
 
 function makeCandidate(): CandidateRepo {
-  const root = mkdtempSync(join(tmpdir(), "release-summary-"));
-  tempRoots.push(root);
+  const root = tempDir("release-summary-");
   git(root, ["init", "-q"]);
   git(root, ["config", "user.email", "test@example.com"]);
   git(root, ["config", "user.name", "Test"]);
@@ -358,11 +344,34 @@ function seedCoverage(repo: CandidateRepo): void {
  * date would silently expire the day after it was written.
  */
 function seedAll(repo: CandidateRepo, startedAt = RECENT): void {
-  seedGate(repo, { startedAt });
-  seedProvider(repo, { startedAt, finishedAt: startedAt });
-  seedEvals(repo, { startedAt });
-  seedPackage(repo, { testedAt: startedAt });
+  seedArtifacts(repo, {
+    gate: { startedAt },
+    provider: { startedAt, finishedAt: startedAt },
+    evals: { startedAt },
+    pkg: { testedAt: startedAt },
+  });
   seedCoverage(repo);
+}
+
+/** Options for each artifact a release needs; anything left out is a passing one. */
+interface ArtifactSeeds {
+  gate?: Parameters<typeof seedGate>[1];
+  provider?: Parameters<typeof seedProvider>[1];
+  evals?: SeedEvalOptions;
+  pkg?: Parameters<typeof seedPackage>[1];
+}
+
+function seedArtifacts(repo: CandidateRepo, seeds: ArtifactSeeds = {}): void {
+  seedGate(repo, seeds.gate);
+  seedProvider(repo, seeds.provider);
+  seedEvals(repo, seeds.evals);
+  seedPackage(repo, seeds.pkg);
+}
+
+function candidateWith(seeds?: ArtifactSeeds): CandidateRepo {
+  const repo = makeCandidate();
+  seedArtifacts(repo, seeds);
+  return repo;
 }
 
 function build(repo: CandidateRepo, options: Record<string, unknown> = {}) {
@@ -372,6 +381,12 @@ function build(repo: CandidateRepo, options: Record<string, unknown> = {}) {
     now: NOW,
     ...options,
   });
+}
+
+function expectRejected(repo: CandidateRepo, reason: RegExp): void {
+  const result = build(repo);
+  expect(result.ok).toBe(false);
+  expect(result.errors.join("\n")).toMatch(reason);
 }
 
 describe("parseSummaryArgs", () => {
@@ -442,24 +457,22 @@ describe("buildReleaseSummary", () => {
       totalTokens: 1_100,
       costUsd: 0.0021,
     };
-    const measured = makeCandidate();
-    seedGate(measured);
-    seedProvider(measured);
-    seedEvals(measured, {
-      mutateSummary: (summary) => {
-        summary.usage = {
-          product: {
-            status: "measured",
-            cases: [{ id: "case-1", usage }],
-            other: [],
-            notMeasured: [],
-            total: usage,
-          },
-          cases: { status: "not_measured", reason: "no usage sidecar" },
-        };
+    const measured = candidateWith({
+      evals: {
+        mutateSummary: (summary) => {
+          summary.usage = {
+            product: {
+              status: "measured",
+              cases: [{ id: "case-1", usage }],
+              other: [],
+              notMeasured: [],
+              total: usage,
+            },
+            cases: { status: "not_measured", reason: "no usage sidecar" },
+          };
+        },
       },
     });
-    seedPackage(measured);
     const result = build(measured);
     expect(result.errors).toEqual([]);
     expect((result.summary as any).releaseEvals.usage.product.total).toEqual(usage);
@@ -470,15 +483,13 @@ describe("buildReleaseSummary", () => {
     expect(result.markdown).toContain("## Usage and cost");
     expect(result.markdown).toContain("| case-1 | 1,100 | $0.0021 | – |");
 
-    const malformed = makeCandidate();
-    seedGate(malformed);
-    seedProvider(malformed);
-    seedEvals(malformed, {
-      mutateSummary: (summary) => {
-        summary.usage = { product: { status: "measured", total: "lots" } };
+    const malformed = candidateWith({
+      evals: {
+        mutateSummary: (summary) => {
+          summary.usage = { product: { status: "measured", total: "lots" } };
+        },
       },
     });
-    seedPackage(malformed);
     const malformedResult = build(malformed);
     expect(malformedResult.ok).toBe(true);
     expect((malformedResult.summary as any).releaseEvals.usage.product.status).toBe("invalid");
@@ -498,16 +509,8 @@ describe("buildReleaseSummary", () => {
   });
 
   it("rejects when only a diagnostic core gate report exists", () => {
-    const repo = makeCandidate();
-    seedGate(repo, { gate: "core", name: "core-run" });
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/release gate report/i);
+    const repo = candidateWith({ gate: { gate: "core", name: "core-run" } });
+    expectRejected(repo, /release gate report/i);
   });
 
   it("refreshes expired successes with a newer fresh run while preserving attempt history", () => {
@@ -541,93 +544,41 @@ describe("buildReleaseSummary", () => {
     seedProvider(repo, { startedAt: RECENT, finishedAt: RECENT });
     seedEvals(repo, { startedAt: RECENT });
     seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/failed/i);
+    expectRejected(repo, /failed/i);
   });
 
   it("rejects a stale release gate report outside the freshness window", () => {
-    const repo = makeCandidate();
-    seedGate(repo, { startedAt: STALE });
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/stale|future/i);
+    const repo = candidateWith({ gate: { startedAt: STALE } });
+    expectRejected(repo, /stale|future/i);
   });
 
   it("rejects a candidate mismatch even when every other item is fresh", () => {
-    const repo = makeCandidate();
-    seedGate(repo, { candidate: "f".repeat(40) });
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/candidate/i);
+    const repo = candidateWith({ gate: { candidate: "f".repeat(40) } });
+    expectRejected(repo, /candidate/i);
   });
 
   it("rejects a release gate report whose policy digest is not the checked-in policy", () => {
-    const repo = makeCandidate();
-    seedGate(repo, { policyDigest: `sha256:${"a".repeat(64)}` });
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/policy/i);
+    const repo = candidateWith({ gate: { policyDigest: `sha256:${"a".repeat(64)}` } });
+    expectRejected(repo, /policy/i);
   });
 
   it("rejects a release gate report whose steps are reordered or incomplete", () => {
-    const repo = makeCandidate();
     const reordered = policySteps("release");
     reordered.reverse();
-    seedGate(repo, { steps: reordered });
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/step/i);
+    const repo = candidateWith({ gate: { steps: reordered } });
+    expectRejected(repo, /step/i);
   });
 
   it("rejects a gate that claims passed while a step exited non-zero", () => {
-    const repo = makeCandidate();
     const steps = policySteps("release");
     steps[1] = { step: "test", status: 1, signal: null, durationMs: 7 };
-    seedGate(repo, { overall: "passed", steps, failedStep: null });
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/step.*(failed|non-zero)|(failed|non-zero).*step/i);
+    const repo = candidateWith({ gate: { overall: "passed", steps, failedStep: null } });
+    expectRejected(repo, /step.*(failed|non-zero)|(failed|non-zero).*step/i);
   });
 
   it("rejects a gate report where HEAD moved during the run", () => {
-    const repo = makeCandidate();
-    seedGate(repo, { headChanged: true });
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/head/i);
+    const repo = candidateWith({ gate: { headChanged: true } });
+    expectRejected(repo, /head/i);
   });
 
   it("rejects the latest failed release gate attempt without hiding attempts", () => {
@@ -637,11 +588,7 @@ describe("buildReleaseSummary", () => {
     seedProvider(repo);
     seedEvals(repo);
     seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/failed/i);
+    expectRejected(repo, /failed/i);
   });
 
   it("rejects a provider summary that is missing totals or the required core cases", () => {
@@ -656,16 +603,8 @@ describe("buildReleaseSummary", () => {
         summary.cases[0].status = "skipped";
       },
     ]) {
-      const repo = makeCandidate();
-      seedGate(repo);
-      seedProvider(repo, { mutate });
-      seedEvals(repo);
-      seedPackage(repo);
-
-      const result = build(repo);
-
-      expect(result.ok).toBe(false);
-      expect(result.errors.join("\n")).toMatch(/provider/i);
+      const repo = candidateWith({ provider: { mutate } });
+      expectRejected(repo, /provider/i);
     }
   });
 
@@ -684,16 +623,8 @@ describe("buildReleaseSummary", () => {
         summary.cases[0].name = "get_stock_quote:MSFT";
       },
     ]) {
-      const repo = makeCandidate();
-      seedGate(repo);
-      seedProvider(repo, { mutate });
-      seedEvals(repo);
-      seedPackage(repo);
-
-      const result = build(repo);
-
-      expect(result.ok).toBe(false);
-      expect(result.errors.join("\n")).toMatch(/provider/i);
+      const repo = candidateWith({ provider: { mutate } });
+      expectRejected(repo, /provider/i);
     }
   });
 
@@ -721,33 +652,19 @@ describe("buildReleaseSummary", () => {
   });
 
   it("rejects a latest failed provider smoke and preserves attempts", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo, { failed: true });
-    seedEvals(repo);
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/provider/i);
+    const repo = candidateWith({ provider: { failed: true } });
+    expectRejected(repo, /provider/i);
   });
 
   it("rejects eval evidence missing a candidate fingerprint field", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo);
-    seedEvals(repo, {
-      mutateEvidence: (evidence) => {
-        evidence.candidate.sourceDigest = "sha256:deadbeef";
+    const repo = candidateWith({
+      evals: {
+        mutateEvidence: (evidence) => {
+          evidence.candidate.sourceDigest = "sha256:deadbeef";
+        },
       },
     });
-    seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/candidate|digest/i);
+    expectRejected(repo, /candidate|digest/i);
   });
 
   it("rejects an eval run whose required suite is empty, skipped, or missing attempts", () => {
@@ -768,88 +685,58 @@ describe("buildReleaseSummary", () => {
         delete evidence.suites["competitive:frozen"];
       },
     ]) {
-      const repo = makeCandidate();
-      seedGate(repo);
-      seedProvider(repo);
-      seedEvals(repo, { mutateEvidence: mutate });
-      seedPackage(repo);
-
-      const result = build(repo);
-
-      expect(result.ok).toBe(false);
-      expect(result.errors.join("\n")).toMatch(/suite|attempt|eval/i);
+      const repo = candidateWith({ evals: { mutateEvidence: mutate } });
+      expectRejected(repo, /suite|attempt|eval/i);
     }
   });
 
   it("rejects an incomplete eval run and future-dated eval evidence", () => {
-    const incomplete = makeCandidate();
-    seedGate(incomplete);
-    seedProvider(incomplete);
-    seedEvals(incomplete, { exitCode: 1 });
-    seedPackage(incomplete);
+    const incomplete = candidateWith({ evals: { exitCode: 1 } });
     expect(build(incomplete).errors.join("\n")).toMatch(/eval/i);
 
-    const future = makeCandidate();
-    seedGate(future);
-    seedProvider(future);
-    seedEvals(future, { startedAt: FUTURE });
-    seedPackage(future);
+    const future = candidateWith({ evals: { startedAt: FUTURE } });
     expect(build(future).ok).toBe(false);
     expect(build(future).errors.join("\n")).toMatch(/future|stale/i);
   });
 
   it("rejects unknown or unbounded eval settings and malformed competitors", () => {
-    const unknownSetting = makeCandidate();
-    seedGate(unknownSetting);
-    seedProvider(unknownSetting);
-    seedEvals(unknownSetting, {
-      mutateSummary: (summary) => {
-        summary.suiteSettings = { cases: { provider: "openai", apiKey: "leak" } };
+    const unknownSetting = candidateWith({
+      evals: {
+        mutateSummary: (summary) => {
+          summary.suiteSettings = { cases: { provider: "openai", apiKey: "leak" } };
+        },
       },
     });
-    seedPackage(unknownSetting);
     const unknownResult = build(unknownSetting);
     expect(unknownResult.ok).toBe(false);
     expect(unknownResult.errors.join("\n")).toMatch(/setting/i);
     expect(unknownResult.errors.join("\n")).not.toContain("leak");
 
-    const longSetting = makeCandidate();
-    seedGate(longSetting);
-    seedProvider(longSetting);
-    seedEvals(longSetting, {
-      mutateSummary: (summary) => {
-        summary.suiteSettings = { cases: { model: "m".repeat(300) } };
+    const longSetting = candidateWith({
+      evals: {
+        mutateSummary: (summary) => {
+          summary.suiteSettings = { cases: { model: "m".repeat(300) } };
+        },
       },
     });
-    seedPackage(longSetting);
     expect(build(longSetting).ok).toBe(false);
 
-    const badCompetitor = makeCandidate();
-    seedGate(badCompetitor);
-    seedProvider(badCompetitor);
-    seedEvals(badCompetitor, {
-      mutateSummary: (summary) => {
-        summary.competitors = [{ id: "claude", reason: "rate limited", extra: "raw" }];
-        summary.competitorsKnown = true;
+    const badCompetitor = candidateWith({
+      evals: {
+        mutateSummary: (summary) => {
+          summary.competitors = [{ id: "claude", reason: "rate limited", extra: "raw" }];
+          summary.competitorsKnown = true;
+        },
       },
     });
-    seedPackage(badCompetitor);
     const competitorResult = build(badCompetitor);
     expect(competitorResult.ok).toBe(false);
     expect(competitorResult.errors.join("\n")).toMatch(/competitor/i);
   });
 
   it("rejects a package proof whose hash does not match the artifact", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo, { tamperSha: true });
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/package/i);
+    const repo = candidateWith({ pkg: { tamperSha: true } });
+    expectRejected(repo, /package/i);
   });
 
   it("fails closed on malformed JSON instead of throwing", () => {
@@ -859,11 +746,7 @@ describe("buildReleaseSummary", () => {
     seedProvider(repo);
     seedEvals(repo);
     seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/broken\.json is missing or unreadable/);
+    expectRejected(repo, /broken\.json is missing or unreadable/);
   });
 
   it("fails closed when the checked-in gate policy is missing", () => {
@@ -872,11 +755,7 @@ describe("buildReleaseSummary", () => {
     git(repo.root, ["commit", "-q", "-m", "remove policy"]);
     repo.commit = git(repo.root, ["rev-parse", "HEAD"]);
     seedAll(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/policy/i);
+    expectRejected(repo, /policy/i);
   });
 
   it("writes unique summary.json and summary.md without overwriting", () => {
@@ -939,19 +818,11 @@ describe("candidate-scoped v2 eval evidence selection", () => {
     seedEvals(repo, { startedAt: RECENT, runId: "run-later" });
     seedInterruptedV2(repo, { runId: "run-interrupted" });
     seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/run-interrupted|startup|final summary/i);
+    expectRejected(repo, /run-interrupted|startup|final summary/i);
   });
 
   it("does not let an interrupted run for another candidate block", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo);
-    seedEvals(repo, { startedAt: RECENT });
-    seedPackage(repo);
+    const repo = candidateWith({ evals: { startedAt: RECENT } });
     seedInterruptedV2(repo, { commit: "f".repeat(40), runId: "other-run" });
 
     const result = build(repo);
@@ -968,16 +839,8 @@ describe("candidate-scoped v2 eval evidence selection", () => {
         startup.runId = "some-other-run";
       },
     ]) {
-      const repo = makeCandidate();
-      seedGate(repo);
-      seedProvider(repo);
-      seedEvals(repo, { mutateStartup: mutate });
-      seedPackage(repo);
-
-      const result = build(repo);
-
-      expect(result.ok).toBe(false);
-      expect(result.errors.join("\n")).toMatch(/identity|runId|manifest|startup/i);
+      const repo = candidateWith({ evals: { mutateStartup: mutate } });
+      expectRejected(repo, /identity|runId|manifest|startup/i);
     }
 
     for (const mutate of [
@@ -988,35 +851,19 @@ describe("candidate-scoped v2 eval evidence selection", () => {
         summary.runId = "not-this-run";
       },
     ]) {
-      const repo = makeCandidate();
-      seedGate(repo);
-      seedProvider(repo);
-      seedEvals(repo, { mutateSummary: mutate });
-      seedPackage(repo);
-
-      const result = build(repo);
-
-      expect(result.ok).toBe(false);
-      expect(result.errors.join("\n")).toMatch(/identity|runId|summary|candidate/i);
+      const repo = candidateWith({ evals: { mutateSummary: mutate } });
+      expectRejected(repo, /identity|runId|summary|candidate/i);
     }
   });
 
   it("blocks a malformed current-candidate v2 run with no startup manifest", () => {
-    const repo = makeCandidate();
-    seedGate(repo);
-    seedProvider(repo);
-    seedEvals(repo);
-    seedPackage(repo);
+    const repo = candidateWith();
     writeJson(
       repo.root,
       `validation-output/release-evals/v2/${repo.commit}/no-manifest/release-eval-summary.json`,
       { format: "release-eval-evidence-v2", schemaVersion: 2, runId: "no-manifest" },
     );
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/startup manifest/i);
+    expectRejected(repo, /startup manifest/i);
   });
 
   it("blocks suite attempts that overlap or fall outside the evidence window", () => {
@@ -1029,20 +876,14 @@ describe("candidate-scoped v2 eval evidence selection", () => {
       [[attempt(EARLIER, RECENT), attempt(EARLIER, RECENT)], /overlaps or is out of order/],
       [[attempt(EARLIER, EARLIER)], /outside the evidence window/],
     ] as const) {
-      const repo = makeCandidate();
-      seedGate(repo);
-      seedProvider(repo);
-      seedEvals(repo, {
-        mutateEvidence: (evidence: any) => {
-          evidence.suites.cases.attempts = attempts;
+      const repo = candidateWith({
+        evals: {
+          mutateEvidence: (evidence: any) => {
+            evidence.suites.cases.attempts = attempts;
+          },
         },
       });
-      seedPackage(repo);
-
-      const result = build(repo);
-
-      expect(result.ok).toBe(false);
-      expect(result.errors.join("\n")).toMatch(message);
+      expectRejected(repo, message);
     }
   });
 
@@ -1051,11 +892,7 @@ describe("candidate-scoped v2 eval evidence selection", () => {
     seedGate(repo);
     seedProvider(repo);
     seedPackage(repo);
-
-    const result = build(repo);
-
-    expect(result.ok).toBe(false);
-    expect(result.errors.join("\n")).toMatch(/v2 release eval evidence/i);
+    expectRejected(repo, /v2 release eval evidence/i);
   });
 });
 

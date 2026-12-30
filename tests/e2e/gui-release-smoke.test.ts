@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIRST_RUN_ONBOARDING_SEEN_KEY } from "../../gui/web/src/features/onboarding/setup-dismissal.js";
+import { resolveChromiumExecutable } from "../support/gui/browser-helpers.js";
 import { type IsolatedGuiServer, startIsolatedGuiServer } from "../support/gui/server.js";
 
 const runGuiReleaseSmoke = process.env.OPENCANDLE_GUI_RELEASE_SMOKE === "1";
@@ -241,16 +242,6 @@ async function closeServer(server: HttpServer | undefined): Promise<void> {
 async function expectVisible(locator: Locator, timeout = 10_000) {
   await locator.waitFor({ state: "visible", timeout });
   await expect(locator.isVisible()).resolves.toBe(true);
-}
-
-function resolveChromiumExecutable(): string {
-  const configured = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-  if (configured) return configured;
-  const bundled = chromium.executablePath();
-  if (existsSync(bundled)) return bundled;
-  const macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-  if (existsSync(macChrome)) return macChrome;
-  return bundled;
 }
 
 function writeEvidence(fileName: string, content: string | Uint8Array): void {

@@ -34,6 +34,28 @@ const sqlite = Uint8Array.from([
   ...new Uint8Array(100),
 ]);
 
+const sqliteState = {
+  format: "sqlite3",
+  filename: "current.sqlite3",
+  contentBase64: btoa(String.fromCharCode(...sqlite)),
+};
+
+const offlineBootstrap = () => ({
+  role: "writer",
+  sessionId: "session-1",
+  sessions: [{ id: "session-1" }],
+  snapshot: { sessionId: "session-1", entries: [], events: [], state: {} },
+  coordination: { writable: true },
+  catalog: { tools: [], workflows: [], providers: [] },
+});
+
+/** A store over in-memory files that accepts any state database. */
+const memoryStore = (files: Map<string, string>) =>
+  createBrowserDataStore({
+    getRoot: async () => createMemoryDirectory(files),
+    validateStateDatabase: async () => {},
+  });
+
 describe("hosted browser archive", () => {
   it("keeps canonical session action sidecars with their Pi session", () => {
     const actionStore = JSON.stringify({
@@ -74,19 +96,12 @@ describe("hosted browser archive", () => {
 
   it("preserves SQLite when a session-only checkpoint omits unchanged state", async () => {
     const files = new Map<string, string>();
-    const store = createBrowserDataStore({
-      getRoot: async () => createMemoryDirectory(files),
-      validateStateDatabase: async () => {},
-    });
+    const store = memoryStore(files);
     await store.persistCheckpoint({
       sessionId: "session-1",
       checkpoint: {
         sessions: [session],
-        state: {
-          format: "sqlite3",
-          filename: "current.sqlite3",
-          contentBase64: btoa(String.fromCharCode(...sqlite)),
-        },
+        state: sqliteState,
       },
     });
 
@@ -100,17 +115,10 @@ describe("hosted browser archive", () => {
 
   it("refreshes the offline market snapshot on checkpoint-only writes", async () => {
     const files = new Map<string, string>();
-    const store = createBrowserDataStore({
-      getRoot: async () => createMemoryDirectory(files),
-      validateStateDatabase: async () => {},
-    });
+    const store = memoryStore(files);
     const checkpoint = {
       sessions: [session],
-      state: {
-        format: "sqlite3",
-        filename: "current.sqlite3",
-        contentBase64: btoa(String.fromCharCode(...sqlite)),
-      },
+      state: sqliteState,
     };
     await store.persistCheckpoint({
       role: "writer",
@@ -134,10 +142,7 @@ describe("hosted browser archive", () => {
 
   it("saves a reopened chat's checkpoint without mismatching the cached offline transcript", async () => {
     const files = new Map<string, string>();
-    const store = createBrowserDataStore({
-      getRoot: async () => createMemoryDirectory(files),
-      validateStateDatabase: async () => {},
-    });
+    const store = memoryStore(files);
     const reopened = {
       filename: session.filename.replace("session-1", "session-2"),
       content: session.content
@@ -169,19 +174,12 @@ describe("hosted browser archive", () => {
 
   it("rejects malformed explicit state instead of acknowledging the previous SQLite snapshot", async () => {
     const files = new Map<string, string>();
-    const store = createBrowserDataStore({
-      getRoot: async () => createMemoryDirectory(files),
-      validateStateDatabase: async () => {},
-    });
+    const store = memoryStore(files);
     await store.persistCheckpoint({
       sessionId: "session-1",
       checkpoint: {
         sessions: [session],
-        state: {
-          format: "sqlite3",
-          filename: "current.sqlite3",
-          contentBase64: btoa(String.fromCharCode(...sqlite)),
-        },
+        state: sqliteState,
       },
     });
 
@@ -221,10 +219,7 @@ describe("hosted browser archive", () => {
       currentSessionId: "session-1",
     });
     const files = new Map([["checkpoint-v1.json", "not json"]]);
-    const store = createBrowserDataStore({
-      getRoot: async () => createMemoryDirectory(files),
-      validateStateDatabase: async () => {},
-    });
+    const store = memoryStore(files);
 
     await expect(store.importAll(JSON.stringify(replacement))).resolves.toMatchObject({
       currentSessionId: "session-1",
@@ -331,14 +326,7 @@ describe("hosted browser archive", () => {
     const archive = createHostedArchive({
       sessions: [session],
       currentSessionId: "session-1",
-      bootstrap: {
-        role: "writer",
-        sessionId: "session-1",
-        sessions: [{ id: "session-1" }],
-        snapshot: { sessionId: "session-1", entries: [], events: [], state: {} },
-        coordination: { writable: true },
-        catalog: { tools: [], workflows: [], providers: [] },
-      },
+      bootstrap: offlineBootstrap(),
     });
     archive.bootstrap.sessionId = "deleted-session";
     archive.bootstrap.snapshot.sessionId = "deleted-session";
@@ -360,14 +348,7 @@ describe("hosted browser archive", () => {
       sessions: [session],
       stateBytes: sqlite,
       currentSessionId: "session-1",
-      bootstrap: {
-        role: "writer",
-        sessionId: "session-1",
-        sessions: [{ id: "session-1" }],
-        snapshot: { sessionId: "session-1", entries: [], events: [], state: {} },
-        coordination: { writable: true },
-        catalog: { tools: [], workflows: [], providers: [] },
-      },
+      bootstrap: offlineBootstrap(),
     });
     archive.bootstrap.snapshot.entries = {};
     const files = new Map([["checkpoint-v1.json", JSON.stringify(archive)]]);
@@ -570,11 +551,7 @@ describe("hosted browser archive", () => {
       snapshot: { sessionId: "session-1", entries: [], events: [], state: {} },
       checkpoint: {
         sessions: [session],
-        state: {
-          format: "sqlite3",
-          filename: "current.sqlite3",
-          contentBase64: btoa(String.fromCharCode(...sqlite)),
-        },
+        state: sqliteState,
       },
     };
 

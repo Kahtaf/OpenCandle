@@ -1,5 +1,4 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { createServer as createNetServer } from "node:net";
 
 /**
  * Launches the unmodified GUI server child process for the journey:
@@ -21,20 +20,6 @@ export interface StartGuiServerOptions {
   bootstrapPath: string;
   port: number;
   env: NodeJS.ProcessEnv;
-}
-
-export async function allocatePort(): Promise<number> {
-  const server = createNetServer();
-  return await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => {
-        if (address && typeof address === "object") resolve(address.port);
-        else reject(new Error("Failed to allocate a local port"));
-      });
-    });
-  });
 }
 
 export async function startGuiServer(options: StartGuiServerOptions): Promise<GuiServerProcess> {

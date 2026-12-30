@@ -9,22 +9,25 @@ interface PlanningTraceOptions {
   prompt: string;
   finalText: string;
   taskFamily: string;
-  commitmentMode: string;
-  answerContractId: string;
-  evidencePlanId: string;
-  policyCardId?: string;
-  structuredCheckIds?: string[];
-  capabilityGapIds?: string[];
+  /** Fields of the recorded plan that differ from a "decision" plan for the task family. */
+  plan?: Record<string, unknown>;
+  symbols?: string[];
   toolCalls?: ToolCallTrace[];
 }
 
-function planningTrace(options: PlanningTraceOptions): AgentTrace {
-  const toolCalls = options.toolCalls ?? [];
+function planningTrace({
+  prompt,
+  finalText,
+  taskFamily,
+  plan,
+  symbols = [],
+  toolCalls = [],
+}: PlanningTraceOptions): AgentTrace {
   return {
-    prompt: options.prompt,
-    turns: [{ text: options.finalText, toolCalls }],
+    prompt,
+    turns: [{ text: finalText, toolCalls }],
     interactions: [],
-    finalText: options.finalText,
+    finalText,
     toolSequence: toolCalls.map((call) => call.name),
     durationMs: 100,
     customEntries: [
@@ -34,7 +37,7 @@ function planningTrace(options: PlanningTraceOptions): AgentTrace {
         data: {
           routeKind: "agent_task",
           workflow: "general_finance_qa",
-          entities: { symbols: [] },
+          entities: { symbols },
           toolBundles: [],
           activeToolNames: [],
           memoryQueryPlan: { categories: [] },
@@ -42,16 +45,17 @@ function planningTrace(options: PlanningTraceOptions): AgentTrace {
           planning: {
             version: "planning-v1",
             behaviorMode: "replacement_active",
-            taskFamily: options.taskFamily,
-            commitmentMode: options.commitmentMode,
-            policyCardId: options.policyCardId ?? options.answerContractId,
-            evidencePlanId: options.evidencePlanId,
-            answerContractId: options.answerContractId,
-            structuredCheckIds: options.structuredCheckIds ?? [],
+            taskFamily,
+            commitmentMode: "decision",
+            policyCardId: taskFamily,
+            evidencePlanId: `placeholder_${taskFamily}`,
+            answerContractId: taskFamily,
+            structuredCheckIds: [],
             workspacePlaceholderIds: [],
             artifactPlaceholderIds: [],
-            capabilityGapIds: options.capabilityGapIds ?? [],
+            capabilityGapIds: [],
             diagnostics: [],
+            ...plan,
           },
         },
       },
@@ -74,58 +78,37 @@ function failureIds(trace: ReturnType<typeof toEvalTrace>): string[] {
   return (trace.planning?.structuredCheckFailures ?? []).map((failure) => failure.checkId);
 }
 
+function requiredFieldsReason(trace: ReturnType<typeof toEvalTrace>): string | undefined {
+  return trace.planning?.structuredCheckFailures.find(
+    (failure) => failure.checkId === "required_final_fields_present",
+  )?.failureReason;
+}
+
 describe("OpenCandle harness planning telemetry", () => {
   it("extends eval traces with planning, minimal evidence, structured checks, and retry eligibility", () => {
-    const agentTrace: AgentTrace = {
+    const agentTrace = planningTrace({
       prompt: "Why did BA move today after close?",
-      turns: [
+      taskFamily: "current_event_explanation",
+      plan: {
+        commitmentMode: "framework",
+        evidencePlanId: "market_status",
+        structuredCheckIds: ["required_evidence_present", "freshness_disclosed"],
+        workspacePlaceholderIds: ["research_workspace_v1_placeholder"],
+        artifactPlaceholderIds: ["artifact_source_coverage_placeholder"],
+        capabilityGapIds: ["market_calendar"],
+      },
+      symbols: ["BA"],
+      toolCalls: [
         {
-          text: "answer",
-          toolCalls: [
-            {
-              name: "get_stock_quote",
-              args: { symbol: "BA" },
-              result: { symbol: "BA", price: 180 },
-              isError: false,
-              durationMs: 10,
-            },
-          ],
+          name: "get_stock_quote",
+          args: { symbol: "BA" },
+          result: { symbol: "BA", price: 180 },
+          isError: false,
+          durationMs: 10,
         },
       ],
-      interactions: [],
       finalText: "answer",
-      toolSequence: ["get_stock_quote"],
-      durationMs: 100,
-      customEntries: [
-        {
-          customType: "opencandle-route-context",
-          timestamp: "2026-05-24T00:00:00.000Z",
-          data: {
-            routeKind: "agent_task",
-            workflow: "general_finance_qa",
-            entities: { symbols: ["BA"] },
-            toolBundles: ["core_market"],
-            activeToolNames: ["get_stock_quote"],
-            memoryQueryPlan: { categories: [] },
-            diagnostics: [],
-            planning: {
-              version: "planning-v1",
-              behaviorMode: "observe_only",
-              taskFamily: "current_event_explanation",
-              commitmentMode: "framework",
-              policyCardId: "current_event_explanation",
-              evidencePlanId: "market_status",
-              answerContractId: "current_event_explanation",
-              structuredCheckIds: ["required_evidence_present", "freshness_disclosed"],
-              workspacePlaceholderIds: ["research_workspace_v1_placeholder"],
-              artifactPlaceholderIds: ["artifact_source_coverage_placeholder"],
-              capabilityGapIds: ["market_calendar"],
-              diagnostics: [],
-            },
-          },
-        },
-      ],
-    };
+    });
 
     const trace = toEvalTrace(agentTrace);
 
@@ -156,44 +139,17 @@ describe("OpenCandle harness planning telemetry", () => {
   });
 
   it("infers framework final-answer fields for concept education traces", () => {
-    const agentTrace: AgentTrace = {
+    const agentTrace = planningTrace({
       prompt: "Explain covered calls for a beginner.",
-      turns: [{ text: "answer", toolCalls: [] }],
-      interactions: [],
+      taskFamily: "concept_explainer",
+      plan: {
+        commitmentMode: "framework",
+        policyCardId: "concept_options_education",
+        structuredCheckIds: ["commitment_mode_respected"],
+      },
       finalText:
         "Bottom line: covered calls are income for capped upside.\n\nHow it works:\n- You sell a call.\n\nMain risks:\n- Assignment risk.",
-      toolSequence: [],
-      durationMs: 100,
-      customEntries: [
-        {
-          customType: "opencandle-route-context",
-          timestamp: "2026-05-24T00:00:00.000Z",
-          data: {
-            routeKind: "agent_task",
-            workflow: "general_finance_qa",
-            entities: { symbols: [] },
-            toolBundles: [],
-            activeToolNames: [],
-            memoryQueryPlan: { categories: [] },
-            diagnostics: [],
-            planning: {
-              version: "planning-v1",
-              behaviorMode: "replacement_active",
-              taskFamily: "concept_explainer",
-              commitmentMode: "framework",
-              policyCardId: "concept_options_education",
-              evidencePlanId: "placeholder_concept_explainer",
-              answerContractId: "concept_explainer",
-              structuredCheckIds: ["commitment_mode_respected"],
-              workspacePlaceholderIds: [],
-              artifactPlaceholderIds: [],
-              capabilityGapIds: [],
-              diagnostics: [],
-            },
-          },
-        },
-      ],
-    };
+    });
 
     const trace = toEvalTrace(agentTrace);
 
@@ -202,44 +158,18 @@ describe("OpenCandle harness planning telemetry", () => {
   });
 
   it("does not infer sentiment rationale from generic findings headings", () => {
-    const agentTrace: AgentTrace = {
+    const agentTrace = planningTrace({
       prompt: "What is sentiment around NVDA?",
-      turns: [{ text: "answer", toolCalls: [] }],
-      interactions: [],
+      taskFamily: "sentiment_snapshot",
+      plan: {
+        commitmentMode: "framework",
+        structuredCheckIds: ["commitment_mode_respected"],
+        capabilityGapIds: ["sentiment_sample_depth"],
+      },
+      symbols: ["NVDA"],
       finalText:
         "Findings: source coverage used Reddit and Twitter. Confidence is low because sample size is thin.",
-      toolSequence: [],
-      durationMs: 100,
-      customEntries: [
-        {
-          customType: "opencandle-route-context",
-          timestamp: "2026-05-24T00:00:00.000Z",
-          data: {
-            routeKind: "agent_task",
-            workflow: "general_finance_qa",
-            entities: { symbols: ["NVDA"] },
-            toolBundles: [],
-            activeToolNames: [],
-            memoryQueryPlan: { categories: [] },
-            diagnostics: [],
-            planning: {
-              version: "planning-v1",
-              behaviorMode: "observe_only",
-              taskFamily: "sentiment_snapshot",
-              commitmentMode: "framework",
-              policyCardId: "sentiment_snapshot",
-              evidencePlanId: "placeholder_sentiment_snapshot",
-              answerContractId: "sentiment_snapshot",
-              structuredCheckIds: ["commitment_mode_respected"],
-              workspacePlaceholderIds: [],
-              artifactPlaceholderIds: [],
-              capabilityGapIds: ["sentiment_sample_depth"],
-              diagnostics: [],
-            },
-          },
-        },
-      ],
-    };
+    });
 
     const trace = toEvalTrace(agentTrace);
 
@@ -254,45 +184,19 @@ describe("OpenCandle harness planning telemetry", () => {
   });
 
   it("infers sentiment rationale from explicit driver evidence", () => {
-    const agentTrace: AgentTrace = {
+    const agentTrace = planningTrace({
       prompt: "What is sentiment around NVDA?",
-      turns: [{ text: "answer", toolCalls: [] }],
-      interactions: [],
+      taskFamily: "sentiment_snapshot",
+      plan: {
+        commitmentMode: "framework",
+        structuredCheckIds: ["commitment_mode_respected"],
+        capabilityGapIds: ["sentiment_sample_depth"],
+      },
+      symbols: ["NVDA"],
       finalText:
         "Bottom line: source coverage used Reddit and Twitter with a data gap from low sample size. " +
         "Positive drivers: datacenter demand and AI order momentum. Confidence is medium with caveats.",
-      toolSequence: [],
-      durationMs: 100,
-      customEntries: [
-        {
-          customType: "opencandle-route-context",
-          timestamp: "2026-05-24T00:00:00.000Z",
-          data: {
-            routeKind: "agent_task",
-            workflow: "general_finance_qa",
-            entities: { symbols: ["NVDA"] },
-            toolBundles: [],
-            activeToolNames: [],
-            memoryQueryPlan: { categories: [] },
-            diagnostics: [],
-            planning: {
-              version: "planning-v1",
-              behaviorMode: "observe_only",
-              taskFamily: "sentiment_snapshot",
-              commitmentMode: "framework",
-              policyCardId: "sentiment_snapshot",
-              evidencePlanId: "placeholder_sentiment_snapshot",
-              answerContractId: "sentiment_snapshot",
-              structuredCheckIds: ["commitment_mode_respected"],
-              workspacePlaceholderIds: [],
-              artifactPlaceholderIds: [],
-              capabilityGapIds: ["sentiment_sample_depth"],
-              diagnostics: [],
-            },
-          },
-        },
-      ],
-    };
+    });
 
     const trace = toEvalTrace(agentTrace);
 
@@ -304,53 +208,28 @@ describe("OpenCandle harness planning telemetry", () => {
   });
 
   it("adds exposure-map evidence from the prompt that planning is scored for", () => {
-    const agentTrace: AgentTrace = {
+    const planned = planningTrace({
       prompt: "Tell me about NVDA",
-      prompts: ["Tell me about NVDA", "I have 45% tech, 45% bonds and 10% cash. Rebalance?"],
-      turns: [{ text: "answer", toolCalls: [] }],
-      interactions: [],
+      taskFamily: "portfolio_review",
+      plan: {
+        policyCardId: "portfolio_rebalance_review",
+        structuredCheckIds: [
+          "required_evidence_present",
+          "assumption_disclosed",
+          "target_bands_present",
+        ],
+        capabilityGapIds: ["etf_holdings_overlap"],
+      },
       finalText:
         "Bottom line: assuming your stated allocation is current, rebalance toward 5% target bands. " +
         "Based on your stated percentages, exact ETF holdings overlap is not verified and tax costs depend on account type.",
-      toolSequence: [],
-      durationMs: 100,
-      customEntries: [
-        {
-          customType: "opencandle-route-context",
-          promptIndex: 1,
-          timestamp: "2026-05-24T00:00:00.000Z",
-          data: {
-            routeKind: "agent_task",
-            workflow: "general_finance_qa",
-            entities: { symbols: [] },
-            toolBundles: [],
-            activeToolNames: [],
-            memoryQueryPlan: { categories: [] },
-            diagnostics: [],
-            planning: {
-              version: "planning-v1",
-              behaviorMode: "replacement_active",
-              taskFamily: "portfolio_review",
-              commitmentMode: "decision",
-              policyCardId: "portfolio_rebalance_review",
-              evidencePlanId: "placeholder_portfolio_review",
-              answerContractId: "portfolio_review",
-              structuredCheckIds: [
-                "required_evidence_present",
-                "assumption_disclosed",
-                "target_bands_present",
-              ],
-              workspacePlaceholderIds: [],
-              artifactPlaceholderIds: [],
-              capabilityGapIds: ["etf_holdings_overlap"],
-              diagnostics: [],
-            },
-          },
-        },
-      ],
-    };
+    });
 
-    const trace = toEvalTrace(agentTrace);
+    const trace = toEvalTrace({
+      ...planned,
+      prompts: ["Tell me about NVDA", "I have 45% tech, 45% bonds and 10% cash. Rebalance?"],
+      customEntries: planned.customEntries?.map((entry) => ({ ...entry, promptIndex: 1 })),
+    });
 
     expect(trace.planning?.evidenceRecords).toEqual(
       expect.arrayContaining([
@@ -490,14 +369,13 @@ describe("OpenCandle harness final-answer field inference", () => {
         prompt:
           "Critically evaluate a 60/40 portfolio for the next year. Do not build a new portfolio; just review the existing allocation.",
         taskFamily: "portfolio_review",
-        commitmentMode: "decision",
-        answerContractId: "portfolio_review",
-        evidencePlanId: "placeholder_portfolio_review",
-        structuredCheckIds: [
-          "required_evidence_present",
-          "data_gap_disclosed",
-          "commitment_mode_respected",
-        ],
+        plan: {
+          structuredCheckIds: [
+            "required_evidence_present",
+            "data_gap_disclosed",
+            "commitment_mode_respected",
+          ],
+        },
         toolCalls: [
           {
             name: "get_economic_data",
@@ -522,9 +400,6 @@ describe("OpenCandle harness final-answer field inference", () => {
       planningTrace({
         prompt: "Review my 60/40 portfolio.",
         taskFamily: "portfolio_review",
-        commitmentMode: "decision",
-        answerContractId: "portfolio_review",
-        evidencePlanId: "placeholder_portfolio_review",
         toolCalls: [alphaVantageCredentialError],
         finalText:
           "### Structural Allocation Read\n" +
@@ -534,11 +409,7 @@ describe("OpenCandle harness final-answer field inference", () => {
     );
 
     expect(failureIds(trace)).toContain("data_gap_disclosed");
-    expect(
-      trace.planning?.structuredCheckFailures.find(
-        (failure) => failure.checkId === "required_final_fields_present",
-      )?.failureReason,
-    ).toContain("data_gap_disclosure");
+    expect(requiredFieldsReason(trace)).toContain("data_gap_disclosure");
   });
 
   it("does not treat merely naming a provider as a disclosure of an observed failure", () => {
@@ -546,9 +417,6 @@ describe("OpenCandle harness final-answer field inference", () => {
       planningTrace({
         prompt: "Review my 60/40 portfolio.",
         taskFamily: "portfolio_review",
-        commitmentMode: "decision",
-        answerContractId: "portfolio_review",
-        evidencePlanId: "placeholder_portfolio_review",
         toolCalls: [alphaVantageCredentialError],
         finalText:
           "### Structural Allocation Read\n" +
@@ -565,9 +433,6 @@ describe("OpenCandle harness final-answer field inference", () => {
       planningTrace({
         prompt: "Critically evaluate a 60/40 portfolio for the next year.",
         taskFamily: "portfolio_review",
-        commitmentMode: "decision",
-        answerContractId: "portfolio_review",
-        evidencePlanId: "placeholder_portfolio_review",
         finalText:
           "### Structural Allocation Read\n" +
           "The fixed-income sleeve is the stronger diversifier at current yields, so the allocation remains " +
@@ -584,9 +449,6 @@ describe("OpenCandle harness final-answer field inference", () => {
       planningTrace({
         prompt: "Review my 60/40 portfolio.",
         taskFamily: "portfolio_review",
-        commitmentMode: "decision",
-        answerContractId: "portfolio_review",
-        evidencePlanId: "placeholder_portfolio_review",
         finalText: "Overall this portfolio review looks reasonable. There may be risks.",
       }),
     );
@@ -599,20 +461,14 @@ describe("OpenCandle harness final-answer field inference", () => {
       planningTrace({
         prompt: "Review my 60/40 portfolio.",
         taskFamily: "portfolio_review",
-        commitmentMode: "decision",
-        answerContractId: "portfolio_review",
-        evidencePlanId: "placeholder_portfolio_review",
         finalText:
           "### The 60/40 Portfolio Faces A Challenging And Rewarding Year\n\n### Key Risks\n",
       }),
     );
 
     expect(failureIds(trace)).toContain("commitment_mode_respected");
-    const requiredFieldsReason = trace.planning?.structuredCheckFailures.find(
-      (failure) => failure.checkId === "required_final_fields_present",
-    )?.failureReason;
-    expect(requiredFieldsReason).toContain("clear_commitment");
-    expect(requiredFieldsReason).toContain("framework_or_checklist");
+    expect(requiredFieldsReason(trace)).toContain("clear_commitment");
+    expect(requiredFieldsReason(trace)).toContain("framework_or_checklist");
   });
 
   it("keeps a single-asset decision without a concrete action failing clear commitment", () => {
@@ -620,9 +476,6 @@ describe("OpenCandle harness final-answer field inference", () => {
       planningTrace({
         prompt: "What should I do with my AAPL position?",
         taskFamily: "single_asset_decision",
-        commitmentMode: "decision",
-        answerContractId: "single_asset_decision",
-        evidencePlanId: "placeholder_single_asset_decision",
         finalText:
           "AAPL trades at a premium valuation with a solid balance sheet. The main downside is multiple " +
           "compression if growth slows, and the position size matters.",
@@ -640,10 +493,7 @@ describe("OpenCandle harness freshness metadata inference", () => {
         prompt:
           "I own 450 shares of AAPL and want downside protection through the next month. How many puts should I consider and what tradeoffs matter?",
         taskFamily: "options_strategy",
-        commitmentMode: "decision",
-        answerContractId: "options_strategy",
-        evidencePlanId: "placeholder_options_strategy",
-        structuredCheckIds: ["required_evidence_present", "freshness_disclosed"],
+        plan: { structuredCheckIds: ["required_evidence_present", "freshness_disclosed"] },
         finalText: observedOptionsStrategyAnswer,
       }),
     );
@@ -657,9 +507,6 @@ describe("OpenCandle harness freshness metadata inference", () => {
       planningTrace({
         prompt: "How many puts should I buy?",
         taskFamily: "options_strategy",
-        commitmentMode: "decision",
-        answerContractId: "options_strategy",
-        evidencePlanId: "placeholder_options_strategy",
         finalText:
           "Consider 4 put contracts expiring on October 23, 2026. The 2026-10-23 expiration is about one month out. " +
           "The main risk is paying premium that decays.",
@@ -667,11 +514,7 @@ describe("OpenCandle harness freshness metadata inference", () => {
     );
 
     expect(failureIds(trace)).toContain("freshness_disclosed");
-    expect(
-      trace.planning?.structuredCheckFailures.find(
-        (failure) => failure.checkId === "required_final_fields_present",
-      )?.failureReason,
-    ).toContain("freshness_disclosure");
+    expect(requiredFieldsReason(trace)).toContain("freshness_disclosure");
   });
 
   it("does not infer freshness from a generic freshness word or an empty heading", () => {
@@ -679,20 +522,13 @@ describe("OpenCandle harness freshness metadata inference", () => {
       planningTrace({
         prompt: "How many puts should I buy?",
         taskFamily: "options_strategy",
-        commitmentMode: "decision",
-        answerContractId: "options_strategy",
-        evidencePlanId: "placeholder_options_strategy",
         finalText:
           "### Freshness\n\nCheck the freshness of the quote data before execution, then consider 4 puts for downside protection.",
       }),
     );
 
     expect(failureIds(trace)).toContain("freshness_disclosed");
-    expect(
-      trace.planning?.structuredCheckFailures.find(
-        (failure) => failure.checkId === "required_final_fields_present",
-      )?.failureReason,
-    ).toContain("freshness_disclosure");
+    expect(requiredFieldsReason(trace)).toContain("freshness_disclosure");
   });
 
   it("does not infer freshness from a bare last trading day heading", () => {
@@ -700,20 +536,13 @@ describe("OpenCandle harness freshness metadata inference", () => {
       planningTrace({
         prompt: "How many puts should I buy?",
         taskFamily: "options_strategy",
-        commitmentMode: "decision",
-        answerContractId: "options_strategy",
-        evidencePlanId: "placeholder_options_strategy",
         finalText:
           "### Last trading day\n\nPrices were reviewed, then consider 4 puts for downside protection.",
       }),
     );
 
     expect(failureIds(trace)).toContain("freshness_disclosed");
-    expect(
-      trace.planning?.structuredCheckFailures.find(
-        (failure) => failure.checkId === "required_final_fields_present",
-      )?.failureReason,
-    ).toContain("freshness_disclosure");
+    expect(requiredFieldsReason(trace)).toContain("freshness_disclosure");
   });
 
   it("infers freshness from explicit market closed wording", () => {
@@ -721,9 +550,6 @@ describe("OpenCandle harness freshness metadata inference", () => {
       planningTrace({
         prompt: "How many puts should I buy?",
         taskFamily: "options_strategy",
-        commitmentMode: "decision",
-        answerContractId: "options_strategy",
-        evidencePlanId: "placeholder_options_strategy",
         finalText:
           "The market is closed, so the option quotes are from the prior session. Consider 4 puts for downside protection.",
       }),
@@ -737,9 +563,6 @@ describe("OpenCandle harness freshness metadata inference", () => {
       planningTrace({
         prompt: "How many puts should I buy?",
         taskFamily: "options_strategy",
-        commitmentMode: "decision",
-        answerContractId: "options_strategy",
-        evidencePlanId: "placeholder_options_strategy",
         finalText:
           "Prices reflect the last trading day (2026-09-23). Consider 4 puts for downside protection.",
       }),
@@ -763,14 +586,13 @@ describe("OpenCandle harness option quote freshness checks", () => {
       planningTrace({
         prompt: "Which AAPL call should I buy for next month?",
         taskFamily: "options_strategy",
-        commitmentMode: "decision",
-        answerContractId: "options_strategy",
-        evidencePlanId: "placeholder_options_strategy",
-        structuredCheckIds: [
-          "required_evidence_present",
-          "freshness_disclosed",
-          "data_gap_disclosed",
-        ],
+        plan: {
+          structuredCheckIds: [
+            "required_evidence_present",
+            "freshness_disclosed",
+            "data_gap_disclosed",
+          ],
+        },
         toolCalls: [
           {
             name: "get_option_chain",
@@ -828,29 +650,23 @@ describe("OpenCandle harness planning evidence in a multi-prompt run", () => {
     const base = planningTrace({
       prompt: "Which AAPL call should I buy for next month?",
       taskFamily: "options_strategy",
-      commitmentMode: "decision",
-      answerContractId: "options_strategy",
-      evidencePlanId: "placeholder_options_strategy",
-      structuredCheckIds: [
-        "required_evidence_present",
-        "freshness_disclosed",
-        "data_gap_disclosed",
-      ],
+      plan: {
+        structuredCheckIds: [
+          "required_evidence_present",
+          "freshness_disclosed",
+          "data_gap_disclosed",
+        ],
+      },
       toolCalls: [{ ...earlier, promptIndex: 0 }, ...later.map((c) => ({ ...c, promptIndex: 1 }))],
       finalText: undisclosed,
+      symbols,
     });
-    const first = base.customEntries?.[0];
-    const route = first
-      ? { ...first, data: { ...(first.data as object), entities: { symbols } } }
-      : undefined;
     return {
       ...base,
-      customEntries: route
-        ? [
-            { ...route, promptIndex: 0 },
-            { ...route, timestamp: "2026-05-24T00:05:00.000Z", promptIndex: 1 },
-          ]
-        : [],
+      customEntries: (base.customEntries ?? []).flatMap((route) => [
+        { ...route, promptIndex: 0 },
+        { ...route, timestamp: "2026-05-24T00:05:00.000Z", promptIndex: 1 },
+      ]),
     };
   }
 

@@ -1,5 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +6,7 @@ import {
 } from "../../../gui/server/automation-heartbeat.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase as initStateDatabase } from "../../../src/memory/sqlite.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("GUI automation heartbeat policy", () => {
   it("skips overlapping heartbeat runs and allows the next run after completion", async () => {
@@ -77,7 +76,7 @@ describe("GUI automation heartbeat policy", () => {
   });
 
   it("releases the runner lease on stop, also after the user switched chats", async () => {
-    const home = mkdtempSync(join(tmpdir(), "opencandle-gui-heartbeat-"));
+    const home = tempDir("opencandle-gui-heartbeat-");
     const initDatabase = () => initStateDatabase(join(home, "state.db"));
     const leaseOwner = () => {
       const db = initDatabase();
@@ -87,23 +86,19 @@ describe("GUI automation heartbeat policy", () => {
         db.close();
       }
     };
-    try {
-      let sessionId = "session-1";
-      const heartbeat = createLocalAutomationHeartbeat({
-        role: "writer",
-        getSessionId: () => sessionId,
-        intervalMs: 60_000,
-        initDatabase,
-      });
-      heartbeat.start();
-      await vi.waitFor(() => expect(leaseOwner()).toBe("gui:session-1"));
+    let sessionId = "session-1";
+    const heartbeat = createLocalAutomationHeartbeat({
+      role: "writer",
+      getSessionId: () => sessionId,
+      intervalMs: 60_000,
+      initDatabase,
+    });
+    heartbeat.start();
+    await vi.waitFor(() => expect(leaseOwner()).toBe("gui:session-1"));
 
-      sessionId = "session-2";
-      heartbeat.stop();
-      expect(leaseOwner()).toBeNull();
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
+    sessionId = "session-2";
+    heartbeat.stop();
+    expect(leaseOwner()).toBeNull();
   });
 
   it("warns on heartbeat errors and closes the database handle", async () => {

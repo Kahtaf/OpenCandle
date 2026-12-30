@@ -1,27 +1,7 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EVIDENCE_GAP_NOTICE_TYPE } from "../../../src/runtime/evidence-gap-notice.js";
 import { promptStep, type WorkflowDefinition } from "../../../src/runtime/prompt-step.js";
-import { SessionCoordinator } from "../../../src/runtime/session-coordinator.js";
-
-type Handler = (event: never) => void;
-
-let idCounter = 0;
-function message(role: "user" | "assistant", text: string): SessionEntry {
-  idCounter += 1;
-  return {
-    type: "message",
-    id: `dcfw-${idCounter}`,
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    message: {
-      role,
-      content: [{ type: "text", text }],
-      ...(role === "assistant" ? { stopReason: "stop" } : {}),
-      timestamp: Date.now(),
-    },
-  } as SessionEntry;
-}
+import { startWorkflow } from "../../support/workflow-session.js";
 
 const REFUSAL = {
   symbol: "TM",
@@ -48,54 +28,15 @@ function runSteps(
   definition: WorkflowDefinition,
   dcfByStep: Record<string, Record<string, unknown>>,
 ) {
-  vi.useFakeTimers();
-  const coord = new SessionCoordinator();
-  const entries: SessionEntry[] = [];
-  const handlers = new Map<string, Handler[]>();
-  const emit = (name: string, event: unknown) => {
-    for (const handler of handlers.get(name) ?? []) handler(event as never);
-  };
-  const sentPrompts: string[] = [];
-  const pi = {
-    on: vi.fn((name: string, handler: Handler) => {
-      handlers.set(name, [...(handlers.get(name) ?? []), handler]);
-    }),
-    sendUserMessage: vi.fn((prompt: string) => {
-      sentPrompts.push(prompt);
-      entries.push(message("user", prompt));
-      setTimeout(() => {
-        const step = Object.keys(dcfByStep).find((marker) => prompt.includes(marker));
-        if (step) {
-          const dcfDetails = dcfByStep[step];
-          emit("tool_execution_start", {
-            toolCallId: `dcf-${step}`,
-            toolName: "compute_dcf",
-            args: { symbol: "TM" },
-          });
-          emit("tool_execution_end", {
-            toolCallId: `dcf-${step}`,
-            toolName: "compute_dcf",
-            result: { content: [{ type: "text", text: "**TM DCF**" }], details: dcfDetails },
-            isError: false,
-          });
-        }
-        emit("message_update", {
-          assistantMessageEvent: { type: "text_delta", delta: "Step done." },
-        });
-        entries.push(message("assistant", "Step done."));
-      }, 10);
-    }),
-    appendEntry: vi.fn(),
-    sendMessage: vi.fn(),
-  };
-  const ctx = {
-    isIdle: () => true,
-    hasPendingMessages: () => false,
-    ui: { notify: vi.fn() },
-    sessionManager: { getEntries: () => entries, getBranch: () => entries },
-  };
-  coord.executeWorkflow(pi as never, definition, ctx as never);
-  return { coord, pi, sentPrompts };
+  return startWorkflow(definition, (prompt) => {
+    const step = Object.keys(dcfByStep).find((marker) => prompt.includes(marker));
+    return {
+      tools: step
+        ? [{ tool: "compute_dcf", args: { symbol: "TM" }, details: dcfByStep[step] }]
+        : [],
+      text: "Step done.",
+    };
+  });
 }
 
 function run(dcfDetails: Record<string, unknown>) {

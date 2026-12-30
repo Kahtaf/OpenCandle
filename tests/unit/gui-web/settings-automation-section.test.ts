@@ -1,12 +1,9 @@
 // @vitest-environment jsdom
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AutomationSection } from "../../../gui/web/src/features/settings/sections/AutomationSection.jsx";
 import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
-
-let container: HTMLDivElement;
-let root: Root;
+import { root, usePageRoot } from "../../support/dom.js";
 
 function makeTransport(kind: string) {
   return {
@@ -45,17 +42,7 @@ function saveButton() {
 }
 
 describe("Settings automation section gating", () => {
-  beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    vi.restoreAllMocks();
-  });
+  usePageRoot();
 
   it("offers no schedule controls in the web app", async () => {
     await render("hosted", "writer");

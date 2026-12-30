@@ -91,7 +91,7 @@ const STRING_NUMBER_PATTERN = new RegExp(
 );
 
 /** Apply the B/M/T (compact or spelled-out) magnitude suffix to a currency magnitude. */
-function magnitudeMultiplier(suffix: string | undefined): number {
+export function magnitudeMultiplier(suffix: string | undefined): number {
   if (suffix === undefined) return 1;
   const normalized = suffix.trim().toUpperCase();
   if (normalized === "T" || normalized === "TRILLION") return 1e12;

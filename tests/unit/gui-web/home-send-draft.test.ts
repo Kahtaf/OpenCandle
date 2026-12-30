@@ -1,28 +1,12 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const routerMocks = vi.hoisted(() => ({
-  location: { pathname: "/", search: {} as Record<string, unknown> },
-  navigate: vi.fn(),
-}));
-
-vi.mock("@tanstack/react-router", async () => {
-  const ReactModule = await import("react");
-  return {
-    useNavigate: () => routerMocks.navigate,
-    useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
-      select({ location: routerMocks.location }),
-    Link: ({ to, params, children, ...props }) =>
-      ReactModule.createElement(
-        "a",
-        { href: String(to).replace("$section", String(params?.section ?? "")), ...props },
-        children,
-      ),
-  };
-});
+vi.mock(
+  "@tanstack/react-router",
+  async () => (await import("../../support/app-shell.js")).routerModule,
+);
 
 const guiMocks = vi.hoisted(() => ({
   newSession: vi.fn<() => Promise<string>>(),
@@ -33,28 +17,16 @@ const guiMocks = vi.hoisted(() => ({
 
 // Home with no current session yet: every send first asks the server for a
 // fresh session, so the composer depends on that request succeeding.
-vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", () => ({
-  useGuiConnection: () => ({
-    role: "writer",
-    supportsSessionActions: true,
-    currentSessionId: guiMocks.currentSessionId,
-    currentSessionPersisted: false,
-    sessions: [],
-    sessionSnapshots: {},
-    events: [],
-    dashboard: null,
-    askUserPrompts: [],
-    modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-    catalog: null,
-    coordination: null,
-    setToast: vi.fn(),
-    send: vi.fn(),
-    invokeTool: vi.fn(),
-    newSession: guiMocks.newSession,
-    loadSession: vi.fn(),
-    adoptSessionId: vi.fn(),
-  }),
-}));
+vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", async () => {
+  const { idleConnection } = await import("../../support/app-shell.js");
+  return {
+    useGuiConnection: () =>
+      idleConnection({
+        currentSessionId: guiMocks.currentSessionId,
+        newSession: guiMocks.newSession,
+      }),
+  };
+});
 
 // The real hook sends the run request through fetch; the stub isolates
 // startRoutedChatRun from it.
@@ -78,48 +50,23 @@ vi.mock("../../../gui/web/src/hooks/useChatRun.jsx", async (importOriginal) => {
 
 import { AppShell } from "../../../gui/web/src/App.jsx";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
+import { router } from "../../support/app-shell.js";
+import { click, render, setValue, useChatPage } from "../../support/dom.js";
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({}), { headers: { "content-type": "application/json" } }),
-      ),
-  );
-  Element.prototype.scrollIntoView = vi.fn();
-  Element.prototype.scrollTo = vi.fn();
-  localStorage.clear();
-  routerMocks.navigate.mockReset();
-  routerMocks.location = { pathname: "/", search: {} };
+  router.navigate.mockReset();
+  router.location = { pathname: "/", search: {} };
   guiMocks.newSession.mockReset();
   guiMocks.startChatRun.mockReset();
   guiMocks.startChatRun.mockResolvedValue(undefined);
   guiMocks.currentSessionId = "";
   guiMocks.realChatRun = false;
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+useChatPage();
 
 function renderApp() {
-  act(() => {
-    root.render(React.createElement(TooltipProvider, null, React.createElement(AppShell)));
-  });
+  render(React.createElement(TooltipProvider, null, React.createElement(AppShell)));
 }
 
 function composer(): HTMLTextAreaElement {
@@ -128,13 +75,7 @@ function composer(): HTMLTextAreaElement {
   return element;
 }
 
-function type(text: string) {
-  const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-  act(() => {
-    setValue?.call(composer(), text);
-    composer().dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
+const type = (text: string) => setValue(composer(), text);
 
 async function pasteImage(name: string) {
   const paste = new Event("paste", { bubbles: true, cancelable: true });
@@ -147,13 +88,13 @@ async function pasteImage(name: string) {
   await vi.waitFor(() => expect(document.body.textContent).toContain(name));
 }
 
-async function send() {
-  const button = document.querySelector('button[aria-label="Send message"]');
-  if (!button) throw new Error("send button not rendered");
-  await act(async () => {
-    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
+async function clickLabelled(label: string) {
+  const button = document.querySelector(`button[aria-label="${label}"]`);
+  if (!button) throw new Error(`${label} button not rendered`);
+  await act(async () => click(button));
 }
+
+const send = () => clickLabelled("Send message");
 
 describe("home send keeps the typed prompt when no run starts", () => {
   it("restores the draft when the fresh session cannot be created", async () => {
@@ -174,14 +115,7 @@ describe("home send keeps the typed prompt when no run starts", () => {
     renderApp();
 
     type("what does this chart show?");
-    const paste = new Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(paste, "clipboardData", {
-      value: { items: [], files: [new File(["png"], "chart.png", { type: "image/png" })] },
-    });
-    await act(async () => {
-      composer().dispatchEvent(paste);
-    });
-    await vi.waitFor(() => expect(document.body.textContent).toContain("chart.png"));
+    await pasteImage("chart.png");
 
     await send();
 
@@ -316,7 +250,7 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
 
     // While the run request is pending, the user opens another chat.
     guiMocks.currentSessionId = "other-session";
-    routerMocks.location = { pathname: "/sessions/other-session", search: {} };
+    router.location = { pathname: "/sessions/other-session", search: {} };
     renderApp();
     await act(async () => {
       failRun(new TypeError("Failed to fetch"));
@@ -328,7 +262,7 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
 
   it("restores the draft when a send in the open session on a session page fails", async () => {
     guiMocks.currentSessionId = "open-session";
-    routerMocks.location = { pathname: "/sessions/open-session", search: {} };
+    router.location = { pathname: "/sessions/open-session", search: {} };
     serveRuns(() => Promise.reject(new TypeError("Failed to fetch")));
     renderApp();
 
@@ -341,7 +275,7 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
 
   it("keeps a follow-up sent while the reply is still streaming and says it was not sent", async () => {
     guiMocks.currentSessionId = "open-session";
-    routerMocks.location = { pathname: "/sessions/open-session", search: {} };
+    router.location = { pathname: "/sessions/open-session", search: {} };
     // The first run is accepted and its stream stays open until the test ends it.
     let finishRun = () => {};
     serveRuns(async () => {
@@ -432,5 +366,52 @@ describe("send keeps the typed prompt when the server never accepts the run", ()
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(composer().value).toBe("");
+  });
+});
+
+// Issue #386 (send ordering): a message sent right after New chat goes to the new chat, never to the
+// chat that was open when New chat was clicked.
+describe("a send right after New chat", () => {
+  beforeEach(() => {
+    router.location = { pathname: "/sessions/old-chat", search: {} };
+    guiMocks.currentSessionId = "old-chat";
+  });
+
+  it("goes to the new chat once it exists, not the chat that was open", async () => {
+    const creation = Promise.withResolvers<string>();
+    guiMocks.newSession.mockReturnValue(creation.promise);
+    renderApp();
+
+    await clickLabelled("New chat");
+    type("What is NVDA trading at?");
+    await send();
+    expect(guiMocks.startChatRun).not.toHaveBeenCalled();
+
+    await act(async () => creation.resolve("new-chat"));
+
+    await vi.waitFor(() => expect(guiMocks.startChatRun).toHaveBeenCalledTimes(1));
+    expect(guiMocks.startChatRun).toHaveBeenCalledWith(
+      "What is NVDA trading at?",
+      expect.objectContaining({ sessionId: "new-chat" }),
+    );
+    expect(router.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ params: { sessionId: "new-chat" } }),
+    );
+  });
+
+  it("keeps the text when the new chat could not be created", async () => {
+    // useGuiConnection.newSession shows the error toast and resolves "".
+    guiMocks.newSession.mockResolvedValue("");
+    const creation = Promise.withResolvers<string>();
+    guiMocks.newSession.mockReturnValue(creation.promise);
+    renderApp();
+
+    await clickLabelled("New chat");
+    type("What is NVDA trading at?");
+    await send();
+    await act(async () => creation.resolve(""));
+
+    expect(guiMocks.startChatRun).not.toHaveBeenCalled();
+    expect(composer().value).toBe("What is NVDA trading at?");
   });
 });

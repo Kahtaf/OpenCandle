@@ -26,6 +26,7 @@ import { extractQuoteStatusSummary, quoteSymbolKey } from "../../src/runtime/quo
 import type { AskUserHandler } from "../../src/types/index.js";
 import type { EvalTrace, PlanningTelemetry, TraceToolCall } from "../evals/types.js";
 import { type SessionUsage, usageFromPiUsages, usageFromSessionStats } from "../evals/usage.js";
+import { isRecord } from "../support/is-record.js";
 import {
   buildMarketStatusEvidence,
   buildPortfolioExposureMapEvidence,
@@ -913,10 +914,6 @@ function isWorkflowType(value: string): value is WorkflowType {
     value === "general_finance_qa" ||
     value === "unclassified"
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function stringOrUndefined(value: unknown): string | undefined {

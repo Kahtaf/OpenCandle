@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,22 +7,20 @@ import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
 import { portfolioTrackerTool } from "../../../src/tools/portfolio/tracker.js";
 import { watchlistTool } from "../../../src/tools/portfolio/watchlist.js";
-import type { StockQuote } from "../../../src/types/market.js";
+import { stockQuote } from "../../support/stock-quote.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 vi.mock("../../../src/providers/yahoo-finance.js", () => ({
   getQuote: vi.fn(),
 }));
 
 describe("market-state GUI/TUI parity", () => {
-  const originalEnv = process.env.OPENCANDLE_HOME;
-  let openCandleHome: string;
   let messages: Message[];
   let sessionManager: SessionManager;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    openCandleHome = mkdtempSync(join(tmpdir(), "opencandle-market-state-parity-"));
-    process.env.OPENCANDLE_HOME = openCandleHome;
+    tempHome();
     messages = [];
     sessionManager = {
       appendMessage(message: Message) {
@@ -38,12 +33,6 @@ describe("market-state GUI/TUI parity", () => {
   });
 
   afterEach(() => {
-    if (originalEnv == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalEnv;
-    }
-    rmSync(openCandleHome, { recursive: true, force: true });
     vi.clearAllMocks();
   });
 
@@ -196,22 +185,4 @@ describe("market-state GUI/TUI parity", () => {
   });
 });
 
-function quote(symbol: string, price: number): StockQuote {
-  return {
-    symbol,
-    price,
-    change: 0,
-    changePercent: 0,
-    open: price,
-    high: price,
-    low: price,
-    previousClose: price,
-    volume: 1_000,
-    marketCap: 0,
-    pe: null,
-    week52High: price + 10,
-    week52Low: price - 10,
-    timestamp: Date.now(),
-    currency: "USD",
-  };
-}
+const quote = (symbol: string, price: number) => stockQuote(symbol, price, { currency: "USD" });

@@ -1,40 +1,12 @@
 // @vitest-environment jsdom
 
-import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
-import { ChatPanel } from "../../../gui/web/src/features/chat/ChatPanel.jsx";
-import { ToolDrawerProvider } from "../../../gui/web/src/features/chat/tool-drawer-context.jsx";
+import { act } from "react";
+import { describe, expect, it } from "vitest";
 import { FIRST_RUN_ONBOARDING_SEEN_KEY } from "../../../gui/web/src/features/onboarding/setup-dismissal.js";
+import { renderChatPanel } from "../../support/chat-panel.js";
+import { container, mountRoot, root, useChatPage } from "../../support/dom.js";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({}), { headers: { "content-type": "application/json" } }),
-      ),
-  );
-  localStorage.clear();
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+useChatPage();
 
 const NEEDS_SETUP = {
   requirement: "connect_auth",
@@ -50,35 +22,6 @@ const NEEDS_SETUP = {
   availableModels: [],
 };
 
-function renderPanel(props: Record<string, unknown> = {}) {
-  act(() => {
-    root.render(
-      React.createElement(
-        TooltipProvider,
-        null,
-        React.createElement(
-          ToolDrawerProvider,
-          null,
-          React.createElement(ChatPanel, {
-            events: [],
-            liveEvents: [],
-            askUserPrompts: [],
-            modelSetup: NEEDS_SETUP,
-            role: "writer",
-            runState: "ready",
-            catalog: { tools: [], workflows: [], providers: [] },
-            send: vi.fn(),
-            startChatRun: vi.fn(),
-            setToast: vi.fn(),
-            onOpenCommandPalette: vi.fn(),
-            ...props,
-          }),
-        ),
-      ),
-    );
-  });
-}
-
 // A new chat, a route change, a reload, and a second tab all give the panel a
 // fresh mount. Remounting is the only way to tell a remembered dismissal apart
 // from state that merely survived a re-render.
@@ -86,10 +29,8 @@ function remountPanel(props: Record<string, unknown> = {}) {
   act(() => root.unmount());
   container.remove();
   document.body.replaceChildren();
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  renderPanel(props);
+  mountRoot();
+  renderChatPanel({ modelSetup: NEEDS_SETUP, ...props });
 }
 
 function seenRecord() {
@@ -114,7 +55,7 @@ function closeDialog() {
 
 describe("first-run model setup dialog in ChatPanel", () => {
   it("opens automatically when setup is required and leaves the home surface behind it", () => {
-    renderPanel();
+    renderChatPanel({ modelSetup: NEEDS_SETUP });
 
     expect(dialog()).toBeTruthy();
     expect(dialog()?.textContent).toContain("OpenCandle is a research agent");
@@ -129,7 +70,7 @@ describe("first-run model setup dialog in ChatPanel", () => {
     // role can already read "writer". That proves nothing about setup and must
     // not flash the dialog open, which also left a stuck Radix exit zombie
     // when the real "ready" broadcast closed it a frame later.
-    renderPanel({
+    renderChatPanel({
       modelSetup: { requirement: "unknown", providers: [], availableModels: [] },
     });
 
@@ -137,7 +78,7 @@ describe("first-run model setup dialog in ChatPanel", () => {
   });
 
   it("frees the composer for drafting as soon as the dialog is dismissed", () => {
-    renderPanel();
+    renderChatPanel({ modelSetup: NEEDS_SETUP });
     // The invariant is "setup does not strand you", not "the composer works
     // underneath an open dialog" — dismissal is one Escape or one click.
     closeDialog();
@@ -161,7 +102,7 @@ describe("first-run model setup dialog in ChatPanel", () => {
   it("records that onboarding was seen as soon as the dialog opens", () => {
     expect(seenRecord()).toBe(null);
 
-    renderPanel();
+    renderChatPanel({ modelSetup: NEEDS_SETUP });
 
     // Opening is what the record is about. A user who read the dialog and
     // navigated away without an explicit dismissal has still seen it.
@@ -172,7 +113,7 @@ describe("first-run model setup dialog in ChatPanel", () => {
   it("does not record onboarding as seen on a boot where the dialog never opened", () => {
     // The boot placeholder and a reconnecting tab both keep the dialog closed.
     // Neither may burn a first-timer's one automatic opening.
-    renderPanel({
+    renderChatPanel({
       modelSetup: { requirement: "unknown", providers: [], availableModels: [] },
     });
     expect(seenRecord()).toBe(null);
@@ -188,7 +129,7 @@ describe("first-run model setup dialog in ChatPanel", () => {
     localStorage.removeItem("opencandle.onboarding.first-run-seen.v1");
     localStorage.setItem("opencandle.onboarding.first-run-dismissed.v1", "true");
 
-    renderPanel();
+    renderChatPanel({ modelSetup: NEEDS_SETUP });
 
     expect(dialog()).toBeNull();
     expect(localStorage.getItem("opencandle.onboarding.first-run-seen.v1")).toBe("true");
@@ -196,7 +137,7 @@ describe("first-run model setup dialog in ChatPanel", () => {
   });
 
   it("stays closed across later mounts once onboarding has been seen", () => {
-    renderPanel();
+    renderChatPanel({ modelSetup: NEEDS_SETUP });
     closeDialog();
     expect(dialog()).toBe(null);
 
@@ -225,18 +166,18 @@ describe("first-run model setup dialog in ChatPanel", () => {
     // The dialog closes by prop when setup completes, so Radix never fires
     // onOpenChange. The mounted panel must still count that as seen: a later
     // key clearing in the same mount must not reopen the dialog.
-    renderPanel();
+    renderChatPanel({ modelSetup: NEEDS_SETUP });
     expect(dialog()).toBeTruthy();
 
-    renderPanel({ modelSetup: { requirement: "ready", providers: [], availableModels: [] } });
+    renderChatPanel({ modelSetup: { requirement: "ready", providers: [], availableModels: [] } });
     expect(dialog()).toBeNull();
 
-    renderPanel({ modelSetup: NEEDS_SETUP });
+    renderChatPanel({ modelSetup: NEEDS_SETUP });
     expect(dialog()).toBeNull();
   });
 
   it("moves focus to the composer when the first-run dialog closes", async () => {
-    renderPanel();
+    renderChatPanel({ modelSetup: NEEDS_SETUP });
     closeDialog();
 
     // Radix defers its close-autofocus event to a macrotask.

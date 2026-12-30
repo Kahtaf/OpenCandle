@@ -6,14 +6,14 @@
 // flight. No watcher, channel or timer is involved.
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { ChatPanel } from "../../../gui/web/src/features/chat/ChatPanel.jsx";
 import { ModelSelector } from "../../../gui/web/src/features/chat/model-selector.jsx";
 import { ToolDrawerProvider } from "../../../gui/web/src/features/chat/tool-drawer-context.jsx";
 import { useGuiConnection } from "../../../gui/web/src/hooks/useGuiConnection.jsx";
-import { RuntimeTransportContext } from "../../../gui/web/src/runtime/runtime-transport-context.js";
+import { click, root, usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
 
 const toasts = vi.hoisted(() => ({ calls: [] as unknown[] }));
 vi.mock("../../../gui/web/src/components/ui/use-toast.jsx", () => ({
@@ -23,27 +23,14 @@ vi.mock("../../../gui/web/src/components/ui/use-toast.jsx", () => ({
 type Connection = ReturnType<typeof useGuiConnection>;
 
 let latest: Connection | undefined;
-let root: Root | undefined;
-let container: HTMLDivElement | undefined;
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   Element.prototype.scrollIntoView = vi.fn();
   latest = undefined;
   toasts.calls = [];
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
 });
 
-afterEach(async () => {
-  if (root) await act(async () => root?.unmount());
-  container?.remove();
-  document.body.replaceChildren();
-  root = undefined;
-  container = undefined;
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 const BOOT = {
   type: "boot",
@@ -113,15 +100,7 @@ function Probe() {
 
 async function renderConnection(loadSession: () => Promise<unknown>) {
   const fake = createTransport(loadSession);
-  await act(async () =>
-    root?.render(
-      React.createElement(
-        RuntimeTransportContext.Provider,
-        { value: fake.transport as never },
-        React.createElement(Probe),
-      ),
-    ),
-  );
+  await renderWithTransport(fake.transport, React.createElement(Probe));
   await act(async () => {
     fake.channels[0].deliver(BOOT);
     fake.channels[0].deliver(STORED_SNAPSHOT);
@@ -234,7 +213,7 @@ const TWO_MODELS = {
 
 function renderSelector(props: Record<string, unknown>) {
   act(() => {
-    root?.render(
+    root.render(
       React.createElement(ModelSelector, {
         modelSetup: TWO_MODELS,
         sessionId: "chat-a",
@@ -247,12 +226,6 @@ function renderSelector(props: Record<string, unknown>) {
 
 function chip() {
   return document.body.querySelector("button") as HTMLButtonElement;
-}
-
-function click(element: Element | null | undefined) {
-  act(() => {
-    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
 }
 
 function pickGpt55() {
@@ -309,7 +282,7 @@ describe("model picker refresh", () => {
 describe("chat panel refresh wiring", () => {
   function renderPanel(props: Record<string, unknown>) {
     act(() => {
-      root?.render(
+      root.render(
         React.createElement(
           TooltipProvider,
           null,

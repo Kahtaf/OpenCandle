@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import {
-  ALERT_CONDITION_VERSION,
   percentMove,
   priceCrossesAbove,
   priceCrossesSma,
@@ -22,6 +21,13 @@ import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDatabase } from "../../../src/memory/sqlite.js";
 import type { HistorySeries, OHLCV } from "../../../src/types/market.js";
 import bareQuotesFixture from "../../fixtures/tradingview/bare-quotes.json";
+import {
+  AAPL,
+  addAlert,
+  alertProviders,
+  BTC_USD,
+  tradingViewQuotes,
+} from "../../support/market-state.js";
 
 describe("alert runner", () => {
   let db: Database.Database;
@@ -40,43 +46,24 @@ describe("alert runner", () => {
     db.close();
   });
 
-  it("uses TradingView batch quotes for supported symbols and Yahoo fallback for unsupported symbols", async () => {
-    const aapl = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    const btc = service.upsertInstrumentRecord({
-      symbol: "BTC-USD",
-      assetType: "crypto",
-      name: "Bitcoin",
-      exchange: null,
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: aapl.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: btc.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(70_000),
-      timeframe: "quote",
-      cooldownSeconds: 0,
+  const check = (
+    now: string,
+    providers: AlertRunnerProviders,
+    overrides: Partial<Parameters<typeof runAlertChecks>[1]> = {},
+  ) =>
+    runAlertChecks(service, {
+      ownerId: "runner-1",
+      triggerType: "heartbeat",
+      now,
+      providers,
+      ...overrides,
     });
 
-    const providers: AlertRunnerProviders = {
+  it("uses TradingView batch quotes for supported symbols and Yahoo fallback for unsupported symbols", async () => {
+    addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
+    addAlert(service, BTC_USD, "price_crosses_above", priceCrossesAbove(70_000));
+
+    const providers = alertProviders({
       getTradingViewQuotes: vi.fn(async (symbols) =>
         symbols.map((symbol) => ({
           symbol,
@@ -97,15 +84,9 @@ describe("alert runner", () => {
         providerDataAt: "2026-06-01T12:00:00.000Z",
         cacheStatus: "live",
       })),
-      getHistory: vi.fn(),
-    };
-
-    const result = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
     });
+
+    const result = await check("2026-06-01T12:00:00.000Z", providers);
 
     expect(result).toMatchObject({ checked: 2, triggered: 0, unavailable: 0 });
     expect(providers.getTradingViewQuotes).toHaveBeenCalledWith(["AAPL"]);
@@ -140,28 +121,24 @@ describe("alert runner", () => {
   it("fetches Yahoo fallback quotes concurrently while preserving mixed-result bookkeeping", async () => {
     const symbols = ["AAPL", "MSFT", "NVDA"];
     for (const symbol of symbols) {
-      const instrument = service.upsertInstrumentRecord({
-        symbol,
-        assetType: "equity",
-        name: `${symbol} Inc.`,
-        exchange: "NMS",
-        currency: "USD",
-        provider: "yahoo",
-      });
-      service.createAlertRule({
-        scopeType: "instrument",
-        instrumentId: instrument.id,
-        conditionType: "price_crosses_above",
-        conditionVersion: ALERT_CONDITION_VERSION,
-        condition: priceCrossesAbove(500),
-        timeframe: "quote",
-        cooldownSeconds: 0,
-      });
+      addAlert(
+        service,
+        {
+          symbol,
+          assetType: "equity",
+          name: `${symbol} Inc.`,
+          exchange: "NMS",
+          currency: "USD",
+          provider: "yahoo",
+        },
+        "price_crosses_above",
+        priceCrossesAbove(500),
+      );
     }
 
     let inFlight = 0;
     let maxConcurrent = 0;
-    const providers: AlertRunnerProviders = {
+    const providers = alertProviders({
       getTradingViewQuotes: vi.fn(async () => {
         throw new Error("TradingView unavailable");
       }),
@@ -180,14 +157,9 @@ describe("alert runner", () => {
           cacheStatus: "live",
         };
       }),
-      getHistory: vi.fn(),
-    };
+    });
 
-    const result = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
+    const result = await check("2026-06-01T12:00:00.000Z", providers, {
       providerBudget: new AlertProviderBudget(),
     });
 
@@ -213,48 +185,30 @@ describe("alert runner", () => {
   it("opens the Yahoo circuit for the next run without short-circuiting same-cycle fallback calls", async () => {
     const symbols = ["BTC-USD", "ETH-USD", "SOL-USD"];
     for (const symbol of symbols) {
-      const instrument = service.upsertInstrumentRecord({
-        symbol,
-        assetType: "crypto",
-        name: symbol,
-        exchange: null,
-        currency: "USD",
-        provider: "yahoo",
-      });
-      service.createAlertRule({
-        scopeType: "instrument",
-        instrumentId: instrument.id,
-        conditionType: "price_crosses_above",
-        conditionVersion: ALERT_CONDITION_VERSION,
-        condition: priceCrossesAbove(70_000),
-        timeframe: "quote",
-        cooldownSeconds: 0,
-      });
+      addAlert(
+        service,
+        {
+          symbol,
+          assetType: "crypto",
+          name: symbol,
+          exchange: null,
+          currency: "USD",
+          provider: "yahoo",
+        },
+        "price_crosses_above",
+        priceCrossesAbove(70_000),
+      );
     }
 
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
+    const providers = alertProviders({
       getYahooQuote: vi.fn(async () => {
         throw new Error("Yahoo HTTP 429");
       }),
-      getHistory: vi.fn(),
-    };
+    });
     const providerBudget = new AlertProviderBudget({ failureThreshold: 1, backoffMs: 300_000 });
 
-    const first = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
-      providerBudget,
-    });
-    const second = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:01:00.000Z",
-      providers,
-      providerBudget,
-    });
+    const first = await check("2026-06-01T12:00:00.000Z", providers, { providerBudget });
+    const second = await check("2026-06-01T12:01:00.000Z", providers, { providerBudget });
 
     expect(first).toMatchObject({ checked: 3, triggered: 0, unavailable: 3 });
     expect(second).toMatchObject({ checked: 3, triggered: 0, unavailable: 3 });
@@ -272,54 +226,18 @@ describe("alert runner", () => {
   });
 
   it("skips Yahoo network calls while the alert provider circuit is open after repeated rate limits", async () => {
-    const btc = service.upsertInstrumentRecord({
-      symbol: "BTC-USD",
-      assetType: "crypto",
-      name: "Bitcoin",
-      exchange: null,
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: btc.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(70_000),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, BTC_USD, "price_crosses_above", priceCrossesAbove(70_000));
 
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
+    const providers = alertProviders({
       getYahooQuote: vi.fn(async () => {
         throw new Error("Yahoo HTTP 429");
       }),
-      getHistory: vi.fn(),
-    };
+    });
     const providerBudget = new AlertProviderBudget({ failureThreshold: 2, backoffMs: 300_000 });
 
-    await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
-      providerBudget,
-    });
-    await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:01:00.000Z",
-      providers,
-      providerBudget,
-    });
-    const skipped = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:02:00.000Z",
-      providers,
-      providerBudget,
-    });
+    await check("2026-06-01T12:00:00.000Z", providers, { providerBudget });
+    await check("2026-06-01T12:01:00.000Z", providers, { providerBudget });
+    const skipped = await check("2026-06-01T12:02:00.000Z", providers, { providerBudget });
 
     expect(providers.getYahooQuote).toHaveBeenCalledTimes(2);
     expect(skipped).toMatchObject({ checked: 1, triggered: 0, unavailable: 1 });
@@ -338,43 +256,22 @@ describe("alert runner", () => {
   });
 
   it("does not open the Yahoo provider circuit for symbol-specific no-data failures", async () => {
-    const bad = service.upsertInstrumentRecord({
-      symbol: "BAD-USD",
-      assetType: "crypto",
-      name: "Bad Symbol",
-      exchange: null,
-      currency: "USD",
-      provider: "yahoo",
-    });
-    const btc = service.upsertInstrumentRecord({
-      symbol: "BTC-USD",
-      assetType: "crypto",
-      name: "Bitcoin",
-      exchange: null,
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: bad.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(1),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: btc.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(70_000),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    addAlert(
+      service,
+      {
+        symbol: "BAD-USD",
+        assetType: "crypto",
+        name: "Bad Symbol",
+        exchange: null,
+        currency: "USD",
+        provider: "yahoo",
+      },
+      "price_crosses_above",
+      priceCrossesAbove(1),
+    );
+    addAlert(service, BTC_USD, "price_crosses_above", priceCrossesAbove(70_000));
 
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
+    const providers = alertProviders({
       getYahooQuote: vi.fn(async (symbol) => {
         if (symbol === "BAD-USD") throw new Error("No data found, symbol may be delisted");
         return {
@@ -386,14 +283,9 @@ describe("alert runner", () => {
           cacheStatus: "live",
         };
       }),
-      getHistory: vi.fn(),
-    };
+    });
 
-    const result = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
+    const result = await check("2026-06-01T12:00:00.000Z", providers, {
       providerBudget: new AlertProviderBudget({ failureThreshold: 1, backoffMs: 300_000 }),
     });
 
@@ -409,26 +301,12 @@ describe("alert runner", () => {
   });
 
   it("routes latency-sensitive price rules away from delayed TradingView observations", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: { ...priceCrossesAbove(250), allow_delayed: false },
-      timeframe: "quote",
-      cooldownSeconds: 0,
+    addAlert(service, AAPL, "price_crosses_above", {
+      ...priceCrossesAbove(250),
+      allow_delayed: false,
     });
 
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
+    const providers = alertProviders({
       getYahooQuote: vi.fn(async (symbol) => ({
         symbol,
         value: 240,
@@ -437,14 +315,9 @@ describe("alert runner", () => {
         providerDataAt: "2026-06-01T12:00:00.000Z",
         cacheStatus: "live",
       })),
-      getHistory: vi.fn(),
-    };
+    });
 
-    await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
+    await check("2026-06-01T12:00:00.000Z", providers, {
       providerBudget: new AlertProviderBudget(),
     });
 
@@ -456,56 +329,20 @@ describe("alert runner", () => {
   });
 
   it("does not reuse delayed TradingView observations for same-symbol latency-sensitive rules when Yahoo fails", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: { ...priceCrossesAbove(250), allow_delayed: false },
-      timeframe: "quote",
-      cooldownSeconds: 0,
+    addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
+    addAlert(service, AAPL, "price_crosses_above", {
+      ...priceCrossesAbove(250),
+      allow_delayed: false,
     });
 
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(async (symbols) =>
-        symbols.map((symbol) => ({
-          symbol,
-          value: 260,
-          sourceProvider: "tradingview",
-          observedAt: "2026-06-01T12:00:00.000Z",
-          providerDataAt: "2026-06-01T11:45:00.000Z",
-          cacheStatus: "live",
-          dataDelayMs: 15 * 60_000,
-        })),
-      ),
+    const providers = alertProviders({
+      getTradingViewQuotes: tradingViewQuotes(() => 260, { dataDelayMs: 15 * 60_000 }),
       getYahooQuote: vi.fn(async () => {
         throw new Error("Yahoo unavailable");
       }),
-      getHistory: vi.fn(),
-    };
+    });
 
-    const result = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
+    const result = await check("2026-06-01T12:00:00.000Z", providers, {
       providerBudget: new AlertProviderBudget(),
     });
 
@@ -523,23 +360,7 @@ describe("alert runner", () => {
   });
 
   it("records TradingView stale cache as unavailable instead of firing alerts from expired quotes", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
 
     let clock = Date.parse("2026-06-01T12:00:00.000Z");
     vi.spyOn(Date, "now").mockImplementation(() => clock);
@@ -555,20 +376,14 @@ describe("alert runner", () => {
     expect((await getTradingViewQuotes(["AAPL"]))[0]?.symbol).toBe("AAPL");
     clock += 2 * 60_000;
 
-    const providers: AlertRunnerProviders = {
+    const providers = alertProviders({
       getTradingViewQuotes,
       getYahooQuote: vi.fn(async () => {
         throw new Error("Yahoo fallback unavailable");
       }),
-      getHistory: vi.fn(),
-    };
-
-    const result = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
     });
+
+    const result = await check("2026-06-01T12:00:00.000Z", providers);
 
     expect(result).toMatchObject({ checked: 1, triggered: 0, unavailable: 1 });
     expect(service.listAlertEvents()).toEqual([
@@ -581,86 +396,26 @@ describe("alert runner", () => {
   });
 
   it("records notification lifecycle, suppresses still-true checks, rearms on false, and completes one-shot rules", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    const recurring = service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
-    const oneShot = service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(300),
-      timeframe: "quote",
-      cooldownSeconds: 0,
+    const recurring = addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
+    const oneShot = addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(300), {
       retriggerMode: "once",
     });
 
     let price = 240;
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(async (symbols) =>
-        symbols.map((symbol) => ({
-          symbol,
-          value: price,
-          sourceProvider: "tradingview",
-          observedAt: "2026-06-01T12:00:00.000Z",
-          providerDataAt: "2026-06-01T11:45:00.000Z",
-          cacheStatus: "live",
-          dataDelayMs: 15 * 60_000,
-        })),
-      ),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(),
-    };
-
-    await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "manual",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
+    const providers = alertProviders({
+      getTradingViewQuotes: tradingViewQuotes(() => price, { dataDelayMs: 15 * 60_000 }),
     });
+
+    await check("2026-06-01T12:00:00.000Z", providers, { triggerType: "manual" });
 
     price = 260;
-    const firstTrigger = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:01:00.000Z",
-      providers,
-    });
-    const stillTrue = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:02:00.000Z",
-      providers,
-    });
+    const firstTrigger = await check("2026-06-01T12:01:00.000Z", providers);
+    const stillTrue = await check("2026-06-01T12:02:00.000Z", providers);
 
     price = 240;
-    await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:03:00.000Z",
-      providers,
-    });
+    await check("2026-06-01T12:03:00.000Z", providers);
     price = 310;
-    const secondTrigger = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:04:00.000Z",
-      providers,
-    });
+    const secondTrigger = await check("2026-06-01T12:04:00.000Z", providers);
 
     expect(firstTrigger.triggered).toBe(1);
     expect(stillTrue.triggered).toBe(0);
@@ -686,121 +441,37 @@ describe("alert runner", () => {
   });
 
   it("advances next check time from the rule interval after available and unavailable checks", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    const btc = service.upsertInstrumentRecord({
-      symbol: "BTC-USD",
-      assetType: "crypto",
-      name: "Bitcoin",
-      exchange: null,
-      currency: "USD",
-      provider: "yahoo",
-    });
-    const available = service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
+    const available = addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250), {
       checkIntervalSeconds: 300,
-      cooldownSeconds: 0,
     });
-    const unavailable = service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: btc.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(300),
-      timeframe: "quote",
+    const unavailable = addAlert(service, BTC_USD, "price_crosses_above", priceCrossesAbove(300), {
       checkIntervalSeconds: 600,
-      cooldownSeconds: 0,
     });
 
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(async (symbols) =>
-        symbols.map((symbol) => ({
-          symbol,
-          value: 240,
-          sourceProvider: "tradingview",
-          observedAt: "2026-06-01T12:00:00.000Z",
-          providerDataAt: "2026-06-01T11:45:00.000Z",
-          cacheStatus: "live",
-        })),
-      ),
+    const providers = alertProviders({
+      getTradingViewQuotes: tradingViewQuotes(() => 240),
       getYahooQuote: vi.fn(async () => {
         throw new Error("rate limited");
       }),
-      getHistory: vi.fn(),
-    };
-
-    await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
     });
+
+    await check("2026-06-01T12:00:00.000Z", providers);
 
     expect(service.getAlertRule(available.id).nextCheckAt).toBe("2026-06-01T12:05:00.000Z");
     expect(service.getAlertRule(unavailable.id).nextCheckAt).toBe("2026-06-01T12:10:00.000Z");
   });
 
   it("formats indicator alert notifications with indicator units instead of dollars", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "rsi_threshold",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: rsiThreshold(2, 30, "below"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "rsi_threshold", rsiThreshold(2, 30, "below"));
 
     let closes = [100, 102, 101];
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(async () =>
-        usSeries(
-          closes.map((close, index) => ({
-            date: `2026-06-0${index + 1}`,
-            open: close,
-            high: close,
-            low: close,
-            close,
-            volume: 1_000,
-          })),
-        ),
-      ),
-    };
+    const providers = alertProviders({
+      getHistory: vi.fn(async () => flatBars(closes)),
+    });
 
-    await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
-    });
+    await check("2026-06-01T12:00:00.000Z", providers);
     closes = [100, 99, 98];
-    const triggered = await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-03T12:00:00.000Z",
-      providers,
-    });
+    const triggered = await check("2026-06-03T12:00:00.000Z", providers);
 
     expect(triggered.triggered).toBe(1);
     expect(service.listAlertEvents()).toEqual([
@@ -813,98 +484,34 @@ describe("alert runner", () => {
   });
 
   it("does not trigger an RSI alert when the price goes flat and has no RSI", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "rsi_threshold",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: rsiThreshold(2, 30, "below"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "rsi_threshold", rsiThreshold(2, 30, "below"));
     let closes = [100, 102, 101];
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(async () =>
-        usSeries(
-          closes.map((close, index) => ({
-            date: `2026-06-0${index + 1}`,
-            open: close,
-            high: close,
-            low: close,
-            close,
-            volume: 1_000,
-          })),
-        ),
-      ),
-    };
-    const check = (now: string) =>
-      runAlertChecks(service, { ownerId: "runner-1", triggerType: "heartbeat", now, providers });
+    const providers = alertProviders({
+      getHistory: vi.fn(async () => flatBars(closes)),
+    });
+    const checkAt = (now: string) => check(now, providers);
 
-    await check("2026-06-01T12:00:00.000Z");
+    await checkAt("2026-06-01T12:00:00.000Z");
     closes = [100, 100, 100];
 
-    expect(await check("2026-06-03T12:00:00.000Z")).toMatchObject({ triggered: 0, unavailable: 1 });
+    expect(await checkAt("2026-06-03T12:00:00.000Z")).toMatchObject({
+      triggered: 0,
+      unavailable: 1,
+    });
     expect(service.listAlertEvents()).toEqual([expect.objectContaining({ status: "unavailable" })]);
   });
 
   it("triggers percent-move alerts after a threshold crossing", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "percent_move",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: percentMove("up", 5),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "percent_move", percentMove("up", 5));
 
     let closes = [100, 104];
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(async () =>
-        usSeries(
-          closes.map((close, index) => ({
-            date: `2026-06-0${index + 1}`,
-            open: close,
-            high: close,
-            low: close,
-            close,
-            volume: 1_000,
-          })),
-        ),
-      ),
-    };
+    const providers = alertProviders({
+      getHistory: vi.fn(async () => flatBars(closes)),
+    });
 
-    await runAlertChecks(service, {
-      triggerType: "manual",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
-    });
+    await check("2026-06-01T12:00:00.000Z", providers, { triggerType: "manual" });
     closes = [100, 106];
-    const triggered = await runAlertChecks(service, {
-      triggerType: "manual",
-      now: "2026-06-02T12:00:00.000Z",
-      providers,
-    });
+    const triggered = await check("2026-06-02T12:00:00.000Z", providers, { triggerType: "manual" });
 
     expect(triggered.triggered).toBe(1);
     expect(service.listAlertEvents()).toEqual([
@@ -916,53 +523,16 @@ describe("alert runner", () => {
   });
 
   it("triggers SMA-cross alerts after fast SMA crosses the slow SMA", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "sma_cross",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: smaCross(2, 3, "above"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "sma_cross", smaCross(2, 3, "above"));
 
     let closes = [103, 101, 99];
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(async () =>
-        usSeries(
-          closes.map((close, index) => ({
-            date: `2026-06-0${index + 1}`,
-            open: close,
-            high: close,
-            low: close,
-            close,
-            volume: 1_000,
-          })),
-        ),
-      ),
-    };
+    const providers = alertProviders({
+      getHistory: vi.fn(async () => flatBars(closes)),
+    });
 
-    await runAlertChecks(service, {
-      triggerType: "manual",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
-    });
+    await check("2026-06-01T12:00:00.000Z", providers, { triggerType: "manual" });
     closes = [99, 101, 103];
-    const triggered = await runAlertChecks(service, {
-      triggerType: "manual",
-      now: "2026-06-03T12:00:00.000Z",
-      providers,
-    });
+    const triggered = await check("2026-06-03T12:00:00.000Z", providers, { triggerType: "manual" });
 
     expect(triggered.triggered).toBe(1);
     expect(service.listAlertEvents()).toEqual([
@@ -980,85 +550,46 @@ describe("alert runner", () => {
   });
 
   it("fires a sub-cent coin's SMA cross and states the spread", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "SHIB-USD",
-      assetType: "crypto",
-      name: "Shiba Inu USD",
-      exchange: "CCC",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "sma_cross",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: smaCross(1, 2, "above"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(
+      service,
+      {
+        symbol: "SHIB-USD",
+        assetType: "crypto",
+        name: "Shiba Inu USD",
+        exchange: "CCC",
+        currency: "USD",
+        provider: "yahoo",
+      },
+      "sma_cross",
+      smaCross(1, 2, "above"),
+    );
     let closes = [0.00000321, 0.00000311];
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(async () =>
-        usSeries(
-          closes.map((close, index) => ({
-            date: `2026-06-0${index + 1}`,
-            open: close,
-            high: close,
-            low: close,
-            close,
-            volume: 1_000,
-          })),
-        ),
-      ),
-    };
-    const check = (now: string) =>
+    const providers = alertProviders({
+      getHistory: vi.fn(async () => flatBars(closes)),
+    });
+    const checkAt = (now: string) =>
       runAlertChecks(service, { triggerType: "manual", now, providers });
 
-    const seeded = await check("2026-06-01T12:00:00.000Z");
+    const seeded = await checkAt("2026-06-01T12:00:00.000Z");
     expect(seeded.lines[0]).toContain("observed -0.00000005 vs");
     closes = [0.00000311, 0.00000321];
-    await check("2026-06-02T12:00:00.000Z");
+    await checkAt("2026-06-02T12:00:00.000Z");
 
     expect(service.listAlertEvents()[0]?.message).toContain("at +$0.00000005. ");
   });
 
   it("stores the price and SMA legs behind a price-versus-SMA observation", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    const rule = service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_sma",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesSma(2, "below"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
+    const rule = addAlert(service, AAPL, "price_crosses_sma", priceCrossesSma(2, "below"));
+    const providers = alertProviders({
       getHistory: vi.fn(async () =>
         usSeries([
           { date: "2026-06-01", open: 100, high: 100, low: 100, close: 100, volume: 1_000 },
           { date: "2026-06-02", open: 80, high: 80, low: 80, close: 80, volume: 1_000 },
         ]),
       ),
-    };
-
-    await runAlertChecks(service, {
-      triggerType: "manual",
-      now: "2026-06-02T12:00:00.000Z",
-      providers,
     });
+
+    await check("2026-06-02T12:00:00.000Z", providers, { triggerType: "manual" });
 
     expect(service.getAlertRule(rule.id).lastObservedJson).toMatchObject({
       field: "price_sma_spread",
@@ -1069,36 +600,10 @@ describe("alert runner", () => {
   });
 
   it("shares daily history observations across indicator alerts for the same symbol", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "rsi_threshold",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: rsiThreshold(2, 30, "below"),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "volume_spike",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: volumeSpike(2, 1.5),
-      timeframe: "1d",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "rsi_threshold", rsiThreshold(2, 30, "below"));
+    addAlert(service, AAPL, "volume_spike", volumeSpike(2, 1.5));
 
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(),
-      getYahooQuote: vi.fn(),
+    const providers = alertProviders({
       getHistory: vi.fn(async () =>
         usSeries([
           { date: "2026-06-01", open: 100, high: 100, low: 100, close: 100, volume: 100 },
@@ -1106,13 +611,9 @@ describe("alert runner", () => {
           { date: "2026-06-03", open: 98, high: 98, low: 98, close: 98, volume: 300 },
         ]),
       ),
-    };
+    });
 
-    await runAlertChecks(service, {
-      ownerId: "runner-1",
-      triggerType: "heartbeat",
-      now: "2026-06-03T12:00:00.000Z",
-      providers,
+    await check("2026-06-03T12:00:00.000Z", providers, {
       providerBudget: new AlertProviderBudget(),
     });
 
@@ -1120,45 +621,14 @@ describe("alert runner", () => {
   });
 
   it("marks false-to-true resume triggers as late alerts", async () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    addAlert(service, AAPL, "price_crosses_above", priceCrossesAbove(250));
 
     let price = 240;
-    const providers: AlertRunnerProviders = {
-      getTradingViewQuotes: vi.fn(async (symbols) =>
-        symbols.map((symbol) => ({
-          symbol,
-          value: price,
-          sourceProvider: "tradingview",
-          observedAt: "2026-06-01T12:00:00.000Z",
-          providerDataAt: "2026-06-01T11:45:00.000Z",
-          cacheStatus: "live",
-        })),
-      ),
-      getYahooQuote: vi.fn(),
-      getHistory: vi.fn(),
-    };
-
-    await runAlertChecks(service, {
-      triggerType: "heartbeat",
-      now: "2026-06-01T12:00:00.000Z",
-      providers,
+    const providers = alertProviders({
+      getTradingViewQuotes: tradingViewQuotes(() => price),
     });
+
+    await check("2026-06-01T12:00:00.000Z", providers);
     price = 260;
     const resumed = await runAlertChecks(service, {
       triggerType: "resume",
@@ -1176,23 +646,8 @@ describe("alert runner", () => {
   });
 
   it("suppresses duplicate trigger inserts when a stale caller races with an already-triggered rule", () => {
-    const instrument = service.upsertInstrumentRecord({
-      symbol: "AAPL",
-      assetType: "equity",
-      name: "Apple Inc.",
-      exchange: "NMS",
-      currency: "USD",
-      provider: "yahoo",
-    });
-    const rule = service.createAlertRule({
-      scopeType: "instrument",
-      instrumentId: instrument.id,
-      conditionType: "price_crosses_above",
-      conditionVersion: ALERT_CONDITION_VERSION,
-      condition: priceCrossesAbove(250),
-      timeframe: "quote",
-      cooldownSeconds: 0,
-    });
+    const instrument = service.upsertInstrumentRecord(AAPL);
+    const rule = addAlert(service, instrument, "price_crosses_above", priceCrossesAbove(250));
     service.recordAlertEvaluationResult({
       ruleId: rule.id,
       observed: { value: 240, field: "last_price" },
@@ -1234,6 +689,20 @@ describe("alert runner", () => {
     expect(service.listNotificationEvents()).toHaveLength(1);
   });
 });
+
+/** One flat bar per close, on consecutive days from 2026-06-01. */
+function flatBars(closes: number[]): HistorySeries {
+  return usSeries(
+    closes.map((close, index) => ({
+      date: `2026-06-0${index + 1}`,
+      open: close,
+      high: close,
+      low: close,
+      close,
+      volume: 1_000,
+    })),
+  );
+}
 
 function usSeries(bars: OHLCV[]): HistorySeries {
   return { bars, venue: { exchangeTimezone: "America/New_York" }, currency: "USD" };

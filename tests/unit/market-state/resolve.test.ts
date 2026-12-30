@@ -7,7 +7,7 @@ import {
   searchYahooInstruments,
 } from "../../../src/market-state/resolve.js";
 import { getQuote } from "../../../src/providers/yahoo-finance.js";
-import type { StockQuote } from "../../../src/types/market.js";
+import { stockQuote } from "../../support/stock-quote.js";
 
 vi.mock("../../../src/infra/http-client.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/infra/http-client.js")>();
@@ -81,7 +81,7 @@ describe("searchYahooInstruments", () => {
   });
 
   it("preserves provider quote currency when resolving an exact symbol", async () => {
-    vi.mocked(getQuote).mockResolvedValue(quote("SHOP.TO", 120, { currency: "CAD" }));
+    vi.mocked(getQuote).mockResolvedValue(stockQuote("SHOP.TO", 120, { currency: "CAD" }));
 
     const instrument = await resolveYahooInstrument("SHOP.TO");
 
@@ -96,28 +96,8 @@ describe("searchYahooInstruments", () => {
     ["BTC-INR", "crypto"],
     ["BRK-B", "equity"],
   ])("infers %s as %s when resolving an exact Yahoo symbol", async (symbol, assetType) => {
-    vi.mocked(getQuote).mockResolvedValue(quote(symbol, 120));
+    vi.mocked(getQuote).mockResolvedValue(stockQuote(symbol, 120));
 
     await expect(resolveYahooInstrument(symbol)).resolves.toMatchObject({ symbol, assetType });
   });
 });
-
-function quote(symbol: string, price: number, overrides: Partial<StockQuote> = {}): StockQuote {
-  return {
-    symbol,
-    price,
-    change: 0,
-    changePercent: 0,
-    open: price,
-    high: price,
-    low: price,
-    previousClose: price,
-    volume: 1_000,
-    marketCap: 0,
-    pe: null,
-    week52High: price + 10,
-    week52Low: price - 10,
-    timestamp: Date.now(),
-    ...overrides,
-  };
-}

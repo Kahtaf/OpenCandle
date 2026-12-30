@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { fingerprintCandidate, validateReleaseEvidence } from "../../scripts/release-evidence.mjs";
+import { tempDir } from "../support/temp-dir.js";
 
 const SHA = (char: string) => `sha256:${char.repeat(64)}`;
 
@@ -68,14 +68,6 @@ function validate(evidence: unknown, options: Record<string, unknown> = {}) {
     ...options,
   });
 }
-
-const tempRoots: string[] = [];
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
 
 describe("validateReleaseEvidence", () => {
   it("accepts a complete, fresh, passing evidence record for the exact candidate", () => {
@@ -542,8 +534,7 @@ function runGit(cwd: string, args: string[]): string {
 }
 
 function makeRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "release-evidence-repo-"));
-  tempRoots.push(dir);
+  const dir = tempDir("release-evidence-repo-");
   runGit(dir, ["init", "-q"]);
   runGit(dir, ["config", "user.email", "release-evidence@example.com"]);
   runGit(dir, ["config", "user.name", "Release Evidence Test"]);
@@ -627,8 +618,7 @@ describe("fingerprintCandidate", () => {
   });
 
   it("throws when the root is not a git repository", () => {
-    const dir = mkdtempSync(join(tmpdir(), "release-evidence-nongit-"));
-    tempRoots.push(dir);
+    const dir = tempDir("release-evidence-nongit-");
 
     expect(() => fingerprintCandidate(dir)).toThrow();
   });
@@ -741,8 +731,7 @@ describe("fingerprintCandidate", () => {
   });
 
   it("does not follow tracked symlinks into external files", () => {
-    const outsideDir = mkdtempSync(join(tmpdir(), "release-evidence-outside-"));
-    tempRoots.push(outsideDir);
+    const outsideDir = tempDir("release-evidence-outside-");
     const outsideFile = join(outsideDir, "outside-secret.txt");
     writeFileSync(outsideFile, "OUTSIDE-SECRET-CONTENT");
 

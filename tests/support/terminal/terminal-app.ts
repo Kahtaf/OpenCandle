@@ -11,7 +11,8 @@ import {
   startDeterministicModelServer,
 } from "../../helpers/deterministic-model-server.js";
 import { blankedCredentialEnv } from "../credential-env.js";
-import { allocatePort, type GuiServerProcess, startGuiServer } from "../gui-journey/gui-process.js";
+import { allocatePort } from "../gui/server.js";
+import { type GuiServerProcess, startGuiServer } from "../gui-journey/gui-process.js";
 
 /**
  * Drives the real terminal app (`src/cli.ts`) in a pseudo-terminal against a

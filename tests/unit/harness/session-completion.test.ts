@@ -1,20 +1,18 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertSessionCompleted } from "../../harness/session-completion.js";
 import type { AgentTrace, TerminalStopReason } from "../../harness/types.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 /** A good earlier answer or disclaimer must never mask an unfinished final turn. */
 describe("shared live-eval completion boundary", () => {
   let directory: string;
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "oc-completion-proof-"));
+    directory = tempDir("oc-completion-proof-");
     vi.spyOn(process, "cwd").mockReturnValue(directory);
   });
   afterEach(() => {
     vi.restoreAllMocks();
-    rmSync(directory, { recursive: true, force: true });
   });
 
   function trace(stopReason: TerminalStopReason): AgentTrace {

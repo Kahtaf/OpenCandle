@@ -1,26 +1,15 @@
 // @vitest-environment jsdom
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HoldingForm } from "../../../gui/web/src/features/market-state/MarketStatePage.jsx";
-import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
+import { container, setValue, usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
 
 const QUOTES: Record<string, unknown> = {
   AAPL: { status: "ok", price: 200, currency: "USD" },
   "SHOP.TO": { status: "ok", price: 154.2, currency: "CAD" },
   "DEAD.TO": { status: "unavailable", reason: "No quote" },
 };
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-let container: HTMLDivElement;
-let root: Root;
-
-function setValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  setter?.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
 
 function searchInput() {
   return container.querySelector('[role="combobox"]') as HTMLInputElement;
@@ -43,29 +32,17 @@ async function selectSymbol(symbol: string) {
 }
 
 describe("HoldingForm autofill", () => {
+  usePageRoot();
   beforeEach(async () => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
     const transport = {
       kind: "hosted",
       searchInstruments: vi.fn(async () => ({ candidates: [] })),
       getInstrumentQuote: vi.fn(async (symbol: string) => QUOTES[symbol]),
     };
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportProvider,
-          { transport },
-          React.createElement(HoldingForm, { onSubmit: vi.fn(), navigate: vi.fn() }),
-        ),
-      );
-    });
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
+    await renderWithTransport(
+      transport,
+      React.createElement(HoldingForm, { onSubmit: vi.fn(), navigate: vi.fn() }),
+    );
   });
 
   it("replaces the previous symbol's cost and currency with the new quote", async () => {

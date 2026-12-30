@@ -14,6 +14,7 @@ import type {
 } from "../../../src/routing/router-types.js";
 import { resolveOptionsScreenerSlots } from "../../../src/routing/slot-resolver.js";
 import { workflowEntities } from "../../../src/routing/workflow-entities.js";
+import { routerReply, routeText } from "../../support/routing.js";
 
 const BASE_INPUT: RouterInputContext = {
   text: "analyze AAPL",
@@ -366,23 +367,9 @@ describe("route()", () => {
   });
 
   it("normalizes dispatchable compare workflow emitted as agent_task to workflow_dispatch", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "I already own VOO and QQQ. If I add SCHD, am I actually diversifying or just buying more of the same stuff?",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          workflow: "compare_assets",
-          entities: { symbols: ["VOO", "QQQ", "SCHD"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          diagnostics: [],
-          reasoning: "compare assets but wrong route kind",
-        }),
-      ),
+    const result = await routeText(
+      "I already own VOO and QQQ. If I add SCHD, am I actually diversifying or just buying more of the same stuff?",
+      { workflow: "compare_assets", entities: { symbols: ["VOO", "QQQ", "SCHD"] } },
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -396,46 +383,23 @@ describe("route()", () => {
   });
 
   it("merges deterministic overlap focus when router emits a different compare metric", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Does buying QQQ on top of VOO create too much overlap?",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["VOO", "QQQ"], compareMetrics: ["sentiment"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          diagnostics: [],
-          reasoning: "compare assets",
-        }),
-      ),
-    );
+    const result = await routeText("Does buying QQQ on top of VOO create too much overlap?", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["VOO", "QQQ"], compareMetrics: ["sentiment"] },
+    });
 
     expect(result.entities.compareMetrics).toEqual(["sentiment", "overlap"]);
   });
 
   it("keeps crypto sizing out of portfolio construction when the user asks allocation range and drawdown", async () => {
-    const result = await route(
+    const result = await routeText(
+      "I have a $75k portfolio and want BTC exposure. What allocation range would you use, and how bad could the drawdown feel?",
       {
-        ...BASE_INPUT,
-        text: "I have a $75k portfolio and want BTC exposure. What allocation range would you use, and how bad could the drawdown feel?",
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: { symbols: ["BTC"], budget: 75_000 },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: ["BTC"], budget: 75_000 },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          diagnostics: [],
-          reasoning: "mistaken portfolio builder",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -448,24 +412,11 @@ describe("route()", () => {
   });
 
   it("preserves portfolio construction when bitcoin is one sleeve in an explicit build request", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Build me a $75k portfolio with a small bitcoin allocation.",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: ["BTC"], budget: 75_000 },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          diagnostics: [],
-          reasoning: "portfolio build with bitcoin sleeve",
-        }),
-      ),
-    );
+    const result = await routeText("Build me a $75k portfolio with a small bitcoin allocation.", {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities: { symbols: ["BTC"], budget: 75_000 },
+    });
 
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.workflow).toBe("portfolio_builder");
@@ -565,19 +516,13 @@ describe("route()", () => {
   });
 
   it("enriches omitted compare focus from deterministic extraction", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "For the next 6 months, should I use BTC or GLD as a macro hedge?" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["BTC", "GLD"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "x",
-        }),
-      ),
+    const result = await routeText(
+      "For the next 6 months, should I use BTC or GLD as a macro hedge?",
+      {
+        routeKind: "workflow_dispatch",
+        workflow: "compare_assets",
+        entities: { symbols: ["BTC", "GLD"] },
+      },
     );
 
     expect(result.entities.timeHorizon).toBe("6mo");
@@ -585,59 +530,44 @@ describe("route()", () => {
   });
 
   it("keeps an explicit portfolio horizon authoritative over a widened LLM horizon", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "I'm aggressive, give me a 3-year portfolio for $25k" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: {
-            symbols: [],
-            budget: 25_000,
-            timeHorizon: "3y_plus",
-            riskProfile: "aggressive",
-          },
-          slots: {
-            budget: { value: 25_000, source: "user", confidence: "high" },
-            time_horizon: { value: "3y_plus", source: "user", confidence: "high" },
-            risk_profile: { value: "aggressive", source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "portfolio request",
-        }),
-      ),
-    );
+    const result = await routeText("I'm aggressive, give me a 3-year portfolio for $25k", {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities: {
+        symbols: [],
+        budget: 25_000,
+        timeHorizon: "3y_plus",
+        riskProfile: "aggressive",
+      },
+      slots: {
+        budget: { value: 25_000, source: "user", confidence: "high" },
+        time_horizon: { value: "3y_plus", source: "user", confidence: "high" },
+        risk_profile: { value: "aggressive", source: "user", confidence: "high" },
+      },
+    });
 
     expect(result.entities.timeHorizon).toBe("3y");
     expect(result.slots.time_horizon?.value).toBe("3y");
   });
 
   it("drops an unsupported risk profile inferred from diversification language", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "invest $50k diversified" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 50_000, riskProfile: "balanced" },
-          slots: {
-            budget: { value: 50_000, source: "user", confidence: "high" },
-            risk_profile: { value: "balanced", source: "user", confidence: "medium" },
-          },
-          preference_updates: [
-            {
-              key: "risk_profile",
-              value: "balanced",
-              confidence: "medium",
-              source: "inferred",
-            },
-          ],
-          missing_required: [],
-          reasoning: "diversified portfolio",
-        }),
-      ),
-    );
+    const result = await routeText("invest $50k diversified", {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities: { symbols: [], budget: 50_000, riskProfile: "balanced" },
+      slots: {
+        budget: { value: 50_000, source: "user", confidence: "high" },
+        risk_profile: { value: "balanced", source: "user", confidence: "medium" },
+      },
+      preference_updates: [
+        {
+          key: "risk_profile",
+          value: "balanced",
+          confidence: "medium",
+          source: "inferred",
+        },
+      ],
+    });
 
     expect(result.entities.riskProfile).toBeUndefined();
     expect(result.slots.risk_profile).toBeUndefined();
@@ -645,46 +575,31 @@ describe("route()", () => {
   });
 
   it("drops a non-canonical asset-scope preference inferred from diversification language", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "invest $50k diversified" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 50_000 },
-          slots: { budget: { value: 50_000, source: "user", confidence: "high" } },
-          preference_updates: [
-            {
-              key: "asset_scope",
-              value: "diversified",
-              confidence: "high",
-              source: "inferred",
-            },
-          ],
-          missing_required: [],
-          reasoning: "diversified portfolio",
-        }),
-      ),
-    );
+    const result = await routeText("invest $50k diversified", {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities: { symbols: [], budget: 50_000 },
+      slots: { budget: { value: 50_000, source: "user", confidence: "high" } },
+      preference_updates: [
+        {
+          key: "asset_scope",
+          value: "diversified",
+          confidence: "high",
+          source: "inferred",
+        },
+      ],
+    });
 
     expect(result.preference_updates).toEqual([]);
   });
 
   it("recovers a complete portfolio build from an unnecessary LLM clarification", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "invest $50k diversified" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "clarification",
-          workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 50_000 },
-          slots: { budget: { value: 50_000, source: "user", confidence: "high" } },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "ask about risk preference",
-        }),
-      ),
-    );
+    const result = await routeText("invest $50k diversified", {
+      routeKind: "clarification",
+      workflow: "portfolio_builder",
+      entities: { symbols: [], budget: 50_000 },
+      slots: { budget: { value: 50_000, source: "user", confidence: "high" } },
+    });
 
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.workflow).toBe("portfolio_builder");
@@ -692,21 +607,9 @@ describe("route()", () => {
   });
 
   it("keeps valid LLM agent-task fallback but drops ambiguous concept symbols", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Analyze the current market structure of the semiconductor industry and predict how emerging technologies like AI could reshape it over the next decade.",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: ["AI"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "broad research prompt",
-        }),
-      ),
+    const result = await routeText(
+      "Analyze the current market structure of the semiconductor industry and predict how emerging technologies like AI could reshape it over the next decade.",
+      { entities: { symbols: ["AI"] } },
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -715,61 +618,23 @@ describe("route()", () => {
   });
 
   it("asks for a ticker when a market-news request has only an unresolved reference", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "what's the latest news on that one semiconductor stock" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "semiconductor news request",
-        }),
-      ),
-    );
+    const result = await routeText("what's the latest news on that one semiconductor stock", {
+      workflow: "general_finance_qa",
+      entities: { symbols: [] },
+    });
 
     expect(result.routeKind).toBe("clarification");
     expect(result.missing_required).toEqual(["symbol"]);
   });
 
   it("keeps ambiguous symbols when the user explicitly asks for the ticker", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Analyze AI stock",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: ["AI"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "single ticker request",
-        }),
-      ),
-    );
+    const result = await routeText("Analyze AI stock", { entities: { symbols: ["AI"] } });
 
     expect(result.entities.symbols).toEqual(["AI"]);
   });
 
   it("keeps a cashtag-positive acronym on the generic quote contract", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "Get me a quote on $IV" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: ["IV"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          diagnostics: [],
-          reasoning: "quote request with an explicit cashtag",
-        }),
-      ),
-    );
+    const result = await routeText("Get me a quote on $IV", { entities: { symbols: ["IV"] } });
 
     // $IV is a cashtag-positive signal: IV must survive acronym disambiguation,
     // and a quote-only agent task needs only core_market (the 007 AAPL quote
@@ -785,27 +650,14 @@ describe("route()", () => {
   });
 
   it("drops a finance acronym from router symbols and slots before missing-slot checks", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Compare these assets: IV, ASTS",
+    const result = await routeText("Compare these assets: IV, ASTS", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["IV", "ASTS"] },
+      slots: {
+        symbols: { value: ["IV", "ASTS"], source: "user", confidence: "high" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["IV", "ASTS"] },
-          slots: {
-            symbols: { value: ["IV", "ASTS"], source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "compare requested assets",
-        }),
-      ),
-    );
+    });
 
     expect(result.routeKind).toBe("clarification");
     expect(result.entities.symbols).toEqual(["ASTS"]);
@@ -820,27 +672,14 @@ describe("route()", () => {
   });
 
   it("corrects macro metric comparisons after acronym slot cleanup leaves one ticker", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Show CPI vs SPY YTD",
+    const result = await routeText("Show CPI vs SPY YTD", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["CPI", "SPY"] },
+      slots: {
+        symbols: { value: ["CPI", "SPY"], source: "user", confidence: "high" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["CPI", "SPY"] },
-          slots: {
-            symbols: { value: ["CPI", "SPY"], source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "misread CPI as a ticker",
-        }),
-      ),
-    );
+    });
 
     expect(result.routeKind).toBe("agent_task");
     expect(result.workflow).toBe("general_finance_qa");
@@ -851,39 +690,22 @@ describe("route()", () => {
   });
 
   it("drops comparison tickers invented by the model and absent from context", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "compare KO, IV, PEP" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["KO", "IVV", "PEP"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "interpreted IV as IVV",
-        }),
-      ),
-    );
+    const result = await routeText("compare KO, IV, PEP", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["KO", "IVV", "PEP"] },
+    });
 
     expect(result.entities.symbols).toEqual(["KO", "PEP"]);
   });
 
   it("corrects macro metric comparisons when the model already omits the metric symbol", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "Show CPI vs SPY YTD" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["SPY"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: ["symbols"],
-          reasoning: "CPI is a metric but comparison needs another ticker",
-        }),
-      ),
-    );
+    const result = await routeText("Show CPI vs SPY YTD", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["SPY"] },
+      missing_required: ["symbols"],
+    });
 
     expect(result.routeKind).toBe("agent_task");
     expect(result.workflow).toBe("general_finance_qa");
@@ -893,43 +715,21 @@ describe("route()", () => {
   });
 
   it("keeps finance acronym tickers with a direct ticker phrase", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "compare KO, the IV ticker, and PEP",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["KO", "IV", "PEP"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "compare requested assets",
-        }),
-      ),
-    );
+    const result = await routeText("compare KO, the IV ticker, and PEP", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["KO", "IV", "PEP"] },
+    });
 
     expect(result.entities.symbols).toEqual(["KO", "IV", "PEP"]);
   });
 
   it("recovers an explicit multi-asset comparison from an LLM clarification", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "compare KO, the IV ticker, and PEP" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "clarification",
-          entities: { symbols: ["KO", "PEP"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: ["symbols"],
-          reasoning: "IV may mean volatility",
-        }),
-      ),
-    );
+    const result = await routeText("compare KO, the IV ticker, and PEP", {
+      routeKind: "clarification",
+      entities: { symbols: ["KO", "PEP"] },
+      missing_required: ["symbols"],
+    });
 
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.workflow).toBe("compare_assets");
@@ -949,20 +749,13 @@ describe("route()", () => {
           },
         ],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: {
-            symbols: ["QQQ", "SPY"],
-            budget: 750_000,
-            heldSymbol: "SPY",
-          },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "same analysis with prior holding context",
-        }),
-      ),
+      routerReply({
+        entities: {
+          symbols: ["QQQ", "SPY"],
+          budget: 750_000,
+          heldSymbol: "SPY",
+        },
+      }),
     );
 
     expect(result.entities.budget).toBeUndefined();
@@ -970,27 +763,14 @@ describe("route()", () => {
   });
 
   it("restores locally marked acronym tickers omitted by the model in text order", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "compare KO, the IV ticker, and PEP",
+    const result = await routeText("compare KO, the IV ticker, and PEP", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["KO", "PEP"] },
+      slots: {
+        symbols: { value: ["KO", "PEP"], source: "user", confidence: "high" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["KO", "PEP"] },
-          slots: {
-            symbols: { value: ["KO", "PEP"], source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "missed locally marked IV ticker",
-        }),
-      ),
-    );
+    });
 
     expect(result.entities.symbols).toEqual(["KO", "IV", "PEP"]);
     expect(result.slots.symbols?.value).toEqual(["KO", "IV", "PEP"]);
@@ -1002,19 +782,12 @@ describe("route()", () => {
     const compare = (text: string, symbols: string[], priorTurns: typeof BASE_INPUT.priorTurns) =>
       route(
         { ...BASE_INPUT, text, priorTurns },
-        fixedClient(
-          JSON.stringify({
-            routeKind: "workflow_dispatch",
-            workflow: "compare_assets",
-            entities: { symbols },
-            slots: { symbols: { value: symbols, source: "user", confidence: "high" } },
-            preference_updates: [],
-            missing_required: [],
-            tool_bundles: [],
-            diagnostics: [],
-            reasoning: "",
-          }),
-        ),
+        routerReply({
+          routeKind: "workflow_dispatch",
+          workflow: "compare_assets",
+          entities: { symbols },
+          slots: { symbols: { value: symbols, source: "user", confidence: "high" } },
+        }),
       );
 
     const ordered = await compare("What about comparing KO and T?", ["KO", "T"], []);
@@ -1039,21 +812,14 @@ describe("route()", () => {
           { role: "assistant", text: "NVDA and AMD are the two semiconductor names in scope." },
         ],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["NVDA", "AMD", "SPY"] },
-          slots: {
-            symbols: { value: ["SPY"], source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "NVDA and AMD carried from prior turns",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "compare_assets",
+        entities: { symbols: ["NVDA", "AMD", "SPY"] },
+        slots: {
+          symbols: { value: ["SPY"], source: "user", confidence: "high" },
+        },
+      }),
     );
 
     expect(result.entities.symbols).toEqual(["SPY", "NVDA", "AMD"]);
@@ -1075,70 +841,38 @@ describe("route()", () => {
           { role: "user", text: "I'm deciding between NVDA and AMD for a semiconductor position." },
         ],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["SPY", "NVDA", "AMD"] },
-          slots: {
-            symbols: { value: ["SPY", "NVDA", "AMD"], source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "already in text order; no sync fires",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "compare_assets",
+        entities: { symbols: ["SPY", "NVDA", "AMD"] },
+        slots: {
+          symbols: { value: ["SPY", "NVDA", "AMD"], source: "user", confidence: "high" },
+        },
+      }),
     );
 
     expect(result.slots.symbols?.source).toBe("prior_context");
   });
 
   it("keeps preference-sourced compare slots untouched when symbols are absent from text", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "compare my usual etfs over the last year",
+    const result = await routeText("compare my usual etfs over the last year", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["VOO", "VTI"] },
+      slots: {
+        symbols: { value: ["VOO", "VTI"], source: "preference", confidence: "high" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["VOO", "VTI"] },
-          slots: {
-            symbols: { value: ["VOO", "VTI"], source: "preference", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "symbols from saved preferences",
-        }),
-      ),
-    );
+    });
 
     expect(result.slots.symbols?.source).toBe("preference");
   });
 
   it("corrects macro data prompts misread as ticker comparisons", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Use get_economic_data to show FRED CPI inflation data",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["FRED", "CPI"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread source and macro acronym as tickers",
-        }),
-      ),
-    );
+    const result = await routeText("Use get_economic_data to show FRED CPI inflation data", {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols: ["FRED", "CPI"] },
+    });
 
     expect(result.routeKind).toBe("agent_task");
     expect(result.workflow).toBe("general_finance_qa");
@@ -1192,21 +926,14 @@ describe("route()", () => {
         text: "build me a portfolio for $30k",
         profileSnapshot: { risk_profile: "conservative" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 30000 },
-          slots: {
-            budget: { value: 30000, source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "portfolio budget extracted",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: { symbols: [], budget: 30000 },
+        slots: {
+          budget: { value: 30000, source: "user", confidence: "high" },
+        },
+      }),
     );
 
     expect(result.slots.risk_profile).toEqual({
@@ -1292,22 +1019,12 @@ describe("route()", () => {
     ],
   ])("runs the options screen on the expiry in %j", async (text, omitted, dteHint, target) => {
     const screen = async (entities: object, slots: object = {}) => {
-      const output = await route(
-        { ...BASE_INPUT, text },
-        fixedClient(
-          JSON.stringify({
-            routeKind: "workflow_dispatch",
-            workflow: "options_screener",
-            entities: { symbols: ["MSFT"], ...entities },
-            slots,
-            preference_updates: [],
-            missing_required: [],
-            tool_bundles: [],
-            diagnostics: [],
-            reasoning: "",
-          }),
-        ),
-      );
+      const output = await routeText(text, {
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["MSFT"], ...entities },
+        slots,
+      });
       const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
       return `${resolved.dteTarget} ${sources.dteTarget}`;
     };
@@ -1319,28 +1036,19 @@ describe("route()", () => {
     ["my cost basis on AAPL is $150, covered calls", "AAPL is $150"],
     ["I got into AAPL for $150 a while back, covered calls?", "AAPL for $150"],
   ])("does not read the cost basis in %j as a budget", async (text, span) => {
-    const output = await route(
-      { ...BASE_INPUT, text },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: {
-            symbols: ["AAPL"],
-            optionStrategy: "covered_call",
-            heldSymbol: "AAPL",
-            costBasis: 150,
-            costBasisSource: { turn: 0, span, kind: "per_share" },
-          },
-          slots: { symbol: { value: "AAPL", source: "user", confidence: "high" } },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["options"],
-          diagnostics: [],
-          reasoning: "",
-        }),
-      ),
-    );
+    const output = await routeText(text, {
+      routeKind: "workflow_dispatch",
+      workflow: "options_screener",
+      entities: {
+        symbols: ["AAPL"],
+        optionStrategy: "covered_call",
+        heldSymbol: "AAPL",
+        costBasis: 150,
+        costBasisSource: { turn: 0, span, kind: "per_share" },
+      },
+      slots: { symbol: { value: "AAPL", source: "user", confidence: "high" } },
+      tool_bundles: ["options"],
+    });
     const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
     expect(resolved.costBasis).toBe(150);
     expect(resolved.budget).toBeUndefined();
@@ -1353,22 +1061,13 @@ describe("route()", () => {
     ["compare BRK.B with Apple", ["BRK-B", "AAPL"], ["BRK-B", "AAPL"]],
     ["compare RY.TO and JPM", ["JPM"], ["RY.TO", "JPM"]],
   ])("compares only the symbols written in %j (router: %j)", async (text, symbols, expected) => {
-    const output = await route(
-      { ...BASE_INPUT, text },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols },
-          slots: { symbols: { value: symbols, source: "user", confidence: "high" } },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["core_market"],
-          diagnostics: [],
-          reasoning: "",
-        }),
-      ),
-    );
+    const output = await routeText(text, {
+      routeKind: "workflow_dispatch",
+      workflow: "compare_assets",
+      entities: { symbols },
+      slots: { symbols: { value: symbols, source: "user", confidence: "high" } },
+      tool_bundles: ["core_market"],
+    });
     expect(workflowEntities(output).symbols).toEqual(expected);
   });
 
@@ -1384,22 +1083,13 @@ describe("route()", () => {
   ])(
     "reads the expiry in %j from a router reply with only timeHorizon",
     async (text, timeHorizon, target) => {
-      const output = await route(
-        { ...BASE_INPUT, text },
-        fixedClient(
-          JSON.stringify({
-            routeKind: "workflow_dispatch",
-            workflow: "options_screener",
-            entities: { symbols: ["NVDA"], timeHorizon, direction: "bullish" },
-            slots: { timeHorizon: { value: timeHorizon, source: "user", confidence: "high" } },
-            preference_updates: [],
-            missing_required: [],
-            tool_bundles: ["options", "core_market"],
-            diagnostics: [],
-            reasoning: "",
-          }),
-        ),
-      );
+      const output = await routeText(text, {
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["NVDA"], timeHorizon, direction: "bullish" },
+        slots: { timeHorizon: { value: timeHorizon, source: "user", confidence: "high" } },
+        tool_bundles: ["options", "core_market"],
+      });
       const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
       expect(`${resolved.dteTarget} ${sources.dteTarget}`).toBe(target);
     },
@@ -1449,44 +1139,24 @@ describe("route()", () => {
   ])(
     "weighs the router's expiry against %j (hint %j, slot %j)",
     async (text, dteHint, slot, target) => {
-      const output = await route(
-        { ...BASE_INPUT, text },
-        fixedClient(
-          JSON.stringify({
-            routeKind: "workflow_dispatch",
-            workflow: "options_screener",
-            entities: { symbols: ["MSFT"], dteHint },
-            slots: slot ? { dte_target: { value: slot, source: "user", confidence: "high" } } : {},
-            preference_updates: [],
-            missing_required: [],
-            tool_bundles: [],
-            diagnostics: [],
-            reasoning: "",
-          }),
-        ),
-      );
+      const output = await routeText(text, {
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["MSFT"], dteHint },
+        slots: slot ? { dte_target: { value: slot, source: "user", confidence: "high" } } : {},
+      });
       const { resolved, sources } = resolveOptionsScreenerSlots(workflowEntities(output));
       expect(`${resolved.dteTarget} ${sources.dteTarget}`).toBe(target);
     },
   );
 
   it("runs the options screen on the router's dte_target slot when it gives no hint", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "MSFT calls 6 weeks out" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["MSFT"] },
-          slots: { dte_target: { value: "35_to_49_days", source: "user", confidence: "high" } },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "",
-        }),
-      ),
-    );
+    const result = await routeText("MSFT calls 6 weeks out", {
+      routeKind: "workflow_dispatch",
+      workflow: "options_screener",
+      entities: { symbols: ["MSFT"] },
+      slots: { dte_target: { value: "35_to_49_days", source: "user", confidence: "high" } },
+    });
     expect(result.slots.dte_target?.value).toBe("35_to_49_days");
     expect(resolveOptionsScreenerSlots(workflowEntities(result)).resolved.dteTarget).toBe(
       "35_to_49_days",
@@ -1494,27 +1164,14 @@ describe("route()", () => {
   });
 
   it("fills the options dte_target slot from deterministic extraction when the model omits it", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "find me bullish calls on NVDA 30-45 DTE",
+    const result = await routeText("find me bullish calls on NVDA 30-45 DTE", {
+      routeKind: "workflow_dispatch",
+      workflow: "options_screener",
+      entities: { symbols: ["NVDA"] },
+      slots: {
+        symbol: { value: "NVDA", source: "user", confidence: "high" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["NVDA"] },
-          slots: {
-            symbol: { value: "NVDA", source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "options screener without the dte slot",
-        }),
-      ),
-    );
+    });
 
     // The DTE horizon is a named historical loss class; when the model drops
     // the slot the deterministic extraction must preserve the user's range.
@@ -1527,28 +1184,16 @@ describe("route()", () => {
   });
 
   it("overrides a conflicting model slot that claims user provenance with the explicit maximum", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Sell an AAPL covered call max 2 weeks out.",
+    const result = await routeText("Sell an AAPL covered call max 2 weeks out.", {
+      routeKind: "workflow_dispatch",
+      workflow: "options_screener",
+      entities: { symbols: ["AAPL"], dteHint: "month" },
+      slots: {
+        symbol: { value: "AAPL", source: "user", confidence: "high" },
+        dte_target: { value: "25_to_45_days", source: "user", confidence: "high" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AAPL"], dteHint: "month" },
-          slots: {
-            symbol: { value: "AAPL", source: "user", confidence: "high" },
-            dte_target: { value: "25_to_45_days", source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["options"],
-          diagnostics: [],
-          reasoning: "covered-call screen with a conflicting monthly horizon",
-        }),
-      ),
-    );
+      tool_bundles: ["options"],
+    });
 
     expect(result.entities.dteHint).toBe("0-14 days");
     expect(result.slots.dte_target).toEqual({
@@ -1559,25 +1204,12 @@ describe("route()", () => {
   });
 
   it("repairs a model DTE range that drops the user's day unit", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Screen bullish AAPL calls 30-45 DTE.",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AAPL"], direction: "bullish", dteHint: "30-45" },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["options"],
-          diagnostics: [],
-          reasoning: "options screen with a unitless model DTE range",
-        }),
-      ),
-    );
+    const result = await routeText("Screen bullish AAPL calls 30-45 DTE.", {
+      routeKind: "workflow_dispatch",
+      workflow: "options_screener",
+      entities: { symbols: ["AAPL"], direction: "bullish", dteHint: "30-45" },
+      tool_bundles: ["options"],
+    });
 
     expect(result.entities.dteHint).toBe("30-45 days");
     expect(result.slots.dte_target).toEqual({
@@ -1588,26 +1220,17 @@ describe("route()", () => {
   });
 
   it("does not replace a requested monthly horizon with a negated short horizon", async () => {
-    const result = await route(
+    const result = await routeText(
+      "I don't want AAPL options within 14 days; screen calls a month out.",
       {
-        ...BASE_INPUT,
-        text: "I don't want AAPL options within 14 days; screen calls a month out.",
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["AAPL"], direction: "bullish", dteHint: "month" },
+        slots: {
+          dte_target: { value: "25_to_45_days", source: "user", confidence: "high" },
+        },
+        tool_bundles: ["options"],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AAPL"], direction: "bullish", dteHint: "month" },
-          slots: {
-            dte_target: { value: "25_to_45_days", source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["options"],
-          diagnostics: [],
-          reasoning: "the user rejected short-dated options and requested a monthly horizon",
-        }),
-      ),
     );
 
     expect(result.entities.dteHint).toBe("month");
@@ -1619,26 +1242,17 @@ describe("route()", () => {
   });
 
   it("keeps the requested month when the live router emits only a DTE hint", async () => {
-    const result = await route(
+    const result = await routeText(
+      "I don’t want AAPL options within 14 days; screen calls a month out.",
       {
-        ...BASE_INPUT,
-        text: "I don’t want AAPL options within 14 days; screen calls a month out.",
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["AAPL"], direction: "bullish", dteHint: "month" },
+        slots: {
+          dte_hint: { value: "month", source: "user", confidence: "high" },
+        },
+        tool_bundles: ["options"],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AAPL"], direction: "bullish", dteHint: "month" },
-          slots: {
-            dte_hint: { value: "month", source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["options"],
-          diagnostics: [],
-          reasoning: "the user rejected short-dated options and requested a monthly horizon",
-        }),
-      ),
     );
 
     expect(result.entities.dteHint).toBe("month");
@@ -1650,30 +1264,18 @@ describe("route()", () => {
   });
 
   it("canonicalizes asset_scope vocabulary synonyms in slots and preference updates", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "I only want ETFs in my portfolio, budget is $20k",
+    const result = await routeText("I only want ETFs in my portfolio, budget is $20k", {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities: { symbols: [], budget: 20000, assetScopeAppliesTo: "future_requests" },
+      slots: {
+        budget: { value: 20000, source: "user", confidence: "high" },
+        asset_scope: { value: "etf_only", source: "user", confidence: "high" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 20000, assetScopeAppliesTo: "future_requests" },
-          slots: {
-            budget: { value: 20000, source: "user", confidence: "high" },
-            asset_scope: { value: "etf_only", source: "user", confidence: "high" },
-          },
-          preference_updates: [
-            { key: "asset_scope", value: "etf_only", confidence: "high", source: "inferred" },
-          ],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "asset scope emitted with synonym vocabulary",
-        }),
-      ),
-    );
+      preference_updates: [
+        { key: "asset_scope", value: "etf_only", confidence: "high", source: "inferred" },
+      ],
+    });
 
     // "etf_only"/"etfs_only" are model-vocabulary synonyms of the canonical
     // asset_scope value; canonicalization keeps saved preferences and slot
@@ -1691,27 +1293,21 @@ describe("route()", () => {
         text: "remember, I only want ETFs, so compare VOO and SCHD",
         profileSnapshot: { asset_scope: "etf_focused" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: {
-            symbols: ["VOO", "SCHD"],
-            assetScope: "etf_focused",
-            assetScopeAppliesTo: "future_requests",
-          },
-          slots: {
-            symbols: { value: ["VOO", "SCHD"], source: "user", confidence: "high" },
-          },
-          preference_updates: [
-            { key: "asset_scope", value: "etf_focused", confidence: "high", source: "inferred" },
-          ],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "echoed preference written as an update",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "compare_assets",
+        entities: {
+          symbols: ["VOO", "SCHD"],
+          assetScope: "etf_focused",
+          assetScopeAppliesTo: "future_requests",
+        },
+        slots: {
+          symbols: { value: ["VOO", "SCHD"], source: "user", confidence: "high" },
+        },
+        preference_updates: [
+          { key: "asset_scope", value: "etf_focused", confidence: "high", source: "inferred" },
+        ],
+      }),
     );
 
     // "remember, I only want ETFs" restates the saved preference; a no-op
@@ -1721,40 +1317,23 @@ describe("route()", () => {
   });
 
   it("leaves pass-through chat with a risk word but no preference wording alone", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "What is a safe car for a new driver?" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "pass_through",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "non-finance question",
-        }),
-      ),
-    );
+    const result = await routeText("What is a safe car for a new driver?", {
+      routeKind: "pass_through",
+      entities: { symbols: [] },
+    });
 
     expect(result.routeKind).toBe("pass_through");
     expect(result.preference_updates).toEqual([]);
   });
 
   it("recovers a conversational risk preference without duplicating the router's update", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "I'm feeling more conservative about my portfolio lately" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "pass_through",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [
-            { key: "risk_profile", value: "conservative", confidence: "high", source: "inferred" },
-          ],
-          missing_required: [],
-          reasoning: "chat",
-        }),
-      ),
-    );
+    const result = await routeText("I'm feeling more conservative about my portfolio lately", {
+      routeKind: "pass_through",
+      entities: { symbols: [] },
+      preference_updates: [
+        { key: "risk_profile", value: "conservative", confidence: "high", source: "inferred" },
+      ],
+    });
 
     expect(result.routeKind).toBe("agent_task");
     expect(result.preference_updates).toEqual([
@@ -1773,18 +1352,7 @@ describe("route()", () => {
         ],
         profileSnapshot: { risk_profile: "conservative" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "pass_through",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "non-finance conversation",
-        }),
-      ),
+      routerReply({ routeKind: "pass_through", entities: { symbols: [] } }),
     );
 
     // A saved risk_profile alone must not convert non-finance chat into a
@@ -1806,18 +1374,7 @@ describe("route()", () => {
         ],
         profileSnapshot: { risk_profile: "aggressive" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "pass_through",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "conversational statement",
-        }),
-      ),
+      routerReply({ routeKind: "pass_through", entities: { symbols: [] } }),
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -1839,22 +1396,9 @@ describe("route()", () => {
   });
 
   it("corrects portfolio-builder output for existing-allocation evaluation prompts", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Evaluate the prospects of a 60/40 portfolio over the next year and suggest one risk mitigation adjustment.",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread evaluation as construction",
-        }),
-      ),
+    const result = await routeText(
+      "Evaluate the prospects of a 60/40 portfolio over the next year and suggest one risk mitigation adjustment.",
+      { routeKind: "workflow_dispatch", workflow: "portfolio_builder", entities: { symbols: [] } },
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -1869,24 +1413,16 @@ describe("route()", () => {
   });
 
   it("keeps an explicit funded portfolio construction request on the builder workflow", async () => {
-    const result = await route(
+    const result = await routeText(
+      "Build me a long-term growth portfolio with 10000 USD, moderate risk, and four US stocks.",
       {
-        ...BASE_INPUT,
-        text: "Build me a long-term growth portfolio with 10000 USD, moderate risk, and four US stocks.",
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: { symbols: [], budget: 10000 },
+        slots: {
+          budget: { value: 10000, source: "user", confidence: "high" },
+        },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 10000 },
-          slots: {
-            budget: { value: 10000, source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "explicit portfolio construction request",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -1897,22 +1433,13 @@ describe("route()", () => {
   });
 
   it("corrects compare-assets output for existing-portfolio crash-risk prompts", async () => {
-    const result = await route(
+    const result = await routeText(
+      "I've got about $50,000 invested, mostly in SPY and a little MSFT. I'm 40 and planning for retirement in 25 years. I'm worried about a big market crash. Does this portfolio look too risky and what's a simple way to protect myself without missing growth?",
       {
-        ...BASE_INPUT,
-        text: "I've got about $50,000 invested, mostly in SPY and a little MSFT. I'm 40 and planning for retirement in 25 years. I'm worried about a big market crash. Does this portfolio look too risky and what's a simple way to protect myself without missing growth?",
+        routeKind: "workflow_dispatch",
+        workflow: "compare_assets",
+        entities: { symbols: ["SPY", "MSFT"] },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["SPY", "MSFT"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread portfolio review as asset comparison",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -1925,24 +1452,15 @@ describe("route()", () => {
   });
 
   it("corrects portfolio-builder clarification for existing-allocation rebalance prompts", async () => {
-    const result = await route(
+    const result = await routeText(
+      "My portfolio is 45% tech stocks, 25% S&P 500 ETFs, and 30% bonds. " +
+        "Should I rebalance to diversify more?",
       {
-        ...BASE_INPUT,
-        text:
-          "My portfolio is 45% tech stocks, 25% S&P 500 ETFs, and 30% bonds. " +
-          "Should I rebalance to diversify more?",
+        routeKind: "clarification",
+        workflow: "portfolio_builder",
+        entities: { symbols: [] },
+        missing_required: ["budget"],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "clarification",
-          workflow: "portfolio_builder",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: ["budget"],
-          reasoning: "misread rebalance as construction",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -1957,24 +1475,10 @@ describe("route()", () => {
   });
 
   it("corrects portfolio-builder dispatch for saved portfolio exposure reviews", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text:
-          "Does my current portfolio look too exposed if rates stay high for another year, " +
-          "and what would you change first?",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread existing portfolio exposure review as construction",
-        }),
-      ),
+    const result = await routeText(
+      "Does my current portfolio look too exposed if rates stay high for another year, " +
+        "and what would you change first?",
+      { routeKind: "workflow_dispatch", workflow: "portfolio_builder", entities: { symbols: [] } },
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -1989,22 +1493,13 @@ describe("route()", () => {
   });
 
   it("corrects portfolio-builder output for explicit multi-ETF tradeoff prompts", async () => {
-    const result = await route(
+    const result = await routeText(
+      "If I have $5,000 for 10-15 years, should I prioritize VYM or SCHD, or something more growth-oriented like VOO or QQQ? What are the tradeoffs?",
       {
-        ...BASE_INPUT,
-        text: "If I have $5,000 for 10-15 years, should I prioritize VYM or SCHD, or something more growth-oriented like VOO or QQQ? What are the tradeoffs?",
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: { symbols: ["VYM", "SCHD", "VOO", "QQQ"], budget: 5000 },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: ["VYM", "SCHD", "VOO", "QQQ"], budget: 5000 },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread tradeoff as portfolio construction",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -2019,22 +1514,13 @@ describe("route()", () => {
   });
 
   it("corrects options output for prose multi-asset swing-trade comparisons", async () => {
-    const result = await route(
+    const result = await routeText(
+      "Compare NVDA and AMD for a 6-month swing trade. Use available market data, call out valuation and downside risks, and end with a cautious action plan.",
       {
-        ...BASE_INPUT,
-        text: "Compare NVDA and AMD for a 6-month swing trade. Use available market data, call out valuation and downside risks, and end with a cautious action plan.",
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["NVDA", "AMD"], direction: "bullish", dteHint: "month" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["NVDA", "AMD"], direction: "bullish", dteHint: "month" },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread call out as call options",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -2049,27 +1535,18 @@ describe("route()", () => {
   });
 
   it("corrects portfolio lot mutations away from compare workflow dispatch", async () => {
-    const result = await route(
+    const result = await routeText(
+      "Add 40 shares of ASTS to my portfolio at an average cost of 28 dollars USD.",
       {
-        ...BASE_INPUT,
-        text: "Add 40 shares of ASTS to my portfolio at an average cost of 28 dollars USD.",
+        routeKind: "workflow_dispatch",
+        workflow: "compare_assets",
+        entities: { symbols: ["ASTS", "USD"], budget: 28 },
+        slots: {
+          symbols: { value: ["ASTS", "USD"], source: "user", confidence: "high" },
+          budget: { value: 28, source: "user", confidence: "high" },
+        },
+        tool_bundles: ["core_market"],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["ASTS", "USD"], budget: 28 },
-          slots: {
-            symbols: { value: ["ASTS", "USD"], source: "user", confidence: "high" },
-            budget: { value: 28, source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["core_market"],
-          diagnostics: [],
-          reasoning: "misread a portfolio mutation as comparison",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -2085,22 +1562,14 @@ describe("route()", () => {
   });
 
   it("promotes a clarification whose own workflow already has every required slot", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "find me bullish calls on NVDA 30-45 DTE" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "clarification",
-          workflow: "options_screener",
-          entities: { symbols: ["NVDA"], direction: "bullish" },
-          slots: { symbol: { value: "NVDA", source: "user", confidence: "high" } },
-          preference_updates: [],
-          missing_required: ["symbol"],
-          tool_bundles: ["clarification"],
-          diagnostics: [],
-          reasoning: "asked for a symbol the turn already supplied",
-        }),
-      ),
-    );
+    const result = await routeText("find me bullish calls on NVDA 30-45 DTE", {
+      routeKind: "clarification",
+      workflow: "options_screener",
+      entities: { symbols: ["NVDA"], direction: "bullish" },
+      slots: { symbol: { value: "NVDA", source: "user", confidence: "high" } },
+      missing_required: ["symbol"],
+      tool_bundles: ["clarification"],
+    });
 
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.workflow).toBe("options_screener");
@@ -2111,22 +1580,13 @@ describe("route()", () => {
   });
 
   it("leaves a clarification alone when its workflow really is missing a slot", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "screen calls for me" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "clarification",
-          workflow: "options_screener",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: ["symbol"],
-          tool_bundles: ["clarification"],
-          diagnostics: [],
-          reasoning: "no ticker in the turn",
-        }),
-      ),
-    );
+    const result = await routeText("screen calls for me", {
+      routeKind: "clarification",
+      workflow: "options_screener",
+      entities: { symbols: [] },
+      missing_required: ["symbol"],
+      tool_bundles: ["clarification"],
+    });
 
     expect(result.routeKind).toBe("clarification");
     expect(result.missing_required).toEqual(["symbol"]);
@@ -2134,24 +1594,13 @@ describe("route()", () => {
   });
 
   it("removes live tool bundles for no-symbol conceptual education", async () => {
-    const result = await route(
+    const result = await routeText(
+      "Explain how to use valuation ratios without over relying on them.",
       {
-        ...BASE_INPUT,
-        text: "Explain how to use valuation ratios without over relying on them.",
+        workflow: "general_finance_qa",
+        entities: { symbols: [] },
+        tool_bundles: ["core_market", "macro"],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["core_market", "macro"],
-          diagnostics: [],
-          reasoning: "conceptual education prompt",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -2165,24 +1614,9 @@ describe("route()", () => {
   });
 
   it("keeps macro tools for forward-looking rate impact questions", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "How should falling rates affect growth stocks over the next year?",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["macro"],
-          diagnostics: [],
-          reasoning: "macro rate context",
-        }),
-      ),
+    const result = await routeText(
+      "How should falling rates affect growth stocks over the next year?",
+      { workflow: "general_finance_qa", entities: { symbols: [] }, tool_bundles: ["macro"] },
     );
 
     expect(result.tool_bundles).toContain("macro");
@@ -2194,24 +1628,10 @@ describe("route()", () => {
   });
 
   it("recovers the macro tool bundle for a current Fear and Greed request when the router omits a workflow", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Show me the current Fear and Greed index",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["core_market"],
-          diagnostics: [],
-          reasoning: "simple market sentiment request",
-        }),
-      ),
-    );
+    const result = await routeText("Show me the current Fear and Greed index", {
+      entities: { symbols: [] },
+      tool_bundles: ["core_market"],
+    });
 
     expect(result.workflow).toBe("general_finance_qa");
     expect(result.tool_bundles).toContain("macro");
@@ -2219,45 +1639,22 @@ describe("route()", () => {
   });
 
   it("retains the Fear and Greed tool when the router assigns a non-macro workflow", async () => {
-    const result = await route(
-      {
-        ...BASE_INPUT,
-        text: "Show me the current Fear and Greed index",
-      },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          workflow: "watchlist_or_tracking",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: ["core_market"],
-          diagnostics: [],
-          reasoning: "misclassified current index request",
-        }),
-      ),
-    );
+    const result = await routeText("Show me the current Fear and Greed index", {
+      workflow: "watchlist_or_tracking",
+      entities: { symbols: [] },
+      tool_bundles: ["core_market"],
+    });
 
     expect(result.tool_bundles).toContain("macro");
     expect(activeToolsForBundles(result.tool_bundles)).toContain("get_fear_greed");
   });
 
   it("routes missing options symbol to clarification with ask_user bundle", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "build me an options setup" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "options request",
-        }),
-      ),
-    );
+    const result = await routeText("build me an options setup", {
+      routeKind: "workflow_dispatch",
+      workflow: "options_screener",
+      entities: { symbols: [] },
+    });
 
     expect(result.routeKind).toBe("clarification");
     expect(result.missing_required).toEqual(["symbol"]);
@@ -2265,22 +1662,14 @@ describe("route()", () => {
   });
 
   it("does not clarify when resolved slots supply the required budget", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "build me a portfolio like last time" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [] },
-          slots: {
-            budget: { value: 10_000, source: "preference", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "profile supplies budget",
-        }),
-      ),
-    );
+    const result = await routeText("build me a portfolio like last time", {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities: { symbols: [] },
+      slots: {
+        budget: { value: 10_000, source: "preference", confidence: "high" },
+      },
+    });
 
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.missing_required).toEqual([]);
@@ -2288,23 +1677,12 @@ describe("route()", () => {
   });
 
   const portfolioBudget = async (text: string, budget?: number, source = "user") => {
-    const result = await route(
-      { ...BASE_INPUT, text },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [], budget },
-          slots:
-            budget === undefined ? {} : { budget: { value: budget, source, confidence: "high" } },
-          preference_updates: [],
-          missing_required: [],
-          tool_bundles: [],
-          diagnostics: [],
-          reasoning: "",
-        }),
-      ),
-    );
+    const result = await routeText(text, {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities: { symbols: [], budget },
+      slots: budget === undefined ? {} : { budget: { value: budget, source, confidence: "high" } },
+    });
     expect(result.slots.budget?.value).toBe(result.entities.budget);
     return result.entities.budget;
   };
@@ -2333,20 +1711,11 @@ describe("route()", () => {
   });
 
   it("enriches omitted portfolio constraints from deterministic extraction", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "Build a conservative ETF portfolio with $25k for 5 years" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "portfolio request but omitted constraints",
-        }),
-      ),
-    );
+    const result = await routeText("Build a conservative ETF portfolio with $25k for 5 years", {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities: { symbols: [] },
+    });
 
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.workflow).toBe("portfolio_builder");
@@ -2368,19 +1737,14 @@ describe("route()", () => {
         text: "what about a call spread?",
         priorTurns: [{ role: "user", text: "Let's look at NVDA" }],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["NVDA"] },
-          slots: {
-            symbol: { value: "NVDA", source: "prior_context", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "prior context supplies symbol",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["NVDA"] },
+        slots: {
+          symbol: { value: "NVDA", source: "prior_context", confidence: "high" },
+        },
+      }),
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -2389,20 +1753,11 @@ describe("route()", () => {
   });
 
   it("enriches omitted option premium caps from deterministic extraction", async () => {
-    const result = await route(
-      { ...BASE_INPUT, text: "MSFT puts under $500 premium" },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["MSFT"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "options request but omitted cap",
-        }),
-      ),
-    );
+    const result = await routeText("MSFT puts under $500 premium", {
+      routeKind: "workflow_dispatch",
+      workflow: "options_screener",
+      entities: { symbols: ["MSFT"] },
+    });
 
     expect(result.routeKind).toBe("workflow_dispatch");
     expect(result.workflow).toBe("options_screener");
@@ -2424,17 +1779,7 @@ describe("route()", () => {
           { role: "assistant", text: "SPY tracks large-cap US equities and mentioned IWM." },
         ],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          workflow: "single_asset_analysis",
-          entities: { symbols: ["QQQ"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "follow-up",
-        }),
-      ),
+      routerReply({ workflow: "single_asset_analysis", entities: { symbols: ["QQQ"] } }),
     );
 
     expect(result.entities.symbols).toEqual(["QQQ", "SPY"]);
@@ -2443,52 +1788,34 @@ describe("route()", () => {
   it("keeps a covered-call basis the router cites with its holding in a turn naming a catalyst (#248)", async () => {
     const text =
       "NVDA earnings are today. If I have DRAM, what is the best covered call to sell right now? Cost basis is $51.";
-    const result = await route(
-      { ...BASE_INPUT, text },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: {
-            symbols: ["DRAM", "NVDA"],
-            heldSymbol: "DRAM",
-            catalystSymbols: ["NVDA"],
-            costBasis: 51,
-            costBasisSource: {
-              turn: 0,
-              span: "If I have DRAM, what is the best covered call to sell right now? Cost basis is $51",
-              kind: "per_share",
-            },
-          },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "covered call",
-        }),
-      ),
-    );
+    const result = await routeText(text, {
+      routeKind: "workflow_dispatch",
+      workflow: "options_screener",
+      entities: {
+        symbols: ["DRAM", "NVDA"],
+        heldSymbol: "DRAM",
+        catalystSymbols: ["NVDA"],
+        costBasis: 51,
+        costBasisSource: {
+          turn: 0,
+          span: "If I have DRAM, what is the best covered call to sell right now? Cost basis is $51",
+          kind: "per_share",
+        },
+      },
+    });
 
     expect(result.entities.heldSymbol).toBe("DRAM");
     expect(result.entities.costBasis).toBe(51);
   });
 
   it("uses the owned underlying instead of a catalyst ticker for covered-call workflows", async () => {
-    const result = await route(
+    const result = await routeText(
+      "NVDA earnings are today. If I have DRAM, what is the best covered call to sell right now? Cost basis is $51.",
       {
-        ...BASE_INPUT,
-        text: "NVDA earnings are today. If I have DRAM, what is the best covered call to sell right now? Cost basis is $51.",
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["NVDA"] },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["NVDA"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread catalyst as underlying",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -2512,22 +1839,13 @@ describe("route()", () => {
   // catalyst mention must not collapse an explicit "1-2 weeks out" request
   // into event_week/0-7 days anywhere in the postprocess.
   it("preserves an explicit 1-2 week DTE through catalyst-driven covered-call correction", async () => {
-    const result = await route(
+    const result = await routeText(
+      "I own 100 shares of DRAM at a $51 cost basis. NVDA earnings are today, but I want a covered call 1-2 weeks out. What strike and expiry should I look at?",
       {
-        ...BASE_INPUT,
-        text: "I own 100 shares of DRAM at a $51 cost basis. NVDA earnings are today, but I want a covered call 1-2 weeks out. What strike and expiry should I look at?",
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["NVDA"], dteHint: "1-2 weeks" },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["NVDA"], dteHint: "1-2 weeks" },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "covered call on owned DRAM around NVDA catalyst",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -2538,22 +1856,13 @@ describe("route()", () => {
   });
 
   it("keeps covered-call education and suitability prompts out of options workflow dispatch", async () => {
-    const result = await route(
+    const result = await routeText(
+      "I own 200 shares of Microsoft (MSFT) and it's been flat. How does selling covered calls work, and is it a good idea?",
       {
-        ...BASE_INPUT,
-        text: "I own 200 shares of Microsoft (MSFT) and it's been flat. How does selling covered calls work, and is it a good idea?",
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["MSFT"] },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["MSFT"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread education as a contract screen",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("agent_task");
@@ -2567,22 +1876,13 @@ describe("route()", () => {
   });
 
   it("enriches omitted protective-put hedge context from deterministic extraction", async () => {
-    const result = await route(
+    const result = await routeText(
+      "I own 200 shares of NVDA after a big rally. What's a reasonable protective put 30-45 days out that doesn't cost too much?",
       {
-        ...BASE_INPUT,
-        text: "I own 200 shares of NVDA after a big rally. What's a reasonable protective put 30-45 days out that doesn't cost too much?",
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["NVDA"] },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["NVDA"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "options request",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -2596,22 +1896,13 @@ describe("route()", () => {
   });
 
   it("uses the owned underlying instead of a catalyst ticker for protective-put workflows", async () => {
-    const result = await route(
+    const result = await routeText(
+      "NVDA earnings are today. I own 200 shares of AMD. What protective put should I buy for the next month?",
       {
-        ...BASE_INPUT,
-        text: "NVDA earnings are today. I own 200 shares of AMD. What protective put should I buy for the next month?",
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["NVDA"] },
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["NVDA"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "misread catalyst as underlying",
-        }),
-      ),
     );
 
     expect(result.routeKind).toBe("workflow_dispatch");
@@ -2693,16 +1984,7 @@ describe("live-router deterministic context recovery", () => {
           { role: "assistant", text: "SPY tracks the S&P 500." },
         ],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: ["QQQ"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "follow-up",
-        }),
-      ),
+      routerReply({ entities: { symbols: ["QQQ"] } }),
     );
 
     expect(result.entities.symbols).toEqual(["QQQ", "SPY"]);
@@ -2723,17 +2005,10 @@ describe("live-router deterministic context recovery", () => {
           { symbol: "AMD", quantity: 100 },
         ],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          workflow: "general_finance_qa",
-          entities: { symbols: [], compareMetrics: ["interest_rates"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "portfolio exposure review",
-        }),
-      ),
+      routerReply({
+        workflow: "general_finance_qa",
+        entities: { symbols: [], compareMetrics: ["interest_rates"] },
+      }),
     );
 
     expect(result.entities.symbols).toEqual(["SPY", "TLT", "AMD"]);
@@ -2754,20 +2029,15 @@ describe("live-router deterministic context recovery", () => {
           { symbol: "AMD", quantity: 60, costBasis: 60 },
         ],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AMD"], heldSymbol: "AMD", direction: "bullish" },
-          slots: {
-            symbol: { value: "AMD", source: "user", confidence: "high" },
-            time_horizon: { value: "1-2 weeks", source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "sell calls",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["AMD"], heldSymbol: "AMD", direction: "bullish" },
+        slots: {
+          symbol: { value: "AMD", source: "user", confidence: "high" },
+          time_horizon: { value: "1-2 weeks", source: "user", confidence: "high" },
+        },
+      }),
     );
 
     expect(result.entities.optionStrategy).toBe("covered_call");
@@ -2786,17 +2056,11 @@ describe("live-router deterministic context recovery", () => {
           { symbol: "AMD", quantity: 50, costBasis: 60, currency: "CAD" },
         ],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AMD"], heldSymbol: "AMD" },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "sell calls",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["AMD"], heldSymbol: "AMD" },
+      }),
     );
 
     expect(result.entities.shareQuantity).toBe(100);
@@ -2811,17 +2075,11 @@ describe("live-router deterministic context recovery", () => {
           text: "should I sell calls against my AMD shares for the next 1-2 weeks?",
           portfolioPositions: [{ symbol: "AMD", quantity: 100, costBasis: 52, currency: "USD" }],
         },
-        fixedClient(
-          JSON.stringify({
-            routeKind: "workflow_dispatch",
-            workflow: "options_screener",
-            entities: { symbols: ["AMD"], heldSymbol: "AMD", ...entities },
-            slots: {},
-            preference_updates: [],
-            missing_required: [],
-            reasoning: "sell calls",
-          }),
-        ),
+        routerReply({
+          routeKind: "workflow_dispatch",
+          workflow: "options_screener",
+          entities: { symbols: ["AMD"], heldSymbol: "AMD", ...entities },
+        }),
       );
     const none = await routeWith({ shareQuantity: 900 });
     // An ungrounded router basis is dropped and disclosed; the saved basis does
@@ -2843,17 +2101,11 @@ describe("live-router deterministic context recovery", () => {
         text: "should I sell calls against my AMD shares for the next 1-2 weeks?",
         portfolioPositions: [{ symbol: "AMD", quantity: 100, currency: "USD" }],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: { symbols: ["AMD", "NVDA"], heldSymbol: "AMD" },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "sell calls",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: { symbols: ["AMD", "NVDA"], heldSymbol: "AMD" },
+      }),
     );
 
     expect(result.entities.symbols).toEqual(["AMD"]);
@@ -2867,23 +2119,18 @@ describe("live-router deterministic context recovery", () => {
         text: "What protective put should I buy for my AMD shares next month?",
         portfolioPositions: [{ symbol: "AMD", quantity: 200 }],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "options_screener",
-          entities: {
-            symbols: ["AMD"],
-            heldSymbol: "AMD",
-            catalystSymbols: ["NVDA"],
-            optionStrategy: "protective_put",
-            direction: "bearish",
-          },
-          slots: { symbol: { value: "AMD", source: "user", confidence: "high" } },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "protective put",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "options_screener",
+        entities: {
+          symbols: ["AMD"],
+          heldSymbol: "AMD",
+          catalystSymbols: ["NVDA"],
+          optionStrategy: "protective_put",
+          direction: "bearish",
+        },
+        slots: { symbol: { value: "AMD", source: "user", confidence: "high" } },
+      }),
     );
 
     expect(result.entities.symbols).toEqual(["AMD"]);
@@ -2927,18 +2174,11 @@ describe("route capability manifest", () => {
   it("keeps macro tools for interest-rate comparisons", async () => {
     const output = await route(
       BASE_INPUT,
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "compare_assets",
-          entities: { symbols: ["SPY", "QQQ"], compareMetrics: ["interest_rates"] },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          diagnostics: [],
-          reasoning: "rate-sensitive comparison",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "compare_assets",
+        entities: { symbols: ["SPY", "QQQ"], compareMetrics: ["interest_rates"] },
+      }),
     );
     const context = buildResolvedTurnContext(BASE_INPUT, output, {
       availableToolNames: ["get_stock_quote", "get_economic_data"],
@@ -2953,19 +2193,13 @@ describe("ResolvedTurnContext", () => {
   it("records route, tool, memory, and diagnostic provenance", async () => {
     const output = await route(
       BASE_INPUT,
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: ["AAPL"] },
-          slots: {
-            symbol: { value: "AAPL", source: "user", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          diagnostics: [{ code: "example", message: "corrected" }],
-          reasoning: "x",
-        }),
-      ),
+      routerReply({
+        entities: { symbols: ["AAPL"] },
+        slots: {
+          symbol: { value: "AAPL", source: "user", confidence: "high" },
+        },
+        diagnostics: [{ code: "example", message: "corrected" }],
+      }),
     );
     const context = buildResolvedTurnContext(BASE_INPUT, output, {
       availableToolNames: ["get_stock_quote", "search_ticker", "ask_user"],
@@ -2983,20 +2217,11 @@ describe("ResolvedTurnContext", () => {
 
 describe("portfolio asset scope from the router classification", () => {
   function portfolioRoute(text: string, entities: Record<string, unknown>) {
-    return route(
-      { ...BASE_INPUT, text },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities,
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "portfolio request",
-        }),
-      ),
-    );
+    return routeText(text, {
+      routeKind: "workflow_dispatch",
+      workflow: "portfolio_builder",
+      entities,
+    });
   }
 
   it("scopes a mixed stock and crypto portfolio request to stocks and crypto", async () => {
@@ -3107,24 +2332,19 @@ describe("portfolio asset scope from the router classification", () => {
         text: "Make it 60/40 stocks and bonds",
         priorTurns: [{ role: "user", text: "Build me a $50k portfolio of a pair of ETFs" }],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: {
-            symbols: [],
-            budget: 50000,
-            positionCount: 2,
-            stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
-          },
-          slots: {
-            position_count: { value: 2, source: "prior_context", confidence: "high" },
-          },
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "portfolio follow-up",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: {
+          symbols: [],
+          budget: 50000,
+          positionCount: 2,
+          stockBondSplit: { stocks: 60, bonds: 40, describes: "requested_portfolio" },
+        },
+        slots: {
+          position_count: { value: 2, source: "prior_context", confidence: "high" },
+        },
+      }),
     );
 
     expect(result.entities.positionCount).toBe(2);
@@ -3202,17 +2422,11 @@ describe("portfolio asset scope from the router classification", () => {
         text: "Same thing but with $80k",
         priorTurns: [{ role: "user", text: "Build me a $50k portfolio of 5 stocks" }],
       },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: { symbols: [], budget: 80000, positionCount: 5 },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "portfolio follow-up",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: { symbols: [], budget: 80000, positionCount: 5 },
+      }),
     );
 
     expect(result.entities.positionCount).toBe(5);
@@ -3241,19 +2455,11 @@ describe("portfolio asset scope from the router classification", () => {
     ["I prefer individual stocks over funds", "stocks_only"],
   ])("saves an asset scope preference the user states: %s", async (text, scope) => {
     const update = { key: "asset_scope", value: scope, confidence: "high", source: "inferred" };
-    const result = await route(
-      { ...BASE_INPUT, text },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "pass_through",
-          entities: { symbols: [], assetScope: scope, assetScopeAppliesTo: "future_requests" },
-          slots: {},
-          preference_updates: [update],
-          missing_required: [],
-          reasoning: "stated asset scope preference",
-        }),
-      ),
-    );
+    const result = await routeText(text, {
+      routeKind: "pass_through",
+      entities: { symbols: [], assetScope: scope, assetScopeAppliesTo: "future_requests" },
+      preference_updates: [update],
+    });
 
     expect(result.preference_updates).toEqual([update]);
   });
@@ -3297,19 +2503,7 @@ describe("router JSON parsing boundary (#374 verifier)", () => {
 
 describe("lasting asset-scope and horizon preferences from the router (#374 verifier)", () => {
   function preferenceRoute(text: string, entities: Record<string, unknown>, updates: unknown[]) {
-    return route(
-      { ...BASE_INPUT, text },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "agent_task",
-          entities: { symbols: [], ...entities },
-          slots: {},
-          preference_updates: updates,
-          missing_required: [],
-          reasoning: "preference turn",
-        }),
-      ),
-    );
+    return routeText(text, { entities: { symbols: [], ...entities }, preference_updates: updates });
   }
   const scopeUpdate = (value: string) => ({
     key: "asset_scope",
@@ -3436,21 +2630,15 @@ describe("router split grounding in the user's words (#374 verifier)", () => {
   ) {
     return route(
       { ...BASE_INPUT, text, priorTurns },
-      fixedClient(
-        JSON.stringify({
-          routeKind: "workflow_dispatch",
-          workflow: "portfolio_builder",
-          entities: {
-            symbols: [],
-            budget: 40000,
-            stockBondSplit: { ...split, describes: "requested_portfolio" },
-          },
-          slots: {},
-          preference_updates: [],
-          missing_required: [],
-          reasoning: "portfolio request",
-        }),
-      ),
+      routerReply({
+        routeKind: "workflow_dispatch",
+        workflow: "portfolio_builder",
+        entities: {
+          symbols: [],
+          budget: 40000,
+          stockBondSplit: { ...split, describes: "requested_portfolio" },
+        },
+      }),
     );
   }
 

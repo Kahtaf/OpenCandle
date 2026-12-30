@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -20,12 +19,34 @@ import {
   recordPendingSessionAction,
 } from "../../../src/pi/session-action-dedupe.js";
 import { createSqlJsStateDatabase } from "../../../src/runtime/sqljs-state-database-node.js";
+import { tempDir } from "../../support/temp-dir.js";
+
+/** A prompt that stays open until the test finishes it. */
+function heldPrompt() {
+  const { promise, resolve } = Promise.withResolvers<{ sessionId: string }>();
+  return { prompt: vi.fn(() => promise), finishPrompt: () => resolve({ sessionId: "session-1" }) };
+}
+
+/** A session directory that already holds session-1. */
+function storedSession() {
+  const sessionDir = tempDir();
+  const sessionFile = join(sessionDir, "session-1.jsonl");
+  writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "session-1" })}\n`);
+  return { sessionDir, sessionFile };
+}
+
+const managerOf = (sessionDir: string, sessionFile: string) => ({
+  getSessionId: () => "session-1",
+  getSessionFile: () => sessionFile,
+  getSessionDir: () => sessionDir,
+  getEntries: () => [],
+});
 
 describe("BrowserHostedGuiRuntime action safety", () => {
   it.each([false, true])(
     "preserves a stopped prompt when cancellation interrupts the startup checkpoint (image: %s)",
     async (withImage) => {
-      const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-startup-stop-"));
+      const root = tempDir();
       const sessionDir = join(root, "sessions");
       const manager = SessionManager.create(root, sessionDir);
       const owner = { sessionManager: manager };
@@ -93,7 +114,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   );
 
   it("lists a newly admitted hosted run before Pi flushes its first user message", async () => {
-    const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-pending-list-"));
+    const root = tempDir();
     const sessionDir = join(root, "sessions");
     const runtime = await BrowserHostedGuiRuntime.create({
       cwd: root,
@@ -117,7 +138,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("lists, opens, renames, resumes and deletes chats saved from another container folder", async () => {
-    const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-other-folder-"));
+    const root = tempDir();
     const sessionDir = join(root, "sessions");
     const saveChat = (folder: string, question: string) => {
       const manager = SessionManager.create(join(root, folder), sessionDir);
@@ -175,7 +196,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   ])(
     "recovers an interrupted hosted prompt after runtime restart (%j)",
     async ({ userPersisted, attachments }) => {
-      const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-interrupted-"));
+      const root = tempDir();
       const sessionDir = join(root, "sessions");
       const manager = SessionManager.create(root, sessionDir);
       BrowserPiSession.prototype.markRunStarted.call(
@@ -225,7 +246,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   );
 
   it("does not mark a settled hosted turn as interrupted after restart", async () => {
-    const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-settled-"));
+    const root = tempDir();
     const sessionDir = join(root, "sessions");
     const manager = SessionManager.create(root, sessionDir);
     const owner = { sessionManager: manager };
@@ -277,13 +298,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   );
 
   it("rejects deleting a session while its chat run is active", async () => {
-    let finishPrompt!: () => void;
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { prompt, finishPrompt } = heldPrompt();
     const runtime = createRuntime({
       createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
     });
@@ -298,14 +313,8 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("rejects renaming a session while its chat run is active", async () => {
-    let finishPrompt!: () => void;
     const dispose = vi.fn();
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { prompt, finishPrompt } = heldPrompt();
     const runtime = createRuntime({
       createPiSession: vi.fn(async () => ({ prompt, dispose })),
     });
@@ -345,14 +354,8 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("rejects model and relay reconfiguration while any chat run is active", async () => {
-    let finishPrompt!: () => void;
     const dispose = vi.fn();
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { prompt, finishPrompt } = heldPrompt();
     const runtime = createRuntime({
       createPiSession: vi.fn(async () => ({ prompt, dispose })),
     });
@@ -369,14 +372,8 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("rejects thinking-level changes while that session has an active turn", async () => {
-    let finishPrompt!: () => void;
     const setThinkingLevel = vi.fn();
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { prompt, finishPrompt } = heldPrompt();
     const runtime = createRuntime({
       createPiSession: vi.fn(async () => ({
         prompt,
@@ -396,13 +393,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("rejects a second paid run for the same session while one is active", async () => {
-    let finishPrompt!: () => void;
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { prompt, finishPrompt } = heldPrompt();
     const runtime = createRuntime({
       createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
     });
@@ -486,11 +477,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   it.each([null, "session-2"])(
     "waits for a durable pending-action checkpoint before starting paid work (selected: %s)",
     async (selectedSessionId) => {
-      const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-checkpoint-"));
-      writeFileSync(
-        join(sessionDir, "session-1.jsonl"),
-        `${JSON.stringify({ type: "session", id: "session-1" })}\n`,
-      );
+      const { sessionDir } = storedSession();
       let releaseCheckpoint!: () => void;
       const checkpointPersisted = new Promise<void>((resolve) => {
         releaseCheckpoint = resolve;
@@ -531,11 +518,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   );
 
   it("does not checkpoint acceptance until Pi finishes the durable user message", async () => {
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-accepted-checkpoint-"));
-    writeFileSync(
-      join(sessionDir, "session-1.jsonl"),
-      `${JSON.stringify({ type: "session", id: "session-1" })}\n`,
-    );
+    const { sessionDir } = storedSession();
     let listener: ((event: Record<string, unknown>) => void) | undefined;
     const persistCheckpoint = vi.fn(async () => undefined);
     const prompt = vi.fn(async () => {
@@ -580,18 +563,8 @@ describe("BrowserHostedGuiRuntime action safety", () => {
 
   it("checkpoints market-state mutations made during a chat run", async () => {
     const database = await createSqlJsStateDatabase();
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-market-checkpoint-"));
-    writeFileSync(
-      join(sessionDir, "session-1.jsonl"),
-      `${JSON.stringify({ type: "session", id: "session-1" })}\n`,
-    );
-    let finishPrompt!: () => void;
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { sessionDir } = storedSession();
+    const { prompt, finishPrompt } = heldPrompt();
     const persistCheckpoint = vi.fn(async () => undefined);
     const runtime = createRuntime(
       {
@@ -626,9 +599,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("accepts a failed paid turn when Pi already persisted the user message", async () => {
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-provider-failure-"));
-    const sessionFile = join(sessionDir, "session-1.jsonl");
-    writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "session-1" })}\n`);
+    const { sessionDir, sessionFile } = storedSession();
     const entries: Array<Record<string, unknown>> = [];
     const prompt = vi.fn(async () => {
       entries.push({ type: "message", message: { role: "user", content: "First" } });
@@ -639,12 +610,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
       sessionDir,
       createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
     });
-    const staleManager = {
-      getSessionId: () => "session-1",
-      getSessionFile: () => sessionFile,
-      getSessionDir: () => sessionDir,
-      getEntries: () => [],
-    };
+    const staleManager = managerOf(sessionDir, sessionFile);
     const refreshedManager = {
       ...staleManager,
       getEntries: () => entries,
@@ -673,15 +639,8 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("keeps paid work ambiguous when the canonical session cannot be inspected after failure", async () => {
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-ambiguous-failure-"));
-    const sessionFile = join(sessionDir, "session-1.jsonl");
-    writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "session-1" })}\n`);
-    const manager = {
-      getSessionId: () => "session-1",
-      getSessionFile: () => sessionFile,
-      getSessionDir: () => sessionDir,
-      getEntries: () => [],
-    };
+    const { sessionDir, sessionFile } = storedSession();
+    const manager = managerOf(sessionDir, sessionFile);
     const runtime = createRuntime({
       sessionDir,
       createPiSession: vi.fn(async () => ({
@@ -704,15 +663,8 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("checkpoints removal of a durable admission when Pi fails before persisting the prompt", async () => {
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-prestart-failure-"));
-    const sessionFile = join(sessionDir, "session-1.jsonl");
-    writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "session-1" })}\n`);
-    const manager = {
-      getSessionId: () => "session-1",
-      getSessionFile: () => sessionFile,
-      getSessionDir: () => sessionDir,
-      getEntries: () => [],
-    };
+    const { sessionDir, sessionFile } = storedSession();
+    const manager = managerOf(sessionDir, sessionFile);
     const persistCheckpoint = vi.fn(async () => undefined);
     const runtime = createRuntime({
       sessionDir,
@@ -767,7 +719,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
 
   it("uses the canonical session action marker after a hosted runtime restart", async () => {
     const prompt = vi.fn(async () => ({ sessionId: "session-1", turnEvents: [] }));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-actions-"));
+    const sessionDir = tempDir();
     const sessionFile = join(sessionDir, "session-1.jsonl");
     const manager = {
       getSessionFile: () => sessionFile,
@@ -805,9 +757,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("reports a durable pending run as ambiguous without paying twice", async () => {
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-pending-recovery-"));
-    const sessionFile = join(sessionDir, "session-1.jsonl");
-    writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "session-1" })}\n`);
+    const { sessionDir, sessionFile } = storedSession();
     const manager = { getSessionFile: () => sessionFile, getSessionDir: () => sessionDir };
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(chatInput("First")))
@@ -951,13 +901,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("joins identical retries while their logical run is still in flight", async () => {
-    let finishPrompt!: () => void;
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { prompt, finishPrompt } = heldPrompt();
     const runtime = createRuntime({
       createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
     });
@@ -994,13 +938,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("does not switch back when a background run completes after another session was selected", async () => {
-    let finishPrompt!: () => void;
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { prompt, finishPrompt } = heldPrompt();
     const runtime = createRuntime({
       createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
     });
@@ -1026,13 +964,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("rejects reuse of an in-flight action id for different input", async () => {
-    let finishPrompt!: () => void;
-    const prompt = vi.fn(
-      () =>
-        new Promise<{ sessionId: string }>((resolve) => {
-          finishPrompt = () => resolve({ sessionId: "session-1" });
-        }),
-    );
+    const { prompt, finishPrompt } = heldPrompt();
     const runtime = createRuntime({
       createPiSession: vi.fn(async () => ({ prompt, dispose: vi.fn() })),
     });
@@ -1074,7 +1006,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
     const database = await createSqlJsStateDatabase();
     const runtime = createRuntime({}, database);
     const appendMessage = vi.fn();
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-no-transcript-"));
+    const sessionDir = tempDir();
     (runtime as any).resolveManager = vi.fn(async () => ({
       getSessionId: () => "session-1",
       getSessionFile: () => join(sessionDir, "session-1.jsonl"),
@@ -1099,7 +1031,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   it("returns the saved chat list with a direct tool action", async () => {
     // The browser shows this reply and archives it as its offline copy, so an
     // empty list here would hide every saved chat.
-    const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-tool-sessions-"));
+    const root = tempDir();
     const sessionDir = join(root, "sessions");
     for (const question of ["First saved question", "Second saved question"]) {
       const manager = SessionManager.create(root, sessionDir);
@@ -1136,7 +1068,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
   });
 
   it("includes durable market state in persisted bootstraps", async () => {
-    const root = mkdtempSync(join(tmpdir(), "opencandle-hosted-market-bootstrap-"));
+    const root = tempDir();
     const runtime = await BrowserHostedGuiRuntime.create({
       cwd: root,
       sessionDir: join(root, "sessions"),
@@ -1180,7 +1112,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
 
   it("recomputes needs-input tool outcomes after a hosted runtime restart", async () => {
     const database = await createSqlJsStateDatabase();
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-needs-input-"));
+    const sessionDir = tempDir();
     const resolveInstrument = vi.fn(async (query: string) => ({
       status: "needs_selection" as const,
       query,
@@ -1213,7 +1145,7 @@ describe("BrowserHostedGuiRuntime action safety", () => {
 
   it("retries only persistence after a mutation flush fails", async () => {
     const database = await createSqlJsStateDatabase();
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-hosted-persistence-retry-"));
+    const sessionDir = tempDir();
     const runtime = createRuntime({ sessionDir }, database);
     const flushState = vi
       .fn()
@@ -1555,9 +1487,7 @@ function createRuntime(
   overrides: Record<string, unknown> = {},
   database: any = { exportBytes: vi.fn(() => new Uint8Array()), close: vi.fn() },
 ) {
-  const sessionDir = String(
-    overrides.sessionDir ?? mkdtempSync(join(tmpdir(), "opencandle-hosted-runtime-")),
-  );
+  const sessionDir = String(overrides.sessionDir ?? tempDir());
   const runtime = new (BrowserHostedGuiRuntime as any)(
     {
       cwd: "/workspace",

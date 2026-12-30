@@ -24,6 +24,18 @@ export interface PromptRequest {
   prompt: string;
 }
 
+/** Write through a temporary file, so a reader never sees a half-written one. */
+function writeAtomic(dir: string, name: string, text: string): void {
+  const tmp = join(dir, `${name}.tmp`);
+  writeFileSync(tmp, text, "utf-8");
+  renameSync(tmp, join(dir, name));
+}
+
+function readJson<T>(dir: string, name: string): T | null {
+  const path = join(dir, name);
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf-8")) as T) : null;
+}
+
 export class IpcChannel {
   constructor(private dir: string) {}
 
@@ -31,11 +43,7 @@ export class IpcChannel {
 
   /** Write question.json and set status=waiting. */
   writeQuestion(q: Question): void {
-    const tmp = join(this.dir, "question.json.tmp");
-    writeFileSync(tmp, JSON.stringify(q, null, 2), "utf-8");
-    const target = join(this.dir, "question.json");
-    // Atomic rename isn't available in Node without fs.renameSync, use it
-    renameSync(tmp, target);
+    writeAtomic(this.dir, "question.json", JSON.stringify(q, null, 2));
     this.setStatus("waiting");
   }
 
@@ -95,9 +103,7 @@ export class IpcChannel {
     // tmp+rename like every other IPC write: a follow-up prompt rewrites
     // trace.json, and a concurrent `trace` CLI read of a truncated file
     // throws "Unexpected end of JSON input".
-    const tmp = join(this.dir, "trace.json.tmp");
-    writeFileSync(tmp, JSON.stringify(trace, null, 2), "utf-8");
-    renameSync(tmp, join(this.dir, "trace.json"));
+    writeAtomic(this.dir, "trace.json", JSON.stringify(trace, null, 2));
     const followUpPending = existsSync(join(this.dir, "prompt-request.json"));
     this.setStatus(status ?? (followUpPending ? "running" : "done"));
   }
@@ -108,9 +114,7 @@ export class IpcChannel {
    * set only after both files are in place.
    */
   writeIncomplete(details: IncompleteRun, partialTrace: AgentTrace): void {
-    const tmp = join(this.dir, "incomplete.json.tmp");
-    writeFileSync(tmp, JSON.stringify(details, null, 2), "utf-8");
-    renameSync(tmp, join(this.dir, "incomplete.json"));
+    writeAtomic(this.dir, "incomplete.json", JSON.stringify(details, null, 2));
     this.writeTrace(partialTrace, "incomplete");
   }
 
@@ -131,9 +135,7 @@ export class IpcChannel {
 
   /** Atomic status file write. */
   setStatus(status: string): void {
-    const tmp = join(this.dir, "status.tmp");
-    writeFileSync(tmp, status, "utf-8");
-    renameSync(tmp, join(this.dir, "status"));
+    writeAtomic(this.dir, "status", status);
   }
 
   /** Write PID file for liveness detection. */
@@ -149,34 +151,24 @@ export class IpcChannel {
   }
 
   static readQuestion(dir: string): Question | null {
-    const p = join(dir, "question.json");
-    if (!existsSync(p)) return null;
-    return JSON.parse(readFileSync(p, "utf-8")) as Question;
+    return readJson(dir, "question.json");
   }
 
   static writeAnswer(dir: string, value: string): void {
-    const tmp = join(dir, "answer.json.tmp");
-    writeFileSync(tmp, JSON.stringify({ value }), "utf-8");
-    renameSync(tmp, join(dir, "answer.json"));
+    writeAtomic(dir, "answer.json", JSON.stringify({ value }));
   }
 
   static writePromptRequest(dir: string, prompt: string): void {
-    const tmp = join(dir, "prompt-request.json.tmp");
-    writeFileSync(tmp, JSON.stringify({ prompt }, null, 2), "utf-8");
-    renameSync(tmp, join(dir, "prompt-request.json"));
+    writeAtomic(dir, "prompt-request.json", JSON.stringify({ prompt }, null, 2));
     new IpcChannel(dir).setStatus("running");
   }
 
   static readIncomplete(dir: string): IncompleteRun | null {
-    const p = join(dir, "incomplete.json");
-    if (!existsSync(p)) return null;
-    return JSON.parse(readFileSync(p, "utf-8")) as IncompleteRun;
+    return readJson(dir, "incomplete.json");
   }
 
   static readTrace(dir: string): AgentTrace | null {
-    const p = join(dir, "trace.json");
-    if (!existsSync(p)) return null;
-    return JSON.parse(readFileSync(p, "utf-8")) as AgentTrace;
+    return readJson(dir, "trace.json");
   }
 
   /** True when the run process that wrote the pid file is still alive. */

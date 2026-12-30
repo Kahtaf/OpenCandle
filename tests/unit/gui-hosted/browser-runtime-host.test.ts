@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createBrowserRuntimeHost,
   createDurableSseGate,
 } from "../../../gui/hosted/src/runtime/browser-runtime-host.js";
+import { memoryStorage } from "../../support/memory-storage.js";
 
 // The hosted runtime lazily imports @webcontainer/api when the browser bundle did
 // not inject an implementation or key-configurer. Mock the package boundary so the
@@ -18,7 +19,35 @@ vi.mock("@webcontainer/api", () => ({
   configureAPIKey: webContainerApiMock.configureAPIKey,
 }));
 
+/** A host with its own empty browser storage and, unless given one, an empty data store. */
+function createHost(options: Partial<Parameters<typeof createBrowserRuntimeHost>[0]> = {}) {
+  return createBrowserRuntimeHost({
+    storage: memoryStorage(),
+    sessionStorage: memoryStorage(),
+    dataStore: {},
+    ...options,
+  });
+}
+
+const readRuntimeSnapshot = async () => ({ sessions: [], stateBytes: null, currentSessionId: "" });
+
+/** Lets a boot finish without fetching the runtime or starting its process. */
+function stubRuntimeAssets(host: ReturnType<typeof createHost>) {
+  host.fetchAssetText = vi.fn(async (path: string) =>
+    path.includes("runtime-files.json")
+      ? JSON.stringify({ version: 1, entry: "runtime-bundle.mjs", files: ["runtime-bundle.mjs"] })
+      : "runtime",
+  );
+  host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
+  host.startProcess = vi.fn(async () => {});
+}
+
 describe("browser runtime host", () => {
+  beforeEach(() => {
+    vi.stubGlobal("addEventListener", vi.fn());
+    vi.stubGlobal("removeEventListener", vi.fn());
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -29,10 +58,7 @@ describe("browser runtime host", () => {
   it("waits for a superseded WebContainer boot to tear down before disposal completes", async () => {
     let resolveBoot!: (container: { teardown: ReturnType<typeof vi.fn> }) => void;
     const teardown = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
+    const host = createHost({
       webContainerApiKey: "",
       WebContainerImpl: {
         boot: vi.fn(
@@ -57,9 +83,7 @@ describe("browser runtime host", () => {
   it("does not acknowledge a checkpoint after its request has timed out or changed runtime", async () => {
     let resolvePersist!: (value: boolean) => void;
     const write = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
+    const host = createHost({
       dataStore: {
         persistCheckpoint: vi.fn(
           () =>
@@ -87,15 +111,11 @@ describe("browser runtime host", () => {
   });
 
   it("runs full SQLite import validation before stopping the active runtime", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const validateImportForRestore = vi.fn(async () => {
       throw new Error("State snapshot failed SQLite integrity check");
     });
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
       dataStore: { validateImportForRestore },
     });
     host.stopRuntime = vi.fn();
@@ -109,8 +129,6 @@ describe("browser runtime host", () => {
   });
 
   it("does not overwrite the pre-import recovery backup when the imported runtime fails to boot", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     vi.stubGlobal("location", { origin: "https://web.opencandle.app" });
     vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
@@ -127,9 +145,7 @@ describe("browser runtime host", () => {
       createBackup,
       restoreBackup,
     };
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
+    const host = createHost({
       dataStore,
       // Keep this host independent of an ambient VITE_WEBCONTAINER_API_KEY.
       webContainerApiKey: "",
@@ -137,16 +153,7 @@ describe("browser runtime host", () => {
         boot: vi.fn(async () => ({ mount: vi.fn(async () => {}), teardown: vi.fn() })),
       },
     });
-    host.fetchAssetText = vi.fn(async (path: string) =>
-      path.includes("runtime-files.json")
-        ? JSON.stringify({
-            version: 1,
-            entry: "runtime-bundle.mjs",
-            files: ["runtime-bundle.mjs"],
-          })
-        : "runtime",
-    );
-    host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
+    stubRuntimeAssets(host);
     host.startProcess = vi.fn(async () => {
       throw new Error("imported runtime failed");
     });
@@ -160,8 +167,6 @@ describe("browser runtime host", () => {
   });
 
   it("serves persisted market state while offline", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: false });
     const marketState = {
       watchlists: [{ id: 1, name: "Watchlist" }],
@@ -176,9 +181,7 @@ describe("browser runtime host", () => {
       snapshot: { entries: [], events: [], state: {} },
       marketState,
     }));
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
+    const host = createHost({
       dataStore: { readOfflineBootstrap },
     });
 
@@ -187,13 +190,9 @@ describe("browser runtime host", () => {
   });
 
   it("opens a saved chat read-only while offline", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: false });
     const readOfflineBootstrap = vi.fn(async (sessionId: string) => ({ sessionId, sessions: [] }));
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
+    const host = createHost({
       dataStore: { readOfflineBootstrap },
     });
 
@@ -207,8 +206,6 @@ describe("browser runtime host", () => {
   });
 
   it("advances the recovery backup only after the imported runtime boots successfully", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const events: string[] = [];
     const dataStore = {
@@ -222,9 +219,7 @@ describe("browser runtime host", () => {
         events.push("persisted");
       }),
     };
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
+    const host = createHost({
       dataStore,
     });
     host.stopRuntime = vi.fn(async () => {});
@@ -242,8 +237,6 @@ describe("browser runtime host", () => {
   });
 
   it("restores the original archive when an imported same-version database fails bootstrap", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const restoreBackup = vi.fn(async () => true);
     const dataStore = {
@@ -254,9 +247,8 @@ describe("browser runtime host", () => {
       createBackup: vi.fn(async () => true),
     };
     const storage = memoryStorage();
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       storage,
-      sessionStorage: memoryStorage(),
       dataStore,
     });
     host.stopRuntime = vi.fn(async () => {});
@@ -276,14 +268,10 @@ describe("browser runtime host", () => {
 
   it("waits for non-stream mutations before preparing an update", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: false });
     const createBackup = vi.fn(async () => true);
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
       dataStore: { createBackup },
     });
     host.pendingRequests.set("mutation", { streamController: null, blocksUpdate: true });
@@ -300,14 +288,10 @@ describe("browser runtime host", () => {
   });
 
   it("does not let background read polling starve an update", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: false });
     const createBackup = vi.fn(async () => true);
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
       dataStore: { createBackup },
     });
     host.pendingRequests.set("quote", { streamController: null, blocksUpdate: false });
@@ -319,11 +303,7 @@ describe("browser runtime host", () => {
   });
 
   it("refreshes the hosted session list when a new run starts", () => {
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
-    });
+    const host = createHost();
     host.runtimeEpoch = "runtime-epoch";
     host.pendingRequests.set("stream-1", { streamController: {}, sseGate: { push: vi.fn() } });
     const notify = vi.fn();
@@ -338,13 +318,9 @@ describe("browser runtime host", () => {
   });
 
   it("persists runtime checkpoints before acknowledging streamed work", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const persistCheckpoint = vi.fn(async () => true);
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
       dataStore: { persistCheckpoint },
     });
     host.runtimeEpoch = "runtime-epoch";
@@ -377,15 +353,10 @@ describe("browser runtime host", () => {
 
   it("refreshes the inactivity timeout when a stream makes progress", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const write = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
     host.processWriter = { write };
     host.runtimeEpoch = "0123456789abcdef0123456789abcdef";
@@ -458,14 +429,8 @@ describe("browser runtime host", () => {
   it.each([false, true])(
     "preserves newer data when a stopped run settles (checkpoint failure: %s)",
     async (checkpointFailure) => {
-      vi.stubGlobal("addEventListener", vi.fn());
-      vi.stubGlobal("removeEventListener", vi.fn());
       vi.stubGlobal("navigator", { onLine: true });
-      const host = createBrowserRuntimeHost({
-        storage: memoryStorage(),
-        sessionStorage: memoryStorage(),
-        dataStore: {},
-      });
+      const host = createHost();
       host.processWriter = { write: vi.fn(async () => {}) };
       host.runtimeEpoch = "0123456789abcdef0123456789abcdef";
       host.bootPromise = Promise.resolve();
@@ -506,15 +471,10 @@ describe("browser runtime host", () => {
   );
 
   it("cancels and unregisters a Pi stream when its browser consumer closes", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const write = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
     host.processWriter = { write };
     host.runtimeEpoch = "0123456789abcdef0123456789abcdef";
@@ -533,14 +493,9 @@ describe("browser runtime host", () => {
   });
 
   it("cleans up stream state when writing the request frame fails", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
     host.processWriter = {
       write: vi.fn(async () => {
@@ -555,8 +510,6 @@ describe("browser runtime host", () => {
   });
 
   it("tears down and reboots the runtime after clearing all browser secrets", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const storage = memoryStorage();
     const sessionStorage = memoryStorage();
@@ -575,11 +528,10 @@ describe("browser runtime host", () => {
         credentials: { openai: { apiKey: "sk-live-secret", storageMode: "persistent" } },
       }),
     );
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
       storage,
       sessionStorage,
-      dataStore: {},
     });
     host.container = { teardown: vi.fn() };
     host.stopRuntime = vi.fn(async () => {
@@ -607,8 +559,6 @@ describe("browser runtime host", () => {
   });
 
   it("repopulates the active service worker shell after clearing browser caches", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const worker = {
       postMessage: vi.fn((_message, ports: Array<{ postMessage: (value: unknown) => void }>) => {
         ports[0]?.postMessage({ ok: true });
@@ -650,9 +600,8 @@ describe("browser runtime host", () => {
       "opencandle.onboarding.first-run-dismissed.v1",
     ];
     for (const key of appKeys) storage.setItem(key, "retained-device-data");
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       storage,
-      sessionStorage: memoryStorage(),
       dataStore: { clearAll: vi.fn(async () => {}) },
     });
 
@@ -668,7 +617,7 @@ describe("browser runtime host", () => {
   it("keeps a session credential through a reload of the same tab", () => {
     const storage = memoryStorage();
     const sessionStorage = memoryStorage();
-    const host = createBrowserRuntimeHost({ storage, sessionStorage, dataStore: {} });
+    const host = createHost({ storage, sessionStorage, dataStore: {} });
     host.writeCredential({
       provider: "anthropic",
       modelId: "claude-haiku-4-5",
@@ -677,7 +626,7 @@ describe("browser runtime host", () => {
     });
 
     expect(storage.getItem("opencandle.hosted.credentials.v1")).toBeNull();
-    const reloaded = createBrowserRuntimeHost({ storage, sessionStorage, dataStore: {} });
+    const reloaded = createHost({ storage, sessionStorage, dataStore: {} });
     expect(reloaded.getModelSetup()).toMatchObject({
       requirement: "ready",
       supportsAttachments: true,
@@ -687,8 +636,6 @@ describe("browser runtime host", () => {
   });
 
   it("reflects Pi thinking state without storing a second preference", () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const storage = memoryStorage();
     storage.setItem(
       "opencandle.hosted.credentials.v1",
@@ -701,11 +648,9 @@ describe("browser runtime host", () => {
       "opencandle.hosted.model-selection.v1",
       JSON.stringify({ version: 1, provider: "openai", modelId: "gpt-6.1-terra" }),
     );
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
       storage,
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
 
     host.captureRuntimeState({ thinking: { current: "medium", available: ["off", "medium"] } });
@@ -726,8 +671,6 @@ describe("browser runtime host", () => {
   });
 
   it("falls back to the provider default when the saved model has left the Pi catalog", () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const storage = memoryStorage();
     storage.setItem(
       "opencandle.hosted.credentials.v1",
@@ -741,11 +684,9 @@ describe("browser runtime host", () => {
       "opencandle.hosted.model-selection.v1",
       JSON.stringify({ version: 1, provider: "openai", modelId: "gpt-5-mini" }),
     );
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
       storage,
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
 
     expect(host.getModelSetup()).toMatchObject({
@@ -755,15 +696,12 @@ describe("browser runtime host", () => {
   });
 
   it("preserves provider credentials independently while switching Pi models", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const storage = memoryStorage();
     const sessionStorage = memoryStorage();
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
       storage,
       sessionStorage,
-      dataStore: {},
     });
     host.request = vi.fn(async (_operation, body) =>
       body.action.startsWith("validate_") ? { status: "valid" } : {},
@@ -807,13 +745,7 @@ describe("browser runtime host", () => {
   });
 
   it("restarts a runtime that booted before relay authorization before probing a model key", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
-    });
+    const host = createHost();
     host.process = {};
     host.processHasRelayConfiguration = false;
     host.ensureRelayAuthorization = vi.fn(async () => ({
@@ -844,8 +776,6 @@ describe("browser runtime host", () => {
   });
 
   it("does not persist a model selection that the active runtime rejects", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const storage = memoryStorage();
     storage.setItem(
       "opencandle.hosted.credentials.v1",
@@ -858,11 +788,9 @@ describe("browser runtime host", () => {
       "opencandle.hosted.model-selection.v1",
       JSON.stringify({ version: 1, provider: "openai", modelId: "gpt-6.1-terra" }),
     );
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
       storage,
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
     host.request = vi.fn(async (_operation, body) => {
       if (body.action === "configure_model") throw new Error("research run is active");
@@ -885,15 +813,11 @@ describe("browser runtime host", () => {
   });
 
   it("stores provider keys only in browser storage and restarts the hosted process", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const storage = memoryStorage();
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
       storage,
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
     host.stopRuntime = vi.fn(async () => {});
     host.ensureBooted = vi.fn(async () => {});
@@ -914,18 +838,14 @@ describe("browser runtime host", () => {
   });
 
   it("preserves an existing provider key when validation rejects its replacement", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const storage = memoryStorage();
     storage.setItem(
       "opencandle.hosted.provider-credentials.v1",
       JSON.stringify({ version: 1, credentials: { fred: "existing-valid-key" } }),
     );
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
       storage,
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
     host.request = vi.fn(async () => ({ status: "invalid", httpStatus: 403 }));
     host.stopRuntime = vi.fn(async () => {});
@@ -946,8 +866,6 @@ describe("browser runtime host", () => {
   });
 
   it("preserves existing hosted credentials when validation cannot complete", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     const storage = memoryStorage();
     storage.setItem(
       "opencandle.hosted.credentials.v1",
@@ -960,11 +878,9 @@ describe("browser runtime host", () => {
       "opencandle.hosted.provider-credentials.v1",
       JSON.stringify({ version: 1, credentials: { fred: "existing-provider-key" } }),
     );
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
       storage,
-      sessionStorage: memoryStorage(),
-      dataStore: {},
     });
     host.request = vi.fn(async () => ({ status: "transient", reason: "relay unavailable" }));
 
@@ -1019,14 +935,10 @@ describe("browser runtime host", () => {
   });
 
   it("calls the in-browser Pi process over WebContainer stdio", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const write = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
       dataStore: { persistCheckpoint: vi.fn(async () => {}) },
     });
     host.processWriter = { write };
@@ -1054,15 +966,11 @@ describe("browser runtime host", () => {
   });
 
   it("does not let a delayed bootstrap checkpoint erase a newer session mutation", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const write = vi.fn(async () => {});
     const persistCheckpoint = vi.fn(async () => true);
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
       dataStore: { persistCheckpoint },
     });
     host.processWriter = { write };
@@ -1101,14 +1009,10 @@ describe("browser runtime host", () => {
   });
 
   it("rejects an acknowledged GUI mutation when its durable checkpoint is missing", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const write = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
       dataStore: { persistCheckpoint: vi.fn(async () => false) },
     });
     host.processWriter = { write };
@@ -1136,14 +1040,10 @@ describe("browser runtime host", () => {
   });
 
   it("allows credential validation responses without a state checkpoint", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("navigator", { onLine: true });
     const write = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
       dataStore: { persistCheckpoint: vi.fn(async () => false) },
     });
     host.processWriter = { write };
@@ -1169,24 +1069,14 @@ describe("browser runtime host", () => {
   });
 
   it("configures the WebContainer client before the first boot only", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
     const calls: string[] = [];
     const container = {
       mount: vi.fn(async () => {}),
     };
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {
-        readRuntimeSnapshot: vi.fn(async () => ({
-          sessions: [],
-          stateBytes: null,
-          currentSessionId: "",
-        })),
-      },
+      dataStore: { readRuntimeSnapshot },
       webContainerApiKey: "wc_public_client_id",
       configureWebContainerApiKey: vi.fn(() => calls.push("configure")),
       WebContainerImpl: {
@@ -1196,17 +1086,7 @@ describe("browser runtime host", () => {
         }),
       },
     });
-    host.fetchAssetText = vi.fn(async (path: string) =>
-      path.includes("runtime-files.json")
-        ? JSON.stringify({
-            version: 1,
-            entry: "runtime-bundle.mjs",
-            files: ["runtime-bundle.mjs"],
-          })
-        : "runtime",
-    );
-    host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
-    host.startProcess = vi.fn(async () => {});
+    stubRuntimeAssets(host);
 
     await host.boot();
     await host.boot();
@@ -1215,8 +1095,6 @@ describe("browser runtime host", () => {
   });
 
   it("loads the WebContainer API and applies a hosted key once across boots", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
     const calls: string[] = [];
     const container = { mount: vi.fn(async () => {}) };
@@ -1227,30 +1105,12 @@ describe("browser runtime host", () => {
       calls.push("boot");
       return container;
     });
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {
-        readRuntimeSnapshot: vi.fn(async () => ({
-          sessions: [],
-          stateBytes: null,
-          currentSessionId: "",
-        })),
-      },
+      dataStore: { readRuntimeSnapshot },
       webContainerApiKey: "wc_fake_client_id_value",
     });
-    host.fetchAssetText = vi.fn(async (path: string) =>
-      path.includes("runtime-files.json")
-        ? JSON.stringify({
-            version: 1,
-            entry: "runtime-bundle.mjs",
-            files: ["runtime-bundle.mjs"],
-          })
-        : "runtime",
-    );
-    host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
-    host.startProcess = vi.fn(async () => {});
+    stubRuntimeAssets(host);
 
     await host.boot();
     await host.boot();
@@ -1263,39 +1123,19 @@ describe("browser runtime host", () => {
   });
 
   it("keeps an injected WebContainer implementation while loading key configuration from the API module", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
     const container = { mount: vi.fn(async () => {}) };
     const injectedBoot = vi.fn(async () => container);
     webContainerApiMock.boot.mockImplementation(async () => {
       throw new Error("module boot must not run when an implementation is injected");
     });
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {
-        readRuntimeSnapshot: vi.fn(async () => ({
-          sessions: [],
-          stateBytes: null,
-          currentSessionId: "",
-        })),
-      },
+      dataStore: { readRuntimeSnapshot },
       webContainerApiKey: "wc_fake_client_id_value",
       WebContainerImpl: { boot: injectedBoot },
     });
-    host.fetchAssetText = vi.fn(async (path: string) =>
-      path.includes("runtime-files.json")
-        ? JSON.stringify({
-            version: 1,
-            entry: "runtime-bundle.mjs",
-            files: ["runtime-bundle.mjs"],
-          })
-        : "runtime",
-    );
-    host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
-    host.startProcess = vi.fn(async () => {});
+    stubRuntimeAssets(host);
 
     await host.boot();
     await host.boot();
@@ -1316,33 +1156,13 @@ describe("browser runtime host", () => {
     async ({ buildKey, configured }) => {
       vi.stubEnv("VITE_WEBCONTAINER_API_KEY", buildKey);
       vi.stubGlobal("location", { origin: "https://web.opencandle.app" });
-      vi.stubGlobal("addEventListener", vi.fn());
-      vi.stubGlobal("removeEventListener", vi.fn());
       vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
       webContainerApiMock.boot.mockResolvedValue({ mount: vi.fn(async () => {}) });
-      const host = createBrowserRuntimeHost({
+      const host = createHost({
         bridgeFrame: {},
-        storage: memoryStorage(),
-        sessionStorage: memoryStorage(),
-        dataStore: {
-          readRuntimeSnapshot: vi.fn(async () => ({
-            sessions: [],
-            stateBytes: null,
-            currentSessionId: "",
-          })),
-        },
+        dataStore: { readRuntimeSnapshot },
       });
-      host.fetchAssetText = vi.fn(async (path: string) =>
-        path.includes("runtime-files.json")
-          ? JSON.stringify({
-              version: 1,
-              entry: "runtime-bundle.mjs",
-              files: ["runtime-bundle.mjs"],
-            })
-          : "runtime",
-      );
-      host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
-      host.startProcess = vi.fn(async () => {});
+      stubRuntimeAssets(host);
 
       await host.boot();
 
@@ -1352,23 +1172,13 @@ describe("browser runtime host", () => {
   );
 
   it("tears down a failed API-module boot and does not re-apply the key on retry", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
     const teardown = vi.fn(async () => {});
     const container = { mount: vi.fn(async () => {}), teardown };
     webContainerApiMock.boot.mockResolvedValue(container);
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {
-        readRuntimeSnapshot: vi.fn(async () => ({
-          sessions: [],
-          stateBytes: null,
-          currentSessionId: "",
-        })),
-      },
+      dataStore: { readRuntimeSnapshot },
       webContainerApiKey: "wc_fake_client_id_value",
     });
     // Fail after the container exists so the cleanup path has something to tear down.
@@ -1384,15 +1194,7 @@ describe("browser runtime host", () => {
     expect(host.bootPromise).toBeNull();
     expect(webContainerApiMock.configureAPIKey).toHaveBeenCalledOnce();
 
-    host.fetchAssetText = vi.fn(async (path: string) =>
-      path.includes("runtime-files.json")
-        ? JSON.stringify({
-            version: 1,
-            entry: "runtime-bundle.mjs",
-            files: ["runtime-bundle.mjs"],
-          })
-        : "runtime",
-    );
+    stubRuntimeAssets(host);
     await host.ensureBooted();
 
     expect(host.container).toBe(container);
@@ -1402,8 +1204,6 @@ describe("browser runtime host", () => {
   });
 
   it("mounts canonical action markers beside restored Pi sessions", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("__OPENCANDLE_RUNTIME_VERSION__", "test");
     const mount = vi.fn(async () => {});
     const actionStore = JSON.stringify({
@@ -1411,9 +1211,7 @@ describe("browser runtime host", () => {
       pendingActionIds: [],
       actionFingerprints: { "run-1": "fingerprint" },
     });
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
+    const host = createHost({
       dataStore: {
         readRuntimeSnapshot: vi.fn(async () => ({
           sessions: [
@@ -1431,17 +1229,7 @@ describe("browser runtime host", () => {
       webContainerApiKey: "",
       WebContainerImpl: { boot: vi.fn(async () => ({ mount })) },
     });
-    host.fetchAssetText = vi.fn(async (path: string) =>
-      path.includes("runtime-files.json")
-        ? JSON.stringify({
-            version: 1,
-            entry: "runtime-bundle.mjs",
-            files: ["runtime-bundle.mjs"],
-          })
-        : "runtime",
-    );
-    host.fetchAssetBytes = vi.fn(async () => new Uint8Array());
-    host.startProcess = vi.fn(async () => {});
+    stubRuntimeAssets(host);
 
     await host.boot();
 
@@ -1457,8 +1245,6 @@ describe("browser runtime host", () => {
   });
 
   it("passes only ephemeral signed relay authorization to the hosted process", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("location", { origin: "https://web.opencandle.app" });
     const storage = memoryStorage();
     const environments: Array<Record<string, string>> = [];
@@ -1487,11 +1273,9 @@ describe("browser runtime host", () => {
           };
         }),
       };
-      const host = createBrowserRuntimeHost({
+      const host = createHost({
         bridgeFrame: {},
         storage,
-        sessionStorage: memoryStorage(),
-        dataStore: {},
         relayUrl: "https://web.opencandle.app/v1/provider-fetch",
         fetchRuntimeAuthorization,
       });
@@ -1527,8 +1311,6 @@ describe("browser runtime host", () => {
   });
 
   it("boots in degraded mode when runtime authorization is unavailable", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("location", { origin: "https://web.opencandle.app" });
     let environment: Record<string, string> = {};
     const container = {
@@ -1551,10 +1333,7 @@ describe("browser runtime host", () => {
         };
       }),
     };
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
+    const host = createHost({
       relayUrl: "https://web.opencandle.app/v1/provider-fetch",
       fetchRuntimeAuthorization: vi.fn(async () => {
         throw new Error("unavailable");
@@ -1567,15 +1346,10 @@ describe("browser runtime host", () => {
   });
 
   it("ignores superseded exits and fully resets the runtime that actually exits", async () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("location", { origin: "https://web.opencandle.app" });
     let resolveExit = (_code: number) => {};
     const teardown = vi.fn(async () => {});
-    const host = createBrowserRuntimeHost({
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
+    const host = createHost({
       relayUrl: "",
     });
     const process = {
@@ -1619,15 +1393,10 @@ describe("browser runtime host", () => {
   });
 
   it("fails closed when configured with a cross-origin production relay", () => {
-    vi.stubGlobal("addEventListener", vi.fn());
-    vi.stubGlobal("removeEventListener", vi.fn());
     vi.stubGlobal("location", { origin: "https://web.opencandle.app" });
 
-    const host = createBrowserRuntimeHost({
+    const host = createHost({
       bridgeFrame: {},
-      storage: memoryStorage(),
-      sessionStorage: memoryStorage(),
-      dataStore: {},
       relayUrl: "https://relay.example/v1/provider-fetch",
     });
 
@@ -1636,11 +1405,7 @@ describe("browser runtime host", () => {
 });
 
 async function startStream(signal?: AbortSignal) {
-  const host = createBrowserRuntimeHost({
-    storage: memoryStorage(),
-    sessionStorage: memoryStorage(),
-    dataStore: {},
-  });
+  const host = createHost();
   host.processWriter = { write: vi.fn(async () => {}) };
   host.runtimeEpoch = "0123456789abcdef0123456789abcdef";
   host.bootPromise = Promise.resolve();
@@ -1657,14 +1422,5 @@ async function startStream(signal?: AbortSignal) {
         runtimeEpoch: host.runtimeEpoch,
         event,
       }),
-  };
-}
-
-function memoryStorage() {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-    removeItem: (key: string) => values.delete(key),
   };
 }

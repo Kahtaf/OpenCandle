@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -15,25 +14,18 @@ import {
   shouldPrompt,
   shouldShowWelcome,
 } from "../../../src/onboarding/state.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 describe("onboarding state — defaults and persistence", () => {
   let tempDir: string;
-  const originalOpenCandleHome = process.env.OPENCANDLE_HOME;
 
   afterEach(() => {
     if (tempDir) {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
-    if (originalOpenCandleHome == null) {
-      delete process.env.OPENCANDLE_HOME;
-    } else {
-      process.env.OPENCANDLE_HOME = originalOpenCandleHome;
     }
   });
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "opencandle-onboarding-"));
-    process.env.OPENCANDLE_HOME = tempDir;
+    tempDir = tempHome();
   });
 
   it("returns defaults when onboarding.json does not exist", () => {

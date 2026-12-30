@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
 import { cleanEntries, cleanNotMeasured, cleanUsage } from "../../scripts/release-usage.mjs";
+import { isRecord } from "../support/is-record.js";
 import { COMPLETION_REPORT_PATH_ENV } from "./completion-report.js";
 
 /**
@@ -221,10 +222,6 @@ export function parseUsageSidecar(value: unknown, expectedSuite: string): UsageS
       ...(router ? { router } : {}),
     },
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** What the competitive runner recorded while it ran. */

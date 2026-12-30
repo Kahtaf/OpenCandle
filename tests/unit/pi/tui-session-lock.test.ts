@@ -1,20 +1,15 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { acquireWriterLock, readWriterLock } from "../../../src/pi/session-writer-lock.js";
 import { TuiSessionLock } from "../../../src/pi/tui-session-lock.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 const coordinator = { endpoint: "http://127.0.0.1:1", secret: "secret" };
 
 describe("terminal session lock", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "opencandle-tui-lock-"));
-  });
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    dir = tempDir("opencandle-tui-lock-");
   });
 
   function newChat() {

@@ -1,9 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildNpmInvocation } from "../../scripts/npm-command.mjs";
 import {
   handleGateResult,
@@ -12,19 +11,12 @@ import {
   runGate,
   validateGatePolicy,
 } from "../../scripts/test-gate.mjs";
+import { tempDir } from "../support/temp-dir.js";
 
 const policyPath = fileURLToPath(new URL("../../scripts/test-gate-policy.json", import.meta.url));
 const testGatePath = fileURLToPath(new URL("../../scripts/test-gate.mjs", import.meta.url));
 const npmCommandPath = fileURLToPath(new URL("../../scripts/npm-command.mjs", import.meta.url));
 const packageJsonPath = fileURLToPath(new URL("../../package.json", import.meta.url));
-
-const tempRoots: string[] = [];
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
 
 const EXPECTED_CORE = ["check", "test", "relay:test", "test:agent-tools"];
 const EXPECTED_FULL = [
@@ -297,8 +289,7 @@ describe("test-gate CLI report", () => {
   }
 
   function setupCliRepo(scripts: Record<string, string>): string {
-    const dir = mkdtempSync(join(tmpdir(), "test-gate-cli-"));
-    tempRoots.push(dir);
+    const dir = tempDir("test-gate-cli-");
     git(dir, ["init", "-q"]);
     git(dir, ["config", "user.email", "test@example.com"]);
     git(dir, ["config", "user.name", "Test"]);

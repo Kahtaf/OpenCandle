@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCoverageMap } from "@vitest/istanbul-lib-coverage";
 import { chromium } from "playwright-core";
@@ -15,19 +14,9 @@ import {
   runBrowserCoverage,
 } from "../../scripts/coverage-browser.mjs";
 import { startBrowserCoverage, stopBrowserCoverage } from "../helpers/browser-coverage.js";
-
-const tempRoots: string[] = [];
-
-function makeTempRoot(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  tempRoots.push(root);
-  return root;
-}
+import { tempDir } from "../support/temp-dir.js";
 
 afterEach(() => {
-  for (const root of tempRoots.splice(0)) {
-    rmSync(root, { recursive: true, force: true });
-  }
   delete process.env.OPENCANDLE_BROWSER_COVERAGE;
   delete process.env.OPENCANDLE_BROWSER_COVERAGE_DIR;
 });
@@ -89,7 +78,7 @@ describe("browser coverage helper gating", () => {
   });
 
   it("records browser version, user agent, and origin in the raw capture when enabled", async () => {
-    const rawDir = join(makeTempRoot("opencandle-browser-provenance-"), "raw");
+    const rawDir = join(tempDir("opencandle-browser-provenance-"), "raw");
     process.env.OPENCANDLE_BROWSER_COVERAGE = "1";
     process.env.OPENCANDLE_BROWSER_COVERAGE_DIR = rawDir;
     const stopJSCoverage = vi
@@ -113,101 +102,44 @@ describe("browser coverage helper gating", () => {
 });
 
 describe("browser coverage lane failures", () => {
+  function coverageRun(repo: string) {
+    return runBrowserCoverage({
+      rawDir: join(repo, "coverage/browser/raw"),
+      distDir: join(repo, "gui/web/dist"),
+      outDir: join(repo, "coverage/browser"),
+      repoRoot: repo,
+    });
+  }
+
   it("fails when there are no raw captures", async () => {
-    const repo = makeTempRoot("opencandle-browser-none-");
-    await expect(
-      runBrowserCoverage({
-        rawDir: join(repo, "coverage/browser/raw"),
-        distDir: join(repo, "gui/web/dist"),
-        outDir: join(repo, "coverage/browser"),
-        repoRoot: repo,
-      }),
-    ).rejects.toThrow(/no raw/i);
+    await expect(coverageRun(tempDir())).rejects.toThrow(/no raw/i);
   });
 
-  it("fails when a captured asset has no local source map", async () => {
-    const repo = makeTempRoot("opencandle-browser-nomap-");
+  it.each([
+    ["a captured asset has no local source map", "app.js", "globalThis.x = 1;\n", /source map/i],
+    [
+      "the captured script source differs from the local built asset",
+      "app.js",
+      "globalThis.x = 2;\n",
+      /does not match/i,
+    ],
+    [
+      "a captured asset is missing from the local build",
+      "gone.js",
+      "globalThis.x = 1;\n",
+      /local build/i,
+    ],
+  ])("fails when %s", async (_case, asset, source, reason) => {
+    const repo = tempDir();
     const rawDir = join(repo, "coverage/browser/raw");
     mkdirSync(join(repo, "gui/web/dist/assets"), { recursive: true });
     writeFileSync(join(repo, "gui/web/dist/assets/app.js"), "globalThis.x = 1;\n");
     mkdirSync(rawDir, { recursive: true });
-    writeFileSync(
-      join(rawDir, "capture.json"),
-      JSON.stringify({
-        origin: "http://127.0.0.1:14567",
-        entries: [
-          {
-            url: "http://127.0.0.1:14567/assets/app.js",
-            source: "globalThis.x = 1;\n",
-            functions: [],
-          },
-        ],
-      }),
-    );
-    await expect(
-      runBrowserCoverage({
-        rawDir,
-        distDir: join(repo, "gui/web/dist"),
-        outDir: join(repo, "coverage/browser"),
-        repoRoot: repo,
-      }),
-    ).rejects.toThrow(/source map/i);
-  });
+    const origin = "http://127.0.0.1:14567";
+    const entries = [{ url: `${origin}/assets/${asset}`, source, functions: [] }];
+    writeFileSync(join(rawDir, "capture.json"), JSON.stringify({ origin, entries }));
 
-  it("fails when the captured script source differs from the local built asset", async () => {
-    const repo = makeTempRoot("opencandle-browser-mismatch-");
-    const rawDir = join(repo, "coverage/browser/raw");
-    mkdirSync(join(repo, "gui/web/dist/assets"), { recursive: true });
-    writeFileSync(join(repo, "gui/web/dist/assets/app.js"), "globalThis.x = 1;\n");
-    mkdirSync(rawDir, { recursive: true });
-    writeFileSync(
-      join(rawDir, "capture.json"),
-      JSON.stringify({
-        origin: "http://127.0.0.1:14567",
-        entries: [
-          {
-            url: "http://127.0.0.1:14567/assets/app.js",
-            source: "globalThis.x = 2;\n",
-            functions: [],
-          },
-        ],
-      }),
-    );
-    await expect(
-      runBrowserCoverage({
-        rawDir,
-        distDir: join(repo, "gui/web/dist"),
-        outDir: join(repo, "coverage/browser"),
-        repoRoot: repo,
-      }),
-    ).rejects.toThrow(/does not match/i);
-  });
-
-  it("fails when a captured asset is missing from the local build", async () => {
-    const repo = makeTempRoot("opencandle-browser-missing-asset-");
-    const rawDir = join(repo, "coverage/browser/raw");
-    mkdirSync(rawDir, { recursive: true });
-    writeFileSync(
-      join(rawDir, "capture.json"),
-      JSON.stringify({
-        origin: "http://127.0.0.1:14567",
-        entries: [
-          {
-            url: "http://127.0.0.1:14567/assets/gone.js",
-            source: "globalThis.x = 1;\n",
-            functions: [],
-          },
-        ],
-      }),
-    );
-    await expect(
-      runBrowserCoverage({
-        rawDir,
-        distDir: join(repo, "gui/web/dist"),
-        outDir: join(repo, "coverage/browser"),
-        repoRoot: repo,
-      }),
-    ).rejects.toThrow(/local build/i);
+    await expect(coverageRun(repo)).rejects.toThrow(reason);
   });
 });
 
@@ -285,7 +217,7 @@ async function serveDist(dist: string) {
 
 describe.skipIf(!executable)("browser coverage real-Chromium fixture", () => {
   it("maps built asset V8 coverage back to original source line identity and hits", async () => {
-    const repo = makeTempRoot("opencandle-browser-");
+    const repo = tempDir("opencandle-browser-");
     const { dist } = await buildFixture(repo);
     const server = await serveDist(dist);
     const rawDir = join(repo, "coverage/browser/raw");

@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { DiagnosticsContent } from "../../../gui/web/src/features/diagnostics/DiagnosticsPage.jsx";
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+import { buttonNamed, click, container, root, usePageRoot } from "../../support/dom.js";
 
 const REPORT = {
   schemaVersion: 1,
@@ -44,21 +42,7 @@ const REPORT = {
   ],
 };
 
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 function render(props: Record<string, unknown> = {}) {
   act(() => {
@@ -73,18 +57,6 @@ function render(props: Record<string, unknown> = {}) {
         }),
       ),
     );
-  });
-}
-
-function buttonNamed(text: string) {
-  return [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === text,
-  );
-}
-
-function click(element: Element | null | undefined) {
-  act(() => {
-    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
 }
 

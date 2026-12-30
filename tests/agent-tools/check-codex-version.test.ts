@@ -1,9 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   checkCodexVersion,
   compareVersions,
@@ -18,18 +17,12 @@ import {
   runAutoreviewCommand,
   runReviewPr,
 } from "../../scripts/review-pr.mjs";
+import { tempDir } from "../support/temp-dir.js";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
-const tempRoots: string[] = [];
-
-afterEach(() => {
-  for (const root of tempRoots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 function makeTempDir(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "opencandle-codex-bin-")));
-  tempRoots.push(root);
+  const root = realpathSync(tempDir("opencandle-codex-bin-"));
   return root;
 }
 
