@@ -94,6 +94,50 @@ describe("OpenCandle harness runner helpers", () => {
   });
 });
 
+interface FakeSessionOptions {
+  answer?: string;
+  sessionManager?: { getEntries: () => unknown[] };
+  /** Runs before the answer is streamed; returned events are emitted ahead of it. */
+  beforeAnswer?: (prompt: string) => Promise<object[]> | object[];
+}
+
+/** A Pi session double that streams one answer per prompt and then goes idle. */
+function fakeSession({
+  answer = "done",
+  sessionManager = { getEntries: () => [] },
+  beforeAnswer = () => [],
+}: FakeSessionOptions = {}) {
+  const listeners: Array<(event: object) => void> = [];
+  return {
+    subscribe: vi.fn((listener: (event: object) => void) => {
+      listeners.push(listener);
+      return () => {};
+    }),
+    prompt: vi.fn(async (prompt: string) => {
+      const content = [{ type: "text", text: answer }];
+      const events = [
+        ...(await beforeAnswer(prompt)),
+        {
+          type: "message_update",
+          assistantMessageEvent: { type: "text_delta", delta: answer },
+        },
+        {
+          type: "turn_end",
+          message: { role: "assistant", stopReason: "stop", content },
+          toolResults: [],
+        },
+        { type: "agent_end", messages: [] },
+      ];
+      queueMicrotask(() => {
+        for (const event of events) for (const listener of listeners) listener(event);
+      });
+    }),
+    dispose: vi.fn(),
+    getSessionStats: () => NO_USAGE_STATS,
+    sessionManager,
+  };
+}
+
 describe("runOpenCandleSession", () => {
   const originalHome = process.env.OPENCANDLE_HOME;
 
@@ -110,38 +154,7 @@ describe("runOpenCandleSession", () => {
   });
 
   it("passes explicit auth and model registry into the isolated harness session", async () => {
-    const listeners: Array<(event: Record<string, unknown>) => void> = [];
-    const session = {
-      subscribe: vi.fn((listener: (event: Record<string, unknown>) => void) => {
-        listeners.push(listener);
-        return () => {};
-      }),
-      prompt: vi.fn(async () => {
-        queueMicrotask(() => {
-          for (const listener of listeners) {
-            listener({
-              type: "message_update",
-              assistantMessageEvent: { type: "text_delta", delta: "done" },
-            });
-            listener({
-              type: "turn_end",
-              message: {
-                role: "assistant",
-                stopReason: "stop",
-                content: [{ type: "text", text: "done" }],
-              },
-              toolResults: [],
-            });
-            listener({ type: "agent_end", messages: [] });
-          }
-        });
-      }),
-      dispose: vi.fn(),
-      getSessionStats: () => NO_USAGE_STATS,
-      sessionManager: {
-        getEntries: () => [],
-      },
-    };
+    const session = fakeSession();
     createOpenCandleSessionMock.mockResolvedValue({ session });
 
     const { modelRuntime } = await createTestModelRuntime({
@@ -167,36 +180,7 @@ describe("runOpenCandleSession", () => {
 
   it("passes an imported Pi session manager through for cross-surface continuation", async () => {
     const importedSessionManager = SessionManager.inMemory("/tmp/imported-hosted-session");
-    const listeners: Array<(event: Record<string, unknown>) => void> = [];
-    const session = {
-      subscribe: vi.fn((listener: (event: Record<string, unknown>) => void) => {
-        listeners.push(listener);
-        return () => {};
-      }),
-      prompt: vi.fn(async () => {
-        queueMicrotask(() => {
-          for (const listener of listeners) {
-            listener({
-              type: "message_update",
-              assistantMessageEvent: { type: "text_delta", delta: "done" },
-            });
-            listener({
-              type: "turn_end",
-              message: {
-                role: "assistant",
-                stopReason: "stop",
-                content: [{ type: "text", text: "done" }],
-              },
-              toolResults: [],
-            });
-            listener({ type: "agent_end", messages: [] });
-          }
-        });
-      }),
-      dispose: vi.fn(),
-      getSessionStats: () => NO_USAGE_STATS,
-      sessionManager: importedSessionManager,
-    };
+    const session = fakeSession({ sessionManager: importedSessionManager });
     createOpenCandleSessionMock.mockResolvedValue({ session });
 
     await runOpenCandleSession({
@@ -212,45 +196,13 @@ describe("runOpenCandleSession", () => {
   });
 
   it("keeps single prompt traces in the original one-prompt shape", async () => {
-    const listeners: Array<(event: Record<string, unknown>) => void> = [];
-    const session = {
-      subscribe: vi.fn((listener: (event: Record<string, unknown>) => void) => {
-        listeners.push(listener);
-        return () => {};
-      }),
-      prompt: vi.fn(async () => {
-        queueMicrotask(() => {
-          for (const listener of listeners) {
-            listener({
-              type: "message_update",
-              assistantMessageEvent: { type: "text_delta", delta: "done" },
-            });
-            listener({
-              type: "turn_end",
-              message: {
-                role: "assistant",
-                stopReason: "stop",
-                content: [{ type: "text", text: "done" }],
-              },
-              toolResults: [],
-            });
-            listener({ type: "agent_end", messages: [] });
-          }
-        });
-      }),
-      dispose: vi.fn(),
-      getSessionStats: () => NO_USAGE_STATS,
-      sessionManager: {
-        getEntries: () => [
-          {
-            type: "custom",
-            customType: "opencandle-router",
-            data: { output: { workflow: "general_qa" } },
-            timestamp: "2026-07-04T00:00:00.000Z",
-          },
-        ],
-      },
+    const routerEntry = {
+      type: "custom",
+      customType: "opencandle-router",
+      data: { output: { workflow: "general_qa" } },
+      timestamp: "2026-07-04T00:00:00.000Z",
     };
+    const session = fakeSession({ sessionManager: { getEntries: () => [routerEntry] } });
     createOpenCandleSessionMock.mockResolvedValue({ session });
 
     const result = await runOpenCandleSession({
@@ -266,62 +218,25 @@ describe("runOpenCandleSession", () => {
   });
 
   it("runs multiple prompts sequentially and tags trace entries by prompt index", async () => {
-    const listeners: Array<(event: Record<string, unknown>) => void> = [];
-    const entries: Array<Record<string, unknown>> = [];
-    const session = {
-      subscribe: vi.fn((listener: (event: Record<string, unknown>) => void) => {
-        listeners.push(listener);
-        return () => {};
-      }),
-      prompt: vi.fn(async (prompt: string) => {
-        const promptIndex = session.prompt.mock.calls.length - 1;
+    const entries: object[] = [];
+    const session = fakeSession({
+      sessionManager: { getEntries: () => entries },
+      beforeAnswer: (prompt) => {
+        const promptIndex = entries.length;
         entries.push({
           type: "custom",
           customType: "opencandle-router",
           data: { prompt },
           timestamp: `2026-07-04T00:00:0${promptIndex}.000Z`,
         });
-        queueMicrotask(() => {
-          for (const listener of listeners) {
-            listener({
-              type: "tool_execution_start",
-              toolCallId: `tool-${promptIndex}`,
-              toolName: "get_stock_quote",
-              args: { symbol: promptIndex === 0 ? "NVDA" : "AMD" },
-            });
-            listener({
-              type: "tool_execution_end",
-              toolCallId: `tool-${promptIndex}`,
-              toolName: "get_stock_quote",
-              result: { promptIndex },
-              isError: false,
-            });
-            listener({
-              type: "message_update",
-              assistantMessageEvent: {
-                type: "text_delta",
-                delta: `answer ${promptIndex}`,
-              },
-            });
-            listener({
-              type: "turn_end",
-              message: {
-                role: "assistant",
-                stopReason: "stop",
-                content: [{ type: "text", text: "done" }],
-              },
-              toolResults: [],
-            });
-            listener({ type: "agent_end", messages: [] });
-          }
-        });
-      }),
-      dispose: vi.fn(),
-      getSessionStats: () => NO_USAGE_STATS,
-      sessionManager: {
-        getEntries: () => entries,
+        const call = { toolCallId: `tool-${promptIndex}`, toolName: "get_stock_quote" };
+        const args = { symbol: promptIndex === 0 ? "NVDA" : "AMD" };
+        return [
+          { type: "tool_execution_start", ...call, args },
+          { type: "tool_execution_end", ...call, result: { promptIndex }, isError: false },
+        ];
       },
-    };
+    });
     createOpenCandleSessionMock.mockResolvedValue({ session });
 
     const result = await runOpenCandleSession({
@@ -342,44 +257,21 @@ describe("runOpenCandleSession", () => {
     expect(result.agentTrace.customEntries?.map((entry) => entry.promptIndex)).toEqual([0, 1]);
     expect(result.evalTrace.customEntries?.map((entry) => entry.promptIndex)).toEqual([0, 1]);
   });
+
   it("answers ask_user questions from scripted answers in order, then cancels", async () => {
-    const listeners: Array<(event: Record<string, unknown>) => void> = [];
     let askUser: AskUserHandler | undefined;
     const handlerResults: Array<{ answer: string | null; cancelled: boolean }> = [];
-    const session = {
-      subscribe: vi.fn((listener: (event: Record<string, unknown>) => void) => {
-        listeners.push(listener);
-        return () => {};
-      }),
-      prompt: vi.fn(async () => {
+    const session = fakeSession({
+      answer: "Sized for 450 shares.",
+      beforeAnswer: async () => {
         if (!askUser) throw new Error("ask_user handler was not wired");
         handlerResults.push(
           await askUser({ question: "How many shares do you own?", questionType: "text" }),
           await askUser({ question: "Which expiry?", questionType: "text" }),
         );
-        queueMicrotask(() => {
-          for (const listener of listeners) {
-            listener({
-              type: "message_update",
-              assistantMessageEvent: { type: "text_delta", delta: "Sized for 450 shares." },
-            });
-            listener({
-              type: "turn_end",
-              message: {
-                role: "assistant",
-                stopReason: "stop",
-                content: [{ type: "text", text: "Sized for 450 shares." }],
-              },
-              toolResults: [],
-            });
-            listener({ type: "agent_end", messages: [] });
-          }
-        });
-      }),
-      dispose: vi.fn(),
-      getSessionStats: () => NO_USAGE_STATS,
-      sessionManager: { getEntries: () => [] },
-    };
+        return [];
+      },
+    });
     createOpenCandleSessionMock.mockImplementation(
       async (options: { askUserHandler: AskUserHandler }) => {
         askUser = options.askUserHandler;

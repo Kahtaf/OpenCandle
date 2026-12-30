@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import Database from "better-sqlite3";
 import { redactDiagnosticString } from "../evals/diagnostic-redaction.js";
+import { isRecord } from "../support/is-record.js";
 import type {
   CustomEntryTrace,
   WorkflowEventLogFailure,
@@ -65,10 +66,6 @@ export function readWorkflowFailureEvents(stateDbPath: string): WorkflowEventLog
   } finally {
     db?.close();
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function label(value: unknown): string | undefined {

@@ -8,6 +8,7 @@ import type { EvalCaseResult } from "../../evals/types.js";
 import { toEvalTrace } from "../../harness/opencandle-runner.js";
 import { createTraceCollector } from "../../harness/trace-collector.js";
 import type { TerminalOutcomeTrace } from "../../harness/types.js";
+import { createMockSession } from "../../helpers/event-session.js";
 
 /**
  * User contract: when an eval case fails with an empty final response, the
@@ -26,21 +27,6 @@ import type { TerminalOutcomeTrace } from "../../harness/types.js";
 
 // Synthetic credential only; it must never reach the diagnostic.
 const SYNTHETIC_SECRET = "sk-live-SYNTHETICsecret123";
-
-function createMockSession() {
-  let listener: ((event: AgentSessionEvent) => void) | null = null;
-  return {
-    subscribe(cb: (event: AgentSessionEvent) => void) {
-      listener = cb;
-      return () => {
-        listener = null;
-      };
-    },
-    emit(event: AgentSessionEvent) {
-      listener?.(event);
-    },
-  };
-}
 
 const tempDirs: string[] = [];
 function makeTempDir(): string {

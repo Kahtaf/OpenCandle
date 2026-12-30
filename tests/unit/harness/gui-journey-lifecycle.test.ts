@@ -22,8 +22,8 @@ vi.mock("../../support/gui-journey/gui-process.js", async (importOriginal) => {
   return { ...actual, startGuiServer: vi.fn(actual.startGuiServer) };
 });
 
+import { allocatePort } from "../../support/gui/server.js";
 import {
-  allocatePort,
   GUI_HEALTH_TIMEOUT_MS,
   PROCESS_STOP_GRACE_MS,
   startGuiServer,

@@ -43,11 +43,7 @@ export interface AnswerContractDefinition {
   implemented: boolean;
   requiredEvidenceTypes: PlanningEvidenceType[];
   requiredFinalFields: FinalAnswerField[];
-  requiresFreshness: boolean;
-  requiresDataGapDisclosure: boolean;
   requiresRiskDownside: boolean;
-  requiresSourceCoverage: boolean;
-  requiresConcreteCommitment: boolean;
   capabilityGapIds: CapabilityGapId[];
   frameworkFallback: FrameworkFallbackMode;
 }
@@ -163,11 +159,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "freshness_disclosure",
       "data_gap_disclosure",
     ],
-    requiresFreshness: true,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: true,
-    requiresSourceCoverage: false,
-    requiresConcreteCommitment: true,
     capabilityGapIds: [],
     frameworkFallback: "not_allowed",
   },
@@ -183,11 +175,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "data_gap_disclosure",
       "source_coverage",
     ],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: true,
-    requiresSourceCoverage: true,
-    requiresConcreteCommitment: false,
     capabilityGapIds: ["etf_holdings_overlap"],
     frameworkFallback: "not_allowed",
   },
@@ -207,11 +195,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "data_gap_disclosure",
       "source_coverage",
     ],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: true,
-    requiresSourceCoverage: true,
-    requiresConcreteCommitment: true,
     capabilityGapIds: [],
     frameworkFallback: "not_allowed",
   },
@@ -229,11 +213,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "data_gap_disclosure",
       "source_coverage",
     ],
-    requiresFreshness: true,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: true,
-    requiresSourceCoverage: true,
-    requiresConcreteCommitment: true,
     capabilityGapIds: ["market_calendar", "forward_rate_probabilities"],
     frameworkFallback: "not_allowed",
   },
@@ -250,11 +230,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "data_gap_disclosure",
       "source_coverage",
     ],
-    requiresFreshness: true,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: true,
-    requiresSourceCoverage: true,
-    requiresConcreteCommitment: true,
     capabilityGapIds: [],
     frameworkFallback: "not_allowed",
   },
@@ -270,11 +246,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "data_gap_disclosure",
       "source_coverage",
     ],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: true,
-    requiresSourceCoverage: true,
-    requiresConcreteCommitment: false,
     capabilityGapIds: [],
     frameworkFallback: "not_allowed",
   },
@@ -285,11 +257,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
     implemented: true,
     requiredEvidenceTypes: [],
     requiredFinalFields: ["state_update_confirmation", "data_gap_disclosure"],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: false,
-    requiresSourceCoverage: false,
-    requiresConcreteCommitment: false,
     capabilityGapIds: [],
     frameworkFallback: "not_allowed",
   },
@@ -305,11 +273,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "source_coverage",
       "data_gap_disclosure",
     ],
-    requiresFreshness: true,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: false,
-    requiresSourceCoverage: true,
-    requiresConcreteCommitment: false,
     capabilityGapIds: ["market_calendar"],
     frameworkFallback: "not_allowed",
   },
@@ -325,11 +289,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "data_gap_disclosure",
       "risk_downside",
     ],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: true,
-    requiresSourceCoverage: false,
-    requiresConcreteCommitment: false,
     capabilityGapIds: ["earnings_event_risk"],
     frameworkFallback: "diagnostic_until_parity",
   },
@@ -345,11 +305,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
       "confidence_or_caveats",
       "data_gap_disclosure",
     ],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: false,
-    requiresSourceCoverage: true,
-    requiresConcreteCommitment: false,
     capabilityGapIds: ["sentiment_sample_depth"],
     frameworkFallback: "not_allowed",
   },
@@ -360,11 +316,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
     implemented: true,
     requiredEvidenceTypes: [],
     requiredFinalFields: ["source_coverage", "data_gap_disclosure", "framework_or_checklist"],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: false,
-    requiresSourceCoverage: true,
-    requiresConcreteCommitment: false,
     capabilityGapIds: [],
     frameworkFallback: "not_allowed",
   },
@@ -375,11 +327,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
     implemented: true,
     requiredEvidenceTypes: [],
     requiredFinalFields: ["comparison_tradeoffs", "data_gap_disclosure", "framework_or_checklist"],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: true,
     requiresRiskDownside: false,
-    requiresSourceCoverage: false,
-    requiresConcreteCommitment: false,
     capabilityGapIds: ["brokerage_comparison", "cash_yield_products", "fund_tax_efficiency"],
     frameworkFallback: "not_allowed",
   },
@@ -390,11 +338,7 @@ export const ANSWER_CONTRACT_REGISTRY: Record<AnswerContractId, AnswerContractDe
     implemented: true,
     requiredEvidenceTypes: [],
     requiredFinalFields: ["framework_or_checklist"],
-    requiresFreshness: false,
-    requiresDataGapDisclosure: false,
     requiresRiskDownside: false,
-    requiresSourceCoverage: false,
-    requiresConcreteCommitment: false,
     capabilityGapIds: [],
     frameworkFallback: "not_allowed",
   },
@@ -550,12 +494,7 @@ function placeholderContract(
     implemented: false,
     requiredEvidenceTypes: [],
     requiredFinalFields,
-    requiresFreshness: false,
-    requiresDataGapDisclosure: requiredFinalFields.includes("data_gap_disclosure"),
     requiresRiskDownside: requiredFinalFields.includes("risk_downside"),
-    requiresSourceCoverage: requiredFinalFields.includes("source_coverage"),
-    requiresConcreteCommitment:
-      COMMITMENT_MODE_CONTRACTS[commitmentMode].requiresConcreteCommitment,
     capabilityGapIds: [],
     frameworkFallback: "not_allowed",
   };
@@ -578,7 +517,8 @@ function checkFreshness(
   contract: AnswerContractDefinition,
   metadata: FinalAnswerMetadata,
 ): StructuredCheckResult {
-  if (!contract.requiresFreshness) return structuredResult("freshness_disclosed", true);
+  if (!contract.requiredFinalFields.includes("freshness_disclosure"))
+    return structuredResult("freshness_disclosed", true);
   const present =
     metadata.finalFields.includes("freshness_disclosure") && metadata.freshness !== undefined;
   return structuredResult(
@@ -594,7 +534,8 @@ function checkDataGapDisclosure(
   metadata: FinalAnswerMetadata,
   answerText?: string,
 ): StructuredCheckResult {
-  if (!contract.requiresDataGapDisclosure) return structuredResult("data_gap_disclosed", true);
+  if (!contract.requiredFinalFields.includes("data_gap_disclosure"))
+    return structuredResult("data_gap_disclosed", true);
   const gaps = evidenceRecords.flatMap((record) => record.gaps);
   const quoteFreshnessGaps = gaps.filter((gap) => gap.kind === "quote_freshness");
   const otherGapsPresent = gaps.length > quoteFreshnessGaps.length;
@@ -631,7 +572,7 @@ function checkCommitmentMode(
   const passed =
     metadata.commitmentMode === contract.commitmentMode &&
     requiredFieldsPresent &&
-    (!contract.requiresConcreteCommitment || fields.has("clear_commitment"));
+    (!modeContract.requiresConcreteCommitment || fields.has("clear_commitment"));
   return structuredResult(
     "commitment_mode_respected",
     passed,
@@ -658,7 +599,8 @@ function checkSourceCoverage(
   contract: AnswerContractDefinition,
   metadata: FinalAnswerMetadata,
 ): StructuredCheckResult {
-  if (!contract.requiresSourceCoverage) return structuredResult("source_coverage_disclosed", true);
+  if (!contract.requiredFinalFields.includes("source_coverage"))
+    return structuredResult("source_coverage_disclosed", true);
   const present =
     metadata.finalFields.includes("source_coverage") &&
     metadata.sourceCoverage !== undefined &&

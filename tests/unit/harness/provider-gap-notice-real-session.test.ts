@@ -1,11 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  type SessionEntry,
-  SessionManager,
-  SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
 import type { ChatEvent } from "../../../gui/shared/chat-events.js";
@@ -13,8 +6,6 @@ import { createLiveChatEventAdapter } from "../../../gui/shared/live-chat-event-
 import { loadConfig } from "../../../src/config.js";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
-import { createOpenCandleSessionCore } from "../../../src/pi/session-core.js";
-import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
 import { clearCrumbCache } from "../../../src/providers/yahoo-finance.js";
 import { EVIDENCE_GAP_NOTICE_TYPE } from "../../../src/runtime/evidence-gap-notice.js";
 import {
@@ -23,9 +14,7 @@ import {
 } from "../../../src/runtime/provider-outcomes.js";
 import avQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.json";
 import invalidQuoteFixture from "../../fixtures/yahoo/XXFAKEXX-quote.json";
-import { installDeterministicFetchGuard } from "../../helpers/deterministic-fetch-guard.js";
-import { startDeterministicModelServer } from "../../helpers/deterministic-model-server.js";
-import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
+import { openScriptedSession, startScriptedModel } from "../../helpers/scripted-session.js";
 
 // User contract: when a tool call ends with no data because a provider was
 // rate limited or unavailable, the turn ends with one visible evidence-gap
@@ -121,8 +110,6 @@ const scenarios: Scenario[] = [
 ];
 
 async function runScenario(scenario: Scenario) {
-  const home = mkdtempSync(join(tmpdir(), "oc-provider-gap-"));
-  vi.stubEnv("OPENCANDLE_HOME", home);
   for (const [key, value] of Object.entries(scenario.env ?? {})) vi.stubEnv(key, value);
   // Re-read config so this scenario's provider keys apply.
   loadConfig();
@@ -132,7 +119,7 @@ async function runScenario(scenario: Scenario) {
   rateLimiter.configure("yahoo", 20, 20);
   rateLimiter.configure("alphavantage", 20, 20);
   let issued = 0;
-  const server = await startDeterministicModelServer((request) => {
+  const { guard, modelRuntime } = await startScriptedModel((request) => {
     const last = request.messages.at(-1);
     const call = scenario.calls[issued];
     if (call && (issued === 0 ? last?.role !== "tool" : last?.role === "tool")) {
@@ -141,80 +128,35 @@ async function runScenario(scenario: Scenario) {
     }
     return { kind: "text", text: scenario.answer };
   });
-  const guard = installDeterministicFetchGuard([{ prefix: server.baseUrl, passthrough: true }]);
   const guardedFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     return scenario.upstream(url) ?? guardedFetch(input, init);
   }) as typeof fetch;
-  let created: Awaited<ReturnType<typeof createOpenCandleSessionCore>> | undefined;
-  try {
-    const { modelRuntime } = await createTestModelRuntime();
-    modelRuntime.registerProvider("provider-gap", {
-      api: "openai-completions",
-      baseUrl: server.baseUrl,
-      apiKey: "test-only",
-      models: [
-        {
-          id: "local",
-          name: "Local provider gap",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 16384,
-          maxTokens: 2048,
-        },
-      ],
-    });
-    await modelRuntime.refresh({ allowNetwork: false });
-    const manager = SessionManager.inMemory();
-    created = await createOpenCandleSessionCore({
-      cwd: process.cwd(),
-      agentDir: join(home, "agent"),
-      modelRuntime,
-      sessionManager: manager,
-      settingsManager: SettingsManager.inMemory({
-        defaultProvider: "provider-gap",
-        defaultModel: "local",
-      }),
-      askUserHandler: async () => ({ answer: null, cancelled: true }),
-      toolDefinitions: getOpenCandleToolDefinitions(),
-      titleCompletion: async () => "Provider gap",
-      routerLlmClient: { complete: async () => JSON.stringify(scenario.route) },
-    });
-    const liveEvents: ChatEvent[] = [];
-    const liveAdapter = createLiveChatEventAdapter({
-      runId: "run-1",
-      sessionId: "session-1",
-      startSeq: 1,
-      emit: (event) => liveEvents.push(event),
-    });
-    created.session.subscribe((event) => liveAdapter.handle(event));
-    await created.session.prompt(scenario.prompt);
-    await created.waitForSettled();
-    const afterFirstTurn = manager.getBranch();
-    if (scenario.followUp) {
-      await created.session.prompt(scenario.followUp);
-      await created.waitForSettled();
-    }
-    return {
-      issued,
-      entries: manager.getEntries(),
-      afterFirstTurn,
-      liveEvents,
-      unrecognizedUrls: guard.unrecognizedUrls,
-    };
-  } finally {
-    created?.session.dispose();
-    globalThis.fetch = guardedFetch;
-    guard.restore();
-    await server.stop();
-    vi.unstubAllEnvs();
-    loadConfig();
-    cache.clear();
-    clearCrumbCache();
-    rmSync(home, { recursive: true, force: true });
+  const { manager, prompt, session } = await openScriptedSession(
+    modelRuntime,
+    () => scenario.route,
+  );
+  const liveEvents: ChatEvent[] = [];
+  const liveAdapter = createLiveChatEventAdapter({
+    runId: "run-1",
+    sessionId: "session-1",
+    startSeq: 1,
+    emit: (event) => liveEvents.push(event),
+  });
+  session.subscribe((event) => liveAdapter.handle(event));
+  await prompt(scenario.prompt);
+  const afterFirstTurn = manager.getBranch();
+  if (scenario.followUp) {
+    await prompt(scenario.followUp);
   }
+  return {
+    issued,
+    entries: manager.getEntries(),
+    afterFirstTurn,
+    liveEvents,
+    unrecognizedUrls: guard.unrecognizedUrls,
+  };
 }
 
 const noticeText = (entry: SessionEntry) =>

@@ -1,21 +1,17 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { IpcChannel } from "../../harness/ipc.js";
 import type { AgentTrace } from "../../harness/types.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("IpcChannel", () => {
   let dir: string;
   let ipc: IpcChannel;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "ipc-test-"));
+    dir = tempDir("ipc-test-");
     ipc = new IpcChannel(dir);
-  });
-
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it("writeQuestion writes question.json and sets status=waiting", () => {
