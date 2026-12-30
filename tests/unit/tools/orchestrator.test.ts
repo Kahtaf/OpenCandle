@@ -94,7 +94,9 @@ describe("comprehensive analysis follow-up prompts", () => {
     const prompts = buildComprehensiveAnalysisDefinition("AAPL").steps.map((step) => step.prompt);
     expect(prompts.join("\n")).not.toContain("get_fear_greed");
     for (const prompt of prompts.slice(1, 9)) {
-      expect(prompt).toContain("Fear & Greed index measures crypto, not stocks");
+      expect(prompt).toContain(
+        "Fear & Greed index measures crypto, not stocks. Unless AAPL is a crypto asset",
+      );
     }
   });
 

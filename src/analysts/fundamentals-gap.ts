@@ -25,8 +25,6 @@ const FUNDAMENTALS: ReadonlyArray<{ tool: string; label: string; core: boolean }
   { tool: "get_earnings", label: "the quarterly earnings history", core: false },
 ];
 
-const FUND_INSTRUMENT_TYPES = new Set(["ETF", "MUTUALFUND"]);
-
 interface FundamentalsGap {
   disclosure: string;
   confidenceCap?: number;
@@ -47,7 +45,8 @@ function fundamentalsGap(
     const value = asRecord(record.value);
     const tool = String(value.tool);
     if (listingKey(toolSymbolArg(value.args)) !== listingKey(symbol)) continue;
-    if (FUND_INSTRUMENT_TYPES.has(String(value.instrumentType))) return undefined;
+    // Funds, crypto, indexes, futures and currencies have no company fundamentals.
+    if (value.instrumentType !== undefined && value.instrumentType !== "EQUITY") return undefined;
     called.add(tool);
     if (value.outcome === "ok") fetched.add(tool);
   }

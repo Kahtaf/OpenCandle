@@ -228,10 +228,12 @@ describe("missing company fundamentals in a full analysis", () => {
       "synthesis fetched them itself",
       { calls: [NO_OVERVIEW], synthesisCalls: [OVERVIEW, STATEMENTS] },
     ],
-    [
-      "the symbol is a fund, which has none",
-      { calls: [{ tool: "get_stock_quote", details: { instrumentType: "ETF" } }, NO_OVERVIEW] },
-    ],
+    ...["ETF", "CRYPTOCURRENCY", "INDEX", "FUTURE", "CURRENCY"].map(
+      (instrumentType): [string, { calls: ToolCall[] }] => [
+        `the quote lists the symbol as ${instrumentType}, which has none`,
+        { calls: [{ tool: "get_stock_quote", details: { instrumentType } }, NO_OVERVIEW] },
+      ],
+    ),
   ])("adds nothing when %s", async (_name, script) => {
     const run = await analyze({ ...script, verdicts: [synthesis("CONFIDENCE: 8")] });
     expect(run.status).toBe("completed");

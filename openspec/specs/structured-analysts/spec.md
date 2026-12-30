@@ -90,7 +90,7 @@ Comprehensive-analysis analyst and debate steps SHALL parse their final assistan
 - **AND** the workflow continues instead of failing the step
 
 ### Requirement: Missing company fundamentals limit the verdict
-Before synthesis, comprehensive analysis SHALL judge from recorded tool outcomes, including those of earlier turns in the session, whether the company overview and the financial statements were fetched for the analyzed symbol. When neither was, the synthesis and validation prompts SHALL state the gap and a confidence limit of 5 out of 10, and the run SHALL end with a fixed notice stating both. When only some fundamentals calls failed, the prompts and the notice SHALL name the missing data without limiting the confidence. A fund SHALL NOT be reported as missing company fundamentals.
+Before synthesis, comprehensive analysis SHALL judge from recorded tool outcomes, including those of earlier turns in the session, whether the company overview and the financial statements were fetched for the analyzed symbol. When neither was, the synthesis and validation prompts SHALL state the gap and a confidence limit of 5 out of 10, and the run SHALL end with a fixed notice stating both. When only some fundamentals calls failed, the prompts and the notice SHALL name the missing data without limiting the confidence. A symbol its quote lists as anything but a company share, such as a fund, crypto asset, or index, SHALL NOT be reported as missing company fundamentals.
 
 #### Scenario: No provider key is set
 - **WHEN** the overview and statement tools stop because no Alpha Vantage key is set
@@ -107,7 +107,7 @@ Before synthesis, comprehensive analysis SHALL judge from recorded tool outcomes
 - **THEN** the gap is dropped, the confidence is not limited, and no notice is shown
 
 ### Requirement: Stock analysis does not use the crypto Fear & Greed index
-Comprehensive analysis SHALL NOT ask for the crypto Fear & Greed index and SHALL tell analysts and researchers not to use it as evidence about a stock. The index SHALL stay available for crypto questions and for direct questions about it.
+Comprehensive analysis SHALL NOT ask for the crypto Fear & Greed index and SHALL tell analysts and researchers not to use it unless the analyzed symbol is a crypto asset. The index SHALL stay available for crypto questions and for direct questions about it.
 
 #### Scenario: Contrarian analyst step runs
 - **WHEN** the contrarian analyst prompt is built for a stock

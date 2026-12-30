@@ -17,12 +17,12 @@ SIGNAL: BUY | HOLD | SELL
 CONVICTION: [1-10]
 THESIS: [one sentence summary of your position]`;
 
-const EXECUTION_GUARDRAILS = `
+const executionGuardrails = (symbol: string) => `
 Execution rules:
 - Reuse tool outputs that were already fetched earlier in the session. Do not call the same tool again for the same symbol unless you need a missing field.
 - If a required provider returns unavailable or missing data, stop that leg quickly, label the missing metrics as unavailable, and continue with the remaining evidence.
 - Do not retry the same failing fundamentals call multiple times.
-- The Fear & Greed index measures crypto, not stocks. Do not fetch it or cite it as evidence here.`;
+- The Fear & Greed index measures crypto, not stocks. Unless ${symbol} is a crypto asset, do not fetch it or cite it as evidence here.`;
 
 const ANALYST_PROMPTS: Record<AnalystRole, (symbol: string) => string> = {
   valuation: (symbol) =>
@@ -31,7 +31,7 @@ const ANALYST_PROMPTS: Record<AnalystRole, (symbol: string) => string> = {
 2. If overview data is available, use get_financials for revenue, income, and free cash flow trends across years.
 3. If financial statements are available, use get_earnings for EPS surprise patterns and growth trajectory.
 4. Only use compute_dcf once you have the inputs needed to estimate intrinsic value.
-Assess: What growth rate is the market implicitly pricing in? Is the current price above or below your intrinsic value range? Cite specific numbers with their source tool. Keep reasoning data-driven — every claim must reference a fetched number.${EXECUTION_GUARDRAILS}${VOTING_INSTRUCTION}`,
+Assess: What growth rate is the market implicitly pricing in? Is the current price above or below your intrinsic value range? Cite specific numbers with their source tool. Keep reasoning data-driven — every claim must reference a fetched number.${executionGuardrails(symbol)}${VOTING_INSTRUCTION}`,
 
   momentum: (symbol) =>
     `**[Momentum Analyst]** You are a CAN SLIM-style momentum analyst. Price action and volume are your primary evidence. Analyze ${symbol}:
@@ -40,7 +40,7 @@ Assess: What growth rate is the market implicitly pricing in? Is the current pri
 3. Check RSI (overbought >70 / oversold <30) and MACD histogram direction.
 4. Identify key support/resistance from Bollinger Bands and SMA(20)/SMA(50).
 5. Use get_earnings to check if earnings are accelerating quarter over quarter.
-State specific price levels. A breakout on rising volume is bullish; a breakdown on high volume is bearish. No vague language — cite the numbers.${EXECUTION_GUARDRAILS}${VOTING_INSTRUCTION}`,
+State specific price levels. A breakout on rising volume is bullish; a breakdown on high volume is bearish. No vague language — cite the numbers.${executionGuardrails(symbol)}${VOTING_INSTRUCTION}`,
 
   options: (symbol) =>
     `**[Options Analyst]** You analyze what the derivatives market is pricing in. Analyze ${symbol}:
@@ -49,14 +49,14 @@ State specific price levels. A breakout on rising volume is bullish; a breakdown
 3. Look for unusually high volume contracts (>3x average OI) that signal institutional positioning.
 4. Note the overall IV level — is it elevated (expecting a move) or compressed (quiet period)?
 5. Check if smart money is positioning via deep ITM or OTM options with high volume.
-What is the options market pricing in that the stock price alone doesn't show?${EXECUTION_GUARDRAILS}${VOTING_INSTRUCTION}`,
+What is the options market pricing in that the stock price alone doesn't show?${executionGuardrails(symbol)}${VOTING_INSTRUCTION}`,
 
   contrarian: (symbol) =>
     `**[Contrarian Analyst]** You are a Burry-style contrarian. Your job is to find what the crowd is missing. Be terse and data-driven — cite concrete numbers like "FCF yield 14.7%" or "P/E 8.3x vs sector 22x." Analyze ${symbol}:
 1. Use get_reddit_sentiment on wallstreetbets and stocks — check the sentiment score. Extreme bullishness from retail is a warning; extreme bearishness may be opportunity.
 2. Cross-reference: Is sentiment overly bullish while fundamentals (revenue, margins, FCF) are deteriorating? Is everyone bearish while the numbers quietly improve?
 3. Reuse get_company_overview or other fundamentals already fetched earlier in the session if available. If fundamentals are unavailable, say so and base the contrarian view on sentiment and price only.
-Where is the consensus wrong? What is the market over-pricing or under-pricing?${EXECUTION_GUARDRAILS}${VOTING_INSTRUCTION}`,
+Where is the consensus wrong? What is the market over-pricing or under-pricing?${executionGuardrails(symbol)}${VOTING_INSTRUCTION}`,
 
   risk: (symbol) =>
     `**[Risk Manager]** You are the final check before capital is deployed. Your job is to quantify downside, not to have an opinion on direction. Analyze ${symbol}:
@@ -65,7 +65,7 @@ Where is the consensus wrong? What is the market over-pricing or under-pricing?$
 3. Risk/reward: Is potential upside at least 2x the max drawdown? If not, the trade is unfavorable regardless of thesis.
 4. Correlation: If this is in a portfolio, would it add diversification or concentration risk?
 5. Scenario analysis: What is the max realistic downside in a 1-sigma and 2-sigma move?
-Be quantitative. Every assessment must include a number.${EXECUTION_GUARDRAILS}${VOTING_INSTRUCTION}`,
+Be quantitative. Every assessment must include a number.${executionGuardrails(symbol)}${VOTING_INSTRUCTION}`,
 };
 
 export function buildBullPrompt(symbol: string): string {
@@ -77,7 +77,7 @@ Rules:
 - Address any bearish signals (SELL votes, high VaR, negative sentiment) and explain why they are less concerning than they appear.
 - You may call up to 2 tools if you identify a specific gap in the existing evidence. State the gap before calling the tool.
 - Reuse data already fetched in the session.
-${EXECUTION_GUARDRAILS}
+${executionGuardrails(symbol)}
 
 End with this exact format:
 BULL THESIS: [2-3 sentences building the case for the position]
@@ -93,7 +93,7 @@ Rules:
 - If the bull case ignored negative data points, surface them.
 - You may call up to 2 tools if you identify a specific gap in the existing evidence. State the gap before calling the tool.
 - Reuse data already fetched in the session.
-${EXECUTION_GUARDRAILS}
+${executionGuardrails(symbol)}
 
 End with this exact format:
 BEAR THESIS: [2-3 sentences arguing against the position]
@@ -112,7 +112,7 @@ Rules:
 - For points you rebut, cite specific data from the analysts above.
 - Do not repeat your original thesis — respond to the bear's NEW arguments.
 - No tool calls in the rebuttal. Work with existing evidence only.
-${EXECUTION_GUARDRAILS}
+${executionGuardrails(symbol)}
 
 End with this exact format:
 CONCESSIONS: [bullet list of points you concede]
