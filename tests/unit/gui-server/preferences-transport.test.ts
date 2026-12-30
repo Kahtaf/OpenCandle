@@ -5,7 +5,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
 import { createWsHub } from "../../../gui/server/ws-hub.js";
 import { loadOnboardingState, saveOnboardingState } from "../../../src/onboarding/state.js";
-import { createFakeClient, hubOptions, startRouteServer } from "../../support/gui-server.js";
+import {
+  createFakeClient,
+  fakeWsHub,
+  hubOptions,
+  startRouteServer,
+} from "../../support/gui-server.js";
 import { tempDir } from "../../support/temp-dir.js";
 
 const { getPreferencesSnapshotMock, deleteStoredPreferenceMock, deleteStoredToolDefaultMock } =
@@ -73,57 +78,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("preferences WS commands", () => {
-  it("keeps a follower read-only for deletes while still serving the list", async () => {
-    const client = connect("follower");
-
-    client.messageHandlers[0]?.({
-      type: "preferences.delete",
-      namespace: "global",
-      key: "risk_profile",
-    });
-    await vi.waitFor(() =>
-      expect(client.messages).toContainEqual({
-        type: "error",
-        message: "OpenCandle is reconnecting to this session.",
-      }),
-    );
-    expect(deleteStoredPreferenceMock).not.toHaveBeenCalled();
-
-    client.messageHandlers[0]?.({ type: "preferences.list" });
-    await vi.waitFor(() =>
-      expect(client.messages).toContainEqual({ type: "preferences", ...SNAPSHOT }),
-    );
-  });
-
-  it("refuses deletes while another live process owns the session lock", async () => {
-    shouldBlockCoordinatorActionMock.mockReturnValue(true);
-    const client = connect();
-
-    client.messageHandlers[0]?.({
-      type: "preferences.delete",
-      namespace: "global",
-      key: "risk_profile",
-    });
-    await vi.waitFor(() =>
-      expect(client.messages).toContainEqual({
-        type: "error",
-        message: "OpenCandle is reconnecting to this session.",
-      }),
-    );
-    expect(deleteStoredPreferenceMock).not.toHaveBeenCalled();
-
-    client.messageHandlers[0]?.({
-      type: "tool_defaults.delete",
-      toolName: "get_stock_history",
-      paramPath: "range",
-    });
-    await vi.waitFor(() =>
-      expect(client.messages.filter((m) => m.type === "error").length).toBe(2),
-    );
-    expect(deleteStoredToolDefaultMock).not.toHaveBeenCalled();
-  });
-
+describe("provider prompt WS commands", () => {
   it('asks for a provider key again after "Never ask" is taken back', async () => {
     const client = connect();
 
@@ -170,12 +125,13 @@ describe("preferences WS commands", () => {
   }
 });
 
-describe("preferences HTTP fallback routes", () => {
+describe("preferences HTTP routes", () => {
   const privateApiSessionToken = "preferences-route-token";
   const trustedHeaders = { cookie: privateApiCookieHeader(privateApiSessionToken) };
   let endpoint: string;
   let closeServer: () => Promise<void>;
   let role = "writer";
+  const broadcast = vi.fn();
 
   beforeAll(async () => {
     ({ endpoint, close: closeServer } = await startRouteServer({
@@ -183,6 +139,7 @@ describe("preferences HTTP fallback routes", () => {
         return role;
       },
       privateApiSessionToken,
+      wsHub: fakeWsHub({ broadcast }),
       getSessionManager: () => {
         if (!lockSessionManager) throw new Error("no session is open");
         return lockSessionManager;
@@ -196,6 +153,7 @@ describe("preferences HTTP fallback routes", () => {
 
   beforeEach(() => {
     role = "writer";
+    broadcast.mockClear();
   });
 
   it("requires a trusted browser session", async () => {
@@ -211,7 +169,7 @@ describe("preferences HTTP fallback routes", () => {
     ).toBe(403);
   });
 
-  it("deletes a preference and a tool default over the fallback path", async () => {
+  it("deletes a preference and a tool default and sends the new list to every window", async () => {
     const preference = await fetch(`${endpoint}/api/preferences/delete`, {
       method: "POST",
       headers: { ...trustedHeaders, "content-type": "application/json" },
@@ -220,6 +178,11 @@ describe("preferences HTTP fallback routes", () => {
     expect(preference.status).toBe(200);
     expect(await preference.json()).toEqual({ ...SNAPSHOT, preferences: [] });
     expect(deleteStoredPreferenceMock).toHaveBeenCalledWith("global", "risk_profile");
+    expect(broadcast).toHaveBeenLastCalledWith({
+      type: "preferences",
+      ...SNAPSHOT,
+      preferences: [],
+    });
 
     const toolDefault = await fetch(`${endpoint}/api/tool-defaults/delete`, {
       method: "POST",
@@ -228,34 +191,37 @@ describe("preferences HTTP fallback routes", () => {
     });
     expect(toolDefault.status).toBe(200);
     expect(await toolDefault.json()).toEqual({ ...SNAPSHOT, toolDefaults: [] });
+    expect(broadcast).toHaveBeenLastCalledWith({
+      type: "preferences",
+      ...SNAPSHOT,
+      toolDefaults: [],
+    });
   });
 
-  it("refuses deletes while the session lock belongs to another live process", async () => {
-    shouldBlockCoordinatorActionMock.mockReturnValue(true);
+  it.each([
+    ["a follower window", "follower", false],
+    ["a writer whose session another live process owns", "writer", true],
+  ])("refuses deletes from %s but still lists", async (_who, serverRole, lockOwnedElsewhere) => {
+    role = serverRole;
+    shouldBlockCoordinatorActionMock.mockReturnValue(lockOwnedElsewhere);
 
-    const response = await fetch(`${endpoint}/api/preferences/delete`, {
-      method: "POST",
-      headers: { ...trustedHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ namespace: "global", key: "risk_profile" }),
-    });
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "syncing" });
+    for (const [path, body] of [
+      ["/api/preferences/delete", { namespace: "global", key: "risk_profile" }],
+      ["/api/tool-defaults/delete", { toolName: "get_stock_history", paramPath: "range" }],
+    ] as const) {
+      const response = await fetch(`${endpoint}${path}`, {
+        method: "POST",
+        headers: { ...trustedHeaders, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "syncing" });
+    }
     expect(deleteStoredPreferenceMock).not.toHaveBeenCalled();
-  });
+    expect(deleteStoredToolDefaultMock).not.toHaveBeenCalled();
 
-  it("refuses deletes from a follower window", async () => {
-    role = "follower";
-
-    const response = await fetch(`${endpoint}/api/preferences/delete`, {
-      method: "POST",
-      headers: { ...trustedHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ namespace: "global", key: "risk_profile" }),
-    });
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "syncing" });
-    expect(deleteStoredPreferenceMock).not.toHaveBeenCalled();
+    const list = await fetch(`${endpoint}/api/preferences`, { headers: trustedHeaders });
+    expect(await list.json()).toEqual(SNAPSHOT);
   });
 
   const reenableFred = () =>

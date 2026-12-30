@@ -1510,9 +1510,9 @@ function refusedSavedStateChange(res: ServerResponse, options: GuiHttpRouteOptio
 }
 
 /**
- * Socket-unavailable fallback for the preference deletes. It mirrors the WS
- * commands: writer-only, and it answers with the refreshed list rather than a
- * bootstrap payload, so the caller renders the result of its own mutation.
+ * Preference deletes: writer-only. It answers with the refreshed list rather
+ * than a bootstrap payload, so the caller renders the result of its own
+ * mutation, and broadcasts it because another open window may show the list.
  */
 async function handleTrustedPreferencesMutation(
   req: IncomingMessage,

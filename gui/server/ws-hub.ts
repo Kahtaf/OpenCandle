@@ -15,11 +15,6 @@ import { sessionEntriesToChatEvents } from "./chat-event-adapter.js";
 import type { ToolInvokeController } from "./invoke-tool.js";
 import { getSavedMarketStateSymbols } from "./market-state-api.js";
 import type { ModelSetupController, ModelSetupTarget } from "./model-setup.js";
-import {
-  deleteStoredPreference,
-  deleteStoredToolDefault,
-  getPreferencesSnapshot,
-} from "./preferences-api.js";
 import { projectDashboard } from "./projector.js";
 import type { SessionActionsController } from "./session-actions.js";
 import { listDisplaySessions } from "./session-list.js";
@@ -226,30 +221,6 @@ export function createWsHub({
           }
           const status = await probeProviderStatus(providerId, { mode, force: true });
           client.send({ type: "provider.status", providerId, status });
-          break;
-        }
-        case "preferences.list":
-          // A read: every window may list what the agent has saved, including a
-          // follower that cannot change it.
-          client.send({ type: "preferences", ...getPreferencesSnapshot() });
-          break;
-        case "preferences.delete": {
-          assertSavedStateWritable();
-          const snapshot = deleteStoredPreference(
-            String(data.namespace ?? ""),
-            String(data.key ?? ""),
-          );
-          // Broadcast, not reply: another open window is showing the same list.
-          broadcast({ type: "preferences", ...snapshot });
-          break;
-        }
-        case "tool_defaults.delete": {
-          assertSavedStateWritable();
-          const snapshot = deleteStoredToolDefault(
-            String(data.toolName ?? ""),
-            String(data.paramPath ?? ""),
-          );
-          broadcast({ type: "preferences", ...snapshot });
           break;
         }
         case "session.rename":
