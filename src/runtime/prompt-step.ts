@@ -8,6 +8,7 @@ import {
   extractAssetIdentity,
   extractAssetMix,
   extractDcfCurrencyRefusal,
+  extractInstrumentType,
   extractOptionChainSummary,
   extractRiskStats,
   serializeToolValue,
@@ -22,6 +23,14 @@ import type { StepOutput, WorkflowStep } from "./workflow-types.js";
 export interface PromptStep extends Omit<WorkflowStep, "status"> {
   prompt: string;
   outputValidation?: PromptOutputValidation;
+  /**
+   * A gap in the evidence gathered before this step, as a user-facing
+   * disclosure. This step and later ones are told about it and the run ends
+   * with the notice, unless the step's own tool calls close the gap. The
+   * evidence covers the session's earlier turns too, because steps reuse data
+   * already fetched there.
+   */
+  priorEvidenceGap?(evidence: readonly EvidenceRecord[]): string | undefined;
 }
 
 /**
@@ -162,6 +171,7 @@ export function promptStep(
     requiredInputs?: string[];
     expectedOutputs?: string[];
     outputValidation?: PromptOutputValidation;
+    priorEvidenceGap?: PromptStep["priorEvidenceGap"];
   } = {},
 ): PromptStep {
   return {
@@ -172,6 +182,7 @@ export function promptStep(
     requiredInputs: options.requiredInputs ?? [],
     expectedOutputs: options.expectedOutputs ?? [],
     ...(options.outputValidation ? { outputValidation: options.outputValidation } : {}),
+    ...(options.priorEvidenceGap ? { priorEvidenceGap: options.priorEvidenceGap } : {}),
   };
 }
 
@@ -271,6 +282,7 @@ export function toolEvidenceRecord(input: {
   const quoteStatus = extractQuoteStatusSummary(result);
   const asset = extractAssetIdentity(result);
   const assetMix = extractAssetMix(result);
+  const instrumentType = extractInstrumentType(result);
   const riskStats = extractRiskStats(result);
   const optionChain = tool === "get_option_chain" ? extractOptionChainSummary(result) : undefined;
   const dcfCurrencyRefusal = tool === "compute_dcf" ? extractDcfCurrencyRefusal(result) : undefined;
@@ -285,6 +297,7 @@ export function toolEvidenceRecord(input: {
       ...(quoteStatus ? { quoteStatus } : {}),
       ...(asset ? { asset } : {}),
       ...(assetMix ? { assetMix } : {}),
+      ...(instrumentType ? { instrumentType } : {}),
       ...(riskStats ? { riskStats } : {}),
       ...(optionChain ? { optionChain } : {}),
       ...(dcfCurrencyRefusal !== undefined ? { dcfCurrencyRefusal } : {}),
@@ -330,7 +343,14 @@ export function extractAssistantText(entries: SessionEntry[]): string {
  * (dropping the prompt field) for passing to WorkflowRunner.
  */
 export function toStepDefinitions(steps: PromptStep[]): Omit<WorkflowStep, "status">[] {
-  return steps.map(({ prompt: _prompt, outputValidation: _outputValidation, ...step }) => step);
+  return steps.map(
+    ({
+      prompt: _prompt,
+      outputValidation: _outputValidation,
+      priorEvidenceGap: _priorEvidenceGap,
+      ...step
+    }) => step,
+  );
 }
 
 function extractFreshness(value: unknown): FreshnessStamp | undefined {

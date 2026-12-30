@@ -56,6 +56,13 @@ describe("captureToolEvidence", () => {
     expect(classifyToolOutcome({ content: [], details: [] }, false)).toBe("unavailable");
     expect(classifyToolOutcome({ content: [], details: {} }, false)).toBe("unavailable");
     expect(classifyToolOutcome({ content: [], details: { price: 178.72 } }, true)).toBe("error");
+    // A tool that stopped for a missing or rejected key fetched nothing.
+    expect(
+      classifyToolOutcome(
+        { content: [], details: { credentialRequired: { provider: "fred", reason: "missing" } } },
+        false,
+      ),
+    ).toBe("unavailable");
   });
 
   it("requires a price comparison to carry actual aligned series", () => {

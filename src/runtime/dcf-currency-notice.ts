@@ -3,7 +3,7 @@ import { asRecord } from "../infra/untyped-values.js";
 import type { EvidenceRecord } from "./evidence.js";
 import { captureToolEvidence } from "./prompt-step.js";
 import { latestUserMessageIndex } from "./session-entries.js";
-import type { DcfCurrencyRefusal } from "./tool-evidence-utils.js";
+import { type DcfCurrencyRefusal, toolSymbolArg } from "./tool-evidence-utils.js";
 
 /** Custom message type of the DCF currency notice (also its visible label). */
 export const DCF_CURRENCY_NOTICE_TYPE = "DCF currency notice";
@@ -31,7 +31,7 @@ export function latestDcfOutcomes(
     const value = asRecord(record.value);
     if (value.tool !== "compute_dcf" || !("dcfCurrencyRefusal" in value)) continue;
     const refusal = value.dcfCurrencyRefusal as DcfCurrencyRefusal | null;
-    const symbol = (refusal?.symbol ?? symbolArg(value.args))?.toUpperCase();
+    const symbol = (refusal?.symbol ?? toolSymbolArg(value.args))?.toUpperCase();
     if (!symbol) continue;
     latest.set(symbol, refusal);
   }
@@ -61,15 +61,4 @@ export function dcfCurrencyNoticeForTurn(entries: readonly SessionEntry[]): stri
 
 function isDcfCurrencyNotice(entry: SessionEntry): boolean {
   return entry.type === "custom_message" && entry.customType === DCF_CURRENCY_NOTICE_TYPE;
-}
-
-/** compute_dcf evidence args are a truncated JSON string; recover the symbol when it parses. */
-function symbolArg(args: unknown): string | undefined {
-  if (typeof args !== "string") return undefined;
-  try {
-    const symbol = asRecord(JSON.parse(args)).symbol;
-    return typeof symbol === "string" ? symbol : undefined;
-  } catch {
-    return undefined;
-  }
 }

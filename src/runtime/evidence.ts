@@ -51,6 +51,8 @@ export function classifyToolOutcome(
   }
   // A missing `details` envelope carries no inspected evidence; only non-empty
   // structured details are usable.
+  // A tool that stopped for a missing or rejected key reports only that.
+  if (isPlainObject(result.details) && "credentialRequired" in result.details) return "unavailable";
   return hasUsableDetails(result.details) ? "ok" : "unavailable";
 }
 
