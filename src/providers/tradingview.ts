@@ -8,19 +8,7 @@ const DATA_CAVEAT =
 const BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-const QUOTE_COLUMNS = [
-  "name",
-  "close",
-  "change",
-  "change_abs",
-  "volume",
-  "exchange",
-  "market",
-  "description",
-  "type",
-  "typespecs",
-  "currency",
-] as const;
+const QUOTE_COLUMNS = ["name", "close", "exchange", "market", "type", "currency"] as const;
 
 export const DEFAULT_COLUMNS = [
   "name",
@@ -91,15 +79,7 @@ export interface TradingViewQuote {
   tvSymbol: string;
   symbol: string;
   price: number;
-  /** The scanner omits these for some listings; null is unknown, not flat. */
-  change: number | null;
-  changePercent: number | null;
-  volume: number | null;
-  exchange?: string;
   market?: string;
-  name?: string;
-  type?: string;
-  typespecs?: unknown;
   /** The scanner's price unit as reported, e.g. USD or GBX (pence). */
   currency?: string;
   sourceProvider: "tradingview";
@@ -302,14 +282,7 @@ function rowToQuote(requestedSymbol: string, row: DecodedRow): TradingViewQuote 
     tvSymbol: row.tvSymbol,
     symbol: row.symbol,
     price,
-    change: numberValue(row.values.change_abs) ?? null,
-    changePercent: numberValue(row.values.change) ?? null,
-    volume: numberValue(row.values.volume) ?? null,
-    exchange: stringValue(row.values.exchange),
     market: stringValue(row.values.market),
-    name: stringValue(row.values.description),
-    type: stringValue(row.values.type),
-    typespecs: row.values.typespecs ?? undefined,
     currency: stringValue(row.values.currency),
     sourceProvider: "tradingview",
     dataCaveat: DATA_CAVEAT,
