@@ -1,8 +1,6 @@
-import { mkdtempSync, readdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("writer lock fd lifecycle", () => {
   afterEach(() => {
@@ -16,24 +14,20 @@ describe("writer lock fd lifecycle", () => {
     vi.doMock("node:fs", () => ({ ...actualFs, closeSync }));
 
     const { acquireWriterLock } = await import("../../../gui/server/writer-lock.js");
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-fd-"));
+    const dir = tempDir("opencandle-lock-fd-");
 
-    try {
-      const acquired = await acquireWriterLock(dir, "gui", {
-        pid: process.pid,
-        staleGraceMs: 1000,
-      });
+    const acquired = await acquireWriterLock(dir, "gui", {
+      pid: process.pid,
+      staleGraceMs: 1000,
+    });
 
-      expect(acquired.role).toBe("writer");
-      expect(closeSync).toHaveBeenCalledTimes(1);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    expect(acquired.role).toBe("writer");
+    expect(closeSync).toHaveBeenCalledTimes(1);
   });
 
   it("still recovers a stale lock after another recovery died halfway", async () => {
     const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-claim-"));
+    const dir = tempDir("opencandle-lock-claim-");
     let abandonedClaim: { path: string; content: string } | undefined;
     vi.doMock("node:fs", () => ({
       ...actualFs,
@@ -44,32 +38,28 @@ describe("writer lock fd lifecycle", () => {
       },
     }));
 
-    try {
-      const { acquireWriterLock, readWriterLock } = await import(
-        "../../../gui/server/writer-lock.js"
-      );
-      const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 3 };
-      await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
-      await expect(
-        acquireWriterLock(dir, "gui", { ...options, pid: 2, ownerId: "half-recovered" }),
-      ).rejects.toThrow("process killed");
-      expect(readWriterLock(dir)?.ownerId).toBe("crashed");
-      // A killed process cleans nothing up.
-      actualFs.writeFileSync(abandonedClaim!.path, abandonedClaim!.content);
+    const { acquireWriterLock, readWriterLock } = await import(
+      "../../../gui/server/writer-lock.js"
+    );
+    const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 3 };
+    await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
+    await expect(
+      acquireWriterLock(dir, "gui", { ...options, pid: 2, ownerId: "half-recovered" }),
+    ).rejects.toThrow("process killed");
+    expect(readWriterLock(dir)?.ownerId).toBe("crashed");
+    // A killed process cleans nothing up.
+    actualFs.writeFileSync(abandonedClaim!.path, abandonedClaim!.content);
 
-      const third = await acquireWriterLock(dir, "tui", { ...options, pid: 3, ownerId: "third" });
+    const third = await acquireWriterLock(dir, "tui", { ...options, pid: 3, ownerId: "third" });
 
-      expect(third.role).toBe("writer");
-      expect(readWriterLock(dir)?.ownerId).toBe("third");
-      expect(actualFs.readdirSync(dir)).toEqual(["writer.lock"]);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    expect(third.role).toBe("writer");
+    expect(readWriterLock(dir)?.ownerId).toBe("third");
+    expect(actualFs.readdirSync(dir)).toEqual(["writer.lock"]);
   });
 
   it("still recovers a stale lock after another process died while writing its claim", async () => {
     const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-half-claim-"));
+    const dir = tempDir("opencandle-lock-half-claim-");
     let killed = false;
     vi.doMock("node:fs", () => ({
       ...actualFs,
@@ -83,31 +73,27 @@ describe("writer lock fd lifecycle", () => {
       },
     }));
 
-    try {
-      const { acquireWriterLock, readWriterLock } = await import(
-        "../../../gui/server/writer-lock.js"
-      );
-      const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 3 };
-      await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
-      killed = true;
-      await expect(
-        acquireWriterLock(dir, "gui", { ...options, pid: 2, ownerId: "killed" }),
-      ).rejects.toThrow("process killed");
-      expect(readWriterLock(dir)?.ownerId).toBe("crashed");
-      killed = false;
+    const { acquireWriterLock, readWriterLock } = await import(
+      "../../../gui/server/writer-lock.js"
+    );
+    const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 3 };
+    await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
+    killed = true;
+    await expect(
+      acquireWriterLock(dir, "gui", { ...options, pid: 2, ownerId: "killed" }),
+    ).rejects.toThrow("process killed");
+    expect(readWriterLock(dir)?.ownerId).toBe("crashed");
+    killed = false;
 
-      const third = await acquireWriterLock(dir, "tui", { ...options, pid: 3, ownerId: "third" });
+    const third = await acquireWriterLock(dir, "tui", { ...options, pid: 3, ownerId: "third" });
 
-      expect(third.role).toBe("writer");
-      expect(readWriterLock(dir)?.ownerId).toBe("third");
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    expect(third.role).toBe("writer");
+    expect(readWriterLock(dir)?.ownerId).toBe("third");
   });
 
   it("recovers a stale lock on a file system without hard links", async () => {
     const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-nolink-"));
+    const dir = tempDir("opencandle-lock-nolink-");
     vi.doMock("node:fs", () => ({
       ...actualFs,
       linkSync: () => {
@@ -115,23 +101,19 @@ describe("writer lock fd lifecycle", () => {
       },
     }));
 
-    try {
-      const { acquireWriterLock } = await import("../../../gui/server/writer-lock.js");
-      const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 2 };
-      await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
+    const { acquireWriterLock } = await import("../../../gui/server/writer-lock.js");
+    const options = { staleGraceMs: 1, isPidAlive: (pid: number) => pid === 2 };
+    await acquireWriterLock(dir, "gui", { ...options, pid: 1, ownerId: "crashed" });
 
-      const next = await acquireWriterLock(dir, "tui", { ...options, pid: 2, ownerId: "next" });
+    const next = await acquireWriterLock(dir, "tui", { ...options, pid: 2, ownerId: "next" });
 
-      expect(next.role).toBe("writer");
-      expect(readdirSync(dir)).toEqual(["writer.lock"]);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    expect(next.role).toBe("writer");
+    expect(readdirSync(dir)).toEqual(["writer.lock"]);
   });
 
   it("says why a new lock cannot be written", async () => {
     const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-full-"));
+    const dir = tempDir("opencandle-lock-full-");
     vi.doMock("node:fs", () => ({
       ...actualFs,
       writeFileSync: () => {
@@ -141,16 +123,12 @@ describe("writer lock fd lifecycle", () => {
       },
     }));
 
-    try {
-      const { acquireWriterLock } = await import("../../../gui/server/writer-lock.js");
+    const { acquireWriterLock } = await import("../../../gui/server/writer-lock.js");
 
-      await expect(acquireWriterLock(dir, "tui", { staleGraceMs: 1 })).rejects.toThrow(
-        /cannot write the session lock .*writer\.lock: ENOSPC: no space left on device/,
-      );
-      expect(readdirSync(dir)).toEqual([]);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    await expect(acquireWriterLock(dir, "tui", { staleGraceMs: 1 })).rejects.toThrow(
+      /cannot write the session lock .*writer\.lock: ENOSPC: no space left on device/,
+    );
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it("keeps the held lock when a refresh fails on a full disk", async () => {
@@ -166,16 +144,12 @@ describe("writer lock fd lifecycle", () => {
     const { acquireWriterLock, readWriterLock, refreshWriterLock } = await import(
       "../../../gui/server/writer-lock.js"
     );
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-lock-full-"));
+    const dir = tempDir("opencandle-lock-full-");
 
-    try {
-      const { lock } = await acquireWriterLock(dir, "gui");
+    const { lock } = await acquireWriterLock(dir, "gui");
 
-      expect(() => refreshWriterLock(dir)).toThrow("ENOSPC");
-      expect(readWriterLock(dir)).toEqual(lock);
-      expect(readdirSync(dir)).toEqual(["writer.lock"]);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    expect(() => refreshWriterLock(dir)).toThrow("ENOSPC");
+    expect(readWriterLock(dir)).toEqual(lock);
+    expect(readdirSync(dir)).toEqual(["writer.lock"]);
   });
 });

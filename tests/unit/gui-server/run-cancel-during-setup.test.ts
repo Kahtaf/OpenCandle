@@ -14,8 +14,6 @@
  * writer-lock module boundary, which holds setup open until the Stop lands.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -24,14 +22,9 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
 import { createGuiRunRegistry } from "../../../gui/server/run-cancellation.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+import { fakeAgentSession, runClient, startRouteServer } from "../../support/gui-server.js";
 
 const lockGate = vi.hoisted(() => ({
   entered: undefined as undefined | (() => void),
@@ -57,30 +50,20 @@ const trustedHeaders = { cookie: privateApiCookieHeader(privateApiSessionToken) 
 const sessionId = "session-cancel-during-setup";
 
 describe("chat-run Stop during setup", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
+  const { postRun, postCancel } = runClient(() => endpoint, trustedHeaders);
   let tempRoot: string;
   let sessionDir: string;
   let sessionFile: string;
   let entries: SessionEntry[];
   let agentSession: AgentSession;
   let promptCalls: string[];
-  let previousHome: string | undefined;
   // A real Pi session manager for a brand-new chat (no file on disk yet).
   let realManager: SessionManager | null = null;
 
   const runRegistry = createGuiRunRegistry();
   const handlerRejections: unknown[] = [];
-
-  const model = { provider: "test-provider", id: "test-model" };
-  const modelRuntime = {
-    refresh: () => undefined,
-    getError: () => undefined,
-    getModels: () => [model],
-    getAvailableSnapshot: () => [model],
-    getModel: () => undefined,
-    hasConfiguredAuth: () => true,
-  };
 
   function currentSessionManager(): SessionManager {
     return {
@@ -105,57 +88,26 @@ describe("chat-run Stop during setup", () => {
   }
 
   beforeAll(async () => {
-    previousHome = process.env.OPENCANDLE_HOME;
     tempRoot = mkdtempSync(join(tmpdir(), "oc-run-cancel-setup-"));
-    process.env.OPENCANDLE_HOME = join(tempRoot, "home");
+    vi.stubEnv("OPENCANDLE_HOME", join(tempRoot, "home"));
 
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
-      // Follower role forces the writer-lock await even for the current
-      // session, which is the setup window this test holds open.
-      role: "follower",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
-      privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: () => agentSession,
-      getSessionManager: () => realManager ?? currentSessionManager(),
-      createSessionForManager: async () => ({ session: agentSession }),
-      wsHub: fakeWsHub(),
-      modelSetupController: fakeModelSetupController(),
-      sessionActionsController: fakeSessionActionsController(),
-      toolInvokeController: fakeToolInvokeController(),
-      quoteSnapshotStore: fakeQuoteSnapshotStore(),
-      indicesSnapshotStore: fakeIndicesStore(),
-      runRegistry,
-    });
-    server = createServer((req, res) => {
-      void handler(req, res).catch((error: unknown) => {
-        handlerRejections.push(error);
-        res.end();
-      });
-    });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ endpoint, close: closeServer } = await startRouteServer(
+      {
+        // Follower role forces the writer-lock await even for the current
+        // session, which is the setup window this test holds open.
+        role: "follower",
+        privateApiSessionToken,
+        getSession: () => agentSession,
+        getSessionManager: () => realManager ?? currentSessionManager(),
+        createSessionForManager: async () => ({ session: agentSession }),
+        runRegistry,
+      },
+      handlerRejections,
+    ));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-    if (previousHome === undefined) delete process.env.OPENCANDLE_HOME;
-    else process.env.OPENCANDLE_HOME = previousHome;
+    await closeServer();
     rmSync(tempRoot, { recursive: true, force: true });
   });
 
@@ -168,30 +120,19 @@ describe("chat-run Stop during setup", () => {
     lockGate.entered = undefined;
     lockGate.release = undefined;
     realManager = null;
-    agentSession = {
-      modelRuntime,
-      model,
-      sessionManager: currentSessionManager(),
-      isStreaming: false,
-      pendingMessageCount: 0,
-      subscribe: () => () => {},
-      dispose: () => {},
-      clearQueue: () => {},
-      abort: async () => {},
-      prompt: async (text: string) => {
-        promptCalls.push(text);
-        entries.push({
-          id: `entry-${entries.length}`,
-          type: "message",
-          message: {
-            role: "assistant",
-            content: [{ type: "text", text: "analysis ran" }],
-            stopReason: "stop",
-          },
-          timestamp: Date.now(),
-        } as unknown as SessionEntry);
-      },
-    } as unknown as AgentSession;
+    agentSession = fakeAgentSession(currentSessionManager(), async (text) => {
+      promptCalls.push(text);
+      entries.push({
+        id: `entry-${entries.length}`,
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "analysis ran" }],
+          stopReason: "stop",
+        },
+        timestamp: Date.now(),
+      } as unknown as SessionEntry);
+    });
   });
 
   it.each([
@@ -199,22 +140,17 @@ describe("chat-run Stop during setup", () => {
     ["a chat prompt", "hello"],
   ])("never starts %s when Stop lands before setup resolves", async (_label, prompt) => {
     const actionId = `chat-setup-${prompt.startsWith("/") ? "slash" : "chat"}`;
-    const entered = createDeferred<void>();
-    const release = createDeferred<void>();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
     lockGate.entered = () => entered.resolve();
     lockGate.release = release.promise;
 
-    const runPromise = fetch(`${endpoint}/api/sessions/${sessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId, prompt, sessionId }),
-    });
+    const runPromise = postRun(sessionId, { actionId, prompt, sessionId });
     await entered.promise;
 
-    const stop = await fetch(`${endpoint}/api/sessions/${sessionId}/run-cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
+    const stop = await postCancel(sessionId, {
+      actionId: `stop-${actionId}`,
+      targetActionId: actionId,
     });
     await expect(stop.json()).resolves.toEqual({ ok: true, cancelled: true, duplicate: false });
 
@@ -242,21 +178,16 @@ describe("chat-run Stop during setup", () => {
     expect(sessionFilePath && existsSync(sessionFilePath)).toBe(false);
     const prompt = "What is MSFT trading at before I change my mind?";
     const actionId = "chat-setup-new-session";
-    const entered = createDeferred<void>();
-    const release = createDeferred<void>();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
     lockGate.entered = () => entered.resolve();
     lockGate.release = release.promise;
 
-    const runPromise = fetch(`${endpoint}/api/sessions/${newSessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId, prompt, sessionId: newSessionId }),
-    });
+    const runPromise = postRun(newSessionId, { actionId, prompt, sessionId: newSessionId });
     await entered.promise;
-    const stop = await fetch(`${endpoint}/api/sessions/${newSessionId}/run-cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
+    const stop = await postCancel(newSessionId, {
+      actionId: `stop-${actionId}`,
+      targetActionId: actionId,
     });
     await expect(stop.json()).resolves.toEqual({ ok: true, cancelled: true, duplicate: false });
     release.resolve();
@@ -297,22 +228,14 @@ describe("chat-run Stop during setup", () => {
       realManager = SessionManager.create(process.cwd(), sessionDir);
       const newSessionId = realManager.getSessionId();
       const actionId = `chat-setup-title-${prompt.length}`;
-      const entered = createDeferred<void>();
-      const release = createDeferred<void>();
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
       lockGate.entered = () => entered.resolve();
       lockGate.release = release.promise;
 
-      const runPromise = fetch(`${endpoint}/api/sessions/${newSessionId}/runs`, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...trustedHeaders },
-        body: JSON.stringify({ actionId, prompt, sessionId: newSessionId }),
-      });
+      const runPromise = postRun(newSessionId, { actionId, prompt, sessionId: newSessionId });
       await entered.promise;
-      await fetch(`${endpoint}/api/sessions/${newSessionId}/run-cancel`, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...trustedHeaders },
-        body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
-      });
+      await postCancel(newSessionId, { actionId: `stop-${actionId}`, targetActionId: actionId });
       release.resolve();
       await (await runPromise).text();
 
@@ -331,10 +254,9 @@ describe("chat-run Stop during setup", () => {
       throw new Error("model unavailable");
     };
 
-    const response = await fetch(`${endpoint}/api/sessions/${manager.getSessionId()}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: "chat-slash-marker", prompt: "/analyze AAPL" }),
+    const response = await postRun(manager.getSessionId(), {
+      actionId: "chat-slash-marker",
+      prompt: "/analyze AAPL",
     });
     await expect(response.text()).resolves.toContain("run.failed");
 
@@ -350,18 +272,13 @@ describe("chat-run Stop during setup", () => {
     const actionId = "chat-stop-overtook-run";
     // Deterministic worst case: the Stop is fully handled before the run
     // request is even sent, so the run is not registered yet.
-    const stop = await fetch(`${endpoint}/api/sessions/${sessionId}/run-cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
+    const stop = await postCancel(sessionId, {
+      actionId: `stop-${actionId}`,
+      targetActionId: actionId,
     });
     expect(stop.status).toBe(200);
 
-    const response = await fetch(`${endpoint}/api/sessions/${sessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId, prompt: "hello", sessionId }),
-    });
+    const response = await postRun(sessionId, { actionId, prompt: "hello", sessionId });
     expect(response.status).toBe(200);
     const body = await response.text();
 
@@ -371,80 +288,4 @@ describe("chat-run Stop during setup", () => {
     expect(handlerRejections).toHaveLength(0);
     await vi.waitFor(() => expect(runRegistry.has(sessionId)).toBe(false));
   });
-
-  function fakeWsHub(): WsHub {
-    return {
-      handleUpgrade: vi.fn(),
-      closeClients: vi.fn(),
-      sendBoot: vi.fn(),
-      buildBootstrapPayload: async () => ({}),
-      broadcast: vi.fn(),
-      broadcastModelSetup: vi.fn(),
-      broadcastState: vi.fn(),
-      broadcastSessionSnapshot: vi.fn(),
-      broadcastSessions: vi.fn(),
-      buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-      currentChatEvents: () => [],
-      subscribeToSessionEvents: () => () => {},
-    } as unknown as WsHub;
-  }
-
-  function fakeModelSetupController(): ModelSetupController {
-    return {
-      buildCurrentModelSetupState: () => ({
-        requirement: "ready",
-        providers: [],
-        availableModels: [],
-      }),
-      handleSaveModelApiKey: async () => {},
-      handleSaveProviderApiKey: async () => {},
-      handleSelectModel: async () => {},
-    };
-  }
-
-  function fakeSessionActionsController(): SessionActionsController {
-    return {
-      handleAskUserAnswer: async () => {},
-      handleAskUserCancel: async () => {},
-      handleNewSession: async () => {},
-      handleRenameSession: async () => {},
-      handleDeleteSession: async () => {},
-    };
-  }
-
-  function fakeToolInvokeController(): ToolInvokeController {
-    return {
-      handleToolInvoke: async () => {
-        throw new Error("not used by run-admission lock failure tests");
-      },
-      handleToolInvokeMessage: async () => {},
-    };
-  }
-
-  function fakeQuoteSnapshotStore(): QuoteSnapshotStore {
-    return {
-      get: async () => ({ updatedAt: new Date().toISOString(), quotes: [] }),
-      invalidate: vi.fn(),
-    } as unknown as QuoteSnapshotStore;
-  }
-
-  function fakeIndicesStore() {
-    return {
-      get: async () => ({ updatedAt: new Date().toISOString(), indices: [] }),
-      invalidate: vi.fn(),
-    } as never;
-  }
 });
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T | PromiseLike<T>) => void;
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}

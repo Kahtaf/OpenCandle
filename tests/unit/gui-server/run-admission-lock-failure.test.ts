@@ -20,22 +20,15 @@
  * issued while the recovered run is genuinely active.
  */
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSession, SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import { createLocalSessionCoordinator } from "../../../gui/server/local-session-coordinator.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
 import { createGuiRunRegistry } from "../../../gui/server/run-cancellation.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
 import { readWriterLock } from "../../../gui/server/writer-lock.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+import { fakeAgentSession, runClient, startRouteServer } from "../../support/gui-server.js";
 
 const lockFault = vi.hoisted(() => ({
   failNextAcquire: false,
@@ -68,32 +61,22 @@ const actionId = "chat-lock-fault";
 const recoveredActionId = "chat-lock-recovered";
 
 describe("chat-run writer-lock failure releases run ownership", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
+  const { postRun, postCancel } = runClient(() => endpoint, trustedHeaders);
   let tempRoot: string;
   let sessionDir: string;
   let sessionFile: string;
   let entries: SessionEntry[];
   let agentSession: AgentSession;
-  let previousHome: string | undefined;
 
   const runRegistry = createGuiRunRegistry();
   const handlerRejections: unknown[] = [];
   let sessionName: string | undefined = "Lock fault session";
   let nameWriteFailure: Error | null = null;
   let gateArmed = false;
-  let promptGate!: Deferred<void>;
-  let promptEngaged!: Deferred<void>;
-
-  const model = { provider: "test-provider", id: "test-model" };
-  const modelRuntime = {
-    refresh: () => undefined,
-    getError: () => undefined,
-    getModels: () => [model],
-    getAvailableSnapshot: () => [model],
-    getModel: () => undefined,
-    hasConfiguredAuth: () => true,
-  };
+  let promptGate!: PromiseWithResolvers<void>;
+  let promptEngaged!: PromiseWithResolvers<void>;
 
   function currentSessionManager(): SessionManager {
     return {
@@ -135,69 +118,28 @@ describe("chat-run writer-lock failure releases run ownership", () => {
   }
 
   beforeAll(async () => {
-    previousHome = process.env.OPENCANDLE_HOME;
     tempRoot = mkdtempSync(join(tmpdir(), "oc-run-admission-lock-"));
-    process.env.OPENCANDLE_HOME = join(tempRoot, "home");
+    vi.stubEnv("OPENCANDLE_HOME", join(tempRoot, "home"));
 
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
-      // Follower role forces the writer-lock acquisition branch even for the
-      // current session, which is the exact setup boundary under test.
-      role: "follower",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
-      privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: () => agentSession,
-      getSessionManager: currentSessionManager,
-      createSessionForManager: async () => ({ session: agentSession }),
-      wsHub: fakeWsHub(),
-      modelSetupController: fakeModelSetupController(),
-      sessionActionsController: fakeSessionActionsController(),
-      toolInvokeController: fakeToolInvokeController(),
-      quoteSnapshotStore: fakeQuoteSnapshotStore(),
-      indicesSnapshotStore: fakeIndicesStore(),
-      runRegistry,
-      // server.ts always passes one, so a failed admission must not be deduped by it.
-      localSessionCoordinator: createLocalSessionCoordinator(),
-    });
-    server = createServer((req, res) => {
-      void handler(req, res).catch((error: unknown) => {
-        // Production server.ts relies on the handler catching its own errors;
-        // this only keeps the test process alive long enough to observe the
-        // unhandled rejection on the pre-fix code.
-        handlerRejections.push(error);
-        if (!res.headersSent) {
-          res.writeHead(500, { "content-type": "application/json" });
-          res.end(
-            JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
-          );
-          return;
-        }
-        res.end();
-      });
-    });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ endpoint, close: closeServer } = await startRouteServer(
+      {
+        // Follower role forces the writer-lock acquisition branch even for the
+        // current session, which is the exact setup boundary under test.
+        role: "follower",
+        privateApiSessionToken,
+        getSession: () => agentSession,
+        getSessionManager: currentSessionManager,
+        createSessionForManager: async () => ({ session: agentSession }),
+        runRegistry,
+        // server.ts always passes one, so a failed admission must not be deduped by it.
+        localSessionCoordinator: createLocalSessionCoordinator(),
+      },
+      handlerRejections,
+    ));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-    if (previousHome === undefined) delete process.env.OPENCANDLE_HOME;
-    else process.env.OPENCANDLE_HOME = previousHome;
+    await closeServer();
     rmSync(tempRoot, { recursive: true, force: true });
   });
 
@@ -211,62 +153,36 @@ describe("chat-run writer-lock failure releases run ownership", () => {
     sessionName = "Lock fault session";
     nameWriteFailure = null;
     gateArmed = false;
-    agentSession = {
-      modelRuntime,
-      model,
-      sessionManager: currentSessionManager(),
-      isStreaming: false,
-      pendingMessageCount: 0,
-      subscribe: () => () => {},
-      dispose: () => {},
-      abort: async () => {},
-      prompt: async () => {
-        if (gateArmed) {
-          gateArmed = false;
-          promptEngaged.resolve();
-          await promptGate.promise;
-        }
-        entries.push({
-          id: `entry-${entries.length}`,
-          type: "message",
-          message: { role: "user", content: "hello" },
-          timestamp: Date.now(),
-        } as unknown as SessionEntry);
-        entries.push({
-          id: `entry-${entries.length}`,
-          type: "message",
-          message: {
-            role: "assistant",
-            content: [{ type: "text", text: "ok" }],
-            stopReason: "stop",
-          },
-          timestamp: Date.now(),
-        } as unknown as SessionEntry);
-      },
-    } as unknown as AgentSession;
+    agentSession = fakeAgentSession(currentSessionManager(), async () => {
+      if (gateArmed) {
+        gateArmed = false;
+        promptEngaged.resolve();
+        await promptGate.promise;
+      }
+      entries.push({
+        id: `entry-${entries.length}`,
+        type: "message",
+        message: { role: "user", content: "hello" },
+        timestamp: Date.now(),
+      } as unknown as SessionEntry);
+      entries.push({
+        id: `entry-${entries.length}`,
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "ok" }],
+          stopReason: "stop",
+        },
+        timestamp: Date.now(),
+      } as unknown as SessionEntry);
+    });
   });
-
-  function postRun(body: Record<string, unknown>, routeSessionId = sessionId) {
-    return fetch(`${endpoint}/api/sessions/${routeSessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify(body),
-    });
-  }
-
-  function postCancel(body: Record<string, unknown>) {
-    return fetch(`${endpoint}/api/sessions/${sessionId}/run-cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify(body),
-    });
-  }
 
   it("returns 500 and releases ownership so the next run on the same session is admitted", async () => {
     // Stage 1: writer-lock storage throws during setup, after the run handle
     // was registered. The handler must fail closed with 500 and no rejection.
     lockFault.failNextAcquire = true;
-    const failed = await postRun({ actionId, prompt: "hello", sessionId });
+    const failed = await postRun(sessionId, { actionId, prompt: "hello", sessionId });
     expect(failed.status).toBe(500);
     await expect(failed.json()).resolves.toMatchObject({
       error: expect.stringContaining("EIO"),
@@ -277,7 +193,10 @@ describe("chat-run writer-lock failure releases run ownership", () => {
     // run, so a Stop for that action id is an idle no-op, not a "cancellation".
     expect(runRegistry.has(sessionId)).toBe(false);
     expect(handlerRejections).toHaveLength(0);
-    const staleAfterFailure = await postCancel({ actionId: "stop-1", targetActionId: actionId });
+    const staleAfterFailure = await postCancel(sessionId, {
+      actionId: "stop-1",
+      targetActionId: actionId,
+    });
     expect(staleAfterFailure.status).toBe(200);
     await expect(staleAfterFailure.json()).resolves.toEqual({
       ok: true,
@@ -287,10 +206,10 @@ describe("chat-run writer-lock failure releases run ownership", () => {
 
     // Stage 2: the FS/lock boundary recovers. The same session must be
     // admitted (not 409 session_busy) and complete through the real pipeline.
-    promptGate = createDeferred<void>();
-    promptEngaged = createDeferred<void>();
+    promptGate = Promise.withResolvers<void>();
+    promptEngaged = Promise.withResolvers<void>();
     gateArmed = true;
-    const recoveredPromise = postRun({
+    const recoveredPromise = postRun(sessionId, {
       actionId: recoveredActionId,
       prompt: "hello again",
       sessionId,
@@ -307,7 +226,7 @@ describe("chat-run writer-lock failure releases run ownership", () => {
     // prompt), a stale Stop naming the failed run must stay stale_target and
     // must not retire the recovered run.
     expect(runRegistry.has(sessionId)).toBe(true);
-    const staleStop = await postCancel({ actionId: "stop-2", targetActionId: actionId });
+    const staleStop = await postCancel(sessionId, { actionId: "stop-2", targetActionId: actionId });
     expect(staleStop.status).toBe(200);
     await expect(staleStop.json()).resolves.toEqual({
       ok: true,
@@ -340,10 +259,10 @@ describe("chat-run writer-lock failure releases run ownership", () => {
   ])("admits a retry of the same action id after a %s failure", async (stage, injectFault) => {
     const body = { actionId: `chat-retry-after-${stage}-failure`, prompt: "hello", sessionId };
     injectFault();
-    const failed = await postRun(body);
+    const failed = await postRun(sessionId, body);
     expect(await failed.text()).toContain(stage === "setup" ? "EIO" : "run.failed");
 
-    const retry = await postRun(body);
+    const retry = await postRun(sessionId, body);
 
     expect(retry.status).toBe(200);
     expect(await retry.text()).toContain("run.completed");
@@ -353,7 +272,11 @@ describe("chat-run writer-lock failure releases run ownership", () => {
   it("releases ownership when naming the chat cannot be written to its session file", async () => {
     sessionName = undefined;
     nameWriteFailure = new Error("ENOSPC: no space left on device");
-    const failed = await postRun({ actionId: "chat-name-fault", prompt: "hello", sessionId });
+    const failed = await postRun(sessionId, {
+      actionId: "chat-name-fault",
+      prompt: "hello",
+      sessionId,
+    });
     expect(failed.status).toBe(500);
     await expect(failed.json()).resolves.toMatchObject({
       error: expect.stringContaining("ENOSPC"),
@@ -361,84 +284,12 @@ describe("chat-run writer-lock failure releases run ownership", () => {
     expect(runRegistry.has(sessionId)).toBe(false);
     expect(readWriterLock(sessionFile)).toBeNull();
 
-    const recovered = await postRun({ actionId: "chat-name-ok", prompt: "hello", sessionId });
+    const recovered = await postRun(sessionId, {
+      actionId: "chat-name-ok",
+      prompt: "hello",
+      sessionId,
+    });
     expect(recovered.status).toBe(200);
     expect(await recovered.text()).toContain("run.completed");
   });
-
-  function fakeWsHub(): WsHub {
-    return {
-      handleUpgrade: vi.fn(),
-      closeClients: vi.fn(),
-      sendBoot: vi.fn(),
-      buildBootstrapPayload: async () => ({}),
-      broadcast: vi.fn(),
-      broadcastModelSetup: vi.fn(),
-      broadcastState: vi.fn(),
-      broadcastSessionSnapshot: vi.fn(),
-      broadcastSessions: vi.fn(),
-      buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-      currentChatEvents: () => [],
-      subscribeToSessionEvents: () => () => {},
-    } as unknown as WsHub;
-  }
-
-  function fakeModelSetupController(): ModelSetupController {
-    return {
-      buildCurrentModelSetupState: () => ({
-        requirement: "ready",
-        providers: [],
-        availableModels: [],
-      }),
-      handleSaveModelApiKey: async () => {},
-      handleSaveProviderApiKey: async () => {},
-      handleSelectModel: async () => {},
-    };
-  }
-
-  function fakeSessionActionsController(): SessionActionsController {
-    return {
-      handleAskUserAnswer: async () => {},
-      handleAskUserCancel: async () => {},
-      handleNewSession: async () => {},
-      handleRenameSession: async () => {},
-      handleDeleteSession: async () => {},
-    };
-  }
-
-  function fakeToolInvokeController(): ToolInvokeController {
-    return {
-      handleToolInvoke: async () => {
-        throw new Error("not used by run-admission lock failure tests");
-      },
-      handleToolInvokeMessage: async () => {},
-    };
-  }
-
-  function fakeQuoteSnapshotStore(): QuoteSnapshotStore {
-    return {
-      get: async () => ({ updatedAt: new Date().toISOString(), quotes: [] }),
-      invalidate: vi.fn(),
-    } as unknown as QuoteSnapshotStore;
-  }
-
-  function fakeIndicesStore() {
-    return {
-      get: async () => ({ updatedAt: new Date().toISOString(), indices: [] }),
-      invalidate: vi.fn(),
-    } as never;
-  }
 });
-
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T | PromiseLike<T>) => void;
-}
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}

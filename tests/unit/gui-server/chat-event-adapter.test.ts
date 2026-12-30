@@ -3,6 +3,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
 import { reduceChatEvents } from "../../../gui/shared/event-reducer.js";
+import { emptyUsage } from "../../support/gui-server.js";
 
 describe("sessionEntriesToChatEvents", () => {
   it("renders persisted assistant failures instead of dropping empty error messages", () => {
@@ -14,7 +15,7 @@ describe("sessionEntriesToChatEvents", () => {
           api: "openai-responses",
           provider: "openai",
           model: "gpt-5-mini",
-          usage: usage(),
+          usage: emptyUsage(),
           stopReason: "error",
           errorMessage: "OpenAI API error (401): invalid_api_key",
           timestamp: Date.now(),
@@ -47,7 +48,7 @@ describe("sessionEntriesToChatEvents", () => {
     // provider's empty answer as an ordinary stop.
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        userEntry("u1", "What is NVDA?"),
         messageEntry("a1", {
           ...assistantMessage(""),
           content: [],
@@ -84,7 +85,7 @@ describe("sessionEntriesToChatEvents", () => {
     // the question is still unanswered and Retry is the way forward.
     const unanswered = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        userEntry("u1", "What is NVDA?"),
         messageEntry("a1", silentOverflowReply()),
         compactionEntry("c1", "u1"),
       ],
@@ -92,20 +93,15 @@ describe("sessionEntriesToChatEvents", () => {
     );
     const answeredNextTurn = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        userEntry("u1", "What is NVDA?"),
         messageEntry("a1", silentOverflowReply()),
         compactionEntry("c1", "u1"),
-        messageEntry("u2", { role: "user", content: "And AMD?", timestamp: Date.now() }),
+        userEntry("u2", "And AMD?"),
         messageEntry("a2", assistantMessage("AMD closed at its last recorded price.")),
       ],
       { sessionId: "s1", startSeq: 1 },
     );
 
-    const emptyReplyCard = {
-      role: "assistant",
-      customType: "opencandle-model-run-failed",
-      text: "Model response ended without visible text or tool calls.",
-    };
     expect(transcriptOf(unanswered)).toEqual([
       { role: "user", customType: undefined, text: "What is NVDA?" },
       emptyReplyCard,
@@ -127,7 +123,7 @@ describe("sessionEntriesToChatEvents", () => {
   const emptyReplyThen = (stopReason: "length" | "aborted") =>
     sessionEntriesToChatEvents(
       [
-        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        userEntry("u1", "What is NVDA?"),
         messageEntry("a1", silentOverflowReply()),
         compactionEntry("c1", "u1"),
         messageEntry("a2", { ...assistantMessage(""), content: [], stopReason } as Message),
@@ -159,7 +155,7 @@ describe("sessionEntriesToChatEvents", () => {
     // that hides the empty reply from the model, then the retried answer.
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", { role: "user", content: "What is NVDA?", timestamp: Date.now() }),
+        userEntry("u1", "What is NVDA?"),
         messageEntry("a1", silentOverflowReply()),
         compactionEntry("c1", "u1"),
         {
@@ -189,7 +185,7 @@ describe("sessionEntriesToChatEvents", () => {
         api: "openai-responses",
         provider: "openai",
         model: "gpt-5-mini",
-        usage: usage(),
+        usage: emptyUsage(),
         stopReason: "error",
         errorMessage: "OpenAI API error (401): invalid_api_key",
         timestamp: Date.now(),
@@ -205,11 +201,7 @@ describe("sessionEntriesToChatEvents", () => {
           customType: "opencandle-model-run-failed",
           content: "Chat could not authenticate the configured model key.",
         } as unknown as SessionEntry,
-        messageEntry("u2", {
-          role: "user",
-          content: "second prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("u2", "second prompt"),
         messageEntry("a2", failedAssistant()),
       ],
       { sessionId: "s1", startSeq: 1 },
@@ -235,43 +227,27 @@ describe("sessionEntriesToChatEvents", () => {
         customEntry("original", "opencandle-user-input", {
           original: "Analyze NVDA",
         }),
-        messageEntry("workflow-user-1", {
-          role: "user",
-          content: "Full valuation analyst prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-1", "Full valuation analyst prompt"),
         messageEntry("assistant-1", assistantMessage("Valuation output")),
         customEntry("analyst-1", "opencandle-analyst-step", {
           stage: "analyst_valuation",
           role: "valuation",
           parsed: true,
         }),
-        messageEntry("workflow-user-2", {
-          role: "user",
-          content: "Full bear researcher prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-2", "Full bear researcher prompt"),
         messageEntry("assistant-2", assistantMessage("Bear output")),
         customEntry("analyst-2", "opencandle-analyst-step", {
           stage: "debate_bear",
           side: "bear",
           parsed: true,
         }),
-        messageEntry("workflow-user-3", {
-          role: "user",
-          content: "Full synthesis prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-3", "Full synthesis prompt"),
         messageEntry("assistant-3", assistantMessage("Final synthesis")),
         customEntry("validation", "opencandle-validation", {
           passed: true,
           mismatches: [],
         }),
-        messageEntry("workflow-user-4", {
-          role: "user",
-          content: "Full validation prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-4", "Full validation prompt"),
         messageEntry("assistant-4", assistantMessage("Checked synthesis")),
         customEntry("workflow-complete", "opencandle-workflow-complete", {
           workflow: "comprehensive_analysis",
@@ -280,11 +256,7 @@ describe("sessionEntriesToChatEvents", () => {
         customEntry("genuine-original", "opencandle-user-input", {
           original: "What is the biggest risk?",
         }),
-        messageEntry("genuine-user", {
-          role: "user",
-          content: "What is the biggest risk?",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("genuine-user", "What is the biggest risk?"),
       ],
       { sessionId: "s1", startSeq: 1 },
     );
@@ -331,23 +303,11 @@ describe("sessionEntriesToChatEvents", () => {
           workflow: "comprehensive_analysis",
         }),
         customEntry("original", "opencandle-user-input", { original: "Analyze NVDA" }),
-        messageEntry("workflow-user-1", {
-          role: "user",
-          content: "Full valuation analyst prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-1", "Full valuation analyst prompt"),
         messageEntry("assistant-1", assistantMessage("Incomplete output")),
-        messageEntry("workflow-user-retry-1", {
-          role: "user",
-          content: "Return the exact required format",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-retry-1", "Return the exact required format"),
         messageEntry("assistant-2", assistantMessage("Still incomplete")),
-        messageEntry("workflow-user-retry-2", {
-          role: "user",
-          content: "Revise the prior response without new tools",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-retry-2", "Revise the prior response without new tools"),
         messageEntry("assistant-3", assistantMessage("Structured output")),
         customEntry("analyst", "opencandle-analyst-step", {
           stage: "analyst_valuation",
@@ -377,21 +337,13 @@ describe("sessionEntriesToChatEvents", () => {
       [
         customEntry("workflow", "opencandle-workflow", { workflow: "portfolio_builder" }),
         customEntry("original", "opencandle-user-input", { original: "Build a portfolio" }),
-        messageEntry("workflow-user-final", {
-          role: "user",
-          content: "Present the final portfolio draft",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-final", "Present the final portfolio draft"),
         messageEntry("assistant-final", assistantMessage("Portfolio output")),
         customEntry("workflow-complete", "opencandle-workflow-complete", {
           workflow: "portfolio_builder",
           status: "completed",
         }),
-        messageEntry("genuine-follow-up", {
-          role: "user",
-          content: "What is the biggest risk?",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("genuine-follow-up", "What is the biggest risk?"),
       ],
       { sessionId: "s1", startSeq: 1 },
     );
@@ -416,17 +368,9 @@ describe("sessionEntriesToChatEvents", () => {
           workflow: "comprehensive_analysis",
         }),
         customEntry("original", "opencandle-user-input", { original: "Analyze NVDA" }),
-        messageEntry("workflow-user-fetch", {
-          role: "user",
-          content: "Initial fetch prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-fetch", "Initial fetch prompt"),
         messageEntry("assistant-fetch", assistantMessage("Fetched facts")),
-        messageEntry("workflow-user-analyst", {
-          role: "user",
-          content: "Valuation analyst prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user-analyst", "Valuation analyst prompt"),
         messageEntry("assistant-analyst", assistantMessage("Analyst output")),
         customEntry("analyst", "opencandle-analyst-step", {
           stage: "analyst_valuation",
@@ -460,17 +404,10 @@ describe("sessionEntriesToChatEvents", () => {
   it("surfaces original-input attachments beside the typed user text", () => {
     const events = sessionEntriesToChatEvents(
       [
-        {
-          type: "custom",
-          id: "c1",
-          parentId: null,
-          timestamp: new Date().toISOString(),
-          customType: "opencandle-user-input",
-          data: {
-            original: "am I too concentrated?",
-            attachments: [{ kind: "portfolio", label: "Portfolio" }],
-          },
-        } as unknown as SessionEntry,
+        customEntry("c1", "opencandle-user-input", {
+          original: "am I too concentrated?",
+          attachments: [{ kind: "portfolio", label: "Portfolio" }],
+        }),
         messageEntry("u1", {
           role: "user",
           content:
@@ -499,17 +436,10 @@ describe("sessionEntriesToChatEvents", () => {
             "am I too concentrated?\n\n[Attached by user — portfolio]\nPortfolio lots:\n- ASTS",
           timestamp: Date.now(),
         } as Message),
-        {
-          type: "custom",
-          id: "c1",
-          parentId: null,
-          timestamp: new Date().toISOString(),
-          customType: "opencandle-user-input",
-          data: {
-            original: "am I too concentrated?",
-            attachments: [{ kind: "portfolio", label: "Portfolio" }],
-          },
-        } as unknown as SessionEntry,
+        customEntry("c1", "opencandle-user-input", {
+          original: "am I too concentrated?",
+          attachments: [{ kind: "portfolio", label: "Portfolio" }],
+        }),
       ],
       { sessionId: "s1", startSeq: 1 },
     );
@@ -565,11 +495,7 @@ describe("sessionEntriesToChatEvents", () => {
         customEntry("workflow", "opencandle-workflow", {
           workflow: "comprehensive_analysis",
         }),
-        messageEntry("workflow-user", {
-          role: "user",
-          content: "Internal analyst prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user", "Internal analyst prompt"),
       ],
       { sessionId: "s1", startSeq: 1 },
     );
@@ -586,11 +512,7 @@ describe("sessionEntriesToChatEvents", () => {
   it("preserves a slash command marker after an intervening custom entry", () => {
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("previous-user", {
-          role: "user",
-          content: "previous prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("previous-user", "previous prompt"),
         {
           type: "custom_message",
           id: "notice",
@@ -603,11 +525,7 @@ describe("sessionEntriesToChatEvents", () => {
         customEntry("workflow", "opencandle-workflow", {
           workflow: "comprehensive_analysis",
         }),
-        messageEntry("workflow-user", {
-          role: "user",
-          content: "Internal analyst prompt",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("workflow-user", "Internal analyst prompt"),
       ],
       { sessionId: "s1", startSeq: 1 },
     );
@@ -669,11 +587,7 @@ describe("sessionEntriesToChatEvents", () => {
 
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", {
-          role: "user",
-          content: "Show options chain for AAPL",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("u1", "Show options chain for AAPL"),
         messageEntry("a1", assistantMessage("Here is the chain.")),
         corruptNotice("missing", undefined),
         corruptNotice("number", 42),
@@ -733,11 +647,7 @@ describe("sessionEntriesToChatEvents", () => {
 
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", {
-          role: "user",
-          content: "Quote AAPL",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("u1", "Quote AAPL"),
         toolCall("quote-missing", "get_stock_quote"),
         toolResult("quote-missing", "get_stock_quote", undefined),
         toolCall("chain-missing", "get_option_chain"),
@@ -790,11 +700,7 @@ describe("sessionEntriesToChatEvents", () => {
   it("preserves final assistant prose after a normal Pi tool turn", () => {
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", {
-          role: "user",
-          content: "Show options chain for AAPL",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("u1", "Show options chain for AAPL"),
         messageEntry("a1", {
           role: "assistant",
           content: [
@@ -808,7 +714,7 @@ describe("sessionEntriesToChatEvents", () => {
           api: "google-generative-ai",
           provider: "google",
           model: "test",
-          usage: usage(),
+          usage: emptyUsage(),
           stopReason: "toolUse",
           timestamp: Date.now(),
         } as Message),
@@ -838,7 +744,7 @@ describe("sessionEntriesToChatEvents", () => {
           api: "google-generative-ai",
           provider: "google",
           model: "test",
-          usage: usage(),
+          usage: emptyUsage(),
           stopReason: "stop",
           timestamp: Date.now(),
         } as Message),
@@ -910,11 +816,7 @@ describe("sessionEntriesToChatEvents", () => {
   it("marks assistant tool calls without persisted results as interrupted", () => {
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", {
-          role: "user",
-          content: "quote BTC",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("u1", "quote BTC"),
         messageEntry("a1", {
           role: "assistant",
           content: [
@@ -928,7 +830,7 @@ describe("sessionEntriesToChatEvents", () => {
           api: "google-generative-ai",
           provider: "google",
           model: "test",
-          usage: usage(),
+          usage: emptyUsage(),
           stopReason: "toolUse",
           timestamp: Date.now(),
         } as Message),
@@ -971,7 +873,7 @@ describe("sessionEntriesToChatEvents", () => {
           api: "google-generative-ai",
           provider: "google",
           model: "test",
-          usage: usage(),
+          usage: emptyUsage(),
           stopReason: "toolUse",
           timestamp: Date.now(),
         } as Message),
@@ -1083,11 +985,7 @@ describe("sessionEntriesToChatEvents", () => {
   it("renders a Stop mid answer stream as a stopped turn that keeps the partial answer", () => {
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", {
-          role: "user",
-          content: "Stream the NVDA answer",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("u1", "Stream the NVDA answer"),
         messageEntry("a1", {
           ...assistantMessage("NVDA is trading"),
           stopReason: "aborted",
@@ -1129,7 +1027,7 @@ describe("sessionEntriesToChatEvents", () => {
   it("renders an aborted turn whose persisted content is missing as stopped only", () => {
     const events = sessionEntriesToChatEvents(
       [
-        messageEntry("u1", { role: "user", content: "hold", timestamp: Date.now() } as Message),
+        userEntry("u1", "hold"),
         messageEntry("a1", {
           ...assistantMessage(""),
           content: undefined,
@@ -1189,11 +1087,7 @@ describe("sessionEntriesToChatEvents", () => {
         [
           customEntry("in-1", "opencandle-user-input", { original: "/analyze AAPL" }),
           customEntry("wf-1", "opencandle-workflow", { workflow: "comprehensive_analysis" }),
-          messageEntry("u1", {
-            role: "user",
-            content: "Begin comprehensive analysis of AAPL.",
-            timestamp: Date.now(),
-          } as Message),
+          userEntry("u1", "Begin comprehensive analysis of AAPL."),
           toolUse("a1", "call-1", "get_stock_quote"),
           customEntry("wf-ev", "opencandle-workflow-event", {
             eventType: "workflow_interrupted",
@@ -1230,11 +1124,7 @@ describe("sessionEntriesToChatEvents", () => {
       // the workflow before its next prompt, so no aborted reply exists.
       const events = sessionEntriesToChatEvents(
         [
-          messageEntry("u1", {
-            role: "user",
-            content: "Compare these assets side by side: AAPL, MSFT",
-            timestamp: Date.now(),
-          } as Message),
+          userEntry("u1", "Compare these assets side by side: AAPL, MSFT"),
           toolUse("a1", "call-1", "get_stock_quote"),
           toolResult("t1", "call-1", "get_stock_quote"),
           messageEntry("a2", assistantMessage("Fetched the comparison data.")),
@@ -1258,11 +1148,7 @@ describe("sessionEntriesToChatEvents", () => {
     it("does not add a second Stopped notice when the turn already shows one", () => {
       const events = sessionEntriesToChatEvents(
         [
-          messageEntry("u1", {
-            role: "user",
-            content: "What is AAPL trading at?",
-            timestamp: Date.now(),
-          } as Message),
+          userEntry("u1", "What is AAPL trading at?"),
           messageEntry("a1", {
             ...assistantMessage(""),
             content: [],
@@ -1283,11 +1169,7 @@ describe("sessionEntriesToChatEvents", () => {
     it("keeps an abort-shaped error with no recorded Stop as a model failure", () => {
       const events = sessionEntriesToChatEvents(
         [
-          messageEntry("u1", {
-            role: "user",
-            content: "What is AAPL trading at?",
-            timestamp: Date.now(),
-          } as Message),
+          userEntry("u1", "What is AAPL trading at?"),
           toolUse("a1", "call-1", "get_stock_quote"),
           toolResult("t1", "call-1", "get_stock_quote"),
           abortedAfterTool("a2"),
@@ -1307,11 +1189,7 @@ describe("sessionEntriesToChatEvents", () => {
     it("keeps a genuine model error in a stopped run as a model failure", () => {
       const events = sessionEntriesToChatEvents(
         [
-          messageEntry("u1", {
-            role: "user",
-            content: "What is AAPL trading at?",
-            timestamp: Date.now(),
-          } as Message),
+          userEntry("u1", "What is AAPL trading at?"),
           messageEntry("a1", {
             ...assistantMessage(""),
             content: [],
@@ -1334,7 +1212,7 @@ describe("sessionEntriesToChatEvents", () => {
     it("does not reclassify an earlier turn's abort error when a later run is stopped", () => {
       const events = sessionEntriesToChatEvents(
         [
-          messageEntry("u1", { role: "user", content: "first", timestamp: Date.now() } as Message),
+          userEntry("u1", "first"),
           abortedAfterTool("a1"),
           customEntry("cancel-1", "opencandle-run-cancelled", { text: "second" }),
           customEntry("stop-2", "opencandle-run-stopped", {
@@ -1353,7 +1231,7 @@ describe("sessionEntriesToChatEvents", () => {
 
   describe("a turn whose process was killed", () => {
     const interruptedTurn = [
-      messageEntry("u1", { role: "user", content: "What is AAPL trading at?", timestamp: 1 }),
+      userEntry("u1", "What is AAPL trading at?"),
       messageEntry("a1", {
         ...assistantMessage(""),
         content: [
@@ -1430,11 +1308,7 @@ describe("sessionEntriesToChatEvents", () => {
           // The marker stores the expanded workflow prompt, not the user's words.
           text: "Current date: 2026-07-15 Analyze the attached portfolio for concentration risk...",
         }),
-        messageEntry("plain-user", {
-          role: "user",
-          content: "What is NVDA trading at?",
-          timestamp: Date.now(),
-        } as Message),
+        userEntry("plain-user", "What is NVDA trading at?"),
       ],
       { sessionId: "s1", startSeq: 1 },
     );
@@ -1484,6 +1358,10 @@ function messageEntry(id: string, message: Message): SessionEntry {
   } as SessionEntry;
 }
 
+function userEntry(id: string, content: string): SessionEntry {
+  return messageEntry(id, { role: "user", content, timestamp: Date.now() });
+}
+
 function customEntry(id: string, customType: string, data: Record<string, unknown>): SessionEntry {
   return {
     type: "custom",
@@ -1502,7 +1380,7 @@ function assistantMessage(text: string): Message {
     api: "openai-responses",
     provider: "openai",
     model: "test",
-    usage: usage(),
+    usage: emptyUsage(),
     stopReason: "stop",
     timestamp: Date.now(),
   } as Message;
@@ -1514,7 +1392,7 @@ function silentOverflowReply(): Message {
   return {
     ...assistantMessage(""),
     content: [],
-    usage: { ...usage(), input: 1_048_600, totalTokens: 1_048_600 },
+    usage: { ...emptyUsage(), input: 1_048_600, totalTokens: 1_048_600 },
   } as Message;
 }
 
@@ -1541,25 +1419,10 @@ function transcriptOf(events: ReturnType<typeof sessionEntriesToChatEvents>) {
   }));
 }
 
-function usage() {
-  return {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  };
-}
-
 describe("provider retry failures", () => {
   it("shows one terminal failure after automatic provider retries in a user turn", () => {
     const entries = [
-      messageEntry("user", {
-        role: "user",
-        content: "Research this",
-        timestamp: Date.now(),
-      } as Message),
+      userEntry("user", "Research this"),
       ...[1, 2, 3, 4].map((attempt) =>
         messageEntry(`error-${attempt}`, {
           ...assistantMessage(""),

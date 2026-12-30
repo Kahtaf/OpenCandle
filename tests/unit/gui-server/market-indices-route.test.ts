@@ -1,10 +1,7 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
 import type { MarketIndicesSnapshotStore } from "../../../gui/server/market-indices-snapshot-store.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
+import { startRouteServer } from "../../support/gui-server.js";
 
 const { fetchTickerLineSparklineMock } = vi.hoisted(() => ({
   fetchTickerLineSparklineMock: vi.fn(),
@@ -30,50 +27,19 @@ const snapshot = {
 const getIndicesSnapshot = vi.fn();
 
 describe("market indices HTTP route", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
 
   beforeAll(async () => {
-    const unavailable = () => {
-      throw new Error("not used by market indices route tests");
-    };
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
+    ({ endpoint, close: closeServer } = await startRouteServer({
       role: "follower",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
       privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: unavailable,
-      getSessionManager: unavailable,
-      createSessionForManager: async () => unavailable(),
-      wsHub: {} as never,
-      modelSetupController: {} as never,
-      sessionActionsController: {} as never,
-      toolInvokeController: {} as never,
-      quoteSnapshotStore: {} as QuoteSnapshotStore,
       indicesSnapshotStore: { get: getIndicesSnapshot } as unknown as MarketIndicesSnapshotStore,
-    });
-    server = createServer((req, res) => void handler(req, res));
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    }));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await closeServer();
   });
 
   beforeEach(() => {

@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { buildDispatchedPrompt, disposeAfterSettled } from "../../../gui/server/http-routes.js";
@@ -10,6 +7,8 @@ import {
 } from "../../../gui/shared/chat-run-input.js";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
+import { ASTS, TSLA, VTI } from "../../support/market-state.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 describe("GUI chat-run body parsing", () => {
   it("only pre-persists original input for commands that expand into workflow turns", () => {
@@ -44,100 +43,57 @@ describe("GUI chat-run body parsing", () => {
   });
 
   it("expands saved-context attachments as data-only user blocks", async () => {
-    const originalHome = process.env.OPENCANDLE_HOME;
-    const home = mkdtempSync(join(tmpdir(), "opencandle-chat-run-body-"));
-    process.env.OPENCANDLE_HOME = home;
-    try {
-      const db = initDefaultDatabase();
-      const service = new MarketStateService(db);
-      service.addPortfolioLot({
-        instrument: {
-          symbol: "ASTS",
-          assetType: "equity",
-          name: "AST SpaceMobile, Inc.",
-          exchange: "NMS",
-          currency: "USD",
-          provider: "yahoo",
-        },
-        quantity: 40,
-        avgCost: 28,
-        currency: "USD",
-      });
-      db.close();
+    tempHome();
+    const db = initDefaultDatabase();
+    const service = new MarketStateService(db);
+    service.addPortfolioLot({
+      instrument: ASTS,
+      quantity: 40,
+      avgCost: 28,
+      currency: "USD",
+    });
+    db.close();
 
-      const prompt = await buildDispatchedPrompt({
-        prompt: "am I too concentrated?",
-        images: [],
-        attachments: [{ kind: "portfolio" }],
-      });
+    const prompt = await buildDispatchedPrompt({
+      prompt: "am I too concentrated?",
+      images: [],
+      attachments: [{ kind: "portfolio" }],
+    });
 
-      expect(prompt).toContain("[Attached by user — portfolio]");
-      expect(prompt).toContain("- ASTS: 40 @ $28.00, cost basis $1120.00");
-      expect(prompt).not.toContain("Use this saved user state");
-    } finally {
-      if (originalHome == null) {
-        delete process.env.OPENCANDLE_HOME;
-      } else {
-        process.env.OPENCANDLE_HOME = originalHome;
-      }
-      rmSync(home, { recursive: true, force: true });
-    }
+    expect(prompt).toContain("[Attached by user — portfolio]");
+    expect(prompt).toContain("- ASTS: 40 @ $28.00, cost basis $1120.00");
+    expect(prompt).not.toContain("Use this saved user state");
   });
 
   it("expands a selected portfolio attachment by id", async () => {
-    const originalHome = process.env.OPENCANDLE_HOME;
-    const home = mkdtempSync(join(tmpdir(), "opencandle-chat-run-body-"));
-    process.env.OPENCANDLE_HOME = home;
-    try {
-      const db = initDefaultDatabase();
-      const service = new MarketStateService(db);
-      const trading = service.createPortfolio("Trading");
-      service.addPortfolioLot({
-        portfolioId: trading.id,
-        instrument: {
-          symbol: "TSLA",
-          assetType: "equity",
-          name: "Tesla, Inc.",
-          exchange: "NMS",
-          currency: "USD",
-          provider: "yahoo",
-        },
-        quantity: 1,
-        avgCost: 200,
-        currency: "USD",
-      });
-      service.addPortfolioLot({
-        instrument: {
-          symbol: "VTI",
-          assetType: "etf",
-          name: "Vanguard Total Stock Market ETF",
-          exchange: "PCX",
-          currency: "USD",
-          provider: "yahoo",
-        },
-        quantity: 2,
-        avgCost: 250,
-        currency: "USD",
-      });
-      db.close();
+    tempHome();
+    const db = initDefaultDatabase();
+    const service = new MarketStateService(db);
+    const trading = service.createPortfolio("Trading");
+    service.addPortfolioLot({
+      portfolioId: trading.id,
+      instrument: TSLA,
+      quantity: 1,
+      avgCost: 200,
+      currency: "USD",
+    });
+    service.addPortfolioLot({
+      instrument: VTI,
+      quantity: 2,
+      avgCost: 250,
+      currency: "USD",
+    });
+    db.close();
 
-      const prompt = await buildDispatchedPrompt({
-        prompt: "review this",
-        images: [],
-        attachments: [{ kind: "portfolio", id: String(trading.id) }],
-      });
+    const prompt = await buildDispatchedPrompt({
+      prompt: "review this",
+      images: [],
+      attachments: [{ kind: "portfolio", id: String(trading.id) }],
+    });
 
-      expect(prompt).toContain("[Attached by user — portfolio]");
-      expect(prompt).toContain("- TSLA: 1 @ $200.00, cost basis $200.00");
-      expect(prompt).not.toContain("VTI");
-    } finally {
-      if (originalHome == null) {
-        delete process.env.OPENCANDLE_HOME;
-      } else {
-        process.env.OPENCANDLE_HOME = originalHome;
-      }
-      rmSync(home, { recursive: true, force: true });
-    }
+    expect(prompt).toContain("[Attached by user — portfolio]");
+    expect(prompt).toContain("- TSLA: 1 @ $200.00, cost basis $200.00");
+    expect(prompt).not.toContain("VTI");
   });
 
   it("accepts prompt, valid images, and saved context attachments", () => {

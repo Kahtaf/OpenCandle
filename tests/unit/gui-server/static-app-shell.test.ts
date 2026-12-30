@@ -1,21 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { startRouteServer } from "../../support/gui-server.js";
 
 const APP_SHELL = "<!doctype html><title>OpenCandle app shell</title>";
 
 describe("static app shell fallback", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
   let webDist: string;
 
   beforeAll(async () => {
@@ -23,54 +16,11 @@ describe("static app shell fallback", () => {
     writeFileSync(join(webDist, "index.html"), APP_SHELL);
     mkdirSync(join(webDist, "assets"));
     writeFileSync(join(webDist, "assets", "app.js"), "export {};");
-    const unavailable = () => {
-      throw new Error("not used by static asset tests");
-    };
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist,
-      role: "follower",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
-      privateApiSessionToken: "static-app-shell-token",
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: unavailable,
-      getSessionManager: unavailable,
-      createSessionForManager: async () => unavailable(),
-      wsHub: {
-        handleUpgrade: vi.fn(),
-        closeClients: vi.fn(),
-        sendBoot: vi.fn(),
-        buildBootstrapPayload: async () => ({}),
-        broadcast: vi.fn(),
-        broadcastModelSetup: vi.fn(),
-        broadcastState: vi.fn(),
-        broadcastSessionSnapshot: vi.fn(),
-        broadcastSessions: vi.fn(),
-        buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-        currentChatEvents: () => [],
-        subscribeToSessionEvents: () => () => {},
-      } as unknown as WsHub,
-      modelSetupController: {} as ModelSetupController,
-      sessionActionsController: {} as SessionActionsController,
-      toolInvokeController: {} as ToolInvokeController,
-      quoteSnapshotStore: {} as QuoteSnapshotStore,
-    });
-    server = createServer((req, res) => {
-      void handler(req, res);
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ endpoint, close: closeServer } = await startRouteServer({ webDist, role: "follower" }));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await closeServer();
     rmSync(webDist, { recursive: true, force: true });
   });
 

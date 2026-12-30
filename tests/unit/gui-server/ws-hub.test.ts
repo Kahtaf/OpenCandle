@@ -1,43 +1,33 @@
-import { mkdtempSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import {
   type AgentSession,
   type SessionEntry,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { ModelSetupController } from "../../../gui/server/model-setup.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsClient } from "../../../gui/server/websocket.js";
 import { acquireWriterLock, writerLockScopeForSession } from "../../../gui/server/writer-lock.js";
 import { createWsHub } from "../../../gui/server/ws-hub.js";
 import type { ChatEvent } from "../../../gui/shared/chat-events.js";
 import { reduceChatEvents } from "../../../gui/shared/event-reducer.js";
+import { createFakeClient, hubOptions } from "../../support/gui-server.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("GUI WS hub", () => {
   let cwd: string;
   let sessionDir: string;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "opencandle-ws-hub-cwd-"));
-    sessionDir = mkdtempSync(join(tmpdir(), "opencandle-ws-hub-sessions-"));
-  });
-
-  afterEach(async () => {
-    await rm(cwd, { recursive: true, force: true });
-    await rm(sessionDir, { recursive: true, force: true });
+    cwd = tempDir("opencandle-ws-hub-cwd-");
+    sessionDir = tempDir("opencandle-ws-hub-sessions-");
   });
 
   it("sends boot payloads and stops broadcasting to a closed client", async () => {
     const client = createFakeClient();
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       lock: {
         role: "writer",
         processKind: "gui",
@@ -82,7 +72,7 @@ describe("GUI WS hub", () => {
     const acceptWebSocketFn = vi.fn(() => createFakeClient());
     const socket = { destroy: vi.fn() } as unknown as Duplex;
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       isTrustedRequest: () => false,
       acceptWebSocketFn,
     });
@@ -97,7 +87,7 @@ describe("GUI WS hub", () => {
     const client = createFakeClient();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       getSessionManager: () =>
         ({
           getSessionId: () => "session-1",
@@ -129,7 +119,7 @@ describe("GUI WS hub", () => {
   it("echoes the failing request's actionId so the browser can attribute the error", async () => {
     const client = createFakeClient();
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       role: "follower",
       acceptWebSocketFn: () => client,
     });
@@ -164,7 +154,7 @@ describe("GUI WS hub", () => {
     // still queue behind the writer.
     const client = createFakeClient();
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       role: "follower",
       lock: { role: "writer", processKind: "tui" },
       acceptWebSocketFn: () => client,
@@ -187,7 +177,7 @@ describe("GUI WS hub", () => {
   it("refreshes coordination in state snapshot broadcasts", () => {
     const client = createFakeClient();
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       role: "follower",
       lock: {
         role: "writer",
@@ -220,7 +210,7 @@ describe("GUI WS hub", () => {
       client.send = () => {
         for (const close of client.closeHandlers) close();
       };
-      const hub = createWsHub({ ...baseHubOptions(), acceptWebSocketFn: () => client });
+      const hub = createWsHub({ ...hubOptions(cwd, sessionDir), acceptWebSocketFn: () => client });
 
       hub.handleUpgrade(
         { url: "/ws" } as IncomingMessage,
@@ -237,9 +227,9 @@ describe("GUI WS hub", () => {
     vi.useFakeTimers();
     try {
       const client = createFakeClient();
-      let sessionManager = baseHubOptions().getSessionManager();
+      let sessionManager = hubOptions(cwd, sessionDir).getSessionManager();
       const hub = createWsHub({
-        ...baseHubOptions(),
+        ...hubOptions(cwd, sessionDir),
         getSessionManager: () => sessionManager,
         acceptWebSocketFn: () => client,
       });
@@ -326,7 +316,7 @@ describe("GUI WS hub", () => {
     ];
     const client = createFakeClient();
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       getSession: () =>
         ({
           subscribe: vi.fn(() => vi.fn()),
@@ -377,7 +367,7 @@ describe("GUI WS hub", () => {
       coordinatorSecret: "owner-secret",
     });
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       role: "writer",
       lock: { role: "writer", processKind: "gui", pid: process.pid },
       getSessionManager: () => sessionManager,
@@ -412,7 +402,7 @@ describe("GUI WS hub", () => {
   it("broadcasts targeted snapshots without changing the current session payload", async () => {
     const client = createFakeClient();
     const hub = createWsHub({
-      ...baseHubOptions(),
+      ...hubOptions(cwd, sessionDir),
       acceptWebSocketFn: () => client,
     });
     const sessionManager = {
@@ -446,9 +436,9 @@ describe("GUI WS hub", () => {
     async function hubWithController(controller: Partial<ModelSetupController>) {
       const client = createFakeClient();
       const hub = createWsHub({
-        ...baseHubOptions(),
+        ...hubOptions(cwd, sessionDir),
         modelSetupController: {
-          ...baseHubOptions().modelSetupController,
+          ...hubOptions(cwd, sessionDir).modelSetupController,
           buildCurrentSessionModelState: () => ({ currentModel: "for/session-1" }),
           buildSessionModelState: async (sessionManager: SessionManager) => ({
             currentModel: `for/${sessionManager.getSessionId()}`,
@@ -647,55 +637,7 @@ describe("GUI WS hub", () => {
       );
     });
   });
-
-  function baseHubOptions() {
-    return {
-      role: "writer",
-      lock: { role: "writer" },
-      cwd,
-      sessionDir,
-      getSession: () =>
-        ({
-          subscribe: vi.fn(() => vi.fn()),
-        }) as unknown as AgentSession,
-      getSessionManager: () =>
-        ({
-          getSessionId: () => "session-1",
-          getSessionName: () => "Macro session",
-          getEntries: () => [],
-        }) as unknown as SessionManager,
-      askUserBridge: { getPrompts: () => [] },
-      modelSetupController: {
-        buildCurrentModelSetupState: () => ({
-          requirement: "ready",
-          providers: [],
-          availableModels: [],
-        }),
-      } as ModelSetupController,
-      toolInvokeController: {} as ToolInvokeController,
-      sessionActionsController: {} as SessionActionsController,
-    };
-  }
 });
-
-function createFakeClient(): WsClient & {
-  messages: unknown[];
-  messageHandlers: Array<(message: unknown) => void>;
-  closeHandlers: Array<() => void>;
-} {
-  const messages: unknown[] = [];
-  const messageHandlers: Array<(message: unknown) => void> = [];
-  const closeHandlers: Array<() => void> = [];
-  return {
-    messages,
-    messageHandlers,
-    closeHandlers,
-    send: (message) => messages.push(message),
-    close: vi.fn(),
-    onMessage: (handler) => messageHandlers.push(handler),
-    onClose: (handler) => closeHandlers.push(handler),
-  };
-}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};

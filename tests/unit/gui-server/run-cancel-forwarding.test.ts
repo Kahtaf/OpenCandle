@@ -1,35 +1,27 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
 import { createGuiRunRegistry, type GuiRunRegistry } from "../../../gui/server/run-cancellation.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
 import { acquireWriterLock, writerLockScopeForSession } from "../../../gui/server/writer-lock.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+import { startRouteServer } from "../../support/gui-server.js";
 
 const OWNER_SECRET = "owner-coordinator-secret";
 const FOLLOWER_TOKEN = "follower-private-token";
 const SESSION_ID = "forwarded-session";
-const ORIGINAL_ACTION_ID = "chat-original";
 const TARGET_ACTION_ID = "chat-original";
 
 let tempDir = "";
 let sessionFile = "";
 
 describe("run cancellation owner forwarding", () => {
-  let ownerServer: Server;
+  let closeOwner: () => Promise<void>;
   let ownerEndpoint: string;
-  let followerServer: Server;
+  let closeFollower: () => Promise<void>;
   let followerEndpoint: string;
   let child: ChildProcess;
   let runRegistry: GuiRunRegistry;
@@ -49,31 +41,23 @@ describe("run cancellation owner forwarding", () => {
     runRegistry = createGuiRunRegistry();
     applyCancel = vi.fn();
     runRegistry
-      .start({ sessionId: SESSION_ID, actionId: ORIGINAL_ACTION_ID })!
+      .start({ sessionId: SESSION_ID, actionId: TARGET_ACTION_ID })!
       .setApplyCancel(applyCancel);
 
-    ownerServer = createServer(
-      createHandler({
-        role: "writer",
-        privateApiSessionToken: "owner-token",
-        localCoordinatorSecret: OWNER_SECRET,
-        sessionId: SESSION_ID,
-        sessionFile,
-        runRegistry,
-      }),
-    );
-    ownerEndpoint = await listen(ownerServer);
+    ({ endpoint: ownerEndpoint, close: closeOwner } = await startServer({
+      role: "writer",
+      privateApiSessionToken: "owner-token",
+      localCoordinatorSecret: OWNER_SECRET,
+      getSessionManager: () => sessionManager(SESSION_ID, sessionFile),
+      runRegistry,
+    }));
 
-    followerServer = createServer(
-      createHandler({
-        role: "follower",
-        privateApiSessionToken: FOLLOWER_TOKEN,
-        localCoordinatorSecret: "follower-unused-secret",
-        sessionId: SESSION_ID,
-        sessionFile,
-      }),
-    );
-    followerEndpoint = await listen(followerServer);
+    ({ endpoint: followerEndpoint, close: closeFollower } = await startServer({
+      role: "follower",
+      privateApiSessionToken: FOLLOWER_TOKEN,
+      localCoordinatorSecret: "follower-unused-secret",
+      getSessionManager: () => sessionManager(SESSION_ID, sessionFile),
+    }));
 
     // The follower's writer lock points at the owner process/endpoint with the
     // authenticated secret the owner route checks.
@@ -90,7 +74,7 @@ describe("run cancellation owner forwarding", () => {
 
   afterAll(async () => {
     child.kill();
-    await Promise.all([close(ownerServer), close(followerServer)]);
+    await Promise.all([closeOwner(), closeFollower()]);
     await rm(tempDir, { recursive: true, force: true });
   });
 
@@ -126,17 +110,13 @@ describe("run cancellation owner forwarding", () => {
       .start({ sessionId: failureSession, actionId: TARGET_ACTION_ID })!
       .setApplyCancel(localCancel);
 
-    const failureServer = createServer(
-      createHandler({
-        role: "follower",
-        privateApiSessionToken: FOLLOWER_TOKEN,
-        localCoordinatorSecret: "follower-unused-secret",
-        sessionId: failureSession,
-        sessionFile: failureSessionFile,
-        runRegistry: localRegistry,
-      }),
-    );
-    const failureEndpoint = await listen(failureServer);
+    const { endpoint: failureEndpoint, close: closeFailure } = await startServer({
+      role: "follower",
+      privateApiSessionToken: FOLLOWER_TOKEN,
+      localCoordinatorSecret: "follower-unused-secret",
+      getSessionManager: () => sessionManager(failureSession, failureSessionFile),
+      runRegistry: localRegistry,
+    });
     try {
       // Live foreign owner lock (live pid) but an unreachable coordinator
       // endpoint: the Stop cannot be delivered and must not read as "no active
@@ -168,45 +148,19 @@ describe("run cancellation owner forwarding", () => {
       expect(localCancel).not.toHaveBeenCalled();
       expect(localRegistry.has(failureSession)).toBe(true);
     } finally {
-      await close(failureServer);
+      await closeFailure();
     }
   });
 });
 
-function createHandler(input: {
-  role: string;
-  privateApiSessionToken: string;
-  localCoordinatorSecret: string;
-  sessionId: string;
-  sessionFile: string;
-  runRegistry?: GuiRunRegistry;
-}): (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void {
-  const handler = createHttpRequestHandler({
-    host: "127.0.0.1",
-    port: 0,
-    webDist: "/missing-web-dist",
-    role: input.role,
-    cwd: tempDir ?? process.cwd(),
-    agentDir: "/missing-agent-dir",
-    sessionDir: tempDir ?? process.cwd(),
-    privateApiSessionToken: input.privateApiSessionToken,
-    localCoordinatorEndpoint: "",
-    localCoordinatorSecret: input.localCoordinatorSecret,
-    allowRemotePrivateApi: false,
+function startServer(options: Parameters<typeof startRouteServer>[0]) {
+  return startRouteServer({
+    cwd: tempDir,
+    sessionDir: tempDir,
     getSession: () => ({}) as AgentSession,
-    getSessionManager: () => sessionManager(input.sessionId, input.sessionFile),
     createSessionForManager: async () => ({ session: {} as AgentSession }),
-    wsHub: fakeWsHub(),
-    modelSetupController: fakeModelSetupController(),
-    sessionActionsController: fakeSessionActionsController(),
-    toolInvokeController: fakeToolInvokeController(),
-    quoteSnapshotStore: fakeQuoteSnapshotStore(),
-    indicesSnapshotStore: fakeIndicesStore(),
-    runRegistry: input.runRegistry,
+    ...options,
   });
-  return (req, res) => {
-    void handler(req, res);
-  };
 }
 
 function sessionManager(sessionId: string, sessionFile: string): SessionManager {
@@ -215,84 +169,4 @@ function sessionManager(sessionId: string, sessionFile: string): SessionManager 
     getSessionFile: () => sessionFile,
     getSessionDir: () => tempDir,
   } as unknown as SessionManager;
-}
-
-async function listen(server: Server): Promise<string> {
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-}
-
-async function close(server: Server): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-  });
-}
-
-function fakeWsHub(): WsHub {
-  return {
-    handleUpgrade: vi.fn(),
-    closeClients: vi.fn(),
-    sendBoot: vi.fn(),
-    buildBootstrapPayload: async () => ({}),
-    broadcast: vi.fn(),
-    broadcastModelSetup: vi.fn(),
-    broadcastState: vi.fn(),
-    broadcastSessionSnapshot: vi.fn(),
-    broadcastSessions: vi.fn(),
-    buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-    currentChatEvents: () => [],
-    subscribeToSessionEvents: () => () => {},
-  };
-}
-
-function fakeModelSetupController(): ModelSetupController {
-  return {
-    buildCurrentModelSetupState: () => ({
-      requirement: "ready",
-      providers: [],
-      availableModels: [],
-    }),
-    handleSaveModelApiKey: async () => {},
-    handleSaveProviderApiKey: async () => {},
-    handleSelectModel: async () => {},
-  };
-}
-
-function fakeSessionActionsController(): SessionActionsController {
-  return {
-    handleAskUserAnswer: async () => {},
-    handleAskUserCancel: async () => {},
-    handleNewSession: async () => {},
-    handleRenameSession: async () => {},
-    handleDeleteSession: async () => {},
-  };
-}
-
-function fakeToolInvokeController(): ToolInvokeController {
-  return {
-    handleToolInvoke: async () => {
-      throw new Error("not used by run cancellation forwarding tests");
-    },
-    handleToolInvokeMessage: async () => {},
-  };
-}
-
-function fakeQuoteSnapshotStore(): QuoteSnapshotStore {
-  return {
-    get: async () => ({ updatedAt: new Date().toISOString(), quotes: [] }),
-    invalidate: vi.fn(),
-  } as unknown as QuoteSnapshotStore;
-}
-
-function fakeIndicesStore() {
-  return {
-    get: async () => ({ updatedAt: new Date().toISOString(), indices: [] }),
-    invalidate: vi.fn(),
-  } as never;
 }

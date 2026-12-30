@@ -1,17 +1,12 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
+import { SessionBusyError } from "../../../gui/server/session-actions.js";
 import {
-  type SessionActionsController,
-  SessionBusyError,
-} from "../../../gui/server/session-actions.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+  fakeSessionActionsController,
+  fakeWsHub,
+  startRouteServer,
+} from "../../support/gui-server.js";
 
 const privateApiSessionToken = "session-new-route-token";
 const trustedHeaders = {
@@ -19,8 +14,8 @@ const trustedHeaders = {
 };
 
 describe("session new HTTP route", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
   let handleNewSession: ReturnType<typeof vi.fn>;
   let broadcastState: ReturnType<typeof vi.fn>;
   const currentSessionManager = {
@@ -32,47 +27,16 @@ describe("session new HTTP route", () => {
   beforeAll(async () => {
     handleNewSession = vi.fn(async () => {});
     broadcastState = vi.fn();
-    const unavailable = () => {
-      throw new Error("not used by session new route tests");
-    };
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
-      role: "writer",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
+    ({ endpoint, close: closeServer } = await startRouteServer({
       privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: unavailable,
       getSessionManager: () => currentSessionManager,
-      createSessionForManager: async () => unavailable(),
-      wsHub: fakeWsHub(broadcastState),
-      modelSetupController: fakeModelSetupController(),
-      sessionActionsController: fakeSessionActionsController(handleNewSession),
-      toolInvokeController: fakeToolInvokeController(),
-      quoteSnapshotStore: fakeQuoteSnapshotStore(),
-    });
-    server = createServer((req, res) => {
-      void handler(req, res);
-    });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      wsHub: fakeWsHub({ broadcastState }),
+      sessionActionsController: fakeSessionActionsController({ handleNewSession }),
+    }));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await closeServer();
   });
 
   beforeEach(() => {
@@ -131,61 +95,3 @@ describe("session new HTTP route", () => {
     expect(broadcastState).toHaveBeenCalledOnce();
   });
 });
-
-function fakeWsHub(broadcastState: ReturnType<typeof vi.fn>): WsHub {
-  return {
-    handleUpgrade: vi.fn(),
-    closeClients: vi.fn(),
-    sendBoot: vi.fn(),
-    buildBootstrapPayload: async () => ({}),
-    broadcast: vi.fn(),
-    broadcastModelSetup: vi.fn(),
-    broadcastState,
-    broadcastSessionSnapshot: vi.fn(),
-    broadcastSessions: vi.fn(),
-    buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-    currentChatEvents: () => [],
-    subscribeToSessionEvents: () => () => {},
-  };
-}
-
-function fakeModelSetupController(): ModelSetupController {
-  return {
-    buildCurrentModelSetupState: () => ({
-      requirement: "ready",
-      providers: [],
-      availableModels: [],
-    }),
-    handleSaveModelApiKey: async () => {},
-    handleSaveProviderApiKey: async () => {},
-    handleSelectModel: async () => {},
-  };
-}
-
-function fakeSessionActionsController(
-  handleNewSession: ReturnType<typeof vi.fn>,
-): SessionActionsController {
-  return {
-    handleAskUserAnswer: async () => {},
-    handleAskUserCancel: async () => {},
-    handleNewSession,
-    handleRenameSession: async () => {},
-    handleDeleteSession: async () => {},
-  };
-}
-
-function fakeToolInvokeController(): ToolInvokeController {
-  return {
-    handleToolInvoke: async () => {
-      throw new Error("not used by session new route tests");
-    },
-    handleToolInvokeMessage: async () => {},
-  };
-}
-
-function fakeQuoteSnapshotStore(): QuoteSnapshotStore {
-  return {
-    get: async () => ({ status: "unavailable" }),
-    invalidate: () => {},
-  } as unknown as QuoteSnapshotStore;
-}

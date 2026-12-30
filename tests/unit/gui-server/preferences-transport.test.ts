@@ -1,21 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
-import type { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
-import type { MarketIndicesSnapshotStore } from "../../../gui/server/market-indices-snapshot-store.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsClient } from "../../../gui/server/websocket.js";
-import { createWsHub, type WsHub } from "../../../gui/server/ws-hub.js";
+import { createWsHub } from "../../../gui/server/ws-hub.js";
 import { loadOnboardingState, saveOnboardingState } from "../../../src/onboarding/state.js";
+import { createFakeClient, hubOptions, startRouteServer } from "../../support/gui-server.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 const { getPreferencesSnapshotMock, deleteStoredPreferenceMock, deleteStoredToolDefaultMock } =
   vi.hoisted(() => ({
@@ -65,7 +56,7 @@ let lockSessionManager: SessionManager | null = {} as SessionManager;
 let openCandleHome = "";
 
 beforeEach(() => {
-  openCandleHome = mkdtempSync(join(tmpdir(), "oc-preferences-transport-"));
+  openCandleHome = tempDir("oc-preferences-transport-");
   vi.stubEnv("OPENCANDLE_HOME", openCandleHome);
   saveOnboardingState({
     version: 2,
@@ -80,7 +71,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  rmSync(openCandleHome, { recursive: true, force: true });
 });
 
 describe("preferences WS commands", () => {
@@ -170,31 +160,8 @@ describe("preferences WS commands", () => {
   function connect(role = "writer") {
     const client = createFakeClient();
     const hub = createWsHub({
+      ...hubOptions(process.cwd(), "/missing-session-dir"),
       role,
-      lock: { role: "writer" },
-      cwd: process.cwd(),
-      sessionDir: "/missing-session-dir",
-      getSession: () =>
-        ({
-          modelRuntime: { refresh: vi.fn() },
-          subscribe: vi.fn(() => vi.fn()),
-        }) as unknown as AgentSession,
-      getSessionManager: () =>
-        ({
-          getSessionId: () => "session-1",
-          getSessionName: () => "Macro session",
-          getEntries: () => [],
-        }) as unknown as SessionManager,
-      askUserBridge: { getPrompts: () => [] },
-      modelSetupController: {
-        buildCurrentModelSetupState: () => ({
-          requirement: "ready",
-          providers: [],
-          availableModels: [],
-        }),
-      } as ModelSetupController,
-      toolInvokeController: {} as ToolInvokeController,
-      sessionActionsController: {} as SessionActionsController,
       acceptWebSocketFn: () => client,
     });
     hub.handleUpgrade({ url: "/ws" } as IncomingMessage, { destroy: vi.fn() } as unknown as Duplex);
@@ -206,55 +173,25 @@ describe("preferences WS commands", () => {
 describe("preferences HTTP fallback routes", () => {
   const privateApiSessionToken = "preferences-route-token";
   const trustedHeaders = { cookie: privateApiCookieHeader(privateApiSessionToken) };
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
   let role = "writer";
 
   beforeAll(async () => {
-    const unavailable = () => {
-      throw new Error("not used by preferences route tests");
-    };
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
+    ({ endpoint, close: closeServer } = await startRouteServer({
       get role() {
         return role;
       },
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
       privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: unavailable,
-      getSessionManager: () => lockSessionManager ?? unavailable(),
-      createSessionForManager: async () => unavailable(),
-      wsHub: { broadcast: vi.fn() } as unknown as WsHub,
-      modelSetupController: {} as ModelSetupController,
-      sessionActionsController: {} as SessionActionsController,
-      toolInvokeController: {} as ToolInvokeController,
-      quoteSnapshotStore: {} as QuoteSnapshotStore,
-      indicesSnapshotStore: {} as MarketIndicesSnapshotStore,
-    });
-    server = createServer((req, res) => {
-      void handler(req, res);
-    });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      getSessionManager: () => {
+        if (!lockSessionManager) throw new Error("no session is open");
+        return lockSessionManager;
+      },
+    }));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await closeServer();
   });
 
   beforeEach(() => {
@@ -345,22 +282,3 @@ describe("preferences HTTP fallback routes", () => {
     },
   );
 });
-
-function createFakeClient(): WsClient & {
-  messages: unknown[];
-  messageHandlers: Array<(message: unknown) => void>;
-  closeHandlers: Array<() => void>;
-} {
-  const messages: unknown[] = [];
-  const messageHandlers: Array<(message: unknown) => void> = [];
-  const closeHandlers: Array<() => void> = [];
-  return {
-    messages,
-    messageHandlers,
-    closeHandlers,
-    send: (message) => messages.push(message),
-    close: vi.fn(),
-    onMessage: (handler) => messageHandlers.push(handler),
-    onClose: (handler) => closeHandlers.push(handler),
-  };
-}

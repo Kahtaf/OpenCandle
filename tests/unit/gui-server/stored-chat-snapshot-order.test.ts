@@ -1,9 +1,7 @@
-import { mkdtempSync, readFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { type AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -12,11 +10,15 @@ import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
 import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
 import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
 import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsClient } from "../../../gui/server/websocket.js";
 import { acquireWriterLock, writerLockScopeForSession } from "../../../gui/server/writer-lock.js";
 import { createWsHub, type WsHub } from "../../../gui/server/ws-hub.js";
+import {
+  assistantMessage,
+  createFakeClient,
+  fakeModelSetupController,
+} from "../../support/gui-server.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 const GUI_TOKEN = "gui-private-token";
 const OWNER_SECRET = "owner-coordinator-secret";
@@ -30,14 +32,12 @@ describe("stored-chat snapshot order", () => {
   const servers: Server[] = [];
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), "opencandle-snapshot-order-cwd-"));
-    sessionDir = mkdtempSync(join(tmpdir(), "opencandle-snapshot-order-sessions-"));
+    cwd = tempDir("opencandle-snapshot-order-cwd-");
+    sessionDir = tempDir("opencandle-snapshot-order-sessions-");
   });
 
   afterEach(async () => {
     await Promise.all(servers.splice(0).map(close));
-    await rm(cwd, { recursive: true, force: true });
-    await rm(sessionDir, { recursive: true, force: true });
   });
 
   it("sends a proxied run's snapshot after a snapshot of the same chat queued before it", async () => {
@@ -213,8 +213,8 @@ async function listenAsGui(
     modelSetupController: options.modelSetupController,
     sessionActionsController: {} as SessionActionsController,
     toolInvokeController: {} as ToolInvokeController,
-    quoteSnapshotStore: fakeQuoteSnapshotStore(),
-    indicesSnapshotStore: fakeIndicesStore(),
+    quoteSnapshotStore: {} as never,
+    indicesSnapshotStore: {} as never,
   });
   const handled: Promise<void>[] = [];
   const { endpoint } = await listen(
@@ -242,70 +242,12 @@ function entryCount(message: unknown): number {
   return Array.isArray(entries) ? entries.length : -1;
 }
 
-function assistantMessage(text: string) {
-  return {
-    role: "assistant" as const,
-    content: [{ type: "text" as const, text }],
-    api: "openai-responses",
-    provider: "test",
-    model: "test-model",
-    usage: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    },
-    stopReason: "stop" as const,
-    timestamp: 2,
-  };
-}
-
 function fakeSession(): AgentSession {
   return {
     isStreaming: false,
     pendingMessageCount: 0,
     subscribe: () => () => {},
   } as unknown as AgentSession;
-}
-
-function fakeModelSetupController(): ModelSetupController {
-  return {
-    buildCurrentModelSetupState: () => ({
-      requirement: "ready",
-      providers: [],
-      availableModels: [],
-    }),
-    handleSaveModelApiKey: async () => {},
-    handleSaveProviderApiKey: async () => {},
-    handleSelectModel: async () => {},
-  };
-}
-
-function fakeQuoteSnapshotStore(): QuoteSnapshotStore {
-  return {
-    get: async () => ({ updatedAt: new Date().toISOString(), quotes: [] }),
-    invalidate: vi.fn(),
-  } as unknown as QuoteSnapshotStore;
-}
-
-function fakeIndicesStore() {
-  return {
-    get: async () => ({ updatedAt: new Date().toISOString(), indices: [] }),
-    invalidate: vi.fn(),
-  } as never;
-}
-
-function createFakeClient(): WsClient & { messages: unknown[] } {
-  const messages: unknown[] = [];
-  return {
-    messages,
-    send: (message) => messages.push(message),
-    close: vi.fn(),
-    onMessage: () => {},
-    onClose: () => {},
-  };
 }
 
 async function listen(servers: Server[], server: Server): Promise<{ endpoint: string }> {

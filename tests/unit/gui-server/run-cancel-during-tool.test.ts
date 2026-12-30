@@ -14,47 +14,36 @@
  * rejected with "This operation was aborted".
  */
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSession, SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapter.js";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
 import { createGuiRunRegistry } from "../../../gui/server/run-cancellation.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+import {
+  fakeWsHub,
+  runClient,
+  startRouteServer,
+  testModel,
+  testModelRuntime,
+} from "../../support/gui-server.js";
 
 const privateApiSessionToken = "run-cancel-during-tool-token";
 const trustedHeaders = { cookie: privateApiCookieHeader(privateApiSessionToken) };
 const sessionId = "session-stop-during-tool";
 
 describe("chat-run Stop while a tool call is executing", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
+  const { postRun, postCancel } = runClient(() => endpoint, trustedHeaders);
   let tempRoot: string;
   let sessionDir: string;
-  let previousHome: string | undefined;
   const entries: SessionEntry[] = [];
   const runRegistry = createGuiRunRegistry();
   let toolStarted: () => void = () => {};
   let finishTool: () => void = () => {};
   const snapshotsAtBroadcast: SessionEntry[][] = [];
-
-  const model = { provider: "test-provider", id: "test-model" };
-  const modelRuntime = {
-    refresh: () => undefined,
-    getError: () => undefined,
-    getModels: () => [model],
-    getAvailableSnapshot: () => [model],
-    getModel: () => undefined,
-    hasConfiguredAuth: () => true,
-  };
 
   function currentSessionManager(): SessionManager {
     return {
@@ -140,8 +129,8 @@ describe("chat-run Stop while a tool call is executing", () => {
   let scenario: (text: string) => Promise<void> = toolRunningScenario;
 
   const agentSession = {
-    modelRuntime,
-    model,
+    modelRuntime: testModelRuntime,
+    model: testModel,
     get sessionManager() {
       return currentSessionManager();
     },
@@ -161,54 +150,27 @@ describe("chat-run Stop while a tool call is executing", () => {
   } as unknown as AgentSession;
 
   beforeAll(async () => {
-    previousHome = process.env.OPENCANDLE_HOME;
     tempRoot = mkdtempSync(join(tmpdir(), "oc-run-cancel-tool-"));
-    process.env.OPENCANDLE_HOME = join(tempRoot, "home");
+    vi.stubEnv("OPENCANDLE_HOME", join(tempRoot, "home"));
     sessionDir = mkdtempSync(join(tempRoot, "session-"));
 
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
-      role: "writer",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
+    ({ endpoint, close: closeServer } = await startRouteServer({
       privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
       getSession: () => agentSession,
       getSessionManager: currentSessionManager,
       createSessionForManager: async () => ({ session: agentSession }),
-      wsHub: fakeWsHub(),
-      modelSetupController: fakeModelSetupController(),
-      sessionActionsController: fakeSessionActionsController(),
-      toolInvokeController: fakeToolInvokeController(),
-      quoteSnapshotStore: fakeQuoteSnapshotStore(),
-      indicesSnapshotStore: fakeIndicesStore(),
+      wsHub: fakeWsHub({
+        broadcastState: () => {
+          snapshotsAtBroadcast.push([...entries]);
+        },
+      }),
       runRegistry,
-    });
-    server = createServer((req, res) => {
-      void handler(req, res);
-    });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    }));
   });
 
   afterAll(async () => {
     finishTool();
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-    if (previousHome === undefined) delete process.env.OPENCANDLE_HOME;
-    else process.env.OPENCANDLE_HOME = previousHome;
+    await closeServer();
     rmSync(tempRoot, { recursive: true, force: true });
   });
 
@@ -217,19 +179,18 @@ describe("chat-run Stop while a tool call is executing", () => {
     const started = new Promise<void>((resolve) => {
       toolStarted = resolve;
     });
-    const runPromise = fetch(`${endpoint}/api/sessions/${sessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId, prompt: "What is AAPL trading at?", sessionId }),
+    const runPromise = postRun(sessionId, {
+      actionId,
+      prompt: "What is AAPL trading at?",
+      sessionId,
     });
     await started;
     const response = await runPromise;
     expect(response.status).toBe(200);
 
-    const stop = await fetch(`${endpoint}/api/sessions/${sessionId}/run-cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
+    const stop = await postCancel(sessionId, {
+      actionId: `stop-${actionId}`,
+      targetActionId: actionId,
     });
     await expect(stop.json()).resolves.toEqual({ ok: true, cancelled: true, duplicate: false });
 
@@ -277,19 +238,14 @@ describe("chat-run Stop while a tool call is executing", () => {
     const streaming = new Promise<void>((resolve) => {
       stepTwoStreaming = resolve;
     });
-    const runPromise = fetch(`${endpoint}/api/sessions/${sessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId, prompt, sessionId }),
-    });
+    const runPromise = postRun(sessionId, { actionId, prompt, sessionId });
     await streaming;
     const response = await runPromise;
     expect(response.status).toBe(200);
 
-    const stop = await fetch(`${endpoint}/api/sessions/${sessionId}/run-cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
+    const stop = await postCancel(sessionId, {
+      actionId: `stop-${actionId}`,
+      targetActionId: actionId,
     });
     await expect(stop.json()).resolves.toEqual({ ok: true, cancelled: true, duplicate: false });
 
@@ -328,17 +284,17 @@ describe("chat-run Stop while a tool call is executing", () => {
     const started = new Promise<void>((resolve) => {
       toolStarted = resolve;
     });
-    const runPromise = fetch(`${endpoint}/api/sessions/${sessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId, prompt: "What is AAPL trading at?", sessionId }),
+    const runPromise = postRun(sessionId, {
+      actionId,
+      prompt: "What is AAPL trading at?",
+      sessionId,
     });
     await started;
 
-    const second = await fetch(`${endpoint}/api/sessions/${sessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: "chat-busy-second", prompt: "Retry", sessionId }),
+    const second = await postRun(sessionId, {
+      actionId: "chat-busy-second",
+      prompt: "Retry",
+      sessionId,
     });
     expect(second.status).toBe(409);
     await expect(second.json()).resolves.toMatchObject({
@@ -346,11 +302,7 @@ describe("chat-run Stop while a tool call is executing", () => {
       activeActionId: actionId,
     });
 
-    await fetch(`${endpoint}/api/sessions/${sessionId}/run-cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
-    });
+    await postCancel(sessionId, { actionId: `stop-${actionId}`, targetActionId: actionId });
     await (await runPromise).text();
     await vi.waitFor(() => expect(runRegistry.has(sessionId)).toBe(false));
   });
@@ -367,20 +319,15 @@ describe("chat-run Stop while a tool call is executing", () => {
     const started = new Promise<void>((resolve) => {
       toolStarted = resolve;
     });
-    const runPromise = fetch(`${endpoint}/api/sessions/${sessionId}/runs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId, prompt: "Analyze AAPL", sessionId }),
-    });
+    const runPromise = postRun(sessionId, { actionId, prompt: "Analyze AAPL", sessionId });
     await started;
     const response = await runPromise;
     expect(response.status).toBe(200);
 
     const stoppedAt = Date.now();
-    const stop = await fetch(`${endpoint}/api/sessions/${sessionId}/run-cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...trustedHeaders },
-      body: JSON.stringify({ actionId: `stop-${actionId}`, targetActionId: actionId }),
+    const stop = await postCancel(sessionId, {
+      actionId: `stop-${actionId}`,
+      targetActionId: actionId,
     });
     await expect(stop.json()).resolves.toEqual({ ok: true, cancelled: true, duplicate: false });
 
@@ -400,70 +347,5 @@ describe("chat-run Stop while a tool call is executing", () => {
       message: { timestamp: Date.now(), ...message },
       timestamp: new Date().toISOString(),
     } as unknown as SessionEntry);
-  }
-
-  function fakeWsHub(): WsHub {
-    return {
-      handleUpgrade: vi.fn(),
-      closeClients: vi.fn(),
-      sendBoot: vi.fn(),
-      buildBootstrapPayload: async () => ({}),
-      broadcast: vi.fn(),
-      broadcastModelSetup: vi.fn(),
-      broadcastState: vi.fn(() => {
-        snapshotsAtBroadcast.push([...entries]);
-      }),
-      broadcastSessionSnapshot: vi.fn(),
-      broadcastSessions: vi.fn(),
-      buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-      currentChatEvents: () => [],
-      subscribeToSessionEvents: () => () => {},
-    } as unknown as WsHub;
-  }
-
-  function fakeModelSetupController(): ModelSetupController {
-    return {
-      buildCurrentModelSetupState: () => ({
-        requirement: "ready",
-        providers: [],
-        availableModels: [],
-      }),
-      handleSaveModelApiKey: async () => {},
-      handleSaveProviderApiKey: async () => {},
-      handleSelectModel: async () => {},
-    };
-  }
-
-  function fakeSessionActionsController(): SessionActionsController {
-    return {
-      handleAskUserAnswer: async () => {},
-      handleAskUserCancel: async () => {},
-      handleNewSession: async () => {},
-      handleRenameSession: async () => {},
-      handleDeleteSession: async () => {},
-    };
-  }
-
-  function fakeToolInvokeController(): ToolInvokeController {
-    return {
-      handleToolInvoke: async () => {
-        throw new Error("not used by run-admission lock failure tests");
-      },
-      handleToolInvokeMessage: async () => {},
-    };
-  }
-
-  function fakeQuoteSnapshotStore(): QuoteSnapshotStore {
-    return {
-      get: async () => ({ updatedAt: new Date().toISOString(), quotes: [] }),
-      invalidate: vi.fn(),
-    } as unknown as QuoteSnapshotStore;
-  }
-
-  function fakeIndicesStore() {
-    return {
-      get: async () => ({ updatedAt: new Date().toISOString(), indices: [] }),
-      invalidate: vi.fn(),
-    } as never;
   }
 });

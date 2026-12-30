@@ -1,13 +1,6 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHttpRequestHandler } from "../../../gui/server/http-routes.js";
-import type { ToolInvokeController } from "../../../gui/server/invoke-tool.js";
-import type { ModelSetupController } from "../../../gui/server/model-setup.js";
 import { privateApiCookieHeader } from "../../../gui/server/private-api-access.js";
-import type { QuoteSnapshotStore } from "../../../gui/server/quote-snapshot-store.js";
-import type { SessionActionsController } from "../../../gui/server/session-actions.js";
-import type { WsHub } from "../../../gui/server/ws-hub.js";
+import { startRouteServer } from "../../support/gui-server.js";
 
 const { getInstrumentOverviewSnapshotMock } = vi.hoisted(() => ({
   getInstrumentOverviewSnapshotMock: vi.fn(),
@@ -25,51 +18,18 @@ const privateApiSessionToken = "instrument-overview-route-token";
 const trustedHeaders = { cookie: privateApiCookieHeader(privateApiSessionToken) };
 
 describe("instrument overview HTTP route", () => {
-  let server: Server;
   let endpoint: string;
+  let closeServer: () => Promise<void>;
 
   beforeAll(async () => {
-    const unavailable = () => {
-      throw new Error("not used by instrument overview route tests");
-    };
-    const handler = createHttpRequestHandler({
-      host: "127.0.0.1",
-      port: 0,
-      webDist: "/missing-web-dist",
+    ({ endpoint, close: closeServer } = await startRouteServer({
       role: "follower",
-      cwd: process.cwd(),
-      agentDir: "/missing-agent-dir",
-      sessionDir: "/missing-session-dir",
       privateApiSessionToken,
-      localCoordinatorEndpoint: "",
-      localCoordinatorSecret: "coordinator-secret",
-      allowRemotePrivateApi: false,
-      getSession: unavailable,
-      getSessionManager: unavailable,
-      createSessionForManager: async () => unavailable(),
-      wsHub: fakeWsHub(),
-      modelSetupController: fakeModelSetupController(),
-      sessionActionsController: fakeSessionActionsController(),
-      toolInvokeController: fakeToolInvokeController(),
-      quoteSnapshotStore: fakeQuoteSnapshotStore(),
-    });
-    server = createServer((req, res) => {
-      void handler(req, res);
-    });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    }));
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
+    await closeServer();
   });
 
   beforeEach(() => {
@@ -125,60 +85,4 @@ function okSnapshot() {
     week52Low: 164.08,
     stale: false,
   };
-}
-
-function fakeWsHub(): WsHub {
-  return {
-    handleUpgrade: vi.fn(),
-    closeClients: vi.fn(),
-    sendBoot: vi.fn(),
-    buildBootstrapPayload: async () => ({}),
-    broadcast: vi.fn(),
-    broadcastModelSetup: vi.fn(),
-    broadcastState: vi.fn(),
-    broadcastSessionSnapshot: vi.fn(),
-    broadcastSessions: vi.fn(),
-    buildStateSnapshot: () => ({ sessionId: "session", state: {}, entries: [], events: [] }),
-    currentChatEvents: () => [],
-    subscribeToSessionEvents: () => () => {},
-  };
-}
-
-function fakeModelSetupController(): ModelSetupController {
-  return {
-    buildCurrentModelSetupState: () => ({
-      requirement: "ready",
-      providers: [],
-      availableModels: [],
-    }),
-    handleSaveModelApiKey: async () => {},
-    handleSaveProviderApiKey: async () => {},
-    handleSelectModel: async () => {},
-  };
-}
-
-function fakeSessionActionsController(): SessionActionsController {
-  return {
-    handleAskUserAnswer: async () => {},
-    handleAskUserCancel: async () => {},
-    handleNewSession: async () => {},
-    handleRenameSession: async () => {},
-    handleDeleteSession: async () => {},
-  };
-}
-
-function fakeToolInvokeController(): ToolInvokeController {
-  return {
-    handleToolInvoke: async () => {
-      throw new Error("not used by instrument overview route tests");
-    },
-    handleToolInvokeMessage: async () => {},
-  };
-}
-
-function fakeQuoteSnapshotStore(): QuoteSnapshotStore {
-  return {
-    get: async () => ({ updatedAt: new Date().toISOString(), quotes: [] }),
-    invalidate: vi.fn(),
-  } as unknown as QuoteSnapshotStore;
 }

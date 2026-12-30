@@ -4,6 +4,7 @@ import { sessionEntriesToChatEvents } from "../../../gui/server/chat-event-adapt
 import type { ChatEvent } from "../../../gui/shared/chat-events.js";
 import { reduceChatEvents } from "../../../gui/shared/event-reducer.js";
 import { createLiveChatEventAdapter } from "../../../gui/shared/live-chat-event-adapter.js";
+import { emptyUsage } from "../../support/gui-server.js";
 
 describe("live chat event adapter", () => {
   it("streams text deltas and preserves completed tool outputs for GUI renderers", () => {
@@ -24,45 +25,18 @@ describe("live chat event adapter", () => {
     adapter.handle(
       agentEvent({
         type: "message_start",
-        message: {
-          role: "assistant",
-          content: [],
-          api: "openai-responses",
-          provider: "openai",
-          model: "test",
-          usage: emptyUsage(),
-          stopReason: "toolUse",
-          timestamp: Date.now(),
-        },
+        message: assistantMessage([]),
       }),
     );
     adapter.handle(
       agentEvent({
         type: "message_update",
-        message: {
-          role: "assistant",
-          content: [{ type: "text", text: "Looking up " }],
-          api: "openai-responses",
-          provider: "openai",
-          model: "test",
-          usage: emptyUsage(),
-          stopReason: "toolUse",
-          timestamp: Date.now(),
-        },
+        message: assistantMessage([{ type: "text", text: "Looking up " }]),
         assistantMessageEvent: {
           type: "text_delta",
           contentIndex: 0,
           delta: "Looking up ",
-          partial: {
-            role: "assistant",
-            content: [{ type: "text", text: "Looking up " }],
-            api: "openai-responses",
-            provider: "openai",
-            model: "test",
-            usage: emptyUsage(),
-            stopReason: "toolUse",
-            timestamp: Date.now(),
-          },
+          partial: assistantMessage([{ type: "text", text: "Looking up " }]),
         },
       }),
     );
@@ -396,18 +370,9 @@ function agentEvent(event: AgentSessionEvent): AgentSessionEvent {
   return event;
 }
 
-function emptyUsage() {
-  return {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  };
-}
-
-function assistantMessage(content: Array<{ type: "thinking"; thinking: string }>) {
+function assistantMessage(
+  content: Array<{ type: "thinking"; thinking: string } | { type: "text"; text: string }>,
+) {
   return {
     role: "assistant" as const,
     content,
