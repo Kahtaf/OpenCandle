@@ -1,12 +1,23 @@
-import { mkdtempSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createOpenCandleSession } from "../../../src/pi/session.js";
 import { getOpenCandleToolDefinitions } from "../../../src/pi/tool-adapter.js";
 import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
+import { assistantMessage } from "../../support/gui-server.js";
+import { tempDir } from "../../support/temp-dir.js";
+
+/** A saved chat that last ran on google/gemini-2.5-flash. */
+function storeGeminiSession(cwd: string, sessionDir: string) {
+  const previous = SessionManager.create(cwd, sessionDir);
+  previous.appendModelChange("google", "gemini-2.5-flash");
+  previous.appendMessage({ role: "user", content: "old prompt", timestamp: Date.now() });
+  previous.appendMessage({
+    ...assistantMessage("old response"),
+    api: "google-generative-ai",
+    provider: "google",
+    model: "gemini-2.5-flash",
+  });
+}
 
 describe("createOpenCandleSession", () => {
   const originalEnv = { ...process.env };
@@ -49,26 +60,22 @@ describe("createOpenCandleSession", () => {
     globalThis.fetch = vi.fn(
       async () => new Response("Forbidden", { status: 403 }),
     ) as unknown as typeof fetch;
-    const agentDir = mkdtempSync(join(tmpdir(), "opencandle-login-guard-agent-"));
-    try {
-      const result = await createOpenCandleSession({
-        agentDir,
-        settingsManager: SettingsManager.inMemory(),
-        sessionManager: SessionManager.inMemory(),
-        useInlineExtension: false,
-      });
+    const agentDir = tempDir("opencandle-login-guard-agent-");
+    const result = await createOpenCandleSession({
+      agentDir,
+      settingsManager: SettingsManager.inMemory(),
+      sessionManager: SessionManager.inMemory(),
+      useInlineExtension: false,
+    });
 
-      await expect(
-        result.session.modelRuntime.login("openai", "api_key", {
-          prompt: vi.fn(async () => "bad-key"),
-          notify: vi.fn(),
-        }),
-      ).rejects.toThrow("Key was rejected by OpenAI");
+    await expect(
+      result.session.modelRuntime.login("openai", "api_key", {
+        prompt: vi.fn(async () => "bad-key"),
+        notify: vi.fn(),
+      }),
+    ).rejects.toThrow("Key was rejected by OpenAI");
 
-      result.session.dispose();
-    } finally {
-      await rm(agentDir, { recursive: true, force: true });
-    }
+    result.session.dispose();
   });
 
   it("starts in finance-only mode and loads the bundled OpenCandle extension", async () => {
@@ -95,55 +102,31 @@ describe("createOpenCandleSession", () => {
   });
 
   it("keeps a resumed session's own model over the saved Pi default model", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "opencandle-session-model-cwd-"));
-    const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-session-model-sessions-"));
-    try {
-      const previous = SessionManager.create(cwd, sessionDir);
-      previous.appendModelChange("google", "gemini-2.5-flash");
-      previous.appendMessage({ role: "user", content: "old prompt" });
-      previous.appendMessage({
-        role: "assistant",
-        content: [{ type: "text", text: "old response" }],
-        api: "google-generative-ai",
-        provider: "google",
-        model: "gemini-2.5-flash",
-        usage: {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 0,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: "stop",
-        timestamp: Date.now(),
-      });
+    const cwd = tempDir("opencandle-session-model-cwd-");
+    const sessionDir = tempDir("opencandle-session-model-sessions-");
+    storeGeminiSession(cwd, sessionDir);
 
-      const { modelRuntime } = await createTestModelRuntime({
-        google: { type: "api_key", key: "test-key" },
-      });
-      const settingsManager = SettingsManager.inMemory({
-        defaultProvider: "google",
-        defaultModel: "gemini-3.1-pro-preview",
-      });
+    const { modelRuntime } = await createTestModelRuntime({
+      google: { type: "api_key", key: "test-key" },
+    });
+    const settingsManager = SettingsManager.inMemory({
+      defaultProvider: "google",
+      defaultModel: "gemini-3.1-pro-preview",
+    });
 
-      const result = await createOpenCandleSession({
-        cwd,
-        modelRuntime,
-        settingsManager,
-        sessionManager: SessionManager.continueRecent(cwd, sessionDir),
-      });
+    const result = await createOpenCandleSession({
+      cwd,
+      modelRuntime,
+      settingsManager,
+      sessionManager: SessionManager.continueRecent(cwd, sessionDir),
+    });
 
-      // Per-session model (issue #217): a reopened session runs on the model it
-      // recorded, not the saved default, matching Pi's own resume precedence.
-      expect(result.session.model?.provider).toBe("google");
-      expect(result.session.model?.id).toBe("gemini-2.5-flash");
+    // Per-session model (issue #217): a reopened session runs on the model it
+    // recorded, not the saved default, matching Pi's own resume precedence.
+    expect(result.session.model?.provider).toBe("google");
+    expect(result.session.model?.id).toBe("gemini-2.5-flash");
 
-      result.session.dispose();
-    } finally {
-      await rm(cwd, { recursive: true, force: true });
-      await rm(sessionDir, { recursive: true, force: true });
-    }
+    result.session.dispose();
   });
   it("keeps a model picked in a session with no messages over the saved default", async () => {
     const { modelRuntime } = await createTestModelRuntime({
@@ -303,49 +286,25 @@ describe("createOpenCandleSession", () => {
 
     it("falls back to the OpenCandle default when a resumed session model has no auth", async () => {
       process.env.OPENAI_API_KEY = "env-openai-key";
-      const cwd = mkdtempSync(join(tmpdir(), "opencandle-default-model-cwd-"));
-      const sessionDir = mkdtempSync(join(tmpdir(), "opencandle-default-model-sessions-"));
-      try {
-        const previous = SessionManager.create(cwd, sessionDir);
-        previous.appendModelChange("google", "gemini-2.5-flash");
-        previous.appendMessage({ role: "user", content: "old prompt", timestamp: Date.now() });
-        previous.appendMessage({
-          role: "assistant",
-          content: [{ type: "text", text: "old response" }],
-          api: "google-generative-ai",
-          provider: "google",
-          model: "gemini-2.5-flash",
-          usage: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 0,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-          },
-          stopReason: "stop",
-          timestamp: Date.now(),
-        });
-        const { modelRuntime } = await createTestModelRuntime();
+      const cwd = tempDir("opencandle-default-model-cwd-");
+      const sessionDir = tempDir("opencandle-default-model-sessions-");
+      storeGeminiSession(cwd, sessionDir);
+      const { modelRuntime } = await createTestModelRuntime();
 
-        const result = await createOpenCandleSession({
-          cwd,
-          modelRuntime,
-          settingsManager: SettingsManager.inMemory(),
-          sessionManager: SessionManager.continueRecent(cwd, sessionDir),
-          useInlineExtension: false,
-        });
+      const result = await createOpenCandleSession({
+        cwd,
+        modelRuntime,
+        settingsManager: SettingsManager.inMemory(),
+        sessionManager: SessionManager.continueRecent(cwd, sessionDir),
+        useInlineExtension: false,
+      });
 
-        expect(result.session.model?.provider).toBe("openai");
-        expect(result.session.model?.id).toBe("gpt-6-luna");
-        expect(result.modelFallbackMessage).toMatch(
-          /google\/gemini-2\.5-flash has no API key.*openai\/gpt-6-luna.*different provider/,
-        );
-        result.session.dispose();
-      } finally {
-        await rm(cwd, { recursive: true, force: true });
-        await rm(sessionDir, { recursive: true, force: true });
-      }
+      expect(result.session.model?.provider).toBe("openai");
+      expect(result.session.model?.id).toBe("gpt-6-luna");
+      expect(result.modelFallbackMessage).toMatch(
+        /google\/gemini-2\.5-flash has no API key.*openai\/gpt-6-luna.*different provider/,
+      );
+      result.session.dispose();
     });
   });
 });

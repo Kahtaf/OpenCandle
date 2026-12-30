@@ -1,8 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { type AgentSessionEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../../../gui/shared/chat-events.js";
@@ -10,6 +7,7 @@ import { createLiveChatEventAdapter } from "../../../gui/shared/live-chat-event-
 import type { WriterLock } from "../../../src/pi/session-writer-lock.js";
 import { runFollowerLoop } from "../../../src/pi/tui-follower.js";
 import { startTuiSessionCoordinatorServer } from "../../../src/pi/tui-session-coordinator.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 describe("follower terminal", () => {
   let dir: string;
@@ -17,7 +15,7 @@ describe("follower terminal", () => {
   let previousExitCode: typeof process.exitCode;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "opencandle-follower-"));
+    dir = tempDir("opencandle-follower-");
     output = "";
     previousExitCode = process.exitCode;
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -30,7 +28,6 @@ describe("follower terminal", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     process.exitCode = previousExitCode;
-    rmSync(dir, { recursive: true, force: true });
   });
 
   function savedSession(): SessionManager {

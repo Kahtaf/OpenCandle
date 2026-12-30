@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -9,6 +9,7 @@ import {
   initializeStateDatabase,
 } from "../../../src/memory/sqlite.js";
 import type { StateDatabase } from "../../../src/runtime/state-database.js";
+import { tempDir, tempHome } from "../../support/temp-dir.js";
 
 function rowCount(db: Database.Database, tableName: string): number {
   return (db.prepare(`SELECT COUNT(*) AS n FROM ${tableName}`).get() as { n: number }).n;
@@ -23,6 +24,126 @@ function getSchemaVersion(db: Database.Database): number {
   return (db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
 }
 
+// Tables that did not change between the old schema versions the migration tests start from.
+const USER_PREFERENCES = `
+      CREATE TABLE user_preferences (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        namespace TEXT NOT NULL DEFAULT 'global',
+        key TEXT NOT NULL,
+        value_json TEXT NOT NULL,
+        confidence TEXT DEFAULT 'medium',
+        source TEXT DEFAULT 'explicit',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(namespace, key)
+      );
+`;
+
+const RECOMMENDATIONS = `
+      CREATE TABLE recommendations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workflow_run_id INTEGER NOT NULL,
+        recommendation_type TEXT NOT NULL,
+        symbol TEXT,
+        payload_json TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (workflow_run_id) REFERENCES workflow_runs(id)
+      );
+`;
+
+const INSTRUMENTS = `
+      CREATE TABLE instruments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        symbol TEXT NOT NULL,
+        asset_type TEXT NOT NULL,
+        name TEXT,
+        exchange TEXT,
+        currency TEXT,
+        provider TEXT NOT NULL,
+        provider_metadata_json TEXT,
+        last_resolved_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+`;
+
+const ALERT_RULES = `
+      CREATE TABLE alert_rules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scope_type TEXT NOT NULL,
+        scope_id INTEGER,
+        instrument_id INTEGER,
+        condition_type TEXT NOT NULL,
+        condition_version INTEGER NOT NULL,
+        condition_json TEXT NOT NULL,
+        timeframe TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        check_interval_seconds INTEGER,
+        next_check_at TEXT,
+        last_checked_at TEXT,
+        last_observed_json TEXT,
+        cooldown_seconds INTEGER,
+        last_triggered_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (instrument_id) REFERENCES instruments(id) ON DELETE RESTRICT
+      );
+`;
+
+const ALERT_EVENTS = `
+      CREATE TABLE alert_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        alert_rule_id INTEGER NOT NULL,
+        instrument_id INTEGER,
+        observed_value_json TEXT,
+        triggered_at TEXT NOT NULL,
+        status TEXT NOT NULL,
+        message TEXT,
+        FOREIGN KEY (alert_rule_id) REFERENCES alert_rules(id) ON DELETE CASCADE,
+        FOREIGN KEY (instrument_id) REFERENCES instruments(id) ON DELETE RESTRICT
+      );
+`;
+
+const REPORT_TEMPLATES = `
+      CREATE TABLE report_templates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        report_type TEXT NOT NULL,
+        cadence TEXT NOT NULL,
+        timezone TEXT NOT NULL,
+        local_time TEXT NOT NULL,
+        config_json TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_run_at TEXT,
+        next_run_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+`;
+
+const REPORT_RUNS = `
+      CREATE TABLE report_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        template_id INTEGER,
+        started_at TEXT NOT NULL,
+        completed_at TEXT,
+        status TEXT NOT NULL,
+        artifact_path TEXT,
+        summary_json TEXT,
+        errors_json TEXT,
+        FOREIGN KEY (template_id) REFERENCES report_templates(id) ON DELETE SET NULL
+      );
+`;
+
+/** Writes a database file the way an older release left it. */
+function seedDatabase(dbPath: string, sql: string): void {
+  const db = new Database(dbPath);
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+  db.exec(sql);
+  db.close();
+}
+
 describe("initDatabase", () => {
   let db: Database.Database;
 
@@ -35,7 +156,7 @@ describe("initDatabase", () => {
   });
 
   it("migrates a v4 database whose alert_events lacks dedupe_key without crashing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-migration-v4-"));
+    const dir = tempDir("opencandle-migration-v4-");
     const path = join(dir, "state.db");
 
     // Shape a v4-era database: current tables, but alert_events without the
@@ -56,7 +177,6 @@ describe("initDatabase", () => {
     expect(columns).toContain("dedupe_key");
     expect(getSchemaVersion(migrated)).toBeGreaterThanOrEqual(7);
     migrated.close();
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it("sets a busy timeout so concurrent writers can wait for normal locks", () => {
@@ -71,61 +191,38 @@ describe("initDatabase", () => {
     expect(existsSync(dbPath)).toBe(true);
     expect(getSchemaVersion(fileDb)).toBe(9);
     fileDb.close();
-    rmSync(base, { recursive: true, force: true });
   });
 
   it.skipIf(process.platform === "win32")(
     "creates the default state DB under owner-only home",
     () => {
-      const originalHome = process.env.OPENCANDLE_HOME;
-      const base = mkdtempSync(join(tmpdir(), "opencandle-default-db-perms-"));
+      const base = tempDir("opencandle-default-db-perms-");
       const home = join(base, "home");
       process.env.OPENCANDLE_HOME = home;
 
-      try {
-        const defaultDb = initDefaultDatabase();
-        defaultDb.close();
+      const defaultDb = initDefaultDatabase();
+      defaultDb.close();
 
-        expect(existsSync(join(home, "state.db"))).toBe(true);
-        expect(statSync(home).mode & 0o777).toBe(0o700);
-      } finally {
-        if (originalHome == null) {
-          delete process.env.OPENCANDLE_HOME;
-        } else {
-          process.env.OPENCANDLE_HOME = originalHome;
-        }
-        rmSync(base, { recursive: true, force: true });
-      }
+      expect(existsSync(join(home, "state.db"))).toBe(true);
+      expect(statSync(home).mode & 0o777).toBe(0o700);
     },
   );
 
   it.skipIf(process.platform === "win32")(
     "repairs the default state DB home directory permissions",
     () => {
-      const originalHome = process.env.OPENCANDLE_HOME;
-      const home = mkdtempSync(join(tmpdir(), "opencandle-default-db-existing-"));
+      const home = tempHome();
       chmodSync(home, 0o755);
-      process.env.OPENCANDLE_HOME = home;
 
-      try {
-        const defaultDb = initDefaultDatabase();
-        defaultDb.close();
+      const defaultDb = initDefaultDatabase();
+      defaultDb.close();
 
-        expect(statSync(home).mode & 0o777).toBe(0o700);
-      } finally {
-        if (originalHome == null) {
-          delete process.env.OPENCANDLE_HOME;
-        } else {
-          process.env.OPENCANDLE_HOME = originalHome;
-        }
-        rmSync(home, { recursive: true, force: true });
-      }
+      expect(statSync(home).mode & 0o777).toBe(0o700);
     },
   );
 
   it("refuses to reset stale pre-release schemas that still hold rows", () => {
-    const base = mkdtempSync(join(tmpdir(), "vantage-sqlite-reset-"));
-    const dbPath = join(base, "state.db");
+    const dbPath = join(tempDir(), "state.db");
     const legacyDb = initDatabase(dbPath);
 
     legacyDb.exec(`
@@ -142,17 +239,7 @@ describe("initDatabase", () => {
         started_at TEXT NOT NULL
       );
 
-      CREATE TABLE user_preferences (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        namespace TEXT NOT NULL DEFAULT 'global',
-        key TEXT NOT NULL,
-        value_json TEXT NOT NULL,
-        confidence TEXT DEFAULT 'medium',
-        source TEXT DEFAULT 'explicit',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        UNIQUE(namespace, key)
-      );
+      ${USER_PREFERENCES}
 
       CREATE TABLE workflow_runs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -166,15 +253,7 @@ describe("initDatabase", () => {
         FOREIGN KEY (session_id) REFERENCES sessions(id)
       );
 
-      CREATE TABLE recommendations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        workflow_run_id INTEGER NOT NULL,
-        recommendation_type TEXT NOT NULL,
-        symbol TEXT,
-        payload_json TEXT,
-        created_at TEXT NOT NULL,
-        FOREIGN KEY (workflow_run_id) REFERENCES workflow_runs(id)
-      );
+      ${RECOMMENDATIONS}
     `);
     legacyDb.exec(`
       INSERT INTO user_preferences (namespace, key, value_json, confidence, source, created_at, updated_at)
@@ -193,13 +272,10 @@ describe("initDatabase", () => {
       untouched.prepare("SELECT version FROM schema_version").get() as { version: number },
     ).toEqual({ version: 1 });
     untouched.close();
-
-    rmSync(base, { recursive: true, force: true });
   });
 
   it("refuses to open state written by a newer schema without modifying it", () => {
-    const base = mkdtempSync(join(tmpdir(), "opencandle-sqlite-newer-schema-"));
-    const dbPath = join(base, "state.db");
+    const dbPath = join(tempDir(), "state.db");
     const newerDb = initDatabase(dbPath);
     newerDb.exec(`
       CREATE TABLE newer_state (value TEXT NOT NULL);
@@ -218,34 +294,21 @@ describe("initDatabase", () => {
     expect(untouched.prepare("SELECT value FROM newer_state").get()).toEqual({ value: "keep-me" });
     expect(untouched.prepare("SELECT version FROM schema_version").get()).toEqual({ version: 999 });
     untouched.close();
-    rmSync(base, { recursive: true, force: true });
   });
 });
 
 describe("v2 → v3 additive migration", () => {
   it("adds turn_type column without dropping existing rows", () => {
-    const base = mkdtempSync(join(tmpdir(), "vantage-v2-migrate-"));
-    const dbPath = join(base, "state.db");
+    const dbPath = join(tempDir(), "state.db");
 
     // Build a v2 database by hand (pre-turn_type schema).
-    const v2 = new Database(dbPath);
-    v2.pragma("journal_mode = WAL");
-    v2.pragma("foreign_keys = ON");
-    v2.exec(`
+    seedDatabase(
+      dbPath,
+      `
       CREATE TABLE schema_version (version INTEGER NOT NULL);
       INSERT INTO schema_version (version) VALUES (2);
 
-      CREATE TABLE user_preferences (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        namespace TEXT NOT NULL DEFAULT 'global',
-        key TEXT NOT NULL,
-        value_json TEXT NOT NULL,
-        confidence TEXT DEFAULT 'medium',
-        source TEXT DEFAULT 'explicit',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        UNIQUE(namespace, key)
-      );
+      ${USER_PREFERENCES}
 
       CREATE TABLE workflow_runs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -258,15 +321,7 @@ describe("v2 → v3 additive migration", () => {
         created_at TEXT NOT NULL
       );
 
-      CREATE TABLE recommendations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        workflow_run_id INTEGER NOT NULL,
-        recommendation_type TEXT NOT NULL,
-        symbol TEXT,
-        payload_json TEXT,
-        created_at TEXT NOT NULL,
-        FOREIGN KEY (workflow_run_id) REFERENCES workflow_runs(id)
-      );
+      ${RECOMMENDATIONS}
 
       INSERT INTO user_preferences (namespace, key, value_json, confidence, source, created_at, updated_at)
       VALUES ('global', 'risk_profile', '"aggressive"', 'high', 'inferred', '2024-01-01', '2024-01-01'),
@@ -279,8 +334,8 @@ describe("v2 → v3 additive migration", () => {
       INSERT INTO recommendations (workflow_run_id, recommendation_type, symbol, payload_json, created_at)
       VALUES (1, 'position', 'AAPL', '{}', '2024-01-05'),
              (2, 'option', 'TSLA', '{}', '2024-01-06');
-    `);
-    v2.close();
+    `,
+    );
 
     // Run the migration.
     const migrated = initDatabase(dbPath);
@@ -288,15 +343,9 @@ describe("v2 → v3 additive migration", () => {
     expect(getSchemaVersion(migrated)).toBe(9);
 
     // (a) zero row loss
-    const prefCount = (
-      migrated.prepare("SELECT COUNT(*) AS n FROM user_preferences").get() as { n: number }
-    ).n;
-    const runCount = (
-      migrated.prepare("SELECT COUNT(*) AS n FROM workflow_runs").get() as { n: number }
-    ).n;
-    const recCount = (
-      migrated.prepare("SELECT COUNT(*) AS n FROM recommendations").get() as { n: number }
-    ).n;
+    const prefCount = rowCount(migrated, "user_preferences");
+    const runCount = rowCount(migrated, "workflow_runs");
+    const recCount = rowCount(migrated, "recommendations");
     expect(prefCount).toBe(2);
     expect(runCount).toBe(2);
     expect(recCount).toBe(2);
@@ -313,33 +362,20 @@ describe("v2 → v3 additive migration", () => {
     expect(legacyRows).toEqual([{ turn_type: "workflow" }, { turn_type: "workflow" }]);
 
     migrated.close();
-    rmSync(base, { recursive: true, force: true });
   });
 });
 
 describe("v4 → v5 market-state migration", () => {
   it("adds market-state tables without dropping existing memory rows", () => {
-    const base = mkdtempSync(join(tmpdir(), "vantage-v4-market-state-"));
-    const dbPath = join(base, "state.db");
+    const dbPath = join(tempDir(), "state.db");
 
-    const v4 = new Database(dbPath);
-    v4.pragma("journal_mode = WAL");
-    v4.pragma("foreign_keys = ON");
-    v4.exec(`
+    seedDatabase(
+      dbPath,
+      `
       CREATE TABLE schema_version (version INTEGER NOT NULL);
       INSERT INTO schema_version (version) VALUES (4);
 
-      CREATE TABLE user_preferences (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        namespace TEXT NOT NULL DEFAULT 'global',
-        key TEXT NOT NULL,
-        value_json TEXT NOT NULL,
-        confidence TEXT DEFAULT 'medium',
-        source TEXT DEFAULT 'explicit',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        UNIQUE(namespace, key)
-      );
+      ${USER_PREFERENCES}
 
       CREATE TABLE workflow_runs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -353,15 +389,7 @@ describe("v4 → v5 market-state migration", () => {
         turn_type TEXT NOT NULL DEFAULT 'workflow'
       );
 
-      CREATE TABLE recommendations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        workflow_run_id INTEGER NOT NULL,
-        recommendation_type TEXT NOT NULL,
-        symbol TEXT,
-        payload_json TEXT,
-        created_at TEXT NOT NULL,
-        FOREIGN KEY (workflow_run_id) REFERENCES workflow_runs(id)
-      );
+      ${RECOMMENDATIONS}
 
       CREATE TABLE workflow_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -384,8 +412,8 @@ describe("v4 → v5 market-state migration", () => {
 
       INSERT INTO user_preferences (namespace, key, value_json, confidence, source, created_at, updated_at)
       VALUES ('global', 'risk_profile', '"balanced"', 'high', 'explicit', '2026-01-01', '2026-01-01');
-    `);
-    v4.close();
+    `,
+    );
 
     const migrated = initDatabase(dbPath);
 
@@ -394,41 +422,24 @@ describe("v4 → v5 market-state migration", () => {
     expect(getTableNames(migrated)).toContain("portfolio_lots");
     expect(getTableNames(migrated)).not.toContain("prediction_records");
 
-    const prefCount = (
-      migrated.prepare("SELECT COUNT(*) AS n FROM user_preferences").get() as { n: number }
-    ).n;
+    const prefCount = rowCount(migrated, "user_preferences");
     expect(prefCount).toBe(1);
 
     migrated.close();
-    rmSync(base, { recursive: true, force: true });
   });
 });
 
 describe("v5 → v6 import provenance migration", () => {
   it("preserves existing market-state rows while adding import provenance columns", () => {
-    const base = mkdtempSync(join(tmpdir(), "vantage-v5-market-state-preserve-"));
-    const dbPath = join(base, "state.db");
+    const dbPath = join(tempDir(), "state.db");
 
-    const v5 = new Database(dbPath);
-    v5.pragma("journal_mode = WAL");
-    v5.pragma("foreign_keys = ON");
-    v5.exec(`
+    seedDatabase(
+      dbPath,
+      `
       CREATE TABLE schema_version (version INTEGER NOT NULL);
       INSERT INTO schema_version (version) VALUES (5);
 
-      CREATE TABLE instruments (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        symbol TEXT NOT NULL,
-        asset_type TEXT NOT NULL,
-        name TEXT,
-        exchange TEXT,
-        currency TEXT,
-        provider TEXT NOT NULL,
-        provider_metadata_json TEXT,
-        last_resolved_at TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
+      ${INSTRUMENTS}
 
       CREATE TABLE watchlists (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -503,65 +514,13 @@ describe("v5 → v6 import provenance migration", () => {
         FOREIGN KEY (instrument_id) REFERENCES instruments(id) ON DELETE RESTRICT
       );
 
-      CREATE TABLE alert_rules (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        scope_type TEXT NOT NULL,
-        scope_id INTEGER,
-        instrument_id INTEGER,
-        condition_type TEXT NOT NULL,
-        condition_version INTEGER NOT NULL,
-        condition_json TEXT NOT NULL,
-        timeframe TEXT NOT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        check_interval_seconds INTEGER,
-        next_check_at TEXT,
-        last_checked_at TEXT,
-        last_observed_json TEXT,
-        cooldown_seconds INTEGER,
-        last_triggered_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        FOREIGN KEY (instrument_id) REFERENCES instruments(id) ON DELETE RESTRICT
-      );
+      ${ALERT_RULES}
 
-      CREATE TABLE alert_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        alert_rule_id INTEGER NOT NULL,
-        instrument_id INTEGER,
-        observed_value_json TEXT,
-        triggered_at TEXT NOT NULL,
-        status TEXT NOT NULL,
-        message TEXT,
-        FOREIGN KEY (alert_rule_id) REFERENCES alert_rules(id) ON DELETE CASCADE,
-        FOREIGN KEY (instrument_id) REFERENCES instruments(id) ON DELETE RESTRICT
-      );
+      ${ALERT_EVENTS}
 
-      CREATE TABLE report_templates (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        report_type TEXT NOT NULL,
-        cadence TEXT NOT NULL,
-        timezone TEXT NOT NULL,
-        local_time TEXT NOT NULL,
-        config_json TEXT NOT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        last_run_at TEXT,
-        next_run_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
+      ${REPORT_TEMPLATES}
 
-      CREATE TABLE report_runs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        template_id INTEGER,
-        started_at TEXT NOT NULL,
-        completed_at TEXT,
-        status TEXT NOT NULL,
-        artifact_path TEXT,
-        summary_json TEXT,
-        errors_json TEXT,
-        FOREIGN KEY (template_id) REFERENCES report_templates(id) ON DELETE SET NULL
-      );
+      ${REPORT_RUNS}
 
       CREATE TABLE import_batches (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -608,8 +567,8 @@ describe("v5 → v6 import provenance migration", () => {
       VALUES ('tradingview', 'TV export', '2026-05-31T12:00:00.000Z', 'completed');
       INSERT INTO import_rows (batch_id, row_type, source_symbol, normalized_instrument_id, status, raw_json)
       VALUES (1, 'watchlist_item', 'NASDAQ:AAPL', 1, 'imported', '{"Symbol":"NASDAQ:AAPL"}');
-    `);
-    v5.close();
+    `,
+    );
 
     const migrated = initDatabase(dbPath);
 
@@ -650,95 +609,28 @@ describe("v5 → v6 import provenance migration", () => {
     expect(watchlistColumns).not.toContain("price_currency");
 
     migrated.close();
-    rmSync(base, { recursive: true, force: true });
   });
 });
 
 describe("v6 → v7 local automation migration", () => {
   it("preserves alert/report rows while adding automation runtime state", () => {
-    const base = mkdtempSync(join(tmpdir(), "vantage-v6-automation-runtime-"));
-    const dbPath = join(base, "state.db");
+    const dbPath = join(tempDir(), "state.db");
 
-    const v6 = new Database(dbPath);
-    v6.pragma("journal_mode = WAL");
-    v6.pragma("foreign_keys = ON");
-    v6.exec(`
+    seedDatabase(
+      dbPath,
+      `
       CREATE TABLE schema_version (version INTEGER NOT NULL);
       INSERT INTO schema_version (version) VALUES (6);
 
-      CREATE TABLE instruments (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        symbol TEXT NOT NULL,
-        asset_type TEXT NOT NULL,
-        name TEXT,
-        exchange TEXT,
-        currency TEXT,
-        provider TEXT NOT NULL,
-        provider_metadata_json TEXT,
-        last_resolved_at TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
+      ${INSTRUMENTS}
 
-      CREATE TABLE alert_rules (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        scope_type TEXT NOT NULL,
-        scope_id INTEGER,
-        instrument_id INTEGER,
-        condition_type TEXT NOT NULL,
-        condition_version INTEGER NOT NULL,
-        condition_json TEXT NOT NULL,
-        timeframe TEXT NOT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        check_interval_seconds INTEGER,
-        next_check_at TEXT,
-        last_checked_at TEXT,
-        last_observed_json TEXT,
-        cooldown_seconds INTEGER,
-        last_triggered_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        FOREIGN KEY (instrument_id) REFERENCES instruments(id) ON DELETE RESTRICT
-      );
+      ${ALERT_RULES}
 
-      CREATE TABLE alert_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        alert_rule_id INTEGER NOT NULL,
-        instrument_id INTEGER,
-        observed_value_json TEXT,
-        triggered_at TEXT NOT NULL,
-        status TEXT NOT NULL,
-        message TEXT,
-        FOREIGN KEY (alert_rule_id) REFERENCES alert_rules(id) ON DELETE CASCADE,
-        FOREIGN KEY (instrument_id) REFERENCES instruments(id) ON DELETE RESTRICT
-      );
+      ${ALERT_EVENTS}
 
-      CREATE TABLE report_templates (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        report_type TEXT NOT NULL,
-        cadence TEXT NOT NULL,
-        timezone TEXT NOT NULL,
-        local_time TEXT NOT NULL,
-        config_json TEXT NOT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        last_run_at TEXT,
-        next_run_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
+      ${REPORT_TEMPLATES}
 
-      CREATE TABLE report_runs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        template_id INTEGER,
-        started_at TEXT NOT NULL,
-        completed_at TEXT,
-        status TEXT NOT NULL,
-        artifact_path TEXT,
-        summary_json TEXT,
-        errors_json TEXT,
-        FOREIGN KEY (template_id) REFERENCES report_templates(id) ON DELETE SET NULL
-      );
+      ${REPORT_RUNS}
 
       INSERT INTO instruments (
         symbol, asset_type, name, exchange, currency, provider,
@@ -770,8 +662,8 @@ describe("v6 → v7 local automation migration", () => {
         template_id, started_at, completed_at, status, summary_json
       )
       VALUES (1, '2026-06-01T12:02:00.000Z', '2026-06-01T12:03:00.000Z', 'completed', '{"ok":true}');
-    `);
-    v6.close();
+    `,
+    );
 
     const migrated = initDatabase(dbPath);
 
@@ -830,7 +722,6 @@ describe("v6 → v7 local automation migration", () => {
     expect(rowCount(migrated, "report_runs")).toBe(1);
 
     migrated.close();
-    rmSync(base, { recursive: true, force: true });
   });
 });
 
@@ -919,8 +810,7 @@ function isSchemaVersionStamp(sql: string): boolean {
 
 describe("migration atomicity", () => {
   it("preserves user rows and the schema version when a migration step fails midway", () => {
-    const base = mkdtempSync(join(tmpdir(), "opencandle-migration-crash-"));
-    const dbPath = join(base, "state.db");
+    const dbPath = join(tempDir(), "state.db");
     seedLegacyStateDb(dbPath, 8);
 
     const crashing = new Database(dbPath);
@@ -941,13 +831,10 @@ describe("migration atomicity", () => {
     expect(getSchemaVersion(recovered)).toBe(9);
     expectSeededRowsIntact(recovered);
     recovered.close();
-
-    rmSync(base, { recursive: true, force: true });
   });
 
   it("refuses to reset a database that has OpenCandle tables but no readable schema version", () => {
-    const base = mkdtempSync(join(tmpdir(), "opencandle-migration-no-version-"));
-    const dbPath = join(base, "state.db");
+    const dbPath = join(tempDir(), "state.db");
     seedLegacyStateDb(dbPath, 9);
 
     const stripped = new Database(dbPath);
@@ -960,7 +847,5 @@ describe("migration atomicity", () => {
     const untouched = new Database(dbPath);
     expectSeededRowsIntact(untouched);
     untouched.close();
-
-    rmSync(base, { recursive: true, force: true });
   });
 });

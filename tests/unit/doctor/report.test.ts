@@ -7,6 +7,7 @@ import { renderDoctorReport } from "../../../src/doctor/render.js";
 import {
   buildDoctorReport,
   type DoctorCheck,
+  type DoctorReport,
   deriveDoctorStatus,
 } from "../../../src/doctor/report.js";
 import { getUsage, lseCredentialId } from "../../../src/infra/lse-byte-budget.js";
@@ -55,6 +56,49 @@ function check(overrides: Partial<DoctorCheck>): DoctorCheck {
   };
 }
 
+/** A report for a user whose AI model is already set up. */
+function readyReport(options: Omit<Parameters<typeof buildDoctorReport>[0], "modelSetup">) {
+  return buildDoctorReport({
+    modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
+    ...options,
+  });
+}
+
+function findCheck(report: DoctorReport, id: string): DoctorCheck | undefined {
+  return report.sections.flatMap((section) => section.checks).find((found) => found.id === id);
+}
+
+function seedLseUsage(usage: Record<string, unknown>, apiKey = "lse-test-key"): void {
+  const home = useTempOpenCandleHome();
+  // The usage file is only read back for the key it was written under.
+  vi.stubEnv("LSE_API_KEY", apiKey);
+  resetConfigCache();
+  writeFileSync(
+    join(home, "lse-v3-usage.json"),
+    JSON.stringify({
+      weekStart: getUsage().weekStart,
+      credentialId: lseCredentialId(),
+      allowanceBytes: 13_421_772_800,
+      ...usage,
+    }),
+  );
+}
+
+function cliStatus(
+  providerId: "twitter" | "reddit",
+  state: ExternalToolProviderStatus["state"],
+): ExternalToolProviderStatus {
+  return {
+    providerId,
+    kind: "external-tool",
+    mode: "install",
+    state,
+    installCmd: providerId === "twitter" ? "uv tool install twitter-cli" : "uv tool install rdt",
+    checkedAt: "2026-06-22T12:00:00.000Z",
+    cacheHit: false,
+  } as ExternalToolProviderStatus;
+}
+
 describe("doctor report", () => {
   it("checks LSE statement access instead of treating a configured key as proof of readiness", async () => {
     useTempOpenCandleHome();
@@ -66,10 +110,9 @@ describe("doctor report", () => {
         { status: 403 },
       ),
     );
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       providerStatuses: [],
       fetchImpl,
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
     const checks = report.sections.flatMap((section) => section.checks);
     expect(checks.find((check) => check.id === "provider.lse.readiness")).toMatchObject({
@@ -97,87 +140,49 @@ describe("doctor report", () => {
       ),
     );
     const report = await withInstantTimers(() =>
-      buildDoctorReport({
+      readyReport({
         providerStatuses: [],
         fetchImpl,
-        modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
       }),
     );
-    expect(
-      report.sections
-        .flatMap((section) => section.checks)
-        .find((check) => check.id === "provider.lse.readiness"),
-    ).toMatchObject({ status: expected, summary: expect.stringContaining(text) });
+    expect(findCheck(report, "provider.lse.readiness")).toMatchObject({
+      status: expected,
+      summary: expect.stringContaining(text),
+    });
   });
 
   it("reports server byte exhaustion without presenting low local usage as the provider total", async () => {
-    const home = useTempOpenCandleHome();
-    vi.stubEnv("LSE_API_KEY", "lse-test-key");
-    resetConfigCache();
-    writeFileSync(
-      join(home, "lse-v3-usage.json"),
-      JSON.stringify({
-        weekStart: getUsage().weekStart,
-        credentialId: lseCredentialId(),
-        allowanceBytes: 13_421_772_800,
-        bytesUsed: 0,
-        blockedUntil: Date.now() + 60_000,
-        blockReason: "allowance-exhausted",
-      }),
-    );
-    const report = await buildDoctorReport({
-      providerStatuses: [],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
+    seedLseUsage({
+      bytesUsed: 0,
+      blockedUntil: Date.now() + 60_000,
+      blockReason: "allowance-exhausted",
     });
-    expect(
-      report.sections
-        .flatMap((section) => section.checks)
-        .find((check) => check.id === "provider.lse.byte_budget"),
-    ).toMatchObject({
+    const report = await readyReport({
+      providerStatuses: [],
+    });
+    expect(findCheck(report, "provider.lse.byte_budget")).toMatchObject({
       status: "warn",
       summary: expect.stringContaining("reported weekly data allowance exhaustion"),
     });
   });
 
   it("distinguishes a daily LSE row block from the weekly byte budget", async () => {
-    const home = useTempOpenCandleHome();
-    vi.stubEnv("LSE_API_KEY", "lse-test-key");
-    resetConfigCache();
-    writeFileSync(
-      join(home, "lse-v3-usage.json"),
-      JSON.stringify({
-        weekStart: getUsage().weekStart,
-        credentialId: lseCredentialId(),
-        allowanceBytes: 13_421_772_800,
-        bytesUsed: 100,
-        blockedUntil: Date.now() + 60_000,
-        blockReason: "rows-exhausted",
-      }),
-    );
-    const report = await buildDoctorReport({
-      providerStatuses: [],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
+    seedLseUsage({
+      bytesUsed: 100,
+      blockedUntil: Date.now() + 60_000,
+      blockReason: "rows-exhausted",
     });
-    expect(
-      report.sections
-        .flatMap((section) => section.checks)
-        .find((check) => check.id === "provider.lse.byte_budget"),
-    ).toMatchObject({ status: "warn", summary: expect.stringContaining("daily row allowance") });
+    const report = await readyReport({
+      providerStatuses: [],
+    });
+    expect(findCheck(report, "provider.lse.byte_budget")).toMatchObject({
+      status: "warn",
+      summary: expect.stringContaining("daily row allowance"),
+    });
   });
 
   it("warns when London Strategic Edge reaches its weekly soft threshold", async () => {
-    const home = useTempOpenCandleHome();
-    vi.stubEnv("LSE_API_KEY", "lse-test-key");
-    resetConfigCache();
-    writeFileSync(
-      join(home, "lse-v3-usage.json"),
-      JSON.stringify({
-        weekStart: getUsage().weekStart,
-        credentialId: lseCredentialId(),
-        allowanceBytes: 13_421_772_800,
-        bytesUsed: 10_737_418_240,
-      }),
-    );
+    seedLseUsage({ bytesUsed: 10_737_418_240 });
     const lseStatus: ApiKeyProviderStatus = {
       providerId: "lse",
       kind: "api-key",
@@ -187,9 +192,8 @@ describe("doctor report", () => {
       cacheHit: false,
     };
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       providerStatuses: [lseStatus],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
     const budgetChecks = report.sections
       .find((section) => section.id === "providers")
@@ -208,22 +212,10 @@ describe("doctor report", () => {
   });
 
   it("does not warn about the London Strategic Edge budget without a configured key", async () => {
-    const home = useTempOpenCandleHome();
-    vi.stubEnv("LSE_API_KEY", "");
-    resetConfigCache();
-    writeFileSync(
-      join(home, "lse-v3-usage.json"),
-      JSON.stringify({
-        weekStart: getUsage().weekStart,
-        credentialId: lseCredentialId(),
-        allowanceBytes: 13_421_772_800,
-        bytesUsed: 13_421_772_800,
-      }),
-    );
+    seedLseUsage({ bytesUsed: 13_421_772_800 }, "");
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       providerStatuses: [],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
     expect(
@@ -234,22 +226,10 @@ describe("doctor report", () => {
   });
 
   it("does not warn about the London Strategic Edge budget below the soft threshold", async () => {
-    const home = useTempOpenCandleHome();
-    vi.stubEnv("LSE_API_KEY", "lse-test-key");
-    resetConfigCache();
-    writeFileSync(
-      join(home, "lse-v3-usage.json"),
-      JSON.stringify({
-        weekStart: getUsage().weekStart,
-        credentialId: lseCredentialId(),
-        allowanceBytes: 13_421_772_800,
-        bytesUsed: 10_737_418_239,
-      }),
-    );
+    seedLseUsage({ bytesUsed: 10_737_418_239 });
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       providerStatuses: [],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
     expect(
@@ -281,15 +261,14 @@ describe("doctor report", () => {
       cwd: process.cwd(),
       commandRunner: (async () => ({ code: 1, stdout: "", stderr: "" })) as CommandRunner,
       fetchImpl: async () => new Response("ok", { status: 200 }),
-      modelSetup: { requirement: "ready" as const, currentModel: "google/gemini-2.5-flash" },
     };
 
     vi.stubEnv("OPENCANDLE_NOTIFICATION_WEBHOOK_URL", "");
-    const unset = await buildDoctorReport(offlineOptions);
+    const unset = await readyReport(offlineOptions);
     expect(unset.metadata.notificationWebhookConfigured).toBe(false);
 
     vi.stubEnv("OPENCANDLE_NOTIFICATION_WEBHOOK_URL", "https://hooks.example.com/opencandle");
-    const configured = await buildDoctorReport(offlineOptions);
+    const configured = await readyReport(offlineOptions);
     expect(configured.metadata.notificationWebhookConfigured).toBe(true);
     expect(JSON.stringify(configured)).not.toContain("hooks.example.com");
   });
@@ -302,22 +281,17 @@ describe("doctor report", () => {
       return { code: 0, stdout: "ok", stderr: "" };
     };
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: "/tmp/opencandle-agent",
       now: new Date("2026-06-22T12:00:00.000Z"),
       commandRunner,
       fetchImpl: async () => new Response("ok", { status: 200 }),
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
     expect(report.schemaVersion).toBe(1);
     expect(report.metadata.agentDir).toBe("/tmp/opencandle-agent");
-    expect(
-      report.sections
-        .flatMap((section) => section.checks)
-        .find((candidate) => candidate.id === "state.pi_agent_dir"),
-    ).toMatchObject({
+    expect(findCheck(report, "state.pi_agent_dir")).toMatchObject({
       summary: "/tmp/opencandle-agent",
     });
     expect(calls).toEqual([
@@ -334,21 +308,11 @@ describe("doctor report", () => {
 
   it("reports ready core health while naming unchecked optional sessions", async () => {
     const home = useTempOpenCandleHome();
-    const installed = (providerId: "twitter" | "reddit"): ExternalToolProviderStatus => ({
-      providerId,
-      kind: "external-tool",
-      mode: "install",
-      state: "installed",
-      installCmd: providerId === "twitter" ? "uv tool install twitter-cli" : "uv tool install rdt",
-      checkedAt: "2026-06-22T12:00:00.000Z",
-      cacheHit: false,
-    });
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: home,
-      providerStatuses: [installed("twitter"), installed("reddit")],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
+      providerStatuses: [cliStatus("twitter", "installed"), cliStatus("reddit", "installed")],
     });
 
     expect(report.status).toBe("ready");
@@ -363,12 +327,11 @@ describe("doctor report", () => {
     tempHomes.push(homeFile, agentFile);
     vi.stubEnv("OPENCANDLE_HOME", homeFile);
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: agentFile,
       now: new Date("2026-06-22T12:00:00.000Z"),
       providerStatuses: [],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
     const checks = report.sections.flatMap((section) => section.checks);
@@ -392,19 +355,16 @@ describe("doctor report", () => {
     resetConfigCache();
 
     const expectedHome = join(osHomeRoot, ".opencandle");
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       now: new Date("2026-06-22T12:00:00.000Z"),
       providerStatuses: [],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
     expect(report.metadata.opencandleHome).toBe(expectedHome);
     expect(report.metadata.opencandleHomeSource).toBe("default");
 
-    const homeCheck = report.sections
-      .flatMap((section) => section.checks)
-      .find((candidate) => candidate.id === "state.opencandle_home");
+    const homeCheck = findCheck(report, "state.opencandle_home");
     expect(homeCheck).toMatchObject({
       summary: `${expectedHome} (default)`,
       metadata: { path: expectedHome, source: "default" },
@@ -413,15 +373,6 @@ describe("doctor report", () => {
 
   it("runs explicit session probes and keeps optional session failures non-blocking", async () => {
     useTempOpenCandleHome();
-    const installed = (providerId: "twitter" | "reddit"): ExternalToolProviderStatus => ({
-      providerId,
-      kind: "external-tool",
-      mode: "install",
-      state: "installed",
-      installCmd: providerId === "twitter" ? "uv tool install twitter-cli" : "uv tool install rdt",
-      checkedAt: "2026-06-22T12:00:00.000Z",
-      cacheHit: false,
-    });
     const commandRunner: CommandRunner = async (command, args) => {
       if (args.includes("--version")) return { code: 0, stdout: "ok", stderr: "" };
       if (command === "rdt") {
@@ -434,20 +385,17 @@ describe("doctor report", () => {
       return { code: 0, stdout: '{"ok":true,"schema_version":"1","data":[]}', stderr: "" };
     };
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: "/tmp/opencandle-agent",
       now: new Date("2026-06-22T12:00:00.000Z"),
       includeSessions: true,
       commandRunner,
       fetchImpl: async () => new Response("ok", { status: 200 }),
-      providerStatuses: [installed("twitter"), installed("reddit")],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
+      providerStatuses: [cliStatus("twitter", "installed"), cliStatus("reddit", "installed")],
     });
 
-    const redditSession = report.sections
-      .flatMap((section) => section.checks)
-      .find((candidate) => candidate.id === "provider.reddit.session");
+    const redditSession = findCheck(report, "provider.reddit.session");
 
     expect(redditSession).toMatchObject({
       status: "warn",
@@ -465,18 +413,15 @@ describe("doctor report", () => {
       stderr: "",
     }));
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: "/tmp/opencandle-agent",
       now: new Date("2026-06-22T12:00:00.000Z"),
       commandRunner,
       fetchImpl: async () => new Response("ok", { status: 200 }),
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
-    const redditCli = report.sections
-      .flatMap((section) => section.checks)
-      .find((candidate) => candidate.id === "provider.reddit.binary");
+    const redditCli = findCheck(report, "provider.reddit.binary");
 
     expect(redditCli).toMatchObject({
       status: "skip",
@@ -489,22 +434,12 @@ describe("doctor report", () => {
 
   it("does not add session checks when the external CLI is missing", async () => {
     useTempOpenCandleHome();
-    const missing = (providerId: "twitter" | "reddit"): ExternalToolProviderStatus => ({
-      providerId,
-      kind: "external-tool",
-      mode: "install",
-      state: "missing",
-      installCmd: providerId === "twitter" ? "uv tool install twitter-cli" : "uv tool install rdt",
-      checkedAt: "2026-06-22T12:00:00.000Z",
-      cacheHit: false,
-    });
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: "/tmp/opencandle-agent",
       includeSessions: true,
-      providerStatuses: [missing("twitter"), missing("reddit")],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
+      providerStatuses: [cliStatus("twitter", "missing"), cliStatus("reddit", "missing")],
     });
 
     const checkIds = report.sections.flatMap((section) => section.checks.map((check) => check.id));
@@ -541,11 +476,10 @@ describe("doctor report", () => {
       cacheHit: false,
     };
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: "/tmp/opencandle-agent",
       providerStatuses: [missingKey("alpha_vantage"), missingKey("fred"), yahooReachable],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
     expect(report.status).toBe("ready");
@@ -570,11 +504,10 @@ describe("doctor report", () => {
       cacheHit: false,
     };
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: home,
       providerStatuses: [missingKey],
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
     expect(report.status).toBe("degraded");
@@ -600,11 +533,10 @@ describe("doctor report", () => {
       agentDir: "/tmp/opencandle-agent",
       commandRunner,
       fetchImpl: async () => new Response("ok", { status: 200 }),
-      modelSetup: { requirement: "ready" as const, currentModel: "google/gemini-2.5-flash" },
     };
 
-    await buildDoctorReport(options);
-    await buildDoctorReport(options);
+    await readyReport(options);
+    await readyReport(options);
 
     expect(commandRunner.mock.calls.filter(([command]) => command === "twitter")).toHaveLength(2);
     expect(commandRunner.mock.calls.filter(([command]) => command === "rdt")).toHaveLength(2);
@@ -613,7 +545,7 @@ describe("doctor report", () => {
   it("does not pass GUI health for unverified 200 responses", async () => {
     useTempOpenCandleHome();
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: "/tmp/opencandle-agent",
       includeGui: true,
@@ -623,12 +555,9 @@ describe("doctor report", () => {
           status: 200,
           headers: { "content-type": "text/html" },
         }),
-      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
     });
 
-    const gui = report.sections
-      .flatMap((section) => section.checks)
-      .find((candidate) => candidate.id === "gui.server");
+    const gui = findCheck(report, "gui.server");
 
     expect(gui).toMatchObject({
       status: "warn",
@@ -662,14 +591,12 @@ describe("doctor report", () => {
       write(path);
       const before = readFileSync(path);
 
-      const report = await buildDoctorReport({
+      const report = await readyReport({
         providerStatuses: [],
         modelSetup: { requirement: "ready" },
       });
 
-      const check = report.sections
-        .flatMap((section) => section.checks)
-        .find((candidate) => candidate.id === "state.sqlite");
+      const check = findCheck(report, "state.sqlite");
       expect(check).toMatchObject({
         status: "fail",
         summary: expect.stringContaining(problem),
@@ -685,7 +612,7 @@ describe("doctor report", () => {
     const home = useTempOpenCandleHome();
     initDatabase(join(home, "state.db")).close();
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       agentDir: home,
       providerStatuses: [],
       modelSetup: { requirement: "ready" },
@@ -705,7 +632,7 @@ describe("doctor report", () => {
     writeFileSync(join(home, "config.json"), "{nope");
     const commandRunner = vi.fn<CommandRunner>();
 
-    const report = await buildDoctorReport({
+    const report = await readyReport({
       cwd: process.cwd(),
       agentDir: "/tmp/opencandle-agent",
       now: new Date("2026-06-22T12:00:00.000Z"),
@@ -713,9 +640,7 @@ describe("doctor report", () => {
       modelSetup: { requirement: "ready" },
     });
 
-    const config = report.sections
-      .flatMap((section) => section.checks)
-      .find((candidate) => candidate.id === "state.config");
+    const config = findCheck(report, "state.config");
 
     expect(config).toMatchObject({
       status: "fail",

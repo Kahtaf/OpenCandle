@@ -4,6 +4,13 @@ import { createOpenCandleSession } from "../../../src/pi/session.js";
 import { previewSessionModel } from "../../../src/pi/session-core.js";
 import { createTestModelRuntime } from "../../helpers/pi-model-runtime.js";
 
+/** Previews the session's model, then opens the session to see what it really runs on. */
+async function previewAndOpen(options: Parameters<typeof previewSessionModel>[0]) {
+  const selection = await previewSessionModel(options);
+  const { session } = await createOpenCandleSession({ ...options, useInlineExtension: false });
+  return { selection, session };
+}
+
 describe("previewSessionModel", () => {
   const originalEnv = { ...process.env };
 
@@ -90,16 +97,10 @@ describe("previewSessionModel", () => {
       sessionManager.appendModelChange("openai", "gpt-5.5");
       const settingsManager = SettingsManager.inMemory();
 
-      const selection = await previewSessionModel({
+      const { selection, session } = await previewAndOpen({
         modelRuntime,
         settingsManager,
         sessionManager,
-      });
-      const { session } = await createOpenCandleSession({
-        modelRuntime,
-        settingsManager,
-        sessionManager,
-        useInlineExtension: false,
       });
 
       expect(session.model?.provider).toBe(provider);
@@ -139,16 +140,10 @@ describe("previewSessionModel", () => {
     const settingsManager = SettingsManager.inMemory({ defaultThinkingLevel: "high" });
     settingsManager.setModelThinkingLevel("openai", "gpt-5.5", "low");
 
-    const selection = await previewSessionModel({
+    const { selection, session } = await previewAndOpen({
       modelRuntime,
       settingsManager,
       sessionManager,
-    });
-    const { session } = await createOpenCandleSession({
-      modelRuntime,
-      settingsManager,
-      sessionManager,
-      useInlineExtension: false,
     });
 
     expect(selection.thinkingLevel).toBe(session.thinkingLevel);

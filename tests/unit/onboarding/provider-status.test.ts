@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
 } from "../../../src/onboarding/provider-status.js";
 import { getProvider } from "../../../src/onboarding/providers.js";
 import { markProviderNeverAsk, saveOnboardingState } from "../../../src/onboarding/state.js";
+import { tempDir } from "../../support/temp-dir.js";
 
 const DEFAULT_EMPTY_CONFIG = {
   alphaVantageApiKey: undefined,
@@ -53,38 +54,34 @@ describe("provider status probes", () => {
   });
 
   it("treats an unconfigured London Strategic Edge key as optional and not degrading", async () => {
-    const home = mkdtempSync(join(tmpdir(), "opencandle-lse-provider-status-"));
+    const home = tempDir("opencandle-lse-provider-status-");
     vi.stubEnv("OPENCANDLE_HOME", home);
 
-    try {
-      const status = await probeProviderStatus("lse");
-      const report = await buildDoctorReport({
-        cwd: process.cwd(),
-        agentDir: "/tmp/opencandle-agent",
-        providerStatuses: [status],
-        modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
-      });
-      const providerCheck = report.sections
-        .find((section) => section.id === "providers")
-        ?.checks.find((check) => check.id === "provider.lse.credential");
+    const status = await probeProviderStatus("lse");
+    const report = await buildDoctorReport({
+      cwd: process.cwd(),
+      agentDir: "/tmp/opencandle-agent",
+      providerStatuses: [status],
+      modelSetup: { requirement: "ready", currentModel: "google/gemini-2.5-flash" },
+    });
+    const providerCheck = report.sections
+      .find((section) => section.id === "providers")
+      ?.checks.find((check) => check.id === "provider.lse.credential");
 
-      expect(status).toMatchObject({
-        providerId: "lse",
-        kind: "api-key",
-        state: "missing",
-        credentialSource: "absent",
-      });
-      expect(getProvider("lse").tier).toBe("soft");
-      expect(providerCheck).toMatchObject({
-        label: "London Strategic Edge",
-        status: "skip",
-        capability: "optional",
-      });
-      expect(report.status).toBe("ready");
-      expect(report.sections.find((section) => section.id === "providers")?.status).toBe("ready");
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
+    expect(status).toMatchObject({
+      providerId: "lse",
+      kind: "api-key",
+      state: "missing",
+      credentialSource: "absent",
+    });
+    expect(getProvider("lse").tier).toBe("soft");
+    expect(providerCheck).toMatchObject({
+      label: "London Strategic Edge",
+      status: "skip",
+      capability: "optional",
+    });
+    expect(report.status).toBe("ready");
+    expect(report.sections.find((section) => section.id === "providers")?.status).toBe("ready");
   });
 
   it("checks Twitter passive status with --version only", async () => {
@@ -125,7 +122,7 @@ describe("provider status probes", () => {
   });
 
   it("finds uv-installed Twitter shims even when the parent PATH is stale", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencandle-twitter-shim-"));
+    const dir = tempDir("opencandle-twitter-shim-");
     const bin = join(dir, "twitter");
     writeFileSync(bin, "#!/bin/sh\nprintf 'twitter, version 0.8.5\\n'\n");
     chmodSync(bin, 0o755);
@@ -140,8 +137,6 @@ describe("provider status probes", () => {
       mode: "install",
       state: "installed",
     });
-
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it("reports the error line, not the traceback, of a CLI that cannot start", async () => {
@@ -246,7 +241,7 @@ describe("provider status probes", () => {
   });
 
   it("reports skipped external tools from onboarding preferences without probing", async () => {
-    const home = mkdtempSync(join(tmpdir(), "opencandle-provider-status-"));
+    const home = tempDir("opencandle-provider-status-");
     vi.stubEnv("OPENCANDLE_HOME", home);
     saveOnboardingState(markProviderNeverAsk({ version: 2, providers: {} }, "reddit"));
     const runner = vi.fn<CommandRunner>();
@@ -261,12 +256,10 @@ describe("provider status probes", () => {
     });
     expect(status.message).toContain("opencandle doctor --enable reddit");
     expect(runner).not.toHaveBeenCalled();
-
-    rmSync(home, { recursive: true, force: true });
   });
 
   it("runs forced external tool checks even after the provider was skipped", async () => {
-    const home = mkdtempSync(join(tmpdir(), "opencandle-provider-status-force-"));
+    const home = tempDir("opencandle-provider-status-force-");
     vi.stubEnv("OPENCANDLE_HOME", home);
     saveOnboardingState(markProviderNeverAsk({ version: 2, providers: {} }, "reddit"));
     const runner = vi.fn<CommandRunner>(async () => ({
@@ -287,8 +280,6 @@ describe("provider status probes", () => {
       state: "installed",
     });
     expect(runner).toHaveBeenCalledWith("rdt", ["--version"], { timeoutMs: 5000 });
-
-    rmSync(home, { recursive: true, force: true });
   });
 
   it("classifies Twitter missing-cookie session errors", async () => {
