@@ -101,8 +101,6 @@ describe("run throttle scope", () => {
             description: "first step",
             prompt: "probe prompt",
             skippable: false,
-            requiredInputs: [],
-            expectedOutputs: [],
           },
         ],
       },

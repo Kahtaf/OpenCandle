@@ -32,8 +32,6 @@ export function transitionStepStatus(from: StepStatus, to: StepStatus): StepStat
 export interface WorkflowStep {
   stepType: string;
   description: string;
-  requiredInputs: string[];
-  expectedOutputs: string[];
   skippable: boolean;
   status: StepStatus;
 }

@@ -998,8 +998,6 @@ function startSessionEntryHarness() {
         description: "probe",
         prompt: "probe initial prompt",
         skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
         outputValidation: twoToolEvidenceValidator(),
       },
     ],

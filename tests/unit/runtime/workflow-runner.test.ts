@@ -11,8 +11,6 @@ function makeSteps(...types: string[]): Omit<WorkflowStep, "status">[] {
   return types.map((stepType) => ({
     stepType,
     description: `Step: ${stepType}`,
-    requiredInputs: [],
-    expectedOutputs: [],
     skippable: false,
   }));
 }
@@ -21,8 +19,6 @@ function makeSkippableStep(stepType: string): Omit<WorkflowStep, "status"> {
   return {
     stepType,
     description: `Step: ${stepType}`,
-    requiredInputs: [],
-    expectedOutputs: [],
     skippable: true,
   };
 }

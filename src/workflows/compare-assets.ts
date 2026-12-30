@@ -68,10 +68,7 @@ export function buildCompareAssetsWorkflowDefinition(
   return {
     workflowType: "compare_assets",
     steps: [
-      promptStep("fetch_data", "Fetch data for all assets", buildCompareAssetsPrompt(resolution), {
-        requiredInputs: ["symbols"],
-        expectedOutputs: ["asset_data"],
-      }),
+      promptStep("fetch_data", "Fetch data for all assets", buildCompareAssetsPrompt(resolution)),
       promptStep(
         "compare_and_present",
         "Present side-by-side comparison",
@@ -79,10 +76,6 @@ export function buildCompareAssetsWorkflowDefinition(
 - Keep any unavailable fundamentals marked as unavailable instead of retrying the same failed provider calls.
 - Use the ${evidenceList} you already fetched to finish the comparison even if some fundamentals are missing.
 - ${verdictInstruction}${horizonGuidance}${macroHedgeGuidance}${interestRateGuidance}${overlapGuidance}${actionPlanGuidance}`,
-        {
-          requiredInputs: ["asset_data"],
-          expectedOutputs: ["comparison_summary"],
-        },
       ),
     ],
   };

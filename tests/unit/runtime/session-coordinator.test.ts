@@ -67,8 +67,6 @@ function step(stepType: string, prompt: string, skippable = false): WorkflowStep
     description: stepType,
     prompt,
     skippable,
-    requiredInputs: [],
-    expectedOutputs: [],
   };
 }
 
