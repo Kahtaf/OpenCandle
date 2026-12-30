@@ -90,6 +90,16 @@ describe("comprehensive analysis follow-up prompts", () => {
     }
   });
 
+  it("never sends the crypto Fear & Greed index into a stock analysis", () => {
+    const prompts = buildComprehensiveAnalysisDefinition("AAPL").steps.map((step) => step.prompt);
+    expect(prompts.join("\n")).not.toContain("get_fear_greed");
+    for (const prompt of prompts.slice(1, 9)) {
+      expect(prompt).toContain(
+        "Fear & Greed index measures crypto, not stocks. Unless AAPL is a crypto asset",
+      );
+    }
+  });
+
   it("ends with a validation check as the final follow-up", () => {
     const texts = followUpPrompts("AAPL");
     const validation = texts[9];
@@ -127,6 +137,7 @@ describe("debate prompt generation", () => {
 describe("buildSynthesisPrompt", () => {
   it("requires debate-aware output markers", () => {
     const prompt = buildSynthesisPrompt("AAPL");
+    expect(prompt).toContain("DATA GAPS:");
     expect(prompt).toContain("VERDICT:");
     expect(prompt).toContain("CONFIDENCE:");
     expect(prompt).toContain("DEBATE WINNER:");

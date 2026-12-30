@@ -123,6 +123,13 @@ function comprehensiveAnalysisPrompts(symbol: string): string[] {
   return buildComprehensiveAnalysisDefinition(symbol).steps.map((step) => step.prompt);
 }
 
+/** The workflow prompts sent, in order, without the runtime blocks put before some of them. */
+function sentWorkflowPrompts(send: ReturnType<typeof vi.fn>, prompts: string[]): string[] {
+  return send.mock.calls.flatMap(
+    ([sent]) => prompts.find((prompt) => (sent as string).endsWith(prompt)) ?? [],
+  );
+}
+
 describe("opencandle extension", () => {
   const tempHomes: string[] = [];
 
@@ -217,10 +224,7 @@ describe("opencandle extension", () => {
     // once (interleaved "revise" messages) and, with zero parsed analysts,
     // the rebuttal runs instead of being skipped as false consensus.
     const prompts = comprehensiveAnalysisPrompts("NVDA");
-    const canonicalCalls = (fake.sendUserMessage as ReturnType<typeof vi.fn>).mock.calls
-      .map(([prompt]) => prompt as string)
-      .filter((prompt) => prompts.includes(prompt));
-    expect(canonicalCalls).toEqual(prompts);
+    expect(sentWorkflowPrompts(fake.sendUserMessage, prompts)).toEqual(prompts);
     expect(fake.api.appendEntry).not.toHaveBeenCalledWith(
       "opencandle-workflow-event",
       expect.objectContaining({ eventType: "step_skipped", stepType: "debate_rebuttal" }),
@@ -297,10 +301,7 @@ describe("opencandle extension", () => {
     // canonical follow-up prompts arrive in order with revise re-prompts
     // interleaved, and the rebuttal is dispatched (no consensus to gate on).
     const sentFollowUps = prompts.filter((_, index) => index !== 0);
-    const canonicalCalls = (fake.sendUserMessage as ReturnType<typeof vi.fn>).mock.calls
-      .map(([prompt]) => prompt as string)
-      .filter((prompt) => sentFollowUps.includes(prompt));
-    expect(canonicalCalls).toEqual(sentFollowUps);
+    expect(sentWorkflowPrompts(fake.sendUserMessage, sentFollowUps)).toEqual(sentFollowUps);
     expect(ctx.ui.notify).not.toHaveBeenCalledWith("Analysis queued as follow-up.", "info");
     expect(fake.api.appendEntry).not.toHaveBeenCalledWith(
       "opencandle-workflow-event",

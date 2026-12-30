@@ -14,6 +14,17 @@ export function truncateToolValue(value: string, maxLength: number): string {
   return value.length > maxLength ? value.slice(0, maxLength) : value;
 }
 
+/** The `symbol` argument in captured evidence args, a JSON string that may be truncated. */
+export function toolSymbolArg(args: unknown): string | undefined {
+  if (typeof args !== "string") return undefined;
+  try {
+    const symbol = asRecord(JSON.parse(args)).symbol;
+    return typeof symbol === "string" ? symbol : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The details of a `{ content, details }` envelope, or a bare details record itself. */
 function detailsOf(value: unknown): Record<string, unknown> {
   const record = asRecord(value);
@@ -51,6 +62,12 @@ export function extractAssetMix(value: unknown): AssetMix | undefined {
   return isPercent(stocks) && isPercent(bonds) && isPercent(other)
     ? { stocks, bonds, other }
     : undefined;
+}
+
+/** The kind of listing a quote reports, such as `EQUITY` or `ETF`. */
+export function extractInstrumentType(value: unknown): string | undefined {
+  const { instrumentType } = detailsOf(value);
+  return typeof instrumentType === "string" ? instrumentType : undefined;
 }
 
 /** Risk figures a tool result reported, in percent (two decimals). */

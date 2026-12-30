@@ -89,6 +89,30 @@ Comprehensive-analysis analyst and debate steps SHALL parse their final assistan
 - **AND** if the retry still fails, the step output records raw text and an `opencandle-analyst-step` entry with `parsed: false`
 - **AND** the workflow continues instead of failing the step
 
+### Requirement: Missing company fundamentals limit the verdict
+Before synthesis, comprehensive analysis SHALL judge from recorded tool outcomes, including those of earlier turns in the session, whether the company overview and the financial statements were fetched for the analyzed symbol. When neither was, the synthesis and validation prompts SHALL state the gap and a confidence limit of 5 out of 10, and the run SHALL end with a fixed notice stating both. When only some fundamentals calls failed, the prompts and the notice SHALL name the missing data without limiting the confidence. A symbol its quote lists as anything but a company share, such as a fund, crypto asset, or index, SHALL NOT be reported as missing company fundamentals.
+
+#### Scenario: No provider key is set
+- **WHEN** the overview and statement tools stop because no Alpha Vantage key is set
+- **THEN** the synthesis prompt lists the missing data as an evidence gap with the confidence limit
+- **AND** the run ends with a visible evidence-gap notice stating the gap and the limit
+
+#### Scenario: The verdict ignores the gap
+- **WHEN** the synthesis answer omits the gap from its DATA GAPS line or states a confidence above the limit
+- **THEN** the workflow asks once for a corrected verdict
+- **AND** if the correction still does not comply, the run completes and the notice says the stated confidence is to be read as no higher than the limit
+
+#### Scenario: Synthesis fetches the missing data
+- **WHEN** the synthesis step's own tool calls return the missing fundamentals
+- **THEN** the gap is dropped, the confidence is not limited, and no notice is shown
+
+### Requirement: Stock analysis does not use the crypto Fear & Greed index
+Comprehensive analysis SHALL NOT ask for the crypto Fear & Greed index and SHALL tell analysts and researchers not to use it unless the analyzed symbol is a crypto asset. The index SHALL stay available for crypto questions and for direct questions about it.
+
+#### Scenario: Contrarian analyst step runs
+- **WHEN** the contrarian analyst prompt is built for a stock
+- **THEN** it relies on sentiment and fundamentals for that stock and does not request `get_fear_greed`
+
 ### Requirement: Generated analyst prompts remain deferred in observe-only compliance slice
 The observe-only evidence-capture slice SHALL NOT edit analyst prompt templates or replace static analyst prompts with generated prompt contracts.
 

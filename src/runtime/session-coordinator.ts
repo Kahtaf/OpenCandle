@@ -716,8 +716,34 @@ export class SessionCoordinator {
     const unmetRequests: string[] = [];
     // Notices owed for validated step outputs, built from their structured records.
     const outputNotices: PromptOutputNotice[] = [];
-    // The DCF currency disclosure in evidenceGaps per symbol, from its latest DCF.
-    const dcfGapBySymbol = new Map<string, string>();
+    // Disclosures in evidenceGaps that later evidence can still change or drop.
+    const openGaps = new Map<string, string>();
+    const setGap = (
+      key: string,
+      disclosure: string | undefined,
+      stepType: string,
+      error: string,
+    ): void => {
+      const previous = openGaps.get(key);
+      if (previous === disclosure) return;
+      if (previous !== undefined) {
+        evidenceGaps.splice(evidenceGaps.indexOf(previous), 1);
+        openGaps.delete(key);
+        this.appendWorkflowEvent(pi, "evidence_gap_resolved", {
+          stepType,
+          errors: [error],
+          disclosure: previous,
+        });
+      }
+      if (disclosure === undefined) return;
+      this.appendWorkflowEvent(pi, "evidence_gap_disclosed", {
+        stepType,
+        errors: [error],
+        disclosure,
+      });
+      evidenceGaps.push(disclosure);
+      openGaps.set(key, disclosure);
+    };
 
     // Start the runner in the background for state tracking
     const stepDefs = toStepDefinitions(definition.steps);
@@ -729,6 +755,10 @@ export class SessionCoordinator {
           try {
             let entriesBeforeStep = entriesBeforeActivePrompt;
             const eventCapture = this.startStepCapture();
+            const { outputValidation, priorEvidenceGap } = definition.steps[stepIndex];
+            const priorEvidence = priorEvidenceGap
+              ? [...captureToolEvidence([...branchBeforeRun]), ...priorStepEvidence]
+              : priorStepEvidence;
 
             // First step was already sent above — later steps are sent here.
             if (stepIndex > 0) {
@@ -748,6 +778,14 @@ export class SessionCoordinator {
               }
               entriesBeforeStep = readSessionEntries(ctx).length;
               entriesBeforeActivePrompt = entriesBeforeStep;
+              if (priorEvidenceGap) {
+                setGap(
+                  step.stepType,
+                  priorEvidenceGap(priorEvidence),
+                  step.stepType,
+                  "prior_evidence_missing",
+                );
+              }
               const prompt = withEvidenceGaps(
                 this.prepareWorkflowPrompt(
                   pi,
@@ -816,11 +854,10 @@ export class SessionCoordinator {
               );
             }
 
-            const outputValidation = definition.steps[stepIndex].outputValidation;
             const validationContext = {
               stepType: step.stepType,
               currentEvidence: output.evidence,
-              priorEvidence: priorStepEvidence,
+              priorEvidence,
               evidenceGaps,
             };
             let validationErrors = outputValidation?.validate(rawText, validationContext) ?? [];
@@ -837,7 +874,7 @@ export class SessionCoordinator {
                 // Re-validation sees the complete step evidence (original
                 // attempt + repair), from live capture or session entries.
                 currentEvidence: output.evidence,
-                priorEvidence: priorStepEvidence,
+                priorEvidence,
                 evidenceGaps,
               };
               validationErrors = outputValidation.validate(rawText, repairedContext);
@@ -902,26 +939,20 @@ export class SessionCoordinator {
             // steps are told not to fill it in, and the run ends with the notice.
             // A later DCF for the same symbol supersedes it, so a success drops it.
             for (const [symbol, refusal] of latestDcfOutcomes(output.evidence)) {
-              const previous = dcfGapBySymbol.get(symbol);
-              const disclosure = refusal ? dcfCurrencyDisclosure(refusal) : undefined;
-              if (previous === disclosure) continue;
-              if (previous !== undefined) {
-                evidenceGaps.splice(evidenceGaps.indexOf(previous), 1);
-                dcfGapBySymbol.delete(symbol);
-                this.appendWorkflowEvent(pi, "evidence_gap_resolved", {
-                  stepType: step.stepType,
-                  errors: ["dcf_currency_refused"],
-                  disclosure: previous,
-                });
-              }
-              if (disclosure === undefined) continue;
-              this.appendWorkflowEvent(pi, "evidence_gap_disclosed", {
-                stepType: step.stepType,
-                errors: ["dcf_currency_refused"],
-                disclosure,
-              });
-              evidenceGaps.push(disclosure);
-              dcfGapBySymbol.set(symbol, disclosure);
+              setGap(
+                `dcf:${symbol}`,
+                refusal ? dcfCurrencyDisclosure(refusal) : undefined,
+                step.stepType,
+                "dcf_currency_refused",
+              );
+            }
+            if (priorEvidenceGap) {
+              setGap(
+                step.stepType,
+                priorEvidenceGap([...priorEvidence, ...output.evidence]),
+                step.stepType,
+                "prior_evidence_missing",
+              );
             }
 
             for (const record of output.evidence) {

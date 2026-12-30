@@ -247,7 +247,7 @@ record("the key prompt was for Alpha Vantage", () => {
 
 record('final assistant text contains "Data gaps" section', () => {
   assert(
-    text.includes("Data gaps") || text.includes("**Data gaps**"),
+    /data gaps/i.test(text),
     `expected a "Data gaps" section in the final answer. First 500 chars:\n${text.slice(0, 500)}`,
   );
 });
