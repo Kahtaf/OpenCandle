@@ -147,8 +147,6 @@ export async function installMockHttpBootstrap(
         events: source.events,
         state: source.state ?? {
           watchlist: [],
-          activeAnalyses: [],
-          recentResearch: [],
           dataQuality: { softGaps: [], hardSkips: [] },
         },
       };
@@ -221,8 +219,6 @@ export async function installMockSocket(
             sessionPersisted: mockOverrides.sessionPersisted ?? false,
             state: mockOverrides.dashboard ?? {
               watchlist: [],
-              activeAnalyses: [],
-              recentResearch: [],
               dataQuality: { softGaps: [], hardSkips: [] },
             },
             entries: mockOverrides.entries ?? [],
