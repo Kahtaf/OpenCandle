@@ -287,7 +287,7 @@ local("sentiment_store", "round-trip", async () => {
         metadata: {},
       };
       store.insert([record]);
-      assert.deepEqual(store.search("AAPL"), [record], "store search did not return the record");
+      assert.deepEqual(store.getByTicker("AAPL"), [record], "store did not return the record");
     } finally {
       store.close();
     }

@@ -5,8 +5,8 @@ TBD - normalized from existing baseline requirements.
 
 ## Requirements
 
-### Requirement: SQLite FTS5 sentiment store with schema versioning
-The system SHALL maintain a SQLite database at `~/.opencandle/sentinel.db` with a `sentinel_records` table, a `sentinel_fts` FTS5 virtual table, and a `schema_version` table (following the pattern in `src/memory/sqlite.ts:8-23`). The store persists all sentiment records fetched from any source and supports full-text search, time-range queries, source filtering, and ticker-based lookups.
+### Requirement: SQLite sentiment store with schema versioning
+The system SHALL maintain a SQLite database at `~/.opencandle/sentinel.db` with a `sentinel_records` table and a `schema_version` table (following the pattern in `src/memory/sqlite.ts:8-23`). The store persists all sentiment records fetched from any source and supports time-range queries, source filtering, and ticker-based lookups.
 
 #### Scenario: First initialization
 - **WHEN** the store is opened for the first time and `sentinel.db` does not exist
@@ -15,6 +15,10 @@ The system SHALL maintain a SQLite database at `~/.opencandle/sentinel.db` with 
 #### Scenario: Existing database
 - **WHEN** the store is opened and `sentinel.db` already exists with schema version 1
 - **THEN** schema version is checked; tables are created only if not exists (additive migration). Pruning runs on records older than the retention period.
+
+#### Scenario: Database from a release with full-text search
+- **WHEN** the store is opened and `sentinel.db` still has the `sentinel_fts` index and its triggers
+- **THEN** the index and triggers are dropped, every `sentinel_records` row is kept, and opening the store again changes nothing
 
 #### Scenario: Schema upgrade
 - **WHEN** the store is opened and `sentinel.db` has schema version lower than current
@@ -25,7 +29,7 @@ The store SHALL insert each record as a new observation row keyed by `(source, s
 
 #### Scenario: New record
 - **WHEN** a SentinelRecord with source "twitter" and sourceId "12345" is inserted
-- **THEN** a new row is inserted and the FTS5 index is updated
+- **THEN** a new row is inserted
 
 #### Scenario: Same content, different fetch time
 - **WHEN** a SentinelRecord with source "twitter" and sourceId "12345" is inserted on Monday and again on Wednesday
@@ -35,23 +39,8 @@ The store SHALL insert each record as a new observation row keyed by `(source, s
 - **WHEN** a SentinelRecord with identical source, sourceId, and fetchedAt is inserted twice
 - **THEN** only one row exists (INSERT OR IGNORE on the unique constraint)
 
-### Requirement: Full-text search with BM25 ranking
-The store SHALL support full-text search across text, title, author, query, and source fields using FTS5's MATCH operator with BM25 ranking.
-
-#### Scenario: Search by keyword
-- **WHEN** `search("earnings")` is called and 15 records contain "earnings" in text or title
-- **THEN** results are returned ranked by BM25 relevance score
-
-#### Scenario: Search with source filter
-- **WHEN** `search("NVDA", { source: "reddit" })` is called
-- **THEN** only records with source "reddit" are returned
-
-#### Scenario: Search with time range
-- **WHEN** `search("Fed", { since: "2026-04-08", until: "2026-04-11" })` is called
-- **THEN** only records with fetched_at within the date range are returned
-
 ### Requirement: Ticker-based lookup
-The store SHALL support querying records by ticker symbol from the tickers JSON column using exact-match JSON queries on the main table (not FTS5 MATCH, since ticker symbols are structured data). Supports varied ticker formats: `AAPL`, `RY.TO`, `BTC-USD`.
+The store SHALL support querying records by ticker symbol from the tickers JSON column using exact-match JSON queries on the main table. Supports varied ticker formats: `AAPL`, `RY.TO`, `BTC-USD`.
 
 #### Scenario: Ticker query
 - **WHEN** `getByTicker("AAPL", { since: "2026-04-04" })` is called

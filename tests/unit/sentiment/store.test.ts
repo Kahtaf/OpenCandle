@@ -1,6 +1,16 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SentimentStore } from "../../../src/sentiment/store.js";
 import { sentimentRecord } from "../../support/sentiment-record.js";
+import { tempDir } from "../../support/temp-dir.js";
+
+const aaplRecord = (overrides: Parameters<typeof sentimentRecord>[0]) =>
+  sentimentRecord({
+    sentiment: { score: 0.3, confidence: 0.7, method: "keyword", tickers: ["AAPL"] },
+    ...overrides,
+  });
 
 describe("SentimentStore", () => {
   let store: SentimentStore;
@@ -14,61 +24,29 @@ describe("SentimentStore", () => {
   });
 
   describe("insert", () => {
-    it("inserts a new record and finds it via search", () => {
-      const rec = sentimentRecord({ text: "AAPL earnings beat expectations" });
+    it("returns an inserted record unchanged", () => {
+      const rec = aaplRecord({ text: "AAPL earnings beat expectations" });
       store.insert([rec]);
-      const results = store.search("earnings");
-      expect(results.length).toBeGreaterThanOrEqual(1);
-      expect(results[0].sourceId).toBe(rec.sourceId);
+      expect(store.getByTicker("AAPL")).toEqual([rec]);
     });
 
     it("observation model: same sourceId different fetchedAt creates two rows", () => {
-      const rec1 = sentimentRecord({ sourceId: "tweet-same", fetchedAt: "2026-04-10T12:00:00Z" });
-      const rec2 = sentimentRecord({ sourceId: "tweet-same", fetchedAt: "2026-04-11T12:00:00Z" });
+      const rec1 = aaplRecord({ sourceId: "tweet-same", fetchedAt: "2026-04-10T12:00:00Z" });
+      const rec2 = aaplRecord({ sourceId: "tweet-same", fetchedAt: "2026-04-11T12:00:00Z" });
       store.insert([rec1]);
       store.insert([rec2]);
-      const results = store.search("AAPL");
+      const results = store.getByTicker("AAPL");
       const matching = results.filter((r) => r.sourceId === "tweet-same");
       expect(matching.length).toBe(2);
     });
 
     it("idempotent: same source, sourceId, fetchedAt inserts only once", () => {
-      const rec = sentimentRecord({ sourceId: "tweet-dup", fetchedAt: "2026-04-11T12:00:00Z" });
+      const rec = aaplRecord({ sourceId: "tweet-dup", fetchedAt: "2026-04-11T12:00:00Z" });
       store.insert([rec]);
       store.insert([rec]);
-      const results = store.search("AAPL");
+      const results = store.getByTicker("AAPL");
       const matching = results.filter((r) => r.sourceId === "tweet-dup");
       expect(matching.length).toBe(1);
-    });
-  });
-
-  describe("search", () => {
-    it("returns BM25-ranked results", () => {
-      // The weaker match goes in first, so insertion order cannot pass for ranking.
-      const weak = sentimentRecord({ text: "random text with no ticker mentions" });
-      const strong = sentimentRecord({ text: "AAPL earnings very bullish on AAPL" });
-      store.insert([weak, strong]);
-      const results = store.search("AAPL");
-      expect(results.map((r) => r.text)).toEqual([strong.text, weak.text]);
-    });
-
-    it("filters by source", () => {
-      store.insert([
-        sentimentRecord({ source: "twitter", text: "NVDA to the moon" }),
-        sentimentRecord({ source: "reddit", text: "NVDA sentiment very bullish" }),
-      ]);
-      const results = store.search("NVDA", { source: "reddit" });
-      expect(results.map((r) => r.source)).toEqual(["reddit"]);
-    });
-
-    it("filters by time range", () => {
-      store.insert([
-        sentimentRecord({ text: "Fed rates", fetchedAt: "2026-04-08T12:00:00Z" }),
-        sentimentRecord({ text: "Fed rates old", fetchedAt: "2026-04-01T12:00:00Z" }),
-      ]);
-      const results = store.search("Fed", { since: "2026-04-07", until: "2026-04-09" });
-      expect(results.length).toBe(1);
-      expect(results[0].text).toBe("Fed rates");
     });
   });
 
@@ -172,19 +150,56 @@ describe("SentimentStore", () => {
   describe("prune", () => {
     it("deletes records older than N days, retains newer ones", () => {
       const dayMs = 24 * 60 * 60 * 1000;
-      const old = sentimentRecord({
+      const old = aaplRecord({
         fetchedAt: new Date(Date.now() - 45 * dayMs).toISOString(),
         text: "old record about AAPL",
       });
-      const recent = sentimentRecord({
+      const recent = aaplRecord({
         fetchedAt: new Date(Date.now() - 10 * dayMs).toISOString(),
         text: "recent record about AAPL",
       });
       store.insert([old, recent]);
       store.prune(30);
-      const results = store.search("AAPL");
+      const results = store.getByTicker("AAPL");
       expect(results.length).toBe(1);
       expect(results[0].text).toBe("recent record about AAPL");
     });
+  });
+
+  it("drops the old search index, keeps every stored row, and reopens harmlessly", () => {
+    const path = join(tempDir("sentinel-upgrade-"), "sentinel.db");
+    const old = new Database(path);
+    old.exec(readFileSync("tests/fixtures/sentinel/with-search-index.sql", "utf8"));
+    old.close();
+    const read = (sql: string) => {
+      const db = new Database(path, { readonly: true });
+      try {
+        return db.prepare(sql).all();
+      } finally {
+        db.close();
+      }
+    };
+    const rows = () => read("SELECT rowid, * FROM sentinel_records ORDER BY rowid");
+    const searchObjects = () =>
+      read(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' OR name LIKE 'sentinel_fts%' ORDER BY name",
+      );
+    const stored = rows();
+    expect(stored).toHaveLength(3);
+    expect(searchObjects()).not.toEqual([]);
+
+    const upgraded = new SentimentStore(path);
+    expect(upgraded.getByTicker("AAPL").map((r) => r.id)).toEqual(["row-2", "row-1"]);
+    upgraded.insert([aaplRecord({ id: "new" })]);
+    upgraded.close();
+    expect(searchObjects()).toEqual([]);
+    expect(rows().slice(0, 3)).toEqual(stored);
+
+    const reopened = new SentimentStore(path);
+    expect(rows()).toHaveLength(4);
+    expect(reopened.prune(30)).toBe(3);
+    expect(reopened.getByTicker("AAPL").map((r) => r.id)).toEqual(["new"]);
+    reopened.close();
+    expect(searchObjects()).toEqual([]);
   });
 });

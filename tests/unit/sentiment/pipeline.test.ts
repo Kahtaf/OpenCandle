@@ -34,10 +34,10 @@ describe("SentimentPipeline", () => {
   });
 
   it("inserts scored records into store", async () => {
-    const records = [sentimentRecord({ text: "bullish on AAPL" })];
+    const records = [sentimentRecord({ text: "bullish on $AAPL" })];
     await pipeline.processRecords(records, "AAPL");
 
-    const stored = store.search("AAPL");
+    const stored = store.getByTicker("AAPL");
     expect(stored).toHaveLength(1);
   });
 

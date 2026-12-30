@@ -33,31 +33,18 @@ const CREATE_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_sentinel_source ON sentinel_records(source);
   CREATE INDEX IF NOT EXISTS idx_sentinel_fetched_at ON sentinel_records(fetched_at);
   CREATE INDEX IF NOT EXISTS idx_sentinel_query ON sentinel_records(query);
-
-  CREATE VIRTUAL TABLE IF NOT EXISTS sentinel_fts USING fts5(
-    text, title, author, query, source,
-    content=sentinel_records,
-    content_rowid=rowid
-  );
 `;
 
-const TRIGGERS = `
-  CREATE TRIGGER IF NOT EXISTS sentinel_ai AFTER INSERT ON sentinel_records BEGIN
-    INSERT INTO sentinel_fts(rowid, text, title, author, query, source)
-    VALUES (new.rowid, new.text, new.title, new.author, new.query, new.source);
-  END;
-
-  CREATE TRIGGER IF NOT EXISTS sentinel_ad AFTER DELETE ON sentinel_records BEGIN
-    INSERT INTO sentinel_fts(sentinel_fts, rowid, text, title, author, query, source)
-    VALUES ('delete', old.rowid, old.text, old.title, old.author, old.query, old.source);
-  END;
+/**
+ * Releases up to 0.15 indexed every record for a text search nothing used. The triggers go first so
+ * no write reaches a missing table. This runs on every open, not once per schema version, because
+ * an older release that opens the database creates the index again.
+ */
+const DROP_SEARCH_INDEX = `
+  DROP TRIGGER IF EXISTS sentinel_ai;
+  DROP TRIGGER IF EXISTS sentinel_ad;
+  DROP TABLE IF EXISTS sentinel_fts;
 `;
-
-export interface SearchOptions {
-  source?: SentimentSource;
-  since?: string;
-  until?: string;
-}
 
 export interface TimeSeriesOptions {
   days: number;
@@ -81,7 +68,7 @@ export class SentimentStore {
 
   private initSchema(): void {
     this.db.exec(CREATE_SCHEMA);
-    this.db.exec(TRIGGERS);
+    this.db.exec(DROP_SEARCH_INDEX);
 
     const row = this.db.prepare("SELECT version FROM schema_version").get() as
       | { version: number }
@@ -125,33 +112,6 @@ export class SentimentStore {
     });
 
     tx(records);
-  }
-
-  search(query: string, options?: SearchOptions): SentinelRecord[] {
-    let sql = `
-      SELECT sr.* FROM sentinel_records sr
-      JOIN sentinel_fts fts ON sr.rowid = fts.rowid
-      WHERE sentinel_fts MATCH ?
-    `;
-    const params: unknown[] = [query];
-
-    if (options?.source) {
-      sql += " AND sr.source = ?";
-      params.push(options.source);
-    }
-    if (options?.since) {
-      sql += " AND sr.fetched_at >= ?";
-      params.push(options.since);
-    }
-    if (options?.until) {
-      sql += " AND sr.fetched_at <= ?";
-      params.push(options.until);
-    }
-
-    sql += " ORDER BY bm25(sentinel_fts) LIMIT 100";
-
-    const rows = this.db.prepare(sql).all(...params) as RawRow[];
-    return rows.map(rowToRecord);
   }
 
   getByTicker(ticker: string, options?: { since?: string }): SentinelRecord[] {
