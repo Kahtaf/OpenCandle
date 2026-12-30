@@ -515,17 +515,10 @@ function planningTelemetryFromTrace(
     evidencePlanId,
     answerContractId,
     structuredCheckIds: structuredCheckArrayOrEmpty(planning.structuredCheckIds),
-    workspacePlaceholderIds: stringArrayOrUndefined(planning.workspacePlaceholderIds) ?? [],
-    artifactPlaceholderIds: stringArrayOrUndefined(planning.artifactPlaceholderIds) ?? [],
     capabilityGapIds,
     evidenceRecords,
     structuredCheckResults: structuredTrace?.results ?? [],
     structuredCheckFailures: structuredTrace?.failures ?? [],
-    retryEligibility: structuredTrace?.retryEligibility ?? {
-      eligible: false,
-      activeRetryAllowed: false,
-      reasons: [],
-    },
     parityStatus: "legacy_active",
     regressionClassification: "none",
   };

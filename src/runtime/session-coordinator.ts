@@ -5,7 +5,7 @@ import type {
   ModelRuntime,
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { isAnalystSplit, parseAnalystOutput, parseDebateOutput } from "../analysts/contracts.js";
+import { isAnalystSplit, parseAnalystOutput } from "../analysts/contracts.js";
 import { buildAnalystVoteTallyBlock } from "../analysts/orchestrator.js";
 import { isPlainObject } from "../infra/untyped-values.js";
 import { MarketStateService } from "../market-state/service.js";
@@ -1444,7 +1444,6 @@ function attachStructuredOutput(pi: ExtensionAPI, output: ReturnType<typeof prom
   }
 
   const side = output.stepType === "debate_bear" ? "bear" : "bull";
-  const debateOutput = parseDebateOutput(side, rawText);
   pi.appendEntry("opencandle-analyst-step", {
     stage: output.stepType,
     side,
@@ -1452,7 +1451,7 @@ function attachStructuredOutput(pi: ExtensionAPI, output: ReturnType<typeof prom
     evidenceCount,
     evidence,
   });
-  return { ...output, debateOutput, parsed: true };
+  return { ...output, parsed: true };
 }
 
 function analystRoleFromStep(stepType: string): string | undefined {

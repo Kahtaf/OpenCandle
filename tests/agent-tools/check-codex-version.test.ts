@@ -182,31 +182,27 @@ describe("reviewUsesCodex", () => {
   it("checks Codex only when autoreview will run the Codex engine", () => {
     expect(reviewUsesCodex({})).toBe(true);
     expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "codex" })).toBe(true);
-    for (const engine of ["claude", "droid", "copilot"]) {
-      expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: engine })).toBe(false);
-    }
+    expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" })).toBe(false);
   });
 
   it("reads forwarded --engine the way autoreview does, last value winning", () => {
     expect(reviewUsesCodex({}, ["--engine", "claude"])).toBe(false);
-    expect(reviewUsesCodex({}, ["--engine=droid"])).toBe(false);
+    expect(reviewUsesCodex({}, ["--engine=claude"])).toBe(false);
     expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--engine", "codex"])).toBe(true);
     expect(reviewUsesCodex({}, ["--engine", "claude", "--engine", "codex"])).toBe(true);
-    expect(reviewUsesCodex({}, ["--mode", "local", "--engine", "copilot", "--dry-run"])).toBe(
-      false,
-    );
+    expect(reviewUsesCodex({}, ["--mode", "local", "--engine", "claude", "--dry-run"])).toBe(false);
   });
 
   it("checks Codex when --panel adds it to the reviewer set", () => {
     expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--panel"])).toBe(true);
-    expect(reviewUsesCodex({}, ["--engine", "droid", "--panel"])).toBe(true);
+    expect(reviewUsesCodex({}, ["--engine", "claude", "--panel"])).toBe(true);
   });
 
   it("uses an explicit --reviewers list over --engine and --panel", () => {
     expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--reviewers", "codex,claude"])).toBe(
       true,
     );
-    expect(reviewUsesCodex({}, ["--reviewers=claude:opus:high,droid"])).toBe(false);
+    expect(reviewUsesCodex({}, ["--reviewers=claude:opus:high"])).toBe(false);
     expect(reviewUsesCodex({}, ["--panel", "--reviewers", "claude"])).toBe(false);
     expect(reviewUsesCodex({}, ["--reviewers", "codex:gpt-5:high"])).toBe(true);
     expect(reviewUsesCodex({ AUTOREVIEW_ENGINE: "claude" }, ["--reviewers", "all"])).toBe(true);
@@ -236,7 +232,7 @@ describe("reviewUsesCodex", () => {
     expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--codex-b=/new/codex"]).CODEX_BIN).toBe(
       "/new/codex",
     );
-    // `--co` also prefixes --commit and --copilot-bin, so autoreview rejects it.
+    // `--co` also prefixes --commit, so autoreview rejects it.
     expect(reviewCodexEnv({ CODEX_BIN: "old" }, ["--co", "/new/codex"]).CODEX_BIN).toBe("old");
   });
 });

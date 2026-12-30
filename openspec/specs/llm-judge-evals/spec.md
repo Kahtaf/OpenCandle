@@ -70,7 +70,7 @@ Competitive benchmark reports SHALL include planning metadata alongside route, t
 #### Scenario: Competitive report includes planning metadata
 
 - **WHEN** a competitive benchmark run completes
-- **THEN** the report includes planning version, task family, commitment mode, policy card, evidence plan, answer contract, structured checks, workspace/artifact placeholders, capability gaps, structured-check failures, and retry eligibility when available
+- **THEN** the report includes planning version, task family, commitment mode, policy card, evidence plan, answer contract, structured checks, capability gaps, and structured-check failures when available
 
 #### Scenario: Cached baseline rerun compares internal OpenCandle behavior
 
@@ -91,7 +91,7 @@ Competitive benchmark reports SHALL include planning metadata alongside route, t
 #### Scenario: Competitive report compares expected artifacts
 
 - **WHEN** a fixed-prompt rerun covers sentiment source gaps, SEC filings, ETF overlap, retail tradeoffs, or backtests
-- **THEN** the report can compare minimal evidence records, source metadata, artifact placeholders, or capability-gap IDs in addition to final prose quality
+- **THEN** the report can compare minimal evidence records, source metadata, or capability-gap IDs in addition to final prose quality
 - **AND** it does not require full workspace artifact generation in V1
 
 ### Requirement: Prompt-Clause Additions Require Layer Justification

@@ -35,8 +35,6 @@ function workflow(): WorkflowDefinition {
         description: "first step",
         prompt: "probe prompt",
         skippable: false,
-        requiredInputs: [],
-        expectedOutputs: [],
       },
     ],
   };

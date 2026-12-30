@@ -86,24 +86,7 @@ const SENTIMENT_DEFAULTS: SentimentConfig = {
   maxNotableClaims: 5,
 };
 
-/**
- * The LLM router is the only production routing path, and nothing reads a
- * router-mode value. This only rejects a stale `OPENCANDLE_ROUTER_MODE` so a
- * config left over from the rules era fails loudly instead of being ignored.
- */
-function assertSupportedRouterMode(): void {
-  const raw = process.env.OPENCANDLE_ROUTER_MODE;
-  if (raw === undefined || raw === "" || raw === "llm") return;
-  if (raw === "rules") {
-    throw new Error(
-      'OPENCANDLE_ROUTER_MODE="rules" was removed: the deterministic rules router is no longer a production routing path. Unset OPENCANDLE_ROUTER_MODE to use the LLM router.',
-    );
-  }
-  throw new Error(`Invalid OPENCANDLE_ROUTER_MODE="${raw}". Allowed value: "llm" (default).`);
-}
-
 function resolveConfig(fileConfig: OpenCandleFileConfig): Config {
-  assertSupportedRouterMode();
   const fileSentiment = fileConfig.sentiment;
   // `||`, not `??`: an empty exported variable means "not set" (as in
   // getCredential), so it must not hide a key saved in the config file.

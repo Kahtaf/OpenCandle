@@ -338,7 +338,7 @@ describe("PromptContextBuilder", () => {
     expect(result.length).toBeLessThanOrEqual(4_500);
     expect(result).toContain("Tool-first");
     expect(result).toContain("Label data gaps");
-    expect(result).toContain("Do not add task-specific instructions here");
+    expect(result).not.toMatch(/task-specific|policy card|fallback generic/i);
     expect(result).not.toContain("For brokerage, account");
     expect(result).not.toContain("For SEC filing");
     expect(result).not.toContain("For conceptual or educational finance prompts");
@@ -389,7 +389,6 @@ describe("PromptContextBuilder", () => {
             "data_gap_disclosed",
           ],
           capabilityGapIds: ["sentiment_sample_depth"],
-          artifactPlaceholderIds: ["artifact_source_coverage_placeholder"],
         }),
       }),
     );
@@ -417,7 +416,6 @@ describe("PromptContextBuilder", () => {
         planning: planningEnvelope("filing_thesis_review", {
           commitmentMode: "framework",
           structuredCheckIds: ["required_evidence_present", "data_gap_disclosed"],
-          artifactPlaceholderIds: ["artifact_filing_change_placeholder"],
         }),
       }),
     );
@@ -436,7 +434,6 @@ describe("PromptContextBuilder", () => {
           answerContractId: "retail_tradeoff_framework",
           structuredCheckIds: ["data_gap_disclosed", "capability_gap_disclosure"],
           capabilityGapIds: ["brokerage_comparison", "cash_yield_products", "fund_tax_efficiency"],
-          artifactPlaceholderIds: ["artifact_comparison_table_placeholder"],
         }),
       }),
     );

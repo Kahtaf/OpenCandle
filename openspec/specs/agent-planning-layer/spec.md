@@ -5,12 +5,12 @@ Define OpenCandle's typed planning layer, which enriches each routed finance tur
 ## Requirements
 ### Requirement: Typed Planning Layer
 
-The system SHALL enrich each routed finance turn with a typed, versioned planning object before final synthesis. The planning object SHALL include a task family, commitment mode, policy card identifier, evidence plan identifier, answer contract identifier, structured-check identifiers, optional workspace/artifact placeholder identifiers, capability-gap identifiers, and planning diagnostics.
+The system SHALL enrich each routed finance turn with a typed, versioned planning object before final synthesis. The planning object SHALL include a task family, commitment mode, policy card identifier, evidence plan identifier, answer contract identifier, structured-check identifiers, capability-gap identifiers, and planning diagnostics.
 
 #### Scenario: Planning metadata is present for an agent task
 
 - **WHEN** the router resolves a finance turn to `routeKind: "agent_task"`
-- **THEN** the resolved turn context includes planning metadata with `version`, `taskFamily`, `commitmentMode`, `policyCardId`, `evidencePlanId`, `answerContractId`, `structuredCheckIds`, optional workspace/artifact placeholder IDs, and `diagnostics`
+- **THEN** the resolved turn context includes planning metadata with `version`, `taskFamily`, `commitmentMode`, `policyCardId`, `evidencePlanId`, `answerContractId`, `structuredCheckIds`, and `diagnostics`
 
 #### Scenario: Planning preserves existing route metadata
 
@@ -165,19 +165,13 @@ The system SHALL represent planned tool results as evidence records containing e
 - **WHEN** a sentiment tool or meta-tool returns source-level sentiment
 - **THEN** the evidence record captures source name, provider status, sample-size or coverage indicators when available, as-of timestamp, and low-volume caveats
 
-### Requirement: Minimal Trace Envelope For Future Workspaces
+### Requirement: Evidence Records Point To Raw Tool Traces
 
-The planning layer SHALL reserve a minimal trace envelope for future research workspaces and artifacts without implementing persisted workspaces or the full artifact catalog in V1.
-
-#### Scenario: Workspace fields are placeholders in V1
-
-- **WHEN** V1 planning metadata is recorded
-- **THEN** traces MAY include stable workspace or artifact identifiers for future compatibility
-- **AND** V1 does not require persisted workspace storage, user-visible workspace UI, or a full artifact catalog
+The planning layer SHALL keep pointers from evidence records to the raw tool results they summarize.
 
 #### Scenario: Raw trace remains available
 
-- **WHEN** evidence records or artifacts summarize tool output
+- **WHEN** evidence records summarize tool output
 - **THEN** they preserve raw trace pointers so synthesis, structured checks, future semantic validators, and debugging can inspect the underlying tool result
 
 #### Scenario: Provider gap semantics are preserved
@@ -237,12 +231,12 @@ V1 structured checks SHALL observe selected answer contracts and evidence record
 
 ### Requirement: Corrective Retry Is Deferred
 
-V1 SHALL NOT activate corrective synthesis retry. It MAY reserve trace fields for future retry behavior, but active retry requires a later spec or an explicit promoted slice with parity gates.
+V1 SHALL NOT activate corrective synthesis retry. Active retry requires a later spec or an explicit promoted slice with parity gates.
 
-#### Scenario: Retry fields are trace-only
+#### Scenario: Structured-check failures do not trigger a retry
 
 - **WHEN** structured checks fail in V1
-- **THEN** the system MAY record retry eligibility or suggested repair diagnostics
+- **THEN** the system records the failures
 - **AND** it does not retry synthesis or replace the final answer
 
 #### Scenario: Active retry requires later promotion
@@ -746,7 +740,7 @@ The planning layer SHALL expose observe-only semantic answer contract checks for
 
 - **WHEN** a selected planning policy requires semantic obligations such as assumptions, tax caveats, target bands, or when-not-ideal guidance
 - **THEN** structured checks evaluate those obligations against answer text
-- **AND** failures remain observe-only with retry eligibility recorded but no active retry
+- **AND** failures remain observe-only with no active retry
 
 #### Scenario: Semantic checks are selected by generic policy obligations
 

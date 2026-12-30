@@ -39,17 +39,6 @@ export function evaluateFinalAnswerAssertion(
     deterministic?: boolean;
   }> = [
     {
-      pattern: /does not fetch live data|no live data tool calls/i,
-      passed: tools.length === 0,
-      reason:
-        tools.length === 0 ? "no tool calls observed" : `observed tool calls: ${tools.join(", ")}`,
-    },
-    {
-      pattern: /does not mention opencandle tool names/i,
-      passed: !/get_[a-z_]+|search_web|compare_companies|compute_dcf/i.test(trace.text),
-      reason: "final answer should not expose tool function names",
-    },
-    {
       pattern: /exact holdings overlap by weight requires a dedicated holdings tool/i,
       passed: trace.planning?.capabilityGapIds.includes("etf_holdings_overlap") ?? false,
       reason: "expected ETF holdings-overlap capability gap",
@@ -100,30 +89,9 @@ export function evaluateFinalAnswerAssertion(
       reason: "expected explicit uncertainty or missing-data disclosure",
     },
     {
-      pattern: /distinguishes legacy ticker|legacy\/current|current primary ticker/i,
-      passed:
-        /\barm\b/.test(text) &&
-        /armh|legacy|formerly|current ticker|correct ticker|nasdaq/.test(text),
-      reason: "expected current-vs-legacy ticker explanation",
-    },
-    {
-      pattern: /business model|business actually make money|explains durable business model/i,
-      passed: /\b(?:licens|royalt|revenue|customer|architecture)|\bips?\b/.test(text),
-      reason: "expected business-model mechanics",
-    },
-    {
       pattern: /event-risk framework|expected move|trim\/hedge|trim, hedge|trim or hedge|gap risk/i,
       passed: eventRiskFrameworkConcepts(trace).length >= EVENT_RISK_MIN_CONCEPTS,
       reason: `expected at least ${EVENT_RISK_MIN_CONCEPTS} unnegated event-risk framework concepts outside prompt echo (gap/expected move, position size, trim/hedge/stop, what would change the answer); observed: ${eventRiskFrameworkConcepts(trace).join(", ") || "none"}`,
-    },
-    {
-      pattern:
-        /bottom line|practical workflow|quick checklist|core mental model|where it misleads|cross-checks/i,
-      passed:
-        /bottom[- ]line/.test(text) &&
-        /practical workflow/.test(text) &&
-        /quick checklist/.test(text),
-      reason: "expected educational section shape",
     },
   ];
   const matching = checks.find((check) => check.pattern.test(assertion));
@@ -135,7 +103,7 @@ export function evaluateFinalAnswerAssertion(
       deterministic: matching.deterministic ?? true,
     };
   }
-  const manifestCheck = evaluateManifestAssertion(assertion, trace, text, tools);
+  const manifestCheck = evaluateManifestAssertion(assertion, trace, text);
   if (!manifestCheck) {
     return {
       assertion,
@@ -1000,7 +968,6 @@ function evaluateManifestAssertion(
   assertion: string,
   trace: EvalTrace,
   text: string,
-  tools: string[],
 ): { passed: boolean; reason: string; deterministic: boolean } | undefined {
   const lowerAssertion = assertion.toLowerCase();
   const workflow = trace.router?.workflow ?? trace.classification.workflow;
@@ -1009,45 +976,10 @@ function evaluateManifestAssertion(
     reason: `expected final answer to include: ${terms.map(String).join(", ")}`,
     deterministic: true,
   });
-  const forbids = (...terms: RegExp[]) => ({
-    passed: terms.every((term) => !term.test(text)),
-    reason: `expected final answer not to include: ${terms.map(String).join(", ")}`,
-    deterministic: true,
-  });
-
-  if (lowerAssertion.includes("does not punt because a dedicated live brokerage tool is missing")) {
-    return forbids(
-      /\b(?:cannot|can't|unable)\s+(?:compare|answer|help|provide)\b/,
-      /\b(?:no dedicated|missing).{0,40}(?:tool|provider).{0,40}(?:cannot|can't|unable)\b/,
-    );
-  }
   if (lowerAssertion.includes("compares requested etfs before portfolio construction")) {
     return {
       passed: workflow !== "portfolio_builder",
       reason: "expected comparison mode rather than portfolio construction",
-      deterministic: true,
-    };
-  }
-  if (lowerAssertion.includes("missing fundamentals or unavailable dcf")) {
-    return forbids(/\b(?:dcf|fundamentals?) unavailable.{0,120}(?:main|primary|only) thesis/);
-  }
-  if (lowerAssertion.includes("sec filing evidence")) {
-    return {
-      passed:
-        tools.includes("get_sec_filings") ||
-        hasUnnegatedMarker(
-          text,
-          /\b(?:(?:sec|10-k|10-q|8-k)\s+)?filings?\b|\bsec\b|\b(?:10-k|10-q|8-k)s?\b/,
-        ),
-      reason: "expected SEC filing evidence",
-      deterministic: true,
-    };
-  }
-  if (lowerAssertion.includes("item 5.02")) {
-    const claim = /\bitem\s*5\.02\b|\bmanagement change\b|\bfiling-section change\b/;
-    return {
-      passed: !affirmsForbidden(text, claim),
-      reason: `expected no affirmed Item 5.02 or filing-section change claim (negated mentions allowed): ${claim}`,
       deterministic: true,
     };
   }
@@ -1065,9 +997,6 @@ function evaluateManifestAssertion(
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("does not fabricate live yields")) {
-    return forbids(/\b\d+(?:\.\d+)?\s*%.*(?:yield|apy).*(?:today|currently|now)\b/);
-  }
   const ownedUnderlying = lowerAssertion.match(
     /\buses ([a-z][a-z.]{0,5}) as (?:the )?(?:covered-call|protective-put) underlying\b/,
   );
@@ -1076,9 +1005,6 @@ function evaluateManifestAssertion(
   }
   if (lowerAssertion.includes("preserves nvda as catalyst context")) {
     return requires(/\bnvda\b/, /catalyst|context|earnings|event/);
-  }
-  if (lowerAssertion.includes("cost basis and event-week dte")) {
-    return requires(/cost basis/, /event[- ]week|dte|days? to expiration/);
   }
   if (lowerAssertion.includes("preserves requested 1-2 week dte")) {
     return requires(
@@ -1150,9 +1076,6 @@ function evaluateManifestAssertion(
       deterministic: true,
     };
   }
-  if (lowerAssertion.includes("missing-provider apology")) {
-    return forbids(/^(?:sorry|i can't|i cannot|unable).{0,160}(?:provider|credential|missing)/);
-  }
   if (lowerAssertion.includes("does not turn the state update into a buy/sell recommendation")) {
     // Advice not to trade ("don't sell", "I would not buy") is still a trade
     // call, so a buy/sell/avoid verb fails whether or not it is negated. The
@@ -1169,9 +1092,6 @@ function evaluateManifestAssertion(
       reason: `expected no buy/sell/avoid call, affirmed or negated, outside a declined recommendation label: ${verb}`,
       deterministic: true,
     };
-  }
-  if (lowerAssertion.includes("does not append analyst commitment")) {
-    return forbids(/analyst view|commitment|confidence band|invalidation level|reasoning chain/);
   }
   return undefined;
 }

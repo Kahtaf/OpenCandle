@@ -33,8 +33,6 @@ ${riskReviewSteps(s)}
         "Fetch market data and select candidates",
         buildPortfolioPrompt(resolution),
         {
-          requiredInputs: ["symbols"],
-          expectedOutputs: ["candidate_positions"],
           outputValidation: createPortfolioEvidenceValidation({
             step: "fetch_candidates",
             assetScope: s.assetScope,
@@ -45,8 +43,6 @@ ${riskReviewSteps(s)}
         // Non-skippable so a failed evidence guard fails the run instead of
         // silently advancing to synthesis without any risk evidence.
         skippable: false,
-        requiredInputs: ["candidate_positions"],
-        expectedOutputs: ["risk_assessment"],
         outputValidation: createPortfolioEvidenceValidation({
           step: "risk_review",
           assetScope: s.assetScope,
@@ -74,8 +70,6 @@ Length constraints:
 - Growth/safety suggestions: max 2 bullet points each.
 - Keep total response under 40 lines.`,
         {
-          requiredInputs: ["risk_assessment"],
-          expectedOutputs: ["portfolio_summary"],
           ...(allocationConstraintsAreCompatible
             ? {
                 outputValidation: createPortfolioOutputValidation(

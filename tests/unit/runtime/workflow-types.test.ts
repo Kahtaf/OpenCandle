@@ -40,15 +40,11 @@ describe("createWorkflowRun", () => {
       {
         stepType: "fetch_data",
         description: "Fetch market data",
-        requiredInputs: ["symbols"],
-        expectedOutputs: ["quotes"],
         skippable: false,
       },
       {
         stepType: "rank",
         description: "Rank candidates",
-        requiredInputs: ["quotes"],
-        expectedOutputs: ["rankings"],
         skippable: false,
       },
     ]);

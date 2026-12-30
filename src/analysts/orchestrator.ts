@@ -178,17 +178,11 @@ export function getInitialAnalysisPrompt(symbol: string): string {
 export function buildComprehensiveAnalysisDefinition(symbol: string): WorkflowDefinition {
   const roles: AnalystRole[] = ["valuation", "momentum", "options", "contrarian", "risk"];
 
-  const analystOutputs = roles.map((r) => `${r}_signal`);
-
   const analystSteps = [
-    promptStep("initial_fetch", "Fetch initial quote data", getInitialAnalysisPrompt(symbol), {
-      expectedOutputs: ["quote"],
-    }),
+    promptStep("initial_fetch", "Fetch initial quote data", getInitialAnalysisPrompt(symbol)),
     ...roles.map((role) =>
       promptStep(`analyst_${role}`, `${role} analysis`, ANALYST_PROMPTS[role](symbol), {
         skippable: true,
-        requiredInputs: ["quote"],
-        expectedOutputs: [`${role}_signal`],
       }),
     ),
   ];
@@ -197,29 +191,17 @@ export function buildComprehensiveAnalysisDefinition(symbol: string): WorkflowDe
     workflowType: "comprehensive_analysis",
     steps: [
       ...analystSteps,
-      promptStep("debate_bull", "Bull researcher case", buildBullPrompt(symbol), {
-        requiredInputs: analystOutputs,
-        expectedOutputs: ["bull_thesis"],
-      }),
-      promptStep("debate_bear", "Bear researcher case", buildBearPrompt(symbol), {
-        requiredInputs: [...analystOutputs, "bull_thesis"],
-        expectedOutputs: ["bear_thesis"],
-      }),
+      promptStep("debate_bull", "Bull researcher case", buildBullPrompt(symbol)),
+      promptStep("debate_bear", "Bear researcher case", buildBearPrompt(symbol)),
       promptStep("debate_rebuttal", "Bull rebuttal (self-gating)", buildRebuttalPrompt(symbol), {
         skippable: true,
-        requiredInputs: [...analystOutputs, "bull_thesis", "bear_thesis"],
-        expectedOutputs: ["rebuttal"],
       }),
       promptStep("synthesis", "Resolve the debate", buildSynthesisPrompt(symbol), {
-        requiredInputs: [...analystOutputs, "bull_thesis", "bear_thesis", "rebuttal"],
-        expectedOutputs: ["verdict"],
         priorEvidenceGap: (evidence) => fundamentalsGapDisclosure(symbol, evidence),
         outputValidation: fundamentalsGapValidation(symbol),
       }),
       promptStep("validation", "Validate cited numbers", VALIDATION_PROMPT_DEBATE(symbol), {
         skippable: true,
-        requiredInputs: ["verdict"],
-        expectedOutputs: ["validation_result"],
       }),
     ],
   };

@@ -5,7 +5,7 @@ Defines current prompt-workflow execution: typed workflow builders provide promp
 
 ## Requirements
 ### Requirement: Workflow execution uses typed step definitions
-The workflow runtime SHALL execute workflows defined as `WorkflowDefinition` builders with an ordered list of typed prompt steps. Each step SHALL declare a `stepType`, prompt text, required inputs, expected outputs, and whether the step is skippable.
+The workflow runtime SHALL execute workflows defined as `WorkflowDefinition` builders with an ordered list of typed prompt steps. Each step SHALL declare a `stepType`, prompt text, and whether the step is skippable.
 
 #### Scenario: Portfolio builder workflow executes as typed steps
 - **WHEN** the routing layer classifies a user request as `portfolio_builder`
@@ -18,10 +18,6 @@ The workflow runtime SHALL execute workflows defined as `WorkflowDefinition` bui
 #### Scenario: Options screener workflow executes as typed steps
 - **WHEN** the routing layer classifies a user request as `options_screener`
 - **THEN** the WorkflowRunner receives a workflow definition with steps of types `fetch_chain` and `rank_and_present`, and executes them in order
-
-#### Scenario: Step declares required inputs and expected outputs
-- **WHEN** a workflow step of type `risk_review` is defined
-- **THEN** it declares that it requires `candidate_positions` as input and produces `risk_assessment` as output
 
 ### Requirement: Each workflow run has a unique run ID and inspectable in-memory state
 The WorkflowRunner SHALL assign a unique `runId` to each workflow execution and retain the active run's current step index, step statuses, step outputs, and lifecycle events in memory while the process is running.

@@ -168,8 +168,6 @@ export function promptStep(
   prompt: string,
   options: {
     skippable?: boolean;
-    requiredInputs?: string[];
-    expectedOutputs?: string[];
     outputValidation?: PromptOutputValidation;
     priorEvidenceGap?: PromptStep["priorEvidenceGap"];
   } = {},
@@ -179,8 +177,6 @@ export function promptStep(
     description,
     prompt,
     skippable: options.skippable ?? false,
-    requiredInputs: options.requiredInputs ?? [],
-    expectedOutputs: options.expectedOutputs ?? [],
     ...(options.outputValidation ? { outputValidation: options.outputValidation } : {}),
     ...(options.priorEvidenceGap ? { priorEvidenceGap: options.priorEvidenceGap } : {}),
   };

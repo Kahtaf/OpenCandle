@@ -44,7 +44,7 @@ describe("answer contracts", () => {
 });
 
 describe("structured checks", () => {
-  it("records observe-only failures without activating retry", () => {
+  it("records observe-only failures", () => {
     const trace = runStructuredChecks({
       contract: ANSWER_CONTRACT_REGISTRY.ticker_disambiguation,
       evidenceRecords: [],
@@ -55,8 +55,6 @@ describe("structured checks", () => {
     });
 
     expect(trace.mode).toBe("observe_only");
-    expect(trace.activeRetryAllowed).toBe(false);
-    expect(trace.retryEligibility.eligible).toBe(true);
     expect(trace.failures).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ checkId: "required_evidence_present" }),
@@ -84,7 +82,6 @@ describe("structured checks", () => {
 
     expect(trace.failures).toEqual([]);
     expect(trace.results.every((result) => result.observedOnly)).toBe(true);
-    expect(trace.retryEligibility.eligible).toBe(false);
   });
 
   it("enforces sentiment-specific final fields", () => {
@@ -194,7 +191,6 @@ describe("structured checks", () => {
     });
 
     expect(trace.failures).toEqual([]);
-    expect(trace.retryEligibility.eligible).toBe(false);
   });
 
   it("evaluates selected semantic checks against answer text in observe-only mode", () => {
@@ -243,7 +239,6 @@ describe("structured checks", () => {
         expect.objectContaining({ checkId: "target_bands_present" }),
       ]),
     );
-    expect(missing.activeRetryAllowed).toBe(false);
     expect(passing.failures.map((failure) => failure.checkId)).not.toContain(
       "assumption_disclosed",
     );

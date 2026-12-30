@@ -5,6 +5,8 @@ import { initDatabase } from "../../../src/memory/sqlite.js";
 import { MemoryStorage } from "../../../src/memory/storage.js";
 import type { MemoryEntry } from "../../../src/memory/types.js";
 import { isStale } from "../../../src/memory/types.js";
+import type { RouterOutput, RouterRouteKind } from "../../../src/routing/router-types.js";
+import { buildMemoryQueryPlan } from "../../../src/routing/turn-context.js";
 
 describe("MemoryManager", () => {
   let db: Database.Database;
@@ -113,6 +115,85 @@ describe("MemoryManager", () => {
     expect(context).toContain("User Preferences:");
     expect(context).toContain("risk_profile: balanced");
   });
+});
+
+describe("memory loaded per route", () => {
+  const PROFILE = ["investor_profile"];
+  const PROFILE_AND_HISTORY = ["investor_profile", "workflow_history"];
+  const BY_WORKFLOW = {
+    portfolio_builder: PROFILE_AND_HISTORY,
+    options_screener: PROFILE_AND_HISTORY,
+    compare_assets: PROFILE_AND_HISTORY,
+    single_asset_analysis: PROFILE,
+    watchlist_or_tracking: PROFILE,
+    general_finance_qa: PROFILE,
+  };
+  const BY_ROUTE_KIND: Record<RouterRouteKind, string[]> = {
+    workflow_dispatch: PROFILE_AND_HISTORY,
+    agent_task: PROFILE_AND_HISTORY,
+    clarification: PROFILE_AND_HISTORY,
+    pass_through: [],
+  };
+  const routes = (Object.keys(BY_ROUTE_KIND) as RouterRouteKind[]).flatMap((routeKind) => [
+    { routeKind, workflow: undefined, expected: BY_ROUTE_KIND[routeKind] },
+    ...Object.entries(BY_WORKFLOW).map(([workflow, expected]) => ({
+      routeKind,
+      workflow: workflow as RouterOutput["workflow"],
+      expected,
+    })),
+  ]);
+
+  function loadedCategories(key: string): string[] {
+    const db = initDatabase(":memory:");
+    try {
+      const storage = new MemoryStorage(db);
+      storage.upsertPreference({
+        key: "risk_profile",
+        valueJson: '"balanced"',
+        source: "explicit",
+      });
+      storage.insertWorkflowRun({
+        sessionId: "s1",
+        workflowType: "portfolio_builder",
+        inputSlotsJson: "{}",
+        resolvedSlotsJson: "{}",
+        defaultsUsedJson: "[]",
+      });
+      return new MemoryManager(storage).retrieve(key).map((entry) => entry.category);
+    } finally {
+      db.close();
+    }
+  }
+
+  it.each(routes)(
+    "loads $expected for $routeKind / $workflow",
+    ({ routeKind, workflow, expected }) => {
+      expect(loadedCategories(workflow ?? routeKind)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["comprehensive_analysis", PROFILE_AND_HISTORY],
+    ["unclassified", PROFILE],
+  ])("loads memory for %s, which has no route", (key, expected) => {
+    expect(loadedCategories(key)).toEqual(expected);
+  });
+
+  it.each(routes)(
+    "reports the categories loaded for $routeKind / $workflow",
+    ({ routeKind, workflow, expected }) => {
+      const plan = buildMemoryQueryPlan({
+        routeKind,
+        workflow,
+        entities: { symbols: [] },
+        slots: {},
+      } as unknown as RouterOutput);
+      // Nothing stores interaction_feedback yet, so a plan that names it loads none.
+      expect(plan.categories.filter((category) => category !== "interaction_feedback")).toEqual(
+        expected,
+      );
+    },
+  );
 });
 
 describe("isStale", () => {

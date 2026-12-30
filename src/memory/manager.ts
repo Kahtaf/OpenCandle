@@ -1,7 +1,8 @@
+import { memoryScopesFor } from "../routing/route-manifest.js";
 import { preferenceKeysForOverriddenSlots } from "./preference-suppression.js";
 import type { MemoryStorage } from "./storage.js";
 import type { MemoryCategory, MemoryEntry } from "./types.js";
-import { isStale, NEVER_TRUST_FROM_MEMORY, WORKFLOW_RELEVANT_CATEGORIES } from "./types.js";
+import { isStale, NEVER_TRUST_FROM_MEMORY } from "./types.js";
 
 export interface FilteredMemoryEntry {
   entry: MemoryEntry;
@@ -40,8 +41,7 @@ export class MemoryManager {
     overriddenSlots?: string[],
     now: Date = new Date(),
   ): MemoryRetrievalResult {
-    const relevantCategories =
-      WORKFLOW_RELEVANT_CATEGORIES[workflowType] ?? WORKFLOW_RELEVANT_CATEGORIES.unclassified;
+    const relevantCategories = memoryScopesFor(workflowType);
 
     const suppressedKeys = preferenceKeysForOverriddenSlots(overriddenSlots);
 

@@ -1,6 +1,6 @@
 import type { MemoryCategory, MemoryEntry } from "../memory/types.js";
 import { buildPlanningEnvelope, type PlanningEnvelope } from "./planning.js";
-import { activeToolsForBundles, memoryScopesForRoute } from "./route-manifest.js";
+import { activeToolsForBundles, memoryScopesFor } from "./route-manifest.js";
 import type {
   RouterDiagnostic,
   RouterInputContext,
@@ -81,7 +81,7 @@ export function buildMemoryQueryPlan(output: RouterOutput): MemoryQueryPlan {
   return {
     routeKind: output.routeKind,
     workflow: output.workflow,
-    categories: memoryScopesForRoute(output.routeKind, output.workflow),
+    categories: memoryScopesFor(output.workflow ?? output.routeKind),
     symbols: output.entities.symbols,
     slotKeys: Object.keys(output.slots),
   };

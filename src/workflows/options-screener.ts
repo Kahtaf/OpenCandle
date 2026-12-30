@@ -116,8 +116,6 @@ ${s.shareQuantity !== undefined ? buildProtectivePutSizingContract(s.shareQuanti
     workflowType: "options_screener",
     steps: [
       promptStep("fetch_chain", "Fetch option chain data", buildOptionsScreenerPrompt(resolution), {
-        requiredInputs: ["symbol"],
-        expectedOutputs: ["option_chain"],
         // A held-position answer is checked against chains fetched in this
         // run, so its fetch step must fetch rather than reuse an earlier turn's,
         // unless the session has no chain tool to call.
@@ -151,11 +149,7 @@ Length constraints:
 - ${isProtectivePutContext && s.shareQuantity !== undefined ? "Keep prose concise; allow up to 45 lines to preserve both the position-sizing and premium calculation tables." : "Keep total response under 30 lines."}
 
 ${userRequestSection(userRequest)}`,
-        {
-          requiredInputs: ["option_chain"],
-          expectedOutputs: ["ranked_contracts"],
-          ...(outputValidation ? { outputValidation } : {}),
-        },
+        outputValidation ? { outputValidation } : {},
       ),
     ],
   };

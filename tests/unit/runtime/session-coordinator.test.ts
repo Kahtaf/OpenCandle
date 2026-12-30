@@ -67,8 +67,6 @@ function step(stepType: string, prompt: string, skippable = false): WorkflowStep
     description: stepType,
     prompt,
     skippable,
-    requiredInputs: [],
-    expectedOutputs: [],
   };
 }
 
@@ -1411,7 +1409,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     );
   });
 
-  it("stores parsed debate output and appends an analyst-step entry", async () => {
+  it("marks a parsed debate step and appends an analyst-step entry", async () => {
     vi.useFakeTimers();
     const coord = new SessionCoordinator();
     const entries: SessionEntry[] = [];
@@ -1438,11 +1436,7 @@ describe("SessionCoordinator workflow runtime ownership", () => {
     await vi.advanceTimersByTimeAsync(500);
     const output = coord.getRunner().getActiveRun()?.stepOutputs.get(0);
 
-    expect(output?.debateOutput).toMatchObject({
-      side: "bull",
-      thesis: "Cash flow momentum can support upside.",
-      keyRisk: "Guidance misses would invalidate it.",
-    });
+    expect(output?.parsed).toBe(true);
     expect(pi.appendEntry).toHaveBeenCalledWith("opencandle-analyst-step", {
       stage: "debate_bull",
       side: "bull",
