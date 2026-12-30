@@ -8,6 +8,7 @@ import {
   COMPLETION_REPORT_PATH_ENV,
   type CompletionReport,
   convertVitestJsonReport,
+  type VitestJsonReportPayload,
   validateCompletionReport,
   writeCompletionReport,
 } from "../../evals/completion-report.js";
@@ -219,40 +220,11 @@ describe("completion report writer", () => {
   });
 });
 
-interface VitestPayloadFixture {
-  numTotalTestSuites?: number;
-  numPassedTestSuites?: number;
-  numFailedTestSuites?: number;
-  numPendingTestSuites?: number;
-  numTotalTests?: number;
-  numPassedTests?: number;
-  numFailedTests?: number;
-  numPendingTests?: number;
-  numTodoTests?: number;
-  startTime?: number;
-  success?: boolean;
-  testResults?: Array<{
-    assertionResults?: Array<{
-      ancestorTitles?: string[];
-      fullName?: string;
-      status?: string;
-      title?: string;
-      duration?: number;
-      failureMessages?: string[];
-    }>;
-    startTime?: number;
-    endTime?: number;
-    status?: string;
-    message?: string;
-    name?: string;
-  }>;
-}
-
 // Mirrors the Vitest JSON reporter (`vitest --reporter=json`) payload shape:
 // top-level counters plus one testResults entry per file, each with
 // assertionResults using the reporter's "passed" | "failed" | "pending" |
 // "skipped" | "todo" statuses.
-function vitestPayload(overrides: Partial<VitestPayloadFixture> = {}): VitestPayloadFixture {
+function vitestPayload(overrides: Partial<VitestJsonReportPayload> = {}): VitestJsonReportPayload {
   return {
     numTotalTestSuites: 1,
     numPassedTestSuites: 1,
@@ -300,7 +272,7 @@ function vitestPayload(overrides: Partial<VitestPayloadFixture> = {}): VitestPay
 // EVAL_TIER is not "usually".
 const DEBATE_SKIP_ID = "Debate Evals (Usually-tier) skipped — run with EVAL_TIER=usually";
 
-function placeholderPayload(options: { includePassed?: boolean } = {}): VitestPayloadFixture {
+function placeholderPayload(options: { includePassed?: boolean } = {}): VitestJsonReportPayload {
   const includePassed = options.includePassed ?? true;
   const assertions = [
     ...(includePassed

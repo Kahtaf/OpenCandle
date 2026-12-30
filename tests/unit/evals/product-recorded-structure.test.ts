@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { OPTION_RECOMMENDATION_ENTRY } from "../../../src/workflows/option-recommendation.js";
-import { PRODUCT_EVAL_CASES } from "../../evals/product/cases.js";
 import { scoreProductEvalCase } from "../../evals/product/scorer.js";
 import {
   recordedOptionDirectAnswer,
   recordedOptionHorizonFit,
 } from "../../evals/product/structured-checks.js";
-import type { ProductDimensionResult, ProductEvalCase } from "../../evals/product/types.js";
+import type { ProductEvalCase } from "../../evals/product/types.js";
 import type { EvalTrace } from "../../evals/types.js";
+import { dimensionOf, evalTrace, productCase } from "../../support/product-evals.js";
 
 // #204: options and portfolio cases grade direct_answer (and options
 // horizon_fit) from structure the run already produced: the options
@@ -16,26 +16,17 @@ import type { EvalTrace } from "../../evals/types.js";
 
 const RUN_AT = "2026-12-01T15:00:00.000Z";
 
-function productCase(id: string): ProductEvalCase {
-  const found = PRODUCT_EVAL_CASES.find((evalCase) => evalCase.id === id);
-  if (!found) throw new Error(`missing product eval case ${id}`);
-  return found;
-}
+const COVERED_CALL_RUN = {
+  classification: {
+    workflow: "options_screener",
+    confidence: 0.9,
+    tier: "llm",
+    entities: { symbols: ["AAPL"] },
+  },
+} satisfies Partial<EvalTrace>;
 
 function trace(overrides: Partial<EvalTrace> = {}): EvalTrace {
-  return {
-    prompt: "test prompt",
-    classification: {
-      workflow: "options_screener",
-      confidence: 0.9,
-      tier: "llm",
-      entities: { symbols: ["AAPL"] },
-    },
-    toolCalls: [],
-    askUserTranscript: [],
-    text: "",
-    ...overrides,
-  };
+  return evalTrace({ ...COVERED_CALL_RUN, ...overrides });
 }
 
 /** A date `days` calendar days after the run date, as the record writes expiries. */
@@ -62,16 +53,8 @@ function contract(days: number, underlying = "AAPL", type = "call") {
   return { role: "primary", underlying, type, strike: 305, expiry: expiryAfter(days) };
 }
 
-function dimension(
-  evalCase: ProductEvalCase,
-  overrides: Partial<EvalTrace>,
-  id: string,
-): ProductDimensionResult {
-  const result = scoreProductEvalCase(evalCase, trace(overrides)).dimensions.find(
-    (candidate) => candidate.id === id,
-  );
-  if (!result) throw new Error(`missing dimension ${id}`);
-  return result;
+function dimension(evalCase: ProductEvalCase, overrides: Partial<EvalTrace>, id: string) {
+  return dimensionOf(scoreProductEvalCase(evalCase, trace(overrides)), id);
 }
 
 // Text that main's keyword checks pass: a recommendation verb and a DTE figure.

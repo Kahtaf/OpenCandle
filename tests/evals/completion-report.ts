@@ -1,5 +1,6 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { isRecord } from "../support/is-record.js";
 
 /**
  * Machine-readable completion report for the eval front door.
@@ -57,14 +58,6 @@ function fail(message: string): never {
   throw new CompletionReportValidationError(message);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return isRecord(value) && !Array.isArray(value);
-}
-
 function assertIsoDate(value: unknown, field: "startedAt" | "finishedAt"): asserts value is string {
   if (
     typeof value !== "string" ||
@@ -76,7 +69,7 @@ function assertIsoDate(value: unknown, field: "startedAt" | "finishedAt"): asser
 }
 
 function assertSafeSettings(value: unknown): asserts value is Record<string, string> {
-  if (!isPlainRecord(value)) {
+  if (!isRecord(value)) {
     fail("completion report settings must be an object");
   }
   for (const [key, setting] of Object.entries(value)) {
@@ -100,7 +93,7 @@ function assertSafeSettings(value: unknown): asserts value is Record<string, str
  * It does NOT require every case to pass, so failures can still be recorded.
  */
 export function assertCompletionReportShape(report: unknown): void {
-  if (!isPlainRecord(report)) fail("completion report must be an object");
+  if (!isRecord(report)) fail("completion report must be an object");
   if (report.version !== COMPLETION_REPORT_VERSION) {
     fail(`completion report version must be ${COMPLETION_REPORT_VERSION}`);
   }
@@ -117,7 +110,7 @@ export function assertCompletionReportShape(report: unknown): void {
   }
   const seen = new Set<string>();
   for (const testCase of report.cases) {
-    if (!isPlainRecord(testCase)) fail("completion report case must be an object");
+    if (!isRecord(testCase)) fail("completion report case must be an object");
     if (typeof testCase.id !== "string" || testCase.id.trim() === "") {
       fail("completion report case id must be a non-empty string");
     }
@@ -247,10 +240,10 @@ export function buildCompletionReport(input: BuildCompletionReportInput): Comple
 }
 
 function normalizeCompletionReport(report: unknown): CompletionReport {
-  if (!isPlainRecord(report)) fail("completion report must be an object");
+  if (!isRecord(report)) fail("completion report must be an object");
   const rawCases = Array.isArray(report.cases) ? report.cases : [];
   const cases = rawCases.map((testCase) => {
-    if (!isPlainRecord(testCase)) return testCase as unknown as CompletionReportCase;
+    if (!isRecord(testCase)) return testCase as unknown as CompletionReportCase;
     const normalized: CompletionReportCase = {
       id: testCase.id as string,
       status: testCase.status as CompletionCaseStatus,
@@ -265,7 +258,7 @@ function normalizeCompletionReport(report: unknown): CompletionReport {
     finishedAt: report.finishedAt as string,
     cases,
     exitCode: report.exitCode as number,
-    settings: (isPlainRecord(report.settings) ? { ...report.settings } : report.settings) as Record<
+    settings: (isRecord(report.settings) ? { ...report.settings } : report.settings) as Record<
       string,
       string
     >,

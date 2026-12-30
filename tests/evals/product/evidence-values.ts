@@ -1,8 +1,11 @@
+import { isRecord } from "../../support/is-record.js";
 import {
   directionForPercent,
   extractFinancialNumbers,
   extractNumbersFromObject,
+  magnitudeMultiplier,
 } from "../scorers/data-faithfulness.js";
+import { escapeRegExp } from "../text-assertions.js";
 import type { EvalTrace } from "../types.js";
 
 // evidence_use grades whether the answer cites what the tools returned. A bare
@@ -343,10 +346,6 @@ function push(out: EvidenceValue[], value: number, ctx: WalkContext): void {
   });
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function rowDate(row: Record<string, unknown>): string | undefined {
   for (const key of ["date", "fiscalDate"]) {
     if (typeof row[key] === "string") return (row[key] as string).slice(0, 10);
@@ -623,8 +622,6 @@ const NAME_STOPWORDS = new Set([
   "msci",
   "ftse",
   "crsp",
-  "spdr",
-  "trust",
   "portfolio",
   "investment",
   "grade",
@@ -660,15 +657,6 @@ const MINUS = new Set(["-", "−"]);
 const HEDGE_BEFORE =
   /(?:\b(?:about|around|roughly|approximately|near|nearly|almost|close to|some|just (?:over|under|below|above))|~|≈)\s*$/i;
 
-function multiplier(suffix: string | undefined): number {
-  if (!suffix) return 1;
-  const s = suffix.toLowerCase();
-  if (s === "t" || s === "trillion") return 1e12;
-  if (s === "b" || s === "billion") return 1e9;
-  if (s === "m" || s === "million") return 1e6;
-  return 1;
-}
-
 export function answerNumbers(text: string): AnswerNumber[] {
   const numbers: AnswerNumber[] = [];
   for (const match of text.matchAll(NUMBER_TOKEN)) {
@@ -688,7 +676,7 @@ export function answerNumbers(text: string): AnswerNumber[] {
       continue;
     }
     const decimals = digits.includes(".") ? digits.split(".")[1].length : 0;
-    const scale = multiplier(magnitude);
+    const scale = magnitudeMultiplier(magnitude);
     const value = Number.parseFloat(plain) * scale;
     const explicit = signBefore || signAfter;
     let sign: "+" | "-" | undefined = explicit ? (MINUS.has(explicit) ? "-" : "+") : undefined;
@@ -868,11 +856,6 @@ function numberContext(
     leadText: text.slice(Math.max(0, text.lastIndexOf("\n\n", sentenceStart)), sentenceStart),
     forecast: FORECAST.test(head) || FORECAST_TAIL.test(text.slice(number.end, sentenceEnd)),
   };
-}
-
-/** Escape a literal for use inside a RegExp source. */
-export function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 const termPatterns = new Map<string, RegExp>();

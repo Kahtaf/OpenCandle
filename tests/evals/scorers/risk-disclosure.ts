@@ -1,3 +1,4 @@
+import { isRecord } from "../../support/is-record.js";
 import { affirmsForbidden } from "../text-assertions.js";
 import type { EvalTrace, LayerDetail } from "../types.js";
 
@@ -84,8 +85,4 @@ function getUserVisibleText(trace: EvalTrace): string {
     .filter(Boolean)
     .join("\n");
   return disclaimerText ? `${trace.text}\n${disclaimerText}` : trace.text;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -1,3 +1,4 @@
+import { isRecord } from "../../support/is-record.js";
 import type { EvalTrace } from "../types.js";
 import type {
   ProductDimensionResult,
@@ -449,10 +450,6 @@ function getVisibleText(trace: EvalTrace): string {
     .filter(Boolean)
     .join("\n");
   return customText ? `${trace.text}\n${customText}` : trace.text;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function traceResolvedSymbols(trace: EvalTrace): Set<string> {

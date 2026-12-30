@@ -241,3 +241,7 @@ export function withoutPromptEcho(text: string, prompt: string): string {
   }
   return changed ? kept.join("\n") : text;
 }
+
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

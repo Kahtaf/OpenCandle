@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { PRODUCT_EVAL_CASES } from "../../evals/product/cases.js";
 import { hasRiskFraming } from "../../evals/product/risk-framing.js";
 import { scoreProductEvalCase } from "../../evals/product/scorer.js";
 import type { EvalTrace } from "../../evals/types.js";
+import { productCase } from "../../support/product-evals.js";
 
 // Excerpt of the preserved canonical education-pe-ratio answer
 // (validation-output/eval-diagnostics/2026-09-25T15-20-30-397Z_education-pe-ratio_*.json).
@@ -67,8 +67,7 @@ describe("hasRiskFraming", () => {
 });
 
 describe("risk_framing dimension on the education P/E case", () => {
-  const peCase = PRODUCT_EVAL_CASES.find((evalCase) => evalCase.id === "education-pe-ratio");
-  if (!peCase) throw new Error("missing education-pe-ratio case");
+  const peCase = productCase("education-pe-ratio");
 
   function trace(text: string): EvalTrace {
     return {

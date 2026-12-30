@@ -12,6 +12,7 @@ import {
 } from "../../src/workflows/protective-put-output-validation.js";
 import {
   affirmsForbidden,
+  escapeRegExp,
   hasUnnegatedMarker,
   splitSentences,
   withoutPromptEcho,
@@ -149,10 +150,6 @@ export function evaluateFinalAnswerAssertion(
     reason: manifestCheck.reason,
     deterministic: manifestCheck.deterministic,
   };
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function tickerSubjectSource(trace: EvalTrace): string {

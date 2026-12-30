@@ -9,6 +9,7 @@ import {
   type PortfolioOutputConstraints,
   validatePortfolioOutput,
 } from "../../../src/workflows/portfolio-output-validation.js";
+import { isRecord } from "../../support/is-record.js";
 import type { EvalTrace, LayerDetail } from "../types.js";
 
 /**
@@ -154,8 +155,4 @@ export function traceValidationContext(trace: EvalTrace): PromptValidationContex
     currentEvidence: [],
     priorEvidence: captureToolEvidence(entries as unknown as SessionEntry[]),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

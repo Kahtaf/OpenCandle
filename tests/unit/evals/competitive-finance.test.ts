@@ -1,6 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { MarketStateService } from "../../../src/market-state/service.js";
 import { initDefaultDatabase } from "../../../src/memory/sqlite.js";
@@ -37,42 +35,32 @@ import {
 } from "../../evals/competitive-finance.js";
 import { seedOpenCandleHomeMarketState } from "../../evals/runner.js";
 import type { EvalTrace } from "../../evals/types.js";
+import { tempHome } from "../../support/temp-dir.js";
 
 describe("competitive finance benchmarking", () => {
   it("seeds the competitive saved-state fixture into a harness OPENCANDLE_HOME", () => {
-    const originalHome = process.env.OPENCANDLE_HOME;
-    const home = mkdtempSync(join(tmpdir(), "oc-competitive-state-"));
-    process.env.OPENCANDLE_HOME = home;
+    tempHome();
 
+    seedOpenCandleHomeMarketState(COMPETITIVE_STATE_FIXTURE);
+
+    const db = initDefaultDatabase();
     try {
-      seedOpenCandleHomeMarketState(COMPETITIVE_STATE_FIXTURE);
-
-      const db = initDefaultDatabase();
-      try {
-        const service = new MarketStateService(db);
-        expect(service.listPortfolioLots()).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ symbol: "SPY", quantity: 60, avgCost: 480 }),
-            expect.objectContaining({ symbol: "AAPL", quantity: 40, avgCost: 175 }),
-            expect.objectContaining({ symbol: "XLE", quantity: 100, avgCost: 85 }),
-          ]),
-        );
-        expect(service.listWatchlistItems()).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ symbol: "MSFT" }),
-            expect.objectContaining({ symbol: "JPM" }),
-          ]),
-        );
-      } finally {
-        db.close();
-      }
+      const service = new MarketStateService(db);
+      expect(service.listPortfolioLots()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ symbol: "SPY", quantity: 60, avgCost: 480 }),
+          expect.objectContaining({ symbol: "AAPL", quantity: 40, avgCost: 175 }),
+          expect.objectContaining({ symbol: "XLE", quantity: 100, avgCost: 85 }),
+        ]),
+      );
+      expect(service.listWatchlistItems()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ symbol: "MSFT" }),
+          expect.objectContaining({ symbol: "JPM" }),
+        ]),
+      );
     } finally {
-      if (originalHome === undefined) {
-        delete process.env.OPENCANDLE_HOME;
-      } else {
-        process.env.OPENCANDLE_HOME = originalHome;
-      }
-      rmSync(home, { recursive: true, force: true });
+      db.close();
     }
   });
 
