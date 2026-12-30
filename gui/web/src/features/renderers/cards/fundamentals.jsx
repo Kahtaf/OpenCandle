@@ -310,6 +310,11 @@ export function DcfCard({ message, text }) {
               );
             })}
           </div>
+          {d.growthBasis?.note ? (
+            <div className="mt-1.5 text-xs text-muted-foreground">
+              Growth rate basis: {d.growthBasis.note}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </ToolCard>

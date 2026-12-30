@@ -71,3 +71,14 @@ it("names the assumptions and shows rates as percents", () => {
   expect(html).toContain("10.5%");
   expect(html).not.toMatch(/growthRate|discountRate|terminalGrowth/);
 });
+
+it("shows how the growth rate was derived", () => {
+  const html = renderDcf({
+    intrinsicValue: 2,
+    currentPrice: 1,
+    assumptions: { growthRate: 0.1 },
+    growthBasis: { source: "default", note: "default, not measured" },
+  });
+
+  expect(html).toContain("Growth rate basis: default, not measured");
+});
