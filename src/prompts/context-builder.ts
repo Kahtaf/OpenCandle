@@ -157,6 +157,11 @@ function buildResolvedAssumptionsBlock(ctx: ResolvedTurnContext): string {
   return lines.join("\n");
 }
 
+/**
+ * Keep this fallback generic: task-specific behavior belongs in policy cards,
+ * workflow prompts, tool/evidence normalization, answer contracts, or
+ * structured checks.
+ */
 export function buildAgentTaskPlaybook(ctx: FallbackContext): string {
   const missingLine =
     ctx.missingRequired.length > 0
@@ -165,7 +170,7 @@ export function buildAgentTaskPlaybook(ctx: FallbackContext): string {
   const extraLine = ctx.extraContext ? `\n## Additional Context\n${ctx.extraContext}` : "";
 
   return `## Fallback Playbook
-This turn did not match a structured workflow, but you still answer under the analyst stance. Keep this fallback generic: task-specific behavior belongs in policy cards, workflow prompts, tool/evidence normalization, answer contracts, or structured checks. Do not add task-specific instructions here.${missingLine}${extraLine}
+This turn did not match a structured workflow, but you still answer under the analyst stance.${missingLine}${extraLine}
 
 1. Tool-first: fetch relevant data with your available tools before stating prices, levels, or metrics.
 2. Use the Assumptions Context below only as internal routing context. Do not quote it, label it, or start the answer with it unless the user explicitly asked for assumptions.
@@ -173,7 +178,6 @@ This turn did not match a structured workflow, but you still answer under the an
 4. Attach reasoning, a confidence band, and an invalidation condition to every committal response.
 5. Label data gaps, stale provider output, unavailable tools, and unverified current facts. If web search returns no results or a provider soft-degrades, continue with the best supported answer when the gap is not blocking, lower confidence where appropriate, and name what live fact would change the view.
 6. If required slots are missing, call ask_user before committing. Otherwise do not ask a generic follow-up instead of answering.
-7. Do not add task-specific instructions here. Add them to the selected policy card, workflow prompt, tool result normalization, answer contract, or structured check.
 
 ## Assumptions Context
 ${ctx.assumptionsBlock}

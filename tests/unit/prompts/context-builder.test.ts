@@ -338,7 +338,7 @@ describe("PromptContextBuilder", () => {
     expect(result.length).toBeLessThanOrEqual(4_500);
     expect(result).toContain("Tool-first");
     expect(result).toContain("Label data gaps");
-    expect(result).toContain("Do not add task-specific instructions here");
+    expect(result).not.toMatch(/task-specific|policy card|fallback generic/i);
     expect(result).not.toContain("For brokerage, account");
     expect(result).not.toContain("For SEC filing");
     expect(result).not.toContain("For conceptual or educational finance prompts");
