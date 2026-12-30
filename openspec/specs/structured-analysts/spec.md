@@ -76,7 +76,7 @@ Comprehensive-analysis workflow steps SHALL capture tool executions that occur d
 - **THEN** the evidence value includes the tool name, serialized arguments truncated to 500 characters, started/completed timestamps, and a result digest with a 500-character preview plus total serialized length
 
 ### Requirement: Analyst and debate steps emit structured parse entries
-Comprehensive-analysis analyst and debate steps SHALL parse their final assistant text with the existing structured analyst/debate contracts, store the parsed structure on the step output when valid, and append an `opencandle-analyst-step` custom entry.
+Comprehensive-analysis analyst and debate steps SHALL parse their final assistant text with the existing structured analyst/debate contracts, record on the step output whether the labels were present, store the parsed analyst structure for analyst steps when valid, and append an `opencandle-analyst-step` custom entry.
 
 #### Scenario: Analyst parse succeeds
 - **WHEN** an `analyst_*` step ends with the required signal, conviction, and thesis labels

@@ -45,7 +45,6 @@ export interface StepOutput {
   evidence: EvidenceRecord[];
   rawText?: string;
   analystOutput?: AnalystOutput;
-  debateOutput?: DebateOutput;
   parsed?: boolean;
 }
 
@@ -60,20 +59,6 @@ export interface AnalystOutput {
   thesis: string;
   evidence: EvidenceRecord[];
   rawText?: string;
-}
-
-/** Debate side in bull/bear adversarial debate. */
-export type DebateSide = "bull" | "bear";
-
-/** Structured output from a debate step. */
-export interface DebateOutput {
-  side: DebateSide;
-  thesis: string;
-  keyRisk: string;
-  concessions: string[];
-  remainingConviction: number;
-  evidence: EvidenceRecord[];
-  rawText: string;
 }
 
 /** A complete workflow run definition and state. */
