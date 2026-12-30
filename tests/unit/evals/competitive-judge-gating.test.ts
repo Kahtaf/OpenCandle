@@ -120,8 +120,6 @@ describe("competitive judge evidence context", () => {
       openCandleTrace: trace({
         planning: {
           structuredCheckIds: [],
-          workspacePlaceholderIds: [],
-          artifactPlaceholderIds: [],
           capabilityGapIds: [],
           evidenceRecords: [],
           structuredCheckResults: [],
@@ -133,7 +131,6 @@ describe("competitive judge evidence context", () => {
               failureReason: "metadata missing",
             } as never,
           ],
-          retryEligibility: { eligible: false, activeRetryAllowed: false, reasons: [] },
         },
       }),
       competitorAnswers: [competitor],

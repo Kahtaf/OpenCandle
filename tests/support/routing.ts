@@ -90,8 +90,6 @@ export function planningEnvelope(
     structuredCheckIds: [],
     capabilityGapIds: [],
     behaviorMode: "replacement_active",
-    workspacePlaceholderIds: [],
-    artifactPlaceholderIds: [],
     diagnostics: [],
     ...overrides,
   } as PlanningEnvelope;

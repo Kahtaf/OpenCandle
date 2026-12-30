@@ -9,7 +9,7 @@ import type {
   WorkflowType,
 } from "../../src/routing/types.js";
 import type { PlanningEvidenceRecord } from "../harness/planning-evidence.js";
-import type { RetryEligibilityTrace, StructuredCheckResult } from "../harness/structured-checks.js";
+import type { StructuredCheckResult } from "../harness/structured-checks.js";
 import type {
   CustomEntryTrace,
   RetryEventTrace,
@@ -49,13 +49,10 @@ export interface PlanningTelemetry {
   evidencePlanId?: string;
   answerContractId?: string;
   structuredCheckIds: StructuredCheckId[];
-  workspacePlaceholderIds: string[];
-  artifactPlaceholderIds: string[];
   capabilityGapIds: CapabilityGapId[];
   evidenceRecords: PlanningEvidenceRecord[];
   structuredCheckResults: StructuredCheckResult[];
   structuredCheckFailures: StructuredCheckResult[];
-  retryEligibility: RetryEligibilityTrace;
   parityStatus?: string;
   regressionClassification?: string;
 }

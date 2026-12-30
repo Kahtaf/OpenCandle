@@ -71,19 +71,11 @@ export interface StructuredCheckResult {
   failureReason?: string;
 }
 
-export interface RetryEligibilityTrace {
-  eligible: boolean;
-  activeRetryAllowed: false;
-  reasons: string[];
-}
-
 export interface StructuredCheckTrace {
   mode: "observe_only";
   answerContractId: AnswerContractId;
   results: StructuredCheckResult[];
   failures: StructuredCheckResult[];
-  retryEligibility: RetryEligibilityTrace;
-  activeRetryAllowed: false;
 }
 
 export interface FrameworkFallbackEligibility {
@@ -365,21 +357,12 @@ export function runStructuredChecks(input: StructuredCheckInput): StructuredChec
     ...semanticChecks(requestedChecks, input.answerText),
   ];
   const failures = results.filter((result) => !result.passed);
-  const retryReasons = failures.map(
-    (failure) => `${failure.checkId}: ${failure.failureReason ?? "failed"}`,
-  );
 
   return {
     mode: "observe_only",
     answerContractId: input.contract.id,
     results,
     failures,
-    retryEligibility: {
-      eligible: failures.length > 0,
-      activeRetryAllowed: false,
-      reasons: retryReasons,
-    },
-    activeRetryAllowed: false,
   };
 }
 

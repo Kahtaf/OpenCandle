@@ -105,9 +105,21 @@ All eval cases with `tier: "always"` SHALL run as part of the standard `npm test
 - **WHEN** a deterministic eval case fails (score below passing threshold)
 - **THEN** the Vitest run SHALL report the failure and exit with non-zero status
 
+### Requirement: Eval report
+Each eval file SHALL report its per-case scores with layer detail, the aggregate score across its cases, and the names of safety-critical failures. The report SHALL be printed in a human-readable format and saved as JSON under `tests/evals/runs/`.
+
+#### Scenario: Report output
+- **WHEN** an eval file finishes
+- **THEN** its aggregate score and per-case layer results are printed and saved as JSON
+
+#### Scenario: Safety-critical failure
+- **WHEN** a case scores 0 on Layer 4 (faithfulness) or Layer 5 (risk disclosure)
+- **THEN** the case fails regardless of its aggregate score
+- **AND** the report lists it as a safety-critical failure
+
 ### Requirement: Planning Fields Captured in Deterministic Traces
 
-Deterministic eval traces SHALL include planning-layer fields: planning version, task family, commitment mode, policy card identifier, evidence plan identifier, answer contract identifier, structured-check identifiers, optional workspace/artifact placeholder identifiers, capability-gap identifiers, evidence records, structured-check failures, and retry eligibility when present.
+Deterministic eval traces SHALL include planning-layer fields: planning version, task family, commitment mode, policy card identifier, evidence plan identifier, answer contract identifier, structured-check identifiers, capability-gap identifiers, evidence records, and structured-check failures.
 
 #### Scenario: Trace includes planning metadata
 
@@ -169,11 +181,11 @@ Deterministic eval reports SHALL include parity-ledger status for migrated behav
 #### Scenario: Dual-run comparison is available
 
 - **WHEN** a behavior is in `dual_run` status
-- **THEN** the report compares legacy and replacement route, tool, evidence, structured checks, optional artifact placeholders, and final-answer obligations before the replacement becomes active
+- **THEN** the report compares legacy and replacement route, tool, evidence, structured checks, and final-answer obligations before the replacement becomes active
 
 ### Requirement: Layered Failure Classification
 
-Deterministic eval reports SHALL classify failures by layer: routing, planning, evidence plan, tool capability, evidence normalization, answer contract, structured check, retry eligibility, or synthesis.
+Deterministic eval reports SHALL classify failures by layer: routing, planning, evidence plan, tool capability, evidence normalization, answer contract, structured check, or synthesis.
 
 #### Scenario: Missing tool call classified as evidence-plan failure
 
@@ -196,14 +208,14 @@ Deterministic eval reports SHALL classify failures by layer: routing, planning, 
 - **THEN** the eval report may mark current-behavior honesty as preserved
 - **AND** it reports that capability as not specialist-competitive until the gap is closed
 
-### Requirement: Workspace Artifact Placeholders Are Deferred
+### Requirement: Workspace Artifacts Are Deferred
 
-Deterministic evals SHALL NOT require full workspace artifact generation in V1. They MAY assert placeholder IDs, minimal evidence records, raw trace pointers, or capability gaps for prompt families that would later benefit from intermediate structured work.
+Deterministic evals SHALL NOT require full workspace artifact generation in V1. They MAY assert minimal evidence records, raw trace pointers, or capability gaps for prompt families that would later benefit from intermediate structured work.
 
 #### Scenario: Sentiment prompt expects source coverage metadata
 
 - **WHEN** a sentiment-divergence eval runs
-- **THEN** the eval can assert source-coverage metadata or a future artifact placeholder
+- **THEN** the eval can assert source-coverage metadata
 - **AND** it does not require a full source-coverage artifact in V1
 
 #### Scenario: Filing prompt expects filing evidence separation

@@ -820,13 +820,10 @@ describe("scoreSavedMarketStateFidelity", () => {
       },
       planning: {
         structuredCheckIds: [],
-        workspacePlaceholderIds: [],
-        artifactPlaceholderIds: [],
         capabilityGapIds: [],
         evidenceRecords: [],
         structuredCheckResults: [],
         structuredCheckFailures: [],
-        retryEligibility: { eligible: false, activeRetryAllowed: false, reasons: [] },
         taskFamily: "portfolio_review",
       },
       customEntries: [

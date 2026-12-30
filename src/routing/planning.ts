@@ -122,8 +122,6 @@ export interface PlanningSelection {
 export interface PlanningEnvelope extends PlanningSelection {
   version: typeof PLANNING_VERSION;
   behaviorMode: PlanningBehaviorMode;
-  workspacePlaceholderIds: string[];
-  artifactPlaceholderIds: string[];
   diagnostics: RouterDiagnostic[];
 }
 
@@ -345,8 +343,6 @@ export function buildPlanningEnvelope(
     version: PLANNING_VERSION,
     ...selection,
     behaviorMode,
-    workspacePlaceholderIds: [],
-    artifactPlaceholderIds: [],
     diagnostics: [
       ...diagnostics,
       ...(output.diagnostics.length > 0

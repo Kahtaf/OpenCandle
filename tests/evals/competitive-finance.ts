@@ -218,7 +218,6 @@ export interface CompetitiveCaseAnalysis {
     taskFamily?: string;
     evidencePlanId?: string;
     structuredCheckFailures?: unknown[];
-    retryEligible?: boolean;
   };
   toolCalls: string[];
   cachedCompetitors: string[];
@@ -440,7 +439,6 @@ ${competitor.answer}`,
             failureReason: failure.failureReason,
           }),
         ),
-        retryEligibility: input.openCandleTrace.planning.retryEligibility,
       }
     : null;
   const winnerOptions = [
@@ -1336,17 +1334,12 @@ function planningFromResult(result: unknown): CompetitiveCaseAnalysis["planning"
     return undefined;
   }
   const planning = result.openCandleTrace.planning;
-  const retryEligibility = isRecord(planning.retryEligibility)
-    ? planning.retryEligibility
-    : undefined;
   return {
     taskFamily: stringValue(planning.taskFamily) || undefined,
     evidencePlanId: stringValue(planning.evidencePlanId) || undefined,
     structuredCheckFailures: Array.isArray(planning.structuredCheckFailures)
       ? planning.structuredCheckFailures
       : undefined,
-    retryEligible:
-      typeof retryEligibility?.eligible === "boolean" ? retryEligibility.eligible : undefined,
   };
 }
 

@@ -34,8 +34,6 @@ const ASSET_COMPARE_PLANNING: PlanningEnvelope = {
   structuredCheckIds: ["required_evidence_present"],
   capabilityGapIds: ["etf_holdings_overlap"],
   behaviorMode: "replacement_active",
-  workspacePlaceholderIds: [],
-  artifactPlaceholderIds: [],
   diagnostics: [],
 };
 

@@ -51,8 +51,6 @@ function planningTrace({
             evidencePlanId: `placeholder_${taskFamily}`,
             answerContractId: taskFamily,
             structuredCheckIds: [],
-            workspacePlaceholderIds: [],
-            artifactPlaceholderIds: [],
             capabilityGapIds: [],
             diagnostics: [],
             ...plan,
@@ -85,7 +83,7 @@ function requiredFieldsReason(trace: ReturnType<typeof toEvalTrace>): string | u
 }
 
 describe("OpenCandle harness planning telemetry", () => {
-  it("extends eval traces with planning, minimal evidence, structured checks, and retry eligibility", () => {
+  it("extends eval traces with planning, minimal evidence, and structured checks", () => {
     const agentTrace = planningTrace({
       prompt: "Why did BA move today after close?",
       taskFamily: "current_event_explanation",
@@ -93,8 +91,6 @@ describe("OpenCandle harness planning telemetry", () => {
         commitmentMode: "framework",
         evidencePlanId: "market_status",
         structuredCheckIds: ["required_evidence_present", "freshness_disclosed"],
-        workspacePlaceholderIds: ["research_workspace_v1_placeholder"],
-        artifactPlaceholderIds: ["artifact_source_coverage_placeholder"],
         capabilityGapIds: ["market_calendar"],
       },
       symbols: ["BA"],
@@ -119,8 +115,6 @@ describe("OpenCandle harness planning telemetry", () => {
         policyCardId: "current_event_explanation",
         evidencePlanId: "market_status",
         answerContractId: "current_event_explanation",
-        workspacePlaceholderIds: ["research_workspace_v1_placeholder"],
-        artifactPlaceholderIds: ["artifact_source_coverage_placeholder"],
         capabilityGapIds: ["market_calendar"],
       }),
     );
@@ -135,7 +129,6 @@ describe("OpenCandle harness planning telemetry", () => {
     expect(trace.planning?.structuredCheckFailures.map((failure) => failure.checkId)).toContain(
       "freshness_disclosed",
     );
-    expect(trace.planning?.retryEligibility.activeRetryAllowed).toBe(false);
   });
 
   it("infers framework final-answer fields for concept education traces", () => {
@@ -154,7 +147,6 @@ describe("OpenCandle harness planning telemetry", () => {
     const trace = toEvalTrace(agentTrace);
 
     expect(trace.planning?.structuredCheckFailures).toEqual([]);
-    expect(trace.planning?.retryEligibility.eligible).toBe(false);
   });
 
   it("does not infer sentiment rationale from generic findings headings", () => {
@@ -610,7 +602,6 @@ describe("OpenCandle harness option quote freshness checks", () => {
   it("fails data_gap_disclosed when a stale-chain answer omits the last-session disclosure", async () => {
     const trace = await optionsTrace(afterHoursFixture, undisclosed);
     expect(failureIds(trace)).toContain("data_gap_disclosed");
-    expect(trace.planning?.retryEligibility.eligible).toBe(true);
   });
 
   it("passes data_gap_disclosed when the stale-chain answer discloses non-live quotes", async () => {

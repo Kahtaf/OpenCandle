@@ -13,8 +13,6 @@ function planning(overrides: Partial<PlanningEnvelope> = {}): PlanningEnvelope {
     structuredCheckIds: ["required_evidence_present"],
     capabilityGapIds: ["earnings_event_risk"],
     behaviorMode: "dual_run",
-    workspacePlaceholderIds: [],
-    artifactPlaceholderIds: [],
     diagnostics: [],
     ...overrides,
   };
