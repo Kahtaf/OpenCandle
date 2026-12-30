@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { ProvidersSection } from "../../../gui/web/src/features/settings/sections/ProvidersSection.jsx";
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+import { click, container, root, usePageRoot } from "../../support/dom.js";
 
 const CATALOG = {
   providers: [
@@ -71,23 +69,15 @@ const CATALOG = {
   ],
 };
 
-let container: HTMLDivElement;
-let root: Root;
-
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
   vi.useRealTimers();
-  vi.restoreAllMocks();
 });
+
+usePageRoot();
 
 function render(props: Record<string, unknown> = {}) {
   act(() => {
@@ -109,12 +99,6 @@ function row(providerId: string) {
 
 function rowTrigger(providerId: string) {
   return row(providerId)?.querySelector<HTMLButtonElement>('[data-slot="provider-row-trigger"]');
-}
-
-function click(element: Element | null | undefined) {
-  act(() => {
-    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
 }
 
 describe("ProvidersSection", () => {

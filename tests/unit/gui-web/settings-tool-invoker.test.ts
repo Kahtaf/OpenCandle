@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSettingsToolInvoker } from "../../../gui/web/src/features/settings/use-settings-tool-invoker.js";
 import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
+import { root, usePageRoot } from "../../support/dom.js";
 
-let container: HTMLDivElement;
-let root: Root;
 let latestInvoker: ((toolName: string, args?: Record<string, unknown>) => Promise<unknown>) | null;
 
 function Probe() {
@@ -35,17 +33,10 @@ function makeTransport(coordination: Record<string, unknown> | undefined) {
 
 describe("useSettingsToolInvoker", () => {
   beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
     latestInvoker = null;
   });
 
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    vi.restoreAllMocks();
-  });
+  usePageRoot();
 
   it("invokes the tool for a writable session without recording a transcript", async () => {
     const transport = makeTransport({ sessionId: "session-1", ownerKind: "gui", writable: true });

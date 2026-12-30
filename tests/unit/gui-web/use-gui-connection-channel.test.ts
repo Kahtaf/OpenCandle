@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useGuiConnection } from "../../../gui/web/src/hooks/useGuiConnection.jsx";
-import { RuntimeTransportContext } from "../../../gui/web/src/runtime/runtime-transport-context.js";
+import { subscribeSessionActionErrors } from "../../../gui/web/src/lib/session-action-errors.js";
+import { usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
+
+const toasts = vi.hoisted(() => ({
+  calls: [] as Array<{ description?: string; variant?: string }>,
+}));
+vi.mock("../../../gui/web/src/components/ui/use-toast.jsx", () => ({
+  toast: (payload: { description?: string; variant?: string }) => toasts.calls.push(payload),
+}));
 
 type Connection = ReturnType<typeof useGuiConnection>;
 
@@ -92,28 +100,13 @@ const LIVE_SNAPSHOT = {
 };
 
 let latest: Connection | undefined;
-let root: Root | undefined;
-let container: HTMLDivElement | undefined;
 
 function Probe() {
   latest = useGuiConnection();
   return null;
 }
 
-async function render(transport: unknown) {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () =>
-    root?.render(
-      React.createElement(
-        RuntimeTransportContext.Provider,
-        { value: transport as never },
-        React.createElement(Probe),
-      ),
-    ),
-  );
-}
+const render = (transport: unknown) => renderWithTransport(transport, React.createElement(Probe));
 
 async function advance(ms: number) {
   await act(async () => {
@@ -123,18 +116,15 @@ async function advance(ms: number) {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   latest = undefined;
+  toasts.calls = [];
 });
 
-afterEach(async () => {
-  if (root) await act(async () => root?.unmount());
-  container?.remove();
-  root = undefined;
-  container = undefined;
+afterEach(() => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
 });
+
+usePageRoot();
 
 describe("useGuiConnection event channel (issue #334)", () => {
   it("ends on the live socket when its boot message arrives after the fallback started", async () => {
@@ -325,5 +315,77 @@ describe("useGuiConnection event channel (issue #334)", () => {
       fake.channels.at(-1)?.deliver(LIVE_SNAPSHOT);
     });
     expect(latest?.currentSessionId).toBe("live-session");
+  });
+});
+
+function toastTexts() {
+  return toasts.calls.map((call) => call.description);
+}
+
+/** Renders the hook with its socket open but never booted, so commands use HTTP. */
+async function renderOnHttpFallback(postCommand: (...args: unknown[]) => Promise<unknown>) {
+  const fake = createFakeTransport(HTTP_BOOTSTRAP);
+  fake.transport.postCommand = vi.fn(postCommand) as never;
+  await render(fake.transport);
+  await advance(1_600);
+  await act(async () => fake.resolveBootstrap());
+  return fake;
+}
+
+// Model setup notices and refusals reach the user whether the command went over the socket or the
+// HTTP fallback.
+describe("model setup notices and refusals (#386)", () => {
+  it("toasts a key save's notice that arrives over the socket", async () => {
+    const fake = createFakeTransport(HTTP_BOOTSTRAP);
+    await render(fake.transport);
+    await act(async () => {
+      fake.channels[0].deliver(BOOT);
+      fake.channels[0].deliver({
+        type: "model.setup.notice",
+        actionId: "save-1",
+        notice: "Saved the OpenAI key. The open chat keeps its model.",
+      });
+    });
+
+    expect(toastTexts()).toContain("Saved the OpenAI key. The open chat keeps its model.");
+  });
+
+  it("toasts a key save's notice that comes back from the HTTP fallback", async () => {
+    const fake = await renderOnHttpFallback(async () => ({
+      ...HTTP_BOOTSTRAP,
+      notice: "Saved the OpenAI key. The open chat keeps its model.",
+    }));
+
+    await act(async () => {
+      latest?.send("model.setup.save_api_key", { provider: "openai", apiKey: "sk-test" });
+    });
+
+    expect(fake.transport.postCommand).toHaveBeenCalledTimes(1);
+    expect(toastTexts()).toContain("Saved the OpenAI key. The open chat keeps its model.");
+  });
+
+  it("reports an HTTP-fallback refusal to the pick that sent it, by its action id", async () => {
+    const failed: string[] = [];
+    const unsubscribe = subscribeSessionActionErrors((actionId: string) => failed.push(actionId));
+    try {
+      await renderOnHttpFallback(async () => {
+        throw new Error("This chat is open in another OpenCandle window or a running tool.");
+      });
+
+      await act(async () => {
+        latest?.send("model.setup.select_model", {
+          provider: "openai",
+          modelId: "gpt-5.5",
+          actionId: "pick-1",
+        });
+      });
+
+      expect(failed).toEqual(["pick-1"]);
+      expect(toastTexts()).toContain(
+        "This chat is open in another OpenCandle window or a running tool.",
+      );
+    } finally {
+      unsubscribe();
+    }
   });
 });

@@ -82,6 +82,21 @@ function createHost() {
   };
 }
 
+/** Opens the event channel as the page does and collects its parsed messages. */
+function openChannel(host: ReturnType<typeof createHost>) {
+  const transport = createHostedRuntimeTransport({ host });
+  const messages: Array<Record<string, unknown>> = [];
+  const onClose = vi.fn();
+  const channel = transport.openEventChannel({
+    onMessage: (message: string) => messages.push(JSON.parse(message)),
+    onClose,
+  });
+  return { transport, messages, channel, onClose };
+}
+
+const booted = (messages: Array<Record<string, unknown>>) =>
+  vi.waitFor(() => expect(messages.some((message) => message.type === "boot")).toBe(true));
+
 describe("hosted runtime transport", () => {
   it("orders prompt snapshots across overlapping reads and accepts later removal", async () => {
     const host = createHost();
@@ -331,12 +346,7 @@ describe("hosted runtime transport", () => {
     const host = createHost();
     const snapshot = { preferences: [], toolDefaults: [] };
     host.handleCommand = vi.fn(async () => snapshot);
-    const transport = createHostedRuntimeTransport({ host });
-    const messages: Array<Record<string, unknown>> = [];
-    transport.openEventChannel({
-      onMessage: (message: string) => messages.push(JSON.parse(message)),
-      onClose: vi.fn(),
-    });
+    const { transport, messages } = openChannel(host);
 
     await transport.deletePreference({ namespace: "workflow", key: "risk_profile" });
 
@@ -352,14 +362,9 @@ describe("hosted runtime transport", () => {
 
   it("emulates the GUI event channel and refreshes snapshots after a run", async () => {
     const host = createHost();
-    const transport = createHostedRuntimeTransport({ host });
-    const messages: Array<Record<string, unknown>> = [];
-    const channel = transport.openEventChannel({
-      onMessage: (message: string) => messages.push(JSON.parse(message)),
-      onClose: vi.fn(),
-    });
+    const { transport, messages, channel } = openChannel(host);
 
-    await vi.waitFor(() => expect(messages.some((message) => message.type === "boot")).toBe(true));
+    await booted(messages);
     const beforeRun = messages.length;
     const response = await transport.startChatRun(
       "session-1",
@@ -380,13 +385,7 @@ describe("hosted runtime transport", () => {
   it("closes the hosted event channel immediately when initial bootstrap fails", async () => {
     const host = createHost();
     host.request.mockRejectedValueOnce(new Error("WebContainer unavailable"));
-    const transport = createHostedRuntimeTransport({ host });
-    const messages: Array<Record<string, unknown>> = [];
-    const onClose = vi.fn();
-    const channel = transport.openEventChannel({
-      onMessage: (message: string) => messages.push(JSON.parse(message)),
-      onClose,
-    });
+    const { messages, channel, onClose } = openChannel(host);
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(channel?.readyState).toBe(3);
@@ -399,21 +398,6 @@ describe("hosted runtime transport", () => {
     const host = createHost();
     let role = "writer";
     let invalidate = (_message?: { type: string }) => {};
-    host.request.mockImplementation(
-      async (_operation: string, payload: Record<string, unknown>) => {
-        if (payload.action === "bootstrap") {
-          return {
-            role,
-            sessionId: "session-1",
-            sessions: [],
-            coordination: { sessionId: "session-1", ownerKind: role, writable: role !== "offline" },
-            catalog: { tools: [], workflows: [], providers: [] },
-            snapshot: { sessionId: "session-1", entries: [], events: [], state: {} },
-          };
-        }
-        return { ok: true };
-      },
-    );
     Object.assign(host, {
       getRole: () => role,
       subscribe: (listener: () => void) => {
@@ -421,13 +405,8 @@ describe("hosted runtime transport", () => {
         return () => {};
       },
     });
-    const transport = createHostedRuntimeTransport({ host });
-    const messages: Array<Record<string, unknown>> = [];
-    const channel = transport.openEventChannel({
-      onMessage: (message: string) => messages.push(JSON.parse(message)),
-      onClose: vi.fn(),
-    });
-    await vi.waitFor(() => expect(messages.some((message) => message.type === "boot")).toBe(true));
+    const { messages, channel } = openChannel(host);
+    await booted(messages);
 
     const bootCount = messages.filter((message) => message.type === "boot").length;
     const bootstrapRequests = host.request.mock.calls.filter(
@@ -464,15 +443,8 @@ describe("hosted runtime transport", () => {
     });
     vi.stubGlobal("navigator", { onLine: false });
     try {
-      const transport = createHostedRuntimeTransport({ host });
-      const messages: Array<Record<string, unknown>> = [];
-      const channel = transport.openEventChannel({
-        onMessage: (message: string) => messages.push(JSON.parse(message)),
-        onClose: vi.fn(),
-      });
-      await vi.waitFor(() =>
-        expect(messages.some((message) => message.type === "boot")).toBe(true),
-      );
+      const { messages, channel } = openChannel(host);
+      await booted(messages);
 
       notify({ type: "coordination" });
 
@@ -494,12 +466,7 @@ describe("hosted runtime transport", () => {
 
   it("routes model setup and session actions through the host command boundary", async () => {
     const host = createHost();
-    const transport = createHostedRuntimeTransport({ host });
-    const messages: string[] = [];
-    const channel = transport.openEventChannel({
-      onMessage: (message: string) => messages.push(message),
-      onClose: vi.fn(),
-    });
+    const { messages, channel } = openChannel(host);
     await vi.waitFor(() => expect(messages.length).toBeGreaterThan(0));
 
     channel?.send(
@@ -527,12 +494,7 @@ describe("hosted runtime transport", () => {
     host.handleCommand = vi.fn(async () => {
       throw new Error("Unknown or resolved question");
     });
-    const transport = createHostedRuntimeTransport({ host });
-    const messages: Array<Record<string, unknown>> = [];
-    const channel = transport.openEventChannel({
-      onMessage: (message: string) => messages.push(JSON.parse(message)),
-      onClose: vi.fn(),
-    });
+    const { messages, channel } = openChannel(host);
     await vi.waitFor(() => expect(messages.length).toBeGreaterThan(0));
 
     channel?.send(
@@ -583,13 +545,8 @@ describe("hosted runtime transport", () => {
 
   it("settles socket-shaped tool invocations through the hosted tool boundary", async () => {
     const host = createHost();
-    const transport = createHostedRuntimeTransport({ host });
-    const messages: Array<Record<string, unknown>> = [];
-    const channel = transport.openEventChannel({
-      onMessage: (message: string) => messages.push(JSON.parse(message)),
-      onClose: vi.fn(),
-    });
-    await vi.waitFor(() => expect(messages.some((message) => message.type === "boot")).toBe(true));
+    const { messages, channel } = openChannel(host);
+    await booted(messages);
 
     channel?.send(
       JSON.stringify({

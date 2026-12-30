@@ -1,16 +1,14 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { ApiKeyProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/api-key-provider-builder.jsx";
 import { ExternalToolProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/external-tool-provider-builder.jsx";
 import { providerStatus } from "../../../gui/web/src/features/settings/provider-builders/provider-status-info.js";
 import { PublicHttpProviderBuilder } from "../../../gui/web/src/features/settings/provider-builders/public-http-provider-builder.jsx";
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+import { buttonNamed, click, container, root, setValue, usePageRoot } from "../../support/dom.js";
 
 const API_KEY_PROVIDER = {
   id: "alpha_vantage",
@@ -67,21 +65,7 @@ it("offers to ask for a key again after Never ask, and not otherwise", () => {
   expect(askAgain()).toBeUndefined();
 });
 
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 function mount(element: React.ReactElement) {
   act(() => {
@@ -91,26 +75,6 @@ function mount(element: React.ReactElement) {
 
 function staticMarkup(element: React.ReactElement) {
   return renderToStaticMarkup(React.createElement(TooltipProvider, null, element));
-}
-
-function buttonNamed(text: string) {
-  return [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === text,
-  );
-}
-
-function click(element: Element | null | undefined) {
-  act(() => {
-    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-}
-
-function typeInto(input: HTMLInputElement | null, value: string) {
-  act(() => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-    setter?.call(input, value);
-    input?.dispatchEvent(new Event("input", { bubbles: true }));
-  });
 }
 
 describe("provider status helpers", () => {
@@ -132,7 +96,7 @@ describe("ApiKeyProviderBuilder", () => {
     );
 
     expect(buttonNamed("Save key")).toBeTruthy();
-    typeInto(container.querySelector("input"), "  av-key-123  ");
+    setValue(container.querySelector("input"), "  av-key-123  ");
     click(buttonNamed("Save key"));
 
     expect(send).toHaveBeenCalledWith("provider.save_api_key", {

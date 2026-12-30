@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getMarketStateStore,
@@ -8,7 +7,8 @@ import {
   MarketStateStore,
   useMarketState,
 } from "../../../gui/web/src/hooks/useMarketState.jsx";
-import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
+import { usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
 
 type Deferred<T> = { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void };
 
@@ -287,19 +287,7 @@ describe("MarketStateStore", () => {
 });
 
 describe("useMarketState", () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
+  usePageRoot();
 
   it("serves every mounted consumer from one market-state request", async () => {
     const { transport, settleAll } = controlledTransport();
@@ -309,17 +297,12 @@ describe("useMarketState", () => {
       seen.push(state.watchlist);
       return null;
     }
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportProvider,
-          { transport },
-          React.createElement(Consumer),
-          React.createElement(Consumer),
-          React.createElement(Consumer),
-        ),
-      );
-    });
+    await renderWithTransport(
+      transport,
+      React.createElement(Consumer),
+      React.createElement(Consumer),
+      React.createElement(Consumer),
+    );
     await act(async () => settleAll({ watchlist: [{ id: 1, symbol: "AAPL" }] }));
 
     expect(transport.getMarketState).toHaveBeenCalledTimes(1);

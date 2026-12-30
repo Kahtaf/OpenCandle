@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TYPED_CONFIRM_WORD } from "../../../gui/web/src/components/ui/typed-confirm-word.js";
 import { DataSection } from "../../../gui/web/src/features/settings/sections/DataSection.jsx";
-import { RuntimeTransportProvider } from "../../../gui/web/src/runtime/runtime-transport-provider.jsx";
+import { container, setValue, usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
 
 const LOCAL_REPORT = {
   metadata: {
@@ -31,12 +31,6 @@ function hostedActions() {
   };
 }
 
-function setValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  setter?.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
 function buttonByText(scope: ParentNode, text: string) {
   return [...scope.querySelectorAll("button")].find((node) =>
     (node.textContent ?? "").includes(text),
@@ -44,32 +38,17 @@ function buttonByText(scope: ParentNode, text: string) {
 }
 
 describe("DataSection", () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-  });
-
   afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    vi.restoreAllMocks();
     Reflect.deleteProperty(navigator, "serviceWorker");
   });
 
+  usePageRoot();
+
   async function render(transport: Record<string, unknown>, props: Record<string, unknown> = {}) {
-    await act(async () => {
-      root.render(
-        React.createElement(
-          RuntimeTransportProvider,
-          { transport },
-          React.createElement(DataSection, { role: "writer", ...props }),
-        ),
-      );
-    });
+    await renderWithTransport(
+      transport,
+      React.createElement(DataSection, { role: "writer", ...props }),
+    );
   }
 
   it("carries the hosted data actions with the destructive rows last", async () => {

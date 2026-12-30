@@ -1,28 +1,12 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const routerMocks = vi.hoisted(() => ({
-  location: { pathname: "/", search: {} as Record<string, unknown> },
-  navigate: vi.fn(),
-}));
-
-vi.mock("@tanstack/react-router", async () => {
-  const ReactModule = await import("react");
-  return {
-    useNavigate: () => routerMocks.navigate,
-    useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
-      select({ location: routerMocks.location }),
-    Link: ({ to, params, children, ...props }) =>
-      ReactModule.createElement(
-        "a",
-        { href: String(to).replace("$section", String(params?.section ?? "")), ...props },
-        children,
-      ),
-  };
-});
+vi.mock(
+  "@tanstack/react-router",
+  async () => (await import("../../support/app-shell.js")).routerModule,
+);
 
 const guiMocks = vi.hoisted(() => ({
   catalog: {
@@ -42,37 +26,15 @@ const guiMocks = vi.hoisted(() => ({
   } as Record<string, unknown>,
 }));
 
-vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", () => ({
-  useGuiConnection: () => ({
-    role: "writer",
-    supportsSessionActions: true,
-    currentSessionId: "",
-    currentSessionPersisted: false,
-    sessions: [],
-    sessionSnapshots: {},
-    events: [],
-    dashboard: null,
-    askUserPrompts: [],
-    modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-    catalog: guiMocks.catalog,
-    coordination: null,
-    setToast: vi.fn(),
-    send: vi.fn(),
-    invokeTool: vi.fn(),
-    newSession: vi.fn(),
-    loadSession: vi.fn(),
-    adoptSessionId: vi.fn(),
-  }),
-}));
+vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", async () => {
+  const { idleConnection } = await import("../../support/app-shell.js");
+  return { useGuiConnection: () => idleConnection({ catalog: guiMocks.catalog }) };
+});
 
-vi.mock("../../../gui/web/src/hooks/useChatRun.jsx", () => ({
-  useChatRun: () => ({
-    runState: "idle",
-    lastPrompt: "",
-    startChatRun: vi.fn(),
-    stopRun: vi.fn(),
-  }),
-}));
+vi.mock(
+  "../../../gui/web/src/hooks/useChatRun.jsx",
+  async () => (await import("../../support/app-shell.js")).idleChatRunModule,
+);
 
 vi.mock("../../../gui/web/src/features/chat/ChatPanel.jsx", async () => {
   const ReactModule = await import("react");
@@ -81,44 +43,33 @@ vi.mock("../../../gui/web/src/features/chat/ChatPanel.jsx", async () => {
 
 import { AppShell } from "../../../gui/web/src/App.jsx";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
+import { router } from "../../support/app-shell.js";
+import { container, root, usePageRoot } from "../../support/dom.js";
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
-  routerMocks.navigate.mockClear();
-  routerMocks.location = { pathname: "/", search: {} };
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
+  router.navigate.mockClear();
+  router.location = { pathname: "/", search: {} };
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 function renderAt(pathname: string, search: Record<string, unknown> = {}) {
-  routerMocks.location = { pathname, search };
+  router.location = { pathname, search };
   act(() => {
     root.render(React.createElement(TooltipProvider, null, React.createElement(AppShell)));
   });
 }
 
 function providerSettingsNavigations() {
-  return routerMocks.navigate.mock.calls.filter(
+  return router.navigate.mock.calls.filter(
     ([options]) => options?.to === "/settings/$section" && options?.params?.section === "providers",
   );
 }
 
 function resolvedSearch(options: { search?: (current: Record<string, unknown>) => unknown }) {
   return typeof options.search === "function"
-    ? options.search(routerMocks.location.search as Record<string, unknown>)
+    ? options.search(router.location.search as Record<string, unknown>)
     : options.search;
 }
 
@@ -152,7 +103,7 @@ describe("legacy provider deep links", () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
     });
 
-    const [options] = routerMocks.navigate.mock.calls.at(-1) ?? [];
+    const [options] = router.navigate.mock.calls.at(-1) ?? [];
     expect(resolvedSearch(options)).toEqual({ drawer: "catalog", provider: undefined });
   });
 

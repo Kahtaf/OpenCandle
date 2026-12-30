@@ -1,27 +1,19 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ModelSection } from "../../../gui/web/src/features/settings/sections/ModelSection.jsx";
+import {
+  buttonNamed,
+  click,
+  query,
+  queryAll,
+  root,
+  setValue,
+  usePageRoot,
+} from "../../support/dom.js";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
-
-beforeEach(() => {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 const PROVIDERS = [
   {
@@ -75,20 +67,6 @@ function renderSection(props: Record<string, unknown> = {}) {
   return { send };
 }
 
-function query<T extends Element>(selector: string): T | null {
-  return document.body.querySelector<T>(selector);
-}
-
-function queryAll<T extends Element>(selector: string): T[] {
-  return [...document.body.querySelectorAll<T>(selector)];
-}
-
-function click(element: Element | null | undefined) {
-  act(() => {
-    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-}
-
 function providerOptions() {
   return queryAll<HTMLButtonElement>('[data-slot="provider-option"]');
 }
@@ -103,20 +81,6 @@ function keyInput() {
 
 function saveButton() {
   return query<HTMLButtonElement>('[data-slot="provider-key-save"]');
-}
-
-function buttonNamed(text: string) {
-  return queryAll<HTMLButtonElement>("button").find(
-    (button) => button.textContent?.trim() === text,
-  );
-}
-
-function setValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  act(() => {
-    setter?.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
 }
 
 describe("Settings model section", () => {

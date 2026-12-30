@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWaitingServiceWorker } from "../../../gui/web/src/hooks/use-waiting-service-worker.js";
+import { mountRoot, root, usePageRoot } from "../../support/dom.js";
 
-let container: HTMLDivElement;
-let root: Root;
 let latest: unknown;
 
 function Probe() {
@@ -67,18 +65,14 @@ function announce(registration: { waiting: unknown }) {
 
 describe("useWaitingServiceWorker", () => {
   beforeEach(() => {
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
     latest = undefined;
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    vi.restoreAllMocks();
     Reflect.deleteProperty(navigator, "serviceWorker");
   });
+
+  usePageRoot();
 
   it("stays null when service workers are unavailable", async () => {
     await renderProbe();
@@ -163,7 +157,7 @@ describe("useWaitingServiceWorker", () => {
     resolveLookup({ waiting });
     await flush();
     expect(subscribe).not.toHaveBeenCalled();
-    root = createRoot(container);
+    mountRoot();
   });
 
   it("stays null when the registration lookup fails", async () => {

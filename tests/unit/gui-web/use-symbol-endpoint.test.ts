@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useSymbolEndpoint } from "../../../gui/web/src/features/symbol/use-symbol-data.js";
 import { RuntimeTransportContext } from "../../../gui/web/src/runtime/runtime-transport-context.js";
+import { root, usePageRoot } from "../../support/dom.js";
 
 let latestResult: { snapshot: unknown; loading: boolean; error: string | null } | undefined;
-let root: Root;
-let container: HTMLDivElement;
 
 function Probe({ symbol }: { symbol: string }) {
   latestResult = useSymbolEndpoint("quote", symbol);
@@ -26,19 +24,11 @@ async function render(symbol: string, transport?: Record<string, unknown>) {
   );
 }
 
-beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
-afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+usePageRoot();
 
 describe("useSymbolEndpoint", () => {
   it("routes quote reads through the canonical instrument quote transport", async () => {

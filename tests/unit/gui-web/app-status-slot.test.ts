@@ -2,17 +2,10 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@tanstack/react-router", async () => {
-  const ReactModule = await import("react");
-  return {
-    Link: ({ to, params, children, ...props }) =>
-      ReactModule.createElement(
-        "a",
-        { href: String(to).replace("$section", String(params?.section ?? "")), ...props },
-        children,
-      ),
-  };
-});
+vi.mock(
+  "@tanstack/react-router",
+  async () => (await import("../../support/app-shell.js")).routerModule,
+);
 
 import { AppContentArea } from "../../../gui/web/src/features/layout/AppShellChrome.jsx";
 import { SessionSidebar } from "../../../gui/web/src/features/sessions/SessionHistory.jsx";

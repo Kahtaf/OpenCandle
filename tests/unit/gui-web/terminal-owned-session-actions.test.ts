@@ -5,8 +5,7 @@
 // user believes the holding or alert was saved.
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type InvokeTool = (toolName: string, args: object) => Promise<unknown>;
 
@@ -17,39 +16,24 @@ const mocks = vi.hoisted(() => ({
   pageInvokeTool: undefined as InvokeTool | undefined,
 }));
 
-vi.mock("@tanstack/react-router", async () => {
-  const ReactModule = await import("react");
+vi.mock(
+  "@tanstack/react-router",
+  async () => (await import("../../support/app-shell.js")).routerModule,
+);
+
+vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", async () => {
+  const { idleConnection } = await import("../../support/app-shell.js");
   return {
-    useNavigate: () => vi.fn(),
-    useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
-      select({ location: { pathname: "/portfolios", search: {} } }),
-    Link: ({ to, params: _params, children, ...props }) =>
-      ReactModule.createElement("a", { href: String(to), ...props }, children),
+    useGuiConnection: () =>
+      idleConnection({
+        currentSessionId: "open-chat",
+        currentSessionPersisted: true,
+        coordination: mocks.coordination,
+        setToast: mocks.setToast,
+        invokeTool: mocks.invokeTool,
+      }),
   };
 });
-
-vi.mock("../../../gui/web/src/hooks/useGuiConnection.jsx", () => ({
-  useGuiConnection: () => ({
-    role: "writer",
-    supportsSessionActions: true,
-    currentSessionId: "open-chat",
-    currentSessionPersisted: true,
-    sessions: [],
-    sessionSnapshots: {},
-    events: [],
-    dashboard: null,
-    askUserPrompts: [],
-    modelSetup: { requirement: "ready", providers: [], availableModels: [] },
-    catalog: null,
-    coordination: mocks.coordination,
-    setToast: mocks.setToast,
-    send: vi.fn(),
-    invokeTool: mocks.invokeTool,
-    newSession: vi.fn(),
-    loadSession: vi.fn(),
-    adoptSessionId: vi.fn(),
-  }),
-}));
 
 // Stands in for any page that saves through the app's invokeTool.
 vi.mock("../../../gui/web/src/features/market-state/MarketStatePage.jsx", () => ({
@@ -61,25 +45,17 @@ vi.mock("../../../gui/web/src/features/market-state/MarketStatePage.jsx", () => 
 
 import { AppShell } from "../../../gui/web/src/App.jsx";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
-
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-let container: HTMLDivElement;
-let root: Root;
+import { router } from "../../support/app-shell.js";
+import { root, usePageRoot } from "../../support/dom.js";
 
 beforeEach(() => {
+  router.location = { pathname: "/portfolios", search: {} };
   mocks.invokeTool.mockReset().mockResolvedValue({ ok: true });
   mocks.setToast.mockReset();
   mocks.pageInvokeTool = undefined;
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+usePageRoot();
 
 /** Renders the app and saves a holding the way the portfolio page does. */
 function saveHolding(coordination: typeof mocks.coordination): Promise<unknown> {

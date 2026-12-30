@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
 import React, { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ToolDrawerProvider,
   useToolDrawer,
@@ -10,22 +9,25 @@ import {
 import { useChatRun } from "../../../gui/web/src/hooks/useChatRun.jsx";
 import { useGuiConnection } from "../../../gui/web/src/hooks/useGuiConnection.jsx";
 import { createHostedRuntimeTransport } from "../../../gui/web/src/runtime/hosted-runtime-transport.js";
-import { RuntimeTransportContext } from "../../../gui/web/src/runtime/runtime-transport-context.js";
+import { root, usePageRoot } from "../../support/dom.js";
+import { renderWithTransport } from "../../support/gui-runtime.js";
 
-let root: Root;
-let container: HTMLDivElement;
-beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
-  vi.restoreAllMocks();
+afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+usePageRoot();
+
+/** Mounts useGuiConnection and returns a reader for its latest value. */
+async function renderConnection(transport: unknown) {
+  let latest: ReturnType<typeof useGuiConnection> | undefined;
+  function Probe() {
+    latest = useGuiConnection();
+    return null;
+  }
+  await renderWithTransport(transport, React.createElement(Probe));
+  return () => latest!;
+}
 
 describe("restored run ownership", () => {
   it("targets the restored run while a late Stop acknowledgement leaves a newer server run visible", async () => {
@@ -57,15 +59,7 @@ describe("restored run ownership", () => {
       return null;
     }
     const render = (actionId: string | null) =>
-      act(async () =>
-        root.render(
-          React.createElement(
-            RuntimeTransportContext.Provider,
-            { value: transport },
-            React.createElement(Probe, { actionId }),
-          ),
-        ),
-      );
+      renderWithTransport(transport, React.createElement(Probe, { actionId }));
     await render("run-a");
     expect(latest!.runState).toBe("streaming");
     expect(latest!.localRunState).toBe("ready");
@@ -92,7 +86,6 @@ describe("restored run ownership", () => {
 
 describe("connection recovery", () => {
   it("settles an interrupted tool request immediately when online recovery replaces its channel", async () => {
-    let latest: ReturnType<typeof useGuiConnection>;
     const channels: Array<{
       readyState: number;
       send: ReturnType<typeof vi.fn>;
@@ -116,19 +109,7 @@ describe("connection recovery", () => {
         return channel;
       },
     };
-    function Probe() {
-      latest = useGuiConnection();
-      return null;
-    }
-    await act(async () =>
-      root.render(
-        React.createElement(
-          RuntimeTransportContext.Provider,
-          { value: transport },
-          React.createElement(Probe),
-        ),
-      ),
-    );
+    const gui = await renderConnection(transport);
     const boot = JSON.stringify({
       type: "boot",
       role: "writer",
@@ -137,10 +118,12 @@ describe("connection recovery", () => {
     });
     await act(async () => channels[0].onMessage(boot));
     await act(async () => {
-      void latest!.invokeTool("add_watchlist", {}, "session-1").then(
-        () => outcomes.push("completed"),
-        (error: Error) => outcomes.push(error.message),
-      );
+      void gui()
+        .invokeTool("add_watchlist", {}, "session-1")
+        .then(
+          () => outcomes.push("completed"),
+          (error: Error) => outcomes.push(error.message),
+        );
     });
     const oldRequest = JSON.parse(channels[0].send.mock.calls[0][0]);
     await act(async () => window.dispatchEvent(new Event("online")));
@@ -149,9 +132,11 @@ describe("connection recovery", () => {
     await act(async () => channels[1].onMessage(boot));
     let nextResult: unknown;
     await act(async () => {
-      void latest!.invokeTool("get_watchlist", {}, "session-1").then((result: unknown) => {
-        nextResult = result;
-      });
+      void gui()
+        .invokeTool("get_watchlist", {}, "session-1")
+        .then((result: unknown) => {
+          nextResult = result;
+        });
     });
     const nextRequest = JSON.parse(channels[1].send.mock.calls[0][0]);
     await act(async () => {
@@ -174,7 +159,6 @@ describe("connection recovery", () => {
   it.each(["pending", "answered"])(
     "preserves a live hosted clarification %s while initializing a delayed channel",
     async (status) => {
-      let latest: ReturnType<typeof useGuiConnection>;
       let emit!: (event: Record<string, unknown>) => void;
       let completeBoot!: (payload: Record<string, unknown>) => void;
       const prompt = {
@@ -197,19 +181,7 @@ describe("connection recovery", () => {
         },
       };
       const transport = createHostedRuntimeTransport({ host });
-      function Probe() {
-        latest = useGuiConnection();
-        return null;
-      }
-      await act(async () =>
-        root.render(
-          React.createElement(
-            RuntimeTransportContext.Provider,
-            { value: transport },
-            React.createElement(Probe),
-          ),
-        ),
-      );
+      const gui = await renderConnection(transport);
       await act(async () => {
         emit({ type: status === "pending" ? "ask_user.prompt" : "ask_user.resolved", prompt });
         completeBoot({
@@ -221,18 +193,17 @@ describe("connection recovery", () => {
           askUserPrompts: status === "answered" ? [{ ...prompt, status: "pending" }] : [],
         });
       });
-      expect(latest!.role).toBe("writer");
-      expect(latest!.supportsSessionActions).toBe(true);
-      expect(latest!.askUserPrompts).toEqual([prompt]);
+      expect(gui().role).toBe("writer");
+      expect(gui().supportsSessionActions).toBe(true);
+      expect(gui().askUserPrompts).toEqual([prompt]);
       await act(async () => emit({ type: "coordination" }));
-      expect(latest!.askUserPrompts).toEqual([prompt]);
+      expect(gui().askUserPrompts).toEqual([prompt]);
     },
   );
 
   it.each(["pending", "answered"])(
     "keeps a live hosted clarification %s when an older bootstrap resolves",
     async (status) => {
-      let latest: ReturnType<typeof useGuiConnection>;
       let emit!: (event: Record<string, unknown>) => void;
       let completeRefresh!: (payload: Record<string, unknown>) => void;
       let holdRefresh = false;
@@ -267,19 +238,7 @@ describe("connection recovery", () => {
         },
       };
       const transport = createHostedRuntimeTransport({ host });
-      function Probe() {
-        latest = useGuiConnection();
-        return null;
-      }
-      await act(async () =>
-        root.render(
-          React.createElement(
-            RuntimeTransportContext.Provider,
-            { value: transport },
-            React.createElement(Probe),
-          ),
-        ),
-      );
+      const gui = await renderConnection(transport);
       holdRefresh = true;
       await act(async () => emit({ type: "invalidate" }));
       expect(completeRefresh).toBeDefined();
@@ -289,12 +248,11 @@ describe("connection recovery", () => {
         completeRefresh(bootstrap);
         emit({ type: status === "pending" ? "ask_user.prompt" : "ask_user.resolved", prompt });
       });
-      expect(latest!.askUserPrompts).toEqual([prompt]);
+      expect(gui().askUserPrompts).toEqual([prompt]);
     },
   );
 
   it("keeps newer run ownership when an ordinary session load finishes late", async () => {
-    let latest: ReturnType<typeof useGuiConnection>;
     let onMessage!: (message: string) => void;
     let completeRead!: (data: Record<string, unknown>) => void;
     const transport = {
@@ -310,19 +268,7 @@ describe("connection recovery", () => {
         return { readyState: 1, close: vi.fn() };
       },
     };
-    function Probe() {
-      latest = useGuiConnection();
-      return null;
-    }
-    await act(async () =>
-      root.render(
-        React.createElement(
-          RuntimeTransportContext.Provider,
-          { value: transport },
-          React.createElement(Probe),
-        ),
-      ),
-    );
+    const gui = await renderConnection(transport);
     await act(async () =>
       onMessage(
         JSON.stringify({
@@ -335,7 +281,7 @@ describe("connection recovery", () => {
     );
     let read!: Promise<boolean>;
     await act(async () => {
-      read = latest!.loadSession("background");
+      read = gui().loadSession("background");
     });
     await act(async () => {
       onMessage(
@@ -356,15 +302,14 @@ describe("connection recovery", () => {
       });
       expect(await read).toBe(true);
     });
-    expect(latest!.sessionSnapshots.background.activeRun).toBeNull();
-    expect(latest!.sessionSnapshots.background.entries).toHaveLength(1);
-    expect(latest!.currentSessionId).toBe("current");
+    expect(gui().sessionSnapshots.background.activeRun).toBeNull();
+    expect(gui().sessionSnapshots.background.entries).toHaveLength(1);
+    expect(gui().currentSessionId).toBe("current");
   });
 
   it.each(["loopback", "hosted"])(
     "reconnects a nominally open %s channel without selecting background chats",
     async (kind) => {
-      let latest: ReturnType<typeof useGuiConnection>;
       const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
       const channels: Array<{
         readyState: number;
@@ -394,19 +339,7 @@ describe("connection recovery", () => {
           },
         ),
       };
-      function Probe() {
-        latest = useGuiConnection();
-        return null;
-      }
-      await act(async () =>
-        root.render(
-          React.createElement(
-            RuntimeTransportContext.Provider,
-            { value: transport },
-            React.createElement(Probe),
-          ),
-        ),
-      );
+      const gui = await renderConnection(transport);
       const boot = JSON.stringify({
         type: "boot",
         role: "writer",
@@ -415,7 +348,7 @@ describe("connection recovery", () => {
         catalog: { tools: [], workflows: [], providers: [] },
       });
       await act(async () => channels[0].onMessage(boot));
-      expect(latest!.supportsSessionActions).toBe(true);
+      expect(gui().supportsSessionActions).toBe(true);
       await act(async () => {
         for (const sessionId of ["background", "unavailable", "racing"]) {
           channels[0].onMessage(
@@ -432,23 +365,23 @@ describe("connection recovery", () => {
         window.dispatchEvent(new Event("offline"));
         window.dispatchEvent(new Event("focus"));
       });
-      expect(latest!.role).toBe("offline");
-      expect(latest!.supportsSessionActions).toBe(false);
+      expect(gui().role).toBe("offline");
+      expect(gui().supportsSessionActions).toBe(false);
       expect(channels).toHaveLength(1);
       online.mockReturnValue(true);
       await act(async () => window.dispatchEvent(new Event("online")));
       expect(channels[0].close).toHaveBeenCalledOnce();
       expect(channels).toHaveLength(2);
-      expect(latest!.supportsSessionActions).toBe(false);
+      expect(gui().supportsSessionActions).toBe(false);
       await act(async () => {
         channels[1].onMessage(boot);
         window.dispatchEvent(new Event("focus"));
       });
-      expect(latest!.role).toBe("writer");
-      expect(latest!.supportsSessionActions).toBe(true);
+      expect(gui().role).toBe("writer");
+      expect(gui().supportsSessionActions).toBe(true);
       if (kind === "loopback") {
         expect(transport.loadSession).toHaveBeenCalledWith("background");
-        expect(latest!.sessionSnapshots.background.activeRun).toBeNull();
+        expect(gui().sessionSnapshots.background.activeRun).toBeNull();
         await act(async () =>
           channels[1].onMessage(
             JSON.stringify({ type: "session.snapshot", sessionId: "racing", activeRun: null }),
@@ -466,13 +399,13 @@ describe("connection recovery", () => {
             },
           }),
         );
-        expect(latest!.sessionSnapshots.racing.activeRun).toBeNull();
+        expect(gui().sessionSnapshots.racing.activeRun).toBeNull();
       } else {
         expect(transport.loadSession).not.toHaveBeenCalled();
-        expect(latest!.sessionSnapshots.background.activeRun).toEqual({ actionId: "restored-run" });
+        expect(gui().sessionSnapshots.background.activeRun).toEqual({ actionId: "restored-run" });
       }
-      expect(latest!.sessionSnapshots.unavailable.activeRun).toEqual({ actionId: "restored-run" });
-      expect(latest!.currentSessionId).toBe("session-1");
+      expect(gui().sessionSnapshots.unavailable.activeRun).toEqual({ actionId: "restored-run" });
+      expect(gui().currentSessionId).toBe("session-1");
       expect(channels).toHaveLength(2);
       for (const activeRun of [{ actionId: "remote-run" }, null]) {
         await act(async () =>
@@ -480,7 +413,7 @@ describe("connection recovery", () => {
             JSON.stringify({ type: "session.snapshot", sessionId: "session-1", activeRun }),
           ),
         );
-        expect(latest!.sessionSnapshots["session-1"].activeRun).toEqual(activeRun);
+        expect(gui().sessionSnapshots["session-1"].activeRun).toEqual(activeRun);
       }
     },
   );
@@ -536,24 +469,6 @@ describe("run end on the HTTP fallback", () => {
     sessionId: "session-1",
     snapshot: { sessionId: "session-1", activeRun: null, events },
   });
-
-  async function renderConnection(transport: Record<string, unknown>) {
-    let latest: ReturnType<typeof useGuiConnection> | undefined;
-    function Probe() {
-      latest = useGuiConnection();
-      return null;
-    }
-    await act(async () =>
-      root.render(
-        React.createElement(
-          RuntimeTransportContext.Provider,
-          { value: transport },
-          React.createElement(Probe),
-        ),
-      ),
-    );
-    return () => latest!;
-  }
 
   it("replaces the session's transcript with the persisted one when no channel pushes it", async () => {
     const transport = {

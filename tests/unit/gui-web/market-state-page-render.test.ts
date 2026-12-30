@@ -1,7 +1,6 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ListTabs } from "../../../gui/web/src/components/ui/list-header.jsx";
 import { TooltipProvider } from "../../../gui/web/src/components/ui/tooltip.jsx";
 import { AlertsPage } from "../../../gui/web/src/features/market-state/AlertsPage.jsx";
 import {
@@ -81,6 +80,19 @@ function expectDisabledButtons(html: string, label: string) {
   for (const [, attributes] of buttons) expect(attributes).toContain('disabled=""');
 }
 
+/** A loaded, writable, unfiltered list page whose controls do nothing. */
+const PAGE = {
+  loading: false,
+  filter: "",
+  setFilter: () => undefined,
+  readOnly: false,
+  openPanel: () => undefined,
+  invokeTool: () => undefined,
+  renderPageHeader: () => null,
+};
+
+const ROUTE = { role: "writer", navigate: () => undefined, setToast: () => undefined };
+
 describe("MarketStatePage rendering", () => {
   it("offers reporting currency on creation and explicit existing portfolio editing", () => {
     const create = renderToStaticMarkup(
@@ -101,7 +113,7 @@ describe("MarketStatePage rendering", () => {
   it("links watchlist symbols to their encoded symbol pages while keeping the inspector", () => {
     const html = renderToStaticMarkup(
       React.createElement(WatchlistPage, {
-        loading: false,
+        ...PAGE,
         state: {
           watchlists: [{ id: 1, name: "Default", isDefault: true }],
           watchlist: [
@@ -119,13 +131,7 @@ describe("MarketStatePage rendering", () => {
           portfolio: [],
           quoteSnapshot: { watchlistQuotes: [], portfolioQuotes: [] },
         },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
         navigate: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -141,7 +147,7 @@ describe("MarketStatePage rendering", () => {
         TooltipProvider,
         null,
         React.createElement(WatchlistPage, {
-          loading: false,
+          ...PAGE,
           state: {
             watchlists: [{ id: 1, name: "Default", isDefault: true }],
             watchlist: [
@@ -177,12 +183,6 @@ describe("MarketStatePage rendering", () => {
               portfolioQuotes: [],
             },
           },
-          filter: "",
-          setFilter: () => undefined,
-          readOnly: false,
-          openPanel: () => undefined,
-          invokeTool: () => undefined,
-          renderPageHeader: () => null,
         }),
       ),
     );
@@ -196,7 +196,7 @@ describe("MarketStatePage rendering", () => {
         TooltipProvider,
         null,
         React.createElement(WatchlistPage, {
-          loading: false,
+          ...PAGE,
           state: {
             watchlists: [{ id: 1, name: "Default", isDefault: true }],
             watchlist: [
@@ -249,12 +249,6 @@ describe("MarketStatePage rendering", () => {
               portfolioQuotes: [],
             },
           },
-          filter: "",
-          setFilter: () => undefined,
-          readOnly: false,
-          openPanel: () => undefined,
-          invokeTool: () => undefined,
-          renderPageHeader: () => null,
         }),
       ),
     );
@@ -297,7 +291,7 @@ describe("MarketStatePage rendering", () => {
   it("states an inspected position's average cost in the currency it was paid in", () => {
     const html = renderToStaticMarkup(
       React.createElement(WatchlistPage, {
-        loading: false,
+        ...PAGE,
         state: {
           watchlists: [{ id: 1, name: "Default", isDefault: true }],
           watchlist: [{ id: 10, watchlistId: 1, instrumentId: 4, symbol: "SAP.DE" }],
@@ -332,13 +326,7 @@ describe("MarketStatePage rendering", () => {
             ],
           },
         },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
         navigate: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -352,7 +340,7 @@ describe("MarketStatePage rendering", () => {
     // current selection would announce a selection the reader never made.
     const html = renderToStaticMarkup(
       React.createElement(WatchlistPage, {
-        loading: false,
+        ...PAGE,
         state: {
           watchlists: [{ id: 1, name: "Default", isDefault: true }],
           watchlist: [
@@ -365,13 +353,7 @@ describe("MarketStatePage rendering", () => {
           portfolio: [],
           quoteSnapshot: { watchlistQuotes: [], portfolioQuotes: [] },
         },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
         navigate: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -382,14 +364,9 @@ describe("MarketStatePage rendering", () => {
   it("keeps the quote-board skeleton visible while watchlist data loads", () => {
     const html = renderToStaticMarkup(
       React.createElement(WatchlistPage, {
+        ...PAGE,
         loading: true,
         state: { watchlists: [], watchlist: [], alerts: [], quoteSnapshot: null },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -400,14 +377,9 @@ describe("MarketStatePage rendering", () => {
   it("keeps the portfolio skeleton visible while holdings load", () => {
     const html = renderToStaticMarkup(
       React.createElement(PortfolioPage, {
+        ...PAGE,
         loading: true,
         state: { portfolios: [], portfolio: [], quoteSnapshot: null },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -424,18 +396,12 @@ describe("MarketStatePage rendering", () => {
   it("offers the primary action from the empty portfolio and hides the stat header", () => {
     const html = renderToStaticMarkup(
       React.createElement(PortfolioPage, {
-        loading: false,
+        ...PAGE,
         state: {
           portfolios: [{ id: 1, name: "Default", isDefault: true }],
           portfolio: [],
           quoteSnapshot: { portfolioQuotes: [] },
         },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -451,7 +417,7 @@ describe("MarketStatePage rendering", () => {
   it("links desktop and mobile portfolio symbols to encoded symbol pages", () => {
     const html = renderToStaticMarkup(
       React.createElement(PortfolioPage, {
-        loading: false,
+        ...PAGE,
         state: {
           portfolios: [{ id: 1, name: "Default", isDefault: true }],
           portfolio: [
@@ -467,13 +433,7 @@ describe("MarketStatePage rendering", () => {
           ],
           quoteSnapshot: { portfolioQuotes: [] },
         },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
         navigate: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -484,7 +444,7 @@ describe("MarketStatePage rendering", () => {
   it("renders a loading summary while portfolio totals are still loading", () => {
     const html = renderToStaticMarkup(
       React.createElement(PortfolioPage, {
-        loading: false,
+        ...PAGE,
         state: {
           portfolios: [{ id: 1, name: "Default", isDefault: true }],
           portfolio: [
@@ -501,12 +461,6 @@ describe("MarketStatePage rendering", () => {
           ],
           quoteSnapshot: { portfolioQuotes: [] },
         },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -516,7 +470,7 @@ describe("MarketStatePage rendering", () => {
   it("opens the portfolio on a stat header with allocation beside it and a diet holdings table", () => {
     const html = renderToStaticMarkup(
       React.createElement(PortfolioPage, {
-        loading: false,
+        ...PAGE,
         state: {
           portfolios: [{ id: 1, name: "Default", isDefault: true }],
           portfolio: [
@@ -585,12 +539,6 @@ describe("MarketStatePage rendering", () => {
             },
           },
         },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -646,7 +594,7 @@ describe("MarketStatePage rendering", () => {
   it("prices a foreign-currency holding in its own currency without touching base totals", () => {
     const html = renderToStaticMarkup(
       React.createElement(PortfolioPage, {
-        loading: false,
+        ...PAGE,
         state: {
           portfolios: [{ id: 1, name: "Default", isDefault: true }],
           portfolio: [
@@ -720,12 +668,6 @@ describe("MarketStatePage rendering", () => {
             },
           },
         },
-        filter: "",
-        setFilter: () => undefined,
-        readOnly: false,
-        openPanel: () => undefined,
-        invokeTool: () => undefined,
-        renderPageHeader: () => null,
       }),
     );
 
@@ -788,11 +730,9 @@ describe("MarketStatePage rendering", () => {
   it("renders named watchlists as tabs with a new-watchlist action", () => {
     const html = renderToStaticMarkup(
       React.createElement(MarketStatePage, {
+        ...ROUTE,
         domain: "watchlists",
-        role: "writer",
         send: () => false,
-        navigate: () => undefined,
-        setToast: () => undefined,
       }),
     );
 
@@ -808,11 +748,9 @@ describe("MarketStatePage rendering", () => {
   it("renders named portfolios as tabs with create, rename, and add-holding actions", () => {
     const html = renderToStaticMarkup(
       React.createElement(MarketStatePage, {
+        ...ROUTE,
         domain: "portfolios",
-        role: "writer",
         send: () => false,
-        navigate: () => undefined,
-        setToast: () => undefined,
       }),
     );
 
@@ -830,11 +768,9 @@ describe("MarketStatePage rendering", () => {
   it("opens the alert create form with a route-prefilled symbol", () => {
     const html = renderToStaticMarkup(
       React.createElement(MarketStatePage, {
+        ...ROUTE,
         domain: "alerts",
         alertSymbol: "MSFT",
-        role: "writer",
-        navigate: () => undefined,
-        setToast: () => undefined,
       }),
     );
 
@@ -846,12 +782,10 @@ describe("MarketStatePage rendering", () => {
   it("opens the alert create form on a level handed over in the route", () => {
     const html = renderToStaticMarkup(
       React.createElement(MarketStatePage, {
+        ...ROUTE,
         domain: "alerts",
         alertSymbol: "MSFT",
         alertThreshold: "401.15",
-        role: "writer",
-        navigate: () => undefined,
-        setToast: () => undefined,
       }),
     );
 
@@ -1021,10 +955,8 @@ describe("MarketStatePage rendering", () => {
   it("offers report configuration in the local reports header", () => {
     const reportHtml = renderToStaticMarkup(
       React.createElement(MarketStatePage, {
+        ...ROUTE,
         domain: "reports",
-        role: "writer",
-        navigate: () => undefined,
-        setToast: () => undefined,
       }),
     );
 
@@ -1037,10 +969,8 @@ describe("MarketStatePage rendering", () => {
         RuntimeTransportProvider,
         { transport: { kind: "hosted" } as never },
         React.createElement(MarketStatePage, {
+          ...ROUTE,
           domain: "reports",
-          role: "writer",
-          navigate: () => undefined,
-          setToast: () => undefined,
         }),
       ),
     );
