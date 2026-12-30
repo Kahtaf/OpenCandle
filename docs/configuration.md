@@ -123,7 +123,7 @@ All paths below are rooted at `$OPENCANDLE_HOME`:
 | --- | --- |
 | `config.json` | OpenCandle provider config and file-backed settings. |
 | `onboarding.json` | Provider setup, snooze, never-ask, and welcome state. |
-| `state.db` | SQLite store for memory/workflow rows plus user market state: instruments, aliases, watchlists, portfolio lots, alert rules/events, report history, and import provenance. |
+| `state.db` | SQLite store for memory/workflow rows plus user market state: instruments, watchlists, portfolio lots, alert rules/events, and report history. |
 | `sentinel.db` | Sentiment trend store. |
 | `lse-v3-usage.json` | LSE Data 3.0 weekly byte meter and timed quota blocks, scoped to the configured key; LSE drops out of fallback chains at 80% of its byte allowance or reported quota exhaustion. The old `lse-byte-budget.json` monthly meter is ignored. |
 

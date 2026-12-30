@@ -237,9 +237,6 @@ describe("watchlistTool", () => {
         tvSymbol: `NASDAQ:${symbol}`,
         symbol,
         price: 100 + index,
-        change: 0,
-        changePercent: 0,
-        volume: 1000,
         sourceProvider: "tradingview",
         dataCaveat:
           "TradingView scanner data may be delayed about 15 minutes and comes from an unofficial endpoint.",
@@ -269,9 +266,6 @@ describe("watchlistTool", () => {
         tvSymbol: "NASDAQ:AAPL",
         symbol: "AAPL",
         price: 190.5,
-        change: 2.35,
-        changePercent: 1.25,
-        volume: 123,
         sourceProvider: "tradingview",
         dataCaveat:
           "TradingView scanner data may be delayed about 15 minutes and comes from an unofficial endpoint.",
@@ -286,9 +280,6 @@ describe("watchlistTool", () => {
           tvSymbol: "NASDAQ:AAPL",
           symbol: "AAPL",
           price: 190.5,
-          change: 2.35,
-          changePercent: 1.25,
-          volume: 123,
           sourceProvider: "tradingview",
           dataCaveat:
             "TradingView scanner data may be delayed about 15 minutes and comes from an unofficial endpoint.",
@@ -312,9 +303,6 @@ describe("watchlistTool", () => {
         tvSymbol: "NASDAQ:AAPL",
         symbol: "AAPL",
         price: 190.5,
-        change: 2.35,
-        changePercent: 1.25,
-        volume: 123,
         sourceProvider: "tradingview",
         dataCaveat:
           "TradingView scanner data may be delayed about 15 minutes and comes from an unofficial endpoint.",

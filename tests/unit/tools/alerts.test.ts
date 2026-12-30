@@ -48,6 +48,17 @@ describe("alertsTool", () => {
     vi.clearAllMocks();
   });
 
+  it("names every accepted action, and no other, in the text the model reads", () => {
+    const { action } = alertsTool.parameters.properties;
+    const accepted = action.anyOf.map((literal) => literal.const);
+
+    expect(accepted).toEqual(expect.arrayContaining(["update", "delete", "check"]));
+    expect(action.description).toContain(`One of: ${accepted.join(", ")}.`);
+    expect(alertsTool.description).toContain(
+      `Actions include ${accepted.slice(0, -1).join(", ")}, and ${accepted.at(-1)}.`,
+    );
+  });
+
   it("rejects unsupported create action prefixes before persisting an alert", async () => {
     await expect(
       alertsTool.execute("test", {

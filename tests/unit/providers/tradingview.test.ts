@@ -88,23 +88,25 @@ describe("TradingView provider", () => {
     );
   });
 
-  it("keeps a missing move and volume null instead of reporting a flat day", async () => {
-    const response = structuredClone(bareQuotesFixture) as {
-      fields: string[];
-      symbols: Array<{ f: unknown[] }>;
-    };
-    for (const row of response.symbols)
-      for (const field of ["change", "change_abs", "volume"])
-        row.f[response.fields.indexOf(field)] = null;
-    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => response });
+  it("requests and returns only the quote fields that are read", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(bareQuotesFixture),
+    });
 
     const [quote] = await getQuotes(["AAPL"]);
 
-    expect(quote).toMatchObject({
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+    expect(body.columns).toEqual(["name", "close", "exchange", "market", "type", "currency"]);
+    expect(quote).toEqual({
+      requestedSymbol: "AAPL",
+      tvSymbol: "NASDAQ:AAPL",
+      symbol: "AAPL",
       price: 190.5,
-      change: null,
-      changePercent: null,
-      volume: null,
+      market: "america",
+      currency: "USD",
+      sourceProvider: "tradingview",
+      dataCaveat: expect.stringContaining("freshness is unverified"),
     });
   });
 

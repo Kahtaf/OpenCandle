@@ -97,11 +97,11 @@ The provider SHALL provide `buildTvSymbol(exchange, ticker)` producing `EXCH:SYM
 - **THEN** the provider returns that symbol as unresolved for caller-level fallback instead of fabricating a quote or mapping to a different market
 
 ### Requirement: Batch quote columns
-`getQuotes` SHALL request a fixed minimum quote column set needed by watchlist rendering and source attribution: `name`, `close`, `change`, `change_abs`, `volume`, `exchange`, `market`, `description`, `type`, and `typespecs`.
+`getQuotes` SHALL request a fixed minimum quote column set needed to pick the primary listing and report its price: `name`, `close`, `exchange`, `market`, `type`, and `currency`.
 
 #### Scenario: Watchlist quote columns present
 - **WHEN** `getQuotes` builds a TradingView batch quote request
-- **THEN** the request `columns` include `name`, `close`, `change`, `change_abs`, `volume`, `exchange`, `market`, `description`, `type`, and `typespecs`
+- **THEN** the request `columns` include `name`, `close`, `exchange`, `market`, `type`, and `currency`
 - **AND** watchlist mapping does not depend on columns outside this fixed minimum set
 
 ### Requirement: Rate limiting

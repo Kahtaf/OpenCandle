@@ -228,16 +228,11 @@ export async function runAlertChecks(
     );
 
     for (const item of runnable) {
-      const observationKey = isPriceRule(item.rule)
-        ? quoteObservationKey(item.instrument.symbol, allowsDelayedObservation(item.rule))
-        : item.instrument.symbol;
       let observation: AlertQuoteObservation | null | undefined;
       let failure: string | undefined;
       if (isPriceRule(item.rule)) {
-        observation = quoteObservations.observations.get(observationKey);
-        failure =
-          quoteObservations.unavailableReasons.get(observationKey) ??
-          quoteObservations.unavailableReasons.get(item.instrument.symbol);
+        observation = quoteObservations.observations.get(item.instrument.symbol);
+        failure = quoteObservations.unavailableReasons.get(item.instrument.symbol);
       } else {
         try {
           observation = await loadHistoricalObservation(
@@ -367,22 +362,8 @@ async function loadPriceObservations(
   now: string,
 ): Promise<ObservationSet> {
   const symbols = [...new Set(rules.map(({ instrument }) => instrument.symbol))].sort();
-  const tradingViewSymbols = symbols.filter(
-    (symbol) =>
-      canUseTradingViewQuote(symbol) &&
-      rules.some(
-        ({ rule, instrument }) => instrument.symbol === symbol && allowsDelayedObservation(rule),
-      ),
-  );
-  const yahooSymbols = new Set(
-    symbols.filter(
-      (symbol) =>
-        !canUseTradingViewQuote(symbol) ||
-        rules.some(
-          ({ rule, instrument }) => instrument.symbol === symbol && !allowsDelayedObservation(rule),
-        ),
-    ),
-  );
+  const tradingViewSymbols = symbols.filter(canUseTradingViewQuote);
+  const yahooSymbols = new Set(symbols.filter((symbol) => !canUseTradingViewQuote(symbol)));
   const observations = new Map<string, AlertQuoteObservation>();
   const unavailableReasons = new Map<string, string>();
 
@@ -392,12 +373,11 @@ async function loadPriceObservations(
       for (const symbol of tradingViewSymbols) {
         yahooSymbols.add(symbol);
         unavailableReasons.set(symbol, budgetReason);
-        unavailableReasons.set(quoteObservationKey(symbol, true), budgetReason);
       }
     } else {
       try {
         for (const quote of await providers.getTradingViewQuotes(tradingViewSymbols)) {
-          observations.set(quoteObservationKey(quote.symbol, true), quote);
+          observations.set(quote.symbol, quote);
         }
         providerBudget.recordSuccess("tradingview");
       } catch (error) {
@@ -406,23 +386,20 @@ async function loadPriceObservations(
         for (const symbol of tradingViewSymbols) {
           yahooSymbols.add(symbol);
           unavailableReasons.set(symbol, reason);
-          unavailableReasons.set(quoteObservationKey(symbol, true), reason);
         }
       }
     }
   }
 
   for (const symbol of tradingViewSymbols) {
-    if (!observations.has(quoteObservationKey(symbol, true))) yahooSymbols.add(symbol);
+    if (!observations.has(symbol)) yahooSymbols.add(symbol);
   }
 
   const yahooSymbolList = [...yahooSymbols];
   const yahooBudgetReason = providerBudget.unavailableReason("yahoo", now);
   if (yahooBudgetReason) {
     for (const symbol of yahooSymbolList) {
-      const prior = unavailableReasons.get(symbol);
-      unavailableReasons.set(symbol, prior ? `${prior}; ${yahooBudgetReason}` : yahooBudgetReason);
-      unavailableReasons.set(quoteObservationKey(symbol, false), yahooBudgetReason);
+      if (!unavailableReasons.has(symbol)) unavailableReasons.set(symbol, yahooBudgetReason);
     }
   } else {
     const yahooResults = await Promise.allSettled(
@@ -434,29 +411,17 @@ async function loadPriceObservations(
       if (symbol == null) continue;
 
       if (result.status === "fulfilled") {
-        observations.set(quoteObservationKey(symbol, false), result.value);
-        if (!observations.has(quoteObservationKey(symbol, true))) {
-          observations.set(quoteObservationKey(symbol, true), result.value);
-        }
+        observations.set(symbol, result.value);
         unavailableReasons.delete(symbol);
-        unavailableReasons.delete(quoteObservationKey(symbol, false));
-        unavailableReasons.delete(quoteObservationKey(symbol, true));
         providerBudget.recordSuccess("yahoo");
       } else {
         const prior = unavailableReasons.get(symbol);
         const reason = result.reason instanceof Error ? result.reason.message : "Yahoo unavailable";
         if (isProviderWideFailure(reason)) providerBudget.recordFailure("yahoo", reason, now);
-        const mergedReason = prior ? `${prior}; Yahoo fallback unavailable: ${reason}` : reason;
-        unavailableReasons.set(symbol, mergedReason);
-        unavailableReasons.set(quoteObservationKey(symbol, false), reason);
-        if (!observations.has(quoteObservationKey(symbol, true))) {
-          const delayedKey = quoteObservationKey(symbol, true);
-          const delayedPrior = unavailableReasons.get(delayedKey);
-          unavailableReasons.set(
-            delayedKey,
-            delayedPrior ? `${delayedPrior}; Yahoo fallback unavailable: ${reason}` : mergedReason,
-          );
-        }
+        unavailableReasons.set(
+          symbol,
+          prior ? `${prior}; Yahoo fallback unavailable: ${reason}` : reason,
+        );
       }
     }
   }
@@ -748,15 +713,6 @@ function isPriceRule(rule: AlertRuleRecord): boolean {
   return (
     rule.conditionType === "price_crosses_above" || rule.conditionType === "price_crosses_below"
   );
-}
-
-function allowsDelayedObservation(rule: AlertRuleRecord): boolean {
-  const condition = rule.conditionJson as { allow_delayed?: unknown; allowDelayed?: unknown };
-  return condition.allow_delayed !== false && condition.allowDelayed !== false;
-}
-
-function quoteObservationKey(symbol: string, delayedAllowed: boolean): string {
-  return `${symbol.toUpperCase()}:${delayedAllowed ? "delayed-ok" : "fresh-only"}`;
 }
 
 function lastObservedValue(rule: AlertRuleRecord): number | null {

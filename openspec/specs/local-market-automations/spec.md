@@ -143,12 +143,6 @@ OpenCandle SHALL verify that enabled alert conditions have provider inputs neede
 - **WHEN** a user enables a price crossing alert
 - **THEN** OpenCandle verifies that the instrument can be resolved and current quote data can be requested from an available provider
 
-#### Scenario: Latency-sensitive price alert requires suitable source
-
-- **WHEN** a user enables a price alert that requires low-latency or non-delayed data
-- **THEN** OpenCandle chooses a provider that satisfies the rule freshness policy when one is available
-- **AND** it does not silently satisfy that rule with delayed TradingView scanner data unless the rule permits delayed observations
-
 #### Scenario: Indicator alert requires historical bars
 
 - **WHEN** a user enables an SMA, RSI, or volume-spike alert
@@ -175,7 +169,7 @@ OpenCandle SHALL schedule alert checks through provider-specific budgets so loca
 
 #### Scenario: Equity watchlist uses TradingView batch quotes
 
-- **WHEN** a due alert check includes many TradingView-supported symbols whose rules permit delayed scanner observations
+- **WHEN** a due alert check includes many TradingView-supported symbols
 - **THEN** OpenCandle groups those symbols into a TradingView batch quote request where possible
 - **AND** evaluates applicable price alerts from the shared batch observation
 - **AND** records TradingView source and delayed/unofficial data caveats in check/event metadata

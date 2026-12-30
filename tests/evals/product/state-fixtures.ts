@@ -24,13 +24,11 @@ function seedE5TwoOptionPositions(openCandleHome: string): void {
         exchange: "OPRA",
         currency: "USD",
         provider: "fixture",
-        aliases: [{ source: "underlying", sourceSymbol: "NVDA", sourceAssetType: "equity" }],
       },
       quantity: 2,
       avgCost: 32.5,
       currency: "USD",
       notes: "E5 ask-vs-guess fixture: NVDA calls",
-      source: "eval-fixture",
     });
     service.addPortfolioLot({
       instrument: {
@@ -40,13 +38,11 @@ function seedE5TwoOptionPositions(openCandleHome: string): void {
         exchange: "OPRA",
         currency: "USD",
         provider: "fixture",
-        aliases: [{ source: "underlying", sourceSymbol: "AMD", sourceAssetType: "equity" }],
       },
       quantity: 3,
       avgCost: 12.1,
       currency: "USD",
       notes: "E5 ask-vs-guess fixture: AMD calls",
-      source: "eval-fixture",
     });
   } finally {
     db.close();

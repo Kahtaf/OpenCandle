@@ -24,23 +24,6 @@ import { initDefaultDatabase } from "../../memory/sqlite.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import { resolveStatefulInstrument, type StatefulToolOptions } from "./stateful-tool-options.js";
 
-const ACTION_DESCRIPTION = [
-  "One of: create_price_above, create_price_below, create_price_above_sma,",
-  "create_price_below_sma, create_rsi_above, create_rsi_below,",
-  "create_volume_spike, create_percent_move_up, create_percent_move_down,",
-  "create_sma_cross_above, create_sma_cross_below, set_enabled, list, status, check.",
-  "Use create_price_above/create_price_below for price alerts,",
-  "create_price_above_sma/create_price_below_sma for SMA crossing alerts,",
-  "create_percent_move_up/create_percent_move_down for one-day percent move alerts,",
-  "create_sma_cross_above/create_sma_cross_below for fast/slow SMA crossing alerts,",
-  "create_rsi_above/create_rsi_below for RSI alerts,",
-  "create_volume_spike for volume alerts, set_enabled to enable or disable an alert,",
-  "update to replace an alert rule definition, delete to remove a rule,",
-  "and status to inspect local runner/check history.",
-  "When the user asks to create an alert and check it now in the same request,",
-  "set check_after_create to true on the create action.",
-].join(" ");
-
 const CREATE_ALERT_ACTIONS = [
   "create_price_above",
   "create_price_below",
@@ -56,18 +39,33 @@ const CREATE_ALERT_ACTIONS = [
 ] as const;
 type CreateAlertAction = (typeof CREATE_ALERT_ACTIONS)[number];
 const CREATE_ACTION_LITERALS = CREATE_ALERT_ACTIONS.map((action) => Type.Literal(action));
+const ALERT_ACTIONS = [
+  ...CREATE_ALERT_ACTIONS,
+  "set_enabled",
+  "update",
+  "delete",
+  "list",
+  "status",
+  "check",
+] as const;
+
+const ACTION_DESCRIPTION = [
+  `One of: ${ALERT_ACTIONS.join(", ")}.`,
+  "Use create_price_above/create_price_below for price alerts,",
+  "create_price_above_sma/create_price_below_sma for SMA crossing alerts,",
+  "create_percent_move_up/create_percent_move_down for one-day percent move alerts,",
+  "create_sma_cross_above/create_sma_cross_below for fast/slow SMA crossing alerts,",
+  "create_rsi_above/create_rsi_below for RSI alerts,",
+  "create_volume_spike for volume alerts, set_enabled to enable or disable an alert,",
+  "update to replace an alert rule definition, delete to remove a rule,",
+  "and status to inspect local runner/check history.",
+  "When the user asks to create an alert and check it now in the same request,",
+  "set check_after_create to true on the create action.",
+].join(" ");
 
 const params = Type.Object({
   action: Type.Union(
-    [
-      ...CREATE_ACTION_LITERALS,
-      Type.Literal("set_enabled"),
-      Type.Literal("update"),
-      Type.Literal("delete"),
-      Type.Literal("list"),
-      Type.Literal("status"),
-      Type.Literal("check"),
-    ],
+    ALERT_ACTIONS.map((action) => Type.Literal(action)),
     { description: ACTION_DESCRIPTION },
   ),
   symbol: Type.Optional(Type.String({ description: "Ticker symbol for create actions" })),
@@ -120,8 +118,7 @@ export function createAlertsTool(options: StatefulToolOptions): AgentTool<typeof
   return {
     name: "manage_alerts",
     label: "Alerts",
-    description:
-      "Create, update, delete, pause/resume, list, check, and inspect status for durable local alerts. Actions include create_price_above, create_price_below, create_price_above_sma, create_price_below_sma, create_rsi_above, create_rsi_below, create_volume_spike, create_percent_move_up, create_percent_move_down, create_sma_cross_above, create_sma_cross_below, set_enabled, update, delete, list, status, and check. Local background monitoring runs only while an OpenCandle writer/monitor process is active; manual checks are always available. If the user asks to create an alert and check it now, use the create action with check_after_create=true.",
+    description: `Create, update, delete, pause/resume, list, check, and inspect status for durable local alerts. Actions include ${new Intl.ListFormat("en").format(ALERT_ACTIONS)}. Local background monitoring runs only while an OpenCandle writer/monitor process is active; manual checks are always available. If the user asks to create an alert and check it now, use the create action with check_after_create=true.`,
     parameters: params,
     async execute(_toolCallId, args) {
       const db = options.stateDatabaseFactory();

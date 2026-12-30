@@ -128,7 +128,7 @@ OpenCandle state defaults to `~/.opencandle/` for the local GUI and terminal; th
 Common files:
 
 - `config.json` for provider keys and file-backed settings.
-- `state.db` for memory, workflow state, and durable user market state such as instruments, watchlists, portfolio lots, alerts, report runs, and import provenance.
+- `state.db` for memory, workflow state, and durable user market state such as instruments, watchlists, portfolio lots, alerts, and report runs.
 - `sentinel.db` for sentiment trend state.
 - `onboarding.json` for provider setup, snooze, never-ask, and welcome state.
 

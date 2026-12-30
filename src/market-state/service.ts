@@ -12,24 +12,6 @@ export interface InstrumentInput {
   provider: string;
   providerMetadata?: unknown;
   resolvedAt?: Date;
-  aliases?: InstrumentAliasInput[];
-}
-
-export interface InstrumentAliasInput {
-  source: string;
-  sourceSymbol: string;
-  sourceExchange?: string | null;
-  sourceAssetType?: string | null;
-  sourceId?: string | null;
-  raw?: unknown;
-}
-
-export interface InstrumentAliasLookup {
-  source: string;
-  sourceSymbol?: string;
-  sourceExchange?: string | null;
-  sourceAssetType?: string | null;
-  sourceId?: string | null;
 }
 
 export interface CollectionRecord {
@@ -62,9 +44,6 @@ export interface WatchlistItemRecord {
   assetType: string;
   exchange: string | null;
   currency: string | null;
-  source: string | null;
-  sourceRowId: string | null;
-  sourceMetadata: unknown;
   createdAt: string;
   updatedAt: string;
 }
@@ -83,11 +62,6 @@ export interface PortfolioLotRecord {
   currency: string;
   openedAt: string | null;
   notes: string | null;
-  source: string | null;
-  sourceAccountRef: string | null;
-  sourceLotId: string | null;
-  sourceRowId: string | null;
-  sourceMetadata: unknown;
   createdAt: string;
   updatedAt: string;
 }
@@ -258,11 +232,6 @@ interface InstrumentRow {
   updated_at: string;
 }
 
-interface InstrumentAliasRow {
-  id: number;
-  instrument_id: number;
-}
-
 type WatchlistItemRow = {
   id: number;
   watchlist_id: number;
@@ -272,9 +241,6 @@ type WatchlistItemRow = {
   asset_type: string;
   exchange: string | null;
   currency: string | null;
-  source: string | null;
-  source_row_id: string | null;
-  source_metadata_json: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -293,11 +259,6 @@ type PortfolioLotRow = {
   currency: string;
   opened_at: string | null;
   notes: string | null;
-  source: string | null;
-  source_account_ref: string | null;
-  source_lot_id: string | null;
-  source_row_id: string | null;
-  source_metadata_json: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -597,48 +558,9 @@ export class MarketStateService {
     return this.createPortfolio(target, baseCurrency);
   }
 
-  findInstrumentByAlias(lookup: InstrumentAliasLookup): InstrumentRecord | null {
-    const source = normalizeSource(lookup.source);
-    const sourceId = normalizeNullable(lookup.sourceId);
-    const alias =
-      sourceId == null
-        ? (this.db
-            .prepare(
-              `SELECT id, instrument_id FROM instrument_aliases
-           WHERE source = ?
-             AND source_symbol = ?
-             AND IFNULL(source_exchange, '') = IFNULL(?, '')
-             AND IFNULL(source_asset_type, '') = IFNULL(?, '')
-           LIMIT 1`,
-            )
-            .get(
-              source,
-              normalizeSourceSymbol(lookup.sourceSymbol ?? ""),
-              normalizeExchange(lookup.sourceExchange),
-              normalizeAssetType(lookup.sourceAssetType),
-            ) as InstrumentAliasRow | undefined)
-        : (this.db
-            .prepare(
-              `SELECT id, instrument_id FROM instrument_aliases
-           WHERE source = ? AND source_id = ?
-           LIMIT 1`,
-            )
-            .get(source, sourceId) as InstrumentAliasRow | undefined);
-
-    if (alias == null) return null;
-
-    const row = this.db
-      .prepare("SELECT * FROM instruments WHERE id = ?")
-      .get(alias.instrument_id) as InstrumentRow | undefined;
-    return row == null ? null : mapInstrument(row);
-  }
-
   addWatchlistItem(params: {
     instrument: InstrumentInput;
     watchlistId?: number;
-    source?: string;
-    sourceRowId?: string;
-    sourceMetadata?: unknown;
   }): WatchlistItemRecord {
     const tx = this.db.transaction(() => {
       const watchlistId = params.watchlistId ?? this.getDefaultWatchlist().id;
@@ -646,51 +568,26 @@ export class MarketStateService {
       const now = new Date().toISOString();
       const existing = this.db
         .prepare(
-          `SELECT * FROM watchlist_items
+          `SELECT id FROM watchlist_items
            WHERE watchlist_id = ? AND instrument_id = ?`,
         )
-        .get(watchlistId, instrument.id) as WatchlistItemRow | undefined;
+        .get(watchlistId, instrument.id) as { id: number } | undefined;
 
       if (existing) {
         this.db
-          .prepare(
-            `UPDATE watchlist_items
-             SET source = ?, source_row_id = ?, source_metadata_json = ?, updated_at = ?
-             WHERE id = ?`,
-          )
-          .run(
-            params.source === undefined ? existing.source : normalizeNullable(params.source),
-            params.sourceRowId === undefined
-              ? existing.source_row_id
-              : normalizeNullable(params.sourceRowId),
-            params.sourceMetadata === undefined
-              ? existing.source_metadata_json
-              : params.sourceMetadata == null
-                ? null
-                : JSON.stringify(params.sourceMetadata),
-            now,
-            existing.id,
-          );
+          .prepare("UPDATE watchlist_items SET updated_at = ? WHERE id = ?")
+          .run(now, existing.id);
         return existing.id;
       }
 
       const result = this.db
         .prepare(
           `INSERT INTO watchlist_items (
-             watchlist_id, instrument_id, source, source_row_id, source_metadata_json,
-             created_at, updated_at
+             watchlist_id, instrument_id, created_at, updated_at
            )
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?)`,
         )
-        .run(
-          watchlistId,
-          instrument.id,
-          normalizeNullable(params.source),
-          normalizeNullable(params.sourceRowId),
-          params.sourceMetadata == null ? null : JSON.stringify(params.sourceMetadata),
-          now,
-          now,
-        );
+        .run(watchlistId, instrument.id, now, now);
       return Number(result.lastInsertRowid);
     });
 
@@ -724,11 +621,6 @@ export class MarketStateService {
     avgCost: number;
     currency: string;
     notes?: string;
-    source?: string;
-    sourceAccountRef?: string;
-    sourceLotId?: string;
-    sourceRowId?: string;
-    sourceMetadata?: unknown;
   }): PortfolioLotRecord {
     assertPositiveFinitePortfolioLotNumber(params.quantity, "quantity");
     assertPositiveFinitePortfolioLotNumber(params.avgCost, "average cost");
@@ -744,10 +636,9 @@ export class MarketStateService {
         .prepare(
           `INSERT INTO portfolio_lots (
              portfolio_id, instrument_id, quantity, avg_cost, currency,
-             opened_at, notes, source, source_account_ref, source_lot_id,
-             source_row_id, source_metadata_json, created_at, updated_at
+             opened_at, notes, created_at, updated_at
            )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           portfolioId,
@@ -757,11 +648,6 @@ export class MarketStateService {
           costUnit.currency,
           now,
           params.notes ?? null,
-          normalizeNullable(params.source),
-          normalizeNullable(params.sourceAccountRef),
-          normalizeNullable(params.sourceLotId),
-          normalizeNullable(params.sourceRowId),
-          params.sourceMetadata == null ? null : JSON.stringify(params.sourceMetadata),
           now,
           now,
         );
@@ -1728,7 +1614,6 @@ export class MarketStateService {
           now,
           existing.id,
         );
-      this.upsertInstrumentAliases(existing.id, input.aliases ?? []);
       return this.db
         .prepare("SELECT * FROM instruments WHERE id = ?")
         .get(existing.id) as InstrumentRow;
@@ -1755,86 +1640,9 @@ export class MarketStateService {
         now,
       );
     const instrumentId = Number(result.lastInsertRowid);
-    this.upsertInstrumentAliases(instrumentId, input.aliases ?? []);
     return this.db
       .prepare("SELECT * FROM instruments WHERE id = ?")
       .get(instrumentId) as InstrumentRow;
-  }
-
-  private upsertInstrumentAliases(instrumentId: number, aliases: InstrumentAliasInput[]): void {
-    if (aliases.length === 0) return;
-
-    const now = new Date().toISOString();
-    for (const alias of aliases) {
-      const source = normalizeSource(alias.source);
-      const sourceSymbol = normalizeSourceSymbol(alias.sourceSymbol);
-      const sourceExchange = normalizeExchange(alias.sourceExchange);
-      const sourceAssetType = normalizeAssetType(alias.sourceAssetType);
-      const sourceId = normalizeNullable(alias.sourceId);
-      const rawJson = alias.raw == null ? null : JSON.stringify(alias.raw);
-      const existing =
-        sourceId == null
-          ? (this.db
-              .prepare(
-                `SELECT id, instrument_id FROM instrument_aliases
-             WHERE source = ?
-               AND source_symbol = ?
-               AND IFNULL(source_exchange, '') = IFNULL(?, '')
-               AND IFNULL(source_asset_type, '') = IFNULL(?, '')
-             LIMIT 1`,
-              )
-              .get(source, sourceSymbol, sourceExchange, sourceAssetType) as
-              | InstrumentAliasRow
-              | undefined)
-          : (this.db
-              .prepare(
-                `SELECT id, instrument_id FROM instrument_aliases
-             WHERE source = ? AND source_id = ?
-             LIMIT 1`,
-              )
-              .get(source, sourceId) as InstrumentAliasRow | undefined);
-
-      if (existing) {
-        this.db
-          .prepare(
-            `UPDATE instrument_aliases
-             SET instrument_id = ?, source_symbol = ?, source_exchange = ?,
-                 source_asset_type = ?, source_id = ?, raw_json = ?, updated_at = ?
-             WHERE id = ?`,
-          )
-          .run(
-            instrumentId,
-            sourceSymbol,
-            sourceExchange,
-            sourceAssetType,
-            sourceId,
-            rawJson,
-            now,
-            existing.id,
-          );
-        continue;
-      }
-
-      this.db
-        .prepare(
-          `INSERT INTO instrument_aliases (
-             instrument_id, source, source_symbol, source_exchange,
-             source_asset_type, source_id, raw_json, created_at, updated_at
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          instrumentId,
-          source,
-          sourceSymbol,
-          sourceExchange,
-          sourceAssetType,
-          sourceId,
-          rawJson,
-          now,
-          now,
-        );
-    }
   }
 
   private getWatchlistItem(id: number): WatchlistItemRecord {
@@ -1926,9 +1734,6 @@ function mapWatchlistItem(row: WatchlistItemRow): WatchlistItemRecord {
     assetType: row.asset_type,
     exchange: row.exchange,
     currency: row.currency,
-    source: row.source,
-    sourceRowId: row.source_row_id,
-    sourceMetadata: row.source_metadata_json == null ? null : JSON.parse(row.source_metadata_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1955,11 +1760,6 @@ function mapPortfolioLot(row: PortfolioLotRow): PortfolioLotRecord {
     currency: row.currency,
     openedAt: row.opened_at,
     notes: row.notes,
-    source: row.source,
-    sourceAccountRef: row.source_account_ref,
-    sourceLotId: row.source_lot_id,
-    sourceRowId: row.source_row_id,
-    sourceMetadata: row.source_metadata_json == null ? null : JSON.parse(row.source_metadata_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -2120,22 +1920,6 @@ function assertPositiveFinitePortfolioLotNumber(
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`Portfolio lot ${label} must be a positive finite number.`);
   }
-}
-
-function normalizeSource(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function normalizeSourceSymbol(value: string): string {
-  return value.trim().toUpperCase();
-}
-
-function normalizeExchange(value: string | null | undefined): string | null {
-  return normalizeNullable(value)?.toUpperCase() ?? null;
-}
-
-function normalizeAssetType(value: string | null | undefined): string | null {
-  return normalizeNullable(value)?.toLowerCase() ?? null;
 }
 
 function normalizePortfolioCurrency(value: string): string {
