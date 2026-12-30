@@ -5,6 +5,9 @@ import { searchPredictionMarkets } from "../../../src/providers/polymarket.js";
 import { wrapProvider } from "../../../src/providers/wrap-provider.js";
 import searchFixture from "../../fixtures/polymarket/search.json";
 
+const singlePage = { ...searchFixture, pagination: { hasMore: false } };
+const serve = (body: unknown) => vi.fn(async () => Response.json(body));
+
 describe("Polymarket provider", () => {
   const originalFetch = globalThis.fetch;
 
@@ -22,10 +25,7 @@ describe("Polymarket provider", () => {
   });
 
   it("maps open Gamma outcome prices, resolution criteria, URLs, volume, liquidity, close date, and provider as-of", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ ...searchFixture, pagination: { hasMore: false } }),
-    });
+    globalThis.fetch = serve(singlePage);
 
     const quotes = await searchPredictionMarkets("fed rate cut", 8);
 
@@ -49,10 +49,7 @@ describe("Polymarket provider", () => {
   });
 
   it("filters closed or inactive markets so settled prices are not shown as live odds", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ ...searchFixture, pagination: { hasMore: false } }),
-    });
+    globalThis.fetch = serve(singlePage);
 
     const quotes = await searchPredictionMarkets("fed rate cut", 20);
 
@@ -64,74 +61,70 @@ describe("Polymarket provider", () => {
   });
 
   it("keeps explicitly open markets despite stale end dates while using end dates for flagless markets", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          markets: [
-            {
-              id: "explicitly-open-stale-date",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut-stale-date",
-              outcomes: '["Yes","No"]',
-              outcomePrices: '["0.0485","0.9515"]',
-              closed: false,
-              active: true,
-              endDate: "2020-01-01T00:00:00Z",
-            },
-            {
-              id: "explicitly-open-future-date",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut-future-date",
-              outcomes: '["Yes"]',
-              outcomePrices: '["0.5"]',
-              closed: false,
-              active: true,
-              endDate: "2030-01-01T00:00:00Z",
-            },
-            {
-              id: "explicitly-closed",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut-closed",
-              outcomes: '["Yes"]',
-              outcomePrices: '["1"]',
-              closed: true,
-              active: true,
-            },
-            {
-              id: "flagless-stale-date",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut-flagless-stale",
-              outcomes: '["Yes"]',
-              outcomePrices: '["0.5"]',
-              endDate: "2020-01-01T00:00:00Z",
-            },
-            {
-              id: "not-settled-but-unconfirmed-stale-date",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut-not-settled-stale",
-              outcomes: '["Yes"]',
-              outcomePrices: '["0.5"]',
-              closed: false,
-              endDate: "2020-01-01T00:00:00Z",
-            },
-            {
-              id: "flagless-future-date",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut-flagless-future",
-              outcomes: '["Yes"]',
-              outcomePrices: '["0.5"]',
-              endDate: "2030-01-01T00:00:00Z",
-            },
-            {
-              id: "flagless-no-date",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut-flagless-no-date",
-              outcomes: '["Yes"]',
-              outcomePrices: '["0.5"]',
-            },
-          ],
-        }),
+    globalThis.fetch = serve({
+      markets: [
+        {
+          id: "explicitly-open-stale-date",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut-stale-date",
+          outcomes: '["Yes","No"]',
+          outcomePrices: '["0.0485","0.9515"]',
+          closed: false,
+          active: true,
+          endDate: "2020-01-01T00:00:00Z",
+        },
+        {
+          id: "explicitly-open-future-date",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut-future-date",
+          outcomes: '["Yes"]',
+          outcomePrices: '["0.5"]',
+          closed: false,
+          active: true,
+          endDate: "2030-01-01T00:00:00Z",
+        },
+        {
+          id: "explicitly-closed",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut-closed",
+          outcomes: '["Yes"]',
+          outcomePrices: '["1"]',
+          closed: true,
+          active: true,
+        },
+        {
+          id: "flagless-stale-date",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut-flagless-stale",
+          outcomes: '["Yes"]',
+          outcomePrices: '["0.5"]',
+          endDate: "2020-01-01T00:00:00Z",
+        },
+        {
+          id: "not-settled-but-unconfirmed-stale-date",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut-not-settled-stale",
+          outcomes: '["Yes"]',
+          outcomePrices: '["0.5"]',
+          closed: false,
+          endDate: "2020-01-01T00:00:00Z",
+        },
+        {
+          id: "flagless-future-date",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut-flagless-future",
+          outcomes: '["Yes"]',
+          outcomePrices: '["0.5"]',
+          endDate: "2030-01-01T00:00:00Z",
+        },
+        {
+          id: "flagless-no-date",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut-flagless-no-date",
+          outcomes: '["Yes"]',
+          outcomePrices: '["0.5"]',
+        },
+      ],
     });
 
     const quotes = await searchPredictionMarkets("fed rate cut market status", 8);
@@ -160,24 +153,20 @@ describe("Polymarket provider", () => {
   });
 
   it("preserves outcome-price positions when skipping malformed Polymarket prices", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          markets: [
-            {
-              id: "sparse-prices",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut",
-              outcomes: '["Yes","No"]',
-              outcomePrices: '[null,"0.82"]',
-              active: true,
-              closed: false,
-              endDate: "2026-09-16T00:00:00Z",
-              updatedAt: "2026-07-06T03:37:19.84513Z",
-            },
-          ],
-        }),
+    globalThis.fetch = serve({
+      markets: [
+        {
+          id: "sparse-prices",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut",
+          outcomes: '["Yes","No"]',
+          outcomePrices: '[null,"0.82"]',
+          active: true,
+          closed: false,
+          endDate: "2026-09-16T00:00:00Z",
+          updatedAt: "2026-07-06T03:37:19.84513Z",
+        },
+      ],
     });
 
     const quotes = await searchPredictionMarkets("fed rate cut sparse", 8);
@@ -187,22 +176,18 @@ describe("Polymarket provider", () => {
   });
 
   it("keeps each outcome with its own price when another outcome is malformed", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          markets: [
-            {
-              id: "sparse-outcomes",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut",
-              outcomes: '[null,"No"]',
-              outcomePrices: '["0.18","0.82"]',
-              active: true,
-              closed: false,
-            },
-          ],
-        }),
+    globalThis.fetch = serve({
+      markets: [
+        {
+          id: "sparse-outcomes",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut",
+          outcomes: '[null,"No"]',
+          outcomePrices: '["0.18","0.82"]',
+          active: true,
+          closed: false,
+        },
+      ],
     });
 
     const quotes = await searchPredictionMarkets("fed rate cut sparse outcomes", 8);
@@ -212,23 +197,19 @@ describe("Polymarket provider", () => {
   });
 
   it("omits provider as-of when Gamma does not supply an update timestamp", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          markets: [
-            {
-              id: "no-updated-at",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut",
-              outcomes: '["Yes"]',
-              outcomePrices: '["0.52"]',
-              active: true,
-              closed: false,
-              endDate: "2026-09-16T00:00:00Z",
-            },
-          ],
-        }),
+    globalThis.fetch = serve({
+      markets: [
+        {
+          id: "no-updated-at",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut",
+          outcomes: '["Yes"]',
+          outcomePrices: '["0.52"]',
+          active: true,
+          closed: false,
+          endDate: "2026-09-16T00:00:00Z",
+        },
+      ],
     });
 
     const quotes = await searchPredictionMarkets("fed rate cut no timestamp", 8);
@@ -238,24 +219,20 @@ describe("Polymarket provider", () => {
   });
 
   it("drops out-of-bounds probabilities from malformed Polymarket prices", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          markets: [
-            {
-              id: "bad-probabilities",
-              question: "Will the Fed cut rates?",
-              slug: "fed-cut",
-              outcomes: '["Yes","No","Maybe"]',
-              outcomePrices: '["1.2","-0.1","0.45"]',
-              active: true,
-              closed: false,
-              endDate: "2026-09-16T00:00:00Z",
-              updatedAt: "2026-07-06T03:37:19.84513Z",
-            },
-          ],
-        }),
+    globalThis.fetch = serve({
+      markets: [
+        {
+          id: "bad-probabilities",
+          question: "Will the Fed cut rates?",
+          slug: "fed-cut",
+          outcomes: '["Yes","No","Maybe"]',
+          outcomePrices: '["1.2","-0.1","0.45"]',
+          active: true,
+          closed: false,
+          endDate: "2026-09-16T00:00:00Z",
+          updatedAt: "2026-07-06T03:37:19.84513Z",
+        },
+      ],
     });
 
     const quotes = await searchPredictionMarkets("fed rate cut bad probabilities", 8);
@@ -265,10 +242,7 @@ describe("Polymarket provider", () => {
   });
 
   it("serves identical searches from cache without a second network request", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ ...searchFixture, pagination: { hasMore: false } }),
-    });
+    globalThis.fetch = serve(singlePage);
 
     await searchPredictionMarkets("fed rate cut", 8);
     await searchPredictionMarkets("fed rate cut", 8);
@@ -302,10 +276,7 @@ describe("Polymarket provider", () => {
   });
 
   it("uses the polymarket rate-limiter bucket", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ ...searchFixture, pagination: { hasMore: false } }),
-    });
+    globalThis.fetch = serve(singlePage);
     const acquire = vi.spyOn(rateLimiter, "acquire");
 
     await searchPredictionMarkets("fed rate cut", 8);

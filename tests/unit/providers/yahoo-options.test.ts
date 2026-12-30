@@ -12,6 +12,7 @@ import optionsFixture from "../../fixtures/yahoo/options-AAPL.json";
 import afterHoursFixture from "../../fixtures/yahoo/options-AAPL-after-hours.json";
 import holidayClosedFixture from "../../fixtures/yahoo/options-AAPL-holiday-closed.json";
 import regularFixture from "../../fixtures/yahoo/options-AAPL-regular.json";
+import { yahooOptionsFetch } from "../../helpers/option-chain-results.js";
 
 const yahooFinanceMock = vi.hoisted(() => ({
   options: vi.fn(),
@@ -174,27 +175,8 @@ describe("yahoo-finance options provider", () => {
       rateLimiter.configure("yahoo", 5, 5);
     });
 
-    function mockCrumbAndOptions(fixture: typeof optionsFixture = optionsFixture) {
-      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-        if (typeof url === "string" && url.includes("fc.yahoo.com")) {
-          return Promise.resolve({
-            ok: true,
-            headers: new Headers({ "set-cookie": "A3=d=testcookie; Path=/" }),
-            text: () => Promise.resolve(""),
-          });
-        }
-        if (typeof url === "string" && url.includes("getcrumb")) {
-          return Promise.resolve({
-            ok: true,
-            text: () => Promise.resolve("testCrumb"),
-          });
-        }
-        // Options endpoint
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(fixture),
-        });
-      });
+    function mockCrumbAndOptions(options: unknown = optionsFixture) {
+      globalThis.fetch = vi.fn(yahooOptionsFetch(options));
     }
 
     function zeroBidAskFixture(fixture: typeof optionsFixture): typeof optionsFixture {
@@ -224,7 +206,7 @@ describe("yahoo-finance options provider", () => {
       ["no option set", (r: any) => ({ optionChain: { result: [{ ...r, options: [] }] } })],
       ["no result", () => ({ optionChain: { result: [], error: null } })],
     ])("reports %s as a symbol problem, not a provider crash", async (_name, shape) => {
-      mockCrumbAndOptions(shape(optionsFixture.optionChain.result[0]) as any);
+      mockCrumbAndOptions(shape(optionsFixture.optionChain.result[0]));
 
       const error = await getOptionsChain("AAPL").catch((e) => e);
 
@@ -293,7 +275,6 @@ describe("yahoo-finance options provider", () => {
         marketSession: "pre_market",
         bidAskState: "closed_market_or_stale_quotes",
         warningContains: "before regular options trading",
-        expectWarning: true,
       },
       {
         name: "after-hours all-zero quotes are closed-market stale",
@@ -302,7 +283,6 @@ describe("yahoo-finance options provider", () => {
         marketSession: "after_hours",
         bidAskState: "closed_market_or_stale_quotes",
         warningContains: "outside market hours",
-        expectWarning: true,
       },
       {
         name: "regular-session all-zero quotes are live illiquidity, not stale",
@@ -311,7 +291,6 @@ describe("yahoo-finance options provider", () => {
         marketSession: "regular",
         bidAskState: "live_zero_bid_ask",
         warningContains: "during regular options trading hours",
-        expectWarning: true,
       },
       {
         name: "regular-session live quotes carry no stale warning",
@@ -319,7 +298,6 @@ describe("yahoo-finance options provider", () => {
         allZeroBidAsk: false,
         marketSession: "regular",
         bidAskState: "live_quotes",
-        expectWarning: false,
       },
       {
         name: "after-hours nonzero quotes are last-session, not live",
@@ -328,7 +306,6 @@ describe("yahoo-finance options provider", () => {
         marketSession: "after_hours",
         bidAskState: "last_session_quotes",
         warningContains: "not executable",
-        expectWarning: true,
       },
       {
         name: "weekend quotes report the closed session",
@@ -337,7 +314,6 @@ describe("yahoo-finance options provider", () => {
         marketSession: "closed",
         bidAskState: "closed_market_or_stale_quotes",
         warningContains: "outside market hours",
-        expectWarning: true,
       },
     ];
 
@@ -352,7 +328,7 @@ describe("yahoo-finance options provider", () => {
 
       expect(chain.quoteStatus.marketSession).toBe(c.marketSession);
       expect(chain.quoteStatus.bidAskState).toBe(c.bidAskState);
-      if (c.expectWarning) {
+      if (c.warningContains) {
         expect(chain.quoteStatus.warning).toContain(c.warningContains);
       } else {
         expect(chain.quoteStatus.warning).toBeUndefined();
@@ -378,7 +354,7 @@ describe("yahoo-finance options provider", () => {
       async function chainAt(utc: string, fixture: unknown) {
         vi.setSystemTime(new Date(utc));
         rateLimiter.configure("yahoo", 5, 5);
-        mockCrumbAndOptions(structuredClone(fixture) as typeof optionsFixture);
+        mockCrumbAndOptions(structuredClone(fixture));
         return getOptionsChain("AAPL");
       }
 
@@ -539,21 +515,8 @@ describe("yahoo-finance options provider", () => {
       fallbackFixture.quote.regularMarketTime = new Date("2024-03-22T20:00:00.000Z") as any;
       yahooFinanceMock.options.mockResolvedValue(fallbackFixture);
 
-      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-        if (typeof url === "string" && url.includes("fc.yahoo.com")) {
-          return Promise.resolve({
-            ok: true,
-            headers: new Headers({ "set-cookie": "A3=d=testcookie; Path=/" }),
-            text: () => Promise.resolve(""),
-          });
-        }
-        if (typeof url === "string" && url.includes("getcrumb")) {
-          return Promise.resolve({
-            ok: true,
-            text: () => Promise.resolve("testCrumb"),
-          });
-        }
-        return Promise.reject(new Error("fetch failed"));
+      mockCrumbAndOptions(async () => {
+        throw new Error("fetch failed");
       });
 
       const chain = await getOptionsChain("AAPL");
@@ -603,22 +566,7 @@ describe("yahoo-finance options provider", () => {
     it("includes the yahoo-finance2 failure when every options fetch path fails", async () => {
       yahooFinanceMock.options.mockRejectedValue(new Error("yahoo-finance2 failed"));
 
-      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-        if (typeof url === "string" && url.includes("fc.yahoo.com")) {
-          return Promise.resolve({
-            ok: true,
-            headers: new Headers({ "set-cookie": "A3=d=testcookie; Path=/" }),
-            text: () => Promise.resolve(""),
-          });
-        }
-        if (typeof url === "string" && url.includes("getcrumb")) {
-          return Promise.resolve({
-            ok: true,
-            text: () => Promise.resolve("testCrumb"),
-          });
-        }
-        return Promise.resolve({ ok: false, status: 429 });
-      });
+      mockCrumbAndOptions(async () => new Response("", { status: 429 }));
 
       await expect(getOptionsChain("AAPL")).rejects.toThrow(
         "Yahoo Finance options: HTTP 429; yahoo-finance2 fallback failed: yahoo-finance2 failed",

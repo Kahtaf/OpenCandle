@@ -210,28 +210,16 @@ describe("loadConfig", () => {
 
   it("loads without complaint when OPENCANDLE_ROUTER_MODE is blank", () => {
     process.env.OPENCANDLE_ROUTER_MODE = "";
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
     expect(() => loadConfig()).not.toThrow();
   });
 
   it("fails fast with migration guidance when OPENCANDLE_ROUTER_MODE is set to rules", () => {
     process.env.OPENCANDLE_ROUTER_MODE = "rules";
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
     expect(() => loadConfig()).toThrowError(/OPENCANDLE_ROUTER_MODE="rules" was removed/);
   });
 
   it("rejects invalid OPENCANDLE_ROUTER_MODE values", () => {
     process.env.OPENCANDLE_ROUTER_MODE = "regex";
-    mockedExistsSync.mockReturnValue(false);
-    mockedReadFileSync.mockImplementation(() => {
-      throw new Error("ENOENT");
-    });
     expect(() => loadConfig()).toThrowError(
       'Invalid OPENCANDLE_ROUTER_MODE="regex". Allowed value: "llm" (default).',
     );

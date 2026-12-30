@@ -6,23 +6,7 @@ import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
 import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
 import priceFixture from "../../fixtures/coingecko/bitcoin.json";
 import ohlcFixture from "../../fixtures/coingecko/bitcoin-ohlc.json";
-import rateLimitedFixture from "../../fixtures/coingecko/rate-limited.json";
-
-function okResponse(body: unknown) {
-  return { ok: true, status: 200, json: async () => body };
-}
-
-function rateLimited(retryAfter?: string) {
-  return {
-    ok: false,
-    status: 429,
-    statusText: "Too Many Requests",
-    headers: {
-      get: (name: string) => (name.toLowerCase() === "retry-after" ? (retryAfter ?? null) : null),
-    },
-    text: async () => JSON.stringify(rateLimitedFixture),
-  };
-}
+import { okResponse, rateLimited } from "../../support/coingecko.js";
 
 function serverError() {
   return {

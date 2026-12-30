@@ -46,6 +46,8 @@ vi.mock("yahoo-finance2", () => ({
   }),
 }));
 
+const serve = (body: unknown) => vi.fn(async () => Response.json(body));
+
 describe("yahoo-finance provider", () => {
   const originalFetch = globalThis.fetch;
 
@@ -68,7 +70,7 @@ describe("yahoo-finance provider", () => {
       async (currency) => {
         const fixture = structuredClone(quoteFixture);
         fixture.chart.result[0]!.meta.currency = currency;
-        globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+        globalThis.fetch = serve(fixture);
         yahooFinanceMock.quote.mockResolvedValue({ marketCap: 2780000000000 });
         const result = await getQuote("UK.L");
         const scale = currency === "GBP" ? 1 : 0.01;
@@ -87,7 +89,7 @@ describe("yahoo-finance provider", () => {
 
     it("takes market cap from the Yahoo quote because the chart response omits it", async () => {
       expect(nvdaChartFixture.chart.result[0]!.meta).not.toHaveProperty("marketCap");
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(nvdaChartFixture)));
+      globalThis.fetch = serve(nvdaChartFixture);
       yahooFinanceMock.quote.mockResolvedValue(nvdaV7QuoteFixture.quoteResponse.result[0]);
 
       const quote = await getQuote("NVDA");
@@ -97,7 +99,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("leaves market cap unavailable when the Yahoo quote lookup fails", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(nvdaChartFixture)));
+      globalThis.fetch = serve(nvdaChartFixture);
       yahooFinanceMock.quote.mockRejectedValue(new Error("crumb rejected"));
 
       const quote = await getQuote("NVDA");
@@ -112,7 +114,7 @@ describe("yahoo-finance provider", () => {
     ])("scales %s minor-unit quotes to %s", async (raw, currency) => {
       const fixture = structuredClone(quoteFixture);
       fixture.chart.result[0]!.meta.currency = raw;
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      globalThis.fetch = serve(fixture);
       yahooFinanceMock.quote.mockResolvedValue({});
       const quote = await getQuote("ZA");
       expect(quote).toMatchObject({ currency, rawCurrency: raw });
@@ -123,14 +125,14 @@ describe("yahoo-finance provider", () => {
     it("rejects history in unsupported subunits as this symbol's data", async () => {
       const fixture = structuredClone(historyFixture);
       fixture.chart.result[0]!.meta.currency = "XYc";
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      globalThis.fetch = serve(fixture);
       await expect(getHistory("ZA")).rejects.toBeInstanceOf(SymbolDataError);
     });
 
     it("keeps history in the same pound units as normalized quotes", async () => {
       const fixture = structuredClone(historyFixture);
       fixture.chart.result[0]!.meta.currency = "GBp";
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      globalThis.fetch = serve(fixture);
       const bars = await getHistory("UK.L");
       const raw = fixture.chart.result[0]!.indicators.quote[0]!;
       expect(bars[0]!.close).toBeCloseTo(raw.close[0]! / 100);
@@ -140,7 +142,7 @@ describe("yahoo-finance provider", () => {
     it("rejects unsupported subunits rather than labeling them as major units", async () => {
       const fixture = structuredClone(quoteFixture);
       fixture.chart.result[0]!.meta.currency = "XYc";
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      globalThis.fetch = serve(fixture);
       await expect(getQuote("ZA")).rejects.toBeInstanceOf(SymbolDataError);
     });
 
@@ -150,7 +152,7 @@ describe("yahoo-finance provider", () => {
       ["SGOV", sgovQuoteFixture, { price: 100.49, open: 100.49, high: 100.49, low: 100.48 }],
       ["BIL", bilQuoteFixture, { price: 91.46, open: 91.46, high: 91.46, low: 91.45 }],
     ])("accepts the %s session that closed at its high", async (symbol, fixture, expected) => {
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      globalThis.fetch = serve(fixture);
       yahooFinanceMock.quote.mockResolvedValue(null);
 
       const quote = await getQuote(symbol);
@@ -166,7 +168,7 @@ describe("yahoo-finance provider", () => {
       result.meta.regularMarketPrice = 865238.45;
       delete (result.meta as { regularMarketDayHigh?: number }).regularMarketDayHigh;
       result.indicators.quote[0]!.high = [Math.fround(865238.45)];
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      globalThis.fetch = serve(fixture);
       yahooFinanceMock.quote.mockResolvedValue(null);
 
       const quote = await getQuote("BRK-A");
@@ -189,7 +191,7 @@ describe("yahoo-finance provider", () => {
     ])(
       "keeps the %s price and drops only the day figures that disagree with it",
       async (symbol, fixture, expected) => {
-        globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+        globalThis.fetch = serve(fixture);
         yahooFinanceMock.quote.mockResolvedValue(null);
 
         const quote = await getQuote(symbol);
@@ -206,7 +208,7 @@ describe("yahoo-finance provider", () => {
       const fixture = structuredClone(quoteFixture);
       fixture.chart.result[0]!.meta.regularMarketDayHigh = 170;
       fixture.chart.result[0]!.indicators.quote[0]!.high = [170];
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      globalThis.fetch = serve(fixture);
 
       await expect(getQuote("AAPL")).rejects.toBeInstanceOf(SymbolDataError);
     });
@@ -214,14 +216,14 @@ describe("yahoo-finance provider", () => {
     it("rejects a response with no price", async () => {
       const fixture = structuredClone(quoteFixture);
       delete (fixture.chart.result[0]!.meta as { regularMarketPrice?: number }).regularMarketPrice;
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture)));
+      globalThis.fetch = serve(fixture);
 
       await expect(getQuote("AAPL")).rejects.toBeInstanceOf(SymbolDataError);
     });
 
     // While a future is closed, chartPreviousClose repeats the last price (3646.70).
     it("takes a closed future's change from Yahoo's own day change", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(goldFixture)));
+      globalThis.fetch = serve(goldFixture);
       yahooFinanceMock.quote.mockResolvedValue(null);
 
       const quote = await getQuote("GC=F");
@@ -258,10 +260,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("returns a StockQuote for a valid symbol", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(quoteFixture),
-      });
+      globalThis.fetch = serve(quoteFixture);
 
       const quote = await getQuote("AAPL");
       expect(quote.symbol).toBe("AAPL");
@@ -278,10 +277,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("maps Yahoo regularMarketTime to provider asOf without changing fetch timestamp", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(weekendStaleQuoteFixture),
-      });
+      globalThis.fetch = serve(weekendStaleQuoteFixture);
 
       const before = Date.now();
       const quote = await getQuote("WEEKEND");
@@ -293,10 +289,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("carries the listing exchange's timezone and regular session from the chart", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(vodChartFixture),
-      });
+      globalThis.fetch = serve(vodChartFixture);
 
       const quote = await getQuote("VOD.L");
 
@@ -308,10 +301,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("leaves the exchange session out when the chart does not report one", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(quoteFixture),
-      });
+      globalThis.fetch = serve(quoteFixture);
 
       const quote = await getQuote("AAPL");
 
@@ -320,10 +310,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("enriches a regular quote with Yahoo post-market data", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(quoteFixture),
-      });
+      globalThis.fetch = serve(quoteFixture);
       yahooFinanceMock.quote.mockResolvedValue(postMarketQuoteFixture);
 
       await expect(getQuote("AAPL")).resolves.toMatchObject({
@@ -337,10 +324,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("uses cache on second call", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(quoteFixture),
-      });
+      globalThis.fetch = serve(quoteFixture);
 
       await getQuote("AAPL");
       await getQuote("AAPL");
@@ -348,15 +332,11 @@ describe("yahoo-finance provider", () => {
     });
 
     it("reports a chart.error answer as this symbol's data, not a provider failure", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            chart: {
-              result: null,
-              error: { code: "Not Found", description: "No data found" },
-            },
-          }),
+      globalThis.fetch = serve({
+        chart: {
+          result: null,
+          error: { code: "Not Found", description: "No data found" },
+        },
       });
 
       const error = getQuote("INVALID");
@@ -401,10 +381,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("throws InvalidSymbolError for sparse zero-result quote responses", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(invalidQuoteFixture),
-      });
+      globalThis.fetch = serve(invalidQuoteFixture);
 
       await expect(getQuote("XXFAKEXX")).rejects.toMatchObject({
         symbol: "XXFAKEXX",
@@ -414,31 +391,27 @@ describe("yahoo-finance provider", () => {
     });
 
     it("preserves real low-priced quotes when at least one market field is non-zero", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            chart: {
-              result: [
-                {
-                  meta: {
-                    symbol: "PENNY",
-                    regularMarketPrice: 0.04,
-                    chartPreviousClose: 0.03,
-                    regularMarketOpen: 0.03,
-                    regularMarketDayHigh: 0.05,
-                    regularMarketDayLow: 0.03,
-                    regularMarketVolume: 12000,
-                    fiftyTwoWeekHigh: 0.2,
-                    fiftyTwoWeekLow: 0.01,
-                  },
-                  timestamp: [],
-                  indicators: { quote: [{ open: [], high: [], low: [], close: [], volume: [] }] },
-                },
-              ],
-              error: null,
+      globalThis.fetch = serve({
+        chart: {
+          result: [
+            {
+              meta: {
+                symbol: "PENNY",
+                regularMarketPrice: 0.04,
+                chartPreviousClose: 0.03,
+                regularMarketOpen: 0.03,
+                regularMarketDayHigh: 0.05,
+                regularMarketDayLow: 0.03,
+                regularMarketVolume: 12000,
+                fiftyTwoWeekHigh: 0.2,
+                fiftyTwoWeekLow: 0.01,
+              },
+              timestamp: [],
+              indicators: { quote: [{ open: [], high: [], low: [], close: [], volume: [] }] },
             },
-          }),
+          ],
+          error: null,
+        },
       });
 
       const quote = await getQuote("PENNY");
@@ -491,10 +464,7 @@ describe("yahoo-finance provider", () => {
 
   describe("getHistory", () => {
     it("preserves intraday epoch-second timestamps alongside date strings", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(intradayHistoryFixture),
-      });
+      globalThis.fetch = serve(intradayHistoryFixture);
 
       const bars = await getHistory("AAPL", "1d", "5m");
       const timestamps = intradayHistoryFixture.chart.result[0].timestamp;
@@ -508,10 +478,7 @@ describe("yahoo-finance provider", () => {
     });
 
     it("returns OHLCV array for valid symbol", async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(historyFixture),
-      });
+      globalThis.fetch = serve(historyFixture);
 
       const bars = await getHistory("AAPL", "5d", "1d");
       expect(bars).toHaveLength(4);

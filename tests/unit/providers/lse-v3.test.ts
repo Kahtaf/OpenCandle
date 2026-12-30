@@ -40,6 +40,7 @@ const bars = [
     trades: 228816,
   },
 ];
+const stubExport = (respond: typeof fetch) => vi.stubGlobal("fetch", withLseUsage(respond));
 const opts = { start: "2026-10-01", end: "2026-10-02" };
 beforeEach(() => {
   cache.clear();
@@ -56,7 +57,7 @@ describe("LSE v3 compatibility", () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () =>
       lseCsvResponse(bars, { "x-lse3-adjusted": "1" }),
     );
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     const rows = await getLseCandles("AAPL", "1d", opts);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ ts: "2026-10-01T04:02:00Z", symbol: "AAPL", close: 330.79 });
@@ -76,10 +77,7 @@ describe("LSE v3 compatibility", () => {
     });
   });
   it("normalizes an authenticated v3 candle fixture with the native extra date column", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(vi.fn(async () => lseCsvResponse(liveCandles.rows, { "x-lse3-adjusted": "1" }))),
-    );
+    stubExport(async () => lseCsvResponse(liveCandles.rows, { "x-lse3-adjusted": "1" }));
     const rows = await getLseCandles("AAPL", "1d", { start: "2026-11-10", end: "2026-11-13" });
     expect(rows).toHaveLength(4);
     expect(rows[0]).toMatchObject({ ts: "2026-11-10T09:00:00Z", close: 348.8, volume: 12797617 });
@@ -105,7 +103,7 @@ describe("LSE v3 compatibility", () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () =>
       lseCsvResponse(bars, { "x-lse3-adjusted": "1" }),
     );
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     await getLseCandles(symbol, "1d", opts);
     const url = new URL(String(fetch.mock.calls[0]?.[0]));
     expect(url.searchParams.get("market")).toBe(market);
@@ -120,23 +118,13 @@ describe("LSE v3 compatibility", () => {
   });
 
   it("refuses truncated downloads and inconsistent CSV rows", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn(async () => lseCsvResponse(bars, { "x-lse3-adjusted": "1", "content-length": "1" })),
-      ),
-    );
+    stubExport(async () => lseCsvResponse(bars, { "x-lse3-adjusted": "1", "content-length": "1" }));
     await expect(getLseCandles("AAPL", "1d", opts)).rejects.toThrow(/truncated/i);
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn(
-          async () =>
-            new Response("time,open,high,low,close,volume\n2026-10-01,1,2,1,2\n", {
-              headers: { "content-type": "text/csv", "x-lse3-adjusted": "1" },
-            }),
-        ),
-      ),
+    stubExport(
+      async () =>
+        new Response("time,open,high,low,close,volume\n2026-10-01,1,2,1,2\n", {
+          headers: { "content-type": "text/csv", "x-lse3-adjusted": "1" },
+        }),
     );
     await expect(getLseCandles("AAPL", "1d", opts)).rejects.toThrow(/column count/i);
   });
@@ -152,13 +140,8 @@ describe("LSE v3 compatibility", () => {
   });
 
   it("rejects financial exports for another symbol", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn(async () =>
-          lseCsvResponse(liveReports.rows.map((row) => ({ ...row, symbol: "OTHER" }))),
-        ),
-      ),
+    stubExport(async () =>
+      lseCsvResponse(liveReports.rows.map((row) => ({ ...row, symbol: "OTHER" }))),
     );
     await expect(getLseFinancialReports("AAPL", "income")).rejects.toThrow(/invalid rows/i);
   });
@@ -170,14 +153,14 @@ describe("LSE v3 compatibility", () => {
       delete data.freeCashFlow;
       return { ...row, data: JSON.stringify(data) };
     });
-    vi.stubGlobal("fetch", withLseUsage(vi.fn(async () => lseCsvResponse(rows))));
+    stubExport(async () => lseCsvResponse(rows));
     const statements = await getLseFinancials("AAPL");
     expect(statements[0]?.freeCashFlow).toBe(98_767_000_000);
   });
 
   it("reads all annual statement types in one export and coalesces concurrent requests", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => lseCsvResponse(liveReports.rows));
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     const [a, b] = await Promise.all([getLseFinancials("AAPL"), getLseFinancials("AAPL")]);
     expect(a).toEqual(b);
     expect(a).toHaveLength(4);
@@ -195,13 +178,8 @@ describe("LSE v3 compatibility", () => {
   it.each(["account-required", "plan-required", "history-limit"])(
     "preserves %s as an access error rather than asking for a replacement key",
     async (code) => {
-      vi.stubGlobal(
-        "fetch",
-        withLseUsage(
-          vi.fn<typeof globalThis.fetch>(async () =>
-            Response.json({ code, message: "Access needs account or plan" }, { status: 403 }),
-          ),
-        ),
+      stubExport(async () =>
+        Response.json({ code, message: "Access needs account or plan" }, { status: 403 }),
       );
       const error = await getLseCandles("AAPL", "1d", opts).catch((e) => e);
       expect(error).not.toBeInstanceOf(ProviderCredentialError);
@@ -212,34 +190,17 @@ describe("LSE v3 compatibility", () => {
   it.each([202, 200])(
     "refuses a JSON job/preview instead of treating HTTP %i as a complete export",
     async (status) => {
-      vi.stubGlobal(
-        "fetch",
-        withLseUsage(
-          vi.fn<typeof globalThis.fetch>(async () =>
-            Response.json({ rows: bars, download_url: "https://evil.test/key" }, { status }),
-          ),
-        ),
+      stubExport(async () =>
+        Response.json({ rows: bars, download_url: "https://evil.test/key" }, { status }),
       );
       await expect(getLseCandles("AAPL", "1d", opts)).rejects.toThrow(/export|CSV/i);
     },
   );
   it("refuses unadjusted prices and corrupt download checksums", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn<typeof globalThis.fetch>(async () =>
-          lseCsvResponse(bars, { "x-lse3-adjusted": "0" }),
-        ),
-      ),
-    );
+    stubExport(async () => lseCsvResponse(bars, { "x-lse3-adjusted": "0" }));
     await expect(getLseCandles("AAPL", "1d", opts)).rejects.toThrow(/adjust/i);
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn<typeof globalThis.fetch>(async () =>
-          lseCsvResponse(bars, { "x-lse3-adjusted": "1", "x-checksum-sha256": "0".repeat(64) }),
-        ),
-      ),
+    stubExport(async () =>
+      lseCsvResponse(bars, { "x-lse3-adjusted": "1", "x-checksum-sha256": "0".repeat(64) }),
     );
     await expect(getLseCandles("AAPL", "1d", opts)).rejects.toThrow(/checksum/i);
   });
@@ -250,7 +211,7 @@ describe("LSE v3 compatibility", () => {
         { status: 429, headers: { "retry-after": "57" } },
       ),
     );
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     await expect(getLseCandles("AAPL", "1d", opts)).rejects.toThrow(/wait a minute/);
     expect(fetch).toHaveBeenCalledOnce();
   });
@@ -263,7 +224,7 @@ describe("LSE v3 compatibility", () => {
         { status: 429, headers: { "retry-after": "5" } },
       ),
     );
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     const pending = runWithAbortSignal(controller.signal, () =>
       getLseCandles("AAPL", "1d", opts),
     ).catch((error) => error);
@@ -282,16 +243,11 @@ describe("LSE v3 compatibility", () => {
         throw new Error("stream cancellation failed");
       },
     });
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn(
-          async () =>
-            new Response(stream, {
-              headers: { "content-type": "text/csv", "x-lse3-adjusted": "1" },
-            }),
-        ),
-      ),
+    stubExport(
+      async () =>
+        new Response(stream, {
+          headers: { "content-type": "text/csv", "x-lse3-adjusted": "1" },
+        }),
     );
     const pending = runWithAbortSignal(controller.signal, () =>
       getLseCandles("AAPL", "1d", opts),
@@ -314,7 +270,7 @@ describe("LSE v3 compatibility", () => {
           { status: 429, headers: { "retry-after": "5" } },
         ),
       );
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     await getLseCandles("AAPL", "1d", opts);
     await vi.advanceTimersByTimeAsync(TTL.CANDLES + 1);
     const pending = runWithAbortSignal(controller.signal, () =>
@@ -327,16 +283,11 @@ describe("LSE v3 compatibility", () => {
   });
 
   it("accepts charged input-row counts that differ from returned candle records", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(
-        vi.fn(async () =>
-          lseCsvResponse(meteredCandles.rows, {
-            "x-lse3-adjusted": "1",
-            "x-export-rows": meteredCandles.headers["x-export-rows"],
-          }),
-        ),
-      ),
+    stubExport(async () =>
+      lseCsvResponse(meteredCandles.rows, {
+        "x-lse3-adjusted": "1",
+        "x-export-rows": meteredCandles.headers["x-export-rows"],
+      }),
     );
     const rows = await getLseCandles("AAPL", "1d", {
       start: "2026-11-03",
@@ -386,7 +337,7 @@ describe("LSE v3 compatibility", () => {
         );
       return lseCsvResponse(bars, { "x-lse3-adjusted": "1" });
     });
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     const first = runWithAbortSignal(firstController.signal, () =>
       getLseCandles("AAPL", "1d", opts),
     ).catch((error) => error);
@@ -414,7 +365,7 @@ describe("LSE v3 compatibility", () => {
       await ready;
       return lseCsvResponse(bars, { "x-lse3-adjusted": "1" });
     });
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     const first = runWithAbortSignal(firstController.signal, () =>
       getLseCandles("AAPL", "1d", opts),
     );
@@ -444,10 +395,7 @@ describe("LSE v3 compatibility", () => {
   });
 
   it("honors a stop even when a fresh candle cache is available", async () => {
-    vi.stubGlobal(
-      "fetch",
-      withLseUsage(vi.fn(async () => lseCsvResponse(bars, { "x-lse3-adjusted": "1" }))),
-    );
+    stubExport(async () => lseCsvResponse(bars, { "x-lse3-adjusted": "1" }));
     await getLseCandles("AAPL", "1d", opts);
     const controller = new AbortController();
     const reason = new Error("user stopped");
@@ -466,7 +414,7 @@ describe("LSE v3 compatibility", () => {
       await ready;
       return lseCsvResponse(bars, { "x-lse3-adjusted": "1" });
     });
-    vi.stubGlobal("fetch", withLseUsage(fetch));
+    stubExport(fetch);
     const a = getLseCandles("AAPL", "1d", opts);
     const b = getLseCandles("MSFT", "1d", opts);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
