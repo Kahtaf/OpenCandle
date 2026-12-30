@@ -15,7 +15,7 @@ The memory system SHALL organize stored data into four categories: `investor_pro
 - **THEN** the run summary is stored in the `workflow_history` category
 
 ### Requirement: Memory retrieval is selective based on workflow context
-The `MemoryManager` SHALL retrieve only memory categories relevant to the current workflow and query context, not all stored memory.
+The `MemoryManager` SHALL retrieve only memory categories relevant to the current workflow and query context, not all stored memory. The categories come from the route capability manifest, which the resolved turn context also reports.
 
 #### Scenario: Portfolio workflow retrieves investor profile and relevant history
 - **WHEN** memory is retrieved for a `portfolio_builder` workflow

@@ -122,7 +122,7 @@ export const WORKFLOW_CAPABILITY_MANIFEST: Record<
     dispatchable: false,
     requiredSlots: ["symbol"],
     toolBundles: ["core_market", "options", "sentiment", "sec", "clarification"],
-    memoryScopes: ["investor_profile", "workflow_history"],
+    memoryScopes: ["investor_profile"],
     promptPlaybook: "agent_task",
   },
   watchlist_or_tracking: {
@@ -130,7 +130,7 @@ export const WORKFLOW_CAPABILITY_MANIFEST: Record<
     dispatchable: false,
     requiredSlots: [],
     toolBundles: ["core_market", "clarification"],
-    memoryScopes: ["investor_profile", "workflow_history"],
+    memoryScopes: ["investor_profile"],
     promptPlaybook: "agent_task",
   },
   general_finance_qa: {
@@ -138,7 +138,7 @@ export const WORKFLOW_CAPABILITY_MANIFEST: Record<
     dispatchable: false,
     requiredSlots: [],
     toolBundles: ["core_market", "macro", "sentiment", "sec", "clarification"],
-    memoryScopes: ["investor_profile", "workflow_history"],
+    memoryScopes: ["investor_profile"],
     promptPlaybook: "agent_task",
   },
 };
@@ -261,10 +261,19 @@ export function activeToolsForBundles(
   return Array.from(selected).filter((tool) => available.has(tool));
 }
 
-export function memoryScopesForRoute(
-  routeKind: RouterRouteKind,
-  workflow?: Exclude<WorkflowType, "unclassified">,
-): MemoryCategory[] {
-  if (workflow) return WORKFLOW_CAPABILITY_MANIFEST[workflow].memoryScopes;
-  return ROUTE_CAPABILITY_MANIFEST[routeKind].memoryScopes;
+/**
+ * Memory categories loaded for a prompt, keyed by its workflow, else its route
+ * kind. `/analyze` runs outside the router, so it has no manifest entry.
+ */
+export function memoryScopesFor(workflowOrRouteKind: string): MemoryCategory[] {
+  if (isWorkflowName(workflowOrRouteKind)) {
+    return WORKFLOW_CAPABILITY_MANIFEST[workflowOrRouteKind].memoryScopes;
+  }
+  if (isRouteKind(workflowOrRouteKind)) {
+    return ROUTE_CAPABILITY_MANIFEST[workflowOrRouteKind].memoryScopes;
+  }
+  if (workflowOrRouteKind === "comprehensive_analysis") {
+    return ["investor_profile", "workflow_history"];
+  }
+  return ["investor_profile"];
 }

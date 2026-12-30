@@ -20,21 +20,6 @@ export const STALENESS_THRESHOLDS: Record<MemoryCategory, number> = {
   references: 30 * 24 * 60 * 60 * 1000, // 30 days
 };
 
-/** Categories relevant to each workflow type. */
-export const WORKFLOW_RELEVANT_CATEGORIES: Record<string, MemoryCategory[]> = {
-  portfolio_builder: ["investor_profile", "interaction_feedback", "workflow_history"],
-  options_screener: ["investor_profile", "interaction_feedback", "workflow_history"],
-  compare_assets: ["investor_profile", "workflow_history"],
-  comprehensive_analysis: ["investor_profile", "workflow_history"],
-  single_asset_analysis: ["investor_profile"],
-  general_finance_qa: ["investor_profile"],
-  workflow_dispatch: ["investor_profile", "workflow_history"],
-  agent_task: ["investor_profile", "workflow_history"],
-  clarification: ["investor_profile", "workflow_history"],
-  pass_through: [],
-  unclassified: ["investor_profile"],
-};
-
 /** Check whether a memory entry is stale. */
 export function isStale(entry: MemoryEntry, now: Date = new Date()): boolean {
   const threshold = STALENESS_THRESHOLDS[entry.category];
