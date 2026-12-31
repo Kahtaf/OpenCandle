@@ -52,8 +52,9 @@ describe("computeDCF", () => {
   it("computes intrinsic value per share", () => {
     const result = computeDCF(baseParams);
     // Growth equals the discount rate, so each of the five mid-year PVs is
-    // sqrt(1.1) per share, and the discounted terminal value is 1.03 / 0.07.
-    expect(result.intrinsicValue).toBeCloseTo(5 * Math.sqrt(1.1) + 1.03 / 0.07, 8);
+    // sqrt(1.1) per share, and so is the growth left in the terminal value once
+    // it is discounted 4.5 years.
+    expect(result.intrinsicValue).toBeCloseTo(Math.sqrt(1.1) * (5 + 1.03 / 0.07), 8);
   });
 
   it("projected cash flows grow at the specified rate", () => {
@@ -73,11 +74,16 @@ describe("computeDCF", () => {
     }
   });
 
-  it("enterprise value equals sum of mid-year PVs plus discounted terminal value", () => {
-    const result = computeDCF(baseParams);
-    const sumPVs = result.projectedCashFlows.reduce((s, cf) => s + cf.presentValue, 0);
-    const discountedTV = result.terminalValue / (1 + baseParams.discountRate) ** baseParams.years;
-    expect(result.enterpriseValue).toBeCloseTo(sumPVs + discountedTV, 0);
+  it.each([1, 5, 10])("equals a year-by-year sum far past the %i-year forecast", (years) => {
+    const { freeCashFlow, growthRate, discountRate, terminalGrowth } = baseParams;
+    let fcf = freeCashFlow;
+    let summed = 0;
+    for (let year = 1; year <= 3000; year++) {
+      fcf *= 1 + (year <= years ? growthRate : terminalGrowth);
+      summed += fcf / (1 + discountRate) ** (year - 0.5);
+    }
+    const result = computeDCF({ ...baseParams, years });
+    expect(result.enterpriseValue / summed).toBeCloseTo(1, 10);
   });
 
   it("subtracts net debt from enterprise value", () => {

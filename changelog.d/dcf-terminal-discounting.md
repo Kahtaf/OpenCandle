@@ -1,0 +1,1 @@
+A DCF now discounts its terminal value on the same mid-year timing as the yearly cash flows, which raises enterprise values by about 3 to 4% at the default 10% discount rate, and prints the terminal value's present value.
