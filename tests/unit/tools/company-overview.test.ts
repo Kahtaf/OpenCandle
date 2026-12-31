@@ -185,6 +185,38 @@ describe("get_company_overview sources", () => {
     expect(fresh).not.toContain("cached");
   });
 
+  it("keeps an expired Alpha Vantage copy when Yahoo has only a page without figures", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    useKey();
+    for (const symbol of ["KO", "NVDA.BA"]) {
+      serve({ ...aaplOverview, Symbol: symbol });
+      await companyOverviewTool.execute("t", { symbol });
+    }
+    vi.setSystemTime(Date.now() + 3 * 86_400_000);
+    serve({ Note: "API call frequency is 25 requests per day" });
+
+    yahooSummary.mockResolvedValue({
+      ...summaries.KO,
+      summaryDetail: {},
+      defaultKeyStatistics: {},
+      financialData: {},
+    });
+    const expired = await companyOverviewTool.execute("t", { symbol: "KO" });
+    expect(text(expired)).toContain("⚠ Using cached fundamentals from");
+    expect(expired.details).toMatchObject({ dataSource: "Alpha Vantage", eps: 7.49 });
+
+    // A receipt's withheld figures are not a missing page: its margin and growth stand.
+    yahooSummary.mockResolvedValue(summaries["NVDA.BA"]);
+    const receipt = await companyOverviewTool.execute("t", { symbol: "NVDA.BA" });
+    expect(receipt.details).toMatchObject({ dataSource: "Yahoo Finance", eps: null });
+
+    // With no margin or growth either, nothing is left and the expired copy wins.
+    yahooSummary.mockResolvedValue({ ...summaries["NVDA.BA"], financialData: {} });
+    vi.setSystemTime(Date.now() + 2 * 86_400_000);
+    const bare = await companyOverviewTool.execute("t", { symbol: "NVDA.BA" });
+    expect(bare.details).toMatchObject({ dataSource: "Alpha Vantage", eps: 7.49 });
+  });
+
   it("says which figures of a receipt are withheld, why, and where to look", async () => {
     const result = await companyOverviewTool.execute("t", { symbol: "NVDA.BA" });
 

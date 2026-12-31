@@ -7,6 +7,8 @@ import {
   alphaVantageFailure,
   alphaVantageOverview,
   bothFailed,
+  hasFundamentals,
+  isCompany,
   isFund,
   type OverviewSource,
   staleWarning,
@@ -146,7 +148,11 @@ function collect(source: OverviewSource): SourcedCompanies {
 function add(into: SourcedCompanies, symbol: string, result: ProviderResult<CompanyOverview>) {
   if (result.status === "unavailable") {
     into.reasons.set(symbol, result.reason);
-  } else if (METRIC_DEFS.every((def) => def.extract(result.data) === null)) {
+  } else if (
+    isCompany(result.data)
+      ? !hasFundamentals(result.data)
+      : METRIC_DEFS.every((def) => def.extract(result.data) === null)
+  ) {
     into.reasons.set(symbol, "no company figures reported");
   } else {
     into.companies.push(result.data);

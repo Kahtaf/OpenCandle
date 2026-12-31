@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cache } from "../../../src/infra/cache.js";
 import { ProviderCredentialError } from "../../../src/providers/provider-credential-error.js";
 import { ProviderTracker } from "../../../src/runtime/provider-tracker.js";
 import { runWithProviderTracker } from "../../../src/runtime/run-context.js";
@@ -110,6 +111,21 @@ describe("compare_companies sources", () => {
 
     expect(text).toContain("Source: Yahoo Finance");
     expect(text).toContain("rejected the configured API key");
+  });
+
+  it("keeps expired Alpha Vantage figures when Yahoo's pages have none", async () => {
+    mockGetOverview.mockImplementation(async (symbol: string) => {
+      cache.set(`expired:${symbol}`, company(symbol), -1);
+      return cache.getStale<CompanyOverview>(`expired:${symbol}`, 60_000)?.value;
+    });
+    // Only market data such as beta is left on the page.
+    const bare = { pe: null, forwardPe: null, eps: null, profitMargin: null, revenueGrowth: null };
+    mockGetYahooCompanyOverview.mockImplementation(async (symbol: string) => company(symbol, bare));
+    const { text, row } = await compare(["AAPL", "MSFT"]);
+
+    expect(text).toContain("Source: Alpha Vantage");
+    expect(text).toContain("⚠ Using cached fundamentals from");
+    expect(row("P/E")).toContain("P/E 20.00 20.00");
   });
 
   it("stays on Alpha Vantage when Yahoo covers no more companies", async () => {
