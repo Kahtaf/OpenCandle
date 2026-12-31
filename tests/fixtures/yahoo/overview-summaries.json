@@ -146,7 +146,8 @@
       "quoteType": "EQUITY",
       "exchangeName": "NYSE",
       "currency": "USD",
-      "marketCap": 1753805750272
+      "marketCap": 1753805750272,
+      "exchange": "NYQ"
     },
     "assetProfile": {
       "sector": "Technology",
@@ -203,7 +204,8 @@
       "quoteType": "EQUITY",
       "exchangeName": "Tel Aviv",
       "currency": "ILA",
-      "marketCap": 154137804800
+      "marketCap": 154137804800,
+      "exchange": "TLV"
     },
     "assetProfile": {
       "sector": "Healthcare",
@@ -238,7 +240,8 @@
       "quoteType": "EQUITY",
       "exchangeName": "Johannesburg",
       "currency": "ZAc",
-      "marketCap": 1992970469376
+      "marketCap": 1992970469376,
+      "exchange": "JNB"
     },
     "assetProfile": {
       "sector": "Consumer Cyclical",
@@ -273,7 +276,8 @@
       "quoteType": "EQUITY",
       "exchangeName": "Johannesburg",
       "currency": "ZAc",
-      "marketCap": 515286138880
+      "marketCap": 515286138880,
+      "exchange": "JNB"
     },
     "assetProfile": {
       "sector": "Consumer Cyclical",
@@ -329,5 +333,719 @@
     "summaryDetail": {},
     "defaultKeyStatistics": {},
     "financialData": {}
+  },
+  "NVDA.BA": {
+    "price": {
+      "symbol": "NVDA.BA",
+      "longName": "NVIDIA Corporation",
+      "shortName": "NVIDIA CORP CEDEAR EACH 24 REP ",
+      "quoteType": "EQUITY",
+      "exchange": "BUE",
+      "exchangeName": "Buenos Aires",
+      "currency": "ARS",
+      "marketCap": 239160002609152
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Semiconductors",
+      "country": "United States",
+      "longBusinessSummary": "NVIDIA Corporation operates as a data center scale AI infrastructure company in the United"
+    },
+    "summaryDetail": {
+      "trailingPE": 0.7390098,
+      "dividendYield": 0.0049,
+      "beta": 2.318,
+      "fiftyTwoWeekHigh": 16320,
+      "fiftyTwoWeekLow": 8650,
+      "averageVolume": 1809914
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 13484.26,
+      "beta": 2.318
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.62535,
+      "revenueGrowth": 1.032
+    }
+  },
+  "GGAL.BA": {
+    "price": {
+      "symbol": "GGAL.BA",
+      "longName": "Grupo Financiero Galicia S.A.",
+      "shortName": "GRUPO FINANCIERO GALICIA SA",
+      "quoteType": "EQUITY",
+      "exchange": "BUE",
+      "exchangeName": "Buenos Aires",
+      "currency": "ARS",
+      "marketCap": 8810301227008
+    },
+    "assetProfile": {
+      "sector": "Financial Services",
+      "industry": "Banks - Regional",
+      "country": "Argentina",
+      "longBusinessSummary": "Grupo Financiero Galicia S.A., a financial service holding company, provides various finan"
+    },
+    "summaryDetail": {
+      "trailingPE": 19.93603,
+      "forwardPE": 5.7985606,
+      "dividendYield": 0.043899998,
+      "beta": 0.339,
+      "fiftyTwoWeekHigh": 8725,
+      "fiftyTwoWeekLow": 4347.5,
+      "averageVolume": 3150246
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 275.13,
+      "forwardEps": 945.92444,
+      "beta": 0.339
+    },
+    "financialData": {
+      "financialCurrency": "ARS",
+      "profitMargins": 0.07256,
+      "revenueGrowth": 0.019
+    }
+  },
+  "PAMP.BA": {
+    "price": {
+      "symbol": "PAMP.BA",
+      "longName": "Pampa Energía S.A.",
+      "shortName": "PAMPA ENERGIA S.A.",
+      "quoteType": "EQUITY",
+      "exchange": "BUE",
+      "exchangeName": "Buenos Aires",
+      "currency": "ARS",
+      "marketCap": 6666968891392
+    },
+    "assetProfile": {
+      "sector": "Industrials",
+      "industry": "Conglomerates",
+      "country": "Argentina",
+      "longBusinessSummary": "Pampa Energía S.A. operates as an integrated power company in Argentina. The company opera"
+    },
+    "summaryDetail": {
+      "trailingPE": 6.9314795,
+      "forwardPE": 6.065298,
+      "dividendYield": 0,
+      "beta": -0.182,
+      "fiftyTwoWeekHigh": 5700,
+      "fiftyTwoWeekLow": 4070,
+      "averageVolume": 1097370
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 717.74,
+      "forwardEps": 820.24,
+      "beta": -0.182
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.25841,
+      "revenueGrowth": 0.337
+    }
+  },
+  "NVDA.NE": {
+    "price": {
+      "symbol": "NVDA.NE",
+      "longName": "NVIDIA Corporation",
+      "shortName": "NVIDIA CDR (CAD HEDGED)",
+      "quoteType": "EQUITY",
+      "exchange": "NEO",
+      "exchangeName": "Cboe CA",
+      "currency": "CAD",
+      "marketCap": 4468658143232
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Semiconductors",
+      "country": "United States",
+      "longBusinessSummary": "NVIDIA Corporation provides graphics and compute and networking solutions in the United St"
+    },
+    "summaryDetail": {
+      "trailingPE": 47.22222,
+      "dividendYield": 0.00029999999,
+      "beta": 1.657,
+      "fiftyTwoWeekHigh": 35.75,
+      "fiftyTwoWeekLow": 17.875,
+      "averageVolume": 1130236
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 0.63,
+      "beta": 1.657
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.55041003,
+      "revenueGrowth": 1.224
+    }
+  },
+  "NVDA.TO": {
+    "price": {
+      "symbol": "NVDA.TO",
+      "longName": "NVIDIA Corporation",
+      "shortName": "NVIDIA CDR (CAD HEDGED)",
+      "quoteType": "EQUITY",
+      "exchange": "TOR",
+      "exchangeName": "Toronto",
+      "currency": "CAD",
+      "marketCap": 4125804462080
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Semiconductors",
+      "country": "United States",
+      "longBusinessSummary": "NVIDIA Corporation operates as a data center scale AI infrastructure company in the United"
+    },
+    "summaryDetail": {
+      "trailingPE": 14.800995,
+      "dividendYield": 0.0057,
+      "beta": 2.318,
+      "fiftyTwoWeekHigh": 54.17,
+      "fiftyTwoWeekLow": 26.21,
+      "averageVolume": 3744408
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 2.01,
+      "beta": 2.318
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.62535,
+      "revenueGrowth": 1.032
+    }
+  },
+  "SHOP.TO": {
+    "price": {
+      "symbol": "SHOP.TO",
+      "longName": "Shopify Inc.",
+      "shortName": "SHOPIFY INC",
+      "quoteType": "EQUITY",
+      "exchange": "TOR",
+      "exchangeName": "Toronto",
+      "currency": "CAD",
+      "marketCap": 318465638400
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Software - Application",
+      "country": "Canada",
+      "longBusinessSummary": "Shopify Inc., a commerce technology company, provides tools to start, scale, market, and r"
+    },
+    "summaryDetail": {
+      "trailingPE": 109.53097,
+      "forwardPE": 71.588875,
+      "dividendYield": 0,
+      "beta": 2.678,
+      "fiftyTwoWeekHigh": 264.2,
+      "fiftyTwoWeekLow": 129.01,
+      "averageVolume": 1836312
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 2.26,
+      "forwardEps": 3.4577997,
+      "beta": 2.678
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.15007,
+      "revenueGrowth": 0.316
+    }
+  },
+  "NVDC34.SA": {
+    "price": {
+      "symbol": "NVDC34.SA",
+      "longName": "NVIDIA Corporation",
+      "shortName": "NVIDIA CORP DRN",
+      "quoteType": "EQUITY",
+      "exchange": "SAO",
+      "exchangeName": "São Paulo",
+      "currency": "BRL",
+      "marketCap": 18731520491520
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Semiconductors",
+      "country": "United States",
+      "longBusinessSummary": "NVIDIA Corporation operates as a data center scale AI infrastructure company in the United"
+    },
+    "summaryDetail": {
+      "trailingPE": 16.09901,
+      "dividendYield": 0.0052,
+      "beta": 2.318,
+      "fiftyTwoWeekHigh": 25.88,
+      "fiftyTwoWeekLow": 14.23,
+      "averageVolume": 15394808
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 1.01,
+      "beta": 2.318
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.62535,
+      "revenueGrowth": 1.032
+    }
+  },
+  "EMBJ3.SA": {
+    "price": {
+      "symbol": "EMBJ3.SA",
+      "longName": "Embraer S.A.",
+      "shortName": "EMBRAER     ON  EJ  NM",
+      "quoteType": "EQUITY",
+      "exchange": "SAO",
+      "exchangeName": "São Paulo",
+      "currency": "BRL",
+      "marketCap": 81846575104
+    },
+    "assetProfile": {
+      "sector": "Industrials",
+      "industry": "Aerospace & Defense",
+      "country": "Brazil",
+      "longBusinessSummary": "Embraer S.A., together with its subsidiaries, engages in the design, development, manufact"
+    },
+    "summaryDetail": {
+      "trailingPE": 39.512028,
+      "forwardPE": 4.7009478,
+      "dividendYield": 0.0052,
+      "beta": 0.611,
+      "fiftyTwoWeekHigh": 116.78,
+      "fiftyTwoWeekLow": 68.08,
+      "averageVolume": 6632565
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 2.91,
+      "forwardEps": 24.458899,
+      "beta": 0.611
+    },
+    "financialData": {
+      "financialCurrency": "BRL",
+      "profitMargins": 0.045739997,
+      "revenueGrowth": 0.11
+    }
+  },
+  "AAPL01.BK": {
+    "price": {
+      "symbol": "AAPL01.BK",
+      "longName": "Apple Inc.",
+      "shortName": "AAPL01_DR AAPL#BLS",
+      "quoteType": "EQUITY",
+      "exchange": "SET",
+      "exchangeName": "Thailand",
+      "currency": "THB",
+      "marketCap": 498453839872
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Consumer Electronics",
+      "country": "United States",
+      "longBusinessSummary": "Apple Inc. designs, manufactures, and markets smartphones, personal computers, tablets, we"
+    },
+    "summaryDetail": {
+      "trailingPE": 0.11781273,
+      "dividendYield": 0.0008,
+      "beta": 1.071,
+      "fiftyTwoWeekHigh": 36,
+      "fiftyTwoWeekLow": 22.5,
+      "averageVolume": 18621
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 291.14,
+      "beta": 1.071
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.27604,
+      "revenueGrowth": 0.117
+    }
+  },
+  "PTTEP.BK": {
+    "price": {
+      "symbol": "PTTEP.BK",
+      "longName": "PTT Exploration and Production Public Company Limited",
+      "shortName": "PTTEP_PTT EXPLORATION AND",
+      "quoteType": "EQUITY",
+      "exchange": "SET",
+      "exchangeName": "Thailand",
+      "currency": "THB",
+      "marketCap": 575647842304
+    },
+    "assetProfile": {
+      "sector": "Energy",
+      "industry": "Oil & Gas E&P",
+      "country": "Thailand",
+      "longBusinessSummary": "PTT Exploration and Production Public Company Limited, together with its subsidiaries, eng"
+    },
+    "summaryDetail": {
+      "trailingPE": 8.077994,
+      "forwardPE": 7.8367915,
+      "dividendYield": 0.0631,
+      "beta": -0.132,
+      "fiftyTwoWeekHigh": 167,
+      "fiftyTwoWeekLow": 107.5,
+      "averageVolume": 12783396
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 17.95,
+      "forwardEps": 18.50247,
+      "beta": -0.132
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.21454,
+      "revenueGrowth": 0.265
+    }
+  },
+  "HBBD.SI": {
+    "price": {
+      "symbol": "HBBD.SI",
+      "longName": "Alibaba Group Holding Limited",
+      "shortName": "h Alibaba HK SDR 5to1",
+      "quoteType": "EQUITY",
+      "exchange": "SES",
+      "exchangeName": "SES",
+      "currency": "SGD",
+      "marketCap": 53574475776
+    },
+    "assetProfile": {
+      "sector": "Consumer Cyclical",
+      "industry": "Internet Retail",
+      "country": "China",
+      "longBusinessSummary": "Alibaba Group Holding Limited, through its subsidiaries, provides technology infrastructur"
+    },
+    "summaryDetail": {
+      "trailingPE": 2.4907408,
+      "dividendYield": 0.0123000005,
+      "beta": 0.431,
+      "fiftyTwoWeekHigh": 5.67,
+      "fiftyTwoWeekLow": 2.62,
+      "averageVolume": 175614
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 1.08,
+      "beta": 0.431
+    },
+    "financialData": {
+      "financialCurrency": "CNY",
+      "profitMargins": 0.109589994,
+      "revenueGrowth": 0.096
+    }
+  },
+  "NVDA.SN": {
+    "price": {
+      "symbol": "NVDA.SN",
+      "longName": "NVIDIA Corporation",
+      "shortName": "NVIDIA CORP.",
+      "quoteType": "EQUITY",
+      "exchange": "SGO",
+      "exchangeName": "Santiago",
+      "currency": "USD",
+      "marketCap": 3404400164864
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Semiconductors",
+      "country": "United States",
+      "longBusinessSummary": "NVIDIA Corporation operates as a data center scale AI infrastructure company in the United"
+    },
+    "summaryDetail": {
+      "trailingPE": 0.016610228,
+      "dividendYield": 0.0070999996,
+      "beta": 2.318,
+      "fiftyTwoWeekHigh": 233470,
+      "fiftyTwoWeekLow": 143,
+      "averageVolume": 14
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 8539.92,
+      "beta": 2.318
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.62535,
+      "revenueGrowth": 1.032
+    }
+  },
+  "SMSN.IL": {
+    "price": {
+      "symbol": "SMSN.IL",
+      "longName": "Samsung Electronics Co., Ltd.",
+      "shortName": "SAMSUNG ELECTRONICS CO LTD (ATT",
+      "quoteType": "EQUITY",
+      "exchange": "IOB",
+      "exchangeName": "IOB",
+      "currency": "USD"
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Consumer Electronics",
+      "country": "South Korea",
+      "longBusinessSummary": "Samsung Electronics Co., Ltd. engages in the consumer electronics, information technology "
+    },
+    "summaryDetail": {
+      "trailingPE": 33.699707,
+      "forwardPE": 51.8176,
+      "dividendYield": 0.021300001,
+      "beta": 0.882781,
+      "fiftyTwoWeekHigh": 6055,
+      "fiftyTwoWeekLow": 2200,
+      "averageVolume": 20033
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 96.44,
+      "forwardEps": 62.72,
+      "beta": 0.882781
+    },
+    "financialData": {
+      "financialCurrency": "KRW",
+      "profitMargins": 0.13135,
+      "revenueGrowth": -0.223
+    }
+  },
+  "NTDOY": {
+    "price": {
+      "symbol": "NTDOY",
+      "longName": "Nintendo Co., Ltd.",
+      "shortName": "Nintendo Co., Ltd.",
+      "quoteType": "EQUITY",
+      "exchange": "PNK",
+      "exchangeName": "OTC Markets OTCPK",
+      "currency": "USD",
+      "marketCap": 67699400704
+    },
+    "assetProfile": {
+      "sector": "Communication Services",
+      "industry": "Electronic Gaming & Multimedia",
+      "country": "Japan",
+      "longBusinessSummary": "Nintendo Co., Ltd., together with its subsidiaries, develops, manufactures, and sells home"
+    },
+    "summaryDetail": {
+      "trailingPE": 24.065575,
+      "forwardPE": 6.8598127,
+      "dividendYield": 0.026500002,
+      "beta": 0.192,
+      "fiftyTwoWeekHigh": 17.2,
+      "fiftyTwoWeekLow": 10.18,
+      "averageVolume": 1570495
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 0.61,
+      "forwardEps": 2.14,
+      "beta": 0.192
+    },
+    "financialData": {
+      "financialCurrency": "JPY",
+      "profitMargins": 0.20465,
+      "revenueGrowth": -0.15
+    }
+  },
+  "KSPI": {
+    "price": {
+      "symbol": "KSPI",
+      "longName": "Joint Stock Company Kaspi.kz",
+      "shortName": "Joint Stock Company Kaspi.kz - ",
+      "quoteType": "EQUITY",
+      "exchange": "NMS",
+      "exchangeName": "NasdaqGS",
+      "currency": "USD",
+      "marketCap": 16644487168
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Software - Infrastructure",
+      "country": "Kazakhstan",
+      "longBusinessSummary": "Joint Stock Company Kaspi.kz, together with its subsidiaries, provides payments, marketpla"
+    },
+    "summaryDetail": {
+      "trailingPE": 7.7857776,
+      "forwardPE": 0.012874369,
+      "dividendYield": 0.08979999,
+      "beta": 0.233,
+      "fiftyTwoWeekHigh": 109.94,
+      "fiftyTwoWeekLow": 68.59,
+      "averageVolume": 433231
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 11.25,
+      "forwardEps": 6803.44,
+      "beta": 0.233
+    },
+    "financialData": {
+      "financialCurrency": "KZT",
+      "profitMargins": 0.24327,
+      "revenueGrowth": -0.031
+    }
+  },
+  "NNND.F": {
+    "price": {
+      "symbol": "NNND.F",
+      "longName": "Tencent Holdings Limited",
+      "shortName": "Tencent Holdings Ltd.         R",
+      "quoteType": "EQUITY",
+      "exchange": "FRA",
+      "exchangeName": "Frankfurt",
+      "currency": "EUR",
+      "marketCap": 0
+    },
+    "assetProfile": {
+      "sector": "",
+      "industry": "",
+      "country": "China",
+      "longBusinessSummary": "Tencent Holdings Limited, an investment holding company, provides value-added services, ma"
+    },
+    "summaryDetail": {
+      "trailingPE": 16.961538,
+      "beta": 0.759,
+      "fiftyTwoWeekHigh": 70.07,
+      "fiftyTwoWeekLow": 38,
+      "averageVolume": 4873
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 2.47,
+      "beta": 0.759
+    },
+    "financialData": {
+      "financialCurrency": "CNY",
+      "profitMargins": 0.29389998,
+      "revenueGrowth": 0.075
+    }
+  },
+  "SHEL": {
+    "price": {
+      "symbol": "SHEL",
+      "longName": "Shell plc",
+      "shortName": "Shell PLC",
+      "quoteType": "EQUITY",
+      "exchange": "NYQ",
+      "exchangeName": "NYSE",
+      "currency": "USD",
+      "marketCap": 276464959488
+    },
+    "assetProfile": {
+      "sector": "Energy",
+      "industry": "Oil & Gas Integrated",
+      "country": "United Kingdom",
+      "longBusinessSummary": "Shell plc operates as an energy and petrochemical company in Europe, Asia, Oceania, Africa"
+    },
+    "summaryDetail": {
+      "trailingPE": 8.58507,
+      "forwardPE": 8.819592,
+      "dividendYield": 0.031600002,
+      "beta": -0.209,
+      "fiftyTwoWeekHigh": 109.37,
+      "fiftyTwoWeekLow": 68.625,
+      "averageVolume": 5020855
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 11.52,
+      "forwardEps": 11.21367,
+      "beta": -0.209
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.1018,
+      "revenueGrowth": 0.362
+    }
+  },
+  "KOD.BA": {
+    "price": {
+      "symbol": "KOD.BA",
+      "longName": "The Coca-Cola Company",
+      "shortName": "COCA-COLA CO CEDEAR 5 RE 1 COM ",
+      "quoteType": "EQUITY",
+      "exchange": "BUE",
+      "exchangeName": "Buenos Aires",
+      "currency": "USD"
+    },
+    "assetProfile": {
+      "sector": "",
+      "industry": "",
+      "country": "United States",
+      "longBusinessSummary": "The Coca-Cola Company, a beverage company, manufactures and sells various nonalcoholic beverages in the United States an"
+    },
+    "summaryDetail": {
+      "trailingPE": 0.4075251,
+      "beta": 0.262,
+      "fiftyTwoWeekHigh": 21.3,
+      "fiftyTwoWeekLow": 13.75,
+      "averageVolume": 11413
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 48.954044,
+      "beta": 0.262
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.28654,
+      "revenueGrowth": 0.074
+    }
+  },
+  "GGALD.BA": {
+    "price": {
+      "symbol": "GGALD.BA",
+      "longName": "Grupo Financiero Galicia S.A.",
+      "shortName": "GRUPO FINANCIERO GALICIA SA",
+      "quoteType": "EQUITY",
+      "exchange": "BUE",
+      "exchangeName": "Buenos Aires",
+      "currency": "USD"
+    },
+    "assetProfile": {
+      "sector": "",
+      "industry": "",
+      "country": "Argentina",
+      "longBusinessSummary": "Grupo Financiero Galicia S.A., a financial service holding company, provides various financial products and services to "
+    },
+    "summaryDetail": {
+      "trailingPE": 0.1411615,
+      "beta": 0.339,
+      "fiftyTwoWeekHigh": 5.97,
+      "fiftyTwoWeekLow": 2.61,
+      "averageVolume": 120435
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 23.59,
+      "beta": 0.339
+    },
+    "financialData": {
+      "financialCurrency": "ARS",
+      "profitMargins": 0.07256,
+      "revenueGrowth": 0.019
+    }
+  },
+  "900948.SS": {
+    "price": {
+      "symbol": "900948.SS",
+      "longName": "Inner Mongolia Yitai Coal Co.,Ltd.",
+      "shortName": "INNER MONGOLIA YITAI COAL",
+      "quoteType": "EQUITY",
+      "exchange": "SHH",
+      "exchangeName": "Shanghai",
+      "currency": "USD",
+      "marketCap": 8890328064
+    },
+    "assetProfile": {
+      "sector": "Energy",
+      "industry": "Thermal Coal",
+      "country": "China",
+      "longBusinessSummary": "Inner Mongolia Yitai Coal Co.,Ltd., together with its subsidiaries, engages in the production, transportation, and sale "
+    },
+    "summaryDetail": {
+      "trailingPE": 7.9868426,
+      "forwardPE": 2.1223779,
+      "dividendYield": 0.1991,
+      "beta": 0.52,
+      "fiftyTwoWeekHigh": 3.868,
+      "fiftyTwoWeekLow": 1.838,
+      "averageVolume": 4073007
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 0.38,
+      "forwardEps": 1.43,
+      "beta": 0.52
+    },
+    "financialData": {
+      "financialCurrency": "CNY",
+      "profitMargins": 0.15867,
+      "revenueGrowth": 0.37
+    }
   }
 }

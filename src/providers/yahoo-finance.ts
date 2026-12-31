@@ -23,6 +23,7 @@ import type {
 } from "../types/options.js";
 import type { FundHoldings } from "../types/portfolio.js";
 import { InvalidSymbolError, SymbolDataError, shareClassHint } from "./errors.js";
+import { type ListingFigure, withheldFigures, withheldNote } from "./yahoo-listing-figures.js";
 
 const BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart";
 const QUOTE_SUMMARY_URL = "https://query1.finance.yahoo.com/v10/finance/quoteSummary";
@@ -75,16 +76,19 @@ interface YahooQuoteSummaryResult {
     shortName?: string;
     longName?: string;
     exchangeName?: string;
+    exchange?: string;
     quoteType?: string;
     marketCap?: YahooNumber;
     currency?: string;
   };
   assetProfile?: {
+    country?: string;
     longBusinessSummary?: string;
     sector?: string;
     industry?: string;
   };
   summaryProfile?: {
+    country?: string;
     longBusinessSummary?: string;
     sector?: string;
     industry?: string;
@@ -130,6 +134,9 @@ interface YahooQuoteSummaryResult {
 }
 
 interface YahooFinance2Quote {
+  shortName?: string;
+  exchange?: string;
+  currency?: string;
   financialCurrency?: string;
   marketCap?: number;
   marketState?: string;
@@ -170,12 +177,35 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       const quoted = yahooNullableNumber(value);
       return quoted === null ? null : quoted * scale;
     };
-    const marketCap = yahooNullableNumber(result.price.marketCap);
+    // Yahoo writes a market cap it could not work out as 0.
+    const marketCap = yahooNullableNumber(result.price.marketCap) || null;
     // Yahoo answers an unknown symbol, such as BRK.B, with an empty company.
     if (currency === null && marketCap === null) {
       throw new InvalidSymbolError(normalizedSymbol, "yahoo");
     }
-    const reportingCurrency = parseReportingCurrency(result.financialData?.financialCurrency);
+    const isFund = ["ETF", "MUTUALFUND"].includes(result.price.quoteType ?? "");
+    const figures: Record<ListingFigure, number | null> = {
+      // A fund has net assets, not the market value of a company.
+      marketCap: isFund ? null : marketCap,
+      pe: yahooNullableNumber(result.summaryDetail?.trailingPE),
+      forwardPe: yahooNullableNumber(result.summaryDetail?.forwardPE),
+      eps: yahooNullableNumber(result.defaultKeyStatistics?.trailingEps),
+      dividendYield:
+        yahooNullableNumber(result.summaryDetail?.dividendYield) ??
+        yahooNullableNumber(result.summaryDetail?.yield),
+    };
+    const withheld = withheldFigures({
+      exchange: result.price.exchange,
+      currency: result.price.currency,
+      reportingCurrency: parseReportingCurrency(result.financialData?.financialCurrency),
+      shortName: result.price.shortName,
+      country: profile?.country,
+      isFund,
+      pe: figures.pe,
+      forwardPe: figures.forwardPe,
+    });
+    const reported = [...(withheld?.figures ?? [])].filter((figure) => figures[figure] !== null);
+    for (const figure of reported) figures[figure] = null;
     const overview: CompanyOverview = {
       symbol: result.price.symbol.toUpperCase(),
       name: result.price.longName ?? result.price.shortName ?? result.price.symbol,
@@ -183,15 +213,7 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       exchange: result.price.exchangeName ?? "",
       sector: profile?.sector ?? "",
       industry: profile?.industry ?? "",
-      marketCap,
-      pe: yahooNullableNumber(result.summaryDetail?.trailingPE),
-      forwardPe: mixesForwardPeCurrencies(unit, reportingCurrency)
-        ? null
-        : yahooNullableNumber(result.summaryDetail?.forwardPE),
-      eps: yahooNullableNumber(result.defaultKeyStatistics?.trailingEps),
-      dividendYield:
-        yahooNullableNumber(result.summaryDetail?.dividendYield) ??
-        yahooNullableNumber(result.summaryDetail?.yield),
+      ...figures,
       beta:
         yahooNullableNumber(result.summaryDetail?.beta) ??
         yahooNullableNumber(result.defaultKeyStatistics?.beta),
@@ -202,9 +224,13 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       revenueGrowth: yahooNullableNumber(result.financialData?.revenueGrowth),
       currency,
       // Trailing EPS is in the trading currency even when the company reports in
-      // another: checked on 100 such listings against net income and market cap.
+      // another: checked on 100 such listings against net income and market cap,
+      // except on the markets whose per-share figures are withheld.
       epsCurrency: currency,
       ...(result.price.quoteType ? { instrumentType: result.price.quoteType } : {}),
+      ...(withheld && reported.length > 0
+        ? { withheldNote: withheldNote(reported, withheld.reason) }
+        : {}),
     };
 
     cache.set(cacheKey, overview, TTL.FUNDAMENTALS);
@@ -214,19 +240,6 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
     if (stale) return stale.value;
     throw error;
   }
-}
-
-/**
- * On Tel Aviv and Johannesburg listings of companies reporting in another
- * currency, Yahoo often divides the local price by a forward EPS in the
- * reporting currency (Teva: 48 in Tel Aviv, 12 in New York), and nothing in the
- * response tells those apart from the correct ones.
- */
-function mixesForwardPeCurrencies(
-  unit: CurrencyUnit | null,
-  reportingCurrency: string | null,
-): boolean {
-  return (unit?.raw === "ILA" || unit?.raw === "ZAc") && reportingCurrency !== unit.currency;
 }
 
 export async function getQuote(symbol: string): Promise<StockQuote> {
@@ -564,7 +577,13 @@ async function enrichQuoteFromYahooQuote(
     )) as YahooFinance2Quote | null;
     if (!yahooQuote) return chartQuote;
 
-    const marketCap = yahooQuote.marketCap;
+    const withheld = withheldFigures({
+      exchange: yahooQuote.exchange,
+      shortName: yahooQuote.shortName,
+      currency: yahooQuote.currency,
+      reportingCurrency: parseReportingCurrency(yahooQuote.financialCurrency),
+    });
+    const marketCap = withheld?.figures.has("marketCap") ? undefined : yahooQuote.marketCap;
     const quote: StockQuote =
       typeof marketCap === "number" && Number.isFinite(marketCap) && marketCap > 0
         ? { ...chartQuote, marketCap }

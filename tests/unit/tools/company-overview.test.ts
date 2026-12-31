@@ -185,6 +185,16 @@ describe("get_company_overview sources", () => {
     expect(fresh).not.toContain("cached");
   });
 
+  it("says which figures of a receipt are withheld, why, and where to look", async () => {
+    const result = await companyOverviewTool.execute("t", { symbol: "NVDA.BA" });
+
+    expect(text(result)).toContain("Market Cap: N/A | P/E: N/A | Fwd P/E: N/A");
+    expect(text(result)).toContain("EPS: N/A | Div Yield: N/A");
+    expect(text(result)).toContain("⚠ Withheld: market cap, P/E, EPS, and dividend yield, because");
+    expect(text(result)).toContain("home listing");
+    expect(text(result)).toMatch(/Profit Margin \(trailing 12 months\): \d/);
+  });
+
   it("reports both reasons and no figures when neither source answers", async () => {
     yahooSummary.mockRejectedValue(new Error("down"));
     const result = await companyOverviewTool.execute("t", { symbol: "KO" });
