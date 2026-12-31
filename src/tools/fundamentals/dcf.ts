@@ -19,6 +19,7 @@ export interface DCFResult {
   intrinsicValue: number;
   enterpriseValue: number;
   terminalValue: number;
+  terminalPresentValue: number;
   netDebt: number;
   projectedCashFlows: Array<{ year: number; fcf: number; presentValue: number }>;
   assumptions: {
@@ -53,8 +54,13 @@ export function computeDCF(params: DCFParams): DCFResult {
     );
   }
 
-  const { projectedCashFlows, terminalValue, pvTerminal, enterpriseValue, intrinsicValue } =
-    discountCashFlows(params);
+  const {
+    projectedCashFlows,
+    terminalValue,
+    terminalPresentValue,
+    enterpriseValue,
+    intrinsicValue,
+  } = discountCashFlows(params);
 
   // Sensitivity table: vary growth ±2% and discount ±2%
   const sensitivityTable: DCFResult["sensitivityTable"] = [];
@@ -70,7 +76,7 @@ export function computeDCF(params: DCFParams): DCFResult {
 
   // Validation warnings (inspired by Anthropic financial plugins + Dexter)
   const warnings: string[] = [];
-  const tvPctOfEV = pvTerminal / enterpriseValue;
+  const tvPctOfEV = terminalPresentValue / enterpriseValue;
   if (tvPctOfEV > 0.85) {
     warnings.push(
       `Terminal value is ${(tvPctOfEV * 100).toFixed(0)}% of enterprise value (typical: 40-80%). The valuation is heavily dependent on terminal assumptions.`,
@@ -97,6 +103,7 @@ export function computeDCF(params: DCFParams): DCFResult {
     intrinsicValue,
     enterpriseValue,
     terminalValue,
+    terminalPresentValue,
     netDebt,
     projectedCashFlows,
     assumptions: {
@@ -122,15 +129,24 @@ function discountCashFlows(params: DCFParams) {
     projectedCashFlows.push({ year: y, fcf, presentValue: fcf / (1 + discountRate) ** (y - 0.5) });
   }
 
-  // Terminal value (Gordon Growth Model), discounted at full year (end of projection)
+  // Terminal value (Gordon Growth Model). The formula values its flows one year
+  // before the first of them, and that one arrives mid-year at N + 0.5, so the
+  // discount is N - 0.5 years. An exit multiple prices a sale at the end of year
+  // N and would use N.
   const finalFCF = freeCashFlow * (1 + growthRate) ** years;
   const terminalValue = (finalFCF * (1 + terminalGrowth)) / (discountRate - terminalGrowth);
-  const pvTerminal = terminalValue / (1 + discountRate) ** years;
+  const terminalPresentValue = terminalValue / (1 + discountRate) ** (years - 0.5);
 
   const sumPVs = projectedCashFlows.reduce((s, cf) => s + cf.presentValue, 0);
-  const enterpriseValue = sumPVs + pvTerminal;
+  const enterpriseValue = sumPVs + terminalPresentValue;
   const intrinsicValue = (enterpriseValue - params.netDebt) / params.sharesOutstanding;
-  return { projectedCashFlows, terminalValue, pvTerminal, enterpriseValue, intrinsicValue };
+  return {
+    projectedCashFlows,
+    terminalValue,
+    terminalPresentValue,
+    enterpriseValue,
+    intrinsicValue,
+  };
 }
 
 async function optionalAlphaVantage<T>(
@@ -475,7 +491,7 @@ export const dcfTool: AgentTool<typeof params> = {
         (cf) =>
           `  Year ${cf.year}: FCF ${unit}${(cf.fcf / 1e9).toFixed(2)}B → PV ${unit}${(cf.presentValue / 1e9).toFixed(2)}B`,
       ),
-      `  Terminal Value: ${unit}${(result.terminalValue / 1e9).toFixed(2)}B`,
+      `  Terminal Value: ${unit}${(result.terminalValue / 1e9).toFixed(2)}B → PV ${unit}${(result.terminalPresentValue / 1e9).toFixed(2)}B`,
       `  Enterprise Value: ${unit}${(result.enterpriseValue / 1e9).toFixed(2)}B`,
       ``,
       `**Sensitivity Table** (Intrinsic Value at different Growth/Discount rates)`,
