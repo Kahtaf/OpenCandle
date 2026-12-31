@@ -16,7 +16,7 @@ In the web app at web.opencandle.app, most sources work the same. SEC EDGAR fili
 | Market | `search_ticker`, `screen_stocks`, `get_stock_quote`, `get_stock_history`, `get_price_comparison` | Yahoo Finance; TradingView scanner for breadth screening and watchlist batch quotes; Alpha Vantage fallback for quotes and `get_stock_history` when configured (price comparison uses only split-adjusted history); London Strategic Edge fallback for intraday and deep-range history where available when configured |
 | Crypto | `get_crypto_price`, `get_crypto_history` | CoinGecko |
 | Options | `get_option_chain` with Greeks computed inside the result (Black-Scholes-Merton with the underlying's dividend yield and the 13-week Treasury bill rate; early exercise is not modelled) | Yahoo Finance plus local calculations |
-| Fundamentals | `get_company_overview`, `get_financials`, `get_earnings`, `compute_dcf`, `compare_companies` | London Strategic Edge (when configured), then Alpha Vantage for financial statements; `compute_dcf` additionally falls back to Yahoo Finance for statements and market cap; Alpha Vantage with Yahoo Finance fallbacks for overview, earnings, and comparisons |
+| Fundamentals | `get_company_overview`, `get_financials`, `get_earnings`, `compute_dcf`, `compare_companies` | London Strategic Edge (when configured), then Alpha Vantage for financial statements; `compute_dcf` additionally falls back to Yahoo Finance for statements and market cap; `get_company_overview` and `compare_companies` use Alpha Vantage when a key is set and working, otherwise Yahoo Finance, and name the source; `get_earnings` needs an Alpha Vantage key and has no fallback |
 | Macro | `get_economic_data`, `get_event_probabilities`, `get_fear_greed` | FRED, [Polymarket](https://polymarket.com) Gamma API, alternative.me crypto Fear & Greed |
 | Technical | `get_technical_indicators`, `backtest_strategy` | Local calculations over market history |
 | Sentiment | `get_reddit_sentiment`, `get_twitter_sentiment`, `search_web`, `get_web_sentiment`, `get_sentiment_summary`, `get_sentiment_trend` | `rdt-cli` and `twitter-cli` using your normal browser sessions, Finnhub, DuckDuckGo, Brave, Exa |
@@ -43,7 +43,7 @@ External local tools:
 
 Optional keys (see [configuration.md](./configuration.md) for env var names and setup):
 
-- [Alpha Vantage](https://www.alphavantage.co) expands fundamentals, earnings, financial statements, DCF, and company comparison coverage.
+- [Alpha Vantage](https://www.alphavantage.co) unlocks earnings history and financial statements, and becomes the first source for company overviews, comparisons, and DCF, which otherwise use Yahoo Finance.
 - [FRED](https://fred.stlouisfed.org) adds macro series lookups.
 - [Brave](https://brave.com/search/api/) adds a web search fallback.
 - [Exa](https://exa.ai) web search runs keylessly through its MCP endpoint by default; a key upgrades it to the direct API for better quality and limits.
@@ -70,6 +70,8 @@ OC downloads financial reports once per symbol and serializes CSV exports. Candl
 The free v3 plan currently allows 60 requests/minute, 12.5 GiB/week (reset Monday 00:00 UTC), 2.5 million measured rows per export, and 12.5 million measured rows/day. OC reads `/v3/usage`, persists a meter per credential in `lse-v3-usage.json`, and stops new LSE requests at 80% of the byte allowance or a reported quota exhaustion. Paid-plan unlimited byte allowances are respected. Daily row exhaustion and weekly byte exhaustion have separate resets. Doctor reports local quota blocks. Limits can change; the server's refusal and reset timing take precedence.
 
 LSE's own-market prices are derived prices, not an official exchange or consolidated feed. Its [data licence](https://londonstrategicedge.com/licence/) permits personal research with your own key; organizational use and redistribution need separate licensing. OC's integration does not grant those rights. Paid Nasdaq/CME feeds, Level 3 orders, options, and macro datasets are not enabled by this compatibility update.
+
+A company comparison takes every company from one source, because Alpha Vantage and Yahoo Finance define forward estimates, dividend yield, and beta differently. When Alpha Vantage is missing any of the companies and Yahoo covers more of them, the whole table comes from Yahoo. Yahoo's dividend yield annualizes the latest payout, so a one-off payment inflates it. Its forward P/E is shown as N/A for Tel Aviv and Johannesburg listings of companies that report in another currency, because Yahoo often mixes the two currencies there.
 
 Polymarket probabilities are market-implied prices from a crypto-settled venue, not calibrated forecasts. `get_event_probabilities` reports the market question, per-outcome probability, volume/liquidity, close date, and the market's resolution criteria so the model can compare the market wording with the user's question.
 

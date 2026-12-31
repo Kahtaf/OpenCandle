@@ -55,7 +55,7 @@ Most users only need model credentials, optional data-provider keys, the OpenCan
 | `GEMINI_API_KEY` | unset | Google model credential used by Pi model setup and the GUI setup panel. |
 | `OPENAI_API_KEY` | unset | OpenAI model credential used by Pi model setup and the GUI setup panel. |
 | `ANTHROPIC_API_KEY` | unset | Anthropic model credential used by Pi model setup and the GUI setup panel. |
-| `ALPHA_VANTAGE_API_KEY` | unset | Fundamentals, earnings, financial statements, DCF, and comps. Overrides `providers.alphaVantage.apiKey`. |
+| `ALPHA_VANTAGE_API_KEY` | unset | Earnings history and financial statements; also the first source for company overviews, comparisons, and DCF, which use Yahoo Finance without it. Overrides `providers.alphaVantage.apiKey`. |
 | `FRED_API_KEY` | unset | FRED macro series. Overrides `providers.fred.apiKey`. |
 | `BRAVE_API_KEY` | unset | Brave search in the web-search cascade. Overrides `providers.brave.apiKey`. |
 | `EXA_API_KEY` | unset | Upgrades Exa search from its keyless MCP endpoint to the direct Exa API (better quality/limits). Overrides `providers.exa.apiKey`. |
