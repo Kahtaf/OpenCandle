@@ -1461,7 +1461,7 @@ async function getRiskFreeRate(): Promise<RiskFreeRate> {
       const percent = meta.regularMarketPrice;
       const asOf = yahooMarketTimeToIso(meta.regularMarketTime);
       // The range also catches a feed that states ten times the percent, as Cboe's index does.
-      if (!asOf || !(percent > 0 && percent < 20)) return ASSUMED_RISK_FREE_RATE;
+      if (!asOf || !(percent > 0 && percent < 20)) throw new Error("unusable Treasury bill quote");
       const rate = {
         // A bill is quoted as a discount from face value over a 360-day year.
         riskFreeRate: (-Math.log(1 - ((percent / 100) * BILL_DAYS) / 360) * 365) / BILL_DAYS,

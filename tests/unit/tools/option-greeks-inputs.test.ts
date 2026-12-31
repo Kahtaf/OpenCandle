@@ -140,14 +140,16 @@ describe("get_option_chain Greeks inputs", () => {
     expect(greeksLine).toMatch(/5\.00% risk-free rate \(assumed/);
   });
 
-  it("keeps the last bill rate through an outage", async () => {
+  it.each([
+    ["the request fails", () => new Response("", { status: 500 })],
+    ["the new quote is unusable", bill(0)],
+  ])("keeps the last bill rate when %s", async (_name, response) => {
     await run();
-    const [first] = billRequests;
-    expect(first).toBeDefined();
     vi.setSystemTime(Date.now() + 2 * 3_600_000);
-    const { details } = await run({}, () => new Response("", { status: 500 }));
-    expect(billRequests).toHaveLength(2);
-    expect(details.greeksModel.riskFreeRateAsOf).not.toBeNull();
+    const { details } = await run({}, response);
+
+    expect(details.greeksModel.riskFreeRate).toBeCloseTo(0.04382, 5);
+    expect(details.greeksModel.riskFreeRateAsOf).toBe("2026-12-31");
     expect(details.freshness.cacheStatus).toBe("live");
   });
 
