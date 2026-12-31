@@ -100,7 +100,7 @@ export function FinancialsCard({ message, text }) {
   const epsGrowth = growthPercent(latest.eps, prior?.eps);
   // Statement figures are in the reporting currency; none is shown when it is unknown.
   const prefix = currencyPrefix(latest.currency);
-  // EPS from a separate, currency-less source carries its own currency.
+  // Chats stored by older versions hold EPS from a separate source, with its own currency.
   const epsPrefix = currencyPrefix(
     latest.epsCurrency !== undefined ? latest.epsCurrency : latest.currency,
   );
@@ -178,7 +178,7 @@ export function EarningsCard({ message, text }) {
     <ToolCard>
       <div>
         <div className="text-xs text-muted-foreground">
-          {symbol ? `${symbol} · ` : ""}Latest quarter
+          {symbol ? `${symbol} · ` : ""}Latest fiscal quarter end
         </div>
         <div className="mt-0.5 text-base font-medium text-foreground">
           {formatDateShort(latest.date)}
@@ -189,6 +189,9 @@ export function EarningsCard({ message, text }) {
           EPS currency not stated by the provider, so EPS carries no currency label.
         </div>
       )}
+      <div className="text-xs text-muted-foreground">
+        Reported EPS may exclude one-off items, so it can differ from GAAP EPS.
+      </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <MoneyTile label="Reported EPS" value={eps(latest.reportedEPS)} />
         <MoneyTile label="Estimated EPS" value={eps(latest.estimatedEPS)} />
@@ -212,7 +215,7 @@ export function EarningsCard({ message, text }) {
       {quarters.length > 1 ? (
         <div className="rounded-md border border-border">
           <div className="border-b border-border px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Recent quarters
+            Recent quarters, by fiscal quarter end
           </div>
           <ul>
             {quarters.slice(0, 5).map((q) => (

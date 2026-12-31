@@ -51,6 +51,18 @@ describe("FinancialsCard currency", () => {
     expect(html.match(/—/g)).toHaveLength(3);
   });
 
+  it("shows a dash and no yearly EPS change when the statement carries no EPS", () => {
+    const html = render(FinancialsCard, "get_financials", [
+      { ...usdStatement, revenue: 110, eps: null },
+      { ...usdStatement, revenue: 100, fiscalDate: "2024-09-28", eps: null },
+    ]);
+
+    expect(html).toContain("Year over year");
+    expect(html).toContain("10.00%");
+    expect(html.match(/>EPS</g)).toHaveLength(1);
+    expect(html.match(/—/g)).toHaveLength(1);
+  });
+
   it("shows an unreported earnings surprise without a gain arrow", () => {
     const quarter = { reportedEPS: 1.2, estimatedEPS: null, surprise: null, surprisePercent: null };
     const html = render(EarningsCard, "get_earnings", {
@@ -67,7 +79,7 @@ describe("FinancialsCard currency", () => {
   });
 
   it("labels EPS in its own stated currency, not the statement's", () => {
-    // Alpha Vantage: yen statements, EPS from the currency-less earnings feed.
+    // As stored by older versions: yen statements, EPS from a currency-less earnings feed.
     const html = render(FinancialsCard, "get_financials", [
       {
         ...usdStatement,
@@ -180,6 +192,8 @@ describe("EarningsCard currency", () => {
     expect(html).toContain("$4.97");
     expect(html).toContain("$4.62");
     expect(html).toContain("EPS $4.13");
+    expect(html).toContain("Latest fiscal quarter end");
+    expect(html).toContain("may exclude one-off items");
     expect(html).not.toContain("EPS currency not stated");
   });
 
