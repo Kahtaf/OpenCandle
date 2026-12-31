@@ -49,6 +49,20 @@ export interface FinancialStatement {
   freeCashFlow: number | null;
   totalDebt?: number;
   cashAndEquivalents?: number;
+  /** Not included in `cashAndEquivalents`. */
+  shortTermInvestments?: number;
+  /** Long-term bonds and similar, without equity stakes. */
+  longTermDebtSecurities?: number;
+  /** All long-term investments, from sources that do not separate bonds from equity stakes. */
+  longTermInvestments?: number;
+  interestExpense?: number;
+  interestIncome?: number;
+  pretaxIncome?: number;
+  taxProvision?: number;
+  /** True when the cash flow statement shows interest paid outside operating cash flow, as IFRS allows. */
+  interestPaidInFinancing?: boolean;
+  /** True when it shows interest received outside operating cash flow. */
+  interestReceivedInInvesting?: boolean;
   sharesOutstanding?: number;
   /** ISO code the statement reports in; null when the provider does not state one. */
   currency: string | null;

@@ -172,6 +172,12 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
           totalDebt: parseNullableNum(balance.shortLongTermDebtTotal) ?? undefined,
           cashAndEquivalents:
             parseNullableNum(balance.cashAndCashEquivalentsAtCarryingValue) ?? undefined,
+          shortTermInvestments: parseNullableNum(balance.shortTermInvestments) ?? undefined,
+          longTermInvestments: parseNullableNum(balance.longTermInvestments) ?? undefined,
+          interestExpense: parseNullableNum(r.interestExpense) ?? undefined,
+          interestIncome: parseNullableNum(r.interestIncome) ?? undefined,
+          pretaxIncome: parseNullableNum(r.incomeBeforeTax) ?? undefined,
+          taxProvision: parseNullableNum(r.incomeTaxExpense) ?? undefined,
           currency: parseReportingCurrency(r.reportedCurrency),
           // EPS comes from the EARNINGS endpoint, which states no currency.
           epsCurrency: plainUsTickerCurrency(symbol),

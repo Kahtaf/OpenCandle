@@ -12,6 +12,7 @@ import type { ProviderResult } from "../../runtime/evidence.js";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { FinancialStatement } from "../../types/fundamentals.js";
 import { currencyPrefix, formatMoney } from "../formatting.js";
+import { dcfCashFlow, growthStatements } from "./fcf-basis.js";
 import { estimateFcfGrowth, type GrowthBasis } from "./fcf-growth.js";
 
 export interface DCFResult {
@@ -130,13 +131,6 @@ function discountCashFlows(params: DCFParams) {
   const enterpriseValue = sumPVs + pvTerminal;
   const intrinsicValue = (enterpriseValue - params.netDebt) / params.sharesOutstanding;
   return { projectedCashFlows, terminalValue, pvTerminal, enterpriseValue, intrinsicValue };
-}
-
-export function computeNetDebt(f: FinancialStatement): number | null {
-  if (f.totalDebt != null && f.cashAndEquivalents != null) {
-    return f.totalDebt - f.cashAndEquivalents;
-  }
-  return null;
 }
 
 async function optionalAlphaVantage<T>(
@@ -313,33 +307,36 @@ export const dcfTool: AgentTool<typeof params> = {
     // Every statement-derived value stays in the statements' reporting currency.
     const statementCurrency = financials[0]?.currency ?? null;
     const unit = currencyPrefix(statementCurrency);
-    const latestFCF = financials[0]?.freeCashFlow ?? null;
-    if (latestFCF === null) {
+    const latest = financials[0];
+    if (latest?.freeCashFlow == null) {
       return {
         content: [
           {
             type: "text",
-            text: `⚠ DCF valuation unavailable for ${symbol}: free cash flow is unavailable in the latest ${financialsSource} statement${financials[0] ? ` (${financials[0].fiscalDate})` : ""}. DCF output requires a reported free cash flow, or operating cash flow and capital expenditure.`,
+            text: `⚠ DCF valuation unavailable for ${symbol}: free cash flow is unavailable in the latest ${financialsSource} statement${latest ? ` (${latest.fiscalDate})` : ""}. DCF output requires a reported free cash flow, or operating cash flow and capital expenditure.`,
           },
         ],
         details: null,
       };
     }
+    const cashFlow = dcfCashFlow(latest);
+    const latestFCF = cashFlow.freeCashFlow;
     if (latestFCF <= 0) {
       return {
         content: [
           {
             type: "text",
-            text: `${symbol} has negative or zero free cash flow (${unit}${latestFCF.toLocaleString()}). DCF is not meaningful for companies without positive FCF.`,
+            text: `${symbol} has negative or zero free cash flow (${unit}${Math.round(latestFCF).toLocaleString()}; ${cashFlow.note}). DCF is not meaningful for companies without positive FCF.`,
           },
         ],
         details: null,
       };
     }
 
+    const history = growthStatements(financials);
     const growth: GrowthBasis =
       args.growth_rate === undefined
-        ? estimateFcfGrowth(financials)
+        ? estimateFcfGrowth(history.statements)
         : {
             rate: args.growth_rate,
             source: "supplied",
@@ -399,7 +396,7 @@ export const dcfTool: AgentTool<typeof params> = {
     // Signed on purpose: net cash (negative net debt) adds to equity value.
     // Omit the adjustment if debt/cash fields are missing; assets minus
     // liabilities is book equity, not a net-cash proxy.
-    const computedNetDebt = financials[0] ? computeNetDebt(financials[0]) : null;
+    const computedNetDebt = cashFlow.netDebt;
     const netDebt = computedNetDebt ?? 0;
 
     const result = computeDCF({
@@ -411,13 +408,23 @@ export const dcfTool: AgentTool<typeof params> = {
       netDebt,
       sharesOutstanding: shares.count,
     });
-    result.warnings.unshift(...shares.warnings, ...growth.warnings);
+    result.warnings.unshift(...shares.warnings, ...cashFlow.warnings, ...growth.warnings);
+    // Only Yahoo's rows show interest booked outside operating cash flow.
+    if (cashFlow.addsInterest && financialsSource !== "Yahoo Finance") {
+      result.warnings.push(
+        `${financialsSource} does not say whether interest was paid out of operating cash flow. US filers must report it there, but some foreign filers do not, and adding it back would then make the value too high.`,
+      );
+    }
     if (computedNetDebt == null) {
       result.warnings.push(
         "Net debt adjustment omitted because total debt and cash equivalents were unavailable.",
       );
     }
 
+    const growthNote =
+      growth.source === "history" && history.beforeInterest
+        ? `${growth.note}; both figures are before interest`
+        : growth.note;
     const priceCurrency = quote.currency ?? null;
     const comparison = await priceComparison(
       result.intrinsicValue,
@@ -450,15 +457,15 @@ export const dcfTool: AgentTool<typeof params> = {
       ``,
       `**Assumptions**`,
       `Financial statements source: ${financialsSource}`,
-      `Free Cash Flow: ${unit}${(latestFCF / 1e9).toFixed(2)}B`,
+      `Free Cash Flow: ${unit}${(latestFCF / 1e9).toFixed(2)}B (${cashFlow.note})`,
       ...(computedNetDebt == null
         ? []
         : [
-            `Net Debt: ${unit}${(computedNetDebt / 1e9).toFixed(2)}B (total debt minus cash and equivalents; short-term investments are not counted as cash)`,
+            `Net Debt: ${unit}${(computedNetDebt / 1e9).toFixed(2)}B (total debt minus cash and equivalents${cashFlow.countsInvestments ? " and short-term investments; long-term investments are not counted" : "; short-term investments are not counted as cash"})`,
           ]),
       `Shares: ${formatShares(shares.count)} (${shares.basis === "statement" ? "from the financial statements" : "market capitalization ÷ price"})`,
       `Growth Rate: ${(growthRate * 100).toFixed(1)}%`,
-      `Growth basis: ${growth.note}`,
+      `Growth basis: ${growthNote}`,
       `Discount Rate (WACC): ${(discountRate * 100).toFixed(1)}%`,
       `Terminal Growth: ${(terminalGrowth * 100).toFixed(1)}%`,
       `Projection: ${years} years`,
@@ -482,7 +489,8 @@ export const dcfTool: AgentTool<typeof params> = {
       content: [{ type: "text", text: lines.join("\n") }],
       details: {
         ...result,
-        growthBasis: { source: growth.source, note: growth.note },
+        growthBasis: { source: growth.source, note: growthNote },
+        fcfBasis: { basis: cashFlow.basis, note: cashFlow.note },
         sharesOutstanding: shares.count,
         sharesBasis: shares.basis,
         currency: statementCurrency,

@@ -4,7 +4,7 @@ import { runWithAbortSignal } from "../../../src/infra/abort-context.js";
 import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { lseCacheKey } from "../../../src/providers/lse-transport.js";
-import { computeDCF, computeNetDebt, dcfTool } from "../../../src/tools/fundamentals/dcf.js";
+import { computeDCF, dcfTool } from "../../../src/tools/fundamentals/dcf.js";
 import type { FinancialStatement } from "../../../src/types/fundamentals.js";
 import balanceFixture from "../../fixtures/alphavantage/AAPL-balance-sheet.json";
 import cashFlowFixture from "../../fixtures/alphavantage/AAPL-cash-flow.json";
@@ -215,6 +215,7 @@ interface FetchState {
   yahooFinancials: "fixture" | "fail";
   quote: "fixture" | "zero-price" | "zero-market-cap" | "london" | "no-currency";
   lseIncome: typeof lseIncome;
+  income: typeof incomeFixture;
   balance: typeof balanceFixture;
   cashFlow: typeof cashFlowFixture;
   /** Overrides `reportedCurrency` on every Alpha Vantage statement row; null removes it. */
@@ -286,7 +287,7 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
     if (state.av === "fail") return Promise.resolve(jsonResponse({}, 400));
     if (fn === "EARNINGS") return Promise.resolve(jsonResponse(earningsFixture));
     if (fn === "INCOME_STATEMENT")
-      return Promise.resolve(jsonResponse(withReportedCurrency(incomeFixture)));
+      return Promise.resolve(jsonResponse(withReportedCurrency(state.income)));
     if (fn === "BALANCE_SHEET")
       return Promise.resolve(jsonResponse(withReportedCurrency(state.balance)));
     if (fn === "CASH_FLOW")
@@ -337,6 +338,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
       yahooFinancials: "fixture",
       quote: "fixture",
       lseIncome,
+      income: structuredClone(incomeFixture),
       balance: structuredClone(balanceFixture),
       cashFlow: structuredClone(cashFlowFixture),
       fx: {},
@@ -791,6 +793,31 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(toolDetails(result)?.netDebt).toBe(-60_000_000_000);
   });
 
+  it("values the firm on cash flow from before interest, and says how it got there", async () => {
+    state.lse = "fail";
+    Object.assign(state.income.annualReports[0], {
+      interestExpense: "10000000000",
+      interestIncome: "4000000000",
+      incomeBeforeTax: "100000000000",
+      incomeTaxExpense: "20000000000",
+    });
+    Object.assign(state.balance.annualReports[0], { shortTermInvestments: "35000000000" });
+
+    const result = await dcfTool.execute("t", { symbol: "AAPL", growth_rate: 0.05 });
+
+    const details = toolDetails(result);
+    // 118.254 - 9.959 reported, plus (10 - 4) x (1 - 20%).
+    expect(details.assumptions.fcf).toBeCloseTo(113_095_000_000, -3);
+    expect(details.netDebt).toBe(111_088_000_000 - 29_943_000_000 - 35_000_000_000);
+    expect(details.fcfBasis.basis).toBe("before_interest");
+    // Alpha Vantage does not say where the interest was booked.
+    expect(details.warnings.join(" ")).toMatch(/Alpha Vantage does not say .*too high/);
+    expect(firstText(result)).toMatch(
+      /Free Cash Flow: \$113\.\d+B \(.*reported, plus .*interest expense/,
+    );
+    expect(firstText(result)).toMatch(/Net Debt: .*and short-term investments/);
+  });
+
   it("omits the net debt adjustment when debt and cash fields are unavailable", async () => {
     state.lse = "fail";
     state.balance = structuredClone(balanceFixture);
@@ -909,31 +936,5 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
-  });
-});
-
-describe("computeNetDebt", () => {
-  const baseStatement: FinancialStatement = {
-    fiscalDate: "2025-09-30",
-    revenue: 400e9,
-    grossProfit: 180e9,
-    operatingIncome: 120e9,
-    netIncome: 100e9,
-    eps: 6.5,
-    totalAssets: 365e9,
-    totalLiabilities: 308e9,
-    totalEquity: 57e9,
-    operatingCashFlow: 120e9,
-    freeCashFlow: 100e9,
-    currency: "USD",
-  };
-
-  it("uses totalDebt - cashAndEquivalents when both are available", () => {
-    const statement: FinancialStatement = {
-      ...baseStatement,
-      totalDebt: 111e9,
-      cashAndEquivalents: 30e9,
-    };
-    expect(computeNetDebt(statement)).toBeCloseTo(81e9, -6);
   });
 });

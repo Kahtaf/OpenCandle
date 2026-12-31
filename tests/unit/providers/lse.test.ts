@@ -312,6 +312,12 @@ describe("LSE provider", () => {
       freeCashFlow: 98_767_000_000,
       totalDebt: 112_377_000_000,
       cashAndEquivalents: 35_934_000_000,
+      shortTermInvestments: 18_763_000_000,
+      longTermInvestments: 77_723_000_000,
+      interestExpense: 0,
+      interestIncome: 0,
+      pretaxIncome: 132_729_000_000,
+      taxProvision: 20_719_000_000,
       sharesOutstanding: 14_948_500_000,
       currency: "USD",
     });
