@@ -186,7 +186,10 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
     expect(result.details?.matrix).toHaveProperty("MSFT");
     expect(result.details?.dropped).toEqual([]);
     expect(result.details?.sources).toEqual({ AAPL: "yahoo", MSFT: "lse" });
-    expect(result.details?.caveats).toEqual([]);
+    // Neither recorded series has dividend-adjusted closes, and the result says so.
+    expect(result.details?.caveats).toEqual([
+      expect.stringMatching(/dividends are not included.*AAPL, MSFT/),
+    ]);
     expect(text).toContain("Sources: AAPL Yahoo Finance, MSFT London Strategic Edge");
   });
 
@@ -228,7 +231,10 @@ describe("risk tools use split-adjusted history from the fallback chain", () => 
     );
 
     expect(result.details?.matrix).toHaveProperty("MSFT");
-    expect(result.details?.caveats).toEqual([expect.stringMatching(/^MSFT: Stale cache/)]);
+    expect(result.details?.caveats).toEqual([
+      expect.stringMatching(/^MSFT: Stale cache/),
+      expect.stringMatching(/dividends are not included/),
+    ]);
     expect(firstText(result)).toMatch(/Caveats:\n {2}- MSFT: Stale cache/);
   });
 
