@@ -6,6 +6,8 @@ import {
   alphaVantageFailure,
   alphaVantageOverview,
   bothFailed,
+  hasFundamentals,
+  isCompany,
   isFund,
   type OverviewSource,
   staleWarning,
@@ -39,15 +41,22 @@ export const companyOverviewTool: AgentTool<
           : "no fundamentals reported";
 
     const yahoo = await yahooOverview(symbol);
+    // An expired copy with figures beats a Yahoo page without any.
+    if (
+      alphaVantage.status === "ok" &&
+      (yahoo.status === "unavailable" ||
+        (hasFundamentals(alphaVantage.data) &&
+          isCompany(yahoo.data) &&
+          !hasFundamentals(yahoo.data)))
+    ) {
+      return overviewResult(alphaVantage.data, "Alpha Vantage", {
+        staleSince: alphaVantage.stale ? alphaVantage.timestamp : undefined,
+      });
+    }
     if (yahoo.status === "ok") {
       return overviewResult(yahoo.data, "Yahoo Finance", {
         note: alphaVantageFailure(alphaVantageReason),
         staleSince: yahoo.stale ? yahoo.timestamp : undefined,
-      });
-    }
-    if (alphaVantage.status === "ok") {
-      return overviewResult(alphaVantage.data, "Alpha Vantage", {
-        staleSince: alphaVantage.stale ? alphaVantage.timestamp : undefined,
       });
     }
     return {
@@ -62,11 +71,6 @@ export const companyOverviewTool: AgentTool<
   },
 };
 
-function hasFundamentals(overview: CompanyOverview): boolean {
-  const { pe, forwardPe, eps, profitMargin, revenueGrowth } = overview;
-  return [pe, forwardPe, eps, profitMargin, revenueGrowth].some((value) => value !== null);
-}
-
 function overviewResult(
   ov: CompanyOverview,
   source: OverviewSource,
@@ -74,13 +78,13 @@ function overviewResult(
 ) {
   // A company page without them must not pass for fundamentals: `details` is
   // what an analysis counts as evidence.
-  const isCompany = ov.instrumentType === undefined || ov.instrumentType === "EQUITY";
-  const missing = isCompany && !hasFundamentals(ov);
+  const company = isCompany(ov);
+  const missing = company && !hasFundamentals(ov);
   const text = [
     ...(options.staleSince ? [staleWarning(source, options.staleSince)] : []),
     ...(missing ? [`⚠ ${source} has no earnings, margin or growth figures for ${ov.symbol}.`] : []),
     `**${ov.name}** (${ov.symbol}) — ${ov.exchange || "exchange N/A"}`,
-    ...(isCompany ? [] : [instrumentLine(ov)]),
+    ...(company ? [] : [instrumentLine(ov)]),
     `Sector: ${ov.sector || "N/A"} | Industry: ${ov.industry || "N/A"}`,
     `Market Cap: ${ov.marketCap === null ? "N/A" : formatLargeMoney(ov.marketCap, ov.currency)} | P/E: ${ratio(ov.pe)} | Fwd P/E: ${ratio(ov.forwardPe)}`,
     `EPS: ${ov.eps === null ? "N/A" : formatEps(ov.eps, ov.epsCurrency ?? ov.currency)} | Div Yield: ${percent(ov.dividendYield, 2)}`,
@@ -88,7 +92,7 @@ function overviewResult(
     `52W: ${ov.week52Low === null || ov.week52High === null ? "N/A" : `${formatUnitMoney(ov.week52Low, ov.currency)} - ${formatUnitMoney(ov.week52High, ov.currency)}`}`,
     ...(ov.withheldNote ? [`⚠ ${ov.withheldNote}`] : []),
     `Source: ${source}${options.note ?? ""}`,
-    ...(source === "Yahoo Finance" && isCompany && ov.dividendYield ? [YIELD_NOTE] : []),
+    ...(source === "Yahoo Finance" && company && ov.dividendYield ? [YIELD_NOTE] : []),
     ``,
     `${ov.description.slice(0, 300)}${ov.description.length > 300 ? "..." : ""}`,
   ].join("\n");

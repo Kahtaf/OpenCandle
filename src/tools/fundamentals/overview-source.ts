@@ -47,3 +47,12 @@ export function staleWarning(source: OverviewSource, cachedAt: string): string {
 export function isFund(overview: CompanyOverview): boolean {
   return overview.instrumentType === "ETF" || overview.instrumentType === "MUTUALFUND";
 }
+
+export function isCompany(overview: CompanyOverview): boolean {
+  return overview.instrumentType === undefined || overview.instrumentType === "EQUITY";
+}
+
+export function hasFundamentals(overview: CompanyOverview): boolean {
+  const { pe, forwardPe, eps, profitMargin, revenueGrowth } = overview;
+  return [pe, forwardPe, eps, profitMargin, revenueGrowth].some((value) => value !== null);
+}
