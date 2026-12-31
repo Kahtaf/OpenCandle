@@ -8,7 +8,6 @@ import { computeDCF, dcfTool } from "../../../src/tools/fundamentals/dcf.js";
 import type { FinancialStatement } from "../../../src/types/fundamentals.js";
 import balanceFixture from "../../fixtures/alphavantage/AAPL-balance-sheet.json";
 import cashFlowFixture from "../../fixtures/alphavantage/AAPL-cash-flow.json";
-import earningsFixture from "../../fixtures/alphavantage/AAPL-earnings.json";
 import incomeFixture from "../../fixtures/alphavantage/AAPL-income-statement.json";
 import lseBalance from "../../fixtures/lse/financial-reports-AAPL-balance.json";
 import lseCashflow from "../../fixtures/lse/financial-reports-AAPL-cashflow.json";
@@ -333,7 +332,6 @@ function handleFetch(input: RequestInfo | URL): Promise<Response> {
       );
     }
     if (state.av === "fail") return Promise.resolve(jsonResponse({}, 400));
-    if (fn === "EARNINGS") return Promise.resolve(jsonResponse(earningsFixture));
     if (fn === "INCOME_STATEMENT")
       return Promise.resolve(jsonResponse(withReportedCurrency(state.income)));
     if (fn === "BALANCE_SHEET")

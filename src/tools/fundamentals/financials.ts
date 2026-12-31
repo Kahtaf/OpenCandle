@@ -22,7 +22,7 @@ export const financialsTool: AgentTool<
   name: "get_financials",
   label: "Financial Statements",
   description:
-    "Get annual income statement data: revenue, gross profit, operating income, net income, and EPS. Uses London Strategic Edge or Alpha Vantage.",
+    "Get annual income statement data: revenue, gross profit, operating income, and net income. Uses London Strategic Edge or Alpha Vantage.",
   parameters: params,
   async execute(_toolCallId, args) {
     const symbol = args.symbol.toUpperCase();

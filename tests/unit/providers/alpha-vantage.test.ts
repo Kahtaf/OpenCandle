@@ -10,7 +10,6 @@ import {
 } from "../../../src/providers/alpha-vantage.js";
 import balanceFixture from "../../fixtures/alphavantage/AAPL-balance-sheet.json";
 import cashFlowFixture from "../../fixtures/alphavantage/AAPL-cash-flow.json";
-import earningsFixture from "../../fixtures/alphavantage/AAPL-earnings.json";
 import globalQuoteFixture from "../../fixtures/alphavantage/AAPL-global-quote.json";
 import incomeFixture from "../../fixtures/alphavantage/AAPL-income-statement.json";
 import dailyHistoryFixture from "../../fixtures/alphavantage/AAPL-time-series-daily.json";
@@ -33,9 +32,6 @@ describe("alpha-vantage provider", () => {
   describe("getFinancials", () => {
     function mockThreeStatements() {
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-        if (url.includes("EARNINGS")) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(earningsFixture) });
-        }
         if (url.includes("INCOME_STATEMENT")) {
           return Promise.resolve({ ok: true, json: () => Promise.resolve(incomeFixture) });
         }
@@ -49,19 +45,15 @@ describe("alpha-vantage provider", () => {
       });
     }
 
-    it("sources exact annual EPS rather than absent income EPS", async () => {
-      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url.includes("EARNINGS")
-            ? {
-                annualEarnings: [{ fiscalDateEnding: "2024-09-30", reportedEPS: "6.08" }],
-                quarterlyEarnings: [],
-              }
-            : { annualReports: [{ fiscalDateEnding: "2024-09-30" }] },
-      }));
+    it("leaves EPS missing instead of filling it from the adjusted earnings feed", async () => {
+      // Alpha Vantage's income statement carries no EPS, and its earnings feed
+      // reports adjusted EPS, which does not belong beside GAAP net income.
+      mockThreeStatements();
       const statements = await getFinancials("AAPL", "test-key");
-      expect(statements[0].eps).toBe(6.08);
+
+      expect(statements.map((statement) => statement.eps)).toEqual(statements.map(() => null));
+      expect(statements[0].netIncome).toBe(93736000000);
+      expect(String(vi.mocked(fetch).mock.calls)).not.toContain("EARNINGS");
     });
 
     it("keeps missing statement figures null and never derives free cash flow without capex", async () => {
@@ -71,11 +63,6 @@ describe("alpha-vantage provider", () => {
       globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
         ok: true,
         json: async () => {
-          if (url.includes("EARNINGS"))
-            return {
-              annualEarnings: [{ fiscalDateEnding: "2024-12-31", reportedEPS: "2.5" }],
-              quarterlyEarnings: [],
-            };
           if (url.includes("INCOME_STATEMENT"))
             return row({ totalRevenue: "100", grossProfit: "None", netIncome: "0" });
           if (url.includes("CASH_FLOW"))
@@ -105,44 +92,15 @@ describe("alpha-vantage provider", () => {
     });
 
     it("keeps a reported zero debt as zero, not missing", async () => {
-      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+      globalThis.fetch = vi.fn().mockImplementation(async () => ({
         ok: true,
-        json: async () =>
-          url.includes("EARNINGS")
-            ? {
-                annualEarnings: [{ fiscalDateEnding: "2024-12-31", reportedEPS: "2.5" }],
-                quarterlyEarnings: [],
-              }
-            : {
-                annualReports: [{ fiscalDateEnding: "2024-12-31", shortLongTermDebtTotal: "0" }],
-              },
+        json: async () => ({
+          annualReports: [{ fiscalDateEnding: "2024-12-31", shortLongTermDebtTotal: "0" }],
+        }),
       }));
       const [statement] = await getFinancials("NODEBT", "test-key");
       expect(statement.totalDebt).toBe(0);
       expect(statement.cashAndEquivalents).toBeUndefined();
-    });
-
-    it("states EPS from the currency-less earnings feed in dollars only for a plain US ticker", async () => {
-      // TM's statements report in yen, but its annual EPS comes from the
-      // EARNINGS endpoint, which states no currency (it is dollars per ADR).
-      rateLimiter.configure("alphavantage", 1000, 1000);
-      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url.includes("EARNINGS")
-            ? {
-                annualEarnings: [{ fiscalDateEnding: "2025-03-31", reportedEPS: "26.65" }],
-                quarterlyEarnings: [],
-              }
-            : { annualReports: [{ fiscalDateEnding: "2025-03-31", reportedCurrency: "JPY" }] },
-      }));
-
-      const [tm] = await getFinancials("TM", "test-key");
-      expect(tm.currency).toBe("JPY");
-      expect(tm.epsCurrency).toBe("USD");
-
-      const [suffixed] = await getFinancials("7203.T", "test-key");
-      expect(suffixed.epsCurrency).toBeNull();
     });
 
     it("rejects a missing quarterly earnings schema", async () => {
@@ -150,22 +108,6 @@ describe("alpha-vantage provider", () => {
         .fn()
         .mockResolvedValue({ ok: true, json: async () => ({ unexpected: "payload" }) });
       await expect(getEarnings("AAPL", "test-key")).rejects.toThrow(/schema/i);
-    });
-
-    it("rejects earnings whose fiscal year does not match the financial statement", async () => {
-      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url.includes("EARNINGS")
-            ? {
-                annualEarnings: [{ fiscalDateEnding: "2023-09-30", reportedEPS: "6.13" }],
-                quarterlyEarnings: [],
-              }
-            : { annualReports: [{ fiscalDateEnding: "2024-09-30" }] },
-      }));
-      await expect(getFinancials("AAPL", "test-key")).rejects.toThrow(
-        "missing annual EPS for 2024-09-30",
-      );
     });
 
     it("rejects an earnings row with no fiscal date", async () => {
@@ -187,30 +129,6 @@ describe("alpha-vantage provider", () => {
       await expect(getEarnings("AAPL", "revoked-key")).rejects.toThrow(
         "credential_required:alpha_vantage:stale",
       );
-    });
-
-    it("shares the earnings transport between financials and quarterly earnings", async () => {
-      mockThreeStatements();
-      await getFinancials("AAPL", "test-key");
-      await getEarnings("AAPL", "test-key");
-      expect(globalThis.fetch).toHaveBeenCalledTimes(4);
-    });
-
-    it.each(["None", "", "Infinity"])("rejects unavailable annual EPS %s", async (reportedEPS) => {
-      mockThreeStatements();
-      const fetchStatements = globalThis.fetch;
-      globalThis.fetch = vi.fn().mockImplementation((url: string, options: RequestInit) =>
-        url.includes("EARNINGS")
-          ? Promise.resolve({
-              ok: true,
-              json: async () => ({
-                quarterlyEarnings: [],
-                annualEarnings: [{ fiscalDateEnding: "2024-09-30", reportedEPS }],
-              }),
-            })
-          : fetchStatements(url, options),
-      );
-      await expect(getFinancials("AAPL", "test-key")).rejects.toThrow(/annual EPS/);
     });
 
     it("merges income, balance sheet and cash flow data into one statement", async () => {
@@ -247,8 +165,8 @@ describe("alpha-vantage provider", () => {
       await getFinancials("AAPL", "test-key");
       await getFinancials("AAPL", "test-key");
 
-      // Should only fetch once (3 calls), second call uses cache
-      expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+      // One request per statement; the second call uses the cache.
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
     });
 
     it("throws on Alpha Vantage rate-limit payloads instead of returning empty financials", async () => {

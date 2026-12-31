@@ -1,11 +1,7 @@
-import { cache, TTL } from "../infra/cache.js";
+import { cache } from "../infra/cache.js";
 import { httpGet } from "../infra/http-client.js";
 import { rateLimiter } from "../infra/rate-limiter.js";
-import {
-  normalizeCurrencyUnit,
-  parseReportingCurrency,
-  plainUsTickerCurrency,
-} from "../portfolio/currency-unit.js";
+import { normalizeCurrencyUnit, parseReportingCurrency } from "../portfolio/currency-unit.js";
 import type { CompanyOverview, EarningsData, FinancialStatement } from "../types/fundamentals.js";
 import type { OHLCV, StockQuote } from "../types/market.js";
 import { cachedFetch } from "./cached-fetch.js";
@@ -98,7 +94,7 @@ export async function getEarnings(symbol: string, apiKey: string): Promise<Earni
     cacheKey,
     "FUNDAMENTALS",
     async () => {
-      const data = await fetchEarningsPayload(symbol, apiKey);
+      const data = await fetchStatement("EARNINGS", symbol, apiKey);
       const reports = reportRows(data, "quarterlyEarnings");
 
       const quarterly = reports.slice(0, 8).map((e) => ({
@@ -130,28 +126,12 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
       const incomeReports = reportRows(incomeData, "annualReports");
       const balanceReports = reportRows(balanceData, "annualReports");
       const cashFlowReports = reportRows(cashFlowData, "annualReports");
-      const earnings = await fetchEarningsPayload(symbol, apiKey);
-      const annualEps = new Map(
-        reportRows(earnings, "annualEarnings").map((row) => {
-          const value = row.reportedEPS;
-          if (typeof value !== "string" || value.trim() === "" || !Number.isFinite(Number(value))) {
-            throw new Error("Alpha Vantage incomplete financial data: invalid annual EPS");
-          }
-          return [row.fiscalDateEnding, Number(value)] as const;
-        }),
-      );
 
       // Index balance sheet and cash flow by fiscal date for merging
       const balanceByDate = new Map(balanceReports.map((r) => [r.fiscalDateEnding, r]));
       const cashFlowByDate = new Map(cashFlowReports.map((r) => [r.fiscalDateEnding, r]));
 
       const statements = incomeReports.slice(0, 4).map((r) => {
-        const eps = annualEps.get(r.fiscalDateEnding);
-        if (eps === undefined) {
-          throw new Error(
-            `Alpha Vantage incomplete financial data: missing annual EPS for ${r.fiscalDateEnding}`,
-          );
-        }
         const balance: Record<string, string> = balanceByDate.get(r.fiscalDateEnding) ?? {};
         const cf: Record<string, string> = cashFlowByDate.get(r.fiscalDateEnding) ?? {};
         const opCashFlow = parseNullableNum(cf.operatingCashflow);
@@ -163,7 +143,9 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
           grossProfit: parseNullableNum(r.grossProfit),
           operatingIncome: parseNullableNum(r.operatingIncome),
           netIncome: parseNullableNum(r.netIncome),
-          eps,
+          // The income statement carries no EPS. The EARNINGS feed's annual figure is adjusted
+          // EPS, which must not stand beside GAAP net income.
+          eps: null,
           totalAssets: parseNullableNum(balance.totalAssets),
           totalLiabilities: parseNullableNum(balance.totalLiabilities),
           totalEquity: parseNullableNum(balance.totalShareholderEquity),
@@ -179,8 +161,6 @@ export async function getFinancials(symbol: string, apiKey: string): Promise<Fin
           pretaxIncome: parseNullableNum(r.incomeBeforeTax) ?? undefined,
           taxProvision: parseNullableNum(r.incomeTaxExpense) ?? undefined,
           currency: parseReportingCurrency(r.reportedCurrency),
-          // EPS comes from the EARNINGS endpoint, which states no currency.
-          epsCurrency: plainUsTickerCurrency(symbol),
         };
       });
 
@@ -211,17 +191,6 @@ function reportRows(data: unknown, field: string): Record<string, string>[] {
     throw new Error(`Alpha Vantage invalid response schema: malformed ${field} row`);
   }
   return rows as Record<string, string>[];
-}
-
-async function fetchEarningsPayload(symbol: string, apiKey: string): Promise<unknown> {
-  const key = `av:earnings-payload:${symbol}`;
-  const cached = cache.get<unknown>(key);
-  if (cached) return cached;
-  const data = await fetchStatement<unknown>("EARNINGS", symbol, apiKey);
-  reportRows(data, "quarterlyEarnings");
-  reportRows(data, "annualEarnings");
-  cache.set(key, data, TTL.FUNDAMENTALS);
-  return data;
 }
 
 async function fetchStatement<T = unknown>(fn: string, symbol: string, apiKey: string): Promise<T> {

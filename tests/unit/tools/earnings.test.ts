@@ -33,14 +33,16 @@ async function run(symbol: string) {
 }
 
 describe("get_earnings currency labels", () => {
-  it("prints a plain US ticker's EPS exactly as before, in dollars", async () => {
+  it("prints a plain US ticker's EPS in dollars, and says what its EPS and dates are", async () => {
     const { text, details } = await run("AAPL");
 
     expect(text).toBe(
       [
         "AAPL — Quarterly Earnings (last 2 quarters)",
-        "2025-09-30 | Reported: $4.97 | Est: $4.62 | Surprise: +7.6%",
-        "2025-06-30 | Reported: $4.13 | Est: $4.41 | Surprise: -6.3%",
+        "Dates are fiscal quarter ends, not the days results were reported.",
+        "Reported EPS is the provider's figure and may exclude one-off items, so it can differ from GAAP EPS.",
+        "Quarter ended 2025-09-30 | Reported: $4.97 | Est: $4.62 | Surprise: +7.6%",
+        "Quarter ended 2025-06-30 | Reported: $4.13 | Est: $4.41 | Surprise: -6.3%",
       ].join("\n"),
     );
     expect(details?.currency).toBe("USD");

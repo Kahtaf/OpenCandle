@@ -228,23 +228,11 @@ export async function getMarketContractCases(): Promise<CanaryCase[]> {
     {
       name: "alpha-vantage:financials",
       run: async () => {
-        const key = keyed("alphaVantage");
-        const statements = await av.getFinancials("AAPL", key);
+        const statements = await av.getFinancials("AAPL", keyed("alphaVantage"));
         assert(statements.length);
-        const { httpGet } = await import("../../src/infra/http-client.js");
-        const { rateLimiter } = await import("../../src/infra/rate-limiter.js");
-        await rateLimiter.acquire("alphavantage");
-        const source = await httpGet<{
-          annualEarnings?: { fiscalDateEnding: string; reportedEPS: string }[];
-        }>(
-          `https://www.alphavantage.co/query?function=EARNINGS&symbol=AAPL&apikey=${encodeURIComponent(key)}`,
-        );
-        assert(Array.isArray(source.annualEarnings), "annual earnings source unavailable");
         for (const row of statements) {
-          const annual: { fiscalDateEnding: string; reportedEPS: string } | undefined =
-            source.annualEarnings.find((entry) => entry.fiscalDateEnding === row.fiscalDate);
-          assert(annual, "missing matching annual EPS");
-          assert.equal(row.eps, Number(annual.reportedEPS));
+          // Its only annual EPS is adjusted, so the statement leaves EPS missing.
+          assert.equal(row.eps, null);
           dated(row.fiscalDate);
           positive(row.revenue);
         }

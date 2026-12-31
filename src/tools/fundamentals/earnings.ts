@@ -19,7 +19,7 @@ export const earningsTool: AgentTool<
   name: "get_earnings",
   label: "Earnings History",
   description:
-    "Get quarterly earnings: reported EPS, estimated EPS, and surprise percentage for the last 8 quarters. Requires Alpha Vantage.",
+    "Get quarterly earnings: reported EPS, estimated EPS, and surprise percentage for the last 8 fiscal quarters. Reported EPS may exclude one-off items, so it can differ from GAAP EPS; dates are fiscal quarter ends, not report dates. Requires Alpha Vantage.",
   parameters: params,
   async execute(_toolCallId, args) {
     return withCredentialCheck("alpha_vantage", async () => {
@@ -57,13 +57,17 @@ export const earningsTool: AgentTool<
           q.surprisePercent === null
             ? "N/A"
             : `${q.surprisePercent >= 0 ? "+" : ""}${q.surprisePercent.toFixed(1)}%`;
-        return `${q.date} | Reported: ${eps(q.reportedEPS)} | Est: ${eps(q.estimatedEPS)} | Surprise: ${surprise}`;
+        return `Quarter ended ${q.date} | Reported: ${eps(q.reportedEPS)} | Est: ${eps(q.estimatedEPS)} | Surprise: ${surprise}`;
       });
+      const notes = [
+        "Dates are fiscal quarter ends, not the days results were reported.",
+        "Reported EPS is the provider's figure and may exclude one-off items, so it can differ from GAAP EPS.",
+      ];
       const currencyLines = currency
         ? []
         : ["EPS currency: not stated by Alpha Vantage, so EPS figures carry no currency label."];
 
-      const text = [header, ...currencyLines, ...rows].join("\n");
+      const text = [header, ...notes, ...currencyLines, ...rows].join("\n");
       return { content: [{ type: "text", text }], details: earnings };
     });
   },
