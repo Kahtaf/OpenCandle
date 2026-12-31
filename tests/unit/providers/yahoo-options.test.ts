@@ -228,7 +228,8 @@ describe("yahoo-finance options provider", () => {
       await getOptionsChain("AAPL");
 
       const fetchCalls = (fetch as any).mock.calls;
-      expect(fetchCalls).toHaveLength(3);
+      // Cookie, crumb, chain, then the Treasury bill rate for the Greeks.
+      expect(fetchCalls).toHaveLength(4);
       for (const call of fetchCalls) {
         expect(call[1]?.signal).toBeInstanceOf(AbortSignal);
       }

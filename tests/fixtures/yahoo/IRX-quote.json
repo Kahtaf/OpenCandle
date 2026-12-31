@@ -1,0 +1,42 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "^IRX",
+          "instrumentType": "INDEX",
+          "regularMarketTime": 1798736834,
+          "regularMarketPrice": 4.298,
+          "longName": "13 WEEK TREASURY BILL",
+          "shortName": "13 WEEK TREASURY BILL"
+        },
+        "timestamp": [
+          1798736834
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "high": [
+                4.309999942779541
+              ],
+              "low": [
+                4.293000221252441
+              ],
+              "close": [
+                4.297999858856201
+              ],
+              "volume": [
+                0
+              ],
+              "open": [
+                4.307000160217285
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

@@ -1,7 +1,7 @@
 import YahooFinance from "yahoo-finance2";
 import type { OptionsResult as YahooFinance2OptionsResult } from "yahoo-finance2/modules/options";
 import { withCurrentAbortSignal } from "../infra/abort-context.js";
-import { cache, STALE_LIMIT, TTL } from "../infra/cache.js";
+import { cache, runWithStaleMetadata, STALE_LIMIT, TTL } from "../infra/cache.js";
 import { quoteVenue } from "../infra/freshness.js";
 import { HttpError, httpGet } from "../infra/http-client.js";
 import { classifyMarketStatusAt, localDateTimeParts } from "../infra/market-calendar.js";
@@ -17,6 +17,7 @@ import type { AssetMix, HistorySeries, OHLCV, StockQuote } from "../types/market
 import type {
   OptionContract,
   OptionsChain,
+  OptionsGreeksModel,
   OptionsMarketSession,
   OptionsQuoteStatus,
 } from "../types/options.js";
@@ -1242,7 +1243,7 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
     let fallbackError: unknown;
     try {
       const fallbackData = await fetchOptionsViaYahooFinance2(symbol, expiration);
-      const chain = parseOptionsResponse(symbol, fallbackData);
+      const chain = parseOptionsResponse(symbol, fallbackData, await getRiskFreeRate());
       cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
       return chain;
     } catch (error) {
@@ -1271,7 +1272,7 @@ export async function getOptionsChain(symbol: string, expiration?: number): Prom
   }
 
   const data: YahooOptionsResponse = await res.json();
-  const chain = parseOptionsResponse(symbol, data);
+  const chain = parseOptionsResponse(symbol, data, await getRiskFreeRate());
   cache.set(cacheKey, chain, TTL.OPTIONS_CHAIN);
   return chain;
 }
@@ -1429,7 +1430,70 @@ function buildOptionsQuoteStatus(
   };
 }
 
-function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): OptionsChain {
+type RiskFreeRate = Pick<OptionsGreeksModel, "riskFreeRate" | "riskFreeRateAsOf">;
+
+/** Used, and stated, only when the Treasury bill quote is unavailable. */
+const ASSUMED_RISK_FREE_RATE: RiskFreeRate = { riskFreeRate: 0.05, riskFreeRateAsOf: null };
+const BILL_DAYS = 91;
+
+/**
+ * The 13-week US Treasury bill rate from Yahoo's ^IRX, as a continuous annual
+ * rate. An option chain is still worth showing without it, so this never fails.
+ */
+async function getRiskFreeRate(): Promise<RiskFreeRate> {
+  // Read in its own scope: a cached bill rate must not label a fresh chain as cached.
+  const { value } = await runWithStaleMetadata(async () => {
+    const cacheKey = "yahoo:risk-free-rate";
+    const cached = cache.get<RiskFreeRate>(cacheKey);
+    if (cached) return cached;
+    try {
+      await rateLimiter.acquire("yahoo");
+      const { meta } = await fetchYahooChart(
+        "^IRX",
+        `${BASE_URL}/${encodeURIComponent("^IRX")}?interval=1d&range=1d`,
+        {
+          headers: { "User-Agent": "OpenCandle/1.0" },
+          timeoutMs: EXTENDED_QUOTE_TIMEOUT_MS,
+          maxRetries: 0,
+          providerName: "Yahoo Finance",
+        },
+      );
+      const percent = meta.regularMarketPrice;
+      const asOf = yahooMarketTimeToIso(meta.regularMarketTime);
+      // The range also catches a feed that states ten times the percent, as Cboe's index does.
+      if (!asOf || !(percent > 0 && percent < 20)) return ASSUMED_RISK_FREE_RATE;
+      const rate = {
+        // A bill is quoted as a discount from face value over a 360-day year.
+        riskFreeRate: (-Math.log(1 - ((percent / 100) * BILL_DAYS) / 360) * 365) / BILL_DAYS,
+        riskFreeRateAsOf: asOf.slice(0, 10),
+      };
+      cache.set(cacheKey, rate, TTL.MACRO);
+      return rate;
+    } catch {
+      return (
+        cache.getStale<RiskFreeRate>(cacheKey, STALE_LIMIT.MACRO)?.value ?? ASSUMED_RISK_FREE_RATE
+      );
+    }
+  });
+  return value;
+}
+
+/**
+ * The underlying's annual dividend yield as a fraction, or null when not stated.
+ * Yahoo gives `dividendYield` in percent. Its `trailingAnnualDividendYield` is a
+ * fraction but unusable: for ADRs it divides a home-currency or per-ordinary-share
+ * payout by the dollar price, and it is 0 for many funds that do pay.
+ */
+function quotedDividendYield(quote: Record<string, any>): number | null {
+  const percent = quote.dividendYield;
+  return typeof percent === "number" && percent >= 0 ? percent / 100 : null;
+}
+
+function parseOptionsResponse(
+  symbol: string,
+  data: YahooOptionsResponse,
+  rate: RiskFreeRate,
+): OptionsChain {
   if (data.optionChain.error) {
     throw new Error(`Yahoo Finance options: ${JSON.stringify(data.optionChain.error)}`);
   }
@@ -1448,7 +1512,7 @@ function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): Optio
     throw new InvalidSymbolError(result.underlyingSymbol, "yahoo");
   }
   if (!opts) throw new SymbolDataError(symbol, "yahoo", "no options listed");
-  const riskFreeRate = 0.05;
+  const dividendYield = quotedDividendYield(quote);
 
   const expirationTs = opts.expirationDate;
   const expirationDate = new Date(expirationTs * 1000).toISOString().split("T")[0];
@@ -1466,7 +1530,8 @@ function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): Optio
       strike,
       timeYears,
       iv,
-      riskFreeRate,
+      riskFreeRate: rate.riskFreeRate,
+      dividendYield: dividendYield ?? 0,
     });
     return {
       contractSymbol: c.contractSymbol ?? "",
@@ -1510,6 +1575,7 @@ function parseOptionsResponse(symbol: string, data: YahooOptionsResponse): Optio
     totalCallVolume,
     totalPutVolume,
     putCallRatio: totalCallVolume > 0 ? totalPutVolume / totalCallVolume : null,
+    greeksModel: { dividendYield, ...rate, expired: timeYears <= 0 },
     quoteStatus,
     fetchedAt: new Date().toISOString(),
     asOf: yahooMarketTimeToIso(quote.regularMarketTime),

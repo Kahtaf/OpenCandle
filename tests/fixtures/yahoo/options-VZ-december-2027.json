@@ -1,0 +1,153 @@
+{
+  "optionChain": {
+    "result": [
+      {
+        "underlyingSymbol": "VZ",
+        "expirationDates": [
+          1798675200,
+          1799366400,
+          1799971200,
+          1800576000,
+          1801180800,
+          1801785600,
+          1802995200,
+          1805414400,
+          1807833600,
+          1813190400,
+          1815696000,
+          1821139200,
+          1829001600,
+          1832025600,
+          1860451200,
+          1863475200
+        ],
+        "quote": {
+          "symbol": "VZ",
+          "shortName": "Verizon Communications Inc.",
+          "quoteType": "EQUITY",
+          "currency": "USD",
+          "financialCurrency": "USD",
+          "marketState": "REGULAR",
+          "regularMarketPrice": 50.8951,
+          "regularMarketTime": 1798737696,
+          "dividendRate": 2.83,
+          "dividendYield": 5.52,
+          "trailingAnnualDividendRate": 2.813,
+          "trailingAnnualDividendYield": 0.054909233
+        },
+        "options": [
+          {
+            "expirationDate": 1829001600,
+            "calls": [
+              {
+                "contractSymbol": "VZ271217C00045000",
+                "strike": 45,
+                "currency": "USD",
+                "lastPrice": 7.86,
+                "change": -0.13999987,
+                "percentChange": -1.7499983,
+                "volume": 12,
+                "openInterest": 2425,
+                "bid": 7.6,
+                "ask": 7.9,
+                "contractSize": "REGULAR",
+                "expiration": 1829001600,
+                "lastTradeDate": 1798727405,
+                "impliedVolatility": 0.2310867907714844,
+                "inTheMoney": true
+              },
+              {
+                "contractSymbol": "VZ271217C00050000",
+                "strike": 50,
+                "currency": "USD",
+                "lastPrice": 4.9,
+                "change": -0.17000008,
+                "percentChange": -3.3530586,
+                "volume": 18,
+                "openInterest": 4428,
+                "bid": 4.75,
+                "ask": 4.95,
+                "contractSize": "REGULAR",
+                "expiration": 1829001600,
+                "lastTradeDate": 1798730408,
+                "impliedVolatility": 0.2274247180175781,
+                "inTheMoney": true
+              },
+              {
+                "contractSymbol": "VZ271217C00055000",
+                "strike": 55,
+                "currency": "USD",
+                "lastPrice": 2.81,
+                "change": -0.18000007,
+                "percentChange": -6.0200696,
+                "volume": 2,
+                "openInterest": 2091,
+                "bid": 2.73,
+                "ask": 3.05,
+                "contractSize": "REGULAR",
+                "expiration": 1829001600,
+                "lastTradeDate": 1798736383,
+                "impliedVolatility": 0.2332840344238281,
+                "inTheMoney": false
+              }
+            ],
+            "puts": [
+              {
+                "contractSymbol": "VZ271217P00045000",
+                "strike": 45,
+                "currency": "USD",
+                "lastPrice": 2.6,
+                "change": 0.14999986,
+                "percentChange": 6.122443,
+                "volume": 55,
+                "openInterest": 3122,
+                "bid": 2.52,
+                "ask": 2.6,
+                "contractSize": "REGULAR",
+                "expiration": 1829001600,
+                "lastTradeDate": 1798732292,
+                "impliedVolatility": 0.26758544921875,
+                "inTheMoney": false
+              },
+              {
+                "contractSymbol": "VZ271217P00050000",
+                "strike": 50,
+                "currency": "USD",
+                "lastPrice": 4.6,
+                "change": 0.19999981,
+                "percentChange": 4.54545,
+                "volume": 32,
+                "openInterest": 2223,
+                "bid": 4.5,
+                "ask": 4.6,
+                "contractSize": "REGULAR",
+                "expiration": 1829001600,
+                "lastTradeDate": 1798732025,
+                "impliedVolatility": 0.2555616436767578,
+                "inTheMoney": false
+              },
+              {
+                "contractSymbol": "VZ271217P00055000",
+                "strike": 55,
+                "currency": "USD",
+                "lastPrice": 8.55,
+                "change": 0,
+                "percentChange": 0,
+                "volume": 1,
+                "openInterest": 0,
+                "bid": 0,
+                "ask": 0,
+                "contractSize": "REGULAR",
+                "expiration": 1829001600,
+                "lastTradeDate": 1788885963,
+                "impliedVolatility": 1.0000000000000003e-05,
+                "inTheMoney": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "error": null
+  }
+}

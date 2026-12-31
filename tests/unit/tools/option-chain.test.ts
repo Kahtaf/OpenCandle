@@ -220,7 +220,10 @@ describe("get_option_chain tool", () => {
   });
 
   it("keeps the live bid/ask header during a REGULAR session", async () => {
-    mockCrumbAndOptions(structuredClone(regularFixture) as typeof optionsFixture);
+    const fixture = structuredClone(regularFixture);
+    // This older capture left the yield out; Yahoo gives one for AAPL.
+    Object.assign(fixture.optionChain.result[0].quote, { dividendYield: 0.32 });
+    mockCrumbAndOptions(fixture);
 
     const result = await optionChainTool.execute("call-regular", { symbol: "AAPL" });
     const text = (result.content[0] as any).text as string;

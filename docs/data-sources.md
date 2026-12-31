@@ -15,7 +15,7 @@ In the web app at web.opencandle.app, most sources work the same. SEC EDGAR fili
 | --- | --- | --- |
 | Market | `search_ticker`, `screen_stocks`, `get_stock_quote`, `get_stock_history`, `get_price_comparison` | Yahoo Finance; TradingView scanner for breadth screening and watchlist batch quotes; Alpha Vantage fallback for quotes and `get_stock_history` when configured (price comparison uses only split-adjusted history); London Strategic Edge fallback for intraday and deep-range history where available when configured |
 | Crypto | `get_crypto_price`, `get_crypto_history` | CoinGecko |
-| Options | `get_option_chain` with Greeks computed inside the result | Yahoo Finance plus local calculations |
+| Options | `get_option_chain` with Greeks computed inside the result (Black-Scholes-Merton with the underlying's dividend yield and the 13-week Treasury bill rate; early exercise is not modelled) | Yahoo Finance plus local calculations |
 | Fundamentals | `get_company_overview`, `get_financials`, `get_earnings`, `compute_dcf`, `compare_companies` | London Strategic Edge (when configured), then Alpha Vantage for financial statements; `compute_dcf` additionally falls back to Yahoo Finance for statements and market cap; Alpha Vantage with Yahoo Finance fallbacks for overview, earnings, and comparisons |
 | Macro | `get_economic_data`, `get_event_probabilities`, `get_fear_greed` | FRED, [Polymarket](https://polymarket.com) Gamma API, alternative.me crypto Fear & Greed |
 | Technical | `get_technical_indicators`, `backtest_strategy` | Local calculations over market history |

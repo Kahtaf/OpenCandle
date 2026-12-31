@@ -140,6 +140,10 @@ export async function getMarketContractCases(): Promise<CanaryCase[]> {
         assert(result.calls.length && result.puts.length);
         assert(result.expirationDates.length);
         for (const row of [...result.calls, ...result.puts]) positive(row.strike);
+        // Fails if Yahoo renames the yield or changes it from percent to fraction.
+        const { dividendYield, riskFreeRateAsOf } = result.greeksModel;
+        assert(dividendYield !== null && dividendYield > 0.0005 && dividendYield < 0.05);
+        assert(riskFreeRateAsOf);
       },
     },
     ...(

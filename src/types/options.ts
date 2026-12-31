@@ -6,6 +6,17 @@ export interface Greeks {
   rho: number;
 }
 
+/** What the Greeks in a chain were computed with. Rates and yields are annual fractions. */
+export interface OptionsGreeksModel {
+  /** Null when Yahoo states no yield; the Greeks then assume zero. A stated 0 is a non-payer. */
+  dividendYield: number | null;
+  riskFreeRate: number;
+  /** Date of the Treasury bill quote behind the rate; null when the rate is an assumed one. */
+  riskFreeRateAsOf: string | null;
+  /** Past expiry each delta is 1, 0 or -1 by moneyness, and neither input is used. */
+  expired: boolean;
+}
+
 export interface OptionContract {
   contractSymbol: string;
   type: "call" | "put";
@@ -77,6 +88,7 @@ export interface OptionsChain {
   totalPutVolume: number;
   /** Null when no call traded, so there is no ratio to state. */
   putCallRatio: number | null;
+  greeksModel: OptionsGreeksModel;
   quoteStatus: OptionsQuoteStatus;
   fetchedAt: string;
   asOf?: string;

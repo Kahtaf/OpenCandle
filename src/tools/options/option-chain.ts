@@ -13,6 +13,7 @@ import type {
   OptionContract,
   OptionsBidAskState,
   OptionsChain,
+  OptionsGreeksModel,
   OptionsQuoteStatus,
 } from "../../types/options.js";
 import { currencyDigits, formatMoney } from "../formatting.js";
@@ -52,7 +53,7 @@ export const optionChainTool: AgentTool<
   name: "get_option_chain",
   label: "Options Chain",
   description:
-    "Get the full options chain for a stock with strikes, bids, asks, volume, open interest, implied volatility, and computed Greeks (Delta, Gamma, Theta, Vega, Rho via Black-Scholes). No API key required.",
+    "Get the full options chain for a stock with strikes, bids, asks, volume, open interest, implied volatility, and computed Greeks (Delta, Gamma, Theta, Vega, Rho via Black-Scholes-Merton with the underlying's dividend yield; European-style, so early exercise is not modelled). No API key required.",
   parameters: params,
   async execute(_toolCallId, args) {
     const symbol = args.symbol.toUpperCase();
@@ -93,6 +94,7 @@ export const optionChainTool: AgentTool<
         : []),
       "Option bid/ask and last prices are quoted per share; multiply by 100 for one standard contract premium.",
       ...(status.warning ? [`⚠ ${status.warning}`] : []),
+      greeksNote(chain.greeksModel),
       `Available expirations: ${chain.expirationDates.join(", ")}`,
       "",
     ];
@@ -183,6 +185,29 @@ function formatSessionSource(status: OptionsQuoteStatus): string {
 function formatEasternTime(iso: string): string {
   const parts = localDateTimeParts(new Date(iso), "America/New_York");
   return `${parts.date} ${parts.time}`;
+}
+
+/** The model and inputs behind the Greeks columns, and what they leave out. */
+function greeksNote(model: OptionsGreeksModel): string {
+  if (model.expired) {
+    return "Greeks: this expiration has expired, so each delta is 1, 0 or -1 by moneyness and the other Greeks are 0.";
+  }
+  const percent = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
+  const rate = `${percent(model.riskFreeRate)} risk-free rate (${
+    model.riskFreeRateAsOf
+      ? `13-week US Treasury bill, ${model.riskFreeRateAsOf}`
+      : "assumed, because the Treasury bill quote could not be fetched"
+  })`;
+  const limits =
+    "European-style model: early exercise, which US stock and ETF options allow, is not modelled, so delta does not show the risk of early assignment just before an ex-dividend date.";
+  if (model.dividendYield === null) {
+    return `⚠ Greeks: Yahoo gives no dividend yield for this underlying, so they assume 0%. If it pays dividends, call deltas are too high and put deltas not negative enough, more so at long expirations. Black-Scholes-Merton with a ${rate}. ${limits}`;
+  }
+  const source =
+    model.dividendYield === 0
+      ? "Yahoo reports no regular dividend"
+      : "Yahoo; can miss special or uneven payouts; spread evenly over the year, so short expirations are less accurate around an ex-dividend date";
+  return `Greeks: Black-Scholes-Merton with a ${percent(model.dividendYield)} annual dividend yield (${source}) and a ${rate}. ${limits}`;
 }
 
 /** Why an unlabelled chain is bare: Yahoo stated nothing, several units, or one it does not recognise. */

@@ -6,15 +6,18 @@ interface GreeksInput {
   strike: number; // strike price
   timeYears: number; // time to expiration in years
   iv: number; // implied volatility (e.g. 0.30 for 30%)
-  riskFreeRate: number; // risk-free rate (e.g. 0.05 for 5%)
+  riskFreeRate: number; // continuous risk-free rate (e.g. 0.05 for 5%)
+  dividendYield: number; // continuous annual dividend yield (e.g. 0.055 for 5.5%)
 }
 
 /**
- * Compute option Greeks using the Black-Scholes model. Null when an input the
- * model needs is missing (providers send 0), because the result would be NaN.
+ * Compute option Greeks using the Black-Scholes model with Merton's continuous
+ * dividend yield. It values European options, so early exercise is left out.
+ * Null when an input the model needs is missing (providers send 0), because the
+ * result would be NaN.
  */
 export function computeGreeks(input: GreeksInput): Greeks | null {
-  const { type, spot, strike, timeYears, iv, riskFreeRate: r } = input;
+  const { type, spot, strike, timeYears, iv, riskFreeRate: r, dividendYield: q } = input;
   if (!(spot > 0 && strike > 0)) return null;
 
   // At expiration: return intrinsic values
@@ -33,22 +36,23 @@ export function computeGreeks(input: GreeksInput): Greeks | null {
   if (!(iv > 0)) return null;
 
   const sqrtT = Math.sqrt(timeYears);
-  const d1 = (Math.log(spot / strike) + (r + (iv * iv) / 2) * timeYears) / (iv * sqrtT);
+  const d1 = (Math.log(spot / strike) + (r - q + (iv * iv) / 2) * timeYears) / (iv * sqrtT);
   const d2 = d1 - iv * sqrtT;
 
-  const nd1 = cdf(d1);
-  const npd1 = pdf(d1);
-
   const expRT = Math.exp(-r * timeYears);
+  // The part of today's price that is not paid out as dividends before expiry.
+  const expQT = Math.exp(-q * timeYears);
+  const density = expQT * pdf(d1);
 
   const sign = type === "call" ? 1 : -1;
+  const delta = sign * expQT * cdf(sign * d1);
   // Discounted strike times the probability of finishing in the money.
   const strikePv = strike * expRT * cdf(sign * d2);
   return {
-    delta: type === "call" ? nd1 : nd1 - 1,
-    gamma: npd1 / (spot * iv * sqrtT),
-    theta: (-(spot * npd1 * iv) / (2 * sqrtT) - sign * r * strikePv) / 365,
-    vega: (spot * npd1 * sqrtT) / 100, // per 1% change in IV
+    delta,
+    gamma: density / (spot * iv * sqrtT),
+    theta: (-(spot * density * iv) / (2 * sqrtT) - sign * r * strikePv + q * spot * delta) / 365,
+    vega: (spot * density * sqrtT) / 100, // per 1% change in IV
     rho: (sign * timeYears * strikePv) / 100, // per 1% change in rate
   };
 }
