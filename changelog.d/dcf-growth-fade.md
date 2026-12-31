@@ -1,0 +1,1 @@
+A DCF without a given growth rate now caps its history-based starting growth at 15% instead of 25%, moves it evenly to the long-term rate by the last projected year, shows each year's rate, and warns when past cash flow was shrinking; a growth rate you give still applies to every year.

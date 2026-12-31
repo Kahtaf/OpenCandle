@@ -28,14 +28,22 @@ The `compute_dcf` tool SHALL only report a per-share intrinsic value when every 
 #### Scenario: Growth is estimated from the annual history
 
 - **WHEN** no growth rate is supplied and at least two annual statements have positive free cash flow, including the latest
-- **THEN** the growth rate is the compound annual rate from the oldest such year, at most five years back, to the latest, held between a 2% floor and a 25% cap
+- **THEN** the starting growth rate is the compound annual rate from the oldest such year, at most five years back, to the latest, held between a 2% floor and a 15% cap
 - **AND** the output states the two years, their free cash flow, the number of years, and the measured rate when the floor or cap replaced it
 - **AND** years with zero, negative, or missing free cash flow in that history are named in a warning
+- **AND** a measured decline is stated in a warning, because the forecast still assumes growth
+
+#### Scenario: Estimated growth fades and supplied growth does not
+
+- **WHEN** the starting growth rate is estimated or is the default
+- **THEN** yearly growth moves in equal steps from that rate in year 1 to the terminal growth rate in the last projected year, or keeps the starting rate when one year is projected
+- **AND** when the caller supplies a growth rate, that rate holds in every projected year
+- **AND** the output states which applies and each year's rate, and the sensitivity table uses the same method as the headline value
 
 #### Scenario: No usable growth history
 
 - **WHEN** no growth rate is supplied and there is no earlier annual statement with positive free cash flow in the same currency
-- **THEN** the tool uses a 10% default and warns that it is a default rather than an estimate for the company
+- **THEN** the tool uses a 10% default starting rate and warns that it is a default rather than an estimate for the company
 
 #### Scenario: DCF is reachable end to end from a natural prompt
 
