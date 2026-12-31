@@ -20,6 +20,8 @@ export interface CompanyOverview {
   currency?: string | null;
   /** EPS currency when the provider states it apart from `currency`; absent means EPS is in `currency`. */
   epsCurrency?: string | null;
+  /** Yahoo's listing type, such as EQUITY or ETF; absent when the provider states none. */
+  instrumentType?: string;
 }
 
 export interface EarningsData {

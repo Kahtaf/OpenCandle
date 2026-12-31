@@ -454,9 +454,8 @@ export function TrendCard({ trend, basisNote }) {
 
 export function KeyStats({ overview, currency = null }) {
   if (overview?.status !== "ok") return null;
-  // Market cap is in the listing's trading currency. Yahoo's EPS is in the
-  // trading or the reporting currency depending on the listing, so it carries
-  // only the currency the overview states for it.
+  // Market cap is in the listing's trading currency. EPS carries only the
+  // currency the overview states for it.
   const capCurrency = overview.currency ?? currency;
   const epsCurrency = overview.epsCurrency ?? null;
   const stats = [

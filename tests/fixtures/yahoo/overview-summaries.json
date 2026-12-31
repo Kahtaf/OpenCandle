@@ -1,0 +1,333 @@
+{
+  "F": {
+    "price": {
+      "symbol": "F",
+      "longName": "Ford Motor Company",
+      "shortName": "Ford Motor Company",
+      "quoteType": "EQUITY",
+      "exchangeName": "NYSE",
+      "currency": "USD",
+      "marketCap": 49156509696
+    },
+    "assetProfile": {
+      "sector": "Consumer Cyclical",
+      "industry": "Auto Manufacturers",
+      "longBusinessSummary": "Ford Motor Company develops, delivers, and services Ford trucks, sport utility vehicles, c"
+    },
+    "summaryDetail": {
+      "forwardPE": 6.597954,
+      "dividendYield": 0.048299998,
+      "beta": 1.883,
+      "fiftyTwoWeekHigh": 17.78,
+      "fiftyTwoWeekLow": 11.05,
+      "averageVolume": 46569419
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": -1.98,
+      "forwardEps": 1.86573,
+      "beta": 1.883
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": -0.041690003,
+      "revenueGrowth": -0.02
+    }
+  },
+  "KO": {
+    "price": {
+      "symbol": "KO",
+      "longName": "The Coca-Cola Company",
+      "shortName": "Coca-Cola Company (The)",
+      "quoteType": "EQUITY",
+      "exchangeName": "NYSE",
+      "currency": "USD",
+      "marketCap": 401130881024
+    },
+    "assetProfile": {
+      "sector": "Consumer Defensive",
+      "industry": "Beverages - Non-Alcoholic",
+      "longBusinessSummary": "The Coca-Cola Company, a beverage company, manufactures and sells various nonalcoholic bev"
+    },
+    "summaryDetail": {
+      "trailingPE": 27.344574,
+      "forwardPE": 26.387806,
+      "dividendYield": 0.0225,
+      "beta": 0.262,
+      "fiftyTwoWeekHigh": 100.56,
+      "fiftyTwoWeekLow": 67.27,
+      "averageVolume": 18281055
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 3.41,
+      "forwardEps": 3.53364,
+      "beta": 0.262
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.28654,
+      "revenueGrowth": 0.074
+    }
+  },
+  "NVDA": {
+    "price": {
+      "symbol": "NVDA",
+      "longName": "NVIDIA Corporation",
+      "shortName": "NVIDIA Corporation",
+      "quoteType": "EQUITY",
+      "exchangeName": "NasdaqGS",
+      "currency": "USD",
+      "marketCap": 3227040088064
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Semiconductors",
+      "longBusinessSummary": "NVIDIA Corporation operates as a data center scale AI infrastructure company in the United"
+    },
+    "summaryDetail": {
+      "trailingPE": 14.442535,
+      "forwardPE": 8.080223,
+      "dividendYield": 0.0073,
+      "beta": 2.318,
+      "fiftyTwoWeekHigh": 243.37,
+      "fiftyTwoWeekLow": 118.25,
+      "averageVolume": 233776552
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 9.31,
+      "forwardEps": 16.64063,
+      "beta": 2.318
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.62535,
+      "revenueGrowth": 1.032
+    }
+  },
+  "BRK-B": {
+    "price": {
+      "symbol": "BRK-B",
+      "longName": "Berkshire Hathaway Inc.",
+      "shortName": "Berkshire Hathaway Inc. New",
+      "quoteType": "EQUITY",
+      "exchangeName": "NYSE",
+      "currency": "USD",
+      "marketCap": 1243470757888
+    },
+    "assetProfile": {
+      "sector": "Financial Services",
+      "industry": "Insurance - Diversified",
+      "longBusinessSummary": "Berkshire Hathaway Inc., together with its subsidiaries, engages in the insurance, freight"
+    },
+    "summaryDetail": {
+      "trailingPE": 16.381056,
+      "forwardPE": 25.65214,
+      "dividendYield": 0,
+      "beta": 0.549,
+      "fiftyTwoWeekHigh": 596.92,
+      "fiftyTwoWeekLow": 464.01,
+      "averageVolume": 4872844
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 35.73,
+      "forwardEps": 22.81662,
+      "beta": 0.549
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.19497,
+      "revenueGrowth": 0.112
+    }
+  },
+  "TSM": {
+    "price": {
+      "symbol": "TSM",
+      "longName": "Taiwan Semiconductor Manufacturing Company Limited",
+      "shortName": "Taiwan Semiconductor Manufactur",
+      "quoteType": "EQUITY",
+      "exchangeName": "NYSE",
+      "currency": "USD",
+      "marketCap": 1753805750272
+    },
+    "assetProfile": {
+      "sector": "Technology",
+      "industry": "Semiconductors",
+      "longBusinessSummary": "Taiwan Semiconductor Manufacturing Company Limited, together with its subsidiaries, manufa"
+    },
+    "summaryDetail": {
+      "trailingPE": 21.9151,
+      "forwardPE": 14.435721,
+      "dividendYield": 0.0117999995,
+      "beta": 1.236,
+      "fiftyTwoWeekHigh": 487.47,
+      "fiftyTwoWeekLow": 311.7,
+      "averageVolume": 14167825
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 15.43,
+      "forwardEps": 23.42453,
+      "beta": 1.236
+    },
+    "financialData": {
+      "financialCurrency": "TWD",
+      "profitMargins": 0.51116,
+      "revenueGrowth": 0.509
+    }
+  },
+  "SPY": {
+    "price": {
+      "symbol": "SPY",
+      "longName": "State Street SPDR S&P 500 ETF Trust",
+      "shortName": "State Street SPDR S&P 500 ETF T",
+      "quoteType": "ETF",
+      "exchangeName": "NYSEArca",
+      "currency": "USD"
+    },
+    "assetProfile": {
+      "longBusinessSummary": "The trust seeks to achieve its investment objective by holding a portfolio of the common s"
+    },
+    "summaryDetail": {
+      "trailingPE": 21.844658,
+      "yield": 0.010299999,
+      "fiftyTwoWeekHigh": 781.62,
+      "fiftyTwoWeekLow": 629.28,
+      "averageVolume": 51239453
+    },
+    "defaultKeyStatistics": {},
+    "financialData": {}
+  },
+  "TEVA.TA": {
+    "price": {
+      "symbol": "TEVA.TA",
+      "longName": "Teva Pharmaceutical Industries Limited",
+      "shortName": "TEVA PHARMA IND",
+      "quoteType": "EQUITY",
+      "exchangeName": "Tel Aviv",
+      "currency": "ILA",
+      "marketCap": 154137804800
+    },
+    "assetProfile": {
+      "sector": "Healthcare",
+      "industry": "Drug Manufacturers - Specialty & Generic",
+      "longBusinessSummary": "Teva Pharmaceutical Industries Limited develops, manufactures, markets, and distributes ge"
+    },
+    "summaryDetail": {
+      "trailingPE": 99.32331,
+      "forwardPE": 47.68953,
+      "dividendYield": 0,
+      "beta": 0.859,
+      "fiftyTwoWeekHigh": 14440,
+      "fiftyTwoWeekLow": 8860,
+      "averageVolume": 1380515
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 1.33,
+      "forwardEps": 2.77,
+      "beta": 0.859
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.02937,
+      "revenueGrowth": -0.019
+    }
+  },
+  "CFR.JO": {
+    "price": {
+      "symbol": "CFR.JO",
+      "longName": "Compagnie Financière Richemont SA",
+      "shortName": "Compagnie Fin Richemont",
+      "quoteType": "EQUITY",
+      "exchangeName": "Johannesburg",
+      "currency": "ZAc",
+      "marketCap": 1992970469376
+    },
+    "assetProfile": {
+      "sector": "Consumer Cyclical",
+      "industry": "Luxury Goods",
+      "longBusinessSummary": "Compagnie Financière Richemont SA, an investment holding company, engages in the luxury go"
+    },
+    "summaryDetail": {
+      "trailingPE": 24.726458,
+      "forwardPE": 218.95744,
+      "dividendYield": 0.0189,
+      "beta": 1.156,
+      "fiftyTwoWeekHigh": 403750,
+      "fiftyTwoWeekLow": 278525,
+      "averageVolume": 145697
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 137.09,
+      "forwardEps": 15.481318,
+      "beta": 1.156
+    },
+    "financialData": {
+      "financialCurrency": "EUR",
+      "profitMargins": 0.17436,
+      "revenueGrowth": 0.157
+    }
+  },
+  "NPN.JO": {
+    "price": {
+      "symbol": "NPN.JO",
+      "longName": "Naspers Limited",
+      "shortName": "Naspers Ltd -N-",
+      "quoteType": "EQUITY",
+      "exchangeName": "Johannesburg",
+      "currency": "ZAc",
+      "marketCap": 515286138880
+    },
+    "assetProfile": {
+      "sector": "Consumer Cyclical",
+      "industry": "Internet Retail",
+      "longBusinessSummary": "Naspers Limited operates as a consumer internet company in Africa, Asia, Europe, and inter"
+    },
+    "summaryDetail": {
+      "trailingPE": 7.86597,
+      "forwardPE": 7.6209593,
+      "dividendYield": 0.0091,
+      "beta": 0.657,
+      "fiftyTwoWeekHigh": 115559,
+      "fiftyTwoWeekLow": 60435,
+      "averageVolume": 1968892
+    },
+    "defaultKeyStatistics": {
+      "trailingEps": 89.98,
+      "forwardEps": 92.87282,
+      "beta": 0.657
+    },
+    "financialData": {
+      "financialCurrency": "USD",
+      "profitMargins": 0.33041,
+      "revenueGrowth": 0.546
+    }
+  },
+  "BTC-USD": {
+    "price": {
+      "symbol": "BTC-USD",
+      "longName": "Bitcoin USD",
+      "shortName": "Bitcoin USD",
+      "quoteType": "CRYPTOCURRENCY",
+      "exchangeName": "CCC",
+      "currency": "USD",
+      "marketCap": 988729835520
+    },
+    "assetProfile": {},
+    "summaryDetail": {
+      "fiftyTwoWeekHigh": 97860.6,
+      "fiftyTwoWeekLow": 40863.93,
+      "averageVolume": 30784253816
+    },
+    "defaultKeyStatistics": {},
+    "financialData": {}
+  },
+  "BRK.B": {
+    "price": {
+      "symbol": "BRK.B",
+      "longName": null,
+      "shortName": null,
+      "quoteType": "EQUITY"
+    },
+    "summaryDetail": {},
+    "defaultKeyStatistics": {},
+    "financialData": {}
+  }
+}
