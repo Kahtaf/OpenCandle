@@ -82,18 +82,17 @@ export const secFilingsTool: AgentTool<typeof params> = {
             ``,
             `Evidence snippets (short excerpts; review source filing for full context):`,
             untrustedContentHeader("SEC filing snippets"),
-            ...filings.flatMap((f) =>
-              f.evidenceWarning
-                ? [`  ${f.formType} ${f.filedDate}: ${f.evidenceWarning}`]
-                : f.evidenceSnippets?.length
-                  ? f.evidenceSnippets.map(
-                      (snippet) =>
-                        `  ${f.formType} ${f.filedDate}: ${renderUntrustedText(snippet, 500)}`,
-                    )
-                  : [
-                      `  ${f.formType} ${f.filedDate}: No keyword snippet found in fetched primary document.`,
-                    ],
-            ),
+            ...filings.flatMap((f) => {
+              const label = `  ${f.formType} ${f.filedDate}:`;
+              const found = [
+                ...(f.evidenceNote ? [f.evidenceNote] : []),
+                ...(f.evidenceWarning ? [f.evidenceWarning] : []),
+                ...(f.evidenceSnippets ?? []).map((snippet) => renderUntrustedText(snippet, 500)),
+              ];
+              return found.length > 0
+                ? found.map((line) => `${label} ${line}`)
+                : [`${label} No keyword snippet found in fetched primary document.`];
+            }),
           ]
         : []),
     ];

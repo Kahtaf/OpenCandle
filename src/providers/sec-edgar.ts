@@ -20,6 +20,8 @@ export interface SECFiling {
   items?: string[];
   evidenceSnippets?: string[];
   evidenceWarning?: string;
+  /** Where the substance of the filing is when the primary document does not hold it. */
+  evidenceNote?: string;
 }
 
 export interface SearchFilingsOptions {
@@ -156,9 +158,15 @@ const MAX_SNIPPETS_PER_FILING = 2;
 async function enrichWithEvidenceSnippets(filings: SECFiling[]): Promise<void> {
   await Promise.all(
     filings.map(async (filing) => {
+      const reportsResults = filing.items?.includes(RESULTS_ITEM) ?? false;
+      if (reportsResults) filing.evidenceNote = resultsNote(filing.url);
       if (!filing.primaryDocumentUrl) return;
       try {
         const raw = await fetchText(filing.primaryDocumentUrl);
+        if (reportsResults) {
+          const exhibit = findPressReleaseUrl(raw, filing.primaryDocumentUrl);
+          filing.evidenceNote = resultsNote(filing.url, exhibit);
+        }
         filing.evidenceSnippets = extractEvidenceSnippets(raw);
       } catch (error) {
         filing.evidenceSnippets = [];
@@ -178,6 +186,41 @@ async function fetchText(url: string): Promise<string> {
   return response.text();
 }
 
+/** The 8-K item for results of operations, whose figures sit in a press-release exhibit. */
+const RESULTS_ITEM = "2.02";
+
+function resultsNote(indexUrl: string, exhibitUrl?: string): string {
+  return exhibitUrl
+    ? `Reports results (item ${RESULTS_ITEM}). The figures are in the press-release exhibit, which was not read: ${exhibitUrl}`
+    : `Reports results (item ${RESULTS_ITEM}). The figures are normally in a press-release exhibit (EX-99), which was not read; the filing index lists the exhibits: ${indexUrl}`;
+}
+
+/** The press release as the document's own exhibit index links it, within the same filing. */
+function findPressReleaseUrl(raw: string, documentUrl: string): string | undefined {
+  const filingDir = documentUrl.slice(0, documentUrl.lastIndexOf("/") + 1);
+  for (const [row] of raw.matchAll(/<tr\b[\s\S]*?<\/tr>/gi)) {
+    const text = filingLines(row).join(" ");
+    if (!/\b99(?:\.\d+)?\b/.test(text) || !/\b(?:press|news|earnings) release\b/i.test(text)) {
+      continue;
+    }
+    const href = row.match(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
+    const url = href && URL.canParse(href, documentUrl) ? new URL(href, documentUrl).href : "";
+    if (url.startsWith(filingDir) && /^[\w.-]+$/.test(url.slice(filingDir.length))) return url;
+  }
+  return undefined;
+}
+
+/** The sections worth quoting, by the title that follows "Item N". */
+const EVIDENCE_SECTIONS = [
+  { keyword: "risk factor", title: "risk factors" },
+  { keyword: "legal proceedings", title: "legal proceedings" },
+  {
+    keyword: "management's discussion",
+    title:
+      "management's discussion and analysis(?: of financial condition)?(?:,? and results of operations)?",
+  },
+];
+
 const EVIDENCE_KEYWORDS = [
   "risk factor",
   "legal proceedings",
@@ -195,52 +238,142 @@ const EVIDENCE_KEYWORDS = [
   "going concern",
 ];
 
+const SNIPPET_LEAD = 220;
+const SNIPPET_LENGTH = 640;
+
 function extractEvidenceSnippets(raw: string): string[] {
-  const text = stripFilingMarkup(raw);
+  const lines = filingLines(raw);
   const snippets: string[] = [];
+  const quoted = new Set<string>();
+  for (const { keyword, title } of EVIDENCE_SECTIONS) {
+    if (snippets.length >= MAX_SNIPPETS_PER_FILING) return snippets;
+    const section = findSection(lines, title);
+    if (!section) continue;
+    snippets.push(section.slice(0, SNIPPET_LENGTH).trim());
+    quoted.add(keyword);
+  }
+
+  const text = lines.join(" ");
   const lower = text.toLowerCase();
-
   for (const keyword of EVIDENCE_KEYWORDS) {
-    let searchFrom = 0;
-    while (searchFrom < lower.length) {
-      const index = lower.indexOf(keyword, searchFrom);
-      if (index === -1) break;
-      searchFrom = index + keyword.length;
-
-      const start = Math.max(0, index - 220);
-      const end = Math.min(text.length, index + keyword.length + 420);
-      const snippet = text.slice(start, end).replace(/\s+/g, " ").trim();
+    if (snippets.length >= MAX_SNIPPETS_PER_FILING) break;
+    if (quoted.has(keyword)) continue;
+    let index = lower.indexOf(keyword);
+    while (index !== -1) {
+      const start = Math.max(0, index - SNIPPET_LEAD);
+      const snippet = text.slice(start, start + SNIPPET_LENGTH).trim();
       if (
-        snippet &&
-        !isLikelyTableOfContentsSnippet(snippet) &&
+        !isLikelyContentsPage(snippet) &&
         !snippets.some((existing) => existing.includes(snippet.slice(0, 80)))
       ) {
         snippets.push(snippet);
         break;
       }
+      index = lower.indexOf(keyword, index + keyword.length);
     }
-    if (snippets.length >= MAX_SNIPPETS_PER_FILING) break;
   }
-
   return snippets;
 }
 
-function stripFilingMarkup(raw: string): string {
-  return raw
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&#160;/g, " ")
-    .replace(/&#8217;/g, "'")
-    .replace(/&#8220;|&#8221;/g, '"')
-    .replace(/\s+/g, " ")
-    .trim();
+const ITEM_HEADING = /^(?:part\s+i{1,3}\b\W*)?item\s*\d+[a-c]?\b/i;
+
+/**
+ * The first section with this title that has text of its own. The contents page
+ * carries the same headings, followed only by page numbers and further titles.
+ */
+function findSection(lines: string[], title: string): string | undefined {
+  const heading = new RegExp(
+    `^(?:part\\s+i{1,3}\\b\\W*)?item\\s*\\d+[a-c]?[\\s.:\u2013\u2014-]*${title}\\b[\\s.:\u2013\u2014-]*`,
+    "i",
+  );
+  for (let i = 0; i < lines.length; i++) {
+    if (!ITEM_HEADING.test(lines[i])) continue;
+    // The number, the title and its last words may each be on a line of their own.
+    const opening = lines.slice(i, i + 4).join(" ");
+    const match = opening.match(heading);
+    if (!match) continue;
+    let end = i + 1;
+    while (end < lines.length && !ITEM_HEADING.test(lines[end])) end++;
+    let headingLeft = match[0].length;
+    const ownText = lines.slice(i, end).map((line) => {
+      const rest = line.slice(headingLeft);
+      headingLeft = Math.max(0, headingLeft - line.length - 1);
+      return rest;
+    });
+    if (ownText.some(isProse)) return lines.slice(i, end).join(" ");
+  }
+  return undefined;
 }
 
-function isLikelyTableOfContentsSnippet(snippet: string): boolean {
-  const lower = snippet.toLowerCase();
-  const itemHeadingCount = lower.match(/\bitem\s+\d+[a-z]?\b/g)?.length ?? 0;
-  return lower.includes("table of contents") && itemHeadingCount >= 2;
+function isProse(line: string): boolean {
+  if (/^(?:none|not applicable|n\/a)\b/i.test(line)) return true;
+  return /[.:;]["\u201d)]*$/.test(line) && (line.match(/[a-z]{2,}/gi)?.length ?? 0) >= 4;
+}
+
+const BLOCK_TAGS =
+  /<\/?(?:p|div|tr|table|tbody|thead|h[1-6]|ul|ol|li|hr|br|body|html|title)\b[^>]*>/gi;
+
+/** The document's text, one line per block element, with typographic quotes made plain. */
+function filingLines(raw: string): string[] {
+  const text = raw
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|ix:header)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(BLOCK_TAGS, "\n")
+    .replace(/<\/?t[dh]\b[^>]*>/gi, " ")
+    .replace(/<[^>]+>/g, "");
+  return decodeEntities(text)
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u00ad\u200b]/g, "")
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  lsquo: "\u2018",
+  rsquo: "\u2019",
+  ldquo: "\u201c",
+  rdquo: "\u201d",
+  ndash: "\u2013",
+  mdash: "\u2014",
+  hellip: "\u2026",
+  bull: "\u2022",
+  middot: "\u00b7",
+  sect: "\u00a7",
+  reg: "\u00ae",
+  copy: "\u00a9",
+  trade: "\u2122",
+  cent: "\u00a2",
+  pound: "\u00a3",
+  euro: "\u20ac",
+  yen: "\u00a5",
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(
+    /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi,
+    (entity, decimal?: string, hex?: string, name?: string) => {
+      if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
+      const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
+      // HTML reads 128 to 159 as Windows-1252, as older filings use them.
+      if (code >= 128 && code <= 159) {
+        return new TextDecoder("windows-1252").decode(Uint8Array.of(code));
+      }
+      const valid = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
+      return valid ? String.fromCodePoint(code) : entity;
+    },
+  );
+}
+
+function isLikelyContentsPage(snippet: string): boolean {
+  const headings = snippet.match(/\bitem\s*\d+[a-c]?\b/gi)?.length ?? 0;
+  return headings >= 3 || (headings >= 2 && /table of contents/i.test(snippet));
 }
