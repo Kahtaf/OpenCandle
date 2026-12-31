@@ -219,7 +219,10 @@ export async function getQuote(symbol: string): Promise<StockQuote> {
     const meta = result.meta;
 
     const price = meta.regularMarketPrice ?? 0;
-    const lastSession = isEmptySession(meta, price) ? await lastRealSession(symbol, meta) : null;
+    const lastSession =
+      isEmptySession(meta, price) || isFlatPastSession(meta, price)
+        ? await lastRealSession(symbol, meta)
+        : null;
     const { prevClose, change } = lastSession
       ? { prevClose: lastSession.prevClose, change: price - lastSession.prevClose }
       : dayChange(meta, price);
@@ -343,15 +346,37 @@ function isEmptySession(meta: Record<string, any>, price: number): boolean {
   );
 }
 
+/**
+ * Once a halt outlasts a session, Yahoo repeats the last price as the previous
+ * close but keeps the last traded day's volume and range. A day that really
+ * closed unchanged looks the same, and its daily bars confirm the flat change.
+ */
+function isFlatPastSession(meta: Record<string, any>, price: number): boolean {
+  return (
+    price > 0 &&
+    meta.chartPreviousClose === price &&
+    !meta.fulldayChange &&
+    meta.regularMarketTime < meta.currentTradingPeriod?.regular?.start
+  );
+}
+
+const DAY_SECONDS = 86_400;
+/** Long enough to reach the close before the last trade across a holiday week or an earlier halt. */
+const LAST_SESSION_LOOKBACK_DAYS = 30;
+
 /** The session the last price was set in, and the close before it. Null when the daily bars show no earlier one. */
 async function lastRealSession(
   symbol: string,
   meta: Record<string, any>,
 ): Promise<{ prevClose: number; open?: number; high?: number; low?: number } | null> {
   await rateLimiter.acquire("yahoo");
+  // Counted back from the last trade: after a long halt, the days before today
+  // hold only filler bars at the last price.
+  const lastTrade = meta.regularMarketTime;
+  const from = lastTrade - LAST_SESSION_LOOKBACK_DAYS * DAY_SECONDS;
   const { timestamp, indicators } = await fetchYahooChart(
     symbol,
-    `${BASE_URL}/${encodeURIComponent(symbol)}?interval=1d&range=5d`,
+    `${BASE_URL}/${encodeURIComponent(symbol)}?interval=1d&period1=${from}&period2=${lastTrade + DAY_SECONDS}`,
     { headers: { "User-Agent": "OpenCandle/1.0" }, providerName: "Yahoo Finance" },
   );
   const localDate = (seconds: number) =>

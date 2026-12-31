@@ -23,6 +23,8 @@ import nvdaChartFixture from "../../fixtures/yahoo/NVDA-quote.json";
 import nvdaV7QuoteFixture from "../../fixtures/yahoo/NVDA-v7-quote.json";
 import sgovQuoteFixture from "../../fixtures/yahoo/SGOV-quote.json";
 import silverFixture from "../../fixtures/yahoo/SI-F-quote.json";
+import tanhHaltedFixture from "../../fixtures/yahoo/TANH-halted.json";
+import tanhHaltedHistoryFixture from "../../fixtures/yahoo/TANH-halted-history.json";
 import tsmTimeseriesFixture from "../../fixtures/yahoo/TSM-fundamentals-timeseries.json";
 import delistedChartFixture from "../../fixtures/yahoo/TWTR-delisted-chart.json";
 import vixHoliday5dFixture from "../../fixtures/yahoo/VIX-holiday-5d.json";
@@ -247,6 +249,41 @@ describe("yahoo-finance provider", () => {
       expect(quote.previousClose).toBe(15.68);
       expect(quote.changePercent).toBeCloseTo(-5.48, 2);
       expect(quote).toMatchObject({ open: 15.68, high: 15.69, low: 14.69 });
+    });
+
+    // Live 2026-12-31: halted since 18 December, when it fell from 40.01 to 32.64. Yahoo
+    // repeats 32.64 as the previous close but keeps that session's volume.
+    it("shows a halted stock's last traded move, not a flat day", async () => {
+      const urls: string[] = [];
+      globalThis.fetch = vi.fn(async (url) => {
+        urls.push(String(url));
+        return Response.json(
+          String(url).includes("range=1d") ? tanhHaltedFixture : tanhHaltedHistoryFixture,
+        );
+      });
+      yahooFinanceMock.quote.mockResolvedValue(null);
+
+      const quote = await getQuote("TANH");
+
+      expect(quote.price).toBe(32.64);
+      expect(quote.previousClose).toBeCloseTo(40.01, 2);
+      expect(quote.changePercent).toBeCloseTo(-18.42, 2);
+      // A window counted back from today would hold no traded day after a long halt.
+      const lastTrade = tanhHaltedFixture.chart.result[0]!.meta.regularMarketTime;
+      const history = new URL(urls.find((url) => url.includes("period1="))!);
+      expect(Number(history.searchParams.get("period1"))).toBeLessThan(lastTrade - 14 * 86_400);
+      expect(Number(history.searchParams.get("period2"))).toBeGreaterThan(lastTrade);
+    });
+
+    it("keeps an unchanged live session flat without a second chart request", async () => {
+      const fixture = structuredClone(tanhHaltedFixture);
+      const { meta } = fixture.chart.result[0]!;
+      meta.regularMarketTime = meta.currentTradingPeriod.regular.start + 60;
+      globalThis.fetch = serve(fixture);
+      yahooFinanceMock.quote.mockResolvedValue(null);
+
+      expect((await getQuote("TANH")).changePercent).toBe(0);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     });
 
     it("refuses an empty session whose last real one cannot be read", async () => {
