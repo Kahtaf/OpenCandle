@@ -24,7 +24,7 @@ export interface CompsMetric {
 }
 
 export interface CompsResult {
-  source: OverviewSource;
+  dataSource: OverviewSource;
   companies: CompanyOverview[];
   metrics: CompsMetric[];
   unavailableSymbols: string[];
@@ -235,7 +235,7 @@ export const compsTool: AgentTool<typeof params, CompsResult | null> = {
 
     return {
       content: [{ type: "text", text }],
-      details: { source, companies, metrics, unavailableSymbols, unavailableReasons },
+      details: { dataSource: source, companies, metrics, unavailableSymbols, unavailableReasons },
     };
   },
 };

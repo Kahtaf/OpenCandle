@@ -79,7 +79,7 @@ describe("compare_companies sources", () => {
     expect(text).toContain("AAPL vs MSFT");
     expect(text).toContain("Source: Yahoo Finance");
     expect(text).not.toContain("CREDENTIAL_REQUIRED");
-    expect(details).toMatchObject({ source: "Yahoo Finance", unavailableSymbols: [] });
+    expect(details).toMatchObject({ dataSource: "Yahoo Finance", unavailableSymbols: [] });
     expect(mockGetOverview).not.toHaveBeenCalled();
   });
 
