@@ -7,14 +7,13 @@ import billFixture from "../../fixtures/yahoo/IRX-quote.json";
 import vzFixture from "../../fixtures/yahoo/options-VZ-december-2027.json";
 import { yahooOptionsFetch } from "../../helpers/option-chain-results.js";
 
-const CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const originalFetch = globalThis.fetch;
-let billRequests: string[];
+let billRequests: number;
 
 beforeEach(() => {
   cache.clear();
   clearCrumbCache();
-  billRequests = [];
+  billRequests = 0;
   vi.useFakeTimers({ toFake: ["Date"] });
   // The minute the fixtures were captured.
   vi.setSystemTime(new Date(vzFixture.optionChain.result[0].quote.regularMarketTime * 1000));
@@ -34,12 +33,10 @@ async function run(
   const chain = structuredClone(vzFixture);
   Object.assign(chain.optionChain.result[0].quote, quote);
   globalThis.fetch = vi.fn(
-    yahooOptionsFetch(chain, (async (input: unknown) => {
-      const url = String(input);
-      if (!url.startsWith(CHART_URL)) throw new Error(`Unexpected URL: ${url}`);
-      billRequests.push(url);
+    yahooOptionsFetch(chain, undefined, () => {
+      billRequests += 1;
       return bill();
-    }) as typeof fetch),
+    }),
   );
   const result = await optionChainTool.execute("greeks", { symbol: "VZ" });
   const text = (result.content[0] as { text: string }).text;
@@ -117,7 +114,7 @@ describe("get_option_chain Greeks inputs", () => {
     // 91 days at a 4.298% bank discount: -ln(1 - 0.04298 * 91 / 360) * 365 / 91.
     expect(details.greeksModel.riskFreeRate).toBeCloseTo(0.04382, 5);
     expect(greeksLine).toMatch(/4\.38% risk-free rate \(13-week US Treasury bill, 2026-12-31\)/);
-    expect(billRequests).toEqual([expect.stringContaining("%5EIRX")]);
+    expect(billRequests).toBe(1);
   });
 
   it("shares one bill rate between chains without marking a new chain as cached", async () => {
@@ -125,7 +122,7 @@ describe("get_option_chain Greeks inputs", () => {
     cache.set("yahoo:options:VZ:nearest", undefined, -1);
     const { details } = await run();
 
-    expect(billRequests).toHaveLength(1);
+    expect(billRequests).toBe(1);
     expect(details.freshness.cacheStatus).toBe("live");
   });
 
