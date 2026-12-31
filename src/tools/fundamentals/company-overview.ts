@@ -86,6 +86,7 @@ function overviewResult(
     `EPS: ${ov.eps === null ? "N/A" : formatEps(ov.eps, ov.epsCurrency ?? ov.currency)} | Div Yield: ${percent(ov.dividendYield, 2)}`,
     `Beta: ${ratio(ov.beta)} | Profit Margin (trailing 12 months): ${percent(ov.profitMargin, 1)} | Revenue Growth (latest quarter, year over year): ${percent(ov.revenueGrowth, 1)}`,
     `52W: ${ov.week52Low === null || ov.week52High === null ? "N/A" : `${formatUnitMoney(ov.week52Low, ov.currency)} - ${formatUnitMoney(ov.week52High, ov.currency)}`}`,
+    ...(ov.withheldNote ? [`⚠ ${ov.withheldNote}`] : []),
     `Source: ${source}${options.note ?? ""}`,
     ...(source === "Yahoo Finance" && isCompany && ov.dividendYield ? [YIELD_NOTE] : []),
     ``,

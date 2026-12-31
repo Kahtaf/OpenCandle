@@ -227,6 +227,7 @@ export const compsTool: AgentTool<typeof params, CompsResult | null> = {
       ...(source === "Yahoo Finance"
         ? ["Dividend yield annualizes the latest payout, so a one-off payment inflates it."]
         : []),
+      ...companies.flatMap((c) => (c.withheldNote ? [`⚠ ${c.symbol}: ${c.withheldNote}`] : [])),
       ...funds.map((symbol) => `${symbol} is a fund: its P/E is the average of its holdings.`),
       ...(unavailableLines.length > 0
         ? ["", `Unavailable fundamentals: ${unavailableSymbols.join(", ")}`, ...unavailableLines]

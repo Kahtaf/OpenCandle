@@ -164,6 +164,28 @@ describe("compare_companies sources", () => {
     expect(details?.unavailableSymbols).toEqual(["BTC-USD"]);
   });
 
+  it("keeps a receipt's row, leaves its withheld figures out of the ranking, and says why", async () => {
+    config.alphaVantageApiKey = undefined;
+    mockGetYahooCompanyOverview.mockImplementation(async (symbol: string) =>
+      company(
+        symbol,
+        symbol === "NVDA.BA"
+          ? {
+              pe: null,
+              forwardPe: null,
+              eps: null,
+              dividendYield: null,
+              withheldNote: "Withheld: P/E.",
+            }
+          : {},
+      ),
+    );
+    const { row, text } = await compare(["NVDA.BA", "MSFT"]);
+
+    expect(row("P/E")).toBe("P/E N/A 20.00 Med: 20.00");
+    expect(text).toContain("⚠ NVDA.BA: Withheld: P/E.");
+  });
+
   it("says a fund's P/E is that of its holdings", async () => {
     config.alphaVantageApiKey = undefined;
     mockGetYahooCompanyOverview.mockImplementation(async (symbol: string) =>

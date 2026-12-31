@@ -530,6 +530,22 @@ describe("symbol page", () => {
     expect(html).not.toContain("468.35");
   });
 
+  it("says which key stats are withheld and why", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(KeyStats, {
+        currency: "ARS",
+        overview: {
+          status: "ok",
+          marketCap: null,
+          profitMargin: 0.5,
+          withheldNote: "Withheld: market cap, because this looks like a depositary receipt.",
+        },
+      }),
+    );
+
+    expect(html).toContain("because this looks like a depositary receipt");
+  });
+
   it("formats market cap in the instrument currency", () => {
     const html = renderToStaticMarkup(
       React.createElement(KeyStats, {

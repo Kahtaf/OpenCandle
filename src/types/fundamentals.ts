@@ -22,6 +22,8 @@ export interface CompanyOverview {
   epsCurrency?: string | null;
   /** Yahoo's listing type, such as EQUITY or ETF; absent when the provider states none. */
   instrumentType?: string;
+  /** Names the figures withheld as unreliable for this listing (they are null), and why. */
+  withheldNote?: string;
 }
 
 export interface EarningsData {

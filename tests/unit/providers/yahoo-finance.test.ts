@@ -89,6 +89,20 @@ describe("yahoo-finance provider", () => {
       },
     );
 
+    it.each([
+      ["NVDA.BA", { exchange: "BUE", currency: "ARS", shortName: "NVIDIA CORP CEDEAR" }],
+      ["NVDA.TO", { exchange: "TOR", currency: "CAD", shortName: "NVIDIA CDR (CAD HEDGED)" }],
+    ])("leaves out the miscounted market cap of the receipt %s", async (symbol, listing) => {
+      globalThis.fetch = serve(nvdaChartFixture);
+      const receipt = { ...listing, financialCurrency: "USD", marketCap: 238_994_800_000_000 };
+      yahooFinanceMock.quote.mockResolvedValue(receipt);
+
+      const quote = await getQuote(symbol);
+
+      expect(quote.price).toBe(130.87);
+      expect(quote.marketCap).toBe(0); // "unavailable" in the quote tool
+    });
+
     it("takes market cap from the Yahoo quote because the chart response omits it", async () => {
       expect(nvdaChartFixture.chart.result[0]!.meta).not.toHaveProperty("marketCap");
       globalThis.fetch = serve(nvdaChartFixture);

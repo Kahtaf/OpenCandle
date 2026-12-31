@@ -236,6 +236,19 @@ describe("CompanyOverviewCard currency", () => {
     expect(html).not.toContain("$");
   });
 
+  it("shows withheld figures as dashes with the reason", () => {
+    const html = render(CompanyOverviewCard, "get_company_overview", {
+      ...overview,
+      marketCap: null,
+      pe: null,
+      eps: null,
+      withheldNote: "Withheld: P/E and EPS, because this looks like a depositary receipt.",
+    });
+
+    expect(html).toContain("because this looks like a depositary receipt");
+    expect(html).not.toContain("NaN");
+  });
+
   it("names the source of the figures", () => {
     const html = render(CompanyOverviewCard, "get_company_overview", {
       ...overview,

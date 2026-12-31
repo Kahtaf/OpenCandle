@@ -82,11 +82,94 @@ describe("getYahooCompanyOverview currency", () => {
     expect((await getYahooCompanyOverview("TSM")).forwardPe).toBeCloseTo(14.44, 1);
   });
 
+  // Live Yahoo answers (December 2026). NVIDIA's own listing shows a P/E of 14.4.
+  it.each([
+    "NVDA.BA", // CEDEAR: P/E 0.74
+    "NVDA.NE", // Canadian receipt: P/E 47
+    "AAPL01.BK", // Thai receipt: P/E 0.12
+    "HBBD.SI", // Alibaba in Singapore: P/E 2.5
+    "NVDA.SN", // dollar line in Santiago, earnings in pesos: P/E 0.02
+    "SMSN.IL", // Samsung's London receipt: forward P/E 52
+    "NNND.F", // Tencent on the Frankfurt floor: old earnings, market cap 0
+  ])(
+    "withholds per-share figures and market cap for the receipt or secondary line %s",
+    async (symbol) => {
+      librarySummary.mockResolvedValue(summaries[symbol as keyof typeof summaries]);
+      const overview = await getYahooCompanyOverview(symbol);
+
+      expect(overview).toMatchObject({
+        marketCap: null,
+        pe: null,
+        forwardPe: null,
+        eps: null,
+        dividendYield: null,
+        profitMargin: expect.any(Number),
+        revenueGrowth: expect.any(Number),
+      });
+      expect(overview.withheldNote).toMatch(/^Withheld: .*EPS.*home listing/);
+    },
+  );
+
+  it.each([
+    "PAMP.BA", // Argentine company reporting in dollars
+    "PTTEP.BK", // Thai company reporting in dollars
+    "SHOP.TO", // Canadian company reporting in dollars
+    "NVDC34.SA", // Brazilian receipts are restated per receipt
+    "TSM",
+    "SHEL",
+  ])("keeps the sound figures of %s", async (symbol) => {
+    const summary = summaries[symbol as keyof typeof summaries];
+    librarySummary.mockResolvedValue(summary);
+
+    expect(await getYahooCompanyOverview(symbol)).toMatchObject({
+      marketCap: expect.any(Number),
+      pe: expect.any(Number),
+      eps: expect.any(Number),
+    });
+  });
+
+  it.each([
+    ["GGAL.BA", "Withheld: forward P/E"],
+    ["EMBJ3.SA", "Withheld: forward P/E"],
+    ["NTDOY", "Withheld: forward P/E"],
+    ["KSPI", "Withheld: forward P/E"],
+    ["900948.SS", "Withheld: forward P/E"], // B share in dollars, estimates in yuan
+  ])("withholds only the forward P/E of %s", async (symbol, note) => {
+    librarySummary.mockResolvedValue(summaries[symbol as keyof typeof summaries]);
+    const overview = await getYahooCompanyOverview(symbol);
+
+    expect(overview.forwardPe).toBeNull();
+    expect(overview.pe).toBeGreaterThan(5);
+    expect(overview.marketCap).toBeGreaterThan(1e9);
+    expect(overview.withheldNote).toContain(note);
+  });
+
+  it.each([
+    "KOD.BA", // dollar line of a receipt: P/E 0.41
+    "GGALD.BA", // dollar line of an Argentine company, earnings in pesos: P/E 0.14
+  ])("withholds the P/E and EPS of the Buenos Aires dollar line %s", async (symbol) => {
+    librarySummary.mockResolvedValue(summaries[symbol as keyof typeof summaries]);
+    const overview = await getYahooCompanyOverview(symbol);
+
+    expect(overview).toMatchObject({ pe: null, eps: null });
+    expect(overview.withheldNote).toMatch(/^Withheld: P\/E.*EPS/);
+  });
+
+  it("withholds only the market cap of a Toronto receipt", async () => {
+    librarySummary.mockResolvedValue(summaries["NVDA.TO"]);
+    const overview = await getYahooCompanyOverview("NVDA.TO");
+
+    expect(overview.marketCap).toBeNull();
+    expect(overview.pe).toBeCloseTo(14.8, 0);
+    expect(overview.withheldNote).toContain("Withheld: market cap");
+  });
+
   it("reads a fund's yield and says it is a fund", async () => {
     librarySummary.mockResolvedValue(summaries.SPY);
 
     expect(await getYahooCompanyOverview("SPY")).toMatchObject({
       instrumentType: "ETF",
+      marketCap: null,
       dividendYield: 0.010299999,
       eps: null,
       profitMargin: null,

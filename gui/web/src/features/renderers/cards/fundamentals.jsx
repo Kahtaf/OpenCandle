@@ -76,6 +76,9 @@ export function CompanyOverviewCard({ message }) {
           </span>
         </div>
       ) : null}
+      {d.withheldNote ? (
+        <div className="text-xs text-muted-foreground">{d.withheldNote}</div>
+      ) : null}
       {d.dataSource ? (
         <div className="text-xs text-muted-foreground">Source: {d.dataSource}</div>
       ) : null}

@@ -492,6 +492,11 @@ export function KeyStats({ overview, currency = null }) {
             </div>
           ))}
         </dl>
+        {overview.withheldNote ? (
+          <p className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground">
+            {overview.withheldNote}
+          </p>
+        ) : null}
       </Panel>
     </fieldset>
   );

@@ -71,7 +71,15 @@ The free v3 plan currently allows 60 requests/minute, 12.5 GiB/week (reset Monda
 
 LSE's own-market prices are derived prices, not an official exchange or consolidated feed. Its [data licence](https://londonstrategicedge.com/licence/) permits personal research with your own key; organizational use and redistribution need separate licensing. OC's integration does not grant those rights. Paid Nasdaq/CME feeds, Level 3 orders, options, and macro datasets are not enabled by this compatibility update.
 
-A company comparison takes every company from one source, because Alpha Vantage and Yahoo Finance define forward estimates, dividend yield, and beta differently. When Alpha Vantage is missing any of the companies and Yahoo covers more of them, the whole table comes from Yahoo. Yahoo's dividend yield annualizes the latest payout, so a one-off payment inflates it. Its forward P/E is shown as N/A for Tel Aviv and Johannesburg listings of companies that report in another currency, because Yahoo often mixes the two currencies there.
+A company comparison takes every company from one source, because Alpha Vantage and Yahoo Finance define forward estimates, dividend yield, and beta differently. When Alpha Vantage is missing any of the companies and Yahoo covers more of them, the whole table comes from Yahoo. Yahoo's dividend yield annualizes the latest payout, so a one-off payment inflates it.
+
+Yahoo gets some figures wrong for depositary receipts and secondary listings. NVIDIA's Buenos Aires receipt, for example, showed a P/E of 0.74 when the New York listing had 14. OpenCandle shows N/A for these figures, says why, and suggests the company's home listing:
+
+- **Market cap, P/E, forward P/E, EPS, and dividend yield:** foreign companies in Buenos Aires, Singapore, Thailand, and on Canada's NEO exchange; Buenos Aires lines not priced in pesos; London lines not priced in pounds or pence; Santiago lines not priced in pesos; and companies on the Frankfurt floor that report in another currency.
+- **Market cap only:** Canadian Depositary Receipts (CDRs) in Toronto.
+- **Forward P/E only:** all other listings in Buenos Aires, São Paulo, and Santiago, and listings in Tel Aviv, Johannesburg, Xetra, mainland China (B shares), and US over-the-counter markets of companies that report in another currency.
+
+Nothing in Yahoo's data marks a wrong figure, so these rules go by market and also hide some correct ones.
 
 Polymarket probabilities are market-implied prices from a crypto-settled venue, not calibrated forecasts. `get_event_probabilities` reports the market question, per-outcome probability, volume/liquidity, close date, and the market's resolution criteria so the model can compare the market wording with the user's question.
 
