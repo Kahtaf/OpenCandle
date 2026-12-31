@@ -3,6 +3,7 @@ import { cache } from "../../../src/infra/cache.js";
 import { rateLimiter } from "../../../src/infra/rate-limiter.js";
 import { clearCrumbCache, getYahooCompanyOverview } from "../../../src/providers/yahoo-finance.js";
 import aaplSummary from "../../fixtures/yahoo/AAPL-quote-summary.json";
+import summaries from "../../fixtures/yahoo/overview-summaries.json";
 import tevaSummary from "../../fixtures/yahoo/TEVA.TA-quote-summary.json";
 import tscoSummary from "../../fixtures/yahoo/TSCO.L-quote-summary.json";
 
@@ -23,7 +24,7 @@ function serve(fixture: unknown) {
 
 // Fixtures hold live quoteSummary values (December 2026). Market cap arrives in
 // the major trading currency, the 52-week range in the quoted unit (pence for
-// GBp, agorot for ILA), and EPS in whichever currency Yahoo picked.
+// GBp, agorot for ILA), and EPS in the major trading currency.
 describe("getYahooCompanyOverview currency", () => {
   beforeEach(() => {
     cache.clear();
@@ -61,15 +62,62 @@ describe("getYahooCompanyOverview currency", () => {
     expect(overview.eps).toBe(0.3);
   });
 
-  it("leaves EPS unlabelled when the listing reports in another currency", async () => {
-    // TEVA.TA trades in agorot and reports in dollars; Yahoo's EPS there is in
-    // dollars, while NPN.JO's (rand-traded, dollar-reporting) is in rand.
+  it("labels EPS in the trading currency when the company reports in another", async () => {
+    // Teva's New York line earns $0.43 a share, which is these 1.33 shekels, and
+    // the Tel Aviv price over 1.33 is Yahoo's own P/E.
     serve(tevaSummary);
     const overview = await getYahooCompanyOverview("TEVA.TA");
 
     expect(overview.currency).toBe("ILS");
     expect(overview.week52Low).toBeCloseTo(88.6);
-    expect(overview.epsCurrency).toBeNull();
+    expect(overview.epsCurrency).toBe("ILS");
+  });
+
+  it("withholds a forward P/E that divides a shekel or rand price by dollar or euro earnings", async () => {
+    librarySummary.mockImplementation(async (symbol: keyof typeof summaries) => summaries[symbol]);
+
+    // Yahoo says 47.7 and 219; the same companies are near 12 and 20 on their main listings.
+    expect((await getYahooCompanyOverview("TEVA.TA")).forwardPe).toBeNull();
+    expect((await getYahooCompanyOverview("CFR.JO")).forwardPe).toBeNull();
+    expect((await getYahooCompanyOverview("TSM")).forwardPe).toBeCloseTo(14.44, 1);
+  });
+
+  it("reads a fund's yield and says it is a fund", async () => {
+    librarySummary.mockResolvedValue(summaries.SPY);
+
+    expect(await getYahooCompanyOverview("SPY")).toMatchObject({
+      instrumentType: "ETF",
+      dividendYield: 0.010299999,
+      eps: null,
+      profitMargin: null,
+    });
+  });
+
+  it("calls an unknown symbol invalid instead of reporting a failed crumb request", async () => {
+    librarySummary.mockRejectedValue(new Error("Quote not found for symbol: ZZZZQ"));
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response("", { status: 429 }));
+    await expect(getYahooCompanyOverview("ZZZZQ")).rejects.toThrow("Invalid symbol ZZZZQ");
+
+    // The hosted app reads Yahoo directly, where the same answer is a 404.
+    librarySummary.mockRejectedValue(new Error("Library transport unavailable"));
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      Response.json(
+        {
+          quoteSummary: {
+            result: null,
+            error: { code: "Not Found", description: "Quote not found for symbol: ZZZZQ" },
+          },
+        },
+        { status: 404 },
+      ),
+    );
+    await expect(getYahooCompanyOverview("ZZZZQ")).rejects.toThrow("Invalid symbol ZZZZQ");
+  });
+
+  it("rejects a symbol Yahoo answers with no figures at all", async () => {
+    librarySummary.mockResolvedValue(summaries["BRK.B"]);
+
+    await expect(getYahooCompanyOverview("BRK.B")).rejects.toThrow("Invalid symbol BRK.B");
   });
 
   it("keeps figures Yahoo omits null instead of zero", async () => {

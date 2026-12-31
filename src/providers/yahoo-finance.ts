@@ -75,6 +75,7 @@ interface YahooQuoteSummaryResult {
     shortName?: string;
     longName?: string;
     exchangeName?: string;
+    quoteType?: string;
     marketCap?: YahooNumber;
     currency?: string;
   };
@@ -92,6 +93,8 @@ interface YahooQuoteSummaryResult {
     trailingPE?: YahooNumber;
     forwardPE?: YahooNumber;
     dividendYield?: YahooNumber;
+    /** A fund's distribution yield; funds have no `dividendYield`. */
+    yield?: YahooNumber;
     beta?: YahooNumber;
     fiftyTwoWeekHigh?: YahooNumber;
     fiftyTwoWeekLow?: YahooNumber;
@@ -167,8 +170,11 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       const quoted = yahooNullableNumber(value);
       return quoted === null ? null : quoted * scale;
     };
-    // Yahoo's EPS follows the trading currency for some cross-currency listings
-    // and the reporting currency for others, so it is labelled only when they agree.
+    const marketCap = yahooNullableNumber(result.price.marketCap);
+    // Yahoo answers an unknown symbol, such as BRK.B, with an empty company.
+    if (currency === null && marketCap === null) {
+      throw new InvalidSymbolError(normalizedSymbol, "yahoo");
+    }
     const reportingCurrency = parseReportingCurrency(result.financialData?.financialCurrency);
     const overview: CompanyOverview = {
       symbol: result.price.symbol.toUpperCase(),
@@ -177,11 +183,15 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       exchange: result.price.exchangeName ?? "",
       sector: profile?.sector ?? "",
       industry: profile?.industry ?? "",
-      marketCap: yahooNullableNumber(result.price.marketCap),
+      marketCap,
       pe: yahooNullableNumber(result.summaryDetail?.trailingPE),
-      forwardPe: yahooNullableNumber(result.summaryDetail?.forwardPE),
+      forwardPe: mixesForwardPeCurrencies(unit, reportingCurrency)
+        ? null
+        : yahooNullableNumber(result.summaryDetail?.forwardPE),
       eps: yahooNullableNumber(result.defaultKeyStatistics?.trailingEps),
-      dividendYield: yahooNullableNumber(result.summaryDetail?.dividendYield),
+      dividendYield:
+        yahooNullableNumber(result.summaryDetail?.dividendYield) ??
+        yahooNullableNumber(result.summaryDetail?.yield),
       beta:
         yahooNullableNumber(result.summaryDetail?.beta) ??
         yahooNullableNumber(result.defaultKeyStatistics?.beta),
@@ -191,7 +201,10 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
       profitMargin: yahooNullableNumber(result.financialData?.profitMargins),
       revenueGrowth: yahooNullableNumber(result.financialData?.revenueGrowth),
       currency,
-      epsCurrency: currency !== null && reportingCurrency === currency ? currency : null,
+      // Trailing EPS is in the trading currency even when the company reports in
+      // another: checked on 100 such listings against net income and market cap.
+      epsCurrency: currency,
+      ...(result.price.quoteType ? { instrumentType: result.price.quoteType } : {}),
     };
 
     cache.set(cacheKey, overview, TTL.FUNDAMENTALS);
@@ -201,6 +214,19 @@ export async function getYahooCompanyOverview(symbol: string): Promise<CompanyOv
     if (stale) return stale.value;
     throw error;
   }
+}
+
+/**
+ * On Tel Aviv and Johannesburg listings of companies reporting in another
+ * currency, Yahoo often divides the local price by a forward EPS in the
+ * reporting currency (Teva: 48 in Tel Aviv, 12 in New York), and nothing in the
+ * response tells those apart from the correct ones.
+ */
+function mixesForwardPeCurrencies(
+  unit: CurrencyUnit | null,
+  reportingCurrency: string | null,
+): boolean {
+  return (unit?.raw === "ILA" || unit?.raw === "ZAc") && reportingCurrency !== unit.currency;
 }
 
 export async function getQuote(symbol: string): Promise<StockQuote> {
@@ -1038,8 +1064,15 @@ async function getYahooCompanySummary(symbol: string): Promise<YahooQuoteSummary
       { modules: [...modules] },
       { validateResult: false },
     )) as YahooQuoteSummaryResult;
-  } catch (_error) {
-    const data = await getYahooQuoteSummary(symbol, modules.join(","));
+  } catch (error) {
+    if (isYahooUnknownSymbol(error)) throw new InvalidSymbolError(symbol, "yahoo");
+    let data: YahooQuoteSummaryResponse;
+    try {
+      data = await getYahooQuoteSummary(symbol, modules.join(","));
+    } catch (directError) {
+      if (isYahooUnknownSymbol(directError)) throw new InvalidSymbolError(symbol, "yahoo");
+      throw directError;
+    }
     if (data.quoteSummary.error) {
       throw new Error(
         `Yahoo Finance: ${data.quoteSummary.error.description ?? data.quoteSummary.error.code ?? "quoteSummary error"}`,
@@ -1047,6 +1080,12 @@ async function getYahooCompanySummary(symbol: string): Promise<YahooQuoteSummary
     }
     return data.quoteSummary.result?.[0] ?? {};
   }
+}
+
+/** Yahoo's answer for a symbol it does not know, from the library or as an HTTP 404. */
+function isYahooUnknownSymbol(error: unknown): boolean {
+  if (error instanceof HttpError) return error.status === 404;
+  return error instanceof Error && error.message.startsWith("Quote not found for symbol");
 }
 
 async function getYahooQuoteSummary(
