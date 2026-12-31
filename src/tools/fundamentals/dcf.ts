@@ -363,22 +363,29 @@ export const dcfTool: AgentTool<typeof params> = {
     }
 
     const years = args.projection_years ?? 5;
-    // Prefer an actual reported share count, then derive from market cap
-    // only when needed. Never substitute a placeholder share count.
-    const statementSharesOutstanding = financials[0]?.sharesOutstanding;
+    const statementShares = Math.max(financials[0]?.sharesOutstanding ?? 0, 0);
     let marketCap = quote.marketCap > 0 ? quote.marketCap : 0;
-    let sharesOutstanding =
-      statementSharesOutstanding && statementSharesOutstanding > 0 ? statementSharesOutstanding : 0;
-    if (sharesOutstanding <= 0 && marketCap <= 0) {
+    // Yahoo gives a preferred share no market cap, so the unit check below cannot
+    // catch the common share count being used to value it.
+    if (marketCap <= 0 && YAHOO_PREFERRED_SYMBOL.test(symbol)) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `⚠ DCF valuation unavailable for ${symbol}: it looks like a preferred share, which is paid a fixed dividend and has no claim on the equity value a DCF estimates per common share.`,
+          },
+        ],
+        details: null,
+      };
+    }
+    if (statementShares <= 0 && marketCap <= 0) {
       const overviewResult = await optionalAlphaVantage(alphaVantageApiKey, (apiKey) =>
         getOverview(symbol, apiKey),
       );
       if (overviewResult.status === "ok") marketCap = overviewResult.data.marketCap ?? 0;
     }
-    if (sharesOutstanding <= 0 && marketCap > 0) {
-      sharesOutstanding = marketCap / quote.price;
-    }
-    if (sharesOutstanding <= 0) {
+    const shares = sharesInQuotedUnit(statementShares, marketCap, quote.price);
+    if (!shares) {
       return {
         content: [
           {
@@ -402,9 +409,9 @@ export const dcfTool: AgentTool<typeof params> = {
       terminalGrowth,
       years,
       netDebt,
-      sharesOutstanding,
+      sharesOutstanding: shares.count,
     });
-    result.warnings.unshift(...growth.warnings);
+    result.warnings.unshift(...shares.warnings, ...growth.warnings);
     if (computedNetDebt == null) {
       result.warnings.push(
         "Net debt adjustment omitted because total debt and cash equivalents were unavailable.",
@@ -436,12 +443,20 @@ export const dcfTool: AgentTool<typeof params> = {
         : [
             `Margin of Safety: not computed`,
             `Upside/Downside: not computed`,
-            `⚠ Currency mismatch: the ${financialsSource} ${comparison.reason}${comparison.code.startsWith("unknown_") ? "" : ` (${comparison.code})`}. Intrinsic value is not compared with the current price, so no margin of safety, upside, or over/undervalued verdict follows from these numbers. Do not convert these values with an exchange rate from any other source, including web search or memory, and give no converted intrinsic value, price target, or rating based on this DCF. Tell the user the DCF could not be compared with the price.`,
+            comparison.status === "no_equity_value"
+              ? `⚠ Net debt exceeds the enterprise value under these assumptions, so the DCF leaves no equity value to compare with the price. This is a sign of high leverage or unsuitable assumptions, not a price target.`
+              : `⚠ Currency mismatch: the ${financialsSource} ${comparison.reason}${comparison.code.startsWith("unknown_") ? "" : ` (${comparison.code})`}. Intrinsic value is not compared with the current price, so no margin of safety, upside, or over/undervalued verdict follows from these numbers. Do not convert these values with an exchange rate from any other source, including web search or memory, and give no converted intrinsic value, price target, or rating based on this DCF. Tell the user the DCF could not be compared with the price.`,
           ]),
       ``,
       `**Assumptions**`,
       `Financial statements source: ${financialsSource}`,
       `Free Cash Flow: ${unit}${(latestFCF / 1e9).toFixed(2)}B`,
+      ...(computedNetDebt == null
+        ? []
+        : [
+            `Net Debt: ${unit}${(computedNetDebt / 1e9).toFixed(2)}B (total debt minus cash and equivalents; short-term investments are not counted as cash)`,
+          ]),
+      `Shares: ${formatShares(shares.count)} (${shares.basis === "statement" ? "from the financial statements" : "market capitalization ÷ price"})`,
       `Growth Rate: ${(growthRate * 100).toFixed(1)}%`,
       `Growth basis: ${growth.note}`,
       `Discount Rate (WACC): ${(discountRate * 100).toFixed(1)}%`,
@@ -468,6 +483,8 @@ export const dcfTool: AgentTool<typeof params> = {
       details: {
         ...result,
         growthBasis: { source: growth.source, note: growth.note },
+        sharesOutstanding: shares.count,
+        sharesBasis: shares.basis,
         currency: statementCurrency,
         currentPrice: quote.price,
         priceCurrency,
@@ -494,9 +511,63 @@ export const dcfTool: AgentTool<typeof params> = {
   },
 };
 
+/** Yahoo writes a preferred series as -P plus its letter, such as BAC-PL. */
+const YAHOO_PREFERRED_SYMBOL = /-P[A-Z]?$/;
+
+/** Past this ratio the two counts are in different units, not merely from different dates. */
+const SHARE_UNIT_MISMATCH = 1.5;
+
+interface ShareCount {
+  count: number;
+  basis: "statement" | "market_cap";
+  warnings: string[];
+}
+
+/**
+ * The number of shares in the unit the quote prices. Statements can count
+ * another unit: ordinary shares for an ADR, or class A shares for BRK-B. Market
+ * cap over price is always in the quoted unit, but is a rougher count, so it
+ * takes over only when the two are too far apart to be the same unit.
+ */
+function sharesInQuotedUnit(
+  statementShares: number,
+  marketCap: number,
+  price: number,
+): ShareCount | null {
+  const quotedShares = marketCap > 0 ? marketCap / price : 0;
+  if (statementShares <= 0) {
+    return quotedShares > 0 ? { count: quotedShares, basis: "market_cap", warnings: [] } : null;
+  }
+  if (quotedShares <= 0) {
+    return {
+      count: statementShares,
+      basis: "statement",
+      warnings: [
+        "The share count comes from the financial statements and could not be checked against a market capitalization. For an ADR or a share class it may be in a different unit from the quoted share, which would make the per-share value wrong.",
+      ],
+    };
+  }
+  const ratio = statementShares / quotedShares;
+  if (ratio <= SHARE_UNIT_MISMATCH && ratio >= 1 / SHARE_UNIT_MISMATCH) {
+    return { count: statementShares, basis: "statement", warnings: [] };
+  }
+  return {
+    count: quotedShares,
+    basis: "market_cap",
+    warnings: [
+      `The financial statements count ${formatShares(statementShares)} shares, but market capitalization and price imply ${formatShares(quotedShares)} quoted shares. The statements probably count another unit (an ADR's ordinary shares or another share class), so the per-share value uses the quoted-share count.`,
+    ],
+  };
+}
+
+function formatShares(count: number): string {
+  return count >= 1e9 ? `${(count / 1e9).toFixed(2)}B` : `${(count / 1e6).toFixed(2)}M`;
+}
+
 type OkFx = Extract<FxResult, { status: "ok" }>;
 type PriceComparison =
   | { status: "ok"; value: number; fx: OkFx | null; marginOfSafety: number; upside: number }
+  | { status: "no_equity_value" }
   | { status: "refused"; reason: string; code: string };
 
 /** Compares intrinsic value with the price in the quote's currency, converting only at a fetched FX rate. */
@@ -506,13 +577,16 @@ async function priceComparison(
   price: number,
   priceCurrency: string | null,
 ): Promise<PriceComparison> {
-  const compare = (value: number, fx: OkFx | null): PriceComparison => ({
-    status: "ok",
-    value,
-    fx,
-    marginOfSafety: (value - price) / value,
-    upside: (value - price) / price,
-  });
+  const compare = (value: number, fx: OkFx | null): PriceComparison =>
+    value <= 0
+      ? { status: "no_equity_value" }
+      : {
+          status: "ok",
+          value,
+          fx,
+          marginOfSafety: (value - price) / value,
+          upside: (value - price) / price,
+        };
   if (!statementCurrency) {
     return {
       status: "refused",

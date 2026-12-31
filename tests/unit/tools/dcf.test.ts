@@ -502,6 +502,68 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(toolDetails(result)).toBeNull();
   });
 
+  // BRK-B's statement counts class A shares and an ADR's counts ordinary shares,
+  // while the quote prices another unit. Market cap over price is in the quoted unit.
+  it.each([
+    ["one quoted share is many statement shares (ADR)", 463_333_333_333],
+    ["one statement share is many quoted shares (BRK-B)", 4_170_000_000_000_000],
+  ])("uses the quoted share's unit when %s", async (_case, marketCap) => {
+    yahooQuote.mockResolvedValue({ marketCap, financialCurrency: "USD" });
+
+    const result = await dcfTool.execute("t", { symbol: "AAPL" });
+
+    const details = toolDetails(result);
+    const quotedShares = marketCap / 178.72;
+    expect(details.sharesOutstanding).toBeCloseTo(quotedShares, -3);
+    expect(details.sharesBasis).toBe("market_cap");
+    expect(details.intrinsicValue).toBeCloseTo(
+      (details.enterpriseValue - details.netDebt) / quotedShares,
+      4,
+    );
+    expect(details.warnings.join(" ")).toMatch(/statements count .* shares/i);
+    expect(firstText(result)).toMatch(/Shares: .*market capitalization/);
+  });
+
+  it("keeps the statement share count when it roughly agrees with the market cap", async () => {
+    const details = toolDetails(await dcfTool.execute("t", { symbol: "AAPL" }));
+
+    expect(details.sharesBasis).toBe("statement");
+    expect(details.warnings.join(" ")).not.toMatch(/shares/i);
+  });
+
+  it("says when the share count could not be checked against a market cap", async () => {
+    state.quote = "zero-market-cap";
+
+    const details = toolDetails(await dcfTool.execute("t", { symbol: "AAPL" }));
+
+    expect(details.sharesBasis).toBe("statement");
+    expect(details.warnings.join(" ")).toMatch(/share count .*not .*checked/i);
+  });
+
+  it("refuses a preferred share, which has no claim on the common equity value", async () => {
+    state.quote = "zero-market-cap";
+
+    const result = await dcfTool.execute("t", { symbol: "BAC-PL" });
+
+    expect(firstText(result)).toMatch(/preferred/i);
+    expect(firstText(result)).not.toContain("Intrinsic Value:");
+    expect(toolDetails(result)).toBeNull();
+  });
+
+  it("gives no margin of safety when debt exceeds the enterprise value", async () => {
+    state.lse = "fail";
+    state.balance.annualReports[0].shortLongTermDebtTotal = "99000000000000";
+
+    const result = await dcfTool.execute("t", { symbol: "AAPL" });
+
+    const details = toolDetails(result);
+    expect(details.intrinsicValue).toBeLessThan(0);
+    expect(details).toMatchObject({ marginOfSafety: null, upside: null, currencyRefusal: null });
+    expect(firstText(result)).toContain("Margin of Safety: not computed");
+    expect(firstText(result)).toMatch(/net debt exceeds/i);
+    expect(firstText(result)).toMatch(/Net Debt: \$/);
+  });
+
   it("requires a positive current quote price even when statement shares are available", async () => {
     state.quote = "zero-price";
 
