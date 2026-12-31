@@ -120,7 +120,7 @@ describe("get_company_overview sources", () => {
     expect(output).toContain("Revenue Growth (latest quarter, year over year): -2.0%");
     expect(output).toContain("Source: Yahoo Finance");
     expect(output).not.toContain("CREDENTIAL_REQUIRED");
-    expect(result.details).toMatchObject({ symbol: "F", source: "Yahoo Finance" });
+    expect(result.details).toMatchObject({ symbol: "F", dataSource: "Yahoo Finance" });
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -163,7 +163,7 @@ describe("get_company_overview sources", () => {
 
     expect(text(result)).toContain("Source: Yahoo Finance (Alpha Vantage");
     expect(text(result)).toContain(reason);
-    expect(result.details).toMatchObject({ symbol: "KO", source: "Yahoo Finance" });
+    expect(result.details).toMatchObject({ symbol: "KO", dataSource: "Yahoo Finance" });
   });
 
   it("prefers fresh Yahoo figures to an expired Alpha Vantage copy, which stays the last resort", async () => {

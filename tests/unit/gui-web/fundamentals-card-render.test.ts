@@ -239,7 +239,7 @@ describe("CompanyOverviewCard currency", () => {
   it("names the source of the figures", () => {
     const html = render(CompanyOverviewCard, "get_company_overview", {
       ...overview,
-      source: "Yahoo Finance",
+      dataSource: "Yahoo Finance",
     });
 
     expect(html).toContain("Source: Yahoo Finance");

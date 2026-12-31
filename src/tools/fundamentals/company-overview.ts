@@ -18,7 +18,7 @@ const params = Type.Object({
 
 export const companyOverviewTool: AgentTool<
   typeof params,
-  (CompanyOverview & { source: OverviewSource }) | null
+  (CompanyOverview & { dataSource: OverviewSource }) | null
 > = {
   name: "get_company_overview",
   label: "Company Overview",
@@ -93,7 +93,7 @@ function overviewResult(
   ].join("\n");
   return {
     content: [{ type: "text" as const, text }],
-    details: missing ? null : { ...ov, source },
+    details: missing ? null : { ...ov, dataSource: source },
   };
 }
 
