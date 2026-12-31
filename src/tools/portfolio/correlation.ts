@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { AgentTool } from "../../types/agent-tool.js";
 import type { OHLCV } from "../../types/market.js";
-import { RISK_LOOKBACK_PERIODS } from "../../types/portfolio.js";
+import { RISK_LOOKBACK_PERIODS, type RiskMetrics } from "../../types/portfolio.js";
 import { describeHistorySource, fetchHistoryWithFallback } from "../market/stock-history.js";
 import { computeDailyReturns } from "./risk-analysis.js";
 
@@ -33,9 +33,50 @@ export function computeCorrelation(returnsA: number[], returnsB: number[]): numb
   return cov / Math.sqrt(varA * varB);
 }
 
+type DatedClose = Pick<OHLCV, "date" | "close">;
+
+const isPrice = (value: number | undefined): value is number =>
+  value !== undefined && Number.isFinite(value) && value > 0;
+
+interface ComparableCloses {
+  closes: Map<string, DatedClose[]>;
+  returnBasis: RiskMetrics["returnBasis"];
+  /** Symbols without a dividend-adjusted close on every usable bar. */
+  unadjusted: string[];
+}
+
+/**
+ * One basis for every symbol: dividend-adjusted closes when each bar of each
+ * one has them, else raw closes for all. Bars without a usable close are left
+ * out before dates are joined, so every return spans the same days in both
+ * series of a pair.
+ */
+function comparableCloses(historiesBySymbol: Map<string, OHLCV[]>): ComparableCloses {
+  const usable = new Map(
+    [...historiesBySymbol].map(([symbol, bars]) => [
+      symbol,
+      bars.filter((bar) => isPrice(bar.close)),
+    ]),
+  );
+  const unadjusted = [...usable]
+    .filter(([, bars]) => !bars.every((bar) => isPrice(bar.adjustedClose)))
+    .map(([symbol]) => symbol);
+  const returnBasis = unadjusted.length === 0 ? "total" : "price";
+  const closes = new Map(
+    [...usable].map(([symbol, bars]) => [
+      symbol,
+      bars.map(({ date, close, adjustedClose }) => ({
+        date,
+        close: returnBasis === "total" ? (adjustedClose ?? close) : close,
+      })),
+    ]),
+  );
+  return { closes, returnBasis, unadjusted };
+}
+
 const DEFAULT_MIN_OVERLAP = 20;
 export function alignReturnsByDate(
-  historiesBySymbol: Map<string, OHLCV[]>,
+  historiesBySymbol: Map<string, DatedClose[]>,
   minOverlap: number = DEFAULT_MIN_OVERLAP,
 ): Map<string, number[]> {
   const priceByDate = new Map<string, Map<string, number>>();
@@ -102,7 +143,7 @@ export const correlationTool: AgentTool<typeof params> = {
   name: "analyze_correlation",
   label: "Correlation Matrix",
   description:
-    "Compute pairwise return correlations between 2+ stocks. If one symbol cannot be fetched, computes over the remaining 2+ symbols and lists dropped symbols. Identifies highly correlated positions (|r| > 0.7) as concentration risk. Useful for portfolio diversification analysis.",
+    "Compute pairwise return correlations between 2+ stocks. If one symbol cannot be fetched, computes over the remaining 2+ symbols and lists dropped symbols. Uses total returns (dividends included) when every symbol has them, otherwise price changes for all, and says which. Identifies highly correlated positions (|r| > 0.7) as concentration risk. Useful for portfolio diversification analysis.",
   parameters: params,
   async execute(_toolCallId, args) {
     const symbols = [...new Set(args.symbols.map((s) => s.toUpperCase()))];
@@ -152,7 +193,13 @@ export const correlationTool: AgentTool<typeof params> = {
       caveats.push(...source.caveats.map((caveat) => `${sym}: ${caveat}`));
     }
 
-    const returnsBySymbol = alignReturnsByDate(historiesBySymbol);
+    const { closes, returnBasis, unadjusted } = comparableCloses(historiesBySymbol);
+    if (returnBasis === "price") {
+      caveats.push(
+        `Price change only: dividends are not included for any symbol, because there were no usable dividend-adjusted closes for ${unadjusted.join(", ")}. The price drop on a payout day counts as a loss, which can raise or lower these figures, most of all for funds that pay out regularly.`,
+      );
+    }
+    const returnsBySymbol = alignReturnsByDate(closes);
     const survivorSymbols = [...historiesBySymbol.keys()];
 
     const matrix: Record<string, Record<string, number>> = {};
@@ -187,7 +234,14 @@ export const correlationTool: AgentTool<typeof params> = {
       return `${a.padEnd(8)} ${cells.join("")}`;
     });
 
-    const lines = [header, `Sources: ${sourceLabels.join(", ")}`, "", colHeader, ...rows];
+    const lines = [
+      header,
+      `Sources: ${sourceLabels.join(", ")}`,
+      `Basis: ${returnBasis === "total" ? "total return, dividends reinvested" : "price change, dividends not included"}`,
+      "",
+      colHeader,
+      ...rows,
+    ];
     if (caveats.length > 0) {
       lines.push("", "Caveats:");
       for (const caveat of caveats) lines.push(`  - ${caveat}`);
@@ -200,12 +254,15 @@ export const correlationTool: AgentTool<typeof params> = {
       lines.push("", "**Concentration Warnings:**");
       for (const w of warnings) lines.push(`  - ${w}`);
     } else {
-      lines.push("", "No high-correlation pairs detected. Portfolio appears diversified.");
+      lines.push(
+        "",
+        "No pair is above the |r| 0.7 warning level. That alone does not show that the portfolio is diversified: holdings of near-identical assets can still have a low daily correlation, so check what each one holds.",
+      );
     }
 
     return {
       content: [{ type: "text", text: lines.join("\n") }],
-      details: { matrix, warnings, dropped, sources, caveats },
+      details: { matrix, returnBasis, warnings, dropped, sources, caveats },
     };
   },
 };

@@ -125,6 +125,59 @@ describe("alignReturnsByDate", () => {
   });
 });
 
+describe("the closes a correlation is computed from", () => {
+  const dates = Array.from({ length: 30 }, (_, i) => `2025-01-${String(i + 1).padStart(2, "0")}`);
+  const wave = (i: number) => 100 + 5 * Math.sin(i);
+  const flat = (close: number) => ({ open: close, high: close, low: close, close, volume: 1 });
+  const raw = (closeAt: (i: number) => number): OHLCV[] =>
+    dates.map((date, i) => ({ date, ...flat(closeAt(i)) }));
+  const withAdjusted = (bars: OHLCV[], adjustedAt: (i: number) => number): OHLCV[] =>
+    bars.map((bar, i) => ({ ...bar, adjustedClose: adjustedAt(i) }));
+
+  function serve(histories: Record<string, OHLCV[]>) {
+    mockedGetHistory.mockImplementation(async (symbol: string) => histories[symbol]);
+    return correlationTool.execute("basis", { symbols: Object.keys(histories) });
+  }
+
+  it("uses raw closes for every symbol, and says which one had no adjusted closes", async () => {
+    const result = await serve({
+      // Adjusted closes that move against the raw ones, so a mixed basis would show as r = -1.
+      FUND: withAdjusted(raw(wave), (i) => 200 - wave(i)),
+      "PENCE.L": raw(wave),
+    });
+
+    expect(result.details.returnBasis).toBe("price");
+    expect(result.details.matrix.FUND["PENCE.L"]).toBeCloseTo(1, 6);
+    expect(result.details.caveats).toEqual([
+      expect.stringMatching(/dividends are not included.*PENCE\.L/),
+    ]);
+    expect(result.details.caveats[0]).not.toContain("FUND");
+  });
+
+  it("falls back to raw closes for the whole comparison when one bar lacks an adjusted close", async () => {
+    const gapped = withAdjusted(raw(wave), (i) => 200 - wave(i));
+    delete gapped[12].adjustedClose;
+
+    const result = await serve({ GAP: gapped, FULL: withAdjusted(raw(wave), wave) });
+
+    expect(result.details.returnBasis).toBe("price");
+    expect(result.details.matrix.GAP.FULL).toBeCloseTo(1, 6);
+  });
+
+  it.each([0, Number.NaN])(
+    "drops a day with an unusable close of %s from both series",
+    async (bad) => {
+      const broken = withAdjusted(raw(wave), wave);
+      broken[10] = { ...broken[10], close: bad, adjustedClose: bad };
+
+      const result = await serve({ BROKEN: broken, WHOLE: withAdjusted(raw(wave), wave) });
+
+      expect(result.details.returnBasis).toBe("total");
+      expect(result.details.matrix.BROKEN.WHOLE).toBeCloseTo(1, 6);
+    },
+  );
+});
+
 describe("correlationTool", () => {
   function makeBars(symbolOffset: number): OHLCV[] {
     return Array.from({ length: 30 }, (_, i) => ({

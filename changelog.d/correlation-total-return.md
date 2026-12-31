@@ -1,0 +1,1 @@
+Correlations now include dividends when every compared holding has dividend-adjusted prices, otherwise use price changes for all of them and say so, and a low correlation is no longer described as proof that a portfolio is diversified.
