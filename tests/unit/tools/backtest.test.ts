@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { type BacktestResult, runBacktest } from "../../../src/tools/technical/backtest.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cache } from "../../../src/infra/cache.js";
+import { rateLimiter } from "../../../src/infra/rate-limiter.js";
+import {
+  type BacktestResult,
+  backtestTool,
+  runBacktest,
+} from "../../../src/tools/technical/backtest.js";
 import { computeSMA } from "../../../src/tools/technical/indicators.js";
 import type { OHLCV } from "../../../src/types/market.js";
+import { firstText } from "../../support/tool-text.js";
 
 // Generate deterministic uptrending bars. Opens are deliberately offset from
 // closes so fill-price assertions can tell them apart.
@@ -48,11 +55,41 @@ function expectFiniteBacktestResult(result: BacktestResult): void {
 }
 
 describe("runBacktest", () => {
-  it("buy-and-hold return matches first-to-last price change", () => {
+  it("scores buy-and-hold from the first bar the strategy could trade", () => {
     const bars = makeUptrend(100);
-    const result = runBacktest(bars, "sma_crossover");
-    const expectedReturn = (bars[bars.length - 1].close - bars[0].close) / bars[0].close;
-    expect(result.buyAndHoldReturn).toBeCloseTo(expectedReturn, 4);
+    const result = runBacktest(bars, "sma_crossover", { costBps: 0 });
+
+    // The 50-day average first exists at bar 49, so the first possible fill is bar 50's open.
+    expect(result.startDate).toBe(bars[50].date);
+    expect(result.buyAndHoldReturn).toBeCloseTo(bars[99].close / bars[50].open - 1, 10);
+    // Always invested in a steady uptrend, the strategy is buy-and-hold.
+    expect(result.totalReturn).toBeCloseTo(result.buyAndHoldReturn, 10);
+  });
+
+  it("uses bars before the start date only to warm up the averages", () => {
+    const bars = priceBars("", 300, (i) => 100 + i).map((bar, i) => ({
+      ...bar,
+      date: `d${String(i).padStart(4, "0")}`,
+    }));
+    const result = runBacktest(bars, "sma_50_200_crossover", { costBps: 0, startDate: "d0250" });
+
+    expect(result).toMatchObject({ startDate: "d0250", endDate: "d0299", tradingDays: 50 });
+    expect(result.tradeLog[0]).toMatchObject({ type: "buy", date: "d0250" });
+    expect(result.buyAndHoldReturn).toBeCloseTo(399 / 350 - 1, 10);
+    expect(result.totalReturn).toBeCloseTo(result.buyAndHoldReturn, 10);
+  });
+
+  it("never lets later prices change an earlier fill", () => {
+    const bars = makeOscillating(260);
+    const corrupted = bars.map((bar, i) =>
+      i < 200 ? bar : { ...bar, open: 500, high: 501, low: 499, close: 500 },
+    );
+    for (const strategy of ["sma_crossover", "rsi_mean_reversion"] as const) {
+      const early = (input: OHLCV[]) =>
+        runBacktest(input, strategy).tradeLog.filter((t) => Number(t.date.slice(1)) < 200);
+      expect(early(bars).length).toBeGreaterThan(0);
+      expect(early(corrupted)).toEqual(early(bars));
+    }
   });
 
   it("SMA 50/200 crossover requires enough data for the 200-day average", () => {
@@ -227,5 +264,94 @@ describe("runBacktest", () => {
     expectFiniteBacktestResult(runBacktest(bars, "sma_crossover"));
     expectFiniteBacktestResult(runBacktest(bars, "sma_50_200_crossover"));
     expectFiniteBacktestResult(runBacktest(bars, "rsi_mean_reversion"));
+  });
+});
+
+describe("backtest_strategy tool", () => {
+  const LAST_DAY = Date.UTC(2026, 11, 30, 14, 30) / 1000;
+  const requested: string[] = [];
+
+  /** Serves `days` consecutive daily bars ending 2026-12-30, whatever range is asked for. */
+  function serveHistory(days: number, priceAt: (daysBeforeEnd: number) => number): void {
+    const back = Array.from({ length: days }, (_, i) => days - 1 - i);
+    const prices = back.map(priceAt);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL) => {
+        requested.push(String(url));
+        return Response.json({
+          chart: {
+            result: [
+              {
+                meta: { currency: "USD", symbol: "TEST", exchangeTimezoneName: "America/New_York" },
+                timestamp: back.map((d) => LAST_DAY - d * 86_400),
+                indicators: {
+                  quote: [
+                    {
+                      open: prices,
+                      high: prices,
+                      low: prices,
+                      close: prices,
+                      volume: prices.map(() => 1000),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        });
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    cache.clear();
+    rateLimiter.configure("yahoo", 1000, 1000);
+    requested.length = 0;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    cache.clear();
+  });
+
+  const run = (args: Partial<Parameters<typeof backtestTool.execute>[1]> = {}) =>
+    backtestTool.execute("t", {
+      symbol: "TEST",
+      strategy: "sma_50_200_crossover",
+      period: "1y",
+      cost_bps: 0,
+      ...args,
+    });
+
+  it("warms up on earlier history so the whole requested period is tested", async () => {
+    serveHistory(730, (d) => 1000 - d);
+
+    const result = await run();
+
+    expect(requested[0]).toContain("range=2y");
+    expect(firstText(result)).toContain("(2025-12-30 to 2026-12-30, 366 days)");
+    expect((result.details as BacktestResult).tradeLog[0].date).toBe("2025-12-30");
+    expect(firstText(result)).toContain("Outperformance: +0.00%");
+    expect(firstText(result)).toContain("matched buy-and-hold");
+    expect(firstText(result)).not.toMatch(/outperformed|shorter than/);
+  });
+
+  it("gives no verdict when the strategy never traded", async () => {
+    serveHistory(730, (d) => 100 + d);
+
+    const text = firstText(await run());
+
+    expect(text).toContain("never bought");
+    expect(text).not.toMatch(/outperformed/);
+    expect(text).toContain("Outperformance: not judged");
+  });
+
+  it("says when a young listing leaves less than the requested period", async () => {
+    serveHistory(300, (d) => 1000 - d);
+
+    const text = firstText(await run());
+
+    expect(text).toContain("shorter than the requested 1y");
+    expect(text).toContain("100 days)");
   });
 });

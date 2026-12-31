@@ -21,6 +21,8 @@ export const BACKTEST_LIMITATIONS = [
 export interface BacktestOptions {
   /** Flat per-side cost in basis points applied to every fill. */
   costBps?: number;
+  /** First date to trade and measure from. Earlier bars only warm up the indicators. */
+  startDate?: string;
 }
 
 export interface BacktestTrade {
@@ -33,7 +35,12 @@ export interface BacktestTrade {
 
 export interface BacktestResult {
   strategy: string;
+  /** First and last bar of the measured window; null when no bar could be traded. */
+  startDate: string | null;
+  endDate: string | null;
+  tradingDays: number;
   totalReturn: number;
+  /** From the open of the first tradable bar, the strategy's earliest possible fill. */
   buyAndHoldReturn: number;
   trades: number;
   forcedClosures: number;
@@ -55,13 +62,18 @@ export function runBacktest(
 ): BacktestResult {
   const closes = bars.map((b) => b.close);
   const costBps = options?.costBps ?? DEFAULT_COST_BPS;
+  const startDate = options?.startDate;
+  const firstRequested = startDate ? bars.findIndex((bar) => bar.date >= startDate) : 0;
+  // The first signal to act on: the close before the window, once the indicator exists.
+  const firstSignalAt = (warmupIdx: number) =>
+    Math.max(warmupIdx, (firstRequested < 0 ? bars.length : firstRequested) - 1);
 
   if (strategy === "sma_crossover" || strategy === "sma_50_200_crossover") {
     const [shortWindow, longWindow] = strategy === "sma_crossover" ? [20, 50] : [50, 200];
     const shortSma = computeSMA(closes, shortWindow);
     const longSma = computeSMA(closes, longWindow);
     if (longSma.length === 0) {
-      return buildResult(strategy, 0, closes, [], 0, costBps, null);
+      return buildResult(strategy, 0, [], [], 0, costBps, null);
     }
     const signalAt = (barIdx: number): Signal => {
       const sShort = shortSma[barIdx - (shortWindow - 1)];
@@ -70,12 +82,12 @@ export function runBacktest(
       if (sShort < sLong) return "exit";
       return null;
     };
-    return simulate(bars, closes, signalAt, longWindow - 1, strategy, costBps);
+    return simulate(bars, closes, signalAt, firstSignalAt(longWindow - 1), strategy, costBps);
   }
 
   const rsi = computeRSI(closes, 14);
   if (rsi.length === 0) {
-    return buildResult("rsi_mean_reversion", 0, closes, [], 0, costBps, null);
+    return buildResult("rsi_mean_reversion", 0, [], [], 0, costBps, null);
   }
   const rsiOffset = 14;
   const signalAt = (barIdx: number): Signal => {
@@ -85,7 +97,7 @@ export function runBacktest(
     if (r > 70) return "exit";
     return null;
   };
-  return simulate(bars, closes, signalAt, rsiOffset, "rsi_mean_reversion", costBps);
+  return simulate(bars, closes, signalAt, firstSignalAt(rsiOffset), "rsi_mean_reversion", costBps);
 }
 
 // Shared fill engine: a signal computed from bar N's close fills at bar N+1's
@@ -166,13 +178,21 @@ function simulate(
     }
   }
 
-  return buildResult(strategyName, equity - 1, closes, tradeLog, maxDd, costBps, pendingSignal);
+  return buildResult(
+    strategyName,
+    equity - 1,
+    bars.slice(startIdx + 1),
+    tradeLog,
+    maxDd,
+    costBps,
+    pendingSignal,
+  );
 }
 
 function buildResult(
   strategy: string,
   totalReturn: number,
-  closes: number[],
+  measuredBars: OHLCV[],
   tradeLog: BacktestResult["tradeLog"],
   maxDrawdown: number,
   costBpsPerSide: number,
@@ -184,11 +204,16 @@ function buildResult(
   );
   const forcedClosures = tradeLog.filter((t) => t.type === "sell" && t.forced).length;
   const wins = sellTrades.filter((t) => t.pnl > 0).length;
-  const buyAndHoldReturn =
-    closes.length > 1 && closes[0] > 0 ? (closes[closes.length - 1] - closes[0]) / closes[0] : 0;
+  const first = measuredBars[0];
+  const last = measuredBars[measuredBars.length - 1];
+  const buyAndHoldEntry = first ? (first.open > 0 ? first.open : first.close) : 0;
+  const buyAndHoldReturn = buyAndHoldEntry > 0 ? last.close / buyAndHoldEntry - 1 : 0;
 
   return {
     strategy,
+    startDate: first?.date ?? null,
+    endDate: last?.date ?? null,
+    tradingDays: measuredBars.length,
     totalReturn,
     buyAndHoldReturn,
     trades: sellTrades.length,
@@ -238,7 +263,9 @@ export const backtestTool: AgentTool<typeof params> = {
   async execute(_toolCallId, args) {
     const symbol = args.symbol.toUpperCase();
     const period = args.period ?? "2y";
-    const historyResult = await wrapProvider("yahoo", () => getHistory(symbol, period, "1d"));
+    const historyResult = await wrapProvider("yahoo", () =>
+      getHistory(symbol, WARMUP_RANGE[period], "1d"),
+    );
     if (historyResult.status === "unavailable") {
       return {
         content: [
@@ -248,6 +275,7 @@ export const backtestTool: AgentTool<typeof params> = {
       };
     }
     const bars = historyResult.data;
+    const requestedStart = bars.length > 0 ? yearsBefore(bars[bars.length - 1].date, period) : "";
 
     const minBars = requiredBarsForStrategy(args.strategy);
     if (bars.length < minBars) {
@@ -263,19 +291,34 @@ export const backtestTool: AgentTool<typeof params> = {
     }
 
     const costBps = args.cost_bps ?? DEFAULT_COST_BPS;
-    const result = runBacktest(bars, args.strategy, { costBps });
+    const result = runBacktest(bars, args.strategy, { costBps, startDate: requestedStart });
+    // A weekend or holiday can put the first session a few days after the start.
+    const shortened =
+      result.startDate !== null &&
+      Date.parse(result.startDate) - Date.parse(requestedStart) > 7 * 86_400_000;
+    const everBought = result.tradeLog.length > 0;
 
-    const outperformance = result.totalReturn - result.buyAndHoldReturn;
+    // Rounded as displayed, so a tie is not reported as a win for either side.
+    const outperformance =
+      Math.round((result.totalReturn - result.buyAndHoldReturn) * 10_000) / 10_000 || 0;
     const lines = [
-      `**${symbol} Backtest: ${strategyLabel(args.strategy)}** (${bars[0].date} to ${bars[bars.length - 1].date}, ${bars.length} days)`,
+      `**${symbol} Backtest: ${strategyLabel(args.strategy)}** (${result.startDate} to ${result.endDate}, ${result.tradingDays} days)`,
+      ...(shortened
+        ? [
+            `Note: this window is shorter than the requested ${period}. History for ${symbol} starts on ${bars[0].date}, and the strategy's indicators need earlier prices before it can trade.`,
+          ]
+        : []),
       ``,
       `Strategy Return (net of costs, dividends excluded): ${(result.totalReturn * 100).toFixed(2)}%`,
       `Buy & Hold Return (gross, dividends excluded): ${(result.buyAndHoldReturn * 100).toFixed(2)}%`,
-      `Outperformance: ${outperformance >= 0 ? "+" : ""}${(outperformance * 100).toFixed(2)}%`,
+      everBought
+        ? `Outperformance: ${outperformance >= 0 ? "+" : ""}${(outperformance * 100).toFixed(2)}%`
+        : `Outperformance: not judged (no trades)`,
       ``,
       `Signal Trades: ${result.trades} | Forced Closures: ${result.forcedClosures} | Wins: ${result.wins} | Win Rate: ${(result.winRate * 100).toFixed(0)}%`,
       `Max Drawdown: ${(result.maxDrawdown * 100).toFixed(2)}%`,
       ``,
+      `Both returns cover the same dates. The strategy starts in cash and can buy at the first day's open, the price buy-and-hold starts from; its indicators are computed from earlier history.`,
       `Execution assumptions: signals fill at the next bar's open with a flat cost of ${costBps} bps per side.`,
       ...(result.pendingSignal
         ? [
@@ -288,9 +331,13 @@ export const backtestTool: AgentTool<typeof params> = {
           ]
         : []),
       ``,
-      result.totalReturn > result.buyAndHoldReturn
-        ? `In this simulation the strategy outperformed buy-and-hold by ${(outperformance * 100).toFixed(2)}%.`
-        : `In this simulation buy-and-hold outperformed the strategy by ${(-outperformance * 100).toFixed(2)}%.`,
+      !everBought
+        ? `The strategy never bought in this window, so its 0% return is just cash. That is not evidence for or against the strategy.`
+        : outperformance === 0
+          ? `In this simulation the strategy matched buy-and-hold.`
+          : outperformance > 0
+            ? `In this simulation the strategy outperformed buy-and-hold by ${(outperformance * 100).toFixed(2)}%.`
+            : `In this simulation buy-and-hold outperformed the strategy by ${(-outperformance * 100).toFixed(2)}%.`,
       ``,
       `Limitations — this is a strategy replay, not an execution simulation:`,
       ...BACKTEST_LIMITATIONS.map((limit) => `- ${limit}`),
@@ -303,8 +350,19 @@ export const backtestTool: AgentTool<typeof params> = {
   },
 };
 
+/** History to fetch for each tested period, so the indicators are ready on its first day. */
+const WARMUP_RANGE = { "1y": "2y", "2y": "5y", "5y": "10y" } as const;
+
+/** The same calendar day the period's number of years before `date` (YYYY-MM-DD). */
+function yearsBefore(date: string, period: keyof typeof WARMUP_RANGE): string {
+  const start = new Date(`${date}T00:00:00Z`);
+  start.setUTCFullYear(start.getUTCFullYear() - Number.parseInt(period, 10));
+  return start.toISOString().slice(0, 10);
+}
+
+/** The longest indicator window plus at least ten days to trade. */
 function requiredBarsForStrategy(strategy: Strategy): number {
-  if (strategy === "sma_50_200_crossover") return 200;
+  if (strategy === "sma_50_200_crossover") return 210;
   return 60;
 }
 
