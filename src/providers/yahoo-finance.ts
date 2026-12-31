@@ -626,6 +626,15 @@ type YahooFundamentalsRow = {
   capitalExpenditures?: number;
   totalDebt?: number;
   cashAndCashEquivalents?: number;
+  cashCashEquivalentsAndShortTermInvestments?: number;
+  availableForSaleSecurities?: number;
+  heldToMaturitySecurities?: number;
+  interestExpense?: number;
+  interestIncome?: number;
+  pretaxIncome?: number;
+  taxProvision?: number;
+  interestPaidCFF?: number;
+  interestReceivedCFI?: number;
   ordinarySharesNumber?: number;
   shareIssued?: number;
   dilutedAverageShares?: number;
@@ -751,6 +760,18 @@ function yahooFundamentalsRowToStatement(
     freeCashFlow,
     totalDebt: row.totalDebt,
     cashAndEquivalents: row.cashAndCashEquivalents,
+    shortTermInvestments:
+      row.cashCashEquivalentsAndShortTermInvestments != null && row.cashAndCashEquivalents != null
+        ? row.cashCashEquivalentsAndShortTermInvestments - row.cashAndCashEquivalents
+        : undefined,
+    longTermDebtSecurities:
+      (row.availableForSaleSecurities ?? 0) + (row.heldToMaturitySecurities ?? 0),
+    interestExpense: row.interestExpense,
+    interestIncome: row.interestIncome,
+    pretaxIncome: row.pretaxIncome,
+    taxProvision: row.taxProvision,
+    ...(row.interestPaidCFF ? { interestPaidInFinancing: true } : {}),
+    ...(row.interestReceivedCFI ? { interestReceivedInInvesting: true } : {}),
     sharesOutstanding:
       row.ordinarySharesNumber ??
       row.shareIssued ??

@@ -623,6 +623,42 @@ describe("yahoo-finance provider", () => {
       expect(statement.currency).toBeNull();
     });
 
+    it("carries the interest, tax and investment figures and where interest was booked", async () => {
+      const shell = {
+        ...row,
+        cashAndCashEquivalents: 30,
+        cashCashEquivalentsAndShortTermInvestments: 34,
+        availableForSaleSecurities: 6,
+        heldToMaturitySecurities: 1,
+        interestExpense: 5,
+        interestIncome: 2,
+        pretaxIncome: 30,
+        taxProvision: 12,
+        interestPaidCFF: -4,
+        interestReceivedCFI: 2,
+      };
+      yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([
+        shell,
+        { ...row, date: "2024-03-31" },
+      ]);
+      yahooFinanceMock.quote.mockResolvedValue({ financialCurrency: "USD" });
+
+      const [ifrs, plain] = await getYahooFinancials("SHEL");
+
+      expect(ifrs).toMatchObject({
+        shortTermInvestments: 4,
+        longTermDebtSecurities: 7,
+        interestExpense: 5,
+        interestIncome: 2,
+        pretaxIncome: 30,
+        taxProvision: 12,
+        interestPaidInFinancing: true,
+        interestReceivedInInvesting: true,
+      });
+      expect(plain.interestPaidInFinancing).toBeUndefined();
+      expect(plain.shortTermInvestments).toBeUndefined();
+    });
+
     it("stamps each statement with the quote's financialCurrency", async () => {
       yahooFinanceMock.fundamentalsTimeSeries.mockResolvedValue([row]);
       yahooFinanceMock.quote.mockResolvedValue({ currency: "GBp", financialCurrency: "EUR" });
