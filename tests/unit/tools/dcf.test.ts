@@ -86,6 +86,48 @@ describe("computeDCF", () => {
     expect(result.enterpriseValue / summed).toBeCloseTo(1, 10);
   });
 
+  describe("fading growth", () => {
+    const rates = (params: Partial<Parameters<typeof computeDCF>[0]>) =>
+      computeDCF({ ...baseParams, fadeGrowth: true, ...params }).projectedCashFlows.map((year) =>
+        Number(year.growthRate.toFixed(10)),
+      );
+
+    it("moves evenly from the starting rate in year 1 to terminal growth in the last year", () => {
+      expect(rates({ growthRate: 0.15 })).toEqual([0.15, 0.12, 0.09, 0.06, 0.03]);
+      expect(rates({ growthRate: 0.15, years: 2 })).toEqual([0.15, 0.03]);
+    });
+
+    it("rises when the starting rate is below terminal growth", () => {
+      expect(rates({ growthRate: 0.02 })).toEqual([0.02, 0.0225, 0.025, 0.0275, 0.03]);
+    });
+
+    it("uses the starting rate when only one year is projected", () => {
+      expect(rates({ growthRate: 0.15, years: 1 })).toEqual([0.15]);
+    });
+
+    it("compounds the yearly rates and equals a year-by-year sum", () => {
+      const result = computeDCF({ ...baseParams, growthRate: 0.15, fadeGrowth: true });
+      let fcf = baseParams.freeCashFlow;
+      let summed = 0;
+      for (let year = 1; year <= 3000; year++) {
+        fcf *= 1 + ([0.15, 0.12, 0.09, 0.06][year - 1] ?? 0.03);
+        summed += fcf / 1.1 ** (year - 0.5);
+      }
+      expect(result.enterpriseValue / summed).toBeCloseTo(1, 10);
+      expect(result.assumptions).toMatchObject({ growthRate: 0.15, finalGrowthRate: 0.03 });
+    });
+
+    it("fades every row of the sensitivity table the same way", () => {
+      const params = { ...baseParams, growthRate: 0.15, fadeGrowth: true };
+      const { intrinsicValue, sensitivityTable } = computeDCF(params);
+      expect(sensitivityTable[12]!.intrinsicValue).toBeCloseTo(intrinsicValue, 8);
+      expect(sensitivityTable[24]!.intrinsicValue).toBeCloseTo(
+        computeDCF({ ...params, growthRate: 0.17, discountRate: 0.12 }).intrinsicValue,
+        8,
+      );
+    });
+  });
+
   it("subtracts net debt from enterprise value", () => {
     const withDebt = computeDCF({ ...baseParams, netDebt: 500_000_000 });
     const noDebt = computeDCF(baseParams);
@@ -779,7 +821,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
       expect(text).toMatch(/Intrinsic Value: GBP \d/);
       expect(text).toContain("Free Cash Flow: GBP ");
-      expect(text).toMatch(/Year 1: FCF GBP [\d.]+B → PV GBP /);
+      expect(text).toMatch(/Year 1 \(growth [\d.]+%\): FCF GBP [\d.]+B → PV GBP /);
       expect(text).toContain("Enterprise Value: GBP ");
       expect(text).toMatch(/Upside\/Downside: [+-]\d+\.\d%/);
       expect(text).not.toContain("$");
@@ -852,6 +894,48 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     expect(firstText(result)).toContain("Growth basis: the growth_rate given in the request");
   });
 
+  it("holds a supplied growth rate constant and says so", async () => {
+    const result = await dcfTool.execute("t", { symbol: "AAPL", growth_rate: 0.18 });
+
+    const { assumptions, projectedCashFlows } = toolDetails(result);
+    expect(projectedCashFlows.map((year: any) => year.growthRate)).toEqual(Array(5).fill(0.18));
+    expect(assumptions).toMatchObject({ growthRate: 0.18, finalGrowthRate: 0.18 });
+    expect(firstText(result)).toContain(
+      "Growth Rate: 18.0% in every projected year (constant, not faded), then 3.0% terminal growth",
+    );
+    expect(firstText(result)).toContain("growth is held constant in every row");
+  });
+
+  it.each([
+    [5, "from 10.0% in year 1, falling evenly to the 3.0% terminal growth rate in year 5"],
+    [1, "10.0% in the single projected year, then 3.0% terminal growth"],
+  ])("states the growth path of an estimated rate over %i year(s)", async (years, path) => {
+    const [latestDate] = lseIncome.map((row) => row.date).sort((a, b) => b.localeCompare(a));
+    state.lseIncome = lseIncome.filter((row) => row.date === latestDate) as typeof lseIncome;
+
+    const result = await dcfTool.execute("t", { symbol: "AAPL", projection_years: years });
+
+    expect(firstText(result)).toContain(`Growth Rate: ${path}`);
+    expect(firstText(result)).toMatch(/Year 1 \(growth 10\.0%\): FCF/);
+  });
+
+  it("states the lowest and highest value in the sensitivity table", async () => {
+    const result = await dcfTool.execute("t", { symbol: "AAPL" });
+
+    const values = toolDetails(result).sensitivityTable.map((cell: any) => cell.intrinsicValue);
+    expect(firstText(result)).toContain(
+      `Range across the table: $${Math.min(...values).toFixed(0)} to $${Math.max(...values).toFixed(0)}`,
+    );
+  });
+
+  it("says growth rises when the starting rate is below terminal growth", async () => {
+    const result = await dcfTool.execute("t", { symbol: "AAPL", terminal_growth: 0.09 });
+
+    expect(firstText(result)).toMatch(
+      /Growth Rate: from \d\.\d% in year 1, rising evenly to the 9\.0% terminal growth rate in year 5/,
+    );
+  });
+
   it("estimates growth over every annual statement and says so", async () => {
     const byDate = lseCashflow
       .filter((row) => row.period === "FY")
@@ -867,7 +951,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
     const measured = (latest.fcf / oldest.fcf) ** (1 / (byDate.length - 1)) - 1;
     const details = toolDetails(result);
     expect(details.assumptions.growthRate).toBeCloseTo(
-      Math.min(0.25, Math.max(0.02, measured)),
+      Math.min(0.15, Math.max(0.02, measured)),
       10,
     );
     expect(firstText(result)).toContain(
@@ -884,7 +968,7 @@ describe("compute_dcf tool (real providers over fixture HTTP)", () => {
 
     expect(toolDetails(result).assumptions.growthRate).toBe(0.1);
     expect(toolDetails(result).growthBasis.source).toBe("default");
-    expect(firstText(result)).toMatch(/\*\*Warnings\*\*[\s\S]*default 10% growth rate/);
+    expect(firstText(result)).toMatch(/\*\*Warnings\*\*[\s\S]*default 10% starting growth rate/);
   });
 
   it("rejects an invalid terminal spread before computing", async () => {

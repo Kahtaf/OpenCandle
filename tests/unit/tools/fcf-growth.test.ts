@@ -83,7 +83,7 @@ describe("estimateFcfGrowth", () => {
     expect(growth.rate).toBe(0.1);
     expect(growth.source).toBe("default");
     expect(growth.note).toContain("default");
-    expect(growth.warnings.join(" ")).toMatch(/default 10% growth rate/);
+    expect(growth.warnings.join(" ")).toMatch(/default 10% starting growth rate/);
   });
 
   it("skips quarterly rows mixed in with annual ones", () => {
@@ -95,12 +95,26 @@ describe("estimateFcfGrowth", () => {
   });
 
   it.each([
-    ["the 25% cap", 400, 0.25, "+100.0%", "25% cap"],
+    ["the 15% cap", 400, 0.15, "+100.0%", "15% cap"],
     ["the 2% floor", 64, 0.02, "-20.0%", "2% floor"],
   ])("keeps %s and states the measured rate", (_name, latest, rate, measured, limit) => {
     const growth = estimateFcfGrowth(statements(["2025-12-31", latest], ["2023-12-31", 100]));
     expect(growth.rate).toBe(rate);
     expect(growth.note).toContain(measured);
     expect(growth.note).toContain(limit);
+  });
+
+  it("warns that a shrinking company is forecast to grow, and by how much it shrank", () => {
+    const growth = estimateFcfGrowth(statements(["2025-12-31", 80], ["2024-12-31", 100]));
+    expect(growth.warnings).toEqual([
+      "Free cash flow fell 20.0% a year over this history, but the forecast has it growing from year 1. If the decline continues, the company is worth less than this DCF shows; a negative growth_rate tests that case.",
+    ]);
+  });
+
+  it("does not call slow growth a decline when the floor replaces it", () => {
+    const growth = estimateFcfGrowth(statements(["2025-12-31", 101], ["2024-12-31", 100]));
+    expect(growth.rate).toBe(0.02);
+    expect(growth.note).toContain("2% floor");
+    expect(growth.warnings).toEqual([]);
   });
 });

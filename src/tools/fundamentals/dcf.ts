@@ -13,7 +13,7 @@ import type { AgentTool } from "../../types/agent-tool.js";
 import type { FinancialStatement } from "../../types/fundamentals.js";
 import { currencyPrefix, formatMoney } from "../formatting.js";
 import { dcfCashFlow, growthStatements } from "./fcf-basis.js";
-import { estimateFcfGrowth, type GrowthBasis } from "./fcf-growth.js";
+import { estimateFcfGrowth, fadedGrowthPath, type GrowthBasis } from "./fcf-growth.js";
 
 export interface DCFResult {
   intrinsicValue: number;
@@ -21,10 +21,18 @@ export interface DCFResult {
   terminalValue: number;
   terminalPresentValue: number;
   netDebt: number;
-  projectedCashFlows: Array<{ year: number; fcf: number; presentValue: number }>;
+  projectedCashFlows: Array<{
+    year: number;
+    growthRate: number;
+    fcf: number;
+    presentValue: number;
+  }>;
   assumptions: {
     fcf: number;
+    /** Growth in the first projected year. */
     growthRate: number;
+    /** Growth in the last projected year; equal to `growthRate` when it is held constant. */
+    finalGrowthRate: number;
     discountRate: number;
     terminalGrowth: number;
     years: number;
@@ -36,6 +44,8 @@ export interface DCFResult {
 export interface DCFParams {
   freeCashFlow: number;
   growthRate: number;
+  /** Move growth evenly from `growthRate` to `terminalGrowth` instead of holding it constant. */
+  fadeGrowth?: boolean;
   discountRate: number;
   terminalGrowth: number;
   years: number;
@@ -109,6 +119,7 @@ export function computeDCF(params: DCFParams): DCFResult {
     assumptions: {
       fcf: freeCashFlow,
       growthRate,
+      finalGrowthRate: projectedCashFlows.at(-1)?.growthRate ?? growthRate,
       discountRate,
       terminalGrowth,
       years,
@@ -123,18 +134,26 @@ function discountCashFlows(params: DCFParams) {
   const { freeCashFlow, growthRate, discountRate, terminalGrowth, years } = params;
 
   // Project future cash flows (mid-year convention: discount at year-0.5)
-  const projectedCashFlows: DCFResult["projectedCashFlows"] = [];
-  for (let y = 1; y <= years; y++) {
-    const fcf = freeCashFlow * (1 + growthRate) ** y;
-    projectedCashFlows.push({ year: y, fcf, presentValue: fcf / (1 + discountRate) ** (y - 0.5) });
-  }
+  const growthPath = params.fadeGrowth
+    ? fadedGrowthPath(growthRate, terminalGrowth, years)
+    : Array<number>(years).fill(growthRate);
+  let fcf = freeCashFlow;
+  const projectedCashFlows = growthPath.map((growth, index) => {
+    const year = index + 1;
+    fcf *= 1 + growth;
+    return {
+      year,
+      growthRate: growth,
+      fcf,
+      presentValue: fcf / (1 + discountRate) ** (year - 0.5),
+    };
+  });
 
   // Terminal value (Gordon Growth Model). The formula values its flows one year
   // before the first of them, and that one arrives mid-year at N + 0.5, so the
   // discount is N - 0.5 years. An exit multiple prices a sale at the end of year
   // N and would use N.
-  const finalFCF = freeCashFlow * (1 + growthRate) ** years;
-  const terminalValue = (finalFCF * (1 + terminalGrowth)) / (discountRate - terminalGrowth);
+  const terminalValue = (fcf * (1 + terminalGrowth)) / (discountRate - terminalGrowth);
   const terminalPresentValue = terminalValue / (1 + discountRate) ** (years - 0.5);
 
   const sumPVs = projectedCashFlows.reduce((s, cf) => s + cf.presentValue, 0);
@@ -212,7 +231,7 @@ const params = Type.Object({
   growth_rate: Type.Optional(
     Type.Number({
       description:
-        "Annual FCF growth rate as decimal (e.g. 0.10 for 10%). If omitted, the compound annual rate over the reported annual statements, held between 2% and 25%, or a flagged 10% default when there is no usable history.",
+        "Annual FCF growth rate as decimal (e.g. 0.10 for 10%), held constant for every projected year. Pass it only when the user gives a rate or asks to test one. If omitted, growth starts at the compound annual rate over the reported annual statements, held between 2% and 15% (or a flagged 10% default when there is no usable history), and moves evenly to terminal_growth by the last projected year.",
     }),
   ),
   discount_rate: Type.Optional(
@@ -222,7 +241,7 @@ const params = Type.Object({
     Type.Number({ description: "Terminal growth rate as decimal (default: 0.03 for 3%)" }),
   ),
   projection_years: Type.Optional(
-    Type.Number({ description: "Years to project forward (default: 5)" }),
+    Type.Integer({ minimum: 1, description: "Years to project forward (default: 5)" }),
   ),
 });
 
@@ -418,6 +437,7 @@ export const dcfTool: AgentTool<typeof params> = {
     const result = computeDCF({
       freeCashFlow: latestFCF,
       growthRate,
+      fadeGrowth: growth.source !== "supplied",
       discountRate,
       terminalGrowth,
       years,
@@ -480,7 +500,7 @@ export const dcfTool: AgentTool<typeof params> = {
             `Net Debt: ${unit}${(computedNetDebt / 1e9).toFixed(2)}B (total debt minus cash and equivalents${cashFlow.countsInvestments ? " and short-term investments; long-term investments are not counted" : "; short-term investments are not counted as cash"})`,
           ]),
       `Shares: ${formatShares(shares.count)} (${shares.basis === "statement" ? "from the financial statements" : "market capitalization ÷ price"})`,
-      `Growth Rate: ${(growthRate * 100).toFixed(1)}%`,
+      `Growth Rate: ${describeGrowth(result.assumptions, growth.source === "supplied")}`,
       `Growth basis: ${growthNote}`,
       `Discount Rate (WACC): ${(discountRate * 100).toFixed(1)}%`,
       `Terminal Growth: ${(terminalGrowth * 100).toFixed(1)}%`,
@@ -489,12 +509,12 @@ export const dcfTool: AgentTool<typeof params> = {
       `**Projected Cash Flows**`,
       ...result.projectedCashFlows.map(
         (cf) =>
-          `  Year ${cf.year}: FCF ${unit}${(cf.fcf / 1e9).toFixed(2)}B → PV ${unit}${(cf.presentValue / 1e9).toFixed(2)}B`,
+          `  Year ${cf.year} (growth ${percent(cf.growthRate)}): FCF ${unit}${(cf.fcf / 1e9).toFixed(2)}B → PV ${unit}${(cf.presentValue / 1e9).toFixed(2)}B`,
       ),
       `  Terminal Value: ${unit}${(result.terminalValue / 1e9).toFixed(2)}B → PV ${unit}${(result.terminalPresentValue / 1e9).toFixed(2)}B`,
       `  Enterprise Value: ${unit}${(result.enterpriseValue / 1e9).toFixed(2)}B`,
       ``,
-      `**Sensitivity Table** (Intrinsic Value at different Growth/Discount rates)`,
+      `**Sensitivity Table** (Intrinsic Value at different ${growth.source === "supplied" ? "Growth/Discount rates; growth is held constant in every row" : "year-1 Growth/Discount rates; growth moves to terminal growth in every row, as above"})`,
       ...formatSensitivityTable(result.sensitivityTable, unit),
       ...(result.warnings.length > 0
         ? ["", "**Warnings**", ...result.warnings.map((warning) => `- ${warning}`)]
@@ -639,6 +659,21 @@ async function priceComparison(
   return compare(intrinsicValue * fx.rate, fx);
 }
 
+/** The growth path in words, so a year-1 rate is never read as the rate for every year. */
+function describeGrowth(assumptions: DCFResult["assumptions"], constant: boolean): string {
+  const { growthRate, terminalGrowth, years } = assumptions;
+  const then = `then ${percent(terminalGrowth)} terminal growth`;
+  if (constant)
+    return `${percent(growthRate)} in every projected year (constant, not faded), ${then}`;
+  if (years === 1) return `${percent(growthRate)} in the single projected year, ${then}`;
+  const direction = growthRate > terminalGrowth ? "falling" : "rising";
+  return `from ${percent(growthRate)} in year 1, ${direction} evenly to the ${percent(terminalGrowth)} terminal growth rate in year ${years}`;
+}
+
+function percent(fraction: number): string {
+  return `${(fraction * 100).toFixed(1)}%`;
+}
+
 function describeFx(fx: OkFx): string {
   const symbols = fx.legs.map((leg) => leg.requestedSymbol).join(" and ");
   const when =
@@ -663,5 +698,9 @@ function formatSensitivityTable(table: DCFResult["sensitivityTable"], unit: stri
     return `  ${`${(g * 100).toFixed(0)}%`.padEnd(14)} ${cells.join("")}`;
   });
 
-  return [header, ...rows];
+  const values = table.map((entry) => entry.intrinsicValue);
+  const [low, high] = [Math.min(...values), Math.max(...values)].map(
+    (value) => `${unit}${value.toFixed(0)}`,
+  );
+  return [header, ...rows, `  Range across the table: ${low} to ${high}`];
 }

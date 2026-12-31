@@ -72,6 +72,16 @@ it("names the assumptions and shows rates as percents", () => {
   expect(html).not.toMatch(/growthRate|discountRate|terminalGrowth/);
 });
 
+it("shows where faded growth starts and ends", () => {
+  const html = renderDcf({
+    intrinsicValue: 2,
+    currentPrice: 1,
+    assumptions: { growthRate: 0.15, finalGrowthRate: 0.03 },
+  });
+
+  expect(html).toMatch(/Growth rate, first year.*15\.0%.*Growth rate, last year.*3\.0%/);
+});
+
 it("shows how the growth rate was derived", () => {
   const html = renderDcf({
     intrinsicValue: 2,

@@ -245,7 +245,8 @@ const percentOfFraction = (value) => `${(value * 100).toFixed(1)}%`;
 
 const DCF_ASSUMPTIONS = {
   fcf: { label: "Free cash flow" },
-  growthRate: { label: "Growth rate", format: percentOfFraction },
+  growthRate: { label: "Growth rate, first year", format: percentOfFraction },
+  finalGrowthRate: { label: "Growth rate, last year", format: percentOfFraction },
   discountRate: { label: "Discount rate", format: percentOfFraction },
   terminalGrowth: { label: "Terminal growth", format: percentOfFraction },
   years: { label: "Projection years" },
