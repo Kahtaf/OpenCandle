@@ -5,7 +5,14 @@ describe("computeGreeks (Black-Scholes)", () => {
   it.each([{ iv: 0 }, { spot: 0 }, { strike: 0 }])(
     "has no Greeks before expiry without a positive %o",
     (missing) => {
-      const input = { spot: 100, strike: 90, timeYears: 0.25, iv: 0.3, riskFreeRate: 0.05 };
+      const input = {
+        spot: 100,
+        strike: 90,
+        timeYears: 0.25,
+        iv: 0.3,
+        riskFreeRate: 0.05,
+        dividendYield: 0,
+      };
       expect(computeGreeks({ ...input, ...missing, type: "call" })).toBeNull();
       expect(computeGreeks({ ...input, ...missing, type: "put" })).toBeNull();
     },
@@ -22,6 +29,7 @@ describe("computeGreeks (Black-Scholes)", () => {
       timeYears: 0.3846,
       iv: 0.2,
       riskFreeRate: 0.05,
+      dividendYield: 0,
     });
     expect(g.delta).toBeCloseTo(0.522, 3);
     expect(g.gamma).toBeCloseTo(0.066, 3);
@@ -37,7 +45,7 @@ describe("computeGreeks (Black-Scholes)", () => {
     { iv: 2, nd1: 0.8413 },
     { iv: 4, nd1: 0.9772 },
   ])("reads delta and rho off the normal table at d1 = $iv / 2", ({ iv, nd1 }) => {
-    const input = { spot: 100, strike: 100, timeYears: 1, iv, riskFreeRate: 0 };
+    const input = { spot: 100, strike: 100, timeYears: 1, iv, riskFreeRate: 0, dividendYield: 0 };
     const call = computeGreeks({ ...input, type: "call" });
     const put = computeGreeks({ ...input, type: "put" });
     expect(call.delta).toBeCloseTo(nd1, 4);
@@ -47,7 +55,14 @@ describe("computeGreeks (Black-Scholes)", () => {
   });
 
   // Standard test case: ATM call, 30 days to expiry, 30% IV, 5% risk-free
-  const atm = { spot: 100, strike: 100, timeYears: 30 / 365, iv: 0.3, riskFreeRate: 0.05 };
+  const atm = {
+    spot: 100,
+    strike: 100,
+    timeYears: 30 / 365,
+    iv: 0.3,
+    riskFreeRate: 0.05,
+    dividendYield: 0,
+  };
 
   describe("call options", () => {
     it("ATM call delta is approximately 0.5", () => {
@@ -142,3 +157,107 @@ describe("computeGreeks (Black-Scholes)", () => {
     });
   });
 });
+
+describe("computeGreeks with a dividend yield (Merton)", () => {
+  // Haug, The Complete Guide to Option Pricing Formulas, ch. 2 worked examples.
+  // His cost of carry b is the rate less the yield, and theta is per year.
+  it("matches Haug's published delta and theta", () => {
+    const delta = { spot: 105, strike: 100, timeYears: 0.5, iv: 0.36, riskFreeRate: 0.1 };
+    expect(computeGreeks({ ...delta, dividendYield: 0.1, type: "call" })?.delta).toBeCloseTo(
+      0.5946,
+      4,
+    );
+    expect(computeGreeks({ ...delta, dividendYield: 0.1, type: "put" })?.delta).toBeCloseTo(
+      -0.3566,
+      4,
+    );
+    const theta = computeGreeks({
+      type: "put",
+      spot: 430,
+      strike: 405,
+      timeYears: 1 / 12,
+      iv: 0.2,
+      riskFreeRate: 0.07,
+      dividendYield: 0.05,
+    });
+    expect((theta?.theta ?? 0) * 365).toBeCloseTo(-31.1924, 3);
+  });
+
+  const cases = [
+    {
+      spot: 50.9,
+      strike: 50,
+      timeYears: 0.96,
+      iv: 0.23,
+      riskFreeRate: 0.044,
+      dividendYield: 0.055,
+    },
+    { spot: 100, strike: 130, timeYears: 2, iv: 0.4, riskFreeRate: 0.02, dividendYield: 0.12 },
+    { spot: 100, strike: 80, timeYears: 0.1, iv: 0.2, riskFreeRate: 0.05, dividendYield: 0 },
+    { spot: 6, strike: 5, timeYears: 1, iv: 0.9, riskFreeRate: 0.04, dividendYield: 0.6 },
+  ];
+
+  it.each(cases)("obeys put-call parity for $strike / $spot at yield $dividendYield", (input) => {
+    const call = computeGreeks({ ...input, type: "call" })!;
+    const put = computeGreeks({ ...input, type: "put" })!;
+    const { spot, strike, timeYears: t, riskFreeRate: r, dividendYield: q } = input;
+    // call - put = S e^(-qT) - K e^(-rT), differentiated in each input.
+    expect(call.delta - put.delta).toBeCloseTo(Math.exp(-q * t), 6);
+    expect(call.gamma).toBeCloseTo(put.gamma, 10);
+    expect(call.vega).toBeCloseTo(put.vega, 10);
+    expect(call.theta - put.theta).toBeCloseTo(
+      (q * spot * Math.exp(-q * t) - r * strike * Math.exp(-r * t)) / 365,
+      6,
+    );
+    expect(call.rho - put.rho).toBeCloseTo((t * strike * Math.exp(-r * t)) / 100, 6);
+  });
+
+  it.each(
+    cases.flatMap((c) => [
+      { ...c, type: "call" as const },
+      { ...c, type: "put" as const },
+    ]),
+  )(
+    "matches finite differences of the price for the $type at $strike / $spot, yield $dividendYield",
+    (input) => {
+      const greeks = computeGreeks(input)!;
+      const slope = (key: "spot" | "iv" | "timeYears" | "riskFreeRate", h: number) =>
+        (price({ ...input, [key]: input[key] + h }) - price({ ...input, [key]: input[key] - h })) /
+        (2 * h);
+      const h = input.spot * 1e-3;
+      const bend =
+        (price({ ...input, spot: input.spot + h }) -
+          2 * price(input) +
+          price({ ...input, spot: input.spot - h })) /
+        h ** 2;
+      expect(greeks.delta).toBeCloseTo(slope("spot", h), 4);
+      expect(greeks.gamma).toBeCloseTo(bend, 4);
+      expect(greeks.vega).toBeCloseTo(slope("iv", 1e-4) / 100, 5);
+      expect(greeks.rho).toBeCloseTo(slope("riskFreeRate", 1e-4) / 100, 5);
+      expect(greeks.theta).toBeCloseTo(-slope("timeYears", 1e-4) / 365, 5);
+    },
+  );
+});
+
+/**
+ * The discounted average payoff over the lognormal price at expiry, integrated
+ * numerically so that it shares no formula with the code under test.
+ */
+function price(o: Parameters<typeof computeGreeks>[0]): number {
+  const width = o.iv * Math.sqrt(o.timeYears);
+  const drift = (o.riskFreeRate - o.dividendYield - o.iv ** 2 / 2) * o.timeYears;
+  const sign = o.type === "call" ? 1 : -1;
+  // Integrate only where the option pays, so the payoff's corner is an endpoint.
+  const edge = (Math.log(o.strike / o.spot) - drift) / width;
+  const [from, to] = sign === 1 ? [edge, 12] : [-12, edge];
+  const steps = 4000;
+  const dz = (to - from) / steps;
+  let sum = 0;
+  for (let i = 0; i <= steps; i++) {
+    const z = from + i * dz;
+    const payoff = sign * (o.spot * Math.exp(drift + width * z) - o.strike);
+    const simpson = i === 0 || i === steps ? 1 : i % 2 === 1 ? 4 : 2;
+    sum += (simpson * payoff * Math.exp((-z * z) / 2)) / Math.sqrt(2 * Math.PI);
+  }
+  return Math.exp(-o.riskFreeRate * o.timeYears) * sum * (dz / 3);
+}

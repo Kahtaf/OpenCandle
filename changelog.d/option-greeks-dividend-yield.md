@@ -1,0 +1,1 @@
+Option Greeks now account for the underlying's dividend yield and use the current 13-week Treasury bill rate instead of a fixed 5%, so long-dated deltas on high-yield stocks are no longer overstated, and each chain states the inputs used, warns when the yield is missing, and says early exercise is not modelled.
