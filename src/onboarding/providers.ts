@@ -113,7 +113,7 @@ export const PROVIDERS = [
       "DCF valuation",
       "earnings history",
     ],
-    fallbackDescription: null,
+    fallbackDescription: "Yahoo Finance for company overviews, comparisons, and DCF",
     snoozeDurationDays: 7,
     instructionsHint: "Free, about 30 seconds, signup opens in your browser",
     browserTransport: {

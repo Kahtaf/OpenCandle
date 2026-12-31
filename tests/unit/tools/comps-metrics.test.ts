@@ -43,15 +43,28 @@ describe("compare_companies metrics from Alpha Vantage responses", () => {
     return { result, row };
   }
 
-  it("formats each metric by its unit, not by its size", async () => {
+  it("formats each metric by its unit and ranks only what can be ranked", async () => {
     const { row } = await compare({
       LOW: { Beta: "0.85", EPS: "0.42", QuarterlyRevenueGrowthYOY: "1.2" },
       PEER: { Beta: "0.95", EPS: "0.58", QuarterlyRevenueGrowthYOY: "0.35" },
     });
 
-    expect(row("Beta")).toBe("Beta 0.85 0.95 Med: 0.90 Best: LOW");
-    expect(row("EPS")).toBe("EPS 0.42 0.58 Med: 0.50 Best: PEER");
-    expect(row("Revenue Growth")).toBe("Revenue Growth 120.0% 35.0% Med: 77.5% Best: LOW");
+    // Earnings per share depend on the share count, so neither a median nor a
+    // winner means anything. A low beta or a high yield is not a merit either.
+    expect(row("EPS")).toBe("EPS $0.42 $0.58");
+    expect(row("Beta")).toBe("Beta 0.85 0.95 Med: 0.90");
+    expect(row("Dividend Yield")).toMatch(/Med: \S+$/);
+    expect(row("Revenue Growth")).toBe("Revenue Growth 120.0% 35.0% Med: 77.5% Highest: LOW");
+  });
+
+  it("names no winner among one figure or equal figures", async () => {
+    const { row } = await compare({
+      ONE: { ProfitMargin: "0.2", ForwardPE: "20" },
+      TWO: { ProfitMargin: "None", ForwardPE: "20" },
+    });
+
+    expect(row("Profit Margin")).toBe("Profit Margin 20.0% N/A Med: 20.0%");
+    expect(row("Forward P/E")).toBe("Forward P/E 20.00 20.00 Med: 20.00");
   });
 
   it("ranks only positive earnings multiples", async () => {
@@ -61,15 +74,15 @@ describe("compare_companies metrics from Alpha Vantage responses", () => {
       RICH: { PERatio: "None", ForwardPE: "30" },
     });
 
-    expect(row("Forward P/E")).toBe("Forward P/E -8.00 22.00 30.00 Med: 26.00 Best: CHEAP");
+    expect(row("Forward P/E")).toBe("Forward P/E -8.00 22.00 30.00 Med: 26.00 Lowest: CHEAP");
     expect(result.details).toMatchObject({
       metrics: expect.arrayContaining([
         expect.objectContaining({
           metric: "Forward P/E",
-          best: "CHEAP",
+          lowest: "CHEAP",
         }),
       ]),
     });
-    expect(row("P/E")).toBe("P/E N/A N/A N/A Med: N/A Best: N/A");
+    expect(row("P/E")).toBe("P/E N/A N/A N/A Med: N/A");
   });
 });

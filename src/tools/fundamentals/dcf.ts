@@ -4,6 +4,7 @@ import { isOverSoftThreshold } from "../../infra/lse-byte-budget.js";
 import type { FxResult } from "../../portfolio/fx.js";
 import { getFinancials, getOverview } from "../../providers/alpha-vantage.js";
 import { getLseFinancials } from "../../providers/lse.js";
+import { optionalAlphaVantage } from "../../providers/optional-alpha-vantage.js";
 import { ProviderCredentialError } from "../../providers/provider-credential-error.js";
 import { wrapProvider } from "../../providers/wrap-provider.js";
 import { getQuote, getYahooFinancials } from "../../providers/yahoo-finance.js";
@@ -166,31 +167,6 @@ function discountCashFlows(params: DCFParams) {
     enterpriseValue,
     intrinsicValue,
   };
-}
-
-async function optionalAlphaVantage<T>(
-  apiKey: string | undefined,
-  fn: (apiKey: string) => Promise<T>,
-): Promise<ProviderResult<T>> {
-  if (!apiKey) {
-    return {
-      status: "unavailable",
-      reason: "Alpha Vantage API key not configured",
-      provider: "alphavantage",
-    };
-  }
-  try {
-    return await wrapProvider("alphavantage", () => fn(apiKey));
-  } catch (error) {
-    if (error instanceof ProviderCredentialError) {
-      return {
-        status: "unavailable",
-        reason: `Alpha Vantage credential ${error.reason}`,
-        provider: "alphavantage",
-      };
-    }
-    throw error;
-  }
 }
 
 /** LSE statements first; Alpha Vantage only when LSE has no fresh statements. */

@@ -168,6 +168,18 @@ describe("hosted tool adapter", () => {
     ]);
   });
 
+  it("offers company overviews and comparisons without a key only where Yahoo is relayed", () => {
+    const names = (relayProviders: string[]) =>
+      getHostedOpenCandleToolDefinitions({ relayProviders }).map((tool) => tool.name);
+
+    expect(names(["yahoo"])).toEqual(
+      expect.arrayContaining(["get_company_overview", "compare_companies"]),
+    );
+    expect(names(["yahoo"])).not.toContain("get_earnings");
+    expect(names(["tradingview"])).not.toContain("get_company_overview");
+    expect(names(["tradingview"])).not.toContain("compare_companies");
+  });
+
   it("narrows hosted web-search overrides to usable browser providers", () => {
     const withoutBraveKey = getHostedOpenCandleToolDefinitions({
       relayProviders: ["brave", "ddg", "exa"],

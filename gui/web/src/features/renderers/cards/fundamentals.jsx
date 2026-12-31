@@ -76,6 +76,7 @@ export function CompanyOverviewCard({ message }) {
           </span>
         </div>
       ) : null}
+      {d.source ? <div className="text-xs text-muted-foreground">Source: {d.source}</div> : null}
     </ToolCard>
   );
 }

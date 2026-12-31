@@ -60,7 +60,7 @@ A good first answer shows that OpenCandle gathered evidence before synthesizing:
 If an answer says a provider is missing or degraded, open Settings, then Data providers, in the GUI, or run the suggested `/connect ...` command in the terminal:
 
 ```text
-/connect financials   # Alpha Vantage: fundamentals, earnings, statements
+/connect financials   # Alpha Vantage: earnings history, financial statements
 /connect economy      # FRED: rates, CPI, GDP, unemployment
 /connect search       # Brave or Exa web search
 ```
@@ -79,7 +79,7 @@ Start with the local GUI for the visual investigation workspace. Choose the TUI 
 | A model key was rejected during setup | Check that the key matches the selected provider and paste a fresh key; rejected keys are not saved. |
 | A provider key was rejected | Re-run the suggested `/connect ...` command and paste a fresh key. Rejected keys are not saved. |
 | `/connect` says a provider is set by an environment variable | Update or unset that environment variable in your shell profile, or in the `.env` file in the launch directory if it is set there. Environment variables override `~/.opencandle/config.json`. |
-| Fundamentals, macro, or premium news are missing | Connect the matching data provider. Alpha Vantage covers many fundamentals, FRED covers macro series, and Finnhub/Brave/Exa expand news or search coverage. |
+| Fundamentals, macro, or premium news are missing | Connect the matching data provider. Company overviews and comparisons work without a key; Alpha Vantage adds earnings history and financial statements, FRED covers macro series, and Finnhub/Brave/Exa expand news or search coverage. |
 | The GUI is open but not updating | Wait for any active run to settle, refresh the browser, or restart the GUI and reopen `http://127.0.0.1:14567`. |
 
 ### Native dependency (`better-sqlite3`)

@@ -236,6 +236,15 @@ describe("CompanyOverviewCard currency", () => {
     expect(html).not.toContain("$");
   });
 
+  it("names the source of the figures", () => {
+    const html = render(CompanyOverviewCard, "get_company_overview", {
+      ...overview,
+      source: "Yahoo Finance",
+    });
+
+    expect(html).toContain("Source: Yahoo Finance");
+  });
+
   it("keeps US overviews in dollars", () => {
     const html = render(CompanyOverviewCard, "get_company_overview", {
       ...overview,
